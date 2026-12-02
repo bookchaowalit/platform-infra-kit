@@ -30,3 +30,7 @@ CI: `.github/workflows/ci.yml` (shared `platform-ci-workflows` v1.1.1: Ruff + te
 
 - `operations/{platform,ai,runbooks}/` ใน repo นี้เป็นสำเนา snapshot ของเอกสารที่ validator ตรวจ (ต้นฉบับยังอยู่ใน solo-empire); แก้เอกสารที่ validator ตรวจต้องแก้ทั้งสองที่จนกว่าจะเลือกเจ้าของเดียว
 - Argo CD Applications ใน `infra/platform/gitops/homelab/applications/` ชี้ `repoURL: git@github.com:bookchaowalit/platform-infra-kit.git` path `infra/platform/...` แล้ว (ยังไม่ได้ apply กับ cluster; ต้อง sync เองหลัง merge)
+
+## ขั้นปฏิบัติรายบทบาท
+
+[คู่มือและหลักฐานของแต่ละขั้น](docs/lifecycle/APPLICATION-ROLE-ACTIONS.md)
