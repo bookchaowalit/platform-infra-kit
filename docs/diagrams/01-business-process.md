@@ -70,3 +70,7 @@ Sources: `operations/platform/PRODUCTION-GAPS.md` (Summary table), `infra/platfo
 
 - ไม่มีวันที่หรือ owner decision ว่าจะเริ่ม staging เมื่อไร (PRODUCTION-GAPS ไม่ระบุ timeline)
 - PR #1 "Add reproducible shared-service delivery and bounded staging validation" ถูกปิดโดยไม่ merge เมื่อ 2026-11-04 (ตรวจจาก GitHub) แต่ `PRODUCT.md` Limits ยังเขียนว่าเปิดอยู่ — ต้องแก้ PRODUCT.md หรือเปิดใหม่ถ้ายังต้องการงานนี้ [ต้องยืนยัน]
+
+## ขั้นส่งต่องานตามบทบาท
+
+ดูจุดเริ่มงาน ผลที่ต้องตรวจ และเงื่อนไขพักใน [คู่มือส่งต่องาน](../lifecycle/ROLE-HANDOFFS.md)
