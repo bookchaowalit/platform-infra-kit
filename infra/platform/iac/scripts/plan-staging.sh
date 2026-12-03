@@ -24,10 +24,25 @@ echo "==> tofu init (local scaffold; provision=false only)"
 # Local state is allowed ONLY for provision=false scaffold.
 # provision=true must use: apply-staging.sh (backend.tf + backend.hcl remote).
 # Temporarily hide backend.tf if present so scaffold stays local.
-_backend_tf_moved=0
+hidden_backend=backend.tf.provision-hidden
+if [[ -e "$hidden_backend" || -L "$hidden_backend" ]]; then
+  echo "Found $hidden_backend from another plan. Resolve it before running again." >&2
+  exit 1
+fi
+
+restore_backend() {
+  if [[ -e backend.tf || -L backend.tf ]]; then
+    echo "backend.tf appeared during the plan. The original is still in $hidden_backend." >&2
+    exit 1
+  fi
+  mv -- "$hidden_backend" backend.tf
+}
+
 if [[ -f backend.tf ]]; then
-  mv backend.tf backend.tf.provision-hidden
-  _backend_tf_moved=1
+  mv -- backend.tf "$hidden_backend"
+  trap restore_backend EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
 fi
 rm -f .terraform/terraform.tfstate
 tofu init -input=false -reconfigure
@@ -38,14 +53,9 @@ tofu validate
 echo "==> tofu plan (provision=false)"
 # Dummy token is fine when no resources are created.
 export HCLOUD_TOKEN="${HCLOUD_TOKEN:-0000000000000000000000000000000000000000000000000000000000000000}"
-tofu plan -input=false -var='provision=false' -out=/tmp/solo-staging-fsn1.tfplan
-_plan_rc=$?
+plan_path="${TMPDIR:-/tmp}/solo-staging-fsn1.tfplan"
+tofu plan -input=false -var='provision=false' -out="$plan_path"
 
-if [[ "$_backend_tf_moved" -eq 1 ]]; then
-  mv backend.tf.provision-hidden backend.tf
-fi
-[[ "$_plan_rc" -eq 0 ]] || exit "$_plan_rc"
-
-echo "Plan written to /tmp/solo-staging-fsn1.tfplan (not applied)."
-echo "To inspect: tofu show /tmp/solo-staging-fsn1.tfplan"
+echo "Plan written to $plan_path (not applied)."
+printf 'To inspect: tofu show %q\n' "$plan_path"
 echo "For provision=true: cp backend.tf.example backend.tf && scripts/apply-staging.sh plan"
