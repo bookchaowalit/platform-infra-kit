@@ -1,0 +1,56 @@
+# Host manual: beelink (`beelink-me-mini-pve`)
+
+Scope: this file covers **this host only**. For the whole homelab, work from the
+Mac mini (`~/.config/agents/OPERATOR.md`) and the homelab inventory in the
+`platform-infra-kit` repo (`operations/platform/HOMELAB-INVENTORY.md`).
+
+## What this host is
+
+- Proxmox VE 9 node `beelink` in cluster `homelab` (with
+  `proxmox-laptop-asus-vivobooks14`; QDevice on fedora 192.168.152.12 gives the
+  third vote). Beelink ME Mini, Intel N150, 15 GiB RAM, 931 GB NVMe.
+- LAN 192.168.152.10 (`vmbr0` bridged to the home LAN), Tailscale `beelink-me-mini-pve`.
+- No AI tools are installed here on purpose; agents connect from the Mac.
+
+## Guests
+
+| ID | Name | What | Address |
+|---|---|---|---|
+| 110 | `beelink-me-mini-files` (LXC, unprivileged) | Samba share + Mac Time Machine (`/srv/files`, mp0 not in vzdump); guest firewall: SMB from LAN, SSH from this host only | 192.168.152.20 |
+| 130 | `beelink-me-mini-minecraft` (VM) | Minecraft in Docker (`mc-pilot`, world in volume `mc-pilot_data`), published via playit | 192.168.152.57 |
+
+## Storage and backups
+
+- `local-lvm` (thin pool `pve/data`): guest disks.
+- `backup-vzdump` = LV mounted at `/mnt/backup-vzdump` (160 GiB):
+  - `dump/` vzdump archives (job `weekly-guests`, Sun 03:30, 110+130, keep 4) — mode 750.
+  - `from-s14/` NFS export for the S14 node's VM 201 backups.
+  - `wsl-restic/` restic repo of the WSL home (user `wslbackup`, SFTP only).
+- `backup-s14`: NFS from S14 (`/mnt/backup-from-beelink`), job
+  `weekly-beelink-to-s14` Sun 05:00 (110+130 off-host copy).
+- `/etc/vzdump.conf`: `tmpdir: /var/tmp` (CT 110 cannot write tmp on NFS).
+- R2 mirrors on `pve-root`: `db-backups-mirror.timer` 03:30 →
+  `/var/lib/db-backups-mirror` (age-encrypted DB dumps, no key here) and
+  `r2-buckets-mirror.timer` 04:30 → `/var/lib/r2-buckets-mirror`. They grow
+  ~0.5 GB/day; watch `df -h /`. Runbook: `platform-db-backup` repo, "Second copy".
+
+## Alerts
+
+Cluster notifications: SMTP target `gmail`; matchers `homelab-alerts`
+(warning+error), `package-updates`, `system-mail` (root mail). `default-matcher`
+is disabled on purpose.
+
+## Firewall
+
+`/etc/pve/nodes/beelink/host.fw`: NFS 2049 and rpcbind 111 only from
+192.168.152.11; netdata 19999 dropped (reach it over Tailscale). Host policy is
+still ACCEPT (open item). SSH is key-only.
+
+## Rules here
+
+- Read-only by default. Ask the owner before changing guests, storage, cluster
+  or firewall config, and before deleting backups.
+- Never print secrets: `/etc/db-backups-mirror/env`, `/etc/r2-buckets-mirror/env`,
+  `/etc/pve/priv/`, notification SMTP passwords.
+- Long jobs: `systemd-run --unit=<name> --collect ...` so an SSH drop cannot kill them.
+- Never run `pvecm` changes, `qm destroy`/`pct destroy` or `vzdump` prune by hand without the owner.
