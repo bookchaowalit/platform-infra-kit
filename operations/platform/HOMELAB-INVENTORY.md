@@ -93,6 +93,9 @@ workstations. Company devices are deliberately not on this tailnet.
 
 ## Access and hardening
 
+- Cluster-wide root `authorized_keys` (`/etc/pve/priv/authorized_keys`) holds
+  only the two node keys and the operator keys of the Mac mini and WSL.
+- Proxmox has a single user, `root@pam`.
 - SSH is key-only on the Proxmox nodes and Fedora
   (`/etc/ssh/sshd_config.d/10-key-only.conf`: `PasswordAuthentication no`,
   `KbdInteractiveAuthentication no`, `PermitRootLogin prohibit-password`).
@@ -138,6 +141,8 @@ foundation. Do not enable Ceph or rely on it for irreplaceable data.
 ## Open items
 
 - [x] Proxmox notifications: SMTP target `gmail` with matcher `homelab-alerts` (warning + error); built-in `default-matcher` disabled.
+      A second matcher `package-updates` emails when the daily update check
+      finds new Proxmox packages.
 - [ ] Replace or reseat the beelink network cable to reach 1 Gb/s.
 - [x] Proxmox QDevice for a third quorum vote.
 - [x] Off-host copies of every guest backup.
