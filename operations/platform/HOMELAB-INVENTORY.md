@@ -119,10 +119,34 @@ copy on its own node and one on a different physical machine. beelink sets
 write its temporary directory on NFS. The first run of each
 job completed successfully on 2026-12-06.
 
+**Restore test (2026-12-06):** VM 130 was restored from `backup-s14` to a
+temporary VMID with a new MAC address; `fsck -n` was clean, and the Minecraft
+world in the restored disk matched the live server. The temporary VM was then
+destroyed.
+
 Other backups:
 
 - Mac mini → Time Machine on CT 110 (`smb://…@192.168.152.20/timemachine`),
   hourly; a file restore was tested successfully on 2026-12-06.
+- Second copy of the cloud backups on beelink (`pve-root`), both copy-only
+  with read-only R2 tokens (details: `platform-db-backup` runbook, "Second
+  copy"):
+  - `db-backups-mirror.timer`, 03:30 → `/var/lib/db-backups-mirror`: the
+    age-encrypted nightly dumps of 44 database targets that Railway
+    `ops-backups/db-backup` writes to R2 `db-backups`.
+  - `r2-buckets-mirror.timer`, 04:30 → `/var/lib/r2-buckets-mirror`: 12 other
+    R2 buckets (data lake, media, bot state).
+  - Together they grow about 0.5 GB a day (2026-12-06: 3.1 GB + 6.6 GB; root
+    filesystem 54 GB free).
+- `msi-desktop-wsl-ubuntu` home directory → restic repository on beelink
+  (`/mnt/backup-vzdump/wsl-restic`, SFTP as a dedicated `wslbackup` user that
+  is limited to `internal-sftp` and one restricted key). A systemd user timer
+  runs `~/.local/bin/wsl-backup` nightly at 02:30 (catch-up if missed); caches,
+  `node_modules`, virtualenvs, and build output are excluded. Retention: 7
+  daily, 4 weekly, 6 monthly; prune and `restic check` run on Sundays. The
+  repository password is kept on WSL (`~/.config/restic/beelink.pass`) and a
+  copy is in the Mac mini login Keychain (item "restic: WSL backup on
+  beelink"); without it the backups cannot be read.
 - Encrypted application database copies on Fedora under
   `~bookchaowalit/solo-empire-backups/` (ciphertext only).
 
@@ -146,6 +170,8 @@ foundation. Do not enable Ceph or rely on it for irreplaceable data.
 - [ ] Replace or reseat the beelink network cable to reach 1 Gb/s.
 - [x] Proxmox QDevice for a third quorum vote.
 - [x] Off-host copies of every guest backup.
+- [x] Restore test of a guest backup (VM 130).
+- [x] Nightly encrypted backup of the WSL home directory.
 - [x] Host firewall rules: NFS/rpcbind only from the other node; netdata
       (`19999`) only over Tailscale.
 - [ ] Proxmox host policy is still `ACCEPT`; restrict `22`/`8006` to admin
@@ -153,5 +179,8 @@ foundation. Do not enable Ceph or rely on it for irreplaceable data.
 - [ ] Review Fedora firewalld/Docker zone behaviour for registry `5000` and
       Cockpit `9090`.
 - [ ] Review router WAN forwarding.
+- [ ] Watch beelink `pve-root` usage: the R2 mirrors grow about 0.5 GB a day;
+      move them to `/mnt/backup-vzdump` or shorten retention before it fills.
+- [ ] Turn on TOTP two-factor login for the Proxmox web UI.
 
 See [Homelab Plan](HOMELAB-PLAN.md).
