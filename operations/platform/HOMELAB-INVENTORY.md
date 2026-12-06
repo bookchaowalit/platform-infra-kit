@@ -96,9 +96,11 @@ workstations. Company devices are deliberately not on this tailnet.
 - Cluster-wide root `authorized_keys` (`/etc/pve/priv/authorized_keys`) holds
   only the two node keys and the operator keys of the Mac mini and WSL.
 - Proxmox has a single user, `root@pam`.
-- SSH is key-only on the Proxmox nodes and Fedora
+- SSH is key-only on the Proxmox nodes, Fedora, CT 110, and VMs 130 and 201
   (`/etc/ssh/sshd_config.d/10-key-only.conf`: `PasswordAuthentication no`,
   `KbdInteractiveAuthentication no`, `PermitRootLogin prohibit-password`).
+- CT 110 has the Proxmox guest firewall on (`policy_in: DROP`): SMB `445`
+  from the home LAN, SSH only from beelink.
 - Fedora applies security updates automatically through `dnf5-automatic`
   (`upgrade_type = security`, `apply_updates = yes`, `reboot = never`).
 - Proxmox nodes use the no-subscription repository on Debian trixie; the
