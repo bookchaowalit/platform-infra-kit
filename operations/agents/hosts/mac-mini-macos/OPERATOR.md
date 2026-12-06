@@ -12,7 +12,7 @@ The owner writes in Thai: reply in Thai, in plain words.
 | What | Where |
 |---|---|
 | Empire hub: registry of every repository and system, agent harness | `~/code/bookchaowalit-empire` (read its `AGENTS.md` first; update with `git pull`) |
-| Homelab inventory (machines, guests, network, backups, open items) | `platform-infra-kit` repo, `operations/platform/HOMELAB-INVENTORY.md` (working copy on WSL: `~/code/bookchaowalit-empire/worktrees/platform-infra-kit-homelab-names/`) |
+| Homelab inventory (machines, guests, network, backups, open items) | `platform-infra-kit` repo, `operations/platform/HOMELAB-INVENTORY.md` (clone on WSL, branch `main`: `~/code/bookchaowalit-empire/repositories/github/bookchaowalit/public/book-apps/tools/platform-infra-kit/`) |
 | AI agent manuals (this file and each host's `AGENTS.md`) | source of truth: `platform-infra-kit` repo, `operations/agents/`; edit there, then `install.sh` (see its README). Do not edit the installed copies by hand |
 | Knowledge store snapshots (roles, plans, diary; architecture docs) | `~/.cache/solo-empire/{knowledge-base,architecture-docs}`: read-only copies that launchd job `com.bookchaowalit.knowledge-snapshots` copies from WSL every 2 h (WSL pulls them daily 05:17; the signing key stays on WSL). Log: `~/Library/Logs/knowledge-snapshots.log`. Age: `python3 ~/code/bookchaowalit-empire/infra/scripts/agent/knowledge_snapshot.py` |
 | Clones of all 358 repositories, day-to-day coding | WSL only (`ssh wsl`, `~/code/bookchaowalit-empire/repositories/`) |
