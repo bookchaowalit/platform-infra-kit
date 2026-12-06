@@ -149,8 +149,11 @@ Other backups:
   repository password is kept on WSL (`~/.config/restic/beelink.pass`) and a
   copy is in the Mac mini login Keychain (item "restic: WSL backup on
   beelink"); without it the backups cannot be read.
-- Encrypted application database copies on Fedora under
-  `~bookchaowalit/solo-empire-backups/` (ciphertext only).
+- Not a live backup: Fedora still holds an archive of encrypted copies of the
+  retired local SQLite database under `~bookchaowalit/solo-empire-backups/`
+  (ciphertext only, 2026-08-20 to 2026-09-09). The job that wrote them
+  (`offhost_backup.py`) was retired with that database on 2026-10-11, and
+  nothing writes there now.
 
 ## Existing Proxmox cluster
 
