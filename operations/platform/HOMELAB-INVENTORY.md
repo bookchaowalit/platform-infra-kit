@@ -134,7 +134,7 @@ Other backups:
   with read-only R2 tokens (details: `platform-db-backup` runbook, "Second
   copy"):
   - `db-backups-mirror.timer`, 03:30 → `/var/lib/db-backups-mirror`: the
-    age-encrypted nightly dumps of 44 database targets that Railway
+    age-encrypted nightly dumps of 45 database targets that Railway
     `ops-backups/db-backup` writes to R2 `db-backups`.
   - `r2-buckets-mirror.timer`, 04:30 → `/var/lib/r2-buckets-mirror`: 12 other
     R2 buckets (data lake, media, bot state).
@@ -233,5 +233,10 @@ SSH from the Mac mini (`ssh <alias> cat /root/AGENTS.md` to read a manual).
 - [ ] Watch beelink `pve-root` usage: the R2 mirrors grow about 0.5 GB a day;
       move them to `/mnt/backup-vzdump` or shorten retention before it fills.
 - [ ] Turn on TOTP two-factor login for the Proxmox web UI.
+- [ ] Five archived, nearly empty Neon projects have no backup
+      (book-localcrm-prod, book-tracking-prod, trading-bot,
+      book-techspace-prod, book-project): take a one-time dump and delete
+      them, or leave them. productivity-tracking-api (`tracking`) joined the
+      nightly backup on 2026-12-06.
 
 See [Homelab Plan](HOMELAB-PLAN.md).
