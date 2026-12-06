@@ -164,6 +164,49 @@ Other backups:
 A two-node cluster is useful for central management but is not an HA
 foundation. Do not enable Ceph or rely on it for irreplaceable data.
 
+## AI setup
+
+AI coding agents (Claude Code, Codex) work from the Mac mini, the main entry
+point for every personal system. Each machine carries a short manual that the
+agents read before acting; no manual holds credentials.
+
+| Machine | Manual | How the agents find it |
+|---|---|---|
+| `mac-mini-macos` | `~/.config/agents/OPERATOR.md`: overview of all machines, where knowledge lives, owner rules | `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` are symlinks to it |
+| `msi-desktop-wsl-ubuntu` | `AGENTS.md` in the empire hub (`~/code/bookchaowalit-empire`) | the hub's own `CLAUDE.md` |
+| `beelink-me-mini-pve` | `/root/AGENTS.md` | `/root/CLAUDE.md` contains `@AGENTS.md` |
+| `vivobook-s14-pve` | `/root/AGENTS.md` | `/root/CLAUDE.md` contains `@AGENTS.md` |
+| `vivobook-flip14-fedora` | `~bookchaowalit/AGENTS.md` | `~bookchaowalit/CLAUDE.md` contains `@AGENTS.md` |
+
+The Proxmox nodes have no AI tools installed on purpose; agents drive them over
+SSH from the Mac mini (`ssh <alias> cat /root/AGENTS.md` to read a manual).
+
+### Knowledge snapshots
+
+- WSL pulls signed snapshots of the knowledge store (`knowledge-base`,
+  `architecture-docs`) once a day with the user timer
+  `solo-empire-snapshot.timer` (about 05:17). The signing key stays on WSL.
+- The Mac mini copies them read-only into `~/.cache/solo-empire/` every two
+  hours with the launchd agent `com.bookchaowalit.knowledge-snapshots`
+  (script `~/.local/bin/pull-knowledge-snapshots`, rsync over SSH). The same
+  job also runs `git pull --ff-only` on the Mac's hub clone; a failed pull is
+  logged and skipped.
+- Log: `~/Library/Logs/knowledge-snapshots.log`. Snapshot age:
+  `python3 ~/code/bookchaowalit-empire/infra/scripts/agent/knowledge_snapshot.py`.
+
+### Cross-model review on the Mac mini
+
+- Every Claude Code session on the Mac runs the hub's
+  `codex_review_stop.py` hook (copied to `~/.claude/hooks/`, registered in
+  `~/.claude/settings.json`).
+- When a session that changed files in a git repository stops, Codex CLI
+  (`/opt/homebrew/bin/codex`, from Homebrew, sharing the Codex app's login)
+  reviews the diff. Findings rated `[P0]`–`[P2]` block the stop and go back to
+  Claude to fix; at most two rounds per repository, then it lets the session end.
+- `CODEX_REVIEW_STOP=off` turns the hook off for a session.
+- Hooks started by the desktop app do not get the login-shell `PATH`; tools
+  they need (for example `node`) are linked into `~/.local/bin`.
+
 ## Open items
 
 - [x] Proxmox notifications: SMTP target `gmail` with matcher `homelab-alerts` (warning + error); built-in `default-matcher` disabled.
