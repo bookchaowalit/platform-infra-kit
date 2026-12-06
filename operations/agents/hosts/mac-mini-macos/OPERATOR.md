@@ -21,7 +21,7 @@ The owner writes in Thai: reply in Thai, in plain words.
 
 | Alias | Machine | Role | Its manual |
 |---|---|---|---|
-| `wsl` | `msi-desktop-wsl-ubuntu` (WSL2 on Windows 11) | development, all repo clones | hub `AGENTS.md` |
+| `wsl`, `wsl-ip` | `msi-desktop-wsl-ubuntu` (WSL2 on Windows 11) | development, all repo clones. `wsl-ip` reaches the same host by Tailscale IP when MagicDNS does not resolve `wsl`; there is no `-lan` alias (WSL sits behind Windows NAT) | hub `AGENTS.md` |
 | `beelink` / `beelink-me-mini-pve` | Proxmox node `beelink` 192.168.152.10 | CT 110 files/Time Machine, VM 130 Minecraft, backup target, R2 mirrors | `/root/AGENTS.md` |
 | `asus-pve` / `vivobook-s14-pve` | Proxmox node `proxmox-laptop-asus-vivobooks14` 192.168.152.11 | VM 201 freelance dev, backups of beelink | `/root/AGENTS.md` |
 | `fedora` / `fedora-ts` | `vivobook-flip14-fedora` 192.168.152.12 | container registry, CI runners, QDevice | `~/AGENTS.md` |
