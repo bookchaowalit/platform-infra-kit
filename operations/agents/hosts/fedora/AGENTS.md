@@ -1,0 +1,31 @@
+# Host manual: fedora (`vivobook-flip14-fedora`)
+
+Scope: this file covers **this host only**. For the whole homelab, work from the
+Mac mini (`~/.config/agents/OPERATOR.md`) and the homelab inventory in the
+`platform-infra-kit` repo (`operations/platform/HOMELAB-INVENTORY.md`).
+
+## What this host is
+
+- Fedora 43 on an ASUS Vivobook Flip 14 (Ryzen 7 4700U, 15 GiB RAM, 477 GB NVMe).
+- LAN 192.168.152.12 (Wi-Fi `wlp1s0`), Tailscale `vivobook-flip14-fedora`.
+- Security updates install automatically (`dnf5-automatic`, no auto reboot).
+
+## Services
+
+| Service | Detail |
+|---|---|
+| `solo-empire-registry` (Docker) | private container registry, port 5000 bound to the LAN IP, TLS + login required |
+| `ci-runner-local`, `ci-runner-local-2` (Docker) | GitHub Actions self-hosted runners (labels `self-hosted,linux,x64,railway,local`) for the repos/orgs in the container's `RUNNERS` env |
+| `corosync-qnetd` | Proxmox QDevice (third quorum vote); TCP 5403 only from 192.168.152.10/31 |
+| Cockpit 9090 | only over Tailscale (firewalld zone `internal` = `tailscale0`) |
+
+There are no other containers or volumes on purpose (old projects were removed
+on 2026-12-06; their source is under `~/book_dev`).
+
+## Rules here
+
+- Ask the owner before changing firewalld, Docker, runners or the registry.
+- Never print the runner tokens or registry credentials (container env, `~/.docker`).
+- `sudo` needs the owner's password: hand them the command instead of running it.
+- Long jobs (`dnf upgrade` etc.): `sudo systemd-run --unit=<name> --collect ...`
+  over the LAN alias `fedora`; a Tailscale package update restarts tailscaled.

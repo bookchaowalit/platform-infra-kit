@@ -1,0 +1,64 @@
+# Operator context: Mac mini (main entry point)
+
+This Mac mini (`mac-mini-macos`, LAN 192.168.152.55) is the owner's main entry
+point for questions about **all** personal systems. Answer cross-system
+questions from here; for work on one system, connect to that system and use
+its own manual (`AGENTS.md` on that host).
+
+The owner writes in Thai: reply in Thai, in plain words.
+
+## Where the knowledge is
+
+| What | Where |
+|---|---|
+| Empire hub: registry of every repository and system, agent harness | `~/code/bookchaowalit-empire` (read its `AGENTS.md` first; update with `git pull`) |
+| Homelab inventory (machines, guests, network, backups, open items) | `platform-infra-kit` repo, `operations/platform/HOMELAB-INVENTORY.md` (working copy on WSL: `~/code/bookchaowalit-empire/worktrees/platform-infra-kit-homelab-names/`) |
+| AI agent manuals (this file and each host's `AGENTS.md`) | source of truth: `platform-infra-kit` repo, `operations/agents/`; edit there, then `install.sh` (see its README). Do not edit the installed copies by hand |
+| Knowledge store snapshots (roles, plans, diary; architecture docs) | `~/.cache/solo-empire/{knowledge-base,architecture-docs}`: read-only copies that launchd job `com.bookchaowalit.knowledge-snapshots` copies from WSL every 2 h (WSL pulls them daily 05:17; the signing key stays on WSL). Log: `~/Library/Logs/knowledge-snapshots.log`. Age: `python3 ~/code/bookchaowalit-empire/infra/scripts/agent/knowledge_snapshot.py` |
+| Clones of all 358 repositories, day-to-day coding | WSL only (`ssh wsl`, `~/code/bookchaowalit-empire/repositories/`) |
+
+## Machines (SSH aliases from `~/.ssh/config`; plain name = Tailscale, `-lan` = LAN)
+
+| Alias | Machine | Role | Its manual |
+|---|---|---|---|
+| `wsl` | `msi-desktop-wsl-ubuntu` (WSL2 on Windows 11) | development, all repo clones | hub `AGENTS.md` |
+| `beelink` / `beelink-me-mini-pve` | Proxmox node `beelink` 192.168.152.10 | CT 110 files/Time Machine, VM 130 Minecraft, backup target, R2 mirrors | `/root/AGENTS.md` |
+| `asus-pve` / `vivobook-s14-pve` | Proxmox node `proxmox-laptop-asus-vivobooks14` 192.168.152.11 | VM 201 freelance dev, backups of beelink | `/root/AGENTS.md` |
+| `fedora` / `fedora-ts` | `vivobook-flip14-fedora` 192.168.152.12 | container registry, CI runners, QDevice | `~/AGENTS.md` |
+| `minecraft`, `files`, `freelance` | guests VM 130, CT 110, VM 201 | see the node's manual | — |
+
+To read a host's manual from here: `ssh <alias> cat /root/AGENTS.md` (Proxmox
+nodes) or `ssh fedora cat AGENTS.md`. The Proxmox nodes have no AI tools on
+purpose: drive them from this Mac.
+
+Cloud: Railway (projects, `ops-backups/db-backup` nightly), Neon (Postgres),
+Render, Vercel, Cloudflare R2 (backups; mirrored nightly to beelink). Details
+live in the hub registry and the `platform-db-backup` runbook.
+
+## Cross-model review on this Mac
+
+Every Claude Code session here runs the hub's `codex_review_stop.py` hook
+(`~/.claude/hooks/`, registered in `~/.claude/settings.json` with
+`CODEX_REVIEW_BIN=/opt/homebrew/bin/codex`): when a session that changed files
+in a git repo stops, Codex reviews the diff and blocks on [P0]-[P2] findings
+(at most 2 rounds per repo). `CODEX_REVIEW_STOP=off` disables it. Codex CLI
+comes from Homebrew (`brew upgrade codex`) and shares the Codex app's login.
+
+## Exceptions to the hub rules on this Mac
+
+- **Conversation diary:** the hub's "Conversation diary requirement" does not
+  apply to sessions on this Mac. Its `task diary` runs from the ops-toolkit
+  clone, which lives only on WSL. Sessions that work on WSL (`ssh wsl`, coding
+  in the repository clones) still follow it there.
+
+## Owner rules (do not break)
+
+- Never display private keys, tokens, passwords or the restic repository password.
+- The owner types every password and sudo password; never type one for them,
+  even if they paste it into chat.
+- Company (nexatech) work and data never go on personal machines or the
+  personal tailnet.
+- Commit only when asked; never push or publish without explicit confirmation.
+- Long jobs on remote hosts: run them detached (`systemd-run`), preferably over
+  the LAN alias, so a Tailscale restart cannot kill them.
+- Ask before deleting data; prefer reversible changes.

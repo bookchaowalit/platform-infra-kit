@@ -178,6 +178,9 @@ agents read before acting; no manual holds credentials.
 | `vivobook-s14-pve` | `/root/AGENTS.md` | `/root/CLAUDE.md` contains `@AGENTS.md` |
 | `vivobook-flip14-fedora` | `~bookchaowalit/AGENTS.md` | `~bookchaowalit/CLAUDE.md` contains `@AGENTS.md` |
 
+The manuals are kept in this repository under [`operations/agents/`](../agents/README.md);
+edit them there and install them with its `install.sh` (`--check` shows drift).
+
 The Proxmox nodes have no AI tools installed on purpose; agents drive them over
 SSH from the Mac mini (`ssh <alias> cat /root/AGENTS.md` to read a manual).
 
