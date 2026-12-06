@@ -38,11 +38,11 @@ hostname alias on Tailscale is `vivobook-s14-pve`.
 | Name | Operating system | CPU | RAM | Local disk | Role |
 |---|---|---:|---:|---:|---|
 | `beelink-me-mini-pve` (`192.168.152.10`) | Proxmox VE 9.3.1 / kernel 7.0.14-32-pve | Intel N150, 4 vCPU | 15 GiB | 931.5 GB NVMe | Proxmox node `beelink`; hosts CT 110 and VM 130; backup target |
-| `vivobook-s14-pve` (`192.168.152.11`) | Proxmox VE 9.3.1 / kernel 7.0.14-32-pve | AMD Ryzen 5 7535HS, 12 vCPU | 14 GiB | 476.9 GB NVMe | Proxmox node `proxmox-laptop-asus-vivobooks14`; hosts VM 201 |
-| `vivobook-flip14-fedora` (`192.168.152.12`) | Fedora Linux 43 | AMD Ryzen 7 4700U, 8 vCPU | 15 GiB | 476.9 GB NVMe | Private container registry, local CI runners, encrypted backup target |
+| `vivobook-s14-pve` (`192.168.152.11`) | Proxmox VE 9.3.1 / kernel 7.0.14-32-pve | AMD Ryzen 5 7535HS, 12 vCPU | 14 GiB | 476.9 GB NVMe | Proxmox node `proxmox-laptop-asus-vivobooks14`; hosts VM 201; off-host backup target for beelink; battery charge capped at 80% (`battery-charge-limit.service`) |
+| `vivobook-flip14-fedora` (`192.168.152.12`) | Fedora Linux 43 | AMD Ryzen 7 4700U, 8 vCPU | 15 GiB | 476.9 GB NVMe | Private container registry, local CI runners, encrypted backup target, Proxmox QDevice (`corosync-qnetd`) |
 | `msi-desktop-win11` | Windows 11 | Intel Core i5-14400F, 16 logical CPU | 61 GiB | 931.5 GB NVMe | Operator/development workstation |
 | `msi-desktop-wsl-ubuntu` | Ubuntu 26.04.1 LTS on WSL2 (on `msi-desktop-win11`) | shared | shared | shared | Main development shell; repositories live here |
-| `mac-mini-macos` | macOS | Apple M6 | 16 GiB | — | Operator workstation; Time Machine client |
+| `mac-mini-macos` | macOS | Apple M6 | 16 GiB | — | Operator workstation; Time Machine client; never sleeps, restarts after power loss |
 
 The former standalone Ubuntu install on the MSI desktop
 (`bookchaowalit-MS-7D98`) was replaced by Windows 11 + WSL Ubuntu. The old
@@ -108,9 +108,12 @@ workstations. Company devices are deliberately not on this tailnet.
 | `weekly-guests` | Sun 03:30 | 110, 130 | `backup-vzdump` (beelink local disk) | keep-last 4 |
 | `weekly-guests-s14` | Sun 03:30 | 201 | `local` on `proxmox-laptop-asus-vivobooks14` | keep-last 4 |
 | `weekly-s14-to-beelink` | Sun 04:30 | 201 | `backup-beelink` (NFS 4.2 from beelink `/mnt/backup-vzdump/from-s14`) | keep-last 4 |
+| `weekly-beelink-to-s14` | Sun 05:00 | 110, 130 | `backup-s14` (NFS 4.2 from S14 thin LV `/mnt/backup-from-beelink`, 60 GiB) | keep-last 4 |
 
-All jobs use snapshot mode and zstd compression. VM 201 therefore has one copy
-on its own node and one on a different physical machine. The first run of each
+All jobs use snapshot mode and zstd compression. Every guest therefore has one
+copy on its own node and one on a different physical machine. beelink sets
+`tmpdir: /var/tmp` in `/etc/vzdump.conf` because unprivileged CT 110 cannot
+write its temporary directory on NFS. The first run of each
 job completed successfully on 2026-12-06.
 
 Other backups:
@@ -126,7 +129,7 @@ Other backups:
 |---|---|
 | Cluster name | `homelab` |
 | Members | 2 nodes: `beelink`, `proxmox-laptop-asus-vivobooks14` |
-| Corosync | Secure auth enabled; quorate with 2 votes |
+| Corosync | Secure auth enabled; 3 votes (2 nodes + QDevice on `vivobook-flip14-fedora`, TCP 5403 allowed only from the nodes); stays quorate with one node down |
 | Ceph | Not used |
 
 A two-node cluster is useful for central management but is not an HA
@@ -136,8 +139,12 @@ foundation. Do not enable Ceph or rely on it for irreplaceable data.
 
 - [x] Proxmox notifications: SMTP target `gmail` with matcher `homelab-alerts` (warning + error); built-in `default-matcher` disabled.
 - [ ] Replace or reseat the beelink network cable to reach 1 Gb/s.
-- [ ] Review Proxmox host firewall policy (still `ACCEPT`) and restrict
-      management ports to admin sources.
+- [x] Proxmox QDevice for a third quorum vote.
+- [x] Off-host copies of every guest backup.
+- [x] Host firewall rules: NFS/rpcbind only from the other node; netdata
+      (`19999`) only over Tailscale.
+- [ ] Proxmox host policy is still `ACCEPT`; restrict `22`/`8006` to admin
+      sources once admin addresses are fixed.
 - [ ] Review Fedora firewalld/Docker zone behaviour for registry `5000` and
       Cockpit `9090`.
 - [ ] Review router WAN forwarding.
