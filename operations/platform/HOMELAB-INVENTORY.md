@@ -167,6 +167,8 @@ foundation. Do not enable Ceph or rely on it for irreplaceable data.
 - [x] Proxmox notifications: SMTP target `gmail` with matcher `homelab-alerts` (warning + error); built-in `default-matcher` disabled.
       A second matcher `package-updates` emails when the daily update check
       finds new Proxmox packages.
+      A third matcher `system-mail` forwards mail sent to root on the nodes
+      (cron, smartd) to the same target.
 - [ ] Replace or reseat the beelink network cable to reach 1 Gb/s.
 - [x] Proxmox QDevice for a third quorum vote.
 - [x] Off-host copies of every guest backup.
