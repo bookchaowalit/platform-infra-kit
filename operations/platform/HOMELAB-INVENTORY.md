@@ -178,8 +178,9 @@ foundation. Do not enable Ceph or rely on it for irreplaceable data.
       (`19999`) only over Tailscale.
 - [ ] Proxmox host policy is still `ACCEPT`; restrict `22`/`8006` to admin
       sources once admin addresses are fixed.
-- [ ] Review Fedora firewalld/Docker zone behaviour for registry `5000` and
-      Cockpit `9090`.
+- [x] Fedora: Cockpit `9090` only over Tailscale (`tailscale0` in firewalld
+      zone `internal` with ssh + cockpit; removed from LAN zone
+      `FedoraServer`). Registry `5000` is LAN-bound and requires TLS + login.
 - [ ] Review router WAN forwarding.
 - [ ] Watch beelink `pve-root` usage: the R2 mirrors grow about 0.5 GB a day;
       move them to `/mnt/backup-vzdump` or shorten retention before it fills.
