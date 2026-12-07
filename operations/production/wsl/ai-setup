@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Install the AI tools used by prod-ai (subtitles, upscale, background removal)
+# into their own Python environment on WSL. Safe to run again (updates in place).
+#   ai-setup            install or update the venv and download the models
+#   ai-setup --check    show versions, the GPU each tool sees, and model files
+# Venv:   ~/.local/share/prod/ai-venv   (Python 3.12, managed by uv)
+# Models: ~/.cache/prod/models          (Whisper, Real-ESRGAN, rembg)
+set -euo pipefail
+export PATH="$HOME/.local/bin:$PATH"
+VENV="$HOME/.local/share/prod/ai-venv"
+MODELS="$HOME/.cache/prod/models"
+PY="$VENV/bin/python"
+TORCH_INDEX="${TORCH_INDEX:-https://download.pytorch.org/whl/cu129}"
+
+check() {
+  "$PY" - <<'EOF'
+import importlib.metadata as md
+for p in ("torch", "faster-whisper", "ctranslate2", "onnxruntime-gpu", "rembg", "spandrel"):
+    try:
+        print(f"{p:16} {md.version(p)}")
+    except md.PackageNotFoundError:
+        print(f"{p:16} MISSING")
+import torch, ctranslate2, onnxruntime
+print("torch cuda      ", torch.cuda.is_available(), torch.cuda.get_device_name(0) if torch.cuda.is_available() else "")
+print("ctranslate2 gpus", ctranslate2.get_cuda_device_count())
+print("onnxruntime     ", onnxruntime.get_available_providers())
+EOF
+  du -sh "$MODELS"/* 2>/dev/null || echo "no models yet in $MODELS"
+}
+if [ "${1:-}" = "--check" ]; then check; exit 0; fi
+
+mkdir -p "$(dirname "$VENV")" "$MODELS"
+[ -x "$PY" ] || uv venv --python 3.12 "$VENV"
+# Everything on CUDA 12: torch and torchvision from the CUDA 12.9 index bring the
+# cuBLAS 12 and cuDNN 9 wheels that ctranslate2 (Whisper) loads too.
+# onnxruntime-gpu 1.27 and later need CUDA 13, so rembg gets 1.26.
+uv pip install --python "$PY" --index-url "$TORCH_INDEX" torch torchvision
+uv pip install --python "$PY" faster-whisper "rembg[gpu]" "onnxruntime-gpu==1.26.*" spandrel pillow numpy
+check

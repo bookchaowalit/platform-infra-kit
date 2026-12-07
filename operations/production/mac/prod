@@ -12,6 +12,11 @@
 #                                          with frames and samples done
 #   prod log <job-name>                    show the job's log so far
 #   prod cancel <job-name>                 stop a waiting or running job
+#   prod ai <subs|upscale|rmbg> <project> [job-name] [KEY=VALUE...]
+#                                          AI tool over ~/art/inbox/<project> (push first),
+#                                          queued like run: subs = Thai subtitles .srt/.vtt
+#                                          (BURN=1 burns them in, SUB_LANG=en), upscale = 4x
+#                                          images (SCALE=2), rmbg = transparent cut-out PNG
 #   prod share [YYYY-MM-DD/job] [hours] [--compare YYYY-MM-DD/older-job] [--title TEXT]
 #                                          review page for a client: images, video and a
 #                                          before/after compare; the link expires (default
@@ -51,6 +56,18 @@ case "$cmd" in
     args=""
     for kv in "$@"; do args+=" $(printf '%q' "$kv")"; done
     ssh "$HOST" "~/.local/bin/prod-run ~/art/$dir/$base $name$args --detach" ;;
+  ai)
+    tool="${1:-}"; project="${2:-}"
+    case "$tool" in subs|upscale|rmbg) ;; *) echo "usage: prod ai <subs|upscale|rmbg> <project> [job-name] [KEY=VALUE...]" >&2; exit 2 ;; esac
+    [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "project: letters, digits, . _ - only (the folder you pushed)" >&2; exit 2; }
+    shift 2
+    name="$(printf '%s-%s' "$project" "$tool" | tr 'A-Z_' 'a-z-')"
+    if [ $# -gt 0 ] && [[ "$1" != *=* ]]; then name="$1"; shift; fi
+    [[ "$name" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || { echo "job name: lowercase letters, digits, . _ - only" >&2; exit 2; }
+    args=""
+    for kv in "$@"; do args+=" $(printf '%q' "$kv")"; done
+    ssh "$HOST" "[ -d ~/art/inbox/$project ] || { echo 'no folder ~/art/inbox/$project on WSL; first: prod push $project <files>' >&2; exit 2; }
+      ~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh $name TOOL=$tool PROJECT=$project$args --detach" ;;
   status)
     ssh "$HOST" "~/.local/bin/prod-status" ;;
   cancel)
@@ -75,5 +92,5 @@ case "$cmd" in
   log)
     ssh "$HOST" "journalctl --user -t prod-${1:?job name} --no-pager -o cat | tail -40" ;;
   *)
-    sed -n '2,20p' "$0" ;;
+    sed -n '2,25p' "$0" ;;
 esac
