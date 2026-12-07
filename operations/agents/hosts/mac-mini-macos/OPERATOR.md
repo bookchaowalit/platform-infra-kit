@@ -68,6 +68,7 @@ in R2 and here; `prod clean` lists what can go and deletes only with `--yes`
 (ask the owner first); `prod restore <job>` brings a cleaned job back from R2.
 `prod ai <subs|upscale|rmbg> <project>` runs an AI tool on the pushed files:
 Thai subtitles (`BURN=1` burns them in), 4x image upscale, background removal.
+After editing a `.srt`, `prod burn <project> <file.srt>` checks it and burns it in.
 `prod social <project> [TITLE='...']` makes 9:16, 1:1, 4:5 and 16:9 versions
 with the brand logo (`prod brand <name> logo.png [font.ttf]` sets up a kit).
 A job named `<project>/<shot>` gets a new version folder per run (v001,

@@ -40,6 +40,8 @@ prod cancel <job-name>              # stop a waiting or running job
 prod resume [job]                   # continue a stopped .blend frame range (default: latest)
 prod ai <subs|upscale|rmbg> <project> [job-name] [KEY=VALUE...]
                                     # AI tool over ~/art/inbox/<project> (see below)
+prod burn <project> <edited.srt|.vtt>... [KEY=VALUE...]
+                                    # check edited subtitles, then burn them in (see below)
 prod social <project> [job-name] [KEY=VALUE...]
                                     # social formats with logo and title (see below)
 prod brand [<name> [logo.png] [font.ttf] [KEY=VALUE...]]
@@ -81,6 +83,8 @@ On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
 - `prod-ai <subs|upscale|rmbg> <file|folder> <out>`: AI tools (see below),
   usually started as job `~/.local/share/prod/jobs/ai.sh` (`TOOL=`, `PROJECT=`).
   `ai-setup` installs or updates them; `ai-setup --check` shows versions and GPU.
+  `prod-ai burn <folder> <out>` burns edited subtitles into their videos;
+  `prod-ai subcheck <file>` checks an edited `.srt`/`.vtt` without a job.
 - `prod-brand [<name> [KEY=VALUE...]]`: lists brand kits or writes a kit's
   `brand.env` (trims the logo's transparent border, reads the font family).
 - `prod-versions [<project>[/<shot>]]`, `--latest [n]`, `--resolve <job>`: lists
@@ -200,7 +204,29 @@ the RTX 3050: 15 s of speech in 3 s (model load 4 s); 1280x720 to 5120x2880 in
   words and Whisper's word timestamps are pieces of words. Burned-in text uses
   Noto Sans Thai Bold, sized so a full line fits the width (9:16 included).
 - Whisper still misspells some Thai words (names, rare words): read the `.srt`
-  before burning it in, edit it, and burn the edited file with ffmpeg if needed.
+  before burning it in, edit it, and burn the edited file with `prod burn`.
+
+### Burning edited subtitles
+
+`prod pull clip1/subs`, edit `talk.srt` in any text editor, then
+`prod burn clip1 ~/Production/clip1/subs/v001/talk.srt`. The command copies
+the file to `~/art/inbox/clip1/`, checks it there and, if it is fine, queues
+job `clip1/burn` (a new version each time) that writes `talk_subs.mp4`, plus a
+clean `talk.srt` and `talk.vtt` made from the edited file.
+
+- The subtitle file pairs with the video of the same name (`talk.srt` →
+  `talk.mp4`); with one video in the folder, any name works. The job uses only
+  the files given to that `prod burn` (`SUBFILES=`), so older edits in the
+  inbox do not get in the way. The video must still be in the inbox (`prod
+  clean inbox` removes folders untouched for 30 days; push it again if so).
+- The check runs before anything is queued and names the line of each problem:
+  a time it cannot read (`00:01:02,500`; `.` instead of `,` is fine), an arrow
+  that is not `-->`, a subtitle that ends before it starts or is out of order,
+  or a time with no text. Overlaps and stray lines are only noted. The file may
+  be UTF-8 with or without BOM, or Thai TIS-620, with any line endings.
+- Same style as `BURN=1`: Noto Sans Thai Bold, sized so the longest line fits
+  the width (`MAXCHARS=38`, or the longest edited line if longer). NVENC, x264
+  when NVENC fails; the audio is copied.
 - Video upscaling is not included (frame by frame takes hours on this card).
 
 Installed by `wsl/ai-setup` into `~/.local/share/prod/ai-venv` (Python 3.12
