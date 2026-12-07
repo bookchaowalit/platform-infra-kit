@@ -41,7 +41,8 @@ Mac mini (`~/.config/agents/OPERATOR.md`) and the homelab inventory in the
   Alerts: failure mail via `offsite-backup-alert.service`; daily stale check
   `offsite-backup-check.timer` 12:00 (limit 30 h).
 - Host configs: `host-config-backup.timer` 05:30 -> `/mnt/backup-vzdump/host-configs/`
-  (beelink, asus-pve, fedora; hosts list `/etc/host-config-backup/hosts`). The
+  (beelink, asus-pve, fedora; the Mac mini pushes as user `hostcfgpush`; hosts list
+  `/etc/host-config-backup/hosts`). The
   archives hold secrets (shadow, host keys, `/etc/pve/priv`): never extract or
   print them outside a restore. Source: `operations/platform/host-config-backup/`.
 

@@ -45,6 +45,26 @@ and only leave beelink encrypted (off-site source `host-configs`).
 beelink's `/root/.ssh/known_hosts` holds the verified ed25519 keys of
 192.168.152.11 and .12 (the cluster-wide known_hosts is stale).
 
+## The Mac mini (push)
+
+The Mac has no SSH server, so it sends its own archive (`~/.ssh` and
+`~/.claude`, without caches, plugins and agent sockets; about 37 MB):
+
+- launchd job `com.bookchaowalit.host-config-push` runs
+  `~/.local/bin/host-config-push` daily at 05:00 (log
+  `~/Library/Logs/host-config-push.log`).
+- It connects as `hostcfgpush@192.168.152.10` with
+  `~/.ssh/host-config-push_ed25519`. On beelink that unprivileged user (home
+  `/var/lib/host-config-push`, password locked) has one key, limited to
+  `command="/usr/local/sbin/host-config-receive mac-mini",from="192.168.152.55,100.78.89.68",restrict`.
+  The receiver checks the archive (gzip intact, holds `backup-info.txt`,
+  at most 2 GiB) and leaves it in `incoming/`.
+- The hosts line `mac-mini push` makes `host-config-backup.sh` move it to
+  `host-configs/mac-mini/` (root, 600) at 05:30, and fail (mail) if no archive
+  arrived in the last 36 hours.
+- Root's `authorized_keys` on the Proxmox nodes is the cluster-wide
+  `/etc/pve/priv/authorized_keys`, which is why the Mac uses its own user.
+
 ## Install
 
 On beelink (root):
@@ -66,6 +86,24 @@ On Fedora (owner runs, needs sudo): install `host-config-collect` to
 
 Add `host-configs /mnt/backup-vzdump/host-configs` to
 `/etc/offsite-backup/sources`.
+
+For the Mac (receiver on beelink, then the Mac side):
+
+```bash
+install -m 755 host-config-receive /usr/local/sbin/
+useradd --system --home-dir /var/lib/host-config-push --create-home --shell /bin/bash hostcfgpush
+passwd -l hostcfgpush && chmod 700 /var/lib/host-config-push
+install -d -m 700 -o hostcfgpush -g hostcfgpush /var/lib/host-config-push/.ssh /var/lib/host-config-push/incoming
+# authorized_keys (600, owned by hostcfgpush): the restricted line above
+echo "mac-mini push" >> /etc/host-config-backup/hosts
+```
+
+```bash
+ssh-keygen -t ed25519 -N '' -C host-config-push@mac-mini -f ~/.ssh/host-config-push_ed25519
+install -m 755 host-config-push ~/.local/bin/
+sed "s|HOME_DIR|$HOME|g" com.bookchaowalit.host-config-push.plist > ~/Library/LaunchAgents/com.bookchaowalit.host-config-push.plist
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.bookchaowalit.host-config-push.plist
+```
 
 ## Restore
 

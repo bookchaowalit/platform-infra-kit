@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Daily push of ~/.ssh and ~/.claude to beelink (host-config-push). Install to
+     ~/Library/LaunchAgents/ with HOME_DIR replaced, then: launchctl bootstrap gui/$(id -u) <plist>
+     Source of truth: platform-infra-kit operations/platform/host-config-backup/. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.bookchaowalit.host-config-push</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>HOME_DIR/.local/bin/host-config-push</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>5</integer>
+    <key>Minute</key>
+    <integer>0</integer>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>HOME_DIR/Library/Logs/host-config-push.log</string>
+  <key>StandardErrorPath</key>
+  <string>HOME_DIR/Library/Logs/host-config-push.log</string>
+  <key>ProcessType</key>
+  <string>Background</string>
+</dict>
+</plist>

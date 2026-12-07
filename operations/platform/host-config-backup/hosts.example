@@ -1,4 +1,5 @@
-# <name> local | <user@address> [identity file]
+# <name> local | <user@address> [identity file] | push
 beelink local
 asus-pve root@192.168.152.11
 fedora root@192.168.152.12 /root/.ssh/host-config-backup_ed25519
+mac-mini push

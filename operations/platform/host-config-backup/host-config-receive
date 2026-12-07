@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Receive one configuration archive pushed by a machine that beelink cannot reach
+# (the Mac mini has no SSH server). Runs on beelink as the unprivileged user
+# "hostcfgpush" through a forced-command key:
+#   command="/usr/local/sbin/host-config-receive mac-mini",from="...",restrict ssh-ed25519 ...
+# Reads a gzip tar on stdin, checks it, and leaves it in ~hostcfgpush/incoming/.
+# host-config-backup.sh (root, 05:30) moves it into /mnt/backup-vzdump/host-configs/<name>/.
+# Source of truth: platform-infra-kit operations/platform/host-config-backup/.
+set -uo pipefail
+umask 077
+name="${1:-}"
+[[ "$name" =~ ^[a-z0-9][a-z0-9-]{0,62}$ ]] || { echo "bad name" >&2; exit 2; }
+MAX_BYTES=$((2 * 1024 * 1024 * 1024))
+dir="$HOME/incoming"
+mkdir -p "$dir"
+out="$dir/$name-config-$(date -u +%Y%m%dT%H%M%SZ).tar.gz"
+part="$out.part"
+trap 'rm -f "$part"' EXIT
+
+head -c $((MAX_BYTES + 1)) >"$part"
+size=$(stat -c %s "$part")
+if [ "$size" -gt "$MAX_BYTES" ]; then echo "rejected: larger than $MAX_BYTES bytes" >&2; exit 1; fi
+# (grep without -q reads the whole list: with pipefail, an early exit would fail tar.)
+if ! gzip -t "$part" 2>/dev/null || ! tar -tzf "$part" 2>/dev/null | grep -x 'backup-info.txt' >/dev/null; then
+  echo "rejected: not a valid archive" >&2; exit 1
+fi
+mv "$part" "$out"
+echo "stored $(basename "$out") ($size bytes)"

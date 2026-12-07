@@ -2,6 +2,7 @@
 # Nightly copy of each host's configuration to beelink (runs on beelink as root).
 # Hosts file, one per line:  <name> local
 #                            <name> <user@address> [identity file]
+#                            <name> push   (the host sends its own archive, e.g. the Mac)
 # For each host it runs host-config-collect (locally or over SSH), checks the archive,
 # stores it as <DEST>/<name>/<name>-config-<UTC time>.tar.gz and keeps KEEP_DAYS of them.
 # The off-site job copies <DEST> to Google Drive (source "host-configs").
@@ -12,6 +13,8 @@ HOSTS_FILE="${HOST_CONFIG_HOSTS:-/etc/host-config-backup/hosts}"
 DEST="${HOST_CONFIG_DEST:-/mnt/backup-vzdump/host-configs}"
 KEEP_DAYS="${KEEP_DAYS:-30}"
 COLLECT="${HOST_CONFIG_COLLECT:-/usr/local/sbin/host-config-collect}"
+PUSH_INCOMING="${HOST_CONFIG_PUSH_INCOMING:-/var/lib/host-config-push/incoming}"
+PUSH_MAX_AGE_HOURS="${PUSH_MAX_AGE_HOURS:-36}"
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 problems=()
@@ -29,6 +32,20 @@ while read -r name target identity extra; do
     problems+=("bad-line"); log "invalid hosts line: $name $target"; continue
   fi
   dir="$DEST/$name"; mkdir -p "$dir"
+  if [ "$target" = push ]; then
+    # The host pushes its own archive (host-config-push -> host-config-receive); file it
+    # here and fail if nothing new arrived within PUSH_MAX_AGE_HOURS.
+    for f in "$PUSH_INCOMING"/"$name"-config-*.tar.gz; do
+      [ -f "$f" ] || continue
+      install -m 600 -o root -g root "$f" "$dir/" && rm -f "$f" && log "$name: received $(basename "$f")"
+    done
+    newest="$(find "$dir" -maxdepth 1 -name "$name-config-*.tar.gz" -mmin -$((PUSH_MAX_AGE_HOURS * 60)) | sort | tail -n 1)"
+    if [ -z "$newest" ]; then
+      problems+=("push:$name"); log "$name: no archive pushed in the last $PUSH_MAX_AGE_HOURS h"; continue
+    fi
+    find "$dir" -maxdepth 1 -name "$name-config-*.tar.gz" -mtime +"$KEEP_DAYS" ! -path "$newest" -delete
+    continue
+  fi
   out="$dir/$name-config-$stamp.tar.gz"
   part="$out.part"
   if [ "$target" = local ]; then

@@ -1,5 +1,5 @@
 [Unit]
-Description=Nightly copy of the host configurations (beelink, asus-pve, fedora) to beelink
+Description=Nightly copy of the host configurations (hosts in /etc/host-config-backup/hosts) to beelink
 Wants=network-online.target
 After=network-online.target
 RequiresMountsFor=/mnt/backup-vzdump

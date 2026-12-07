@@ -163,12 +163,15 @@ Other backups:
   install steps: `operations/platform/offsite-backup/`.
   A failed run mails the owner (`OnFailure=`), and `offsite-backup-check.timer`
   (12:00) mails if the last good run is older than 30 hours.
-- Host configurations (beelink, asus-pve, fedora): `host-config-backup.timer`
+- Host configurations (beelink, asus-pve, fedora, Mac mini): `host-config-backup.timer`
   on beelink, nightly 05:30, stores a tar of `/etc`, `/usr/local`, `/root`,
   cron, `~/.config`, the package list and the Proxmox cluster database in
   `/mnt/backup-vzdump/host-configs/<host>/`, kept 30 days, and the off-site
   job copies it to Drive. Fedora is reached with a forced-command key
-  (`/root/.ssh/host-config-backup_ed25519`). Failures mail the owner.
+  (`/root/.ssh/host-config-backup_ed25519`). The Mac mini pushes `~/.ssh` and
+  `~/.claude` daily at 05:00 (launchd `com.bookchaowalit.host-config-push`) to
+  the restricted user `hostcfgpush` on beelink; no push in 36 h fails the job.
+  Failures mail the owner.
   Source: `operations/platform/host-config-backup/`.
 - Not a live backup: Fedora still holds an archive of encrypted copies of the
   retired local SQLite database under `~bookchaowalit/solo-empire-backups/`
