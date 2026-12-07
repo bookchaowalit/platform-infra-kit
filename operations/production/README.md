@@ -48,6 +48,10 @@ prod share [job] [hours] [--compare <older job>|prev|v001] [--title T]
                                     # expiring review link for a client (clipboard),
                                     # with a comment form (--no-comments: without)
 prod comments [job|--list]          # comments left on a shared job (default: latest share)
+prod storage                        # space used on WSL, in R2 and on the Mac
+prod clean [frames|local|inbox|versions|mac] [--days N] [--keep N] [--yes]
+                                    # list what can go; deletes only with --yes (see below)
+prod restore <job>                  # copy a cleaned job (or its frames) back to WSL from R2
 prod ls [n]                         # latest jobs
 prod pull [job]                     # copy output to ~/Production/<same path> (default: latest)
 ```
@@ -71,6 +75,9 @@ On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
   and saves them as `_comments.txt` in the job folder; the user timer
   `prod-comments.timer` runs `--poll` every 5 min and sends new ones to the
   phone.
+- `prod-storage`, `clean`, `--check`, `--in-r2 <job>`, `--restore <job>`:
+  storage report and cleanup (see below); `prod-storage.timer` runs
+  `--check` daily at 09:00.
 - `prod-ai <subs|upscale|rmbg> <file|folder> <out>`: AI tools (see below),
   usually started as job `~/.local/share/prod/jobs/ai.sh` (`TOOL=`, `PROJECT=`).
   `ai-setup` installs or updates them; `ai-setup --check` shows versions and GPU.
@@ -276,6 +283,43 @@ form, also for a new share of the same job.
 - To answer, comment on the same page (it shows your name), or send a new
   version and share it with `--compare prev`.
 
+## Storage and cleanup
+
+`prod storage` shows the WSL disk, renders per project or date (on WSL, how
+much of that is `frames/`, and in R2), the inbox, the AI model cache, the R2
+total, `~/Production` on the Mac, and what `prod clean` would free.
+
+`prod clean` only lists what it would delete and how much that frees; the same
+command with `--yes` deletes it. Rules (default: `frames local inbox`):
+
+| Rule | Deletes | Default age |
+|---|---|---|
+| `frames` | `frames/` of a job on WSL; the video and the frames stay in R2 | 14 days |
+| `local` | a whole job folder on WSL; it stays in R2 | 30 days |
+| `inbox` | `~/art/inbox/<project>` folders not changed since | 30 days |
+| `versions` | every version of a shot but the newest `--keep` (3), on WSL **and in R2**; only when named | any age |
+| `mac` | pulled copies in `~/Production` on the Mac; only when named | 30 days |
+
+- `--days N` overrides the age for the rules given (`0`: any age). Age is the
+  newest change in the folder, file ctime included, because `rsync -a` keeps
+  old modification times on files pushed today.
+- `frames` and `local` delete from WSL only when every file (except `_job.log`
+  and `_comments.txt`, which can change after the upload) is in R2 with the same
+  size, checked against one listing of the bucket. `mac` deletes only jobs in R2.
+- Jobs that are waiting, running or uploading are skipped, and `versions` skips
+  versions behind a review link that has not expired. A version that was never
+  uploaded is marked "the only copy" in the list.
+- `versions` is the only rule that deletes from R2. The beelink mirror
+  (`r2-buckets-mirror`) is copy-only, so it keeps a copy of what R2 deletes.
+- `prod restore <job>` copies a job back from R2 (for example the frames, to
+  edit or resume), and `prod pull <job>` does it by itself when the job is no
+  longer on WSL (name the version: `prod pull acme/anim/v002`).
+- `prod-storage.timer` (daily 09:00) sends a phone alert when WSL has less than
+  100 GB free, R2 holds more than 8 GB, or `prod clean` could free more than
+  20 GB. It never deletes. Limits and default ages can be changed in
+  `~/.config/prod/storage.env` (`MIN_FREE_GB`, `R2_WARN_GB`, `RECLAIM_WARN_GB`,
+  `FRAMES_DAYS`, `LOCAL_DAYS`, `INBOX_DAYS`, `KEEP_VERSIONS`).
+
 ## Examples
 
 - [`examples/dusk_sculpture.py`](examples/dusk_sculpture.py): a full Blender
@@ -302,10 +346,10 @@ verified against the vendor's published SHA-256 lists), not apt packages.
 Scripts, from this folder:
 
 ```bash
-install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-versions wsl/prod-comments wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
+install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
 install -D -m 644 wsl/prod_ai.py ~/.local/share/prod/prod_ai.py && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
-install -m 644 wsl/systemd/prod-comments.service wsl/systemd/prod-comments.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer   # on WSL
+install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```
 

@@ -329,6 +329,9 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
   `<job>/_review.html` in R2 with presigned links (72 h default, 7 days max).
   Reviewers' comments go to `<job>/_comments/NNN.json` through presigned PUT
   links; user timer `prod-comments.timer` (5 min) sends new ones to the phone.
+- `~/.local/bin/prod-storage`: storage report and cleanup (WSL copies only
+  once they are in R2); user timer `prod-storage.timer` (daily 09:00) alerts
+  below 100 GB free on WSL or above 8 GB in R2 (`~/.config/prod/storage.env`).
 - `~/.local/bin/prod-ai`: AI tools on the GPU (Whisper subtitles, Real-ESRGAN
   upscale, rembg cut-out) from `~/.local/share/prod/ai-venv` (installed by
   `ai-setup`); models in `~/.cache/prod/models` (about 4 GB).
