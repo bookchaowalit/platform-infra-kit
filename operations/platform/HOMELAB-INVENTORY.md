@@ -152,18 +152,20 @@ Other backups:
 
 - Mac mini → Time Machine on CT 110 (`smb://…@192.168.152.20/timemachine`),
   hourly; a file restore was tested successfully on 2026-12-06.
-- Second copy of the cloud backups on beelink (`pve-root`), both copy-only
+- Second copy of the cloud backups on beelink (backup disk `/mnt/backup-vzdump`
+  since 2026-12-07, before that `pve-root`), both copy-only
   with read-only R2 tokens (details: `platform-db-backup` runbook, "Second
   copy"):
-  - `db-backups-mirror.timer`, 03:30 → `/var/lib/db-backups-mirror`: the
+  - `db-backups-mirror.timer`, 03:30 → `/mnt/backup-vzdump/db-backups-mirror`: the
     age-encrypted nightly dumps of 45 database targets that Railway
     `ops-backups/db-backup` writes to R2 `db-backups`.
-  - `r2-buckets-mirror.timer`, 04:30 → `/var/lib/r2-buckets-mirror`: 13 other
+  - `r2-buckets-mirror.timer`, 04:30 → `/mnt/backup-vzdump/r2-buckets-mirror`: 13 other
     R2 buckets (data lake, media, bot state, art renders; `art-renders` added
     2026-12-07), listed in `/etc/r2-buckets-mirror/buckets`. `current/` shows
     12 folders because `platform-media` is still empty (checked 2026-12-07).
   - Together they grow about 0.5 GB a day (2026-12-06: 3.1 GB + 6.6 GB; root
-    filesystem 54 GB free).
+    filesystem 54 GB free). On 2026-12-07 they moved to the backup disk
+    (3.6 GB + 7.1 GB; 125 GB free there), which freed `pve-root`.
 - `msi-desktop-wsl-ubuntu` home directory → restic repository on beelink
   (`/mnt/backup-vzdump/wsl-restic`, SFTP as a dedicated `wslbackup` user that
   is limited to `internal-sftp` and one restricted key). A systemd user timer
@@ -400,8 +402,8 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
       zone `internal` with ssh + cockpit; removed from LAN zone
       `FedoraServer`). Registry `5000` is LAN-bound and requires TLS + login.
 - [ ] Review router WAN forwarding.
-- [ ] Watch beelink `pve-root` usage: the R2 mirrors grow about 0.5 GB a day;
-      move them to `/mnt/backup-vzdump` or shorten retention before it fills.
+- [x] Watch beelink `pve-root` usage: the R2 mirrors moved to `/mnt/backup-vzdump`
+      on 2026-12-07 (units require that mount); watch that disk instead.
 - [ ] Turn on TOTP two-factor login for the Proxmox web UI.
 - [ ] Five archived, nearly empty Neon projects have no backup
       (book-localcrm-prod, book-tracking-prod, trading-bot,
