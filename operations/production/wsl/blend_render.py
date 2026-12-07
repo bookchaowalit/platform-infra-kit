@@ -10,6 +10,7 @@ Settings come from the environment:
 
 import os
 import sys
+import time
 
 import bpy  # provided by Blender
 
@@ -45,6 +46,20 @@ for image in bpy.data.images:
         path = bpy.path.abspath(image.filepath)
         if path and not os.path.exists(path):
             print("MISSING", image.filepath)
+
+# Progress for prod-status: at most one line every 5 s, e.g.
+# "PROGRESS 12 Remaining: 00:17.20 | Mem: 117M | Sample 80/256".
+_last_progress = [0.0]
+
+
+def _progress(stats):
+    now = time.monotonic()
+    if "Sample" in stats and now - _last_progress[0] >= 5:
+        _last_progress[0] = now
+        print("PROGRESS", bpy.context.scene.frame_current, stats, flush=True)
+
+
+bpy.app.handlers.render_stats.append(_progress)
 
 render.image_settings.file_format = "PNG"
 frames = os.environ.get("FRAMES", "").strip()
