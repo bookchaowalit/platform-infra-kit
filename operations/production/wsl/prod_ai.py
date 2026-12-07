@@ -24,7 +24,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import urllib.request
 
 MODELS = pathlib.Path.home() / ".cache/prod/models"
 VIDEO = {".mp4", ".mov", ".mkv", ".webm", ".m4v"}
@@ -276,7 +275,10 @@ def esrgan_weights():
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".part")
         print(f"downloading {ESRGAN_URL}", flush=True)
-        urllib.request.urlretrieve(ESRGAN_URL, tmp)
+        subprocess.run(
+            ["curl", "-fsSL", "--proto", "=https", "-o", str(tmp), ESRGAN_URL],
+            check=True,
+        )
         digest = hashlib.sha256(tmp.read_bytes()).hexdigest()
         if digest != ESRGAN_SHA256:
             tmp.unlink()
