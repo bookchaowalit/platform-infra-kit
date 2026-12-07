@@ -54,6 +54,11 @@ prod storage                        # space used on WSL, in R2 and on the Mac
 prod clean [frames|local|inbox|versions|mac] [--days N] [--keep N] [--yes]
                                     # list what can go; deletes only with --yes (see below)
 prod restore <job>                  # copy a cleaned job (or its frames) back to WSL from R2
+prod post <project|social job> [--to ig,tiktok,fb,yt] [--caption TEXT|--caption-file FILE]
+          [--title TEXT] [--at 'YYYY-MM-DD HH:MM'|--now] [--private] [--ai] [--file STEM] [--yes]
+                                    # post a social job; asks first (see below)
+prod post channels|list [--days N]|cancel <post-id>
+prod post auth meta|youtube|tiktok  # connect an account (the owner, once)
 prod ls [n]                         # latest jobs
 prod pull [job]                     # copy output to ~/Production/<same path> (default: latest)
 ```
@@ -80,6 +85,9 @@ On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
 - `prod-storage`, `clean`, `--check`, `--in-r2 <job>`, `--restore <job>`:
   storage report and cleanup (see below); `prod-storage.timer` runs
   `--check` daily at 09:00.
+- `prod-post <job>`, `auth`, `channels`, `list`, `cancel`, `--tick`: posts a
+  social job straight to the Instagram, Facebook, YouTube and TikTok APIs (see
+  below); `prod-post.timer` runs `--tick` every minute to send scheduled posts.
 - `prod-ai <subs|upscale|rmbg> <file|folder> <out>`: AI tools (see below),
   usually started as job `~/.local/share/prod/jobs/ai.sh` (`TOOL=`, `PROJECT=`).
   `ai-setup` installs or updates them; `ai-setup --check` shows versions and GPU.
@@ -264,6 +272,101 @@ the Mac: `prod brand <name> logo.png [font.ttf] [COLOR=#FFF3E0] [LOGO_POS=tr]`;
 `prod brand` lists the kits. The kit named `default` is used when a job gives
 no `BRAND`; without one the job adds no logo and uses Noto Sans Thai.
 
+## Posting to social media
+
+`prod post` sends a `prod social` job straight to each platform's own API
+(`wsl/prod-post`, Python standard library only, no third-party service):
+Instagram and a Facebook Page through the Meta Graph API, YouTube through the
+YouTube Data API, TikTok through its Content Posting API. Scheduling is ours:
+a scheduled post waits on WSL and `prod-post.timer` sends it.
+
+### One-time setup (the owner)
+
+The apps, keys and sign-ins are the owner's: create them in the browser, write
+the files on WSL, and run `prod post auth ...` in a terminal on the Mac.
+`~/.config/prod/social/` holds them (mode 700); `prod-post` refuses a key file
+others can read and never prints a key or token.
+
+1. **Meta (Instagram + Facebook Page).** The Instagram account must be a
+   professional (business or creator) account linked to the Facebook Page.
+   At developers.facebook.com create an app (Business), note App ID and App
+   Secret (App settings > Basic) and write `~/.config/prod/social/meta.env`:
+   `META_APP_ID=...` and `META_APP_SECRET=...`, then `chmod 600` it.
+   `prod post auth meta` explains the rest: in Graph API Explorer pick the app,
+   add `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`,
+   `instagram_basic`, `instagram_content_publish`, `business_management`,
+   Generate Access Token and paste it (input is hidden). It is exchanged for a
+   Page token that does not expire; `--page <id>` picks one of several Pages.
+   While the app is in Development mode the posts may be seen only by the app's
+   own users: check the first real post and switch the app to Live if needed.
+2. **YouTube.** At console.cloud.google.com: a project, enable *YouTube Data
+   API v3*, OAuth consent screen (External) set to **In production** (in
+   Testing the sign-in expires after 7 days), then Credentials > OAuth client
+   ID > *Desktop app*. Write `~/.config/prod/social/youtube.env` with
+   `YT_CLIENT_ID=...` and `YT_CLIENT_SECRET=...` (`chmod 600`).
+   `prod post auth youtube` prints a Google link; open it on the Mac, sign in
+   with the channel's account and allow (Google warns the app is unverified:
+   Advanced > continue). The Mac command forwards port 8765 so the sign-in
+   comes back to WSL.
+3. **TikTok.** At developers.tiktok.com create an app with Login Kit (desktop,
+   redirect URI `http://127.0.0.1:8766/callback/`) and the Content Posting API
+   with Direct Post, scopes `user.info.basic` and `video.publish`. Write
+   `~/.config/prod/social/tiktok.env` with `TIKTOK_CLIENT_KEY=...` and
+   `TIKTOK_CLIENT_SECRET=...` (`chmod 600`), then `prod post auth tiktok`
+   (port 8766 is forwarded the same way). The sign-in lasts a year; the
+   24-hour access token is renewed by itself.
+4. `prod post channels` shows each account or what is missing.
+
+Until each platform audits the app (the owner applies on its developer site):
+
+- **YouTube** keeps every upload from an unaudited project **private**, and it
+  stays private (it cannot be made public later). A daily API quota also
+  limits uploads.
+- **TikTok** allows only "only me" posts (`--private`), and the TikTok account
+  itself must be private; a public post fails with a message saying so.
+
+### Posting
+
+```bash
+prod social launch TITLE='ประติมากรรมยามเย็น'          # make the formats first
+prod post launch --caption-file caption.txt             # only shows the plan
+prod post launch --to ig,fb --caption 'Dusk #art' --at '2026-12-08 19:00'
+prod post launch/social/v002 --to yt,tt --title 'Dusk Sculpture' --private --now
+prod post list                                          # recent and waiting posts
+prod post cancel 1208190012ab                           # drop what has not gone out
+```
+
+- `prod post <project>` is the latest `<project>/social` version; a version or
+  another social job can be named. A job with several sources needs
+  `--file <name>` (`talk` for `talk_9x16.mp4`). `--to` takes `ig`, `fb`, `yt`,
+  `tt` (default: every connected platform).
+- It first shows each platform, the file it gets and the caption. With `--now`
+  or `--at` (Bangkok time, 2 minutes to 180 days ahead) it then asks `Type yes
+  to send it`; without a terminal (or from an agent) it only shows, and `--yes`
+  sends. Without `--now`/`--at` it only shows.
+- Files: Instagram 9:16 video as a Reel, else 4:5 or 1:1 image; Facebook 16:9
+  video (else 4:5, 1:1, 9:16), 4:5 image; YouTube video only, 9:16 as a Short
+  when at most 3 minutes, else 16:9; TikTok 9:16 video only.
+- Instagram and Facebook fetch the file from R2 through a link valid for 3
+  hours, so the job must be in R2 (every job is, unless it failed to upload);
+  YouTube and TikTok get the file uploaded from WSL (TikTok in 32 MB parts).
+- `--private`: YouTube private, TikTok "only me"; Instagram and Facebook have
+  no private posts, so it refuses them. `--ai` sets YouTube's and TikTok's
+  AI-generated label. The YouTube title is `--title`, else the caption's first
+  line (1-100 characters, no `<` or `>`).
+- Checked before anything is sent: caption length (Instagram and TikTok 2200,
+  YouTube 5000, Facebook 60000), at most 30 hashtags on Instagram, the YouTube
+  title, a file each platform can use, the time.
+- Each platform is tried once and on its own: one failing does not stop the
+  others, and nothing is retried by itself. `prod post list` shows each part
+  as `queued`, `published` (with the link), `failed` (with the platform's
+  error) or `cancelled`. A part found still `sending` (WSL stopped mid-upload)
+  is marked failed, never sent again: check the app first.
+- Posts are kept as `~/.local/state/prod/posts/<id>.json`. `prod-post.timer`
+  (every minute) sends what is due and alerts the phone (`📣` with the link,
+  `⚠️` with the error). `prod post cancel <id>` drops the parts not sent yet;
+  a published post is deleted in the app.
+
 ## Sharing a job for review
 
 `prod share 2026-12-07/poster-v2 72 --compare 2026-12-07/poster-v1` builds one
@@ -372,10 +475,10 @@ verified against the vendor's published SHA-256 lists), not apt packages.
 Scripts, from this folder:
 
 ```bash
-install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
+install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/prod-post wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
 install -D -m 644 wsl/prod_ai.py ~/.local/share/prod/prod_ai.py && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
-install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer   # on WSL
+install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer prod-post.timer   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```
 
