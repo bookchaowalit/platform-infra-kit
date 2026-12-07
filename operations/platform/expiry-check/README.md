@@ -23,8 +23,20 @@ On 2026-12-07 every token in Infisical was checked for an end date (GitHub via t
 `BACKLOG_SYNC_GITHUB_TOKEN` (2027-02-24) and `CLOUDFLARE_PAGES_TOKEN` (2027-02-28). The other GitHub,
 Cloudflare and personal Vercel tokens have no end date. Two Cloudflare tokens no longer verify
 (`/cloudflare` `CLOUDFLARE_BILLING_API_TOKEN`, `/solo-empire` `CLOUDFLARE_API_TOKEN`): the owner
-decides whether to renew or remove them. Railway, Neon and Infisical tokens were not checked
-(no end-date API in this audit).
+decides whether to renew or remove them.
+
+The same day the rest was checked; none needs a `manual` line:
+
+- Railway account, workspace and project tokens have no end date (the dashboard sets none).
+- Neon API keys never expire; they stay valid until revoked (Neon docs, Manage API keys).
+- Infisical: both machine identities (`bookchaowalit`, `token-rotate-railway`) use Universal Auth
+  client secrets with TTL 0, which never expire (read from the identity API with the owner's CLI
+  session; no secret printed). Their access tokens are short-lived and renewed at each login.
+- Automation tokens signed by `empire-platform` are renewed by the `token-rotate` Railway cron
+  (heartbeat `token-rotate`); `accounts-web` is renewed by hand with
+  `platform-accounts-api/scripts/renew-web-token.sh` when `empire-monitor` warns 7 days ahead.
+
+If you create a client secret or token with an end date later, add its `manual` line then.
 
 ## What one run does
 
