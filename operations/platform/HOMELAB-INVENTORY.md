@@ -139,6 +139,15 @@ filesystems clean with `/home/dev` in 927 s (10 GB over NFS at 100 Mb/s).
 Run of the installed timer service the same day: 49 s, 209 s and 855 s, all
 passed, both heartbeats recorded.
 
+**Weekly expiry check (from 2026-12-07):** `expiry-check.timer` on beelink
+(Monday 09:00 Asia/Bangkok) looks up domain expiry (RDAP), the live TLS
+certificates, the key expiry of every untagged Tailscale node of the owner, and
+tokens listed by hand, and reports heartbeat `expiry-check` (`ok:false` when
+anything expires within 45/14/30/30 days). Source:
+`operations/platform/expiry-check/`; list in `/etc/expiry-check/items`. On
+2026-12-07: bookchaowalit.com 2028-07-07, scanpop.co 2027-07-16, first
+Tailscale key 2027-05-27; the servers have key expiry disabled.
+
 Other backups:
 
 - Mac mini → Time Machine on CT 110 (`smb://…@192.168.152.20/timemachine`),
@@ -362,6 +371,8 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
 - [x] Off-host copies of every guest backup.
 - [x] Restore test of a guest backup (VM 130).
 - [x] Monthly automated restore drill of every guest (installed 2026-12-07; first scheduled run 2027-01-06; heartbeats `restore-drill-beelink`, `restore-drill-asus-pve`).
+- [x] Weekly warning before domains, certificates, Tailscale keys and listed tokens expire (installed 2026-12-07; heartbeat `expiry-check`).
+- [ ] List every API token that has an end date in `/etc/expiry-check/items` on beelink (`manual` lines).
 - [x] Nightly encrypted backup of the WSL home directory.
 - [x] Host firewall rules: NFS/rpcbind only from the other node; netdata
       (`19999`) only over Tailscale.

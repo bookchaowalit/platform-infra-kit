@@ -1,0 +1,22 @@
+# /etc/expiry-check/items: what to watch. One per line:
+#   <kind> <target> [warn=<days>] [other options]
+# Default warning windows: domain 45 d, tls 14 d, tailscale 30 d, manual 30 d.
+
+# Domains (RDAP). .co is not in the IANA RDAP list, so it names its server.
+domain bookchaowalit.com                                   # Cloudflare Registrar
+domain scanpop.co rdap=https://rdap.registry.co/co/        # GoDaddy
+
+# TLS certificates. Cloudflare and Let's Encrypt renew them by themselves,
+# so a warning here means the automatic renewal is broken.
+tls bookchaowalit.com
+tls monitor.bookchaowalit.com
+tls scanpop.co
+
+# Tailscale node keys: every untagged node of the owner that has key expiry on.
+# ignore=<host>,<host> skips nodes on purpose.
+tailscale *
+
+# Tokens and keys whose expiry cannot be read automatically. Add one line when
+# you create a token with an end date:
+#   manual <name> <YYYY-MM-DD> [warn=<days>] <how to renew, free text>
+# manual github-pat-dispatch 2027-03-01 GitHub > Settings > Developer settings > PATs; update GITHUB_DISPATCH_TOKEN in platform-jobs-worker
