@@ -1,0 +1,11 @@
+[Unit]
+Description=Guest restore drill: first Wednesday of the month, 10:00 Asia/Bangkok
+
+[Timer]
+# Away from the Sunday vzdump jobs (03:30-05:00) and the nightly copies (02:30-06:00).
+OnCalendar=Wed *-*-01..07 10:00:00 Asia/Bangkok
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

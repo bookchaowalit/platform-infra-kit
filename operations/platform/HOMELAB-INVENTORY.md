@@ -126,6 +126,19 @@ temporary VMID with a new MAC address; `fsck -n` was clean, and the Minecraft
 world in the restored disk matched the live server. The temporary VM was then
 destroyed.
 
+**Monthly restore drill (from 2026-12-07):** `guest-restore-drill.timer` on
+each node (first Wednesday 10:00 Asia/Bangkok) restores the newest **off-host**
+archive of each guest to a throwaway ID (`990000 + vmid`, never started),
+replays the journal and runs `e2fsck -fn` on every ext4 filesystem, checks
+`/etc/hostname` and key paths, destroys it, and reports heartbeats
+`restore-drill-beelink` (CT 110, VM 130) and `restore-drill-asus-pve`
+(VM 201). Source: `operations/platform/guest-restore-drill/`.
+First run by hand 2026-12-07 (off-host copies of 2026-12-06): CT 110 1 filesystem
+clean in 50 s, VM 130 2 filesystems clean with `level.dat` in 208 s, VM 201 2
+filesystems clean with `/home/dev` in 927 s (10 GB over NFS at 100 Mb/s).
+Run of the installed timer service the same day: 49 s, 209 s and 855 s, all
+passed, both heartbeats recorded.
+
 Other backups:
 
 - Mac mini → Time Machine on CT 110 (`smb://…@192.168.152.20/timemachine`),
@@ -346,6 +359,7 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
 - [x] Proxmox QDevice for a third quorum vote.
 - [x] Off-host copies of every guest backup.
 - [x] Restore test of a guest backup (VM 130).
+- [x] Monthly automated restore drill of every guest (installed 2026-12-07; first scheduled run 2027-01-06; heartbeats `restore-drill-beelink`, `restore-drill-asus-pve`).
 - [x] Nightly encrypted backup of the WSL home directory.
 - [x] Host firewall rules: NFS/rpcbind only from the other node; netdata
       (`19999`) only over Tailscale.
