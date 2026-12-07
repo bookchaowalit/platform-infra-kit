@@ -37,6 +37,7 @@ prod versions [project[/shot]]      # projects, shots and versions on WSL
 prod status                         # jobs waiting for the GPU, running or uploading (frames, samples)
 prod log <job-name>                 # job log so far
 prod cancel <job-name>              # stop a waiting or running job
+prod resume [job]                   # continue a stopped .blend frame range (default: latest)
 prod ai <subs|upscale|rmbg> <project> [job-name] [KEY=VALUE...]
                                     # AI tool over ~/art/inbox/<project> (see below)
 prod social <project> [job-name] [KEY=VALUE...]
@@ -143,6 +144,27 @@ and render pink. File names must be letters, digits, `.`, `_` and `-` only.
 
 Measured 2026-12-07: a 48-frame 480x270 test at 32 samples, 55 s; a 960x540
 still at 64 samples, 4 s.
+
+## Resuming a stopped render
+
+A `.blend` frame range that stopped part way (cancelled, Blender crashed, WSL
+or Windows restarted) can continue from where it stopped instead of starting
+again: `prod resume <job>` (default: the latest job). The failure alert ends
+with the exact command, e.g. `prod resume acme/anim/v002`.
+
+- Every new job writes `_job.env` in its folder: the script, the job name, the
+  settings and, for a `.blend`, the scene's SHA-256. `prod-run --resume <job
+  folder under ~/art/renders>` reads it and queues the same job again, into the
+  same folder and version, labelled "(resumed)".
+- `blend_render.py` with `PROD_RESUME=1` deletes frames that were cut off while
+  being written (a PNG without its `IEND` end marker), keeps the finished ones
+  and turns off overwrite, so Blender renders only the missing frames. The mp4
+  is then made from all frames.
+- A job fails with "Blender stopped before the last frame" when Blender exits
+  without reaching the end of the range, so a crash is never uploaded as done.
+- Limits: `.blend` jobs only; the scene file must be unchanged (otherwise start
+  a new run, which gets a new version); a resume takes no settings; jobs made
+  before `_job.env` existed cannot resume.
 
 ## AI tools
 

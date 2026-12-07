@@ -11,6 +11,9 @@
 #                                          Job name <project>/<shot>: each run is a new
 #                                          version, <project>/<shot>/v001, v002 ...; a plain
 #                                          <name> goes to <YYYY-MM-DD>/<name>
+#   prod resume [job]                      carry on a .blend frame job that stopped
+#                                          (cancelled, crashed, WSL restarted): keeps
+#                                          the frames done, renders the rest, then the video
 #   prod versions [<project>[/<shot>]]     projects, shots and their versions
 # A job is YYYY-MM-DD/name, project/shot/v002, or project/shot (= its latest version).
 #   prod status                            jobs waiting for the GPU, running or uploading,
@@ -64,6 +67,11 @@ case "$cmd" in
   ls)
     [[ "${1:-10}" =~ ^[0-9]+$ ]] || { echo "usage: prod ls [n]" >&2; exit 2; }
     latest "${1:-10}" ;;
+  resume)
+    job="${1:-$(latest)}"
+    check_job "$job"
+    job="$(ssh "$HOST" "~/.local/bin/prod-versions --resolve $job")"
+    ssh "$HOST" "~/.local/bin/prod-run --resume $job --detach" ;;
   versions)
     target="${1:-}"
     [ -z "$target" ] || [[ "$target" =~ ^$part(/$part)?$ ]] || { echo "usage: prod versions [<project>[/<shot>]]" >&2; exit 2; }
