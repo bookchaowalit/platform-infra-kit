@@ -107,6 +107,9 @@ Mail to root goes through `proxmox-mail-forward`, the notification matcher
 - `offsite-backup-check.timer` (daily 12:00 Asia/Bangkok) mails "off-site backup is
   STALE" when the last good run is older than 30 h (`OFFSITE_MAX_AGE_HOURS`), which
   also catches a timer that never ran. A run still in progress is not reported.
+  A stale check exits 1, and the unit reports every check to the uptime monitor as
+  heartbeat `offsite-backup` (`../job-heartbeat/`; late after 26 h, so a check that
+  stops running alerts too). Install `/usr/local/bin/job-heartbeat` first.
 - Test: `/usr/local/bin/offsite-backup-alert.sh test`
 
 Install (with the files above):

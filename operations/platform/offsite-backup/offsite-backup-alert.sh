@@ -3,7 +3,8 @@
 # proxmox-mail-forward -> notification matcher "system-mail" -> SMTP target "gmail".
 #   offsite-backup-alert.sh failed   run by OnFailure= of offsite-backup.service
 #   offsite-backup-alert.sh check    run daily by offsite-backup-check.timer:
-#                                    mails only if the last good run is too old
+#                                    mails only if the last good run is too old, then
+#                                    exits 1 (heartbeat offsite-backup reports it)
 #   offsite-backup-alert.sh test     sends a test mail
 # Source of truth: platform-infra-kit operations/platform/offsite-backup/.
 set -uo pipefail
@@ -49,3 +50,6 @@ esac
   journalctl -u offsite-backup.service -n 25 --no-pager -o short-iso 2>/dev/null
   printf '\nRunbook: platform-infra-kit operations/platform/offsite-backup/README.md\n'
 } | /usr/sbin/sendmail -t
+# check: the backup is stale, so this run fails (the unit reports it to the uptime monitor).
+[ "$mode" = check ] && exit 1
+exit 0
