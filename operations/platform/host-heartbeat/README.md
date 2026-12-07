@@ -7,10 +7,10 @@ went stale (26-30 h), and nothing noticed a dead asus-pve. The node mails
 (Proxmox notifications) cannot report a node that is off or offline, so the
 alert has to come from outside.
 
-| Node | Heartbeat | Extra mounts checked |
-|---|---|---|
-| beelink | `host-beelink` | `/mnt/backup-vzdump`, `/mnt/pve/backup-s14` |
-| asus-pve | `host-asus-pve` | `/mnt/backup-from-beelink`, `/mnt/pve/backup-beelink` |
+| Node | Heartbeat | Extra mounts checked | Guests that must run |
+|---|---|---|---|
+| beelink | `host-beelink` | `/mnt/backup-vzdump`, `/mnt/pve/backup-s14` | VM 130 (Minecraft), CT 110 (files) |
+| asus-pve | `host-asus-pve` | `/mnt/backup-from-beelink`, `/mnt/pve/backup-beelink` | VM 201 (freelance dev) |
 
 ## What it reports
 
@@ -19,7 +19,14 @@ alert has to come from outside.
 
 - `unit:<name>`: a failed systemd unit (this unit is left out);
 - `disk:<mount>-<n>pct`: root or an extra mount at or over `DISK_LIMIT` (90 %);
-- `disk:<mount>-not-mounted` / `-unreadable`: a listed mount is missing or hangs (20 s limit).
+- `disk:<mount>-not-mounted` / `-unreadable`: a listed mount is missing or hangs (20 s limit);
+- `guest:<vm|ct><id>-<state>`: a guest in `EXPECT_GUESTS` is not running (`-stopped`, `-paused`,
+  `-missing` when it does not exist on this node; `guest:bad-config` for an entry that is not
+  `vm:<id>` or `ct:<id>`). Added 2026-12-07: before, a stopped Minecraft VM alerted nobody and a
+  stopped CT 110 showed up only as stale backups after 26 h. Nightly vzdump uses snapshot mode, so
+  backups do not stop guests. To stop a guest on purpose, remove it from `EXPECT_GUESTS` first.
+
+Tests (fake systemctl, qm, pct and curl): `bash host-heartbeat_test.sh`.
 
 The monitor sends Telegram:
 

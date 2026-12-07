@@ -2,7 +2,8 @@
 # Tell the uptime monitor (Worker solo-empire-monitor) that this Proxmox node is alive.
 # Run every 30 min by host-heartbeat.timer. Reports heartbeat $HEARTBEAT_JOB (host-beelink,
 # host-asus-pve). ok:false names what is wrong in `failed` ([a-z0-9:-] only, same contract as the
-# backup jobs): failed systemd units (unit:<name>) and full disks (disk:<mount>). The monitor alerts
+# backup jobs): failed systemd units (unit:<name>), full disks (disk:<mount>) and guests that are
+# not running (guest:<vm|ct><id>-<state>). The monitor alerts
 # after two failed runs in a row, and when no report arrives for 2-4 h (node down, network down).
 # Source of truth: platform-infra-kit operations/platform/host-heartbeat/.
 set -uo pipefail
@@ -39,6 +40,19 @@ for m in / ${EXTRA_MOUNTS:-}; do
   use="$(timeout 20 df --output=pcent "$m" 2>/dev/null | tail -1 | tr -dc 0-9)"
   if [ -z "$use" ]; then problems+=("disk:$label-unreadable")
   elif [ "$use" -ge "$DISK_LIMIT" ]; then problems+=("disk:$label-${use}pct"); fi
+done
+
+# Guests that must be running (EXPECT_GUESTS="vm:130 ct:110"). A stopped or missing guest is
+# guest:<vm|ct><id>-<state>. Nightly vzdump runs in snapshot mode, so backups do not stop guests;
+# stopping one on purpose: take it out of EXPECT_GUESTS in the env file first.
+for g in ${EXPECT_GUESTS:-}; do
+  kind="${g%%:*}" id="${g#*:}"
+  case "$kind:$id" in
+    vm:[0-9]*) st="$(timeout 20 qm status "$id" 2>/dev/null | awk '{print $2}')" ;;
+    ct:[0-9]*) st="$(timeout 20 pct status "$id" 2>/dev/null | awk '{print $2}')" ;;
+    *) problems+=("guest:bad-config"); continue ;;
+  esac
+  [ "$st" = running ] || problems+=("guest:$kind${id//[^0-9]/}-${st:-missing}")
 done
 
 failed_json=""
