@@ -44,6 +44,13 @@ in a git repo stops, Codex reviews the diff and blocks on [P0]-[P2] findings
 (at most 2 rounds per repo). `CODEX_REVIEW_STOP=off` disables it. Codex CLI
 comes from Homebrew (`brew upgrade codex`) and shares the Codex app's login.
 
+## Browser on this Mac
+
+Whenever a task needs a browser (opening a site, docs, a dashboard, a dev
+server), use the owner's real Chrome on this Mac: in Claude Code, the Claude in
+Chrome tools (`mcp__claude-in-chrome__*`), not the app's built-in browser pane.
+If Chrome is not connected, say so and ask before using another browser.
+
 ## Exceptions to the hub rules on this Mac
 
 - **Conversation diary:** the hub's "Conversation diary requirement" does not
