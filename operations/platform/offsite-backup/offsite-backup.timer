@@ -1,0 +1,10 @@
+[Unit]
+Description=Nightly off-site copy, 06:00 Asia/Bangkok (after the R2 mirrors and the Sunday vzdump jobs)
+
+[Timer]
+OnCalendar=*-*-* 23:00:00 UTC
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

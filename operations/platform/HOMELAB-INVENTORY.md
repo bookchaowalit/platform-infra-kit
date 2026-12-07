@@ -149,6 +149,18 @@ Other backups:
   repository password is kept on WSL (`~/.config/restic/beelink.pass`) and a
   copy is in the Mac mini login Keychain (item "restic: WSL backup on
   beelink"); without it the backups cannot be read.
+- Off-site copy (third copy) on Google Drive, from beelink:
+  `offsite-backup.timer` nightly 06:00 runs `/usr/local/bin/offsite-backup.sh`,
+  which mirrors the vzdump archives of all guests (VM 201 included, owner
+  approved 2026-12-07), the WSL restic repository, and both R2 mirrors to the
+  owner's Google Drive (5 TiB), encrypted with rclone `crypt` (contents and
+  names). Changed or deleted files are kept 35 days under `versions/`.
+  Config `/etc/offsite-backup/` (root only); OAuth client
+  `rclone-beelink-offsite` in Google Cloud project `homelab-rclone-516918`,
+  scope `drive.file`, app published (consent pages:
+  `bookchaowalit.github.io/rclone-homelab`). The crypt password is in the
+  owner's password manager; without it the copy cannot be read. Source and
+  install steps: `operations/platform/offsite-backup/`.
 - Not a live backup: Fedora still holds an archive of encrypted copies of the
   retired local SQLite database under `~bookchaowalit/solo-empire-backups/`
   (ciphertext only, 2026-08-20 to 2026-09-09). The job that wrote them

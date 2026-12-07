@@ -33,6 +33,11 @@ Mac mini (`~/.config/agents/OPERATOR.md`) and the homelab inventory in the
   `/var/lib/db-backups-mirror` (age-encrypted DB dumps, no key here) and
   `r2-buckets-mirror.timer` 04:30 → `/var/lib/r2-buckets-mirror`. They grow
   ~0.5 GB/day; watch `df -h /`. Runbook: `platform-db-backup` repo, "Second copy".
+- Off-site copy: `offsite-backup.timer` 06:00 -> Google Drive (rclone `crypt`
+  over remote `gdrive`, scope `drive.file`). Sources in
+  `/etc/offsite-backup/sources`; result in `/var/lib/offsite-backup/last-run`.
+  Never print `/etc/offsite-backup/rclone.conf` (OAuth token, crypt password).
+  Source: `platform-infra-kit` `operations/platform/offsite-backup/`.
 
 ## Alerts
 

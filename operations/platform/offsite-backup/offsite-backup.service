@@ -1,0 +1,13 @@
+[Unit]
+Description=Off-site encrypted copy of the homelab backups to Google Drive
+Wants=network-online.target
+After=network-online.target
+# Not configured yet (the owner runs rclone config): do nothing rather than fail every night.
+ConditionPathExists=/etc/offsite-backup/rclone.conf
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/offsite-backup.sh
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=12h
