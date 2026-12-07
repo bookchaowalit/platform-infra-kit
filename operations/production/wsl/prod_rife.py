@@ -134,6 +134,9 @@ class Rife:
     """Make in-between frames for (1, 3, h, w) tensors with values 0-1."""
 
     def __init__(self, weights, h, w, scale=1.0, device="cuda", dtype=torch.float16):
+        # weights_only=True: tensors only, no code from the pickle; the file is also
+        # pinned by SHA-256 in prod_ai.py before it gets here.
+        # nosemgrep: trailofbits.python.pickles-in-pytorch.pickles-in-pytorch
         state = torch.load(weights, map_location="cpu", weights_only=True)
         state = {
             k.replace("module.", ""): v for k, v in state.items() if "module." in k
