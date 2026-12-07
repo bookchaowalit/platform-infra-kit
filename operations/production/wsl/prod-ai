@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Run an AI tool on the WSL GPU (see ~/.local/share/prod/prod_ai.py for settings).
+#   prod-ai subs|upscale|rmbg <file|folder> <out-folder>
+# Usually started as a queued job: prod-run ~/.local/share/prod/jobs/ai.sh <job-name>
+#   TOOL=subs PROJECT=<inbox folder> [KEY=VALUE...]   (from the Mac: prod ai ...)
+# Install or update the tools first with: ai-setup
+set -euo pipefail
+VENV="$HOME/.local/share/prod/ai-venv"
+[ -x "$VENV/bin/python" ] || { echo "AI tools not installed; run ai-setup" >&2; exit 1; }
+# CUDA libraries from the pip wheels (cuBLAS, cuDNN ...) for ctranslate2 and onnxruntime.
+site="$("$VENV/bin/python" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
+libs="$(find "$site/nvidia" -maxdepth 2 -type d -name lib 2>/dev/null | paste -sd:)"
+export LD_LIBRARY_PATH="${libs}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export HF_HOME="$HOME/.cache/prod/models/huggingface"
+export PYTHONUNBUFFERED=1 TQDM_DISABLE=1   # no download progress bars in job logs
+# onnxruntime prints a harmless warning on WSL (no /sys/class/drm GPU entry): drop it.
+exec "$VENV/bin/python" "$HOME/.local/share/prod/prod_ai.py" "$@" 2> >(grep --line-buffered -v 'device_discovery.cc' >&2)

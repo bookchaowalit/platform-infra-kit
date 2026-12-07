@@ -62,6 +62,8 @@ are reviewed here in Final Cut Pro, Pixelmator Pro or QuickTime. From this Mac:
 send a phone alert (ntfy) when done or failed. `prod share <date/job> [hours]
 [--compare <date/older-job>]` makes an expiring review link for a client
 (default 72 h, max 7 days; anyone with the link can view those files).
+`prod ai <subs|upscale|rmbg> <project>` runs an AI tool on the pushed files:
+Thai subtitles (`BURN=1` burns them in), 4x image upscale, background removal.
 Every job uploads to the private R2 bucket `art-renders`. How-to, tools and
 example jobs: `platform-infra-kit` repo, `operations/production/README.md`.
 

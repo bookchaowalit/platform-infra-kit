@@ -35,6 +35,8 @@ prod run <job> <job-name> [KEY=VALUE...]  # copy a .blend, .py or .sh job to WSL
 prod status                         # jobs waiting for the GPU, running or uploading (frames, samples)
 prod log <job-name>                 # job log so far
 prod cancel <job-name>              # stop a waiting or running job
+prod ai <subs|upscale|rmbg> <project> [job-name] [KEY=VALUE...]
+                                    # AI tool over ~/art/inbox/<project> (see below)
 prod share [YYYY-MM-DD/job] [hours] [--compare YYYY-MM-DD/older] [--title T]
                                     # expiring review link for a client (clipboard)
 prod ls [n]                         # latest jobs
@@ -55,6 +57,9 @@ On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
   `.blend` jobs; logs a `PROGRESS` line (frame, samples, time left) every 5 s.
 - `prod-share <YYYY-MM-DD/job> [--hours N] [--compare <older job>] [--title T]`:
   review page in R2 (see below); prints its link.
+- `prod-ai <subs|upscale|rmbg> <file|folder> <out>`: AI tools (see below),
+  usually started as job `~/.local/share/prod/jobs/ai.sh` (`TOOL=`, `PROJECT=`).
+  `ai-setup` installs or updates them; `ai-setup --check` shows versions and GPU.
 - `prod-status`: waiting, running and uploading jobs, from
   `~/.cache/prod/state/` (left-over entries of killed jobs are dropped).
 - `prod-notify "<message>"`: phone alert, called by `prod-run` when a job ends
@@ -107,6 +112,37 @@ and render pink. File names must be letters, digits, `.`, `_` and `-` only.
 Measured 2026-12-07: a 48-frame 480x270 test at 32 samples, 55 s; a 960x540
 still at 64 samples, 4 s.
 
+## AI tools
+
+`prod push <project> <files>` first, then `prod ai <tool> <project>`. The job is
+named `<project>-<tool>` unless a name follows the project, queues for the GPU
+like any other job, and uploads to R2.
+
+| Tool | Does | Settings | Output |
+|---|---|---|---|
+| `subs` | Subtitles for each video or audio file, faster-whisper `large-v3` (int8 on the GPU) | `SUB_LANG=th` (default; `en`, `auto` ...), `BURN=1` also burns them into the video, `MAXCHARS=38`, `MODEL=large-v3-turbo` | `<name>.srt`, `<name>.vtt`, `<name>_subs.mp4` |
+| `upscale` | 4x sharper images, Real-ESRGAN x4plus (fp16, tiled) | `SCALE=2`, `TILE=384` (lower if the GPU runs out of memory) | `<name>_x4.png` |
+| `rmbg` | Transparent cut-out, rembg BiRefNet (onnxruntime on CUDA) | `RMBG_MODEL=isnet-general-use` (smaller, faster) | `<name>_cutout.png` |
+
+All tools take `ONLY='<glob>'` to process some files of the folder. Measured on
+the RTX 3050: 15 s of speech in 3 s (model load 4 s); 1280x720 to 5120x2880 in
+12 s; a 1280x720 cut-out in 2-3 s (model load 3 s).
+
+- Subtitle lines break only at spaces or pauses: Thai has no spaces between
+  words and Whisper's word timestamps are pieces of words. Burned-in text uses
+  Noto Sans Thai Bold, sized so a full line fits the width (9:16 included).
+- Whisper still misspells some Thai words (names, rare words): read the `.srt`
+  before burning it in, edit it, and burn the edited file with ffmpeg if needed.
+- Video upscaling is not included (frame by frame takes hours on this card).
+
+Installed by `wsl/ai-setup` into `~/.local/share/prod/ai-venv` (Python 3.12
+from uv). Everything uses CUDA 12: torch and torchvision from the PyTorch
+`cu129` index bring the cuBLAS 12 and cuDNN 9 wheels that ctranslate2 needs;
+`onnxruntime-gpu` stays at 1.26 because 1.27 and later need CUDA 13. `prod-ai`
+puts those wheel libraries on `LD_LIBRARY_PATH`. Models download on first use
+to `~/.cache/prod/models` (Whisper large-v3 3 GB, BiRefNet 1 GB, Real-ESRGAN
+64 MB, checked against its SHA-256).
+
 ## Sharing a job for review
 
 `prod share 2026-12-07/poster-v2 72 --compare 2026-12-07/poster-v1` builds one
@@ -153,8 +189,9 @@ verified against the vendor's published SHA-256 lists), not apt packages.
 Scripts, from this folder:
 
 ```bash
-install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
+install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
+install -D -m 644 wsl/prod_ai.py ~/.local/share/prod/prod_ai.py && install -D -m 755 wsl/jobs/ai.sh ~/.local/share/prod/jobs/ai.sh && ai-setup   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```
 
