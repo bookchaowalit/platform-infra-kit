@@ -17,11 +17,13 @@ FAKE
 cat >"$T/infisical" <<'FAKE'
 #!/usr/bin/env bash
 echo infisical >>"$FAKE/calls"
+[ -n "${INFISICAL_PROJECT_ID:-}" ] || { echo 'no project' >&2; exit 1; }
 while [ "$1" != -- ]; do shift; done; shift
 HEARTBEAT_TOKEN=from-infisical exec "$@"
 FAKE
 chmod +x "$T/curl" "$T/infisical"
-export FAKE=$T PATH="$T:$PATH" JOB_HEARTBEAT_ENV="$T/env"
+printf 'export INFISICAL_PROJECT_ID=proj-test\n' >"$T/profile"
+export FAKE=$T PATH="$T:$PATH" JOB_HEARTBEAT_ENV="$T/env" JOB_HEARTBEAT_PROFILE="$T/profile"
 run() { rm -f "$T/config" "$T/argv" "$T/calls"; env "$@" bash "$SCRIPT" demo-job 2>&1; echo "rc=$?"; }
 body() { grep -A1 '^-d$' "$T/argv" | tail -1; }
 

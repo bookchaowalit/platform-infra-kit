@@ -10,7 +10,9 @@
 #   1. HEARTBEAT_TOKEN in the environment;
 #   2. the HEARTBEAT_TOKEN= line of $JOB_HEARTBEAT_ENV (default /etc/host-heartbeat/env), read
 #      with sed, never sourced;
-#   3. Infisical /monitoring (`infisical run`), when infisical is on PATH (WSL).
+#   3. Infisical /monitoring (`infisical run`), when infisical is on PATH (WSL). The project comes from
+#      ~/.config/solo-empire/environment.sh (INFISICAL_PROJECT_ID), read as wsl-backup does: a systemd
+#      unit has no login shell and no .infisical.json in its working directory.
 # The token never reaches argv or the output: curl reads the header from a config on stdin.
 # Always exits 0, so a monitor outage never marks the job failed.
 # JOB_HEARTBEAT_DRY=1 prints the body instead of sending it (tests).
@@ -60,6 +62,9 @@ fi
 if [ -n "${HEARTBEAT_TOKEN:-}" ]; then
   code="$(post "$url" "$body" "$job")"
 elif command -v infisical >/dev/null 2>&1; then
+  # shellcheck source=/dev/null
+  [ -r "${JOB_HEARTBEAT_PROFILE:-$HOME/.config/solo-empire/environment.sh}" ] &&
+    . "${JOB_HEARTBEAT_PROFILE:-$HOME/.config/solo-empire/environment.sh}"
   code="$(timeout 60 infisical run --path /monitoring --silent -- bash -c "$(declare -f post); post \"\$@\"" \
     _ "$url" "$body" "$job" 2>/dev/null)"
 else
