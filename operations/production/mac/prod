@@ -20,17 +20,25 @@
 #                                          with frames and samples done
 #   prod log <job-name>                    show the job's log so far
 #   prod cancel <job-name>                 stop a waiting or running job
-#   prod ai <subs|upscale|rmbg> <project> [job-name] [KEY=VALUE...]
+#   prod ai <subs|upscale|rmbg|denoise|loudness> <project> [job-name] [KEY=VALUE...]
 #                                          AI tool over ~/art/inbox/<project> (push first;
 #                                          job <project>/<tool> unless named),
 #                                          queued like run: subs = Thai subtitles .srt/.vtt
 #                                          (BURN=1 burns them in, SUB_LANG=en), upscale = 4x
-#                                          images (SCALE=2), rmbg = transparent cut-out PNG
+#                                          images (SCALE=2), rmbg = transparent cut-out PNG,
+#                                          denoise = less background noise + even loudness
+#                                          (NR=12, LUFS=-14), loudness = even loudness only
 #   prod burn <project> <edited.srt|.vtt>... [KEY=VALUE...]
 #                                          burn edited subtitles into the project's video
 #                                          (name the file after the video: talk.srt ->
 #                                          talk.mp4); checks the file first; job
 #                                          <project>/burn gives talk_subs.mp4
+#   prod tts <project> <script.txt>... [VOICE=name] [SPEED=1.0] [KEY=VALUE...]
+#                                          Thai voice-over from UTF-8 text: job
+#                                          <project>/tts gives script.wav, .mp3 and .srt
+#   prod voice [<name> <sample.wav|m4a|mp4> ['what it says']]
+#                                          list voices, or make one from a 3-12 s
+#                                          recording ("default" is used without VOICE=)
 #   prod social <project> [job-name] [KEY=VALUE...]
 #                                          (job <project>/social unless named)
 #                                          every image/video in the project as 9:16, 1:1,
@@ -132,7 +140,7 @@ case "$cmd" in
     ssh "$HOST" "~/.local/bin/prod-run ~/art/$dir/$base $name$args --detach" ;;
   ai)
     tool="${1:-}"; project="${2:-}"
-    case "$tool" in subs|upscale|rmbg) ;; *) echo "usage: prod ai <subs|upscale|rmbg> <project> [job-name] [KEY=VALUE...]" >&2; exit 2 ;; esac
+    case "$tool" in subs|upscale|rmbg|denoise|loudness) ;; *) echo "usage: prod ai <subs|upscale|rmbg|denoise|loudness> <project> [job-name] [KEY=VALUE...]" >&2; exit 2 ;; esac
     [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "project: letters, digits, . _ - only (the folder you pushed)" >&2; exit 2; }
     shift 2
     name="$(printf '%s/%s' "$project" "$tool" | tr 'A-Z_' 'a-z-')"
@@ -172,6 +180,46 @@ case "$cmd" in
     name="$(printf '%s' "$project" | tr 'A-Z_' 'a-z-')/burn"
     check_name "$name"
     ssh "$HOST" "~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh $name TOOL=burn PROJECT=$project$args --detach" ;;
+  tts)
+    project="${1:-}"
+    [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "usage: prod tts <project> <script.txt>... [VOICE=name] [SPEED=1.0] [KEY=VALUE...]" >&2; exit 2; }
+    shift
+    files=() args="" names=""
+    for a in "$@"; do
+      case "$a" in
+        *=*) args+=" $(printf '%q' "$a")" ;;
+        *.txt|*.TXT)
+          [ -f "$a" ] || { echo "not found: $a" >&2; exit 2; }
+          b="$(basename "$a")"
+          [[ "$b" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "rename $b: letters, digits, . _ - only" >&2; exit 2; }
+          files+=("$a"); names+="${names:+/}$b" ;;
+        *) echo "not a text file (.txt): $a" >&2; exit 2 ;;
+      esac
+    done
+    [ ${#files[@]} -gt 0 ] || { echo "give the script(s) as UTF-8 .txt files" >&2; exit 2; }
+    for f in "${files[@]}"; do
+      iconv -f UTF-8 -t UTF-8 "$f" >/dev/null 2>&1 || { echo "$f: save it as UTF-8 text (TextEdit: Format > Make Plain Text, UTF-8)" >&2; exit 2; }
+    done
+    ssh "$HOST" "mkdir -p ~/art/inbox/$project"
+    rsync -h "${files[@]}" "$HOST:art/inbox/$project/"
+    name="$(printf '%s' "$project" | tr 'A-Z_' 'a-z-')/tts"
+    check_name "$name"
+    ssh "$HOST" "~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh $name TOOL=tts PROJECT=$project TXTFILES=$names$args --detach" ;;
+  voice)
+    if [ $# -eq 0 ]; then
+      ssh "$HOST" 'found=0; for d in ~/art/voices/*/; do [ -f "$d/voice.txt" ] || continue; found=1
+        printf "%-12s %s\n" "$(basename "$d")" "$(head -c 300 "$d/voice.txt")"; done
+        [ $found = 1 ] || echo "no voices yet (the model sample voice is used): prod voice default <sample.wav>"'
+      exit 0
+    fi
+    voice="$1"; sample="${2:?usage: prod voice <name> <sample.wav|m4a|mp4> ['what it says']}"; said="${3:-}"
+    [[ "$voice" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || { echo "voice name: lowercase letters, digits, . _ - only" >&2; exit 2; }
+    [ -f "$sample" ] || { echo "not found: $sample" >&2; exit 2; }
+    ext="$(printf '%s' "${sample##*.}" | tr 'A-Z' 'a-z')"
+    case "$ext" in wav|m4a|mp3|flac|aac|ogg|mp4|mov) ;; *) echo "sample: an audio or video file (.wav .m4a .mp3 .mp4 ...)" >&2; exit 2 ;; esac
+    ssh "$HOST" "mkdir -p ~/art/voices/$voice"
+    rsync -h "$sample" "$HOST:art/voices/$voice/sample.$ext"
+    ssh "$HOST" "VOICE_TEXT=$(printf '%q' "$said") ~/.local/bin/prod-ai voice ~/art/voices/$voice/sample.$ext ~/art/voices/$voice" ;;
   social)
     project="${1:-}"
     [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "usage: prod social <project> [job-name] [KEY=VALUE...]" >&2; exit 2; }

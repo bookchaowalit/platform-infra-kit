@@ -75,6 +75,9 @@ is for the owner to run (it asks for their sign-in).
 `prod ai <subs|upscale|rmbg> <project>` runs an AI tool on the pushed files:
 Thai subtitles (`BURN=1` burns them in), 4x image upscale, background removal.
 After editing a `.srt`, `prod burn <project> <file.srt>` checks it and burns it in.
+`prod ai denoise|loudness <project>` cleans speech and evens the level (-14 LUFS).
+`prod tts <project> <script.txt> [VOICE=name]` makes a Thai voice-over (.wav, .mp3,
+.srt); `prod voice <name> <sample> 'exact words'` copies a voice from 3-12 s of speech.
 `prod social <project> [TITLE='...']` makes 9:16, 1:1, 4:5 and 16:9 versions
 with the brand logo (`prod brand <name> logo.png [font.ttf]` sets up a kit).
 A job named `<project>/<shot>` gets a new version folder per run (v001,

@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
-# Install the AI tools used by prod-ai (subtitles, upscale, background removal)
-# into their own Python environment on WSL. Safe to run again (updates in place).
+# Install the AI tools used by prod-ai (subtitles, upscale, background removal,
+# Thai voice-over) into their own Python environments on WSL. Safe to run again.
 #   ai-setup            install or update the venv and download the models
 #   ai-setup --check    show versions, the GPU each tool sees, and model files
-# Venv:   ~/.local/share/prod/ai-venv   (Python 3.12, managed by uv)
-# Models: ~/.cache/prod/models          (Whisper, Real-ESRGAN, rembg)
+# Venvs:  ~/.local/share/prod/ai-venv   (Python 3.12, managed by uv)
+#         ~/.local/share/prod/tts-venv  (F5-TTS; its pins clash with the tools above)
+# Models: ~/.cache/prod/models          (Whisper, Real-ESRGAN, rembg, F5-TTS-THAI, Vocos)
 set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH"
 VENV="$HOME/.local/share/prod/ai-venv"
 MODELS="$HOME/.cache/prod/models"
 PY="$VENV/bin/python"
+TTS_PY="$HOME/.local/share/prod/tts-venv/bin/python"
 TORCH_INDEX="${TORCH_INDEX:-https://download.pytorch.org/whl/cu129}"
 
 check() {
@@ -25,6 +27,11 @@ print("torch cuda      ", torch.cuda.is_available(), torch.cuda.get_device_name(
 print("ctranslate2 gpus", ctranslate2.get_cuda_device_count())
 print("onnxruntime     ", onnxruntime.get_available_providers())
 EOF
+  "$TTS_PY" - <<'EOF' 2>/dev/null || echo "tts-venv         MISSING"
+import importlib.metadata as md
+import torch
+print("tts-venv        ", "f5-tts", md.version("f5-tts"), "torch", torch.__version__, "cuda", torch.cuda.is_available())
+EOF
   du -sh "$MODELS"/* 2>/dev/null || echo "no models yet in $MODELS"
 }
 if [ "${1:-}" = "--check" ]; then check; exit 0; fi
@@ -36,4 +43,15 @@ mkdir -p "$(dirname "$VENV")" "$MODELS"
 # onnxruntime-gpu 1.27 and later need CUDA 13, so rembg gets 1.26.
 uv pip install --python "$PY" --index-url "$TORCH_INDEX" torch torchvision
 uv pip install --python "$PY" faster-whisper "rembg[gpu]" "onnxruntime-gpu==1.26.*" spandrel pillow numpy
+
+# Thai voice-over: F5-TTS without its web UI and training extras (gradio, bitsandbytes,
+# torchcodec: its wheels need CUDA 13; prod_tts.py reads audio with soundfile instead).
+# f5_tts.model still imports its trainer, hence accelerate, datasets and wandb.
+[ -x "$TTS_PY" ] || uv venv --python 3.12 "$(dirname "$(dirname "$TTS_PY")")"
+uv pip install --python "$TTS_PY" --index-url "$TORCH_INDEX" torch torchaudio
+uv pip install --python "$TTS_PY" --no-deps "f5-tts==1.2.0"
+uv pip install --python "$TTS_PY" torchdiffeq "x_transformers>=1.31.14" vocos librosa soundfile pydub tqdm \
+  safetensors omegaconf hydra-core ema_pytorch pypinyin rjieba transformers cached_path matplotlib \
+  accelerate datasets wandb pythainlp
+"$TTS_PY" "$HOME/.local/share/prod/prod_tts.py" fetch   # model files, pinned and checksummed
 check
