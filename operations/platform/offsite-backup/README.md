@@ -9,8 +9,8 @@ below to Google Drive every night at 06:00 Asia/Bangkok, encrypted with rclone
 | `vzdump-beelink` | `/mnt/backup-vzdump/dump` | vzdump of CT 110 and VM 130 |
 | `vzdump-s14` | `/mnt/backup-vzdump/from-s14` | vzdump of VM 201 (freelance; owner approved off-site copy 2026-12-07) |
 | `wsl-restic` | `/mnt/backup-vzdump/wsl-restic` | restic repository of the WSL home |
-| `db-backups` | `/var/lib/db-backups-mirror` | age-encrypted nightly DB dumps (second copy of R2 `db-backups`) |
-| `r2-buckets` | `/var/lib/r2-buckets-mirror/current` | the 12 other R2 buckets (plain text at home: crypt matters here) |
+| `db-backups` | `/mnt/backup-vzdump/db-backups-mirror` | age-encrypted nightly DB dumps (second copy of R2 `db-backups`) |
+| `r2-buckets` | `/mnt/backup-vzdump/r2-buckets-mirror/current` | the 12 other R2 buckets (plain text at home: crypt matters here) |
 
 ## How it behaves
 

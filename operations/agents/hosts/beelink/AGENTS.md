@@ -29,10 +29,12 @@ Mac mini (`~/.config/agents/OPERATOR.md`) and the homelab inventory in the
 - `backup-s14`: NFS from S14 (`/mnt/backup-from-beelink`), job
   `weekly-beelink-to-s14` Sun 05:00 (110+130 off-host copy).
 - `/etc/vzdump.conf`: `tmpdir: /var/tmp` (CT 110 cannot write tmp on NFS).
-- R2 mirrors on `pve-root`: `db-backups-mirror.timer` 03:30 →
-  `/var/lib/db-backups-mirror` (age-encrypted DB dumps, no key here) and
-  `r2-buckets-mirror.timer` 04:30 → `/var/lib/r2-buckets-mirror`. They grow
-  ~0.5 GB/day; watch `df -h /`. Runbook: `platform-db-backup` repo, "Second copy".
+- R2 mirrors on the backup disk (since 2026-12-07; were on `pve-root`):
+  `db-backups-mirror.timer` 03:30 → `/mnt/backup-vzdump/db-backups-mirror`
+  (age-encrypted DB dumps, no key here) and `r2-buckets-mirror.timer` 04:30 →
+  `/mnt/backup-vzdump/r2-buckets-mirror`. Both units have
+  `RequiresMountsFor=/mnt/backup-vzdump`. They grow ~0.3-0.5 GB/day; watch
+  `df -h /mnt/backup-vzdump`. Runbook: `platform-db-backup` repo, "Second copy".
 - Off-site copy: `offsite-backup.timer` 06:00 -> Google Drive (rclone `crypt`
   over remote `gdrive`, scope `drive.file`). Sources in
   `/etc/offsite-backup/sources`; result in `/var/lib/offsite-backup/last-run`.
