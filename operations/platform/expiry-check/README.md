@@ -21,9 +21,10 @@ On 2026-12-07 every token in Infisical was checked for an end date (GitHub via t
 `github-authentication-token-expiration` header, Cloudflare via `tokens/verify`, Vercel via
 `user/tokens/current`; values never printed). Two personal tokens have one and are `manual` lines:
 `BACKLOG_SYNC_GITHUB_TOKEN` (2027-02-24) and `CLOUDFLARE_PAGES_TOKEN` (2027-02-28). The other GitHub,
-Cloudflare and personal Vercel tokens have no end date. Two Cloudflare tokens no longer verify
-(`/cloudflare` `CLOUDFLARE_BILLING_API_TOKEN`, `/solo-empire` `CLOUDFLARE_API_TOKEN`): the owner
-decides whether to renew or remove them.
+Cloudflare and personal Vercel tokens have no end date. Two Cloudflare tokens no longer verified
+(`/cloudflare` `CLOUDFLARE_BILLING_API_TOKEN`, `/solo-empire` `CLOUDFLARE_API_TOKEN`); no code read
+either (the live token is `/cloudflare` `CLOUDFLARE_API_TOKEN`), so on 2026-12-08 the owner had them
+deleted from Infisical `dev` (restorable from the secret's version history).
 
 The same day the rest was checked; none needs a `manual` line:
 
