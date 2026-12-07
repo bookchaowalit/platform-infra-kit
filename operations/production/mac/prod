@@ -4,7 +4,10 @@
 #   prod ls [n]                            list the latest n jobs on WSL (default 10)
 #   prod pull [YYYY-MM-DD/job]             copy a job's output to ~/Production/<date>/<job>
 #                                          (default: the latest job) and open it in Finder
-#   prod run <job.py|job.sh> <job-name>    copy a job script to WSL and run it detached
+#   prod run <job> <job-name> [KEY=VALUE...]
+#                                          copy a job (.blend scene, .py or .sh) to WSL and
+#                                          run it detached. Settings for .blend: FRAMES=all,
+#                                          FRAMES=1-120, SAMPLES=256, RES=50 (see prod-run)
 #   prod log <job-name>                    show the job's log so far
 # Transfers go over SSH (alias wsl); no cloud keys are kept on the Mac.
 set -euo pipefail
@@ -31,12 +34,18 @@ case "$cmd" in
     ls -lh "$LOCAL/$job"
     [ -t 1 ] && open "$LOCAL/$job" || true ;;
   run)
-    script="${1:?usage: prod run <job.py|job.sh> <job-name>}"; name="${2:?job name required}"
-    ssh "$HOST" "mkdir -p ~/art/scripts"
-    scp -q "$script" "$HOST:art/scripts/"
-    ssh "$HOST" "~/.local/bin/prod-run ~/art/scripts/$(basename "$script") $name --detach" ;;
+    script="${1:?usage: prod run <job.blend|job.py|job.sh> <job-name> [KEY=VALUE...]}"; name="${2:?job name required}"; shift 2
+    [[ "$name" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || { echo "job name: lowercase letters, digits, . _ - only" >&2; exit 2; }
+    base="$(basename "$script")"
+    [[ "$base" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "rename the file without spaces or special characters: $base" >&2; exit 2; }
+    case "$base" in *.blend) dir=scenes ;; *) dir=scripts ;; esac
+    ssh "$HOST" "mkdir -p ~/art/$dir"
+    rsync -ah --progress "$script" "$HOST:art/$dir/"
+    args=""
+    for kv in "$@"; do args+=" $(printf '%q' "$kv")"; done
+    ssh "$HOST" "~/.local/bin/prod-run ~/art/$dir/$base $name$args --detach" ;;
   log)
-    ssh "$HOST" "journalctl --user -u prod-${1:?job name} --no-pager -o cat | tail -40" ;;
+    ssh "$HOST" "journalctl --user -t prod-${1:?job name} --no-pager -o cat | tail -40" ;;
   *)
-    sed -n '2,10p' "$0" ;;
+    sed -n '2,13p' "$0" ;;
 esac

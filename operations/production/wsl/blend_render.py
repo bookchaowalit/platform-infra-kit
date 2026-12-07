@@ -1,0 +1,69 @@
+"""Render an opened .blend file for prod-run.
+
+Run by prod-run as: blender -b --factory-startup <scene.blend> -P blend_render.py -- <out_dir>
+Settings come from the environment:
+  FRAMES   unset: one still of the current frame; "all": the scene's range;
+           "1-120" or "42": that range or frame. Frames go to <out_dir>/frames/.
+  SAMPLES  Cycles samples (default: the scene's own).
+  RES      resolution scale in percent (default: the scene's own).
+"""
+
+import os
+import sys
+
+import bpy  # provided by Blender
+
+out_dir = sys.argv[sys.argv.index("--") + 1]
+scene = bpy.context.scene
+render = scene.render
+
+if scene.render.engine == "CYCLES":
+    # OptiX when its libraries are set up (wsl/optix-setup), else CUDA, else CPU.
+    prefs = bpy.context.preferences.addons["cycles"].preferences
+    backend = "NONE"
+    for candidate in ("OPTIX", "CUDA"):
+        prefs.compute_device_type = candidate
+        prefs.refresh_devices()
+        if any(d.type == candidate for d in prefs.devices):
+            backend = candidate
+            break
+    for d in prefs.devices:
+        d.use = d.type == backend
+    scene.cycles.device = "CPU" if backend == "NONE" else "GPU"
+    print("GPU_BACKEND", backend)
+    if os.environ.get("SAMPLES"):
+        scene.cycles.samples = int(os.environ["SAMPLES"])
+else:
+    print("ENGINE", render.engine)
+
+if os.environ.get("RES"):
+    render.resolution_percentage = int(os.environ["RES"])
+
+# Textures that are neither packed nor found on this machine render as pink.
+for image in bpy.data.images:
+    if image.source in {"FILE", "SEQUENCE", "TILED"} and not image.packed_file:
+        path = bpy.path.abspath(image.filepath)
+        if path and not os.path.exists(path):
+            print("MISSING", image.filepath)
+
+render.image_settings.file_format = "PNG"
+frames = os.environ.get("FRAMES", "").strip()
+if not frames:
+    stem = os.path.splitext(bpy.path.basename(bpy.data.filepath))[0] or "render"
+    render.filepath = os.path.join(out_dir, f"{stem}.png")
+    print("FRAMES", scene.frame_current, "(still)")
+    bpy.ops.render.render(write_still=True)
+else:
+    if frames == "all":
+        start, end = scene.frame_start, scene.frame_end
+    elif "-" in frames:
+        start, end = (int(x) for x in frames.split("-", 1))
+    else:
+        start = end = int(frames)
+    scene.frame_start, scene.frame_end = start, end
+    render.filepath = os.path.join(out_dir, "frames", "")
+    render.use_overwrite = True
+    print("FRAMES", start, end)
+    print("PROD_FPS", round(render.fps / render.fps_base, 3))
+    bpy.ops.render.render(animation=True)
+print("RENDER_DONE")

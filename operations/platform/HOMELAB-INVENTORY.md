@@ -294,11 +294,13 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
   `prod-run` falls back to CUDA until `optix-setup` runs again.
 - Video and photo tools from apt: ffmpeg 8.0.1 (NVENC encoders), melt,
   ImageMagick 7, libvips, darktable-cli, Inkscape, sox, Thai fonts.
-- `~/.local/bin/prod-run <job.py|job.sh> <job-name> [--detach]` (alias
-  `art-render`): runs a Blender or shell job, writes to
-  `~/art/renders/<YYYY-MM-DD>/<job-name>/` with a copy of the script and the
-  log, then uploads. `--detach` runs it as the systemd user unit
-  `prod-<job-name>`.
+- `~/.local/bin/prod-run <job.blend|job.py|job.sh> <job-name> [KEY=VALUE...]
+  [--detach]` (alias `art-render`): renders a Blender scene file (still or
+  frame range to PNG frames plus MP4; helper
+  `~/.local/share/prod/blend_render.py`) or runs a Blender or shell job,
+  writes to `~/art/renders/<YYYY-MM-DD>/<job-name>/` with the log, then
+  uploads. `--detach` runs it as the systemd user unit `prod-<job-name>`
+  (log identifier `prod-<job-name>`).
 - `~/.local/bin/art-upload <folder>`: copies a folder under `~/art/renders`
   to R2 bucket `art-renders` at the same path (copy only, never deletes),
   using rclone 1.76.0 in `~/.local/bin/rclone`.
