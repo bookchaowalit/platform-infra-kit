@@ -22,7 +22,18 @@
 # The output folder holds _job.log (and _script.* for .py/.sh jobs; a .blend is logged
 # by path and checksum, not copied). .sh jobs also get PROD_JOB and PROD_VERSION.
 # Jobs take turns on the GPU: a job waits while another one renders (lock
-# ~/.cache/prod/gpu.lock). prod-status shows waiting and running jobs.
+# ~/.cache/prod/gpu.lock). Waiting jobs start in order: --first jobs before the
+# others, then the oldest first. A running job is never stopped. prod-status shows
+# the queue.
+# Queue options:
+#   --first        jump the queue (starts as soon as the GPU is free)
+#   --night        start only inside the night window, NIGHT=01:00-07:00 by default
+#                  (set NIGHT=HH:MM-HH:MM in ~/.config/prod/queue.env); a night job
+#                  that has not started when the window closes waits for the next night
+#   --at HH:MM     start at that time or later (today, or tomorrow if it has passed)
+#   prod-run --bump <job-name>   moves a job that is already waiting or scheduled
+#                  to the front and drops its night or time limit
+# Alerts sent inside the night window are quiet (no sound or vibration).
 # When the job ends, prod-notify sends done or failed to the phone (if set up).
 # --detach runs it as systemd user unit prod-<key> (survives SSH drops), where <key>
 #   is the job name with / written as -- (acme/poster -> prod-acme--poster):
@@ -35,7 +46,24 @@
 set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH"
 ROOT="$HOME/art"
-usage="usage: prod-run <job.blend|job.py|job.sh> <job-name> [KEY=VALUE ...] [--detach]"
+usage="usage: prod-run <job.blend|job.py|job.sh> <job-name> [KEY=VALUE ...] [--first] [--night | --at HH:MM] [--detach]"
+part='[a-z0-9][a-z0-9._-]*'
+state_dir="$HOME/.cache/prod/state"
+queue_dir="$HOME/.cache/prod/queue"   # <jobkey>.first: prod-run --bump asks a waiting job to go first
+if [ "${1:-}" = --bump ]; then
+  name="${2:?usage: prod-run --bump <job-name>}"
+  [[ "$name" =~ ^$part(/$part)?$ ]] || { echo "job name: <name> or <project>/<shot>" >&2; exit 2; }
+  key="${name//\//--}"
+  st="$state_dir/$key"
+  [ -f "$st" ] && kill -0 "$(sed -n 's/^pid=//p' "$st")" 2>/dev/null \
+    || { echo "no job $name is waiting (prod status lists the queue)" >&2; exit 2; }
+  s="$(sed -n 's/^state=//p' "$st")"
+  case "$s" in waiting|scheduled) ;; *) echo "job $name is already $s" >&2; exit 2 ;; esac
+  mkdir -p "$queue_dir"
+  : >"$queue_dir/$key.first"
+  echo "$name moves to the front of the queue; it starts when the GPU is free"
+  exit 0
+fi
 resume="" resume_rel=""
 if [ "${1:-}" = --resume ]; then
   resume_rel="${2:?usage: prod-run --resume <job folder under ~/art/renders> [--detach]}"
@@ -57,13 +85,14 @@ if [ "${1:-}" = --resume ]; then
   [ -f "$r_script" ] || { echo "the scene is gone: $r_script" >&2; exit 2; }
   [ "$(sha256sum "$r_script" | cut -d' ' -f1)" = "$r_sha" ] \
     || { echo "the scene changed since this job started ($r_script); start a new run instead" >&2; exit 2; }
-  for arg in "$@"; do [ "$arg" = --detach ] || { echo "resume takes no settings (it reuses the job's own)" >&2; exit 2; }; done
+  for arg in "$@"; do
+    case "$arg" in *=*) [ "${arg%%=*}" = --at ] || { echo "resume takes no settings (it reuses the job's own)" >&2; exit 2; } ;; esac
+  done
   set -- "$r_script" "$r_name" "${r_settings[@]}" "$@"
 fi
 script="$(realpath "${1:?$usage}")"
 name="${2:?job name required}"
 shift 2
-part='[a-z0-9][a-z0-9._-]*'
 [[ "$name" =~ ^$part(/$part)?$ ]] || { echo "job name: <name> or <project>/<shot>; lowercase letters, digits, . _ - only" >&2; exit 2; }
 project="" shot="" version=""
 if [[ "$name" == */* ]]; then
@@ -72,11 +101,16 @@ if [[ "$name" == */* ]]; then
 fi
 jobkey="${name//\//--}"   # unit, log identifier and state file name
 
-detach=0
+detach=0 first=0 night=0 at="" at_epoch=""
 settings=()
-for arg in "$@"; do
+while [ $# -gt 0 ]; do
+  arg="$1"; shift
   case "$arg" in
     --detach) detach=1 ;;
+    --first) first=1 ;;
+    --night) night=1 ;;
+    --at) [ $# -gt 0 ] || { echo "--at needs a time, e.g. --at 22:30" >&2; exit 2; }; at="$1"; shift ;;
+    --at=*) at="${arg#--at=}" ;;
     *=*)
       key="${arg%%=*}"
       [[ "$key" =~ ^[A-Z][A-Z0-9_]*$ ]] || { echo "setting name must be upper case: $key" >&2; exit 2; }
@@ -87,9 +121,29 @@ for arg in "$@"; do
     *) echo "unknown argument: $arg ($usage)" >&2; exit 2 ;;
   esac
 done
+if [ -n "$at" ]; then
+  [ "$night" = 0 ] || { echo "use --night or --at, not both" >&2; exit 2; }
+  if [[ "$at" =~ ^@[0-9]+$ ]]; then   # from the detached re-run: the time already worked out
+    at_epoch="${at#@}"
+  elif [[ "$at" =~ ^([01]?[0-9]|2[0-3]):[0-5][0-9]$ ]]; then
+    at_epoch=$(date -d "$at" +%s)
+    [ "$at_epoch" -gt "$(date +%s)" ] || at_epoch=$(date -d "tomorrow $at" +%s)
+  else
+    echo "--at takes a time of day as HH:MM (24-hour), e.g. --at 22:30" >&2; exit 2
+  fi
+fi
+# Night window HH:MM-HH:MM (may pass midnight); read, not run, from the owner's file.
+night_win="$(sed -n 's/^NIGHT=//p' "$HOME/.config/prod/queue.env" 2>/dev/null | tail -1)"
+hm='([01][0-9]|2[0-3]):[0-5][0-9]'
+[[ "$night_win" =~ ^$hm-$hm$ ]] || night_win="01:00-07:00"
+qopts=()
+[ "$first" = 0 ] || qopts+=(--first)
+[ "$night" = 0 ] || qopts+=(--night)
+[ -z "$at_epoch" ] || qopts+=(--at "@$at_epoch")
 
 if [ "$detach" = 1 ]; then
   if [ -n "$resume" ]; then rerun=(--resume "$resume_rel"); else rerun=("$script" "$name" "${settings[@]}"); fi
+  rerun+=("${qopts[@]}")
   systemd-run --user --unit="prod-$jobkey" --collect -p SyslogIdentifier="prod-$jobkey" "$HOME/.local/bin/prod-run" "${rerun[@]}"
   echo "started unit prod-$jobkey; follow: journalctl --user -ft prod-$jobkey"
   exit 0
@@ -106,8 +160,8 @@ use_optix_libs() {
   fi
 }
 
-state_dir="$HOME/.cache/prod/state"
 state="$state_dir/$jobkey"
+bump="$queue_dir/$jobkey.first"
 mkdir -p "$state_dir" "$ROOT/inbox"
 [ ! -e "$state" ] || ! kill -0 "$(sed -n 's/^pid=//p' "$state")" 2>/dev/null \
   || { echo "job $name is already queued or running" >&2; exit 2; }
@@ -139,11 +193,57 @@ else
 fi
 ext="${script##*.}"
 log="$out/_job.log"
-set_state() { printf 'pid=%s\nstate=%s\nsince=%s\nout=%s\nkind=%s\njob=%s\n' "$$" "$1" "$(date +%s)" "$out" "$ext" "$label" >"$state"; }
-queued=$(date +%s)
+queued=$(date +%s) started=0
+# when= night | <epoch> (start time) | empty; prio= first | normal. Written whole, then
+# moved in place, so prod-status and other jobs never read half a file.
+set_state() {
+  local prio=normal when=""
+  [ "$first" = 0 ] || prio=first
+  if [ "$night" = 1 ]; then when=night; elif [ -n "$at_epoch" ]; then when="$at_epoch"; fi
+  printf 'pid=%s\nstate=%s\nsince=%s\nout=%s\nkind=%s\njob=%s\nprio=%s\nqueued=%s\nwhen=%s\nnight=%s\n' \
+    "$$" "$1" "$(date +%s)" "$out" "$ext" "$label" "$prio" "$queued" "$when" "$night_win" >"$state_dir/.$jobkey.tmp"
+  mv -f "$state_dir/.$jobkey.tmp" "$state"
+}
+minutes() { echo $(( 10#${1%:*} * 60 + 10#${1#*:} )); }
+in_night() {
+  local now s e
+  now=$(minutes "$(date +%H:%M)") s=$(minutes "${night_win%-*}") e=$(minutes "${night_win#*-}")
+  if [ "$s" -le "$e" ]; then [ "$now" -ge "$s" ] && [ "$now" -lt "$e" ]; else [ "$now" -ge "$s" ] || [ "$now" -lt "$e" ]; fi
+}
+ready() {
+  if [ "$night" = 1 ]; then in_night
+  elif [ -n "$at_epoch" ]; then [ "$(date +%s)" -ge "$at_epoch" ]
+  fi
+}
+# Rank in the queue: --first jobs, then the oldest; job key breaks a tie.
+ahead() {   # ahead <prio-rank> <queued> <key> <my prio-rank> <my queued> <my key>
+  [ "$1" -lt "$4" ] && return 0; [ "$1" -gt "$4" ] && return 1
+  [ "$2" -lt "$5" ] && return 0; [ "$2" -gt "$5" ] && return 1
+  [[ "$3" < "$6" ]]
+}
+my_turn() {   # no other live job that is waiting (and ready) is ahead of this one
+  local f pid pr q mine=1
+  [ "$first" = 0 ] || mine=0
+  for f in "$state_dir"/*; do
+    [ -f "$f" ] && [ "$f" != "$state" ] || continue
+    [ "$(sed -n 's/^state=//p' "$f")" = waiting ] || continue
+    pid=$(sed -n 's/^pid=//p' "$f"); kill -0 "$pid" 2>/dev/null || continue
+    pr=1; [ "$(sed -n 's/^prio=//p' "$f")" != first ] || pr=0
+    q=$(sed -n 's/^queued=//p' "$f"); [[ "$q" =~ ^[0-9]+$ ]] || q=0
+    ! ahead "$pr" "$q" "${f##*/}" "$mine" "$queued" "$jobkey" || return 1
+  done
+  return 0
+}
+when_text() {
+  if [ "$night" = 1 ]; then echo "at night ($night_win)"; else date -d "@$at_epoch" '+%a %H:%M'; fi
+}
 finish() {
   local rc=$? took=$(( $(date +%s) - queued ))
-  rm -f "$state"
+  rm -f "$state" "$bump"
+  # Never got the GPU: drop what was written for it, so the folder can go.
+  [ -n "$resume" ] || [ "$started" = 1 ] || rm -f "$out/_job.env"
+  # Inside the night window the alert makes no sound (the owner reads it in the morning).
+  ! in_night || export PROD_NOTIFY_QUIET=1
   # Cancelled while waiting: leave no empty folder (nor an empty shot or project folder).
   if rmdir "$out" 2>/dev/null && [ -n "$project" ]; then
     rmdir "$(dirname "$out")" "$ROOT/renders/$project" 2>/dev/null || true
@@ -169,14 +269,26 @@ if [ -z "$resume" ]; then  # what --resume needs to run the job again the same w
   } >"$out/_job.env"
 fi
 
-# One job on the GPU at a time; the lock is released before the upload.
-mkdir -p "$HOME/.cache/prod"
+# One job on the GPU at a time; the lock is released before the upload. A job takes
+# the lock only when it is ready (its night or start time has come) and first in line.
 exec 9>"$HOME/.cache/prod/gpu.lock"
-if ! flock -n 9; then
-  set_state waiting
-  echo "waiting for the GPU (another job is running)"
-  flock 9
-fi
+cur="" said=""
+while :; do
+  if [ -e "$bump" ]; then
+    rm -f "$bump"
+    first=1 night=0 at_epoch=""
+    echo "moved to the front of the queue"
+  fi
+  if ready; then
+    [ "$cur" = waiting ] || { set_state waiting; cur=waiting; }
+    if my_turn && flock -n 9; then break; fi
+    [ "$said" = wait ] || { echo "waiting for the GPU (another job is running or ahead in the queue)"; said=wait; }
+  else
+    [ "$cur" = scheduled ] || { set_state scheduled; cur=scheduled; echo "scheduled: starts $(when_text)"; said=""; }
+  fi
+  sleep 3
+done
+started=1
 set_state running
 start=$(date +%s)
 [ "$start" -le $((queued + 1)) ] || echo "GPU free after $((start - queued))s; starting"

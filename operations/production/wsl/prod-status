@@ -1,29 +1,54 @@
 #!/usr/bin/env bash
-# Show production jobs that are waiting for the GPU, running or uploading.
+# Show production jobs: running and uploading ones, the jobs waiting for the GPU in
+# the order they will start, and scheduled ones (--night or --at, not started yet).
 #   prod-status
 set -euo pipefail
 dir="$HOME/.cache/prod/state"
 now=$(date +%s)
-shown=0
+rows=()   # "<sort key>|<line>"
 for f in "$dir"/*; do
   [ -f "$f" ] || continue
   name="${f##*/}"
-  pid=$(sed -n 's/^pid=//p' "$f"); state=$(sed -n 's/^state=//p' "$f")
-  since=$(sed -n 's/^since=//p' "$f"); out=$(sed -n 's/^out=//p' "$f")
-  job=$(sed -n 's/^job=//p' "$f"); [ -z "$job" ] || name="$job"   # e.g. "acme/poster v003"
+  val() { sed -n "s/^$1=//p" "$f"; }
+  pid=$(val pid); state=$(val state); since=$(val since); out=$(val out)
+  job=$(val job); [ -z "$job" ] || name="$job"   # e.g. "acme/poster v003"
   kill -0 "$pid" 2>/dev/null || { rm -f "$f"; continue; }   # left over from a killed job
-  detail=""
-  if [ "$state" = running ] && [ -f "$out/_job.log" ]; then
-    range=$(sed -n 's/^FRAMES \([0-9]*\) \([0-9]*\)$/\1 \2/p' "$out/_job.log" | tail -1)
-    if [ -n "$range" ]; then
-      read -r a b <<<"$range"
-      done_frames=$(find "$out/frames" -maxdepth 1 -name '*.png' 2>/dev/null | wc -l)
-      detail="frames $done_frames/$((b - a + 1))"
-    fi
-    last=$(grep '^PROGRESS ' "$out/_job.log" | tail -1 | grep -oE 'Sample [0-9]+/[0-9]+|Remaining: [0-9:.]+' | tr '\n' ' ' || true)
-    [ -z "$last" ] || detail="${detail:+$detail, }${last% }"
-  fi
-  printf '%-28s %-9s %5ss  %s\n' "$name" "$state" "$((now - since))" "$detail"
-  shown=1
+  prio=$(val prio); queued=$(val queued); when=$(val when); night=$(val night)
+  [[ "$queued" =~ ^[0-9]+$ ]] || queued=0
+  detail="" key=""
+  case "$state" in
+    running)
+      key=0
+      if [ -f "$out/_job.log" ]; then
+        range=$(sed -n 's/^FRAMES \([0-9]*\) \([0-9]*\)$/\1 \2/p' "$out/_job.log" | tail -1)
+        if [ -n "$range" ]; then
+          read -r a b <<<"$range"
+          done_frames=$(find "$out/frames" -maxdepth 1 -name '*.png' 2>/dev/null | wc -l)
+          detail="frames $done_frames/$((b - a + 1))"
+        fi
+        last=$(grep '^PROGRESS ' "$out/_job.log" | tail -1 | grep -oE 'Sample [0-9]+/[0-9]+|Remaining: [0-9:.]+' | tr '\n' ' ' || true)
+        [ -z "$last" ] || detail="${detail:+$detail, }${last% }"
+      fi ;;
+    uploading) key=1 ;;
+    waiting)
+      pr=1; [ "$prio" != first ] || { pr=0; detail="first"; }
+      key=$(printf '2 %d %012d %s' "$pr" "$queued" "${f##*/}") ;;
+    scheduled)
+      if [ "$when" = night ]; then
+        detail="starts at night (${night:-01:00-07:00})"; start=0
+      else
+        start="${when:-0}"; detail="starts $(date -d "@$start" '+%a %H:%M')"
+      fi
+      key=$(printf '3 %012d %012d %s' "$start" "$queued" "${f##*/}") ;;
+    *) key=4 ;;
+  esac
+  rows+=("$key|$(printf '%-28s %-9s %5ss' "$name" "$state" "$((now - since))")|$detail")
 done
-[ "$shown" = 1 ] || echo "no jobs waiting or running"
+[ ${#rows[@]} -gt 0 ] || { echo "no jobs waiting, scheduled or running"; exit 0; }
+n=0
+while IFS='|' read -r key line detail; do
+  if [ "${key%% *}" = 2 ]; then
+    n=$((n + 1)); detail="next #$n${detail:+, $detail}"
+  fi
+  echo "$line${detail:+  $detail}"
+done < <(printf '%s\n' "${rows[@]}" | LC_ALL=C sort)

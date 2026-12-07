@@ -4,20 +4,27 @@
 #   prod ls [n]                            list the latest n jobs on WSL (default 10)
 #   prod pull [job]                        copy a job's output to ~/Production/<same path>
 #                                          (default: the latest job) and open it in Finder
-#   prod run <job> <job-name> [KEY=VALUE...]
+#   prod run <job> <job-name> [KEY=VALUE...] [--first|--night|--at HH:MM]
 #                                          copy a job (.blend scene, .py or .sh) to WSL and
 #                                          run it detached. Settings for .blend: FRAMES=all,
 #                                          FRAMES=1-120, SAMPLES=256, RES=50 (see prod-run)
 #                                          Job name <project>/<shot>: each run is a new
 #                                          version, <project>/<shot>/v001, v002 ...; a plain
 #                                          <name> goes to <YYYY-MM-DD>/<name>
+#   Queue options for run, ai, burn, tts, social and resume (see prod-run):
+#     --first        jump the queue: starts as soon as the GPU is free
+#     --night        start only at night (01:00-07:00, NIGHT= in
+#                    ~/.config/prod/queue.env on WSL); alerts at night make no sound
+#     --at HH:MM     start at that time or later (tomorrow if it has passed)
+#   prod first <job-name>                  move a waiting or scheduled job to the front
+#                                          (drops its --night or --at)
 #   prod resume [job]                      carry on a .blend frame job that stopped
 #                                          (cancelled, crashed, WSL restarted): keeps
 #                                          the frames done, renders the rest, then the video
 #   prod versions [<project>[/<shot>]]     projects, shots and their versions
 # A job is YYYY-MM-DD/name, project/shot/v002, or project/shot (= its latest version).
-#   prod status                            jobs waiting for the GPU, running or uploading,
-#                                          with frames and samples done
+#   prod status                            jobs running or uploading (frames and samples
+#                                          done), the queue in start order, scheduled jobs
 #   prod log <job-name>                    show the job's log so far
 #   prod cancel <job-name>                 stop a waiting or running job
 #   prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale> <project> [job-name] [KEY=VALUE...]
@@ -111,10 +118,16 @@ case "$cmd" in
     [[ "${1:-10}" =~ ^[0-9]+$ ]] || { echo "usage: prod ls [n]" >&2; exit 2; }
     latest "${1:-10}" ;;
   resume)
-    job="${1:-$(latest)}"
+    if [ $# -gt 0 ] && [[ "$1" != --* ]]; then job="$1"; shift; else job="$(latest)"; fi
     check_job "$job"
     job="$(ssh "$HOST" "~/.local/bin/prod-versions --resolve $job")"
-    ssh "$HOST" "~/.local/bin/prod-run --resume $job --detach" ;;
+    args=""
+    for kv in "$@"; do args+=" $(printf '%q' "$kv")"; done
+    ssh "$HOST" "~/.local/bin/prod-run --resume $job$args --detach" ;;
+  first)
+    job="${1:?usage: prod first <job-name>}"
+    check_name "$job"
+    ssh "$HOST" "~/.local/bin/prod-run --bump $job" ;;
   versions)
     target="${1:-}"
     [ -z "$target" ] || [[ "$target" =~ ^$part(/$part)?$ ]] || { echo "usage: prod versions [<project>[/<shot>]]" >&2; exit 2; }
@@ -151,7 +164,7 @@ case "$cmd" in
     [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "project: letters, digits, . _ - only (the folder you pushed)" >&2; exit 2; }
     shift 2
     name="$(printf '%s/%s' "$project" "$tool" | tr 'A-Z_' 'a-z-')"
-    if [ $# -gt 0 ] && [[ "$1" != *=* ]]; then name="$1"; shift; fi
+    if [ $# -gt 0 ] && [[ "$1" != *=* && "$1" != --* ]]; then name="$1"; shift; fi
     check_name "$name"
     args=""
     for kv in "$@"; do args+=" $(printf '%q' "$kv")"; done
@@ -162,8 +175,12 @@ case "$cmd" in
     [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "usage: prod burn <project> <edited.srt|.vtt>... [KEY=VALUE...]" >&2; exit 2; }
     shift
     files=() args=""
+    at=""
     for a in "$@"; do
+      if [ "$at" = next ]; then args+=" --at $(printf '%q' "$a")"; at=""; continue; fi
       case "$a" in
+        --first|--night) args+=" $a" ;;
+        --at) at=next ;;
         *=*) args+=" $(printf '%q' "$a")" ;;
         *.srt|*.vtt|*.SRT|*.VTT) [ -f "$a" ] || { echo "not found: $a" >&2; exit 2; }; files+=("$a") ;;
         *) echo "not a subtitle file (.srt or .vtt): $a" >&2; exit 2 ;;
@@ -192,8 +209,12 @@ case "$cmd" in
     [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "usage: prod tts <project> <script.txt>... [VOICE=name] [SPEED=1.0] [KEY=VALUE...]" >&2; exit 2; }
     shift
     files=() args="" names=""
+    at=""
     for a in "$@"; do
+      if [ "$at" = next ]; then args+=" --at $(printf '%q' "$a")"; at=""; continue; fi
       case "$a" in
+        --first|--night) args+=" $a" ;;
+        --at) at=next ;;
         *=*) args+=" $(printf '%q' "$a")" ;;
         *.txt|*.TXT)
           [ -f "$a" ] || { echo "not found: $a" >&2; exit 2; }
@@ -232,7 +253,7 @@ case "$cmd" in
     [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "usage: prod social <project> [job-name] [KEY=VALUE...]" >&2; exit 2; }
     shift
     name="$(printf '%s/social' "$project" | tr 'A-Z_' 'a-z-')"
-    if [ $# -gt 0 ] && [[ "$1" != *=* ]]; then name="$1"; shift; fi
+    if [ $# -gt 0 ] && [[ "$1" != *=* && "$1" != --* ]]; then name="$1"; shift; fi
     check_name "$name"
     args=""
     for kv in "$@"; do args+=" $(printf '%q' "$kv")"; done
