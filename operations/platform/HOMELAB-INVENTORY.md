@@ -311,6 +311,8 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
 - `~/.local/share/prod/jobs/social.sh` and `~/.local/bin/prod-brand`: social
   formats (9:16, 1:1, 4:5, 16:9) with logo and title; brand kits in
   `~/art/brand/<name>/`.
+- Versioned jobs `<project>/<shot>` write `~/art/renders/<project>/<shot>/vNNN`
+  (next free number on WSL and in R2); `~/.local/bin/prod-versions` lists them.
 - `~/.local/bin/art-upload <folder>`: copies a folder under `~/art/renders`
   to R2 bucket `art-renders` at the same path (copy only, never deletes),
   using rclone 1.76.0 in `~/.local/bin/rclone`.

@@ -66,6 +66,9 @@ send a phone alert (ntfy) when done or failed. `prod share <date/job> [hours]
 Thai subtitles (`BURN=1` burns them in), 4x image upscale, background removal.
 `prod social <project> [TITLE='...']` makes 9:16, 1:1, 4:5 and 16:9 versions
 with the brand logo (`prod brand <name> logo.png [font.ttf]` sets up a kit).
+A job named `<project>/<shot>` gets a new version folder per run (v001,
+v002 ...; `prod versions`); `prod pull acme/poster` takes the latest and
+`prod share acme/poster --compare prev` compares it with the one before.
 Every job uploads to the private R2 bucket `art-renders`. How-to, tools and
 example jobs: `platform-infra-kit` repo, `operations/production/README.md`.
 

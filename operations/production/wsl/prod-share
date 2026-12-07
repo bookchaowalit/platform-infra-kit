@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Make an expiring review link for a job in R2 bucket art-renders.
 
-  prod-share <YYYY-MM-DD/job> [--hours N] [--compare <YYYY-MM-DD/job>] [--title TEXT]
+  prod-share <job> [--hours N] [--compare <older job>] [--title TEXT]
+
+<job> is YYYY-MM-DD/name (dated), project/shot/v003 or project/shot (its latest
+version in R2). For a versioned job, --compare prev means the version before it
+and --compare v001 another version of the same shot.
 
 Builds one HTML page with the job's images and videos (and, with --compare,
 a before/after slider against an older version), uploads it to
@@ -26,7 +30,10 @@ RCLONE = os.path.expanduser("~/.local/bin/rclone")
 ENV_FILE = os.path.expanduser("~/.config/rclone/r2art.env")
 IMAGE = (".png", ".jpg", ".jpeg", ".webp", ".gif")
 VIDEO = (".mp4", ".mov", ".webm", ".m4v")
-JOB_RE = re.compile(r"^\d{4}-\d{2}-\d{2}/[a-z0-9][a-z0-9._-]*$")
+PART = r"[a-z0-9][a-z0-9._-]*"
+DATED_RE = re.compile(rf"^\d{{4}}-\d{{2}}-\d{{2}}/{PART}$")
+VERSION_RE = re.compile(rf"^(?!\d{{4}}-\d{{2}}-\d{{2}}/)({PART}/{PART})/v(\d{{3,}})$")
+SHOT_RE = re.compile(rf"^(?!\d{{4}}-\d{{2}}-\d{{2}}/){PART}/{PART}$")
 
 
 def rclone_env():
@@ -70,6 +77,48 @@ def list_job(env, job):
         path, size = line.rsplit("\t", 1)
         files[path] = int(size)
     return files
+
+
+def versions(env, shot):
+    """Version numbers of project/shot in R2, sorted."""
+    out = rclone(env, "lsf", "--dirs-only", f"r2art:{BUCKET}/{shot}")
+    return sorted(
+        int(m.group(1)) for d in out.split() if (m := re.fullmatch(r"v(\d{3,})/", d))
+    )
+
+
+def resolve(env, job, newer=None):
+    """A concrete job path. project/shot -> its latest version; for a versioned
+    newer job, "prev" and "vNNN" name versions of the same shot."""
+    if (
+        newer
+        and (m := VERSION_RE.match(newer))
+        and (job == "prev" or re.fullmatch(r"v\d{3,}", job))
+    ):
+        shot, cur = m.group(1), int(m.group(2))
+        if job != "prev":
+            return f"{shot}/{job}"
+        older = [v for v in versions(env, shot) if v < cur]
+        if not older:
+            sys.exit(f"no version of {shot} before v{cur:03d} in R2")
+        return f"{shot}/v{older[-1]:03d}"
+    if DATED_RE.match(job) or VERSION_RE.match(job):
+        return job
+    if SHOT_RE.match(job):
+        found = versions(env, job)
+        if not found:
+            sys.exit(f"no versions of {job} in R2")
+        return f"{job}/v{found[-1]:03d}"
+    sys.exit(
+        f"job must look like YYYY-MM-DD/name, project/shot or project/shot/v001: {job}"
+    )
+
+
+def label(job):
+    """Short name for captions: dated -> name, versioned -> "shot v003"."""
+    if m := VERSION_RE.match(job):
+        return f"{m.group(1).split('/')[1]} v{m.group(2)}"
+    return job.split("/", 1)[1]
 
 
 def link(env, job, path, hours):
@@ -150,15 +199,15 @@ def main():
     ap.add_argument("--compare", metavar="OLDER_JOB")
     ap.add_argument("--title")
     a = ap.parse_args()
-    for j in filter(None, (a.job, a.compare)):
-        if not JOB_RE.match(j):
-            sys.exit(f"job must look like YYYY-MM-DD/name: {j}")
     if not 1 <= a.hours <= 168:
         sys.exit("--hours must be 1-168 (R2 links last at most 7 days)")
     if not os.access(ENV_FILE, os.R_OK):
         sys.exit(f"missing {ENV_FILE} (R2 keys)")
 
     env = rclone_env()
+    a.job = resolve(env, a.job)
+    if a.compare:
+        a.compare = resolve(env, a.compare, newer=a.job)
     files = list_job(env, a.job)
     if not files:
         sys.exit(f"nothing in r2://{BUCKET}/{a.job} (was it uploaded?)")
@@ -168,8 +217,7 @@ def main():
     if a.compare:
         old_files = list_job(env, a.compare)
         _, old_images, old_videos, _, _ = media(old_files)
-        old_name = a.compare.split("/", 1)[1]
-        new_name = a.job.split("/", 1)[1]
+        old_name, new_name = label(a.compare), label(a.job)
         if images and old_images:
             new_img = images[0]
             old_img = new_img if new_img in old_images else old_images[0]
@@ -238,7 +286,11 @@ def main():
     expires = (dt.datetime.now().astimezone() + dt.timedelta(hours=a.hours)).strftime(
         "%Y-%m-%d %H:%M %Z"
     )
-    title = a.title or a.job.split("/", 1)[1]
+    title = a.title or (
+        f"{a.job.split('/')[0]} · {label(a.job)}"
+        if VERSION_RE.match(a.job)
+        else label(a.job)
+    )
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "_review.html")
         with open(path, "w") as f:
@@ -252,6 +304,10 @@ def main():
             "Cache-Control: no-store",
         )
     print(link(env, a.job, "_review.html", a.hours))
+    print(
+        f"job {a.job}" + (f", compared with {a.compare}" if a.compare else ""),
+        file=sys.stderr,
+    )
     print(f"expires {expires}", file=sys.stderr)
 
 
