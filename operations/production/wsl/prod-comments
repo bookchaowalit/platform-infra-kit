@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+"""Read the comments reviewers left on a shared job's review page.
+
+  prod-comments [<job>]     print a job's comments (default: the latest share)
+                            and save them to ~/art/renders/<job>/_comments.txt
+  prod-comments --list      shares with their expiry and comment counts
+  prod-comments --poll      for the timer: send new comments on shares that have
+                            not expired (or expired less than a day ago) to the
+                            phone with prod-notify
+
+<job> is a concrete job path (YYYY-MM-DD/name or project/shot/v003); the Mac's
+prod comments resolves project/shot first. Comments are <job>/_comments/NNN.json
+in R2 (see prod-share). Their text comes from anyone holding the link, so control
+characters are removed before anything is printed or sent.
+"""
+
+import argparse
+import datetime as dt
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import unicodedata
+
+BUCKET = os.environ.get("ART_BUCKET", "art-renders")
+RCLONE = os.path.expanduser("~/.local/bin/rclone")
+ENV_FILE = os.path.expanduser("~/.config/rclone/r2art.env")
+STATE = os.path.expanduser("~/.local/state/prod")
+SHARES = os.path.join(STATE, "shares.tsv")
+SEEN = os.path.join(STATE, "comments-seen")
+RENDERS = os.path.expanduser(os.environ.get("PROD_ROOT", "~/art") + "/renders")
+PART = r"[a-z0-9][a-z0-9._-]*"
+JOB_RE = re.compile(rf"^(\d{{4}}-\d{{2}}-\d{{2}}/{PART}|{PART}/{PART}/v\d{{3,}})$")
+SLOT_RE = re.compile(r"^\d{3}\.json$")
+GRACE = 24 * 3600  # keep polling a day after the link expires
+
+
+def rclone_env():
+    env = dict(os.environ)
+    with open(ENV_FILE) as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                env[k.removeprefix("export ").strip()] = v.strip().strip("'\"")
+    env.update(
+        RCLONE_CONFIG_R2ART_TYPE="s3",
+        RCLONE_CONFIG_R2ART_PROVIDER="Cloudflare",
+        RCLONE_CONFIG_R2ART_ENV_AUTH="false",
+        RCLONE_CONFIG_R2ART_NO_CHECK_BUCKET="true",
+    )
+    return env
+
+
+def rclone(env, *args):
+    return subprocess.run(
+        [RCLONE, *args], env=env, check=True, capture_output=True, text=True
+    ).stdout
+
+
+def clean(value, limit=2000, newlines=True):
+    """Text from the page, without control characters (terminal escapes)."""
+    text = str(value or "")[:limit]
+    keep = []
+    for ch in text:
+        if ch == "\n" and newlines:
+            keep.append(ch)
+        elif unicodedata.category(ch)[0] == "C" and ch != "\u200b":
+            keep.append(" ")
+        else:
+            keep.append(ch)
+    return "".join(keep).strip()
+
+
+def shares():
+    """{job: latest expiry} from prod-share's record, the last shared job last."""
+    found = {}
+    try:
+        with open(SHARES) as f:
+            for line in f:
+                job, _, exp = line.strip().partition("\t")
+                if JOB_RE.match(job) and exp.isdigit():
+                    found[job] = max(found.pop(job, 0), int(exp))
+    except FileNotFoundError:
+        pass
+    return found
+
+
+def slots(env, job):
+    try:
+        out = rclone(env, "lsf", "--files-only", f"r2art:{BUCKET}/{job}/_comments")
+    except subprocess.CalledProcessError:
+        return []
+    return sorted(n for n in out.split() if SLOT_RE.match(n))
+
+
+def read(env, job, name):
+    raw = rclone(env, "cat", f"r2art:{BUCKET}/{job}/_comments/{name}")
+    try:
+        c = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(c, dict):
+        return None
+    t = c.get("t")
+    return {
+        "n": name[:3],
+        "name": clean(c.get("name"), 60, False) or "(no name)",
+        "text": clean(c.get("text")),
+        "file": clean(c.get("file"), 200, False),
+        "t": t if isinstance(t, (int, float)) and 0 <= t < 360000 else None,
+        "at": clean(c.get("at"), 40, False),
+    }
+
+
+def when(c):
+    try:
+        d = dt.datetime.fromisoformat(c["at"])
+        return d.astimezone().strftime("%Y-%m-%d %H:%M")
+    except ValueError:
+        return ""
+
+
+def where(c):
+    if not c["file"]:
+        return ""
+    t = c["t"]
+    return (
+        f" [{c['file']}"
+        + (f" @ {int(t) // 60}:{int(t) % 60:02d}" if t is not None else "")
+        + "]"
+    )
+
+
+def render(job, comments):
+    lines = [f"Comments on {job} ({len(comments)})", ""]
+    for c in comments:
+        lines.append(f"#{c['n']} {when(c)}  {c['name']}{where(c)}")
+        lines += ["    " + ln for ln in c["text"].splitlines() or [""]]
+        lines.append("")
+    return "\n".join(lines)
+
+
+def save(job, text):
+    folder = os.path.join(RENDERS, job)
+    if os.path.isdir(folder):
+        with open(os.path.join(folder, "_comments.txt"), "w") as f:
+            f.write(text)
+
+
+def show(env, job):
+    comments = [c for n in slots(env, job) if (c := read(env, job, n))]
+    text = render(job, comments)
+    print(text if comments else f"no comments on {job} yet")
+    if comments:
+        save(job, text)
+
+
+def poll(env):
+    try:
+        with open(SEEN) as f:
+            seen = set(f.read().split())
+    except FileNotFoundError:
+        seen = set()
+    now = time.time()
+    new_seen = []
+    for job, exp in shares().items():
+        if exp + GRACE < now:
+            continue
+        names = slots(env, job)
+        fresh = [n for n in names if f"{job}/{n}" not in seen]
+        if not fresh:
+            continue
+        comments = [c for n in names if (c := read(env, job, n))]
+        save(job, render(job, comments))
+        for c in comments:
+            if c["n"] + ".json" not in fresh:
+                continue
+            body = clean(c["text"], 300, False)
+            msg = f"💬 {job}{where(c)}: {c['name']}: {body}"
+            subprocess.run(
+                [os.path.expanduser("~/.local/bin/prod-notify"), msg[:500]], check=False
+            )
+        new_seen += [f"{job}/{n}" for n in fresh]
+    if new_seen:
+        os.makedirs(STATE, exist_ok=True)
+        with open(SEEN, "a") as f:
+            f.write("".join(s + "\n" for s in new_seen))
+
+
+def main():
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    ap.add_argument("job", nargs="?")
+    g = ap.add_mutually_exclusive_group()
+    g.add_argument("--poll", action="store_true")
+    g.add_argument("--list", action="store_true")
+    a = ap.parse_args()
+    env = rclone_env()
+    if a.poll:
+        poll(env)
+        return
+    known = shares()
+    if a.list:
+        if not known:
+            print("no shares yet (prod share <job>)")
+        for job, exp in sorted(known.items(), key=lambda kv: kv[1]):
+            left = "expired" if exp < time.time() else "until"
+            stamp = dt.datetime.fromtimestamp(exp).strftime("%Y-%m-%d %H:%M")
+            print(f"{job}\t{left} {stamp}\t{len(slots(env, job))} comment(s)")
+        return
+    job = a.job
+    if not job:
+        if not known:
+            sys.exit("no shares yet (prod share <job>)")
+        job = list(known)[-1]
+    if not JOB_RE.match(job):
+        sys.exit(f"job must look like YYYY-MM-DD/name or project/shot/v001: {job}")
+    show(env, job)
+
+
+if __name__ == "__main__":
+    main()

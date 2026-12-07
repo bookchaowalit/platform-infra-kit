@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Make an expiring review link for a job in R2 bucket art-renders.
 
-  prod-share <job> [--hours N] [--compare <older job>] [--title TEXT]
+  prod-share <job> [--hours N] [--compare <older job>] [--title TEXT] [--no-comments]
 
 <job> is YYYY-MM-DD/name (dated), project/shot/v003 or project/shot (its latest
 version in R2). For a versioned job, --compare prev means the version before it
@@ -13,17 +13,31 @@ a before/after slider against an older version), uploads it to
 page is presigned for the same time: anyone with the link can view the files
 until it expires (default 72 h, at most 168 h = R2's 7-day limit), and nobody
 can list or change anything else in the bucket. frames/ is counted, not linked.
+
+Comments: the page also holds presigned PUT links for <job>/_comments/001.json
+... 060.json, so reviewers can leave comments (on the whole job, a file, or a
+moment of a video) without any server. Each link only accepts a body of exactly
+4096 bytes and only creates its file (If-None-Match: *, signed), so a comment
+cannot overwrite another and nobody can upload anything larger. The page reads
+the comments back through presigned GET links. A new share of the same job
+shows the comments made so far. prod-comments reads them; its timer sends new
+ones to the phone. Shares are recorded in ~/.local/state/prod/shares.tsv.
 Keys come from ~/.config/rclone/r2art.env, as for art-upload.
 """
 
 import argparse
 import datetime as dt
+import hashlib
+import hmac
 import html
+import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.parse
 
 BUCKET = os.environ.get("ART_BUCKET", "art-renders")
 RCLONE = os.path.expanduser("~/.local/bin/rclone")
@@ -34,6 +48,9 @@ PART = r"[a-z0-9][a-z0-9._-]*"
 DATED_RE = re.compile(rf"^\d{{4}}-\d{{2}}-\d{{2}}/{PART}$")
 VERSION_RE = re.compile(rf"^(?!\d{{4}}-\d{{2}}-\d{{2}}/)({PART}/{PART})/v(\d{{3,}})$")
 SHOT_RE = re.compile(rf"^(?!\d{{4}}-\d{{2}}-\d{{2}}/){PART}/{PART}$")
+SLOTS = 60  # comment files per job
+SLOT_BYTES = 4096  # every comment body is padded to exactly this size
+SHARES = os.path.expanduser("~/.local/state/prod/shares.tsv")
 
 
 def rclone_env():
@@ -121,6 +138,77 @@ def label(job):
     return job.split("/", 1)[1]
 
 
+def presign(env, method, key, seconds, headers=None):
+    """AWS SigV4 query-string presigned URL for R2. Every header given is signed,
+    so the browser must send exactly these values."""
+    endpoint = env["RCLONE_CONFIG_R2ART_ENDPOINT"].rstrip("/")
+    host = urllib.parse.urlparse(endpoint).netloc
+    access, secret = (
+        env["RCLONE_CONFIG_R2ART_ACCESS_KEY_ID"],
+        env["RCLONE_CONFIG_R2ART_SECRET_ACCESS_KEY"],
+    )
+    headers = {k.lower(): str(v) for k, v in (headers or {}).items()}
+    headers["host"] = host
+    now = dt.datetime.now(dt.UTC)
+    amz, day = now.strftime("%Y%m%dT%H%M%SZ"), now.strftime("%Y%m%d")
+    scope = f"{day}/auto/s3/aws4_request"
+    signed = ";".join(sorted(headers))
+    query = {
+        "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+        "X-Amz-Credential": f"{access}/{scope}",
+        "X-Amz-Date": amz,
+        "X-Amz-Expires": str(seconds),
+        "X-Amz-SignedHeaders": signed,
+    }
+    path = "/" + urllib.parse.quote(f"{BUCKET}/{key}", safe="/-_.~")
+    qs = "&".join(
+        f"{urllib.parse.quote(k, safe='-_.~')}={urllib.parse.quote(v, safe='-_.~')}"
+        for k, v in sorted(query.items())
+    )
+    canonical = "\n".join(
+        [
+            method,
+            path,
+            qs,
+            "".join(f"{k}:{headers[k].strip()}\n" for k in sorted(headers)),
+            signed,
+            "UNSIGNED-PAYLOAD",
+        ]
+    )
+    to_sign = "\n".join(
+        [
+            "AWS4-HMAC-SHA256",
+            amz,
+            scope,
+            hashlib.sha256(canonical.encode()).hexdigest(),
+        ]
+    )
+    key_ = ("AWS4" + secret).encode()
+    for part in (day, "auto", "s3", "aws4_request"):
+        key_ = hmac.new(key_, part.encode(), hashlib.sha256).digest()
+    sig = hmac.new(key_, to_sign.encode(), hashlib.sha256).hexdigest()
+    return f"https://{host}{path}?{qs}&X-Amz-Signature={sig}"
+
+
+def comment_slots(env, job, hours):
+    """[{"put": url, "get": url}] for _comments/001.json ... in the job."""
+    put_headers = {
+        "Content-Type": "application/json",
+        "Content-Length": SLOT_BYTES,
+        "If-None-Match": "*",
+    }
+    slots = []
+    for i in range(1, SLOTS + 1):
+        key = f"{job}/_comments/{i:03d}.json"
+        slots.append(
+            {
+                "put": presign(env, "PUT", key, hours * 3600, put_headers),
+                "get": presign(env, "GET", key, hours * 3600),
+            }
+        )
+    return slots
+
+
 def link(env, job, path, hours):
     return rclone(
         env, "link", "--expire", f"{hours}h", f"r2art:{BUCKET}/{job}/{path}"
@@ -160,6 +248,19 @@ img,video{display:block;max-width:100%;max-height:80vh;border-radius:6px;backgro
 .cmp input{width:100%;margin-top:8px}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 ul{margin:0;padding-left:18px;color:#b5b5bd}
+button{font:inherit;cursor:pointer;border:0;border-radius:6px;padding:6px 12px;background:#2c2d33;color:#e8e8ea}
+button.send{background:#3b6fd8}button:disabled{opacity:.5;cursor:default}
+.cbtn{background:none;color:#8ab4ff;padding:0}
+#comments h2{margin:0 0 12px;font-size:17px}
+#clist{display:grid;gap:10px;margin-bottom:16px}
+.c{background:#1b1c20;border-radius:8px;padding:10px 12px}
+.c .who{color:#9a9aa2;font-size:12px}.c .who b{color:#e8e8ea}
+.c .on{color:#8ab4ff;cursor:pointer}.c p{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+#cform{display:grid;gap:8px;max-width:640px}
+#cform input,#cform select,#cform textarea{font:inherit;background:#1b1c20;color:#e8e8ea;border:1px solid #33343a;border-radius:6px;padding:8px}
+#cform textarea{min-height:90px;resize:vertical}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#cmsg{color:#9a9aa2;font-size:13px}
 """
 
 SLIDER_JS = """
@@ -172,6 +273,103 @@ document.querySelectorAll('.cmp').forEach(function(c){
 });
 """
 
+COMMENTS_JS = r"""
+(function(){
+  var el=document.getElementById('cdata'); if(!el) return;
+  var D=JSON.parse(el.textContent), list=document.getElementById('clist'),
+      form=document.getElementById('cform'), sel=document.getElementById('cfile'),
+      at=document.getElementById('cat'), msg=document.getElementById('cmsg'),
+      nameIn=document.getElementById('cname'), text=document.getElementById('ctext'),
+      send=form.querySelector('button.send'), next=0, atTime=null;
+  try{ nameIn.value=localStorage.getItem('prod-review-name')||''; }catch(e){}
+  function fmt(t){ t=Math.floor(t); var m=Math.floor(t/60), s=t%60; return m+':'+(s<10?'0':'')+s; }
+  function fig(file){ return document.querySelector('figure[data-file="'+CSS.escape(file)+'"]'); }
+  function show(c){
+    var d=document.createElement('div'); d.className='c';
+    var who=document.createElement('div'); who.className='who';
+    var b=document.createElement('b'); b.textContent=String(c.name||'(no name)'); who.appendChild(b);
+    var when=c.at?new Date(c.at):null;
+    who.appendChild(document.createTextNode(when&&!isNaN(when)?' · '+when.toLocaleString():''));
+    if(c.file){
+      var on=document.createElement('span'); on.className='on';
+      on.textContent=' · '+c.file+(typeof c.t==='number'?' @ '+fmt(c.t):'');
+      on.addEventListener('click',function(){
+        var f=fig(c.file); if(!f) return; f.scrollIntoView({behavior:'smooth',block:'center'});
+        var v=f.querySelector('video'); if(v&&typeof c.t==='number'){ v.currentTime=c.t; v.pause(); }
+      });
+      who.appendChild(on);
+    }
+    var p=document.createElement('p'); p.textContent=String(c.text||'');
+    d.appendChild(who); d.appendChild(p); list.appendChild(d);
+  }
+  function load(){
+    if(next>=D.slots.length) return Promise.resolve();
+    return fetch(D.slots[next].get,{cache:'no-store'}).then(function(r){
+      if(!r.ok) return;
+      return r.text().then(function(t){ try{ show(JSON.parse(t)); }catch(e){} next++; return load(); });
+    }).catch(function(){});
+  }
+  function setAt(){
+    var v=sel.value&&fig(sel.value); v=v&&v.querySelector('video');
+    atTime=v?v.currentTime:null;
+    at.textContent=atTime===null?'':'@ '+fmt(atTime)+' (pause the video at the moment you mean / หยุดวิดีโอตรงจุดที่ต้องการ)';
+  }
+  sel.addEventListener('change',setAt);
+  document.querySelectorAll('button.cbtn').forEach(function(b){
+    b.addEventListener('click',function(){
+      var f=b.closest('figure'), v=f.querySelector('video'); if(v) v.pause();
+      sel.value=f.dataset.file; setAt();
+      form.scrollIntoView({behavior:'smooth',block:'center'}); text.focus({preventScroll:true});
+    });
+  });
+  function put(body){
+    if(next>=D.slots.length) return Promise.reject(new Error('This page holds no more comments. / ความคิดเห็นเต็มแล้ว'));
+    return fetch(D.slots[next].put,{method:'PUT',body:body,headers:{'Content-Type':'application/json','If-None-Match':'*'}})
+      .then(function(r){
+        if(r.status===412){ next++; return put(body); }
+        if(r.status===403) throw new Error('The link has expired. / ลิงก์หมดอายุแล้ว');
+        if(!r.ok) throw new Error('Could not send ('+r.status+'). / ส่งไม่สำเร็จ');
+        next++;
+      });
+  }
+  form.addEventListener('submit',function(e){
+    e.preventDefault();
+    var t=text.value.trim(); if(!t) return;
+    var c={v:1,name:nameIn.value.trim().slice(0,60),text:t,file:sel.value||null,
+           t:(sel.value&&atTime!==null)?Math.round(atTime*10)/10:null,at:new Date().toISOString()};
+    var bytes=new TextEncoder().encode(JSON.stringify(c));
+    if(bytes.length>D.max){ msg.textContent='Too long, please shorten it. / ข้อความยาวเกินไป'; return; }
+    var body=new Uint8Array(D.max); body.fill(32); body.set(bytes);
+    try{ localStorage.setItem('prod-review-name',c.name); }catch(e){}
+    send.disabled=true; msg.textContent='Sending… / กำลังส่ง';
+    load().then(function(){ return put(body); }).then(function(){
+      show(c); text.value=''; msg.textContent='Sent, thank you. / ส่งแล้ว ขอบคุณครับ';
+    }).catch(function(err){ msg.textContent=err.message; }).then(function(){ send.disabled=false; });
+  });
+  load();
+})();
+"""
+
+
+def comments_section(slots, files):
+    """Comment list and form; slots and file names go in as JSON data."""
+    data = json.dumps({"slots": slots, "max": SLOT_BYTES}).replace("</", "<\\/")
+    options = "".join(
+        f'<option value="{html.escape(f)}">{html.escape(f)}</option>' for f in files
+    )
+    return (
+        '<section id="comments"><h2>Comments · ความคิดเห็น</h2><div id="clist"></div>'
+        '<form id="cform"><div class="row">'
+        '<input id="cname" placeholder="Your name / ชื่อ" maxlength="60">'
+        '<select id="cfile"><option value="">Whole job / ทั้งงาน</option>'
+        f'{options}</select><span id="cat" class="meta"></span></div>'
+        '<textarea id="ctext" maxlength="1200" required '
+        'placeholder="Write a comment / พิมพ์ความคิดเห็น"></textarea>'
+        '<div class="row"><button class="send" type="submit">Send / ส่ง</button>'
+        '<span id="cmsg"></span></div></form>'
+        f'<script type="application/json" id="cdata">{data}</script></section>'
+    )
+
 
 def page(title, job, hours, expires, sections):
     return f"""<!DOCTYPE html>
@@ -179,14 +377,18 @@ def page(title, job, hours, expires, sections):
 <meta name="robots" content="noindex,nofollow"><title>{html.escape(title)}</title><style>{CSS}</style></head>
 <body><header><h1>{html.escape(title)}</h1>
 <div class="meta">{html.escape(job)} · links work for {hours} h, until {html.escape(expires)}</div></header>
-<main>{"".join(sections)}</main><script>{SLIDER_JS}</script></body></html>
+<main>{"".join(sections)}</main><script>{SLIDER_JS}{COMMENTS_JS}</script></body></html>
 """
 
 
-def figure(inner, name, size, url):
+def figure(inner, name, size, url, comments=True):
+    button = (
+        '<button class="cbtn" type="button">comment / ติชม</button>' if comments else ""
+    )
     return (
-        f"<figure>{inner}<figcaption><span>{html.escape(name)} · {human(size)}</span>"
-        f'<a href="{html.escape(url)}">open / download</a></figcaption></figure>'
+        f'<figure data-file="{html.escape(name)}">{inner}<figcaption>'
+        f"<span>{html.escape(name)} · {human(size)}</span><span>{button} "
+        f'<a href="{html.escape(url)}">open / download</a></span></figcaption></figure>'
     )
 
 
@@ -198,6 +400,9 @@ def main():
     ap.add_argument("--hours", type=int, default=72)
     ap.add_argument("--compare", metavar="OLDER_JOB")
     ap.add_argument("--title")
+    ap.add_argument(
+        "--no-comments", action="store_true", help="a page without the comment form"
+    )
     a = ap.parse_args()
     if not 1 <= a.hours <= 168:
         sys.exit("--hours must be 1-168 (R2 links last at most 7 days)")
@@ -256,6 +461,7 @@ def main():
                 p,
                 shown[p],
                 u,
+                not a.no_comments,
             )
         )
     for p in images:
@@ -266,6 +472,7 @@ def main():
                 p,
                 shown[p],
                 u,
+                not a.no_comments,
             )
         )
     extra = [
@@ -282,6 +489,10 @@ def main():
         )
     if not sections:
         sys.exit("no images or videos to show")
+    if not a.no_comments:
+        sections.append(
+            comments_section(comment_slots(env, a.job, a.hours), videos + images)
+        )
 
     expires = (dt.datetime.now().astimezone() + dt.timedelta(hours=a.hours)).strftime(
         "%Y-%m-%d %H:%M %Z"
@@ -304,6 +515,10 @@ def main():
             "Cache-Control: no-store",
         )
     print(link(env, a.job, "_review.html", a.hours))
+    if not a.no_comments:
+        os.makedirs(os.path.dirname(SHARES), exist_ok=True)
+        with open(SHARES, "a") as f:
+            f.write(f"{a.job}\t{int(time.time()) + a.hours * 3600}\n")
     print(
         f"job {a.job}" + (f", compared with {a.compare}" if a.compare else ""),
         file=sys.stderr,

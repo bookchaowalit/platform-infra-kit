@@ -327,6 +327,8 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
   owner's phone through an ntfy topic in `~/.config/prod/notify.env` (0600).
 - `~/.local/bin/prod-share <date/job>`: client review page
   `<job>/_review.html` in R2 with presigned links (72 h default, 7 days max).
+  Reviewers' comments go to `<job>/_comments/NNN.json` through presigned PUT
+  links; user timer `prod-comments.timer` (5 min) sends new ones to the phone.
 - `~/.local/bin/prod-ai`: AI tools on the GPU (Whisper subtitles, Real-ESRGAN
   upscale, rembg cut-out) from `~/.local/share/prod/ai-venv` (installed by
   `ai-setup`); models in `~/.cache/prod/models` (about 4 GB).

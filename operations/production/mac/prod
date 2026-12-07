@@ -38,7 +38,10 @@
 #                                          review page for a client: images, video and a
 #                                          before/after compare (prev = the version before);
 #                                          the link expires (default 72 h, max 168) and is
-#                                          copied to the clipboard
+#                                          copied to the clipboard; reviewers can leave
+#                                          comments on the page (--no-comments: none)
+#   prod comments [job|--list]             comments left on a shared job (default: the
+#                                          latest share); new ones also reach the phone
 # Transfers go over SSH (alias wsl); no cloud keys are kept on the Mac.
 set -euo pipefail
 HOST="${PROD_HOST:-wsl}"
@@ -159,6 +162,17 @@ case "$cmd" in
     printf '%s' "$url" | pbcopy
     echo "review link for $job (valid $hours h, copied to the clipboard):"
     echo "$url" ;;
+  comments)
+    job="${1:-}"
+    if [ "$job" = --list ]; then
+      ssh "$HOST" "~/.local/bin/prod-comments --list"
+    elif [ -z "$job" ]; then
+      ssh "$HOST" "~/.local/bin/prod-comments"
+    else
+      check_job "$job"
+      job="$(ssh "$HOST" "~/.local/bin/prod-versions --resolve $job")"
+      ssh "$HOST" "~/.local/bin/prod-comments $job"
+    fi ;;
   log)
     job="${1:?usage: prod log <job-name>}"
     [[ "$job" =~ ^$part(/$part)?(/v[0-9]{3,})?$ ]] || { echo "job name: <name> or <project>/<shot>" >&2; exit 2; }

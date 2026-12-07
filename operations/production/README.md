@@ -45,7 +45,9 @@ prod social <project> [job-name] [KEY=VALUE...]
 prod brand [<name> [logo.png] [font.ttf] [KEY=VALUE...]]
                                     # list or set up a brand kit
 prod share [job] [hours] [--compare <older job>|prev|v001] [--title T]
-                                    # expiring review link for a client (clipboard)
+                                    # expiring review link for a client (clipboard),
+                                    # with a comment form (--no-comments: without)
+prod comments [job|--list]          # comments left on a shared job (default: latest share)
 prod ls [n]                         # latest jobs
 prod pull [job]                     # copy output to ~/Production/<same path> (default: latest)
 ```
@@ -63,7 +65,12 @@ On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
 - `blend_render.py`, installed to `~/.local/share/prod/`: the Blender side of
   `.blend` jobs; logs a `PROGRESS` line (frame, samples, time left) every 5 s.
 - `prod-share <YYYY-MM-DD/job> [--hours N] [--compare <older job>] [--title T]`:
-  review page in R2 (see below); prints its link.
+  review page in R2 (see below); prints its link. `--no-comments` leaves out
+  the comment form.
+- `prod-comments [<job>]`, `--list`, `--poll`: prints a shared job's comments
+  and saves them as `_comments.txt` in the job folder; the user timer
+  `prod-comments.timer` runs `--poll` every 5 min and sends new ones to the
+  phone.
 - `prod-ai <subs|upscale|rmbg> <file|folder> <out>`: AI tools (see below),
   usually started as job `~/.local/share/prod/jobs/ai.sh` (`TOOL=`, `PROJECT=`).
   `ai-setup` installs or updates them; `ai-setup --check` shows versions and GPU.
@@ -241,8 +248,33 @@ it needs no account.
   revoked early, short of rotating the `wsl-art-renders-rw` token, so share
   only what the client may keep.
 - `frames/` is counted on the page, not linked (send frames separately).
-- Comments are not built in: the client replies by message, naming the file
-  or time code.
+
+### Comments on the review page
+
+The page ends with a comment form: a name, the file it is about (or the whole
+job) and the text. A comment button under each image or video picks that file;
+for a video it also takes the moment the video is paused at, shown as `@ 0:12`
+and clickable to jump there. The comments made so far are listed above the
+form, also for a new share of the same job.
+
+- No server: the page holds presigned PUT links for `<job>/_comments/001.json`
+  ... `060.json` (60 comments per job). Each link is signed with
+  `Content-Length: 4096` and `If-None-Match: *`, so it only creates its file,
+  never overwrites one, and takes nothing but a 4 KB padded JSON body (about
+  1,000 Thai characters). The page is on the same R2 host as the links, so no
+  CORS rule is needed. Presigned GET links read the comments back.
+- Anyone with the link can comment until it expires. The page shows comment
+  text only as text, and `prod-comments` removes control characters before it
+  prints or sends anything.
+- `prod-comments.timer` (every 5 min) checks shares that have not expired, or
+  expired less than a day ago (`~/.local/state/prod/shares.tsv`), and sends each
+  new comment to the phone (`💬 <job> [file @ 0:12]: name: text`). Seen comments
+  are in `~/.local/state/prod/comments-seen`.
+- `prod comments [job]` prints them on the Mac (default: the latest share) and
+  saves `_comments.txt` into the job folder, so `prod pull` brings it along.
+  `prod comments --list` lists shares with their expiry and comment count.
+- To answer, comment on the same page (it shows your name), or send a new
+  version and share it with `--compare prev`.
 
 ## Examples
 
@@ -270,9 +302,10 @@ verified against the vendor's published SHA-256 lists), not apt packages.
 Scripts, from this folder:
 
 ```bash
-install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-versions wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
+install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-versions wsl/prod-comments wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
 install -D -m 644 wsl/prod_ai.py ~/.local/share/prod/prod_ai.py && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
+install -m 644 wsl/systemd/prod-comments.service wsl/systemd/prod-comments.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```
 
