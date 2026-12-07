@@ -87,10 +87,10 @@ check_root() {
   got="$(tr -d '[:space:]' <"$mnt/etc/hostname" 2>/dev/null)"
   if [ "$got" != "$want" ]; then log "  hostname '$got', expected '$want'"; return 1; fi
   if [ -n "$paths" ] && [ "$paths" != - ]; then
-    IFS=, read -r -a plist <<<"$paths"
-    for p in "${plist[@]}"; do
+    while read -r p; do
+      [ -n "$p" ] || continue
       [ -e "$mnt/${p#/}" ] || { log "  missing path $p"; return 1; }
-    done
+    done < <(tr ',' '\n' <<<"$paths")
   fi
   umount "$mnt"; rmdir "$mnt"; mnt=""
   return 0
@@ -184,7 +184,7 @@ done <"$LIST"
 
 if [ "${#problems[@]}" -eq 0 ]; then ok=true; else ok=false; fi
 failed_json=""; for p in "${problems[@]+"${problems[@]}"}"; do failed_json="$failed_json${failed_json:+,}\"$p\""; done
-guests_json="$(IFS=,; echo "${results[*]+"${results[*]}"}")"
+guests_json=""; for r in "${results[@]+"${results[@]}"}"; do guests_json="$guests_json${guests_json:+,}$r"; done
 body="{\"ok\":$ok,\"failed\":[$failed_json],\"guests\":[$guests_json]}"
 printf '%s\n' "$body" >"$STATE/last-run.json"
 log "ok=$ok failed=[${problems[*]+"${problems[*]}"}]"
