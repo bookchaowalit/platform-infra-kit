@@ -1,0 +1,259 @@
+#!/usr/bin/env python3
+"""Make an expiring review link for a job in R2 bucket art-renders.
+
+  prod-share <YYYY-MM-DD/job> [--hours N] [--compare <YYYY-MM-DD/job>] [--title TEXT]
+
+Builds one HTML page with the job's images and videos (and, with --compare,
+a before/after slider against an older version), uploads it to
+<job>/_review.html in R2 and prints a presigned link to it. Every link in the
+page is presigned for the same time: anyone with the link can view the files
+until it expires (default 72 h, at most 168 h = R2's 7-day limit), and nobody
+can list or change anything else in the bucket. frames/ is counted, not linked.
+Keys come from ~/.config/rclone/r2art.env, as for art-upload.
+"""
+
+import argparse
+import datetime as dt
+import html
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+BUCKET = os.environ.get("ART_BUCKET", "art-renders")
+RCLONE = os.path.expanduser("~/.local/bin/rclone")
+ENV_FILE = os.path.expanduser("~/.config/rclone/r2art.env")
+IMAGE = (".png", ".jpg", ".jpeg", ".webp", ".gif")
+VIDEO = (".mp4", ".mov", ".webm", ".m4v")
+JOB_RE = re.compile(r"^\d{4}-\d{2}-\d{2}/[a-z0-9][a-z0-9._-]*$")
+
+
+def rclone_env():
+    env = dict(os.environ)
+    with open(ENV_FILE) as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                env[k.removeprefix("export ").strip()] = v.strip().strip("'\"")
+    env.update(
+        RCLONE_CONFIG_R2ART_TYPE="s3",
+        RCLONE_CONFIG_R2ART_PROVIDER="Cloudflare",
+        RCLONE_CONFIG_R2ART_ENV_AUTH="false",
+        RCLONE_CONFIG_R2ART_NO_CHECK_BUCKET="true",
+    )
+    return env
+
+
+def rclone(env, *args):
+    return subprocess.run(
+        [RCLONE, *args], env=env, check=True, capture_output=True, text=True
+    ).stdout
+
+
+def list_job(env, job):
+    """{relative path: size} of the job's files in R2."""
+    out = rclone(
+        env,
+        "lsf",
+        "-R",
+        "--files-only",
+        "--format",
+        "ps",
+        "--separator",
+        "\t",
+        f"r2art:{BUCKET}/{job}",
+    )
+    files = {}
+    for line in out.splitlines():
+        path, size = line.rsplit("\t", 1)
+        files[path] = int(size)
+    return files
+
+
+def link(env, job, path, hours):
+    return rclone(
+        env, "link", "--expire", f"{hours}h", f"r2art:{BUCKET}/{job}/{path}"
+    ).strip()
+
+
+def human(n):
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+
+
+def media(files):
+    shown = {p: s for p, s in files.items() if "/" not in p and not p.startswith("_")}
+    images = sorted(p for p in shown if p.lower().endswith(IMAGE))
+    videos = sorted(p for p in shown if p.lower().endswith(VIDEO))
+    others = sorted(p for p in shown if p not in images and p not in videos)
+    frames = sum(1 for p in files if p.startswith("frames/"))
+    return shown, images, videos, others, frames
+
+
+CSS = """
+:root{color-scheme:dark}
+body{margin:0;background:#111214;color:#e8e8ea;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans Thai",sans-serif}
+header{padding:24px 28px 8px}h1{margin:0;font-size:22px;font-weight:600}
+.meta{color:#9a9aa2;font-size:13px;margin-top:4px}
+main{padding:8px 28px 40px;display:grid;gap:28px;max-width:1400px}
+figure{margin:0;width:fit-content;max-width:100%}figcaption{display:flex;justify-content:space-between;gap:12px;color:#b5b5bd;font-size:13px;padding:8px 2px}
+figcaption a{color:#8ab4ff;text-decoration:none}
+img,video{display:block;max-width:100%;max-height:80vh;border-radius:6px;background:#000}
+.cmp{position:relative;display:inline-block;max-width:100%;user-select:none}
+.cmp img{max-height:80vh}.cmp .top{position:absolute;inset:0;overflow:hidden;width:50%}
+.cmp .top img{max-width:none;height:100%}
+.cmp .bar{position:absolute;top:0;bottom:0;left:50%;width:2px;background:#fff;box-shadow:0 0 6px #000}
+.cmp .tag{position:absolute;top:8px;padding:2px 8px;border-radius:4px;background:#000a;font-size:12px}
+.cmp input{width:100%;margin-top:8px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+ul{margin:0;padding-left:18px;color:#b5b5bd}
+"""
+
+SLIDER_JS = """
+document.querySelectorAll('.cmp').forEach(function(c){
+  var top=c.querySelector('.top'),bar=c.querySelector('.bar'),r=c.querySelector('input'),base=c.querySelector('.base');
+  function size(){top.firstElementChild.style.width=base.clientWidth+'px';}
+  function set(v){top.style.width=v+'%';bar.style.left=v+'%';}
+  base.addEventListener('load',size);window.addEventListener('resize',size);size();
+  r.addEventListener('input',function(){set(r.value);});set(r.value);
+});
+"""
+
+
+def page(title, job, hours, expires, sections):
+    return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>{html.escape(title)}</title><style>{CSS}</style></head>
+<body><header><h1>{html.escape(title)}</h1>
+<div class="meta">{html.escape(job)} · links work for {hours} h, until {html.escape(expires)}</div></header>
+<main>{"".join(sections)}</main><script>{SLIDER_JS}</script></body></html>
+"""
+
+
+def figure(inner, name, size, url):
+    return (
+        f"<figure>{inner}<figcaption><span>{html.escape(name)} · {human(size)}</span>"
+        f'<a href="{html.escape(url)}">open / download</a></figcaption></figure>'
+    )
+
+
+def main():
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    ap.add_argument("job")
+    ap.add_argument("--hours", type=int, default=72)
+    ap.add_argument("--compare", metavar="OLDER_JOB")
+    ap.add_argument("--title")
+    a = ap.parse_args()
+    for j in filter(None, (a.job, a.compare)):
+        if not JOB_RE.match(j):
+            sys.exit(f"job must look like YYYY-MM-DD/name: {j}")
+    if not 1 <= a.hours <= 168:
+        sys.exit("--hours must be 1-168 (R2 links last at most 7 days)")
+    if not os.access(ENV_FILE, os.R_OK):
+        sys.exit(f"missing {ENV_FILE} (R2 keys)")
+
+    env = rclone_env()
+    files = list_job(env, a.job)
+    if not files:
+        sys.exit(f"nothing in r2://{BUCKET}/{a.job} (was it uploaded?)")
+    shown, images, videos, others, frames = media(files)
+    sections = []
+
+    if a.compare:
+        old_files = list_job(env, a.compare)
+        _, old_images, old_videos, _, _ = media(old_files)
+        old_name = a.compare.split("/", 1)[1]
+        new_name = a.job.split("/", 1)[1]
+        if images and old_images:
+            new_img = images[0]
+            old_img = new_img if new_img in old_images else old_images[0]
+            nu, ou = (
+                link(env, a.job, new_img, a.hours),
+                link(env, a.compare, old_img, a.hours),
+            )
+            sections.append(
+                f"<section><h2>Compare: {html.escape(old_name)} → {html.escape(new_name)}</h2>"
+                f'<div class="cmp"><img class="base" src="{html.escape(nu)}" alt="new">'
+                f'<div class="top"><img src="{html.escape(ou)}" alt="old"></div><div class="bar"></div>'
+                f'<span class="tag" style="left:8px">{html.escape(old_name)}</span>'
+                f'<span class="tag" style="right:8px">{html.escape(new_name)}</span>'
+                f'<input type="range" min="0" max="100" value="50" aria-label="compare"></div></section>'
+            )
+        elif videos and old_videos:
+            nu, ou = (
+                link(env, a.job, videos[0], a.hours),
+                link(env, a.compare, old_videos[0], a.hours),
+            )
+            sections.append(
+                f'<section><h2>Compare: {html.escape(old_name)} → {html.escape(new_name)}</h2><div class="pair">'
+                f'<figure><video src="{html.escape(ou)}" controls muted loop playsinline></video>'
+                f"<figcaption>{html.escape(old_name)}</figcaption></figure>"
+                f'<figure><video src="{html.escape(nu)}" controls muted loop playsinline></video>'
+                f"<figcaption>{html.escape(new_name)}</figcaption></figure></div></section>"
+            )
+        else:
+            print("compare: no image or video in both jobs; skipped", file=sys.stderr)
+
+    for p in videos:
+        u = link(env, a.job, p, a.hours)
+        sections.append(
+            figure(
+                f'<video src="{html.escape(u)}" controls playsinline preload="metadata"></video>',
+                p,
+                shown[p],
+                u,
+            )
+        )
+    for p in images:
+        u = link(env, a.job, p, a.hours)
+        sections.append(
+            figure(
+                f'<img src="{html.escape(u)}" alt="{html.escape(p)}" loading="lazy">',
+                p,
+                shown[p],
+                u,
+            )
+        )
+    extra = [
+        f'<li><a href="{html.escape(link(env, a.job, p, a.hours))}">{html.escape(p)}</a> · {human(shown[p])}</li>'
+        for p in others
+    ]
+    if frames:
+        extra.append(
+            f"<li>frames/: {frames} PNG frames (full quality; ask for them)</li>"
+        )
+    if extra:
+        sections.append(
+            f"<section><h2>Other files</h2><ul>{''.join(extra)}</ul></section>"
+        )
+    if not sections:
+        sys.exit("no images or videos to show")
+
+    expires = (dt.datetime.now().astimezone() + dt.timedelta(hours=a.hours)).strftime(
+        "%Y-%m-%d %H:%M %Z"
+    )
+    title = a.title or a.job.split("/", 1)[1]
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "_review.html")
+        with open(path, "w") as f:
+            f.write(page(title, a.job, a.hours, expires, sections))
+        rclone(
+            env,
+            "copyto",
+            path,
+            f"r2art:{BUCKET}/{a.job}/_review.html",
+            "--header-upload",
+            "Cache-Control: no-store",
+        )
+    print(link(env, a.job, "_review.html", a.hours))
+    print(f"expires {expires}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()

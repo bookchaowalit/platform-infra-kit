@@ -59,7 +59,9 @@ are reviewed here in Final Cut Pro, Pixelmator Pro or QuickTime. From this Mac:
 [FRAMES=all|1-120] [SAMPLES=n] [RES=percent]`,
 `prod status`, `prod log <job-name>`, `prod cancel <job-name>`, `prod ls`,
 `prod pull [date/job]` (to `~/Production/`). Jobs take turns on the GPU and
-send a phone alert (ntfy) when done or failed.
+send a phone alert (ntfy) when done or failed. `prod share <date/job> [hours]
+[--compare <date/older-job>]` makes an expiring review link for a client
+(default 72 h, max 7 days; anyone with the link can view those files).
 Every job uploads to the private R2 bucket `art-renders`. How-to, tools and
 example jobs: `platform-infra-kit` repo, `operations/production/README.md`.
 

@@ -12,6 +12,10 @@
 #                                          with frames and samples done
 #   prod log <job-name>                    show the job's log so far
 #   prod cancel <job-name>                 stop a waiting or running job
+#   prod share [YYYY-MM-DD/job] [hours] [--compare YYYY-MM-DD/older-job] [--title TEXT]
+#                                          review page for a client: images, video and a
+#                                          before/after compare; the link expires (default
+#                                          72 h, max 168) and is copied to the clipboard
 # Transfers go over SSH (alias wsl); no cloud keys are kept on the Mac.
 set -euo pipefail
 HOST="${PROD_HOST:-wsl}"
@@ -53,8 +57,23 @@ case "$cmd" in
     job="${1:?usage: prod cancel <job-name>}"
     [[ "$job" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || { echo "job name: lowercase letters, digits, . _ - only" >&2; exit 2; }
     ssh "$HOST" "systemctl --user stop prod-$job && echo stopped prod-$job" ;;
+  share)
+    job="${1:-}"
+    if [ -z "$job" ] || [[ "$job" == --* ]]; then
+      job="$(ssh "$HOST" "cd ~/art/renders && ls -dt */*/ | head -1 | sed 's:/\$::'")"
+    else
+      shift
+    fi
+    hours=72
+    if [[ "${1:-}" =~ ^[0-9]+$ ]]; then hours="$1"; shift; fi
+    args=""
+    for a in "$@"; do args+=" $(printf '%q' "$a")"; done
+    url="$(ssh "$HOST" "~/.local/bin/prod-share $(printf '%q' "$job") --hours $hours$args")"
+    printf '%s' "$url" | pbcopy
+    echo "review link for $job (valid $hours h, copied to the clipboard):"
+    echo "$url" ;;
   log)
     ssh "$HOST" "journalctl --user -t prod-${1:?job name} --no-pager -o cat | tail -40" ;;
   *)
-    sed -n '2,16p' "$0" ;;
+    sed -n '2,20p' "$0" ;;
 esac

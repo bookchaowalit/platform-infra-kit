@@ -35,6 +35,8 @@ prod run <job> <job-name> [KEY=VALUE...]  # copy a .blend, .py or .sh job to WSL
 prod status                         # jobs waiting for the GPU, running or uploading (frames, samples)
 prod log <job-name>                 # job log so far
 prod cancel <job-name>              # stop a waiting or running job
+prod share [YYYY-MM-DD/job] [hours] [--compare YYYY-MM-DD/older] [--title T]
+                                    # expiring review link for a client (clipboard)
 prod ls [n]                         # latest jobs
 prod pull [YYYY-MM-DD/job]          # copy output to ~/Production/<date>/<job> (default: latest)
 ```
@@ -51,6 +53,8 @@ On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
   short-lived commands). Afterwards it calls `art-upload`.
 - `blend_render.py`, installed to `~/.local/share/prod/`: the Blender side of
   `.blend` jobs; logs a `PROGRESS` line (frame, samples, time left) every 5 s.
+- `prod-share <YYYY-MM-DD/job> [--hours N] [--compare <older job>] [--title T]`:
+  review page in R2 (see below); prints its link.
 - `prod-status`: waiting, running and uploading jobs, from
   `~/.cache/prod/state/` (left-over entries of killed jobs are dropped).
 - `prod-notify "<message>"`: phone alert, called by `prod-run` when a job ends
@@ -103,6 +107,26 @@ and render pink. File names must be letters, digits, `.`, `_` and `-` only.
 Measured 2026-12-07: a 48-frame 480x270 test at 32 samples, 55 s; a 960x540
 still at 64 samples, 4 s.
 
+## Sharing a job for review
+
+`prod share 2026-12-07/poster-v2 72 --compare 2026-12-07/poster-v1` builds one
+HTML page with the job's images and videos, a before/after slider (images) or
+side-by-side players (videos) against the older job, and a download link per
+file. The page goes to `<job>/_review.html` in R2 and the command prints a
+presigned link to it, copied to the Mac clipboard. Send that link to the client;
+it needs no account.
+
+- Every link in the page expires together: default 72 h, at most 168 h (R2's
+  7-day limit). After that the page and files stop loading. Run `prod share`
+  again for a fresh link.
+- The link gives read access to the files on the page only, to anyone who has
+  it. Nobody can list or change anything else in the bucket. A link cannot be
+  revoked early, short of rotating the `wsl-art-renders-rw` token, so share
+  only what the client may keep.
+- `frames/` is counted on the page, not linked (send frames separately).
+- Comments are not built in: the client replies by message, naming the file
+  or time code.
+
 ## Examples
 
 - [`examples/dusk_sculpture.py`](examples/dusk_sculpture.py): a full Blender
@@ -129,7 +153,7 @@ verified against the vendor's published SHA-256 lists), not apt packages.
 Scripts, from this folder:
 
 ```bash
-install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
+install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```
