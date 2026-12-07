@@ -138,7 +138,8 @@ Other backups:
     `ops-backups/db-backup` writes to R2 `db-backups`.
   - `r2-buckets-mirror.timer`, 04:30 → `/var/lib/r2-buckets-mirror`: 13 other
     R2 buckets (data lake, media, bot state, art renders; `art-renders` added
-    2026-12-07).
+    2026-12-07), listed in `/etc/r2-buckets-mirror/buckets`. `current/` shows
+    12 folders because `platform-media` is still empty (checked 2026-12-07).
   - Together they grow about 0.5 GB a day (2026-12-06: 3.1 GB + 6.6 GB; root
     filesystem 54 GB free).
 - `msi-desktop-wsl-ubuntu` home directory → restic repository on beelink
@@ -261,13 +262,15 @@ Set up 2026-12-07. All personal R2 buckets show up read-only in Finder at
   | rclone remote | Infisical secrets | Buckets |
   |---|---|---|
   | `r2` | `/db-backup` `MIRROR_R2_*` | `db-backups` |
-  | `r2-mirror` | `/homelab` `R2_MIRROR_*` | the 12 buckets of `r2-buckets-mirror` |
-  | `r2-finder` | `/homelab` `R2_FINDER_*` | `homelab-files-backup`, `platform-media` |
+  | `r2-mirror` | `/homelab` `R2_MIRROR_*` | the 13 buckets of `r2-buckets-mirror` (`platform-media` included) |
+  | `r2-finder` | `/homelab` `R2_FINDER_*` | `homelab-files-backup` |
 
 - `R2_FINDER_*` belongs to account API token
   `mac-mini-finder-r2-read (homelab-files-backup, platform-media)`
   (Workers R2 Storage Bucket Item Read on those two buckets only), created
-  2026-12-07 for this mount. A test write with it was refused.
+  2026-12-07 for this mount. A test write with it was refused. The mount
+  uses it only for `homelab-files-backup`; `platform-media` is read through
+  `r2-mirror`.
 - No key here can list all buckets, so a new bucket must be added to the
   `upstreams` of `r2-all` (and its key must be able to read it), then the
   agent restarted.
