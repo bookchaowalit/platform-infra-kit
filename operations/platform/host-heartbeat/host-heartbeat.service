@@ -1,0 +1,9 @@
+[Unit]
+Description=Report this node as alive to the uptime monitor (heartbeat host-<node>)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/host-heartbeat.sh
+TimeoutStartSec=3min

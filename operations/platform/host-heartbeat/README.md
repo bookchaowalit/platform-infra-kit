@@ -1,0 +1,50 @@
+# Node heartbeat
+
+Every 30 minutes each Proxmox node tells the uptime monitor (Worker
+`solo-empire-monitor`, repository `platform-uptime-worker`) that it is alive.
+Before this, a dead beelink was noticed only when its daily backup heartbeats
+went stale (26-30 h), and nothing noticed a dead asus-pve. The node mails
+(Proxmox notifications) cannot report a node that is off or offline, so the
+alert has to come from outside.
+
+| Node | Heartbeat | Extra mounts checked |
+|---|---|---|
+| beelink | `host-beelink` | `/mnt/backup-vzdump`, `/mnt/pve/backup-s14` |
+| asus-pve | `host-asus-pve` | `/mnt/backup-from-beelink`, `/mnt/pve/backup-beelink` |
+
+## What it reports
+
+`host-heartbeat.sh` posts `{"ok":true|false,"failed":[...]}` to
+`https://monitor.bookchaowalit.com/heartbeat/<job>`:
+
+- `unit:<name>`: a failed systemd unit (this unit is left out);
+- `disk:<mount>-<n>pct`: root or an extra mount at or over `DISK_LIMIT` (90 %);
+- `disk:<mount>-not-mounted` / `-unreadable`: a listed mount is missing or hangs (20 s limit).
+
+The monitor sends Telegram:
+
+- `ok:false` two runs in a row (one hour): the failed list; a different list alerts again;
+- no report for 2-4 h (node off, network or power down): stale alert, reminder every 6 h;
+- a recovery message once it reports ok again.
+
+## Install (root, on each node)
+
+```bash
+install -m 755 host-heartbeat.sh /usr/local/bin/
+install -m 644 host-heartbeat.service host-heartbeat.timer /etc/systemd/system/
+install -d -m 700 /etc/host-heartbeat
+install -m 600 env.example /etc/host-heartbeat/env   # then set the token, job and mounts
+systemctl daemon-reload && systemctl enable --now host-heartbeat.timer
+systemctl start host-heartbeat.service && journalctl -u host-heartbeat.service -n 3
+```
+
+The token is the monitor's `HEARTBEAT_TOKEN` (Infisical `/monitoring`). On
+beelink it is the same value as `/etc/db-backups-mirror/env`. Never print it.
+
+## Check and remove
+
+- Last run: `journalctl -u host-heartbeat.service -n 5`; the monitor's view:
+  `curl -s -H "Authorization: Bearer $MONITOR_TOKEN" https://monitor.bookchaowalit.com/status`.
+- Pause (planned maintenance longer than 2 h): expect one stale alert, or stop
+  the timer and remove the job from `src/targets.ts` in the Worker.
+- Remove: `systemctl disable --now host-heartbeat.timer`, delete the files above.

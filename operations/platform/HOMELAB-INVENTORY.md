@@ -245,6 +245,10 @@ SSH from the Mac mini (`ssh <alias> cat /root/AGENTS.md` to read a manual).
       finds new Proxmox packages.
       A third matcher `system-mail` forwards mail sent to root on the nodes
       (cron, smartd) to the same target.
+- [x] Node liveness: beelink and asus-pve report heartbeats `host-beelink` and
+      `host-asus-pve` to the uptime monitor every 30 min (failed units, full or
+      missing backup mounts); a silent node alerts on Telegram after 2-4 h.
+      Source: `operations/platform/host-heartbeat/`.
 - [ ] Replace or reseat the beelink network cable to reach 1 Gb/s.
 - [x] Proxmox QDevice for a third quorum vote.
 - [x] Off-host copies of every guest backup.

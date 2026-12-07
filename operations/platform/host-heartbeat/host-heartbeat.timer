@@ -1,0 +1,10 @@
+[Unit]
+Description=Node heartbeat to the uptime monitor, every 30 minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=30min
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=timers.target
