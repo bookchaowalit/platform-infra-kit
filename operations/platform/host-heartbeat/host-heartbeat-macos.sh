@@ -6,6 +6,7 @@
 #   job:<label>-not-running  a KeepAlive job in EXPECT_RUNNING with no process
 #   job:<name>-stale         a log in FRESH_LOGS ("name=path=hours") not written for that long
 #   disk:<label>-Npct / -not-mounted / -unreadable   root data volume or an EXTRA_MOUNTS entry
+#   backup:timemachine-off / -stale / -unreadable    Time Machine (TM_MAX_HOURS, default 26; empty = skip)
 # The monitor alerts after two failed runs in a row, and when no report arrives for 2-4 h.
 # Source of truth: platform-infra-kit operations/platform/host-heartbeat/.
 set -uo pipefail
@@ -45,6 +46,19 @@ for spec in ${FRESH_LOGS:-}; do
   mtime="$(stat -f %m "$path" 2>/dev/null || echo 0)"
   if [ $(( now - mtime )) -gt $(( hours * 3600 )) ]; then problems+=("job:$(clean "$name")-stale"); fi
 done
+
+# Time Machine: newest completed backup (SnapshotDates). `defaults read` goes through cfprefsd, so
+# no Full Disk Access is needed (tmutil latestbackup and reading the plist directly need it).
+if [ -n "${TM_MAX_HOURS-26}" ]; then
+  tm="$(defaults read /Library/Preferences/com.apple.TimeMachine Destinations 2>/dev/null)"
+  last="$(awk '/SnapshotDates = /{f=1;next} f&&/\);/{f=0} f' <<<"$tm" | sed -E 's/^ *"([^"]+)".*/\1/' |
+    grep -E '^[0-9]{4}-' | sort | tail -1)"
+  last_s="$(date -j -u -f '%Y-%m-%d %H:%M:%S +0000' "$last" +%s 2>/dev/null)"
+  if [ "$(defaults read /Library/Preferences/com.apple.TimeMachine AutoBackup 2>/dev/null)" != 1 ]; then
+    problems+=("backup:timemachine-off")
+  elif [ -z "$last_s" ]; then problems+=("backup:timemachine-unreadable")
+  elif [ $(( now - last_s )) -gt $(( ${TM_MAX_HOURS:-26} * 3600 )) ]; then problems+=("backup:timemachine-stale"); fi
+fi
 
 # Root data volume plus EXTRA_MOUNTS (network shares). timeout: a hung share must not stop the report.
 to() { if command -v timeout >/dev/null; then timeout 20 "$@"; elif command -v gtimeout >/dev/null; then gtimeout 20 "$@"; else "$@"; fi; }

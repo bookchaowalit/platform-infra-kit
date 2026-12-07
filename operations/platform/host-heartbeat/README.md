@@ -69,7 +69,8 @@ after a power cut). It reports, every 30 min from user agent
 - `job:knowledge-snapshots-stale`: the snapshot log not written for 5 h (`FRESH_LOGS`);
 - `disk:root-Npct`, `disk:files-not-mounted`, `disk:r2-not-mounted`.
 
-Not covered: Time Machine backup age (`tmutil` needs Full Disk Access).
+- `backup:timemachine-stale` (no completed backup for 26 h, `TM_MAX_HOURS`), `-off` (auto backup off), `-unreadable`.
+  Read with `defaults read` (through cfprefsd), so no Full Disk Access is needed.
 
 ```bash
 install -m 755 host-heartbeat-macos.sh ~/.local/bin/host-heartbeat-macos
