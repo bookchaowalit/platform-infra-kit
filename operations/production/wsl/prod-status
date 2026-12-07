@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Show production jobs that are waiting for the GPU, running or uploading.
+#   prod-status
+set -euo pipefail
+dir="$HOME/.cache/prod/state"
+now=$(date +%s)
+shown=0
+for f in "$dir"/*; do
+  [ -f "$f" ] || continue
+  name="${f##*/}"
+  pid=$(sed -n 's/^pid=//p' "$f"); state=$(sed -n 's/^state=//p' "$f")
+  since=$(sed -n 's/^since=//p' "$f"); out=$(sed -n 's/^out=//p' "$f")
+  kill -0 "$pid" 2>/dev/null || { rm -f "$f"; continue; }   # left over from a killed job
+  detail=""
+  if [ "$state" = running ] && [ -f "$out/_job.log" ]; then
+    range=$(sed -n 's/^FRAMES \([0-9]*\) \([0-9]*\)$/\1 \2/p' "$out/_job.log" | tail -1)
+    if [ -n "$range" ]; then
+      read -r a b <<<"$range"
+      done_frames=$(find "$out/frames" -maxdepth 1 -name '*.png' 2>/dev/null | wc -l)
+      detail="frames $done_frames/$((b - a + 1))"
+    fi
+    last=$(grep '^PROGRESS ' "$out/_job.log" | tail -1 | grep -oE 'Sample [0-9]+/[0-9]+|Remaining: [0-9:.]+' | tr '\n' ' ' || true)
+    [ -z "$last" ] || detail="${detail:+$detail, }${last% }"
+  fi
+  printf '%-24s %-9s %5ss  %s\n' "$name" "$state" "$((now - since))" "$detail"
+  shown=1
+done
+[ "$shown" = 1 ] || echo "no jobs waiting or running"

@@ -57,7 +57,9 @@ If Chrome is not connected, say so and ask before using another browser.
 are reviewed here in Final Cut Pro, Pixelmator Pro or QuickTime. From this Mac:
 `prod push <project> <files>`, `prod run <scene.blend|job.py|job.sh> <job-name>
 [FRAMES=all|1-120] [SAMPLES=n] [RES=percent]`,
-`prod log <job-name>`, `prod ls`, `prod pull [date/job]` (to `~/Production/`).
+`prod status`, `prod log <job-name>`, `prod cancel <job-name>`, `prod ls`,
+`prod pull [date/job]` (to `~/Production/`). Jobs take turns on the GPU and
+send a phone alert (ntfy) when done or failed.
 Every job uploads to the private R2 bucket `art-renders`. How-to, tools and
 example jobs: `platform-infra-kit` repo, `operations/production/README.md`.
 

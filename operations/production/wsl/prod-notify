@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Send a one-line production message to the owner's phone.
+#   prod-notify "<message>"
+# Channel settings in ~/.config/prod/notify.env (0600, written by the owner):
+#   NTFY_URL=https://ntfy.sh/<secret-topic>              (ntfy app), or
+#   TELEGRAM_BOT_TOKEN=...  TELEGRAM_CHAT_ID=...           (Telegram bot)
+# Without that file it does nothing, so jobs never fail because of it.
+set -euo pipefail
+msg="${1:?usage: prod-notify <message>}"
+env_file="$HOME/.config/prod/notify.env"
+[ -r "$env_file" ] || exit 0
+# shellcheck disable=SC1090
+. "$env_file"
+if [ -n "${NTFY_URL:-}" ]; then
+  curl -fsS -m 15 -H "Title: production (WSL)" -d "$msg" "$NTFY_URL" >/dev/null
+fi
+if [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ]; then
+  curl -fsS -m 15 "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+    --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" --data-urlencode "text=🎬 $msg" >/dev/null
+fi

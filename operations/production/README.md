@@ -32,7 +32,9 @@ over SSH alias `wsl`, no cloud keys on the Mac):
 ```bash
 prod push <project> <files...>      # send sources to ~/art/inbox/<project>/
 prod run <job> <job-name> [KEY=VALUE...]  # copy a .blend, .py or .sh job to WSL and run it detached
+prod status                         # jobs waiting for the GPU, running or uploading (frames, samples)
 prod log <job-name>                 # job log so far
+prod cancel <job-name>              # stop a waiting or running job
 prod ls [n]                         # latest jobs
 prod pull [YYYY-MM-DD/job]          # copy output to ~/Production/<date>/<job> (default: latest)
 ```
@@ -48,7 +50,19 @@ On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
   (`journalctl --user -t prod-<job-name>`; the unit name misses lines from
   short-lived commands). Afterwards it calls `art-upload`.
 - `blend_render.py`, installed to `~/.local/share/prod/`: the Blender side of
-  `.blend` jobs.
+  `.blend` jobs; logs a `PROGRESS` line (frame, samples, time left) every 5 s.
+- `prod-status`: waiting, running and uploading jobs, from
+  `~/.cache/prod/state/` (left-over entries of killed jobs are dropped).
+- `prod-notify "<message>"`: phone alert, called by `prod-run` when a job ends
+  (`done: <job> (<s>, <n> files)` or `FAILED: <job> ...`). Channel in
+  `~/.config/prod/notify.env` (0600): `NTFY_URL=https://ntfy.sh/<secret topic>`
+  (ntfy app) and/or `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`. Without the file
+  it does nothing.
+
+Jobs take turns on the GPU: `prod-run` holds `~/.cache/prod/gpu.lock` while it
+renders and releases it before the upload, so a second job waits (`prod status`
+shows `waiting`) instead of sharing the 6 GB card. A name already waiting or
+running is refused. A job cancelled while waiting leaves no folder.
 - `art-upload <folder>`: copies a folder under `~/art/renders` to
   `r2art:art-renders/<same path>` (copy only). Keys come from
   `~/.config/rclone/r2art.env` (0600, token `wsl-art-renders-rw`, Object Read &
@@ -115,7 +129,7 @@ verified against the vendor's published SHA-256 lists), not apt packages.
 Scripts, from this folder:
 
 ```bash
-install -m 755 wsl/prod-run wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
+install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```

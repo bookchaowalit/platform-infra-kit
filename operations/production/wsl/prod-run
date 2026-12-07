@@ -16,6 +16,9 @@
 # KEY=VALUE settings are exported to the job (upper-case names only).
 # Output: ~/art/renders/<YYYY-MM-DD>/<job-name>/ with _job.log (and _script.*
 # for .py/.sh jobs; a .blend is logged by path and checksum, not copied).
+# Jobs take turns on the GPU: a job waits while another one renders (lock
+# ~/.cache/prod/gpu.lock). prod-status shows waiting and running jobs.
+# When the job ends, prod-notify sends done or failed to the phone (if set up).
 # --detach runs it as systemd user unit prod-<job-name> (survives SSH drops):
 #   follow with: journalctl --user -ft prod-<job-name>  (by identifier: lines from
 #   short-lived commands can reach the journal without the unit name)
@@ -64,9 +67,39 @@ out="$ROOT/renders/$(date +%F)/$name"
 mkdir -p "$out" "$ROOT/inbox"
 ext="${script##*.}"
 log="$out/_job.log"
+state_dir="$HOME/.cache/prod/state"
+state="$state_dir/$name"
+mkdir -p "$state_dir"
+[ ! -e "$state" ] || ! kill -0 "$(sed -n 's/^pid=//p' "$state")" 2>/dev/null \
+  || { echo "job $name is already queued or running" >&2; exit 2; }
+set_state() { printf 'pid=%s\nstate=%s\nsince=%s\nout=%s\nkind=%s\n' "$$" "$1" "$(date +%s)" "$out" "$ext" >"$state"; }
+queued=$(date +%s)
+finish() {
+  local rc=$? took=$(( $(date +%s) - queued ))
+  rm -f "$state"
+  rmdir "$out" 2>/dev/null || true   # cancelled while waiting: leave no empty folder
+  if [ "$rc" = 0 ]; then
+    "$HOME/.local/bin/prod-notify" "done: $name (${took}s, $(find "$out" -maxdepth 2 -type f ! -name '_*' | wc -l) files)" || true
+  else
+    "$HOME/.local/bin/prod-notify" "FAILED: $name (exit $rc after ${took}s); prod log $name" || true
+  fi
+}
+trap finish EXIT
+trap 'exit 143' TERM INT   # prod cancel: still run finish()
 echo "job $name -> $out"
 [ ${#settings[@]} -eq 0 ] || echo "settings: ${settings[*]}"
+
+# One job on the GPU at a time; the lock is released before the upload.
+mkdir -p "$HOME/.cache/prod"
+exec 9>"$HOME/.cache/prod/gpu.lock"
+if ! flock -n 9; then
+  set_state waiting
+  echo "waiting for the GPU (another job is running)"
+  flock 9
+fi
+set_state running
 start=$(date +%s)
+[ "$start" -le $((queued + 1)) ] || echo "GPU free after $((start - queued))s; starting"
 case "$ext" in
   blend)
     use_optix_libs
@@ -104,4 +137,6 @@ n=$(find "$out" -maxdepth 2 -type f ! -name '_*' | wc -l)
 echo "done in $(( $(date +%s) - start ))s, $n file(s):"
 (cd "$out" && find . -maxdepth 2 -type f ! -name '_*' ! -path './frames/*' -exec ls -lh {} + | awk '{print "  " $NF "  " $5}' | sed 's|  \./|  |')
 [ ! -d "$out/frames" ] || echo "  frames/  $(find "$out/frames" -maxdepth 1 -name '*.png' | wc -l) PNG, $(du -sh "$out/frames" | cut -f1)"
+flock -u 9
+set_state uploading
 "$HOME/.local/bin/art-upload" "$out" || echo "kept locally at $out (upload failed or skipped)"

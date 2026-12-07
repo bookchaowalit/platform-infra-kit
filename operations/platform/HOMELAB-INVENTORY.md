@@ -300,7 +300,9 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
   `~/.local/share/prod/blend_render.py`) or runs a Blender or shell job,
   writes to `~/art/renders/<YYYY-MM-DD>/<job-name>/` with the log, then
   uploads. `--detach` runs it as the systemd user unit `prod-<job-name>`
-  (log identifier `prod-<job-name>`).
+  (log identifier `prod-<job-name>`). Jobs queue for the GPU (one at a
+  time; `prod-status`) and `prod-notify` sends done or failed to the
+  owner's phone through an ntfy topic in `~/.config/prod/notify.env` (0600).
 - `~/.local/bin/art-upload <folder>`: copies a folder under `~/art/renders`
   to R2 bucket `art-renders` at the same path (copy only, never deletes),
   using rclone 1.76.0 in `~/.local/bin/rclone`.
