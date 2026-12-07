@@ -330,6 +330,9 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
 - [x] Fedora liveness (2026-12-07): `vivobook-flip14-fedora` reports `host-fedora`
       the same way from a user timer (no root needed; failed system units and
       the root disk).
+- [x] Mac mini liveness (2026-12-07): `host-mac-mini` from launchd agent
+      `com.bookchaowalit.host-heartbeat` (failed `com.bookchaowalit.*` jobs,
+      Remote Control and R2 mount running, file share mounted, snapshot log fresh, disk).
 - [ ] Replace or reseat the beelink network cable to reach 1 Gb/s.
 - [x] Proxmox QDevice for a third quorum vote.
 - [x] Off-host copies of every guest backup.

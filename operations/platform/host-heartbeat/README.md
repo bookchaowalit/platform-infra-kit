@@ -58,6 +58,30 @@ systemctl --user daemon-reload && systemctl --user enable --now host-heartbeat.t
 systemctl --user start host-heartbeat.service && journalctl --user -u host-heartbeat.service -n 3
 ```
 
+## Mac mini (`host-mac-mini`, launchd)
+
+`host-heartbeat-macos.sh` does the same for the Mac mini (no sleep, restarts
+after a power cut). It reports, every 30 min from user agent
+`com.bookchaowalit.host-heartbeat`:
+
+- `job:<label>`: a `com.bookchaowalit.*` launchd job whose last run exited non-zero;
+- `job:<label>-not-running`: a KeepAlive job in `EXPECT_RUNNING` (Remote Control, R2 mount) with no process;
+- `job:knowledge-snapshots-stale`: the snapshot log not written for 5 h (`FRESH_LOGS`);
+- `disk:root-Npct`, `disk:files-not-mounted`, `disk:r2-not-mounted`.
+
+Not covered: Time Machine backup age (`tmutil` needs Full Disk Access).
+
+```bash
+install -m 755 host-heartbeat-macos.sh ~/.local/bin/host-heartbeat-macos
+install -d -m 700 ~/.config/host-heartbeat
+# ~/.config/host-heartbeat/env (0600): HEARTBEAT_TOKEN, HEARTBEAT_JOB=host-mac-mini,
+#   EXPECT_RUNNING, EXTRA_MOUNTS="/Volumes/files $HOME/R2", FRESH_LOGS="knowledge-snapshots=$HOME/Library/Logs/knowledge-snapshots.log=5"
+HOST_HEARTBEAT_DRY_RUN=1 ~/.local/bin/host-heartbeat-macos   # prints the result, sends nothing
+cp com.bookchaowalit.host-heartbeat.plist ~/Library/LaunchAgents/
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.bookchaowalit.host-heartbeat.plist
+tail -2 ~/Library/Logs/host-heartbeat.log
+```
+
 ## Check and remove
 
 - Last run: `journalctl -u host-heartbeat.service -n 5`; the monitor's view:
