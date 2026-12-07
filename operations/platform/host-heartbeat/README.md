@@ -41,6 +41,23 @@ systemctl start host-heartbeat.service && journalctl -u host-heartbeat.service -
 The token is the monitor's `HEARTBEAT_TOKEN` (Infisical `/monitoring`). On
 beelink it is the same value as `/etc/db-backups-mirror/env`. Never print it.
 
+## Install without root (fedora, `host-fedora`)
+
+`sudo` on fedora needs the owner's password, so there it runs as a user timer
+(linger is on, so it runs without a login). `systemctl --failed` still lists
+the system units; the user units of the data jobs have their own heartbeats.
+
+```bash
+install -m 755 host-heartbeat.sh ~/.local/bin/
+install -d -m 700 ~/.config/host-heartbeat
+install -m 600 env.example ~/.config/host-heartbeat/env   # HEARTBEAT_JOB=host-fedora, EXTRA_MOUNTS=""
+# user units: as host-heartbeat.service/.timer, plus
+#   Environment=HOST_HEARTBEAT_ENV=%h/.config/host-heartbeat/env
+#   ExecStart=%h/.local/bin/host-heartbeat.sh   and WantedBy=timers.target
+systemctl --user daemon-reload && systemctl --user enable --now host-heartbeat.timer
+systemctl --user start host-heartbeat.service && journalctl --user -u host-heartbeat.service -n 3
+```
+
 ## Check and remove
 
 - Last run: `journalctl -u host-heartbeat.service -n 5`; the monitor's view:
