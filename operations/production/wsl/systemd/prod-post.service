@@ -1,0 +1,6 @@
+[Unit]
+Description=Send social posts that are due (prod-post --tick)
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/prod-post --tick

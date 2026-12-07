@@ -56,6 +56,17 @@
 #   prod restore <job>                     copy a cleaned job (or its frames) back to WSL
 #   prod comments [job|--list]             comments left on a shared job (default: the
 #                                          latest share); new ones also reach the phone
+#   prod post <project|social job> [--to ig,tiktok,fb,yt] [--file STEM]
+#             [--caption TEXT|--caption-file FILE] [--title TEXT]
+#             [--at 'YYYY-MM-DD HH:MM'|--now] [--private] [--ai] [--yes]
+#                                          post a prod social job to Instagram, Facebook
+#                                          Page, YouTube, TikTok: shows which file goes
+#                                          where; with --now or --at (Bangkok time) asks,
+#                                          then sends (the timer sends --at posts)
+#   prod post channels|list [--days N]|cancel <post-id>
+#                                          connected accounts, recent and waiting posts,
+#                                          drop a post that has not gone out yet
+#   prod post auth meta|youtube|tiktok     connect an account (the owner types it)
 # Transfers go over SSH (alias wsl); no cloud keys are kept on the Mac.
 set -euo pipefail
 HOST="${PROD_HOST:-wsl}"
@@ -269,6 +280,58 @@ case "$cmd" in
       job="$(ssh "$HOST" "~/.local/bin/prod-versions --resolve $job")"
       ssh "$HOST" "~/.local/bin/prod-comments $job"
     fi ;;
+  post)
+    sub="${1:-}"
+    case "$sub" in
+      channels|list)
+        shift; args=""
+        for a in "$@"; do args+=" $(printf '%q' "$a")"; done
+        ssh "$HOST" "~/.local/bin/prod-post $sub$args" ;;
+      cancel)
+        id="${2:?usage: prod post cancel <post-id> (see prod post list)}"
+        [[ "$id" =~ ^[0-9a-f]{8,16}$ ]] || { echo "post id: as prod post list shows it" >&2; exit 2; }
+        ssh "$HOST" "~/.local/bin/prod-post cancel $id" ;;
+      auth)
+        case "${2:-}" in
+          meta) ssh -t "$HOST" "~/.local/bin/prod-post auth meta" ;;
+          youtube) ssh -t -L 8765:127.0.0.1:8765 "$HOST" "~/.local/bin/prod-post auth youtube" ;;
+          tiktok) ssh -t -L 8766:127.0.0.1:8766 "$HOST" "~/.local/bin/prod-post auth tiktok" ;;
+          *) echo "usage: prod post auth meta|youtube|tiktok" >&2; exit 2 ;;
+        esac ;;
+      ""|-*) echo "usage: prod post <project|project/social[/v002]> [options] (prod help)" >&2; exit 2 ;;
+      *)
+        job="$sub"; shift
+        [[ "$job" == */* ]] || job="$job/social"
+        job="$(printf '%s' "$job" | tr 'A-Z_' 'a-z-')"
+        check_job "$job"
+        job="$(ssh "$HOST" "~/.local/bin/prod-versions --resolve $job")"
+        args="" capfile="" yes=0 when=0
+        while [ $# -gt 0 ]; do
+          case "$1" in
+            --yes) yes=1 ;;
+            --caption-file) capfile="${2:?--caption-file FILE}"; [ -f "$capfile" ] || { echo "not found: $capfile" >&2; exit 2; }; shift ;;
+            --at) when=1; args+=" $1 $(printf '%q' "${2:?$1 needs a value}")"; shift ;;
+            --to|--file|--caption|--title) args+=" $1 $(printf '%q' "${2:?$1 needs a value}")"; shift ;;
+            --now) when=1; args+=" $1" ;;
+            --private|--ai) args+=" $1" ;;
+            *) echo "unknown: $1 (--to --file --caption --caption-file --title --at --now --private --ai --yes)" >&2; exit 2 ;;
+          esac
+          shift
+        done
+        send() {  # [--yes]
+          if [ -n "$capfile" ]; then
+            ssh "$HOST" "~/.local/bin/prod-post $job$args --caption-file - $*" < "$capfile"
+          else
+            ssh -n "$HOST" "~/.local/bin/prod-post $job$args $*"
+          fi
+        }
+        if [ "$yes" = 1 ]; then send --yes; exit; fi
+        send
+        if [ "$when" = 1 ] && [ -t 0 ]; then
+          read -r -p "Type yes to send it: " ans
+          if [ "$ans" = yes ]; then send --yes; else echo "not sent"; fi
+        fi ;;
+    esac ;;
   log)
     job="${1:?usage: prod log <job-name>}"
     [[ "$job" =~ ^$part(/$part)?(/v[0-9]{3,})?$ ]] || { echo "job name: <name> or <project>/<shot>" >&2; exit 2; }

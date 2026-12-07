@@ -332,6 +332,10 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
 - `~/.local/bin/prod-storage`: storage report and cleanup (WSL copies only
   once they are in R2); user timer `prod-storage.timer` (daily 09:00) alerts
   below 100 GB free on WSL or above 8 GB in R2 (`~/.config/prod/storage.env`).
+- `~/.local/bin/prod-post`: posts social jobs straight to the Instagram,
+  Facebook Page, YouTube and TikTok APIs (app keys and sign-ins in
+  `~/.config/prod/social/`, posts in `~/.local/state/prod/posts/`); user timer
+  `prod-post.timer` (every minute) sends scheduled posts and alerts the phone.
 - `~/.local/bin/prod-ai`: AI tools on the GPU (Whisper subtitles and burning
   edited ones, Real-ESRGAN
   upscale, rembg cut-out) from `~/.local/share/prod/ai-venv` (installed by
