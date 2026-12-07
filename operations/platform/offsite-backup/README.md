@@ -83,8 +83,8 @@ rclone config --config /etc/offsite-backup/rclone.conf
 
 First run, detached so SSH can drop. It is slow because of the file count, not the
 size: Google Drive creates only about 1-2 files a second, so the first copy of
-`r2-buckets` (about 53,000 small files) takes most of a day (2026-12-07: ~13 h for
-25 GB). Later runs upload only what changed:
+`r2-buckets` (about 53,000 small files) takes most of a day (2026-12-07: 15 h, 01:31-16:33
+Bangkok, for about 25 GB; it slowed to about 0.5 files a second near the end). Later runs upload only what changed:
 
 ```bash
 systemctl start --no-block offsite-backup.service
