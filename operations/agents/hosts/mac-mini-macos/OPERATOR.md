@@ -55,7 +55,8 @@ If Chrome is not connected, say so and ask before using another browser.
 
 3D renders, video edits and photo batches run headless on WSL (RTX 3050) and
 are reviewed here in Final Cut Pro, Pixelmator Pro or QuickTime. From this Mac:
-`prod push <project> <files>`, `prod run <job.py|job.sh> <job-name>`,
+`prod push <project> <files>`, `prod run <scene.blend|job.py|job.sh> <job-name>
+[FRAMES=all|1-120] [SAMPLES=n] [RES=percent]`,
 `prod log <job-name>`, `prod ls`, `prod pull [date/job]` (to `~/Production/`).
 Every job uploads to the private R2 bucket `art-renders`. How-to, tools and
 example jobs: `platform-infra-kit` repo, `operations/production/README.md`.

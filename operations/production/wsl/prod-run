@@ -1,52 +1,107 @@
 #!/usr/bin/env bash
 # Run a production job on WSL and upload its output to R2 (bucket art-renders).
-#   prod-run <job-script> <job-name> [--detach]
-# Job script types:
-#   *.py  Blender Python, run headless on the GPU (output folder = last argument)
-#   *.sh  Bash job (ffmpeg, melt, ImageMagick, vips, darktable-cli ...):
-#         $1 = output folder; env PROD_OUT, PROD_INBOX (~/art/inbox), PROD_ROOT (~/art)
-# Output: ~/art/renders/<YYYY-MM-DD>/<job-name>/ with _script.* and _job.log.
+#   prod-run <job> <job-name> [KEY=VALUE ...] [--detach]
+# Job types:
+#   *.blend  Blender scene file (pack its textures first: File > External Data >
+#            Pack Resources). Rendered headless on the GPU with the scene's own
+#            settings. Settings: FRAMES unset = one still of the current frame;
+#            FRAMES=all = the scene's frame range; FRAMES=1-120 or FRAMES=42.
+#            More than one frame -> PNG frames in frames/ plus <job-name>.mp4.
+#            SAMPLES=<n> (Cycles samples), RES=<percent> (resolution scale).
+#   *.py     Blender Python that builds and renders a scene (output folder =
+#            last argument).
+#   *.sh     Bash job (ffmpeg, melt, ImageMagick, vips, darktable-cli ...):
+#            $1 = output folder; env PROD_OUT, PROD_INBOX (~/art/inbox),
+#            PROD_ROOT (~/art).
+# KEY=VALUE settings are exported to the job (upper-case names only).
+# Output: ~/art/renders/<YYYY-MM-DD>/<job-name>/ with _job.log (and _script.*
+# for .py/.sh jobs; a .blend is logged by path and checksum, not copied).
 # --detach runs it as systemd user unit prod-<job-name> (survives SSH drops):
-#   follow with: journalctl --user -fu prod-<job-name>
+#   follow with: journalctl --user -ft prod-<job-name>  (by identifier: lines from
+#   short-lived commands can reach the journal without the unit name)
 set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH"
 ROOT="$HOME/art"
-script="$(realpath "${1:?usage: prod-run <job.py|job.sh> <job-name> [--detach]}")"
+usage="usage: prod-run <job.blend|job.py|job.sh> <job-name> [KEY=VALUE ...] [--detach]"
+script="$(realpath "${1:?$usage}")"
 name="${2:?job name required}"
+shift 2
 [[ "$name" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || { echo "job name: lowercase letters, digits, . _ - only" >&2; exit 2; }
 
-if [ "${3:-}" = "--detach" ]; then
-  systemd-run --user --unit="prod-$name" --collect "$HOME/.local/bin/prod-run" "$script" "$name"
-  echo "started unit prod-$name; follow: journalctl --user -fu prod-$name"
+detach=0
+settings=()
+for arg in "$@"; do
+  case "$arg" in
+    --detach) detach=1 ;;
+    *=*)
+      key="${arg%%=*}"
+      [[ "$key" =~ ^[A-Z][A-Z0-9_]*$ ]] || { echo "setting name must be upper case: $key" >&2; exit 2; }
+      case "$key" in PATH|HOME|SHELL|USER|LD_*|PROD_*) echo "setting $key is not allowed" >&2; exit 2 ;; esac
+      settings+=("$arg")
+      export "${arg?}" ;;
+    *) echo "unknown argument: $arg ($usage)" >&2; exit 2 ;;
+  esac
+done
+
+if [ "$detach" = 1 ]; then
+  systemd-run --user --unit="prod-$name" --collect -p SyslogIdentifier="prod-$name" "$HOME/.local/bin/prod-run" "$script" "$name" "${settings[@]}"
+  echo "started unit prod-$name; follow: journalctl --user -ft prod-$name"
   exit 0
 fi
+
+# OptiX libraries from optix-setup, only while they match the WSL driver.
+use_optix_libs() {
+  local nvo="$HOME/.local/lib/nvoptix" wsl_ver
+  wsl_ver=$(find /usr/lib/wsl/lib -maxdepth 1 -name 'libnvidia-gpucomp.so.*.*.*' | sed -n 's/.*\.so\.//p' | head -1)
+  if [ -n "$wsl_ver" ] && [ "$(cat "$nvo/wsl-driver-version" 2>/dev/null)" = "$wsl_ver" ]; then
+    export LD_LIBRARY_PATH="$nvo${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+  elif [ -d "$nvo" ]; then
+    echo "OptiX libraries are for another driver (now $wsl_ver); run optix-setup again. Using CUDA." >&2
+  fi
+}
 
 out="$ROOT/renders/$(date +%F)/$name"
 mkdir -p "$out" "$ROOT/inbox"
 ext="${script##*.}"
-cp "$script" "$out/_script.$ext"
 log="$out/_job.log"
 echo "job $name -> $out"
+[ ${#settings[@]} -eq 0 ] || echo "settings: ${settings[*]}"
 start=$(date +%s)
 case "$ext" in
+  blend)
+    use_optix_libs
+    rm -rf "$out/frames"
+    { echo "scene: $script"; echo "sha256: $(sha256sum "$script" | cut -d' ' -f1)"; } >"$log"
+    "$HOME/.local/bin/blender" -b --factory-startup "$script" \
+      -P "$HOME/.local/share/prod/blend_render.py" -- "$out" >>"$log" 2>&1 || true
+    grep -E "^(GPU_BACKEND|ENGINE|FRAMES|MISSING) |Error|Traceback" "$log" || true
+    nframes=0
+    [ ! -d "$out/frames" ] || nframes=$(find "$out/frames" -maxdepth 1 -name '*.png' | wc -l)
+    if [ "$nframes" -gt 1 ]; then
+      fps=$(sed -n 's/^PROD_FPS //p' "$log" | tail -1)
+      if ffmpeg -hide_banner -loglevel error -f lavfi -i color=black:s=256x256 -t 0.2 -c:v h264_nvenc -f null - 2>/dev/null; then
+        venc=(-c:v h264_nvenc -preset p5 -rc vbr -cq 18 -b:v 0)
+      else
+        venc=(-c:v libx264 -preset slow -crf 17)
+      fi
+      ffmpeg -hide_banner -loglevel error -y -framerate "${fps:-24}" -pattern_type glob -i "$out/frames/*.png" \
+        -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p" "${venc[@]}" -movflags +faststart "$out/$name.mp4" >>"$log" 2>&1 \
+        || { tail -5 "$log" >&2; echo "video encode failed; frames kept in $out/frames" >&2; }
+    fi ;;
   py)
-    # OptiX libraries from optix-setup, only while they match the WSL driver.
-    nvo="$HOME/.local/lib/nvoptix"
-    wsl_ver=$(find /usr/lib/wsl/lib -maxdepth 1 -name 'libnvidia-gpucomp.so.*.*.*' | sed -n 's/.*\.so\.//p' | head -1)
-    if [ -n "$wsl_ver" ] && [ "$(cat "$nvo/wsl-driver-version" 2>/dev/null)" = "$wsl_ver" ]; then
-      export LD_LIBRARY_PATH="$nvo${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-    elif [ -d "$nvo" ]; then
-      echo "OptiX libraries are for another driver (now $wsl_ver); run optix-setup again. Using CUDA." >&2
-    fi
+    use_optix_libs
+    cp "$script" "$out/_script.$ext"
     "$HOME/.local/bin/blender" -b --factory-startup -P "$script" -- "$out" >"$log" 2>&1 || true
     grep -E "GPU_BACKEND|Saved:|Error|Traceback" "$log" || true ;;
   sh)
+    cp "$script" "$out/_script.$ext"
     PROD_OUT="$out" PROD_INBOX="$ROOT/inbox" PROD_ROOT="$ROOT" bash "$script" "$out" >"$log" 2>&1 \
       || { tail -20 "$log" >&2; echo "job failed; full log: $log" >&2; exit 1; } ;;
-  *) echo "unsupported job type .$ext (use .py or .sh)" >&2; exit 2 ;;
+  *) echo "unsupported job type .$ext (use .blend, .py or .sh)" >&2; exit 2 ;;
 esac
 n=$(find "$out" -maxdepth 2 -type f ! -name '_*' | wc -l)
 [ "$n" -gt 0 ] || { echo "job produced no files; see $log" >&2; exit 1; }
 echo "done in $(( $(date +%s) - start ))s, $n file(s):"
-(cd "$out" && find . -maxdepth 2 -type f ! -name '_*' -exec ls -lh {} + | awk '{print "  " $NF "  " $5}' | sed 's|  \./|  |')
+(cd "$out" && find . -maxdepth 2 -type f ! -name '_*' ! -path './frames/*' -exec ls -lh {} + | awk '{print "  " $NF "  " $5}' | sed 's|  \./|  |')
+[ ! -d "$out/frames" ] || echo "  frames/  $(find "$out/frames" -maxdepth 1 -name '*.png' | wc -l) PNG, $(du -sh "$out/frames" | cut -f1)"
 "$HOME/.local/bin/art-upload" "$out" || echo "kept locally at $out (upload failed or skipped)"

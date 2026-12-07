@@ -19,9 +19,10 @@ on WSL.
 | Path | Contents |
 |---|---|
 | `~/art/inbox/<project>/` | source files sent from the Mac (`prod push`) |
+| `~/art/scenes/` | Blender scene files sent with `prod run <scene.blend>` |
 | `~/art/scripts/` | job scripts: `.py` = Blender, `.sh` = shell job |
 | `~/art/scripts/examples/` | copies of [`examples/`](examples/) |
-| `~/art/renders/<YYYY-MM-DD>/<job>/` | job output, plus `_script.*` and `_job.log` |
+| `~/art/renders/<YYYY-MM-DD>/<job>/` | job output, plus `_job.log` (and `_script.*` for `.py`/`.sh`) |
 
 ## Commands
 
@@ -30,7 +31,7 @@ over SSH alias `wsl`, no cloud keys on the Mac):
 
 ```bash
 prod push <project> <files...>      # send sources to ~/art/inbox/<project>/
-prod run <job.py|job.sh> <job-name> # copy the script to WSL and run it detached
+prod run <job> <job-name> [KEY=VALUE...]  # copy a .blend, .py or .sh job to WSL and run it detached
 prod log <job-name>                 # job log so far
 prod ls [n]                         # latest jobs
 prod pull [YYYY-MM-DD/job]          # copy output to ~/Production/<date>/<job> (default: latest)
@@ -38,11 +39,16 @@ prod pull [YYYY-MM-DD/job]          # copy output to ~/Production/<date>/<job> (
 
 On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
 
-- `prod-run <job> <job-name> [--detach]` (alias `art-render`): `.py` runs in
-  Blender headless on the GPU with the output folder as the last argument;
-  `.sh` runs with `$1`/`PROD_OUT` = output folder, `PROD_INBOX`, `PROD_ROOT`.
-  `--detach` runs it as systemd user unit `prod-<job-name>`. Afterwards it
-  calls `art-upload`.
+- `prod-run <job> <job-name> [KEY=VALUE...] [--detach]` (alias `art-render`):
+  `.blend` renders the scene file (see below); `.py` runs in Blender headless
+  on the GPU with the output folder as the last argument; `.sh` runs with
+  `$1`/`PROD_OUT` = output folder, `PROD_INBOX`, `PROD_ROOT`. `KEY=VALUE`
+  settings (upper-case names) are exported to the job. `--detach` runs it as
+  systemd user unit `prod-<job-name>` with log identifier `prod-<job-name>`
+  (`journalctl --user -t prod-<job-name>`; the unit name misses lines from
+  short-lived commands). Afterwards it calls `art-upload`.
+- `blend_render.py`, installed to `~/.local/share/prod/`: the Blender side of
+  `.blend` jobs.
 - `art-upload <folder>`: copies a folder under `~/art/renders` to
   `r2art:art-renders/<same path>` (copy only). Keys come from
   `~/.config/rclone/r2art.env` (0600, token `wsl-art-renders-rw`, Object Read &
@@ -59,6 +65,29 @@ On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
 | Audio | sox, ffmpeg `loudnorm` |
 | Delivery | cwebp, optipng, pngquant, jpegoptim, exiftool, mediainfo |
 | Fonts | Noto (incl. Noto Sans Thai, CJK), TLWG. ffmpeg `drawtext` takes one font file without fallback: use a font with Thai and Latin (for example `Waree`) for mixed titles |
+
+## Rendering a .blend scene
+
+Build the scene in Blender anywhere, then pack its textures into the file
+(File > External Data > Pack Resources) so WSL has everything. Then:
+
+```bash
+prod run myscene.blend poster-v1                          # one still of the current frame
+prod run myscene.blend turntable-v1 FRAMES=all            # the scene's frame range
+prod run myscene.blend shot3-preview FRAMES=1-48 RES=50 SAMPLES=32   # quick check
+prod log turntable-v1 && prod pull                        # when it is done
+```
+
+The scene's own render settings are used (engine, resolution, samples, camera,
+color management); `SAMPLES` and `RES` override samples and resolution scale.
+Cycles runs on OptiX (CUDA if OptiX is not set up). A still is saved as
+`<scene>.png`; a frame range as PNG frames in `frames/` (the masters, for
+Final Cut Pro) plus `<job-name>.mp4` at the scene's frame rate (NVENC H.264).
+Textures that are neither packed nor on WSL are listed as `MISSING` in the log
+and render pink. File names must be letters, digits, `.`, `_` and `-` only.
+
+Measured 2026-12-07: a 48-frame 480x270 test at 32 samples, 55 s; a 960x540
+still at 64 samples, 4 s.
 
 ## Examples
 
@@ -87,6 +116,7 @@ Scripts, from this folder:
 
 ```bash
 install -m 755 wsl/prod-run wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
+install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```
 
