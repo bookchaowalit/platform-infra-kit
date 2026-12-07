@@ -288,8 +288,10 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
 
 - Blender 5.2.5 LTS, official Linux build (checksum verified), in
   `~/.local/opt/blender-5.2.5-linux-x64/`, linked as `~/.local/bin/blender`.
-  Cycles renders on the RTX 3050 through CUDA. OptiX fails to initialise in
-  WSL (error 7804); CUDA is used instead.
+  Cycles renders on the RTX 3050 through OptiX, with libraries from NVIDIA's
+  Linux driver 610.57.04 in `~/.local/lib/nvoptix` (`optix-setup`; the
+  Windows driver gives WSL only a stub). After a Windows driver update
+  `prod-run` falls back to CUDA until `optix-setup` runs again.
 - Video and photo tools from apt: ffmpeg 8.0.1 (NVENC encoders), melt,
   ImageMagick 7, libvips, darktable-cli, Inkscape, sox, Thai fonts.
 - `~/.local/bin/prod-run <job.py|job.sh> <job-name> [--detach]` (alias
@@ -309,7 +311,7 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
 
 ## Open items
 
-- [ ] Blender OptiX in WSL (error 7804); renders use CUDA meanwhile.
+- [x] Blender OptiX in WSL: libraries from the Linux driver package (`optix-setup`), 2026-12-07.
 - [x] Proxmox notifications: SMTP target `gmail` with matcher `homelab-alerts` (warning + error); built-in `default-matcher` disabled.
       A second matcher `package-updates` emails when the daily update check
       finds new Proxmox packages.

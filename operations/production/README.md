@@ -53,7 +53,7 @@ On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
 
 | Work | Tools |
 |---|---|
-| 3D | Blender 5.2.5 LTS in `~/.local/opt/` (Cycles on CUDA; OptiX fails in WSL, error 7804) |
+| 3D | Blender 5.2.5 LTS in `~/.local/opt/` (Cycles on OptiX, see below; CUDA when OptiX is not set up) |
 | Video | ffmpeg 8.0.1 (apt; `h264_nvenc`, `hevc_nvenc`, `av1_nvenc`, libharfbuzz for Thai text), melt (MLT), Blender VSE |
 | Photo | ImageMagick 7, libvips, darktable-cli (RAW), Inkscape |
 | Audio | sox, ffmpeg `loudnorm` |
@@ -86,9 +86,32 @@ verified against the vendor's published SHA-256 lists), not apt packages.
 Scripts, from this folder:
 
 ```bash
-install -m 755 wsl/prod-run wsl/art-upload ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
+install -m 755 wsl/prod-run wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```
+
+### OptiX in WSL
+
+The Windows driver gives WSL only a stub `libnvoptix.so.1`, so OptiX fails
+(error 7804, then 7805). The OptiX libraries come from NVIDIA's Linux driver
+package of the nearest version, unpacked, not installed (no root):
+
+```bash
+cd ~/.cache && curl -fLO https://download.nvidia.com/XFree86/Linux-x86_64/<ver>/NVIDIA-Linux-x86_64-<ver>.run
+sha256sum NVIDIA-Linux-x86_64-<ver>.run      # compare with <same URL>.sha256sum
+sh NVIDIA-Linux-x86_64-<ver>.run --extract-only --target nvidia-<ver>
+optix-setup ~/.cache/nvidia-<ver>             # -> ~/.local/lib/nvoptix
+```
+
+`prod-run` adds `~/.local/lib/nvoptix` to `LD_LIBRARY_PATH` for Blender only,
+and only while the WSL driver version matches the one `optix-setup` recorded.
+After a Windows driver update it warns and Blender uses CUDA until
+`optix-setup` runs again with a matching package. Scripts pick OptiX when
+Blender lists an OptiX device (see `examples/dusk_sculpture.py`).
+
+Set up 2026-12-07 with package 610.57.04 for WSL driver 610.57.01:
+`dusk_sculpture` at 1920x1080, 384 samples, 21 s on OptiX against 26 s on
+CUDA, with the same image.
 
 ## Storage and backup
 
