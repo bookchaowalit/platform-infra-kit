@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run an AI tool on the WSL GPU (see ~/.local/share/prod/prod_ai.py for settings).
-#   prod-ai subs|upscale|rmbg|burn <file|folder> <out-folder>
+#   prod-ai subs|upscale|rmbg|burn|denoise|loudness|tts <file|folder> <out-folder>
+#   prod-ai voice <sample> <voice-folder>               make a voice for tts
 #   prod-ai subcheck <file.srt|.vtt>                   check an edited subtitle file
 # Usually started as a queued job: prod-run ~/.local/share/prod/jobs/ai.sh <job-name>
 #   TOOL=subs PROJECT=<inbox folder> [KEY=VALUE...]   (from the Mac: prod ai ...)
@@ -14,5 +15,10 @@ libs="$(find "$site/nvidia" -maxdepth 2 -type d -name lib 2>/dev/null | paste -s
 export LD_LIBRARY_PATH="${libs}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export HF_HOME="$HOME/.cache/prod/models/huggingface"
 export PYTHONUNBUFFERED=1 TQDM_DISABLE=1   # no download progress bars in job logs
+if [ "${1:-}" = tts ]; then  # F5-TTS lives in its own venv (its dependencies clash with the others)
+  TTS_VENV="$HOME/.local/share/prod/tts-venv"
+  [ -x "$TTS_VENV/bin/python" ] || { echo "voice-over tool not installed; run ai-setup" >&2; exit 1; }
+  exec "$TTS_VENV/bin/python" "$HOME/.local/share/prod/prod_tts.py" "$@"
+fi
 # onnxruntime prints a harmless warning on WSL (no /sys/class/drm GPU entry): drop it.
 exec "$VENV/bin/python" "$HOME/.local/share/prod/prod_ai.py" "$@" 2> >(grep --line-buffered -v 'device_discovery.cc' >&2)

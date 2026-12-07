@@ -7,6 +7,15 @@
                                   <name>.srt or .vtt in the folder goes into
                                   <name>.mp4 (or the only video there), giving
                                   <name>_subs.mp4 and a clean .srt/.vtt
+  prod-ai denoise <input> <out>   less background noise in speech, then even
+                                  loudness: <name>_clean.wav (or the video with
+                                  its sound cleaned, picture untouched)
+  prod-ai loudness <input> <out>  even loudness only: <name>_loud.wav (or video)
+  prod-ai tts     <input> <out>   Thai voice-over from each <name>.txt (prod_tts.py,
+                                  its own venv; settings there)
+  prod-ai voice <sample> <folder> make a voice for tts from a 3-12 s recording:
+                                  <folder>/voice.wav and voice.txt (what it says,
+                                  from VOICE_TEXT or written down by Whisper)
   prod-ai subcheck <file.srt|.vtt>  check an edited subtitle file (no job needed)
 
 <input> is a file or a folder (every matching file in it, not subfolders).
@@ -19,6 +28,8 @@ Settings come from the environment (prod run / prod ai pass KEY=VALUE):
            SUBFILES=a.srt/b.srt only these subtitle files (prod burn sets it)
   upscale: SCALE=4 (or 2), TILE=384 tile size (smaller uses less GPU memory)
   rmbg:    RMBG_MODEL=birefnet-general (or isnet-general-use, u2net)
+  denoise: NR=12 noise reduction in dB (6 gentle - 30 strong), LUFS=-14 (off:
+           no loudness change); loudness: LUFS=-14 (-16 podcasts, -23 broadcast)
 Models are kept in ~/.cache/prod/models (downloaded on first use).
 """
 
@@ -569,7 +580,226 @@ def rmbg(src, out):
         )
 
 
-TOOLS = {"subs": subs, "upscale": upscale, "rmbg": rmbg, "burn": burn_edited}
+# ---------------------------------------------------------------- audio
+
+
+def env_lufs():
+    raw = os.environ.get("LUFS", "-14")
+    if raw == "off":
+        return None
+    try:
+        value = float(raw)
+    except ValueError:
+        sys.exit(f"LUFS must be a number like -14, or off: {raw}")
+    if not -30 <= value <= -9:
+        sys.exit(f"LUFS must be between -30 and -9: {raw}")
+    return value
+
+
+def measure(path, pre):
+    """Integrated loudness (LUFS) of `path` after the `pre` filters, or None if silent."""
+    chain = ",".join(x for x in (pre, "ebur128=framelog=quiet") if x)
+    err = subprocess.run(
+        [
+            "ffmpeg",
+            "-hide_banner",
+            "-nostdin",
+            "-i",
+            str(path),
+            "-vn",
+            "-af",
+            chain,
+            "-f",
+            "null",
+            "-",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stderr
+    found = re.findall(r"^\s+I:\s+(-?[\d.]+|-inf) LUFS", err, re.MULTILINE)
+    if not found or found[-1] == "-inf":
+        return None
+    return float(found[-1])
+
+
+def clean_audio(f, dest, pre, lufs, gate=False):
+    """Write `dest`: `f` through the `pre` filters, an optional gate for the pauses,
+    then one fixed gain to `lufs` and a -1 dBTP limiter (no compression, so the
+    noise in the pauses is not pulled up the way loudnorm's dynamic mode does)."""
+    level = measure(f, pre)
+    if level is None:
+        sys.exit(f"{f.name}: no sound to measure")
+    chain, note = [pre] if pre else [], ""
+    if gate:  # what is 16 dB below the speech level (pauses) drops by up to 20 dB
+        thr = 10 ** ((level - 16) / 20)
+        chain.append(
+            f"agate=threshold={thr:.6f}:ratio=3:range=0.1:attack=10:release=250"
+        )
+    if lufs is not None:
+        chain += [f"volume={lufs - level:.2f}dB", "alimiter=limit=0.891:level=false"]
+        note = f", {level:.0f} -> {lufs:.0f} LUFS"
+    chain = ",".join(chain)
+    cmd = [
+        "ffmpeg",
+        "-hide_banner",
+        "-nostdin",
+        "-loglevel",
+        "error",
+        "-y",
+        "-i",
+        str(f),
+    ]
+    if f.suffix.lower() in VIDEO:
+        acodec = (
+            ["-c:a", "libopus", "-b:a", "160k"]
+            if f.suffix.lower() == ".webm"
+            else ["-c:a", "aac", "-b:a", "192k"]
+        )
+        cmd += [
+            "-map",
+            "0:v?",
+            "-map",
+            "0:a:0",
+            "-c:v",
+            "copy",
+            "-af",
+            chain,
+            "-ar",
+            "48000",
+            *acodec,
+        ]
+        cmd += (
+            ["-movflags", "+faststart"]
+            if f.suffix.lower() in (".mp4", ".mov", ".m4v")
+            else []
+        )
+    else:
+        cmd += ["-vn", "-af", chain, "-ar", "48000", "-c:a", "pcm_s24le"]
+    subprocess.run(cmd + [str(dest)], check=True)
+    return note
+
+
+def has_audio(f):
+    out = subprocess.run(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-select_streams",
+            "a",
+            "-show_entries",
+            "stream=index",
+            "-of",
+            "csv=p=0",
+            str(f),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    ).stdout
+    return bool(out.strip())
+
+
+def audio_tool(src, out, tag, pre, gate=False):
+    lufs = env_lufs()
+    if lufs is None and not pre:
+        sys.exit("LUFS=off leaves nothing to do")
+    for f in inputs(src, VIDEO | AUDIO):
+        if not has_audio(f):
+            print(f"{f.name}: no sound track, skipped", flush=True)
+            continue
+        suffix = f.suffix.lower() if f.suffix.lower() in VIDEO else ".wav"
+        dest = pathlib.Path(out, f"{f.stem}_{tag}{suffix}")
+        t0 = time.time()
+        note = clean_audio(f, dest, pre, lufs, gate)
+        print(f"{f.name}: -> {dest.name} in {time.time() - t0:.0f}s{note}", flush=True)
+
+
+def denoise(src, out):
+    nr = env_int("NR", 12)
+    if not 6 <= nr <= 30:
+        sys.exit(f"NR must be between 6 and 30: {nr}")
+    # Rumble below 80 Hz goes; afftdn tracks the noise floor as it changes (tn=1);
+    # a gentle gate then lowers what is left in the pauses.
+    audio_tool(
+        src, out, "clean", f"highpass=f=80,afftdn=nr={nr}:nf=-40:tn=1", gate=True
+    )
+
+
+def loudness(src, out):
+    audio_tool(src, out, "loud", "")
+
+
+def voice(sample, folder):
+    """A tts voice: 24 kHz mono voice.wav (silence trimmed) and voice.txt."""
+    sample, folder = pathlib.Path(sample), pathlib.Path(folder)
+    if sample.suffix.lower() not in AUDIO | VIDEO:
+        sys.exit(f"{sample.name}: give an audio or video file")
+    folder.mkdir(parents=True, exist_ok=True)
+    wav = folder / "voice.wav"
+    trim = "silenceremove=start_periods=1:start_threshold=-45dB,areverse,silenceremove=start_periods=1:start_threshold=-45dB,areverse"
+    with tempfile.TemporaryDirectory() as tmp:
+        tmpwav = pathlib.Path(tmp, "voice.wav")
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-hide_banner",
+                "-nostdin",
+                "-loglevel",
+                "error",
+                "-y",
+                "-i",
+                str(sample),
+                "-vn",
+                "-af",
+                f"{trim},loudnorm=I=-20:TP=-2",
+                "-ac",
+                "1",
+                "-ar",
+                "24000",
+                str(tmpwav),
+            ],
+            check=True,
+        )
+        length = duration(tmpwav) or 0
+        if not 3 <= length <= 12:
+            sys.exit(
+                f"{sample.name}: {length:.1f}s of speech; use 3-12 s (5-10 s is best), one person, no music"
+            )
+        shutil.copy(tmpwav, wav)
+    text = os.environ.get("VOICE_TEXT", "").strip()
+    if not text:
+        from faster_whisper import WhisperModel
+
+        model = WhisperModel(
+            os.environ.get("MODEL", "large-v3"),
+            device="cuda",
+            compute_type="int8_float16",
+            download_root=str(MODELS / "whisper"),
+        )
+        segments, _info = model.transcribe(
+            load_audio(wav), language="th", beam_size=5, vad_filter=False
+        )
+        text = " ".join(s.text.strip() for s in segments).strip()
+        if not text:
+            sys.exit("Whisper heard no words; give the text with VOICE_TEXT='...'")
+        print(
+            "Whisper wrote down what the sample says; check it word for word (fix with VOICE_TEXT):"
+        )
+    (folder / "voice.txt").write_text(text + "\n", encoding="utf-8")
+    print(f"voice {folder.name}: {length:.1f}s\n  {text}")
+
+
+TOOLS = {
+    "subs": subs,
+    "upscale": upscale,
+    "rmbg": rmbg,
+    "burn": burn_edited,
+    "denoise": denoise,
+    "loudness": loudness,
+    "voice": voice,
+}
 
 
 def main():
@@ -583,8 +813,9 @@ def main():
     tool, src, out = sys.argv[1:]
     if not pathlib.Path(src).exists():
         sys.exit(f"input not found: {src}")
-    pathlib.Path(out).mkdir(parents=True, exist_ok=True)
-    if tool in ("subs", "rmbg"):
+    if tool != "voice":
+        pathlib.Path(out).mkdir(parents=True, exist_ok=True)
+    if tool in ("subs", "rmbg", "voice"):
         import onnxruntime  # used by rembg and by Whisper's voice detection
 
         onnxruntime.set_default_logger_severity(

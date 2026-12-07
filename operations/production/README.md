@@ -38,8 +38,12 @@ prod status                         # jobs waiting for the GPU, running or uploa
 prod log <job-name>                 # job log so far
 prod cancel <job-name>              # stop a waiting or running job
 prod resume [job]                   # continue a stopped .blend frame range (default: latest)
-prod ai <subs|upscale|rmbg> <project> [job-name] [KEY=VALUE...]
-                                    # AI tool over ~/art/inbox/<project> (see below)
+prod ai <subs|upscale|rmbg|denoise|loudness> <project> [job-name] [KEY=VALUE...]
+                                    # AI or audio tool over ~/art/inbox/<project> (see below)
+prod tts <project> <script.txt>... [VOICE=name] [SPEED=1.0] [KEY=VALUE...]
+                                    # Thai voice-over from text (see below)
+prod voice [<name> <sample> ['what it says']]
+                                    # list voices, or make one from a 3-12 s recording
 prod burn <project> <edited.srt|.vtt>... [KEY=VALUE...]
                                     # check edited subtitles, then burn them in (see below)
 prod social <project> [job-name] [KEY=VALUE...]
@@ -88,7 +92,8 @@ On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
 - `prod-post <job>`, `auth`, `channels`, `list`, `cancel`, `--tick`: posts a
   social job straight to the Instagram, Facebook, YouTube and TikTok APIs (see
   below); `prod-post.timer` runs `--tick` every minute to send scheduled posts.
-- `prod-ai <subs|upscale|rmbg> <file|folder> <out>`: AI tools (see below),
+- `prod-ai <subs|upscale|rmbg|denoise|loudness|tts> <file|folder> <out>`: AI and
+  audio tools (see below), `prod-ai voice <sample> <folder>` makes a voice,
   usually started as job `~/.local/share/prod/jobs/ai.sh` (`TOOL=`, `PROJECT=`).
   `ai-setup` installs or updates them; `ai-setup --check` shows versions and GPU.
   `prod-ai burn <folder> <out>` burns edited subtitles into their videos;
@@ -203,6 +208,8 @@ like any other job, and uploads to R2.
 | `subs` | Subtitles for each video or audio file, faster-whisper `large-v3` (int8 on the GPU) | `SUB_LANG=th` (default; `en`, `auto` ...), `BURN=1` also burns them into the video, `MAXCHARS=38`, `MODEL=large-v3-turbo` | `<name>.srt`, `<name>.vtt`, `<name>_subs.mp4` |
 | `upscale` | 4x sharper images, Real-ESRGAN x4plus (fp16, tiled) | `SCALE=2`, `TILE=384` (lower if the GPU runs out of memory) | `<name>_x4.png` |
 | `rmbg` | Transparent cut-out, rembg BiRefNet (onnxruntime on CUDA) | `RMBG_MODEL=isnet-general-use` (smaller, faster) | `<name>_cutout.png` |
+| `denoise` | Less background noise in speech (ffmpeg: 80 Hz high-pass, `afftdn` that follows the noise floor, a soft gate for the pauses), then even loudness | `NR=12` dB (6 gentle - 30 strong), `LUFS=-14` (`off`: keep the level) | `<name>_clean.wav`, or the video with its sound cleaned |
+| `loudness` | Even loudness only: one gain to the target and a -1 dBTP limiter (no compression) | `LUFS=-14` (`-16` podcasts, `-23` broadcast) | `<name>_loud.wav`, or the video |
 
 All tools take `ONLY='<glob>'` to process some files of the folder. Measured on
 the RTX 3050: 15 s of speech in 3 s (model load 4 s); 1280x720 to 5120x2880 in
@@ -236,6 +243,79 @@ clean `talk.srt` and `talk.vtt` made from the edited file.
   the width (`MAXCHARS=38`, or the longest edited line if longer). NVENC, x264
   when NVENC fails; the audio is copied.
 - Video upscaling is not included (frame by frame takes hours on this card).
+
+### Cleaning up sound
+
+`prod push clip1 talk.mp4` and `prod ai denoise clip1`, or `prod ai loudness
+clip1` for the level alone. Audio files come back as 48 kHz 24-bit `.wav`;
+videos keep their picture untouched (copied) and get the cleaned sound as AAC
+(Opus in `.webm`). Files without a sound track are skipped.
+
+- `denoise` suits steady noise (hiss, fan, air conditioner, hum). It does not
+  remove music, voices in the background or sudden sounds. On a test clip the
+  noise in the pauses went from 20 dB to 33 dB below the speech, with every
+  word still read back correctly by Whisper.
+- The gate lowers sound 16 dB or more below the speech level by up to 20 dB,
+  so pauses get quieter but never fully silent. Raise `NR` for heavy noise;
+  too high makes voices sound watery.
+- Loudness is measured (EBU R128) after the cleaning and reached with one
+  fixed gain, so quiet passages are not pushed up the way `loudnorm`'s dynamic
+  mode would. A limiter keeps peaks at -1 dBTP.
+
+### Thai voice-over
+
+`prod tts launch script.txt` copies the UTF-8 text to `~/art/inbox/launch/` and
+queues job `launch/tts` (a new version each run): `script.wav` (48 kHz, at
+`LUFS`), `script.mp3` and `script.srt` (one subtitle per piece read). It uses
+[F5-TTS](https://github.com/SWivid/F5-TTS) (MIT code) with the
+[F5-TTS-THAI](https://huggingface.co/VIZINTZOR/F5-TTS-THAI) model; Thai and
+English words both work. About 10 s of speech takes 6-8 s on the RTX 3050.
+
+- The text is split on blank lines (a 0.6 s pause), lines and spaces into
+  pieces of at most `MAXCHARS=100` characters, each read on its own (a 0.2 s
+  pause between): the model reads long text badly. Numbers become Thai words
+  (`1,500` → หนึ่งพันห้าร้อย; more than 7 digits are read digit by digit, as
+  for a phone number), `ๆ` repeats the word before it, and symbols are dropped.
+- `SPEED=0.9` (or 0.8) when words come out wrong or rushed; `SEED=<n>` gives
+  the same reading again (each run prints the seed it used). `STEPS=32` and
+  `CFG=2.0` rarely need changing.
+- It still misreads some words, especially rare ones and tones (in tests
+  "ประติมากรรม" and "เสียงพากย์" were heard wrong): listen before using it,
+  then rewrite the word the way it sounds, or try another `SEED`.
+- License: the code is MIT and the Thai model card says CC-BY-4.0, but the
+  F5-TTS base model it was trained from is CC-BY-NC-4.0 (non-commercial).
+  Whether it may be used in paid client work is unclear: check before using it
+  there.
+
+### Voices
+
+The voice is copied from a short recording. Without `VOICE=` the job uses the
+voice named `default`, else the model's own sample voice.
+
+```bash
+prod voice                                             # list the voices
+prod voice book ~/Desktop/me.m4a 'ข้อความที่พูดในคลิปนี้ทุกคำ'    # make or replace one
+prod tts launch script.txt VOICE=book
+```
+
+- The recording: one person, 3-12 s of speech (5-10 s is best), no music or
+  echo. Silence at both ends is trimmed; it is kept as
+  `~/art/voices/<name>/voice.wav` (24 kHz mono) with `voice.txt`.
+- **The text must match the recording word for word.** Leave it out and Whisper
+  writes it down, but Whisper is not exact; when the text misses words, the
+  voice-over repeats them at the end of a piece (seen in testing). Check the
+  printed text and make the voice again with the exact words if needed.
+- Only copy voices of people who agreed to it.
+
+The voice-over runs from its own venv, `~/.local/share/prod/tts-venv`, because
+F5-TTS pins clash with the tools above: torch and torchaudio from the same
+`cu129` index, `f5-tts==1.2.0` without its web UI and training extras (its
+model package still imports the trainer, hence `accelerate`, `datasets` and
+`wandb`), `pythainlp` for Thai text. `torchaudio.load` now needs `torchcodec`,
+whose wheels need CUDA 13, so `prod_tts.py` reads audio with `soundfile`.
+`ai-setup` also downloads the model files at pinned revisions and checks their
+SHA-256 (F5-TTS-THAI 1.3 GB, Vocos 52 MB); both `.pt`/`.bin` files load with
+`weights_only=True`.
 
 Installed by `wsl/ai-setup` into `~/.local/share/prod/ai-venv` (Python 3.12
 from uv). Everything uses CUDA 12: torch and torchvision from the PyTorch
@@ -477,7 +557,7 @@ Scripts, from this folder:
 ```bash
 install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/prod-post wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
-install -D -m 644 wsl/prod_ai.py ~/.local/share/prod/prod_ai.py && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
+install -D -m 644 wsl/prod_ai.py wsl/prod_tts.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
 install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer prod-post.timer   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```
