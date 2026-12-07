@@ -51,6 +51,15 @@ server), use the owner's real Chrome on this Mac: in Claude Code, the Claude in
 Chrome tools (`mcp__claude-in-chrome__*`), not the app's built-in browser pane.
 If Chrome is not connected, say so and ask before using another browser.
 
+## Media production (render on WSL, review on this Mac)
+
+3D renders, video edits and photo batches run headless on WSL (RTX 3050) and
+are reviewed here in Final Cut Pro, Pixelmator Pro or QuickTime. From this Mac:
+`prod push <project> <files>`, `prod run <job.py|job.sh> <job-name>`,
+`prod log <job-name>`, `prod ls`, `prod pull [date/job]` (to `~/Production/`).
+Every job uploads to the private R2 bucket `art-renders`. How-to, tools and
+example jobs: `platform-infra-kit` repo, `operations/production/README.md`.
+
 ## Exceptions to the hub rules on this Mac
 
 - **Conversation diary:** the hub's "Conversation diary requirement" does not

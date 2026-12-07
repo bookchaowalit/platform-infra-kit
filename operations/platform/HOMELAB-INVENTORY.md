@@ -2,7 +2,7 @@
 title: Homelab inventory
 status: evidence
 tags: [evidence, operations]
-updated: 2026-12-06
+updated: 2026-12-07
 ---
 
 # Homelab inventory
@@ -40,7 +40,7 @@ hostname alias on Tailscale is `vivobook-s14-pve`.
 | `beelink-me-mini-pve` (`192.168.152.10`) | Proxmox VE 9.3.1 / kernel 7.0.14-32-pve | Intel N150, 4 vCPU | 15 GiB | 931.5 GB NVMe | Proxmox node `beelink`; hosts CT 110 and VM 130; backup target |
 | `vivobook-s14-pve` (`192.168.152.11`) | Proxmox VE 9.3.1 / kernel 7.0.14-32-pve | AMD Ryzen 5 7535HS, 12 vCPU | 14 GiB | 476.9 GB NVMe | Proxmox node `proxmox-laptop-asus-vivobooks14`; hosts VM 201; off-host backup target for beelink; battery charge capped at 80% (`battery-charge-limit.service`) |
 | `vivobook-flip14-fedora` (`192.168.152.12`) | Fedora Linux 43 | AMD Ryzen 7 4700U, 8 vCPU | 15 GiB | 476.9 GB NVMe | Private container registry, local CI runners, encrypted backup target, Proxmox QDevice (`corosync-qnetd`) |
-| `msi-desktop-win11` | Windows 11 Pro 26H2 (build 26300) with AtlasOS | Intel Core i5-14400F, 16 logical CPU | 61 GiB | 931.5 GB NVMe | Operator/development workstation |
+| `msi-desktop-win11` | Windows 11 Pro 26H2 (build 26300) with AtlasOS | Intel Core i5-14400F, 16 logical CPU | 61 GiB | 931.5 GB NVMe | Operator/development workstation; NVIDIA GeForce RTX 3050 6 GB (used from WSL for rendering) |
 | `msi-desktop-wsl-ubuntu` | Ubuntu 26.04.1 LTS on WSL2 (on `msi-desktop-win11`) | shared | shared | shared | Main development shell; repositories live here |
 | `mac-mini-macos` | macOS | Apple M6 | 16 GiB | — | Operator workstation; Time Machine client; never sleeps, restarts after power loss |
 
@@ -136,8 +136,9 @@ Other backups:
   - `db-backups-mirror.timer`, 03:30 → `/var/lib/db-backups-mirror`: the
     age-encrypted nightly dumps of 45 database targets that Railway
     `ops-backups/db-backup` writes to R2 `db-backups`.
-  - `r2-buckets-mirror.timer`, 04:30 → `/var/lib/r2-buckets-mirror`: 12 other
-    R2 buckets (data lake, media, bot state).
+  - `r2-buckets-mirror.timer`, 04:30 → `/var/lib/r2-buckets-mirror`: 13 other
+    R2 buckets (data lake, media, bot state, art renders; `art-renders` added
+    2026-12-07).
   - Together they grow about 0.5 GB a day (2026-12-06: 3.1 GB + 6.6 GB; root
     filesystem 54 GB free).
 - `msi-desktop-wsl-ubuntu` home directory → restic repository on beelink
@@ -238,8 +239,36 @@ SSH from the Mac mini (`ssh <alias> cat /root/AGENTS.md` to read a manual).
 - Hooks started by the desktop app do not get the login-shell `PATH`; tools
   they need (for example `node`) are linked into `~/.local/bin`.
 
+### Media production (Blender, ffmpeg, photo tools on WSL)
+
+Set up 2026-12-07. Agents on the Mac mini drive headless jobs on WSL over
+SSH; nothing renders on the Mac. Full how-to and scripts:
+[`operations/production/`](../production/README.md); Mac command `prod`.
+
+- Blender 5.2.5 LTS, official Linux build (checksum verified), in
+  `~/.local/opt/blender-5.2.5-linux-x64/`, linked as `~/.local/bin/blender`.
+  Cycles renders on the RTX 3050 through CUDA. OptiX fails to initialise in
+  WSL (error 7804); CUDA is used instead.
+- Video and photo tools from apt: ffmpeg 8.0.1 (NVENC encoders), melt,
+  ImageMagick 7, libvips, darktable-cli, Inkscape, sox, Thai fonts.
+- `~/.local/bin/prod-run <job.py|job.sh> <job-name> [--detach]` (alias
+  `art-render`): runs a Blender or shell job, writes to
+  `~/art/renders/<YYYY-MM-DD>/<job-name>/` with a copy of the script and the
+  log, then uploads. `--detach` runs it as the systemd user unit
+  `prod-<job-name>`.
+- `~/.local/bin/art-upload <folder>`: copies a folder under `~/art/renders`
+  to R2 bucket `art-renders` at the same path (copy only, never deletes),
+  using rclone 1.76.0 in `~/.local/bin/rclone`.
+- R2: private bucket `art-renders` (Asia Pacific) in the personal Cloudflare
+  account. Write token `wsl-art-renders-rw` (Object Read & Write, this bucket
+  only); its keys are only in `~/.config/rclone/r2art.env` on WSL (0600).
+  Second copy on beelink through `r2-buckets-mirror` (see Backups), third copy
+  in the off-site Google Drive job.
+- The scripts and renders on WSL are covered by the nightly WSL restic backup.
+
 ## Open items
 
+- [ ] Blender OptiX in WSL (error 7804); renders use CUDA meanwhile.
 - [x] Proxmox notifications: SMTP target `gmail` with matcher `homelab-alerts` (warning + error); built-in `default-matcher` disabled.
       A second matcher `package-updates` emails when the daily update check
       finds new Proxmox packages.

@@ -1,0 +1,99 @@
+---
+title: Media production pipeline (WSL render box, Mac review)
+status: evidence
+tags: [operations, production, media]
+updated: 2026-12-07
+---
+
+# Media production pipeline
+
+Heavy media work (3D renders, video edits, photo batches) runs headless on WSL
+(`msi-desktop-wsl-ubuntu`, RTX 3050 6 GB). Results upload to the private R2
+bucket `art-renders` and are pulled to the Mac mini for review and finishing in
+Final Cut Pro, Pixelmator Pro, QuickTime or Preview. This folder is the source
+of truth for the scripts; a Thai user guide is installed at `~/art/README.md`
+on WSL.
+
+## Layout on WSL
+
+| Path | Contents |
+|---|---|
+| `~/art/inbox/<project>/` | source files sent from the Mac (`prod push`) |
+| `~/art/scripts/` | job scripts: `.py` = Blender, `.sh` = shell job |
+| `~/art/scripts/examples/` | copies of [`examples/`](examples/) |
+| `~/art/renders/<YYYY-MM-DD>/<job>/` | job output, plus `_script.*` and `_job.log` |
+
+## Commands
+
+On the Mac ([`mac/prod`](mac/prod), installed to `~/.local/bin/prod`; transfers
+over SSH alias `wsl`, no cloud keys on the Mac):
+
+```bash
+prod push <project> <files...>      # send sources to ~/art/inbox/<project>/
+prod run <job.py|job.sh> <job-name> # copy the script to WSL and run it detached
+prod log <job-name>                 # job log so far
+prod ls [n]                         # latest jobs
+prod pull [YYYY-MM-DD/job]          # copy output to ~/Production/<date>/<job> (default: latest)
+```
+
+On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
+
+- `prod-run <job> <job-name> [--detach]` (alias `art-render`): `.py` runs in
+  Blender headless on the GPU with the output folder as the last argument;
+  `.sh` runs with `$1`/`PROD_OUT` = output folder, `PROD_INBOX`, `PROD_ROOT`.
+  `--detach` runs it as systemd user unit `prod-<job-name>`. Afterwards it
+  calls `art-upload`.
+- `art-upload <folder>`: copies a folder under `~/art/renders` to
+  `r2art:art-renders/<same path>` (copy only). Keys come from
+  `~/.config/rclone/r2art.env` (0600, token `wsl-art-renders-rw`, Object Read &
+  Write on `art-renders` only); without it the upload is skipped and the
+  output stays local.
+
+## Tools on WSL
+
+| Work | Tools |
+|---|---|
+| 3D | Blender 5.2.5 LTS in `~/.local/opt/` (Cycles on CUDA; OptiX fails in WSL, error 7804) |
+| Video | ffmpeg 8.0.1 (apt; `h264_nvenc`, `hevc_nvenc`, `av1_nvenc`, libharfbuzz for Thai text), melt (MLT), Blender VSE |
+| Photo | ImageMagick 7, libvips, darktable-cli (RAW), Inkscape |
+| Audio | sox, ffmpeg `loudnorm` |
+| Delivery | cwebp, optipng, pngquant, jpegoptim, exiftool, mediainfo |
+| Fonts | Noto (incl. Noto Sans Thai, CJK), TLWG. ffmpeg `drawtext` takes one font file without fallback: use a font with Thai and Latin (for example `Waree`) for mixed titles |
+
+## Examples
+
+- [`examples/dusk_sculpture.py`](examples/dusk_sculpture.py): a full Blender
+  scene from code; add `preview` after the output folder for a small fast render.
+  1920x1080 at 384 samples: about 25 s.
+- [`examples/video_social.sh`](examples/video_social.sh): images in the inbox
+  → 1080x1920 30 fps video with a slow zoom per image, fades, a title, the first
+  audio file in the inbox (or a generated pad), loudness -14 LUFS, NVENC encode,
+  poster frame. Two images: about 3 s.
+- [`examples/photo_batch.sh`](examples/photo_batch.sh): RAW develop
+  (darktable-cli) → auto level, contrast, sharpening, 2048 px long edge,
+  watermark → JPEG (metadata stripped) + WebP + contact sheet.
+
+## Install
+
+Apt packages (the owner runs this; it needs the sudo password):
+
+```bash
+sudo apt-get install -y ffmpeg melt imagemagick libvips-tools darktable inkscape sox libimage-exiftool-perl mediainfo webp optipng pngquant jpegoptim fonts-noto-core fonts-noto-cjk fonts-thai-tlwg
+```
+
+Blender and rclone are official builds in the home directory (checksums
+verified against the vendor's published SHA-256 lists), not apt packages.
+Scripts, from this folder:
+
+```bash
+install -m 755 wsl/prod-run wsl/art-upload ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
+install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
+```
+
+## Storage and backup
+
+1. WSL `~/art/` is in the nightly WSL restic backup to beelink.
+2. R2 `art-renders`, uploaded after every job.
+3. beelink `r2-buckets-mirror` (04:30) and the encrypted Google Drive copy (06:00).
+
+Company (nexatech) material never goes into this pipeline.

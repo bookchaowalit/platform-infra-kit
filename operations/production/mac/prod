@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Mac-side helper for the production pipeline on WSL (msi-desktop-wsl-ubuntu).
+#   prod push <project> <file|folder>...   send source files to WSL ~/art/inbox/<project>/
+#   prod ls [n]                            list the latest n jobs on WSL (default 10)
+#   prod pull [YYYY-MM-DD/job]             copy a job's output to ~/Production/<date>/<job>
+#                                          (default: the latest job) and open it in Finder
+#   prod run <job.py|job.sh> <job-name>    copy a job script to WSL and run it detached
+#   prod log <job-name>                    show the job's log so far
+# Transfers go over SSH (alias wsl); no cloud keys are kept on the Mac.
+set -euo pipefail
+HOST="${PROD_HOST:-wsl}"
+LOCAL="${PROD_LOCAL:-$HOME/Production}"
+cmd="${1:-help}"; shift || true
+
+case "$cmd" in
+  push)
+    project="${1:?usage: prod push <project> <file|folder>...}"; shift
+    [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "project: letters, digits, . _ - only" >&2; exit 2; }
+    [ $# -gt 0 ] || { echo "nothing to push" >&2; exit 2; }
+    ssh "$HOST" "mkdir -p ~/art/inbox/$project"
+    rsync -ah --progress "$@" "$HOST:art/inbox/$project/"
+    echo "on WSL: ~/art/inbox/$project/" ;;
+  ls)
+    ssh "$HOST" "cd ~/art/renders 2>/dev/null && ls -dt */*/ | head -${1:-10} | sed 's:/$::'" ;;
+  pull)
+    job="${1:-$(ssh "$HOST" "cd ~/art/renders && ls -dt */*/ | head -1 | sed 's:/\$::'")}"
+    [[ "$job" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}/[a-z0-9][a-z0-9._-]*$ ]] || { echo "job must look like YYYY-MM-DD/name" >&2; exit 2; }
+    mkdir -p "$LOCAL/$job"
+    rsync -ah --progress "$HOST:art/renders/$job/" "$LOCAL/$job/"
+    echo "pulled to $LOCAL/$job"
+    ls -lh "$LOCAL/$job"
+    [ -t 1 ] && open "$LOCAL/$job" || true ;;
+  run)
+    script="${1:?usage: prod run <job.py|job.sh> <job-name>}"; name="${2:?job name required}"
+    ssh "$HOST" "mkdir -p ~/art/scripts"
+    scp -q "$script" "$HOST:art/scripts/"
+    ssh "$HOST" "~/.local/bin/prod-run ~/art/scripts/$(basename "$script") $name --detach" ;;
+  log)
+    ssh "$HOST" "journalctl --user -u prod-${1:?job name} --no-pager -o cat | tail -40" ;;
+  *)
+    sed -n '2,10p' "$0" ;;
+esac
