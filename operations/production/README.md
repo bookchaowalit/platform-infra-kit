@@ -37,6 +37,10 @@ prod log <job-name>                 # job log so far
 prod cancel <job-name>              # stop a waiting or running job
 prod ai <subs|upscale|rmbg> <project> [job-name] [KEY=VALUE...]
                                     # AI tool over ~/art/inbox/<project> (see below)
+prod social <project> [job-name] [KEY=VALUE...]
+                                    # social formats with logo and title (see below)
+prod brand [<name> [logo.png] [font.ttf] [KEY=VALUE...]]
+                                    # list or set up a brand kit
 prod share [YYYY-MM-DD/job] [hours] [--compare YYYY-MM-DD/older] [--title T]
                                     # expiring review link for a client (clipboard)
 prod ls [n]                         # latest jobs
@@ -60,6 +64,8 @@ On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
 - `prod-ai <subs|upscale|rmbg> <file|folder> <out>`: AI tools (see below),
   usually started as job `~/.local/share/prod/jobs/ai.sh` (`TOOL=`, `PROJECT=`).
   `ai-setup` installs or updates them; `ai-setup --check` shows versions and GPU.
+- `prod-brand [<name> [KEY=VALUE...]]`: lists brand kits or writes a kit's
+  `brand.env` (trims the logo's transparent border, reads the font family).
 - `prod-status`: waiting, running and uploading jobs, from
   `~/.cache/prod/state/` (left-over entries of killed jobs are dropped).
 - `prod-notify "<message>"`: phone alert, called by `prod-run` when a job ends
@@ -143,6 +149,33 @@ puts those wheel libraries on `LD_LIBRARY_PATH`. Models download on first use
 to `~/.cache/prod/models` (Whisper large-v3 3 GB, BiRefNet 1 GB, Real-ESRGAN
 64 MB, checked against its SHA-256).
 
+## Social formats and brand kits
+
+`prod social <project>` turns every image and video in `~/art/inbox/<project>/`
+into 9:16 (1080x1920), 1:1 (1080x1080), 4:5 (1080x1350) and 16:9 (1920x1080),
+named `<name>_<format>.jpg` or `.mp4` (job `wsl/jobs/social.sh`, installed to
+`~/.local/share/prod/jobs/`). Settings:
+
+- `TITLE='ประติมากรรมยามเย็น|Dusk Sculpture'`: text near the bottom, `|` starts
+  a new line. Drawn by libass (ASS subtitle), which shapes Thai and falls back
+  to another font for characters the brand font lacks; ffmpeg `drawtext`
+  cannot. Sized to fit 88 % of the width, at most 7 % of the short side.
+- `FORMATS=9x16,1x1`: only some formats.
+- `FIT=auto` (default): crop when the crop keeps at least 80 % of the picture,
+  else show the whole picture on a blurred, darkened copy of itself. `FIT=crop`
+  or `FIT=blur` forces one.
+- `BRAND=<name>`, `LOGO_POS=tr|tl|br|bl`, `ONLY='<glob>'`.
+- 9:16 keeps the logo and title out of the top 10 % and the bottom 22 %, where
+  Reels and TikTok put their buttons and captions.
+- Videos keep their audio and encode with NVENC (x264 when NVENC fails).
+
+A brand kit is `~/art/brand/<name>/`: `logo.png` (transparent background),
+optional font files and `brand.env` (`COLOR=#RRGGBB` for the title,
+`LOGO_POS`, `LOGO_SIZE=0.16` share of the width, `FONT_NAME`). Set it up from
+the Mac: `prod brand <name> logo.png [font.ttf] [COLOR=#FFF3E0] [LOGO_POS=tr]`;
+`prod brand` lists the kits. The kit named `default` is used when a job gives
+no `BRAND`; without one the job adds no logo and uses Noto Sans Thai.
+
 ## Sharing a job for review
 
 `prod share 2026-12-07/poster-v2 72 --compare 2026-12-07/poster-v1` builds one
@@ -189,9 +222,9 @@ verified against the vendor's published SHA-256 lists), not apt packages.
 Scripts, from this folder:
 
 ```bash
-install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
+install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
-install -D -m 644 wsl/prod_ai.py ~/.local/share/prod/prod_ai.py && install -D -m 755 wsl/jobs/ai.sh ~/.local/share/prod/jobs/ai.sh && ai-setup   # on WSL
+install -D -m 644 wsl/prod_ai.py ~/.local/share/prod/prod_ai.py && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```
 

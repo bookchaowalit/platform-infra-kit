@@ -308,6 +308,9 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
 - `~/.local/bin/prod-ai`: AI tools on the GPU (Whisper subtitles, Real-ESRGAN
   upscale, rembg cut-out) from `~/.local/share/prod/ai-venv` (installed by
   `ai-setup`); models in `~/.cache/prod/models` (about 4 GB).
+- `~/.local/share/prod/jobs/social.sh` and `~/.local/bin/prod-brand`: social
+  formats (9:16, 1:1, 4:5, 16:9) with logo and title; brand kits in
+  `~/art/brand/<name>/`.
 - `~/.local/bin/art-upload <folder>`: copies a folder under `~/art/renders`
   to R2 bucket `art-renders` at the same path (copy only, never deletes),
   using rclone 1.76.0 in `~/.local/bin/rclone`.

@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Brand kits for the social job, in ~/art/brand/<name>/ (logo.png, font files, brand.env).
+#   prod-brand                          list kits and their settings
+#   prod-brand <name> [KEY=VALUE...]    create or update a kit's brand.env
+# Keys: COLOR=#RRGGBB (title text), LOGO_POS=tr|tl|br|bl, LOGO_SIZE=0.16 (share of width),
+# FONT_NAME=<family>. A font file in the folder sets FONT_NAME to its family by itself.
+# The kit named "default" is used when a job gives no BRAND.
+set -euo pipefail
+ROOT="$HOME/art/brand"
+mkdir -p "$ROOT"
+if [ $# -eq 0 ]; then
+  found=0
+  for d in "$ROOT"/*/; do
+    [ -d "$d" ] || continue
+    found=1
+    name="$(basename "$d")"
+    echo "$name: $(ls "$d" | grep -v '^brand.env$' | paste -sd' ' -)"
+    sed 's/^/  /' "$d/brand.env" 2>/dev/null || true
+  done
+  [ "$found" = 1 ] || echo "no brand kits yet (prod brand <name> <logo.png> [font.ttf])"
+  exit 0
+fi
+name="$1"; shift
+[[ "$name" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || { echo "brand name: lowercase letters, digits, . _ - only" >&2; exit 2; }
+dir="$ROOT/$name"
+mkdir -p "$dir"
+env="$dir/brand.env"
+touch "$env"
+set_key() {  # <key> <value>
+  grep -v "^$1=" "$env" >"$env.new" || true
+  printf '%s=%s\n' "$1" "$2" >>"$env.new"
+  mv "$env.new" "$env"
+}
+# Trim the logo's transparent border, so LOGO_SIZE is the size of what shows.
+if [ -f "$dir/logo.png" ]; then  # trimming again changes nothing
+  magick "$dir/logo.png" -trim +repage "$dir/logo.png"
+  echo "logo: $(magick identify -format '%wx%h' "$dir/logo.png") after trimming its transparent border"
+fi
+# The newest font file in the kit sets FONT_NAME (an explicit FONT_NAME= below wins).
+font="$(ls -t "$dir"/*.[tToO][tT][fF] 2>/dev/null | head -1 || true)"
+if [ -n "$font" ]; then
+  family="$(fc-query -f '%{family[0]}\n' "$font" | head -1)"
+  [ -n "$family" ] || { echo "cannot read the font family of $(basename "$font")" >&2; exit 1; }
+  set_key FONT_NAME "${family//,/}"
+fi
+for kv in "$@"; do
+  k="${kv%%=*}" v="${kv#*=}"
+  case "$k" in
+    COLOR) [[ "$v" =~ ^#[0-9A-Fa-f]{6}$ ]] || { echo "COLOR must look like #RRGGBB" >&2; exit 2; } ;;
+    LOGO_POS) [[ "$v" =~ ^(tr|tl|br|bl)$ ]] || { echo "LOGO_POS must be tr, tl, br or bl" >&2; exit 2; } ;;
+    LOGO_SIZE) [[ "$v" =~ ^0?\.[0-9]+$ ]] || { echo "LOGO_SIZE must be a share of the width, e.g. 0.16" >&2; exit 2; } ;;
+    FONT_NAME) [[ "$v" =~ ^[A-Za-z0-9\ ._-]+$ ]] || { echo "FONT_NAME: letters, digits, spaces . _ - only" >&2; exit 2; } ;;
+    *) echo "unknown setting $k (COLOR, LOGO_POS, LOGO_SIZE, FONT_NAME)" >&2; exit 2 ;;
+  esac
+  set_key "$k" "$v"
+done
+echo "$name: $(ls "$dir" | grep -v '^brand.env$' | paste -sd' ' -)"
+sed 's/^/  /' "$env"

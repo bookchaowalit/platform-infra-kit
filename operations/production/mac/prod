@@ -17,6 +17,13 @@
 #                                          queued like run: subs = Thai subtitles .srt/.vtt
 #                                          (BURN=1 burns them in, SUB_LANG=en), upscale = 4x
 #                                          images (SCALE=2), rmbg = transparent cut-out PNG
+#   prod social <project> [job-name] [KEY=VALUE...]
+#                                          every image/video in the project as 9:16, 1:1,
+#                                          4:5 and 16:9 with the brand logo; TITLE='text',
+#                                          BRAND=name, FORMATS=9x16,1x1, FIT=crop|blur
+#   prod brand [<name> [logo.png] [font.ttf|otf] [COLOR=#RRGGBB] [LOGO_POS=tr|tl|br|bl]]
+#                                          list or set up a brand kit ("default" is used
+#                                          when a job names none)
 #   prod share [YYYY-MM-DD/job] [hours] [--compare YYYY-MM-DD/older-job] [--title TEXT]
 #                                          review page for a client: images, video and a
 #                                          before/after compare; the link expires (default
@@ -68,6 +75,35 @@ case "$cmd" in
     for kv in "$@"; do args+=" $(printf '%q' "$kv")"; done
     ssh "$HOST" "[ -d ~/art/inbox/$project ] || { echo 'no folder ~/art/inbox/$project on WSL; first: prod push $project <files>' >&2; exit 2; }
       ~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh $name TOOL=$tool PROJECT=$project$args --detach" ;;
+  social)
+    project="${1:-}"
+    [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "usage: prod social <project> [job-name] [KEY=VALUE...]" >&2; exit 2; }
+    shift
+    name="$(printf '%s-social' "$project" | tr 'A-Z_' 'a-z-')"
+    if [ $# -gt 0 ] && [[ "$1" != *=* ]]; then name="$1"; shift; fi
+    [[ "$name" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || { echo "job name: lowercase letters, digits, . _ - only" >&2; exit 2; }
+    args=""
+    for kv in "$@"; do args+=" $(printf '%q' "$kv")"; done
+    ssh "$HOST" "[ -d ~/art/inbox/$project ] || { echo 'no folder ~/art/inbox/$project on WSL; first: prod push $project <files>' >&2; exit 2; }
+      ~/.local/bin/prod-run ~/.local/share/prod/jobs/social.sh $name PROJECT=$project$args --detach" ;;
+  brand)
+    [ $# -gt 0 ] || { ssh "$HOST" "~/.local/bin/prod-brand"; exit 0; }
+    brand="$1"; shift
+    [[ "$brand" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || { echo "brand name: lowercase letters, digits, . _ - only" >&2; exit 2; }
+    settings=""
+    ssh "$HOST" "mkdir -p ~/art/brand/$brand"
+    for a in "$@"; do
+      case "$a" in
+        *=*) settings+=" $(printf '%q' "$a")" ;;
+        *.png|*.PNG) rsync -ah "$a" "$HOST:art/brand/$brand/logo.png" ;;
+        *.ttf|*.TTF|*.otf|*.OTF)
+          base="$(basename "$a")"
+          [[ "$base" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "rename the font file without spaces or special characters: $base" >&2; exit 2; }
+          rsync -ah "$a" "$HOST:art/brand/$brand/" ;;
+        *) echo "logo must be a .png (transparent background), font a .ttf or .otf: $a" >&2; exit 2 ;;
+      esac
+    done
+    ssh "$HOST" "~/.local/bin/prod-brand $brand$settings" ;;
   status)
     ssh "$HOST" "~/.local/bin/prod-status" ;;
   cancel)
@@ -92,5 +128,5 @@ case "$cmd" in
   log)
     ssh "$HOST" "journalctl --user -t prod-${1:?job name} --no-pager -o cat | tail -40" ;;
   *)
-    sed -n '2,25p' "$0" ;;
+    sed -n '2,31p' "$0" ;;
 esac
