@@ -29,13 +29,24 @@ below to Google Drive every night at 06:00 Asia/Bangkok, encrypted with rclone
   and `last-success` (UTC time of the last fully good run).
 - Google Drive deletes go to the Drive trash (emptied by Google after 30 days).
 
-## Keys: keep them off-site
+## Keys: kept in Infisical
 
-The crypt password and salt (password2) are the only way to read this copy.
-`/etc/offsite-backup/rclone.conf` on beelink holds them only obscured, and it
-burns with the house. Store both in the owner's password manager (off-site),
-together with the restic password of `wsl-restic`. Without them the off-site
-copy is useless.
+Reading this copy needs three values. `/etc/offsite-backup/rclone.conf` on
+beelink holds them, and it burns with the house, so they are also in Infisical
+Cloud (project `d0d84520-c3d0-48da-980c-a987c3077122`, env `dev`, folder
+`/backup/offsite`):
+
+- `OFFSITE_CRYPT_PASSWORD`: the crypt password. No salt (password2) is set.
+  Without it the copy cannot be decrypted.
+- `OFFSITE_DRIVE_CLIENT_ID`, `OFFSITE_DRIVE_CLIENT_SECRET`: the owner's own
+  Google OAuth client. The scope is `drive.file`, so only this client sees the
+  files rclone created; any other client (rclone's built-in one too) sees an
+  empty Drive.
+
+The restic password of `wsl-restic` must be kept off-site as well. Tested
+2026-12-07: a config built on the Mac from these Infisical values alone, with a
+fresh Google sign-in, decrypted the remote and the downloaded files matched
+beelink's sha256.
 
 ## Install (on beelink, as root)
 
@@ -54,8 +65,8 @@ Google sign-in, so run `brew install rclone` on the Mac first):
 rclone config --config /etc/offsite-backup/rclone.conf
 ```
 
-1. `n` new remote, name `gdrive`, storage `drive`. Leave `client_id` and
-   `client_secret` empty. Scope: `drive.file` (rclone sees only the files it
+1. `n` new remote, name `gdrive`, storage `drive`. `client_id` and
+   `client_secret`: the owner's Google OAuth client (desktop app). Scope: `drive.file` (rclone sees only the files it
    created). Leave `root_folder_id` and `service_account_file` empty, no
    advanced config. "Use web browser to automatically authenticate?" → `n`;
    run the printed `rclone authorize "drive" "…"` on the Mac, sign in, paste
@@ -63,8 +74,8 @@ rclone config --config /etc/offsite-backup/rclone.conf
 2. `n` new remote, name `gdrive-crypt`, storage `crypt`, remote
    `gdrive:homelab-offsite`, `filename_encryption` standard,
    `directory_name_encryption` true. Password: generate (`g`) or type one;
-   salt (password2): generate too. Save both in the password manager before
-   leaving the screen.
+   salt (password2): none. Save the password and the OAuth client ID and
+   secret in Infisical `/backup/offsite` (names above) before leaving the screen.
 3. `chmod 600 /etc/offsite-backup/rclone.conf`
 
 First run, detached so SSH can drop. It is slow because of the file count, not the
@@ -111,5 +122,8 @@ rclone --config /etc/offsite-backup/rclone.conf lsf gdrive-crypt:
 rclone --config /etc/offsite-backup/rclone.conf copy gdrive-crypt:vzdump-beelink/current/<file> /var/tmp/restore/
 ```
 
-On a new machine: install rclone, recreate both remotes with the same crypt
-password and salt from the password manager (Google sign-in again), then copy.
+On a new machine (beelink gone): install rclone and take the three values from
+Infisical `/backup/offsite`. Create `gdrive` (type `drive`, that `client_id` and
+`client_secret`, scope `drive.file`) and `gdrive-crypt` (type `crypt`, remote
+`gdrive:homelab-offsite`, that password, no salt), then sign in to Google with
+`rclone config reconnect gdrive:` (Shared Drive: `n`) and copy as above.
