@@ -5,7 +5,7 @@
 #   ai-setup --check    show versions, the GPU each tool sees, and model files
 # Venvs:  ~/.local/share/prod/ai-venv   (Python 3.12, managed by uv)
 #         ~/.local/share/prod/tts-venv  (F5-TTS; its pins clash with the tools above)
-# Models: ~/.cache/prod/models          (Whisper, Real-ESRGAN, rembg, F5-TTS-THAI, Vocos)
+# Models: ~/.cache/prod/models          (Whisper, Real-ESRGAN, rembg, RIFE, F5-TTS-THAI, Vocos)
 set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH"
 VENV="$HOME/.local/share/prod/ai-venv"

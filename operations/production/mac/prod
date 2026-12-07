@@ -20,7 +20,7 @@
 #                                          with frames and samples done
 #   prod log <job-name>                    show the job's log so far
 #   prod cancel <job-name>                 stop a waiting or running job
-#   prod ai <subs|upscale|rmbg|denoise|loudness> <project> [job-name] [KEY=VALUE...]
+#   prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale> <project> [job-name] [KEY=VALUE...]
 #                                          AI tool over ~/art/inbox/<project> (push first;
 #                                          job <project>/<tool> unless named),
 #                                          queued like run: subs = Thai subtitles .srt/.vtt
@@ -28,6 +28,9 @@
 #                                          images (SCALE=2), rmbg = transparent cut-out PNG,
 #                                          denoise = less background noise + even loudness
 #                                          (NR=12, LUFS=-14), loudness = even loudness only
+#                                          smooth = in-between frames for smoother motion
+#                                          (FPS=60, or SLOW=2 slow motion), vupscale =
+#                                          2x video (SCALE=4, MODEL=anime), at most 4K
 #   prod burn <project> <edited.srt|.vtt>... [KEY=VALUE...]
 #                                          burn edited subtitles into the project's video
 #                                          (name the file after the video: talk.srt ->
@@ -140,7 +143,7 @@ case "$cmd" in
     ssh "$HOST" "~/.local/bin/prod-run ~/art/$dir/$base $name$args --detach" ;;
   ai)
     tool="${1:-}"; project="${2:-}"
-    case "$tool" in subs|upscale|rmbg|denoise|loudness) ;; *) echo "usage: prod ai <subs|upscale|rmbg|denoise|loudness> <project> [job-name] [KEY=VALUE...]" >&2; exit 2 ;; esac
+    case "$tool" in subs|upscale|rmbg|denoise|loudness|smooth|vupscale) ;; *) echo "usage: prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale> <project> [job-name] [KEY=VALUE...]" >&2; exit 2 ;; esac
     [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "project: letters, digits, . _ - only (the folder you pushed)" >&2; exit 2; }
     shift 2
     name="$(printf '%s/%s' "$project" "$tool" | tr 'A-Z_' 'a-z-')"

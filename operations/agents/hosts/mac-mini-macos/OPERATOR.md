@@ -76,6 +76,8 @@ is for the owner to run (it asks for their sign-in).
 Thai subtitles (`BURN=1` burns them in), 4x image upscale, background removal.
 After editing a `.srt`, `prod burn <project> <file.srt>` checks it and burns it in.
 `prod ai denoise|loudness <project>` cleans speech and evens the level (-14 LUFS).
+`prod ai smooth <project> [FPS=60|SLOW=4]` adds in-between frames (smoother motion or
+slow motion); `prod ai vupscale <project> [SCALE=2]` enlarges short video (up to 4K).
 `prod tts <project> <script.txt> [VOICE=name]` makes a Thai voice-over (.wav, .mp3,
 .srt); `prod voice <name> <sample> 'exact words'` copies a voice from 3-12 s of speech.
 `prod social <project> [TITLE='...']` makes 9:16, 1:1, 4:5 and 16:9 versions
