@@ -5,13 +5,17 @@
 #   RCLONE_CONFIG_R2ART_ACCESS_KEY_ID=...
 #   RCLONE_CONFIG_R2ART_SECRET_ACCESS_KEY=...
 # Copy only: never deletes anything in R2.
+#   art-upload --list-dirs <folder under ~/art/renders>   folder names in R2 at that path
+#                                                         (prod-run uses it to pick versions)
 set -euo pipefail
 ROOT="$HOME/art/renders"
 BUCKET="${ART_BUCKET:-art-renders}"
 ENV_FILE="$HOME/.config/rclone/r2art.env"
 RCLONE="$HOME/.local/bin/rclone"
 
-dir="$(realpath "${1:?usage: art-upload <folder under ~/art/renders>}")"
+list=0
+if [ "${1:-}" = --list-dirs ]; then list=1; shift; fi
+dir="$(realpath -m "${1:?usage: art-upload [--list-dirs] <folder under ~/art/renders>}")"
 case "$dir" in "$ROOT"/*) ;; *) echo "folder must be under $ROOT" >&2; exit 2;; esac
 [ -r "$ENV_FILE" ] || { echo "missing $ENV_FILE (R2 keys); upload skipped" >&2; exit 3; }
 
@@ -20,6 +24,10 @@ export RCLONE_CONFIG_R2ART_TYPE=s3 RCLONE_CONFIG_R2ART_PROVIDER=Cloudflare \
        RCLONE_CONFIG_R2ART_ENV_AUTH=false RCLONE_CONFIG_R2ART_NO_CHECK_BUCKET=true
 
 rel="${dir#"$ROOT"/}"
+if [ "$list" = 1 ]; then
+  "$RCLONE" lsf --dirs-only "r2art:$BUCKET/$rel" 2>/dev/null | sed 's:/$::'
+  exit 0
+fi
 "$RCLONE" copy "$dir" "r2art:$BUCKET/$rel" --transfers 8 --stats-one-line --stats 0
 echo "uploaded: r2://$BUCKET/$rel"
 "$RCLONE" ls "r2art:$BUCKET/$rel" | sed 's/^/  /'

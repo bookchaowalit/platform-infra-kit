@@ -22,7 +22,8 @@ on WSL.
 | `~/art/scenes/` | Blender scene files sent with `prod run <scene.blend>` |
 | `~/art/scripts/` | job scripts: `.py` = Blender, `.sh` = shell job |
 | `~/art/scripts/examples/` | copies of [`examples/`](examples/) |
-| `~/art/renders/<YYYY-MM-DD>/<job>/` | job output, plus `_job.log` (and `_script.*` for `.py`/`.sh`) |
+| `~/art/renders/<project>/<shot>/v001/` | output of a versioned job `<project>/<shot>`, plus `_job.log` (and `_script.*` for `.py`/`.sh`) |
+| `~/art/renders/<YYYY-MM-DD>/<job>/` | output of a job with a plain name, same contents |
 
 ## Commands
 
@@ -32,6 +33,7 @@ over SSH alias `wsl`, no cloud keys on the Mac):
 ```bash
 prod push <project> <files...>      # send sources to ~/art/inbox/<project>/
 prod run <job> <job-name> [KEY=VALUE...]  # copy a .blend, .py or .sh job to WSL and run it detached
+prod versions [project[/shot]]      # projects, shots and versions on WSL
 prod status                         # jobs waiting for the GPU, running or uploading (frames, samples)
 prod log <job-name>                 # job log so far
 prod cancel <job-name>              # stop a waiting or running job
@@ -41,10 +43,10 @@ prod social <project> [job-name] [KEY=VALUE...]
                                     # social formats with logo and title (see below)
 prod brand [<name> [logo.png] [font.ttf] [KEY=VALUE...]]
                                     # list or set up a brand kit
-prod share [YYYY-MM-DD/job] [hours] [--compare YYYY-MM-DD/older] [--title T]
+prod share [job] [hours] [--compare <older job>|prev|v001] [--title T]
                                     # expiring review link for a client (clipboard)
 prod ls [n]                         # latest jobs
-prod pull [YYYY-MM-DD/job]          # copy output to ~/Production/<date>/<job> (default: latest)
+prod pull [job]                     # copy output to ~/Production/<same path> (default: latest)
 ```
 
 On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
@@ -66,6 +68,8 @@ On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
   `ai-setup` installs or updates them; `ai-setup --check` shows versions and GPU.
 - `prod-brand [<name> [KEY=VALUE...]]`: lists brand kits or writes a kit's
   `brand.env` (trims the logo's transparent border, reads the font family).
+- `prod-versions [<project>[/<shot>]]`, `--latest [n]`, `--resolve <job>`: lists
+  projects, shots and versions; the Mac's `ls`, `pull` and `share` use it.
 - `prod-status`: waiting, running and uploading jobs, from
   `~/.cache/prod/state/` (left-over entries of killed jobs are dropped).
 - `prod-notify "<message>"`: phone alert, called by `prod-run` when a job ends
@@ -94,6 +98,28 @@ running is refused. A job cancelled while waiting leaves no folder.
 | Audio | sox, ffmpeg `loudnorm` |
 | Delivery | cwebp, optipng, pngquant, jpegoptim, exiftool, mediainfo |
 | Fonts | Noto (incl. Noto Sans Thai, CJK), TLWG. ffmpeg `drawtext` takes one font file without fallback: use a font with Thai and Latin (for example `Waree`) for mixed titles |
+
+## Projects and versions
+
+A job named `<project>/<shot>` is versioned: every run writes a new folder
+`~/art/renders/<project>/<shot>/v001`, `v002` ..., uploaded to the same path in
+R2. A plain name keeps the dated layout (`<YYYY-MM-DD>/<name>`), so older jobs
+and habits keep working. `prod ai` and `prod social` name their jobs
+`<project>/<tool>` and `<project>/social`, after the inbox folder.
+
+- The next number is one above the highest version on WSL or in R2, so a
+  version deleted on WSL is never overwritten in R2. `mkdir` claims it, so two
+  runs started together get different numbers. A failed run keeps its number
+  (and its log); one cancelled while waiting gives it back.
+- Wherever a job is named (`pull`, `share`), `project/shot` means its latest
+  version and `project/shot/v002` a given one. `prod share acme/poster
+  --compare prev` compares the latest version with the one before it.
+- An animation's video is named `<shot>_v003.mp4`, so it keeps its version
+  when it leaves the folder. `.sh` jobs get `PROD_JOB` and `PROD_VERSION`.
+- The systemd unit and log identifier write `/` as `--`
+  (`prod-acme--poster`); `prod log` and `prod cancel` take the job name.
+- A project name must not look like a date. `prod versions` lists what is on
+  WSL; versions only in R2 are not listed there.
 
 ## Rendering a .blend scene
 
@@ -222,7 +248,7 @@ verified against the vendor's published SHA-256 lists), not apt packages.
 Scripts, from this folder:
 
 ```bash
-install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
+install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-versions wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
 install -D -m 644 wsl/prod_ai.py ~/.local/share/prod/prod_ai.py && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac

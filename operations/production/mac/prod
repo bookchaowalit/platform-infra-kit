@@ -2,37 +2,56 @@
 # Mac-side helper for the production pipeline on WSL (msi-desktop-wsl-ubuntu).
 #   prod push <project> <file|folder>...   send source files to WSL ~/art/inbox/<project>/
 #   prod ls [n]                            list the latest n jobs on WSL (default 10)
-#   prod pull [YYYY-MM-DD/job]             copy a job's output to ~/Production/<date>/<job>
+#   prod pull [job]                        copy a job's output to ~/Production/<same path>
 #                                          (default: the latest job) and open it in Finder
 #   prod run <job> <job-name> [KEY=VALUE...]
 #                                          copy a job (.blend scene, .py or .sh) to WSL and
 #                                          run it detached. Settings for .blend: FRAMES=all,
 #                                          FRAMES=1-120, SAMPLES=256, RES=50 (see prod-run)
+#                                          Job name <project>/<shot>: each run is a new
+#                                          version, <project>/<shot>/v001, v002 ...; a plain
+#                                          <name> goes to <YYYY-MM-DD>/<name>
+#   prod versions [<project>[/<shot>]]     projects, shots and their versions
+# A job is YYYY-MM-DD/name, project/shot/v002, or project/shot (= its latest version).
 #   prod status                            jobs waiting for the GPU, running or uploading,
 #                                          with frames and samples done
 #   prod log <job-name>                    show the job's log so far
 #   prod cancel <job-name>                 stop a waiting or running job
 #   prod ai <subs|upscale|rmbg> <project> [job-name] [KEY=VALUE...]
-#                                          AI tool over ~/art/inbox/<project> (push first),
+#                                          AI tool over ~/art/inbox/<project> (push first;
+#                                          job <project>/<tool> unless named),
 #                                          queued like run: subs = Thai subtitles .srt/.vtt
 #                                          (BURN=1 burns them in, SUB_LANG=en), upscale = 4x
 #                                          images (SCALE=2), rmbg = transparent cut-out PNG
 #   prod social <project> [job-name] [KEY=VALUE...]
+#                                          (job <project>/social unless named)
 #                                          every image/video in the project as 9:16, 1:1,
 #                                          4:5 and 16:9 with the brand logo; TITLE='text',
 #                                          BRAND=name, FORMATS=9x16,1x1, FIT=crop|blur
 #   prod brand [<name> [logo.png] [font.ttf|otf] [COLOR=#RRGGBB] [LOGO_POS=tr|tl|br|bl]]
 #                                          list or set up a brand kit ("default" is used
 #                                          when a job names none)
-#   prod share [YYYY-MM-DD/job] [hours] [--compare YYYY-MM-DD/older-job] [--title TEXT]
+#   prod share [job] [hours] [--compare <older job>|prev|v001] [--title TEXT]
 #                                          review page for a client: images, video and a
-#                                          before/after compare; the link expires (default
-#                                          72 h, max 168) and is copied to the clipboard
+#                                          before/after compare (prev = the version before);
+#                                          the link expires (default 72 h, max 168) and is
+#                                          copied to the clipboard
 # Transfers go over SSH (alias wsl); no cloud keys are kept on the Mac.
 set -euo pipefail
 HOST="${PROD_HOST:-wsl}"
 LOCAL="${PROD_LOCAL:-$HOME/Production}"
 cmd="${1:-help}"; shift || true
+part='[a-z0-9][a-z0-9._-]*'
+check_name() {  # job name for run, ai, social
+  [[ "$1" =~ ^$part(/$part)?$ ]] || { echo "job name: <name> or <project>/<shot>; lowercase letters, digits, . _ - only" >&2; exit 2; }
+}
+check_job() {  # existing job: dated, project/shot or project/shot/vNNN
+  [[ "$1" =~ ^$part/$part(/v[0-9]{3,})?$ ]] || { echo "job must look like YYYY-MM-DD/name, project/shot or project/shot/v001" >&2; exit 2; }
+}
+unit_key() {  # acme/poster[/v002] -> acme--poster (systemd unit and log identifier)
+  local j="${1%/v[0-9][0-9][0-9]*}"; printf '%s' "${j//\//--}"
+}
+latest() { ssh "$HOST" "~/.local/bin/prod-versions --latest ${1:-1}"; }
 
 case "$cmd" in
   push)
@@ -43,10 +62,16 @@ case "$cmd" in
     rsync -ah --progress "$@" "$HOST:art/inbox/$project/"
     echo "on WSL: ~/art/inbox/$project/" ;;
   ls)
-    ssh "$HOST" "cd ~/art/renders 2>/dev/null && ls -dt */*/ | head -${1:-10} | sed 's:/$::'" ;;
+    [[ "${1:-10}" =~ ^[0-9]+$ ]] || { echo "usage: prod ls [n]" >&2; exit 2; }
+    latest "${1:-10}" ;;
+  versions)
+    target="${1:-}"
+    [ -z "$target" ] || [[ "$target" =~ ^$part(/$part)?$ ]] || { echo "usage: prod versions [<project>[/<shot>]]" >&2; exit 2; }
+    ssh "$HOST" "~/.local/bin/prod-versions $target" ;;
   pull)
-    job="${1:-$(ssh "$HOST" "cd ~/art/renders && ls -dt */*/ | head -1 | sed 's:/\$::'")}"
-    [[ "$job" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}/[a-z0-9][a-z0-9._-]*$ ]] || { echo "job must look like YYYY-MM-DD/name" >&2; exit 2; }
+    job="${1:-$(latest)}"
+    check_job "$job"
+    job="$(ssh "$HOST" "~/.local/bin/prod-versions --resolve $job")"
     mkdir -p "$LOCAL/$job"
     rsync -ah --progress "$HOST:art/renders/$job/" "$LOCAL/$job/"
     echo "pulled to $LOCAL/$job"
@@ -54,7 +79,7 @@ case "$cmd" in
     [ -t 1 ] && open "$LOCAL/$job" || true ;;
   run)
     script="${1:?usage: prod run <job.blend|job.py|job.sh> <job-name> [KEY=VALUE...]}"; name="${2:?job name required}"; shift 2
-    [[ "$name" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || { echo "job name: lowercase letters, digits, . _ - only" >&2; exit 2; }
+    check_name "$name"
     base="$(basename "$script")"
     [[ "$base" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "rename the file without spaces or special characters: $base" >&2; exit 2; }
     case "$base" in *.blend) dir=scenes ;; *) dir=scripts ;; esac
@@ -68,9 +93,9 @@ case "$cmd" in
     case "$tool" in subs|upscale|rmbg) ;; *) echo "usage: prod ai <subs|upscale|rmbg> <project> [job-name] [KEY=VALUE...]" >&2; exit 2 ;; esac
     [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "project: letters, digits, . _ - only (the folder you pushed)" >&2; exit 2; }
     shift 2
-    name="$(printf '%s-%s' "$project" "$tool" | tr 'A-Z_' 'a-z-')"
+    name="$(printf '%s/%s' "$project" "$tool" | tr 'A-Z_' 'a-z-')"
     if [ $# -gt 0 ] && [[ "$1" != *=* ]]; then name="$1"; shift; fi
-    [[ "$name" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || { echo "job name: lowercase letters, digits, . _ - only" >&2; exit 2; }
+    check_name "$name"
     args=""
     for kv in "$@"; do args+=" $(printf '%q' "$kv")"; done
     ssh "$HOST" "[ -d ~/art/inbox/$project ] || { echo 'no folder ~/art/inbox/$project on WSL; first: prod push $project <files>' >&2; exit 2; }
@@ -79,9 +104,9 @@ case "$cmd" in
     project="${1:-}"
     [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "usage: prod social <project> [job-name] [KEY=VALUE...]" >&2; exit 2; }
     shift
-    name="$(printf '%s-social' "$project" | tr 'A-Z_' 'a-z-')"
+    name="$(printf '%s/social' "$project" | tr 'A-Z_' 'a-z-')"
     if [ $# -gt 0 ] && [[ "$1" != *=* ]]; then name="$1"; shift; fi
-    [[ "$name" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || { echo "job name: lowercase letters, digits, . _ - only" >&2; exit 2; }
+    check_name "$name"
     args=""
     for kv in "$@"; do args+=" $(printf '%q' "$kv")"; done
     ssh "$HOST" "[ -d ~/art/inbox/$project ] || { echo 'no folder ~/art/inbox/$project on WSL; first: prod push $project <files>' >&2; exit 2; }
@@ -108,15 +133,16 @@ case "$cmd" in
     ssh "$HOST" "~/.local/bin/prod-status" ;;
   cancel)
     job="${1:?usage: prod cancel <job-name>}"
-    [[ "$job" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || { echo "job name: lowercase letters, digits, . _ - only" >&2; exit 2; }
-    ssh "$HOST" "systemctl --user stop prod-$job && echo stopped prod-$job" ;;
+    check_name "$job"
+    ssh "$HOST" "systemctl --user stop prod-$(unit_key "$job") && echo stopped $job" ;;
   share)
     job="${1:-}"
     if [ -z "$job" ] || [[ "$job" == --* ]]; then
-      job="$(ssh "$HOST" "cd ~/art/renders && ls -dt */*/ | head -1 | sed 's:/\$::'")"
+      job="$(latest)"
     else
       shift
     fi
+    check_job "$job"
     hours=72
     if [[ "${1:-}" =~ ^[0-9]+$ ]]; then hours="$1"; shift; fi
     args=""
@@ -126,7 +152,9 @@ case "$cmd" in
     echo "review link for $job (valid $hours h, copied to the clipboard):"
     echo "$url" ;;
   log)
-    ssh "$HOST" "journalctl --user -t prod-${1:?job name} --no-pager -o cat | tail -40" ;;
+    job="${1:?usage: prod log <job-name>}"
+    [[ "$job" =~ ^$part(/$part)?(/v[0-9]{3,})?$ ]] || { echo "job name: <name> or <project>/<shot>" >&2; exit 2; }
+    ssh "$HOST" "journalctl --user -t prod-$(unit_key "$job") --no-pager -o cat | tail -40" ;;
   *)
-    sed -n '2,31p' "$0" ;;
+    sed -n "2,$(grep -n '^# Transfers go over SSH' "$0" | cut -d: -f1)p" "$0" ;;
 esac
