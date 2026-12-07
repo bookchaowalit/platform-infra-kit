@@ -148,7 +148,8 @@ Other backups:
   daily, 4 weekly, 6 monthly; prune and `restic check` run on Sundays. The
   repository password is kept on WSL (`~/.config/restic/beelink.pass`) and a
   copy is in the Mac mini login Keychain (item "restic: WSL backup on
-  beelink"); without it the backups cannot be read.
+  beelink") and an off-site copy in Infisical Cloud `/backup/offsite`
+  (`RESTIC_WSL_PASSWORD`); without it the backups cannot be read.
 - Off-site copy (third copy) on Google Drive, from beelink:
   `offsite-backup.timer` nightly 06:00 runs `/usr/local/bin/offsite-backup.sh`,
   which mirrors the vzdump archives of all guests (VM 201 included, owner

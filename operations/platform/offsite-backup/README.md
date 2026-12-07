@@ -43,8 +43,11 @@ Cloud (project `d0d84520-c3d0-48da-980c-a987c3077122`, env `dev`, folder
   files rclone created; any other client (rclone's built-in one too) sees an
   empty Drive.
 
-The restic password of `wsl-restic` must be kept off-site as well. Tested
-2026-12-07: a config built on the Mac from these Infisical values alone, with a
+Also there: `RESTIC_WSL_PASSWORD`, the password of the `wsl-restic`
+repository (the same value as `~/.config/restic/beelink.pass` on WSL), needed
+to read that source once it is downloaded.
+
+Tested 2026-12-07: a config built on the Mac from these Infisical values alone, with a
 fresh Google sign-in, decrypted the remote and the downloaded files matched
 beelink's sha256.
 
