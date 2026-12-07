@@ -196,13 +196,17 @@ def area(name, loc, energy, color, size):
     return light
 
 
-area("RimWarm", (-3.5, 5.5, 3.2), 2200, (1.0, 0.55, 0.3), 4)
-# Fill and key light the sculpture but stay out of mirror reflections (no light patch on the water).
+# The water does not receive these lights (light linking), so their mirror
+# images do not show as bright patches on it; the glass still catches them.
+no_water = bpy.data.collections.new("LitExceptWater")
+no_water.objects.link(water)
+no_water.collection_objects[0].light_linking.link_state = "EXCLUDE"
 for light in (
+    area("RimWarm", (-3.5, 5.5, 3.2), 2200, (1.0, 0.55, 0.3), 4),
     area("FillCool", (5.0, -3.0, 4.5), 500, (0.45, 0.55, 1.0), 6),
     area("Key", (-2.5, -4.5, 5.5), 700, (1.0, 0.9, 0.85), 2),
 ):
-    light.visible_glossy = False
+    light.light_linking.receiver_collection = no_water
 
 # ---------- Camera ----------
 bpy.ops.object.empty_add(location=(0, 0, 1.85))
