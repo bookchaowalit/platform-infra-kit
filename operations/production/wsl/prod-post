@@ -120,7 +120,17 @@ def bkk(t):
 # --- HTTP ---------------------------------------------------------------------------
 
 
+API_HOSTS = (".facebook.com", ".googleapis.com", ".google.com", ".tiktokapis.com")
+
+
 def url_of(u):
+    """Only https to the platforms' own hosts (upload links come back in replies)."""
+    parts = urllib.parse.urlsplit(u)
+    host = "." + (parts.hostname or "")
+    if parts.scheme != "https" or not host.endswith(API_HOSTS):
+        raise Fail(
+            f"refusing a request to {parts.scheme}://{parts.hostname}: not a platform API"
+        )
     return FAKE.rstrip("/") + "/" + u.split("://", 1)[1] if FAKE else u
 
 
@@ -152,6 +162,8 @@ def call(
     retry = not hasattr(data, "read")
     for attempt in range(3):
         try:
+            # url_of allows only https to the platform hosts
+            # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 raw, rh = r.read(), r.headers
             break
