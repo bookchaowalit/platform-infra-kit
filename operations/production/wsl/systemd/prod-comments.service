@@ -1,0 +1,6 @@
+[Unit]
+Description=Send new review-page comments to the phone (prod-comments --poll)
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/prod-comments --poll

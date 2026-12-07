@@ -61,7 +61,9 @@ are reviewed here in Final Cut Pro, Pixelmator Pro or QuickTime. From this Mac:
 `prod pull [date/job]` (to `~/Production/`). Jobs take turns on the GPU and
 send a phone alert (ntfy) when done or failed. `prod share <date/job> [hours]
 [--compare <date/older-job>]` makes an expiring review link for a client
-(default 72 h, max 7 days; anyone with the link can view those files).
+(default 72 h, max 7 days; anyone with the link can view those files and
+leave comments on the page; `prod comments [job]` shows them and each new one
+reaches the phone within 5 min).
 `prod ai <subs|upscale|rmbg> <project>` runs an AI tool on the pushed files:
 Thai subtitles (`BURN=1` burns them in), 4x image upscale, background removal.
 `prod social <project> [TITLE='...']` makes 9:16, 1:1, 4:5 and 16:9 versions
