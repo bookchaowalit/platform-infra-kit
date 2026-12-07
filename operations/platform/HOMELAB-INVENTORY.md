@@ -239,20 +239,23 @@ SSH from the Mac mini (`ssh <alias> cat /root/AGENTS.md` to read a manual).
 - Hooks started by the desktop app do not get the login-shell `PATH`; tools
   they need (for example `node`) are linked into `~/.local/bin`.
 
-### Art rendering (Blender on WSL)
+### Media production (Blender, ffmpeg, photo tools on WSL)
 
-Set up 2026-12-07. Agents on the Mac mini drive headless Blender on WSL over
-SSH; nothing renders on the Mac.
+Set up 2026-12-07. Agents on the Mac mini drive headless jobs on WSL over
+SSH; nothing renders on the Mac. Full how-to and scripts:
+[`operations/production/`](../production/README.md); Mac command `prod`.
 
 - Blender 5.2.5 LTS, official Linux build (checksum verified), in
   `~/.local/opt/blender-5.2.5-linux-x64/`, linked as `~/.local/bin/blender`.
   Cycles renders on the RTX 3050 through CUDA. OptiX fails to initialise in
   WSL (error 7804); CUDA is used instead.
-- `~/.local/bin/art-render <script.py> <job-name> [--detach]`: runs the
-  Blender Python script headless (the output folder is its last argument),
-  writes to `~/art/renders/<YYYY-MM-DD>/<job-name>/` with a copy of the script
-  and the render log, then uploads. `--detach` runs it as the systemd user
-  unit `art-<job-name>`.
+- Video and photo tools from apt: ffmpeg 8.0.1 (NVENC encoders), melt,
+  ImageMagick 7, libvips, darktable-cli, Inkscape, sox, Thai fonts.
+- `~/.local/bin/prod-run <job.py|job.sh> <job-name> [--detach]` (alias
+  `art-render`): runs a Blender or shell job, writes to
+  `~/art/renders/<YYYY-MM-DD>/<job-name>/` with a copy of the script and the
+  log, then uploads. `--detach` runs it as the systemd user unit
+  `prod-<job-name>`.
 - `~/.local/bin/art-upload <folder>`: copies a folder under `~/art/renders`
   to R2 bucket `art-renders` at the same path (copy only, never deletes),
   using rclone 1.76.0 in `~/.local/bin/rclone`.
