@@ -303,6 +303,8 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
   (log identifier `prod-<job-name>`). Jobs queue for the GPU (one at a
   time; `prod-status`) and `prod-notify` sends done or failed to the
   owner's phone through an ntfy topic in `~/.config/prod/notify.env` (0600).
+- `~/.local/bin/prod-share <date/job>`: client review page
+  `<job>/_review.html` in R2 with presigned links (72 h default, 7 days max).
 - `~/.local/bin/art-upload <folder>`: copies a folder under `~/art/renders`
   to R2 bucket `art-renders` at the same path (copy only, never deletes),
   using rclone 1.76.0 in `~/.local/bin/rclone`.
