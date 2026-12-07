@@ -387,6 +387,7 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
 - [x] Weekly warning before domains, certificates, Tailscale keys and listed tokens expire (installed 2026-12-07; heartbeat `expiry-check`).
 - [ ] List every API token that has an end date in `/etc/expiry-check/items` on beelink (`manual` lines).
 - [x] Nightly encrypted backup of the WSL home directory.
+- [x] Every scheduled job reports to the uptime monitor (2026-12-07: `job-heartbeat` for host-config-backup, offsite-backup, prod-storage and solo-empire-snapshot; see `operations/platform/job-heartbeat/`).
 - [x] Host firewall rules: NFS/rpcbind only from the other node; netdata
       (`19999`) only over Tailscale.
 - [ ] Proxmox host policy is still `ACCEPT`; restrict `22`/`8006` to admin

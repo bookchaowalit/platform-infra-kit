@@ -33,6 +33,9 @@ and only leave beelink encrypted (off-site source `host-configs`).
 - 30 minutes later the off-site job copies the folder to Google Drive.
 - On failure `notify-failure@.service` mails root (forwarded to the owner by
   the cluster notification matcher `system-mail`).
+- Every run reports heartbeat `host-config-backup` to the uptime monitor
+  (`ExecStopPost=` with `../job-heartbeat/`; late after 26 h). Install
+  `/usr/local/bin/job-heartbeat` first.
 
 ## Access per host
 

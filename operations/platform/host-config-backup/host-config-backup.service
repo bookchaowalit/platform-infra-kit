@@ -8,6 +8,8 @@ OnFailure=notify-failure@%n.service
 [Service]
 Type=oneshot
 ExecStart=/usr/local/bin/host-config-backup.sh
+# Report every run to the uptime monitor (heartbeat host-config-backup; ../job-heartbeat/).
+ExecStopPost=-/usr/local/bin/job-heartbeat host-config-backup
 Nice=10
 IOSchedulingClass=idle
 TimeoutStartSec=1h

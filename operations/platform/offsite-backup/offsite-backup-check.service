@@ -4,3 +4,6 @@ Description=Mail the owner if the last good off-site backup is too old
 [Service]
 Type=oneshot
 ExecStart=/usr/local/bin/offsite-backup-alert.sh check
+# The check fails when the last good run is too old: report it to the uptime monitor as
+# heartbeat offsite-backup (../job-heartbeat/).
+ExecStopPost=-/usr/local/bin/job-heartbeat offsite-backup
