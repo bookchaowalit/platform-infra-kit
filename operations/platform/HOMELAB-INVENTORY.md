@@ -239,6 +239,44 @@ SSH from the Mac mini (`ssh <alias> cat /root/AGENTS.md` to read a manual).
 - Hooks started by the desktop app do not get the login-shell `PATH`; tools
   they need (for example `node`) are linked into `~/.local/bin`.
 
+### R2 buckets in Finder on the Mac mini
+
+Set up 2026-12-07. All personal R2 buckets show up read-only in Finder at
+`~/R2`, one folder per bucket (15 buckets).
+
+- rclone 1.76.0 from Homebrew, `rclone nfsmount`: it uses macOS's own NFS
+  client, so no macFUSE is needed.
+- launchd agent `com.bookchaowalit.rclone-r2`
+  (`~/Library/LaunchAgents/com.bookchaowalit.rclone-r2.plist`) mounts remote
+  `r2-all:` with `--read-only --vfs-cache-mode full` at login and restarts it
+  if it stops (`KeepAlive`, 60 s throttle). Log:
+  `~/Library/Logs/rclone-r2.log`. Restart a stuck mount with
+  `launchctl kickstart -k gui/$(id -u)/com.bookchaowalit.rclone-r2`; stop it
+  with `launchctl bootout gui/$(id -u)/com.bookchaowalit.rclone-r2`.
+- `r2-all` is an rclone `combine` remote in `~/.config/rclone/rclone.conf`
+  (0600). Each bucket goes through a remote whose read-only key can read it;
+  the keys were copied from Infisical (project of `bootstrap_machine.py`,
+  env `dev`) without being printed:
+
+  | rclone remote | Infisical secrets | Buckets |
+  |---|---|---|
+  | `r2` | `/db-backup` `MIRROR_R2_*` | `db-backups` |
+  | `r2-mirror` | `/homelab` `R2_MIRROR_*` | the 12 buckets of `r2-buckets-mirror` |
+  | `r2-finder` | `/homelab` `R2_FINDER_*` | `homelab-files-backup`, `platform-media` |
+
+- `R2_FINDER_*` belongs to account API token
+  `mac-mini-finder-r2-read (homelab-files-backup, platform-media)`
+  (Workers R2 Storage Bucket Item Read on those two buckets only), created
+  2026-12-07 for this mount. A test write with it was refused.
+- No key here can list all buckets, so a new bucket must be added to the
+  `upstreams` of `r2-all` (and its key must be able to read it), then the
+  agent restarted.
+- Left out on purpose: `nexatech-gitlab-backup` (company data stays off
+  personal machines). The data lake key in Infisical `/cloudflare`
+  (`AWS_*`) sees every bucket and is not stored on the Mac.
+- Most backup contents are encrypted (age dumps in `db-backups`, restic in
+  `homelab-files-backup`): Finder shows names, sizes and dates only.
+
 ### Media production (Blender, ffmpeg, photo tools on WSL)
 
 Set up 2026-12-07. Agents on the Mac mini drive headless jobs on WSL over
