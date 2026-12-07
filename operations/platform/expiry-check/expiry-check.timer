@@ -1,0 +1,10 @@
+[Unit]
+Description=Run expiry-check every Monday morning
+
+[Timer]
+OnCalendar=Mon *-*-* 09:00:00 Asia/Bangkok
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target
