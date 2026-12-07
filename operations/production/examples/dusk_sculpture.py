@@ -19,10 +19,15 @@ scene = bpy.context.scene
 
 # ---------- GPU ----------
 prefs = bpy.context.preferences.addons["cycles"].preferences
-prefs.compute_device_type = "CUDA"
-prefs.refresh_devices()
+# OptiX when its libraries are set up (wsl/optix-setup), else CUDA.
+for backend in ("OPTIX", "CUDA"):
+    prefs.compute_device_type = backend
+    prefs.refresh_devices()
+    if any(d.type == backend for d in prefs.devices):
+        break
 for d in prefs.devices:
-    d.use = d.type == "CUDA"
+    d.use = d.type == backend
+print("GPU_BACKEND", backend)
 scene.render.engine = "CYCLES"
 scene.cycles.device = "GPU"
 scene.cycles.samples = 64 if preview else 384

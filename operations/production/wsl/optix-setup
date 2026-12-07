@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Make Blender OptiX work in WSL. The Windows driver gives WSL only a stub
+# libnvoptix.so.1 (OptiX error 7804, then 7805), so the OptiX libraries come
+# from NVIDIA's Linux driver package of the nearest version, unpacked, not installed:
+#   sh NVIDIA-Linux-x86_64-<ver>.run --extract-only --target <dir>
+#   optix-setup <dir>
+# Copies libnvoptix, libnvidia-rtcore, libnvidia-gpucomp and nvoptix.bin to
+# ~/.local/lib/nvoptix and records the WSL driver version. prod-run puts that
+# folder on LD_LIBRARY_PATH for Blender only while the WSL driver version still
+# matches; after a Windows driver update it falls back to CUDA until this runs
+# again with a matching package.
+set -euo pipefail
+src="${1:?usage: optix-setup <extracted NVIDIA-Linux-x86_64-VERSION dir>}"
+dst="$HOME/.local/lib/nvoptix"
+lib=$(find "$src" -maxdepth 1 -name 'libnvoptix.so.*.*.*' | head -1)
+[ -n "$lib" ] || { echo "no libnvoptix.so.<version> in $src" >&2; exit 2; }
+ver="${lib##*/libnvoptix.so.}"
+wsl_ver=$(find /usr/lib/wsl/lib -maxdepth 1 -name 'libnvidia-gpucomp.so.*.*.*' | sed -n 's/.*\.so\.//p' | head -1)
+[ -n "$wsl_ver" ] || { echo "cannot read the WSL driver version" >&2; exit 2; }
+[ "${ver%.*}" = "${wsl_ver%.*}" ] || echo "warning: package $ver, WSL driver $wsl_ver (different release)" >&2
+mkdir -p "$dst"
+rm -f "$dst"/libnvoptix.so.* "$dst"/libnvidia-rtcore.so.* "$dst"/libnvidia-gpucomp.so.*
+install -m 755 "$src/libnvoptix.so.$ver" "$src/libnvidia-rtcore.so.$ver" "$src/libnvidia-gpucomp.so.$ver" "$dst/"
+install -m 644 "$src/nvoptix.bin" "$dst/"
+ln -sfn "libnvoptix.so.$ver" "$dst/libnvoptix.so.1"
+echo "$wsl_ver" > "$dst/wsl-driver-version"
+echo "OptiX $ver libraries in $dst for WSL driver $wsl_ver"

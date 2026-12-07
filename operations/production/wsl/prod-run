@@ -30,6 +30,14 @@ echo "job $name -> $out"
 start=$(date +%s)
 case "$ext" in
   py)
+    # OptiX libraries from optix-setup, only while they match the WSL driver.
+    nvo="$HOME/.local/lib/nvoptix"
+    wsl_ver=$(find /usr/lib/wsl/lib -maxdepth 1 -name 'libnvidia-gpucomp.so.*.*.*' | sed -n 's/.*\.so\.//p' | head -1)
+    if [ -n "$wsl_ver" ] && [ "$(cat "$nvo/wsl-driver-version" 2>/dev/null)" = "$wsl_ver" ]; then
+      export LD_LIBRARY_PATH="$nvo${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    elif [ -d "$nvo" ]; then
+      echo "OptiX libraries are for another driver (now $wsl_ver); run optix-setup again. Using CUDA." >&2
+    fi
     "$HOME/.local/bin/blender" -b --factory-startup -P "$script" -- "$out" >"$log" 2>&1 || true
     grep -E "GPU_BACKEND|Saved:|Error|Traceback" "$log" || true ;;
   sh)
