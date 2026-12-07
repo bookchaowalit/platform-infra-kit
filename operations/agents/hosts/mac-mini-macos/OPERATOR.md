@@ -64,6 +64,8 @@ send a phone alert (ntfy) when done or failed. `prod share <date/job> [hours]
 (default 72 h, max 7 days; anyone with the link can view those files).
 `prod ai <subs|upscale|rmbg> <project>` runs an AI tool on the pushed files:
 Thai subtitles (`BURN=1` burns them in), 4x image upscale, background removal.
+`prod social <project> [TITLE='...']` makes 9:16, 1:1, 4:5 and 16:9 versions
+with the brand logo (`prod brand <name> logo.png [font.ttf]` sets up a kit).
 Every job uploads to the private R2 bucket `art-renders`. How-to, tools and
 example jobs: `platform-infra-kit` repo, `operations/production/README.md`.
 
