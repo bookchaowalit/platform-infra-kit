@@ -20,3 +20,5 @@ tailscale *
 # you create a token with an end date:
 #   manual <name> <YYYY-MM-DD> [warn=<days>] <how to renew, free text>
 # manual github-pat-dispatch 2027-03-01 GitHub > Settings > Developer settings > PATs; update GITHUB_DISPATCH_TOKEN in platform-jobs-worker
+manual github-pat-backlog-sync 2027-02-24 GitHub > Settings > Developer settings > fine-grained PATs (read-only issues, contents, metadata); update BACKLOG_SYNC_GITHUB_TOKEN in Infisical /github and Railway service backlog-sync (platform-empire)
+manual cloudflare-pages-token 2027-02-28 Cloudflare > Manage account > Account API tokens (Pages edit); update CLOUDFLARE_PAGES_TOKEN in Infisical /x-lakehouse and the data-lake-pipelines repo secret

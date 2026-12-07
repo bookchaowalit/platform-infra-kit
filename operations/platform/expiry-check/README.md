@@ -10,12 +10,21 @@ alerts too.
 | `domain` | RDAP (IANA list; `.co` names its server) | 45 d before | bookchaowalit.com 2028-07-07, scanpop.co 2027-07-16 |
 | `tls` | the live certificate on port 443 | 14 d before | auto-renewed (Cloudflare, Let's Encrypt): a warning means renewal broke |
 | `tailscale` | `tailscale status --json`, untagged nodes of the owner with key expiry on | 30 d before | 12 nodes, first on 2027-05-27 |
-| `manual` | a line you write in the items file | 30 d before | none yet |
+| `manual` | a line you write in the items file | 30 d before | 2 tokens, first on 2027-02-24 |
 
 API tokens (Cloudflare, GitHub PATs, Railway, Vercel, Infisical machine
 identities) cannot be read without their secrets, so they go in the items file
 as `manual` lines, with how to renew them. Add one each time you create a token
 with an end date.
+
+On 2026-12-07 every token in Infisical was checked for an end date (GitHub via the
+`github-authentication-token-expiration` header, Cloudflare via `tokens/verify`, Vercel via
+`user/tokens/current`; values never printed). Two personal tokens have one and are `manual` lines:
+`BACKLOG_SYNC_GITHUB_TOKEN` (2027-02-24) and `CLOUDFLARE_PAGES_TOKEN` (2027-02-28). The other GitHub,
+Cloudflare and personal Vercel tokens have no end date. Two Cloudflare tokens no longer verify
+(`/cloudflare` `CLOUDFLARE_BILLING_API_TOKEN`, `/solo-empire` `CLOUDFLARE_API_TOKEN`): the owner
+decides whether to renew or remove them. Railway, Neon and Infisical tokens were not checked
+(no end-date API in this audit).
 
 ## What one run does
 
