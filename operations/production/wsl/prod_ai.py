@@ -3,6 +3,11 @@
   prod-ai subs    <input> <out>   subtitles (.srt, .vtt) for each video/audio file
   prod-ai upscale <input> <out>   4x sharper images (Real-ESRGAN)
   prod-ai rmbg    <input> <out>   cut-out PNG with a transparent background
+  prod-ai burn    <input> <out>   burn edited subtitles into their videos: each
+                                  <name>.srt or .vtt in the folder goes into
+                                  <name>.mp4 (or the only video there), giving
+                                  <name>_subs.mp4 and a clean .srt/.vtt
+  prod-ai subcheck <file.srt|.vtt>  check an edited subtitle file (no job needed)
 
 <input> is a file or a folder (every matching file in it, not subfolders).
 Settings come from the environment (prod run / prod ai pass KEY=VALUE):
@@ -10,6 +15,8 @@ Settings come from the environment (prod run / prod ai pass KEY=VALUE):
   subs:    SUB_LANG=th (or en, ja, auto), MODEL=large-v3 (or large-v3-turbo,
            medium), BURN=1 also writes <name>_subs.mp4 with the text burned in,
            MAXCHARS=38 characters per subtitle line
+  burn:    MAXCHARS=38 (longer edited lines make the text smaller to fit),
+           SUBFILES=a.srt/b.srt only these subtitle files (prod burn sets it)
   upscale: SCALE=4 (or 2), TILE=384 tile size (smaller uses less GPU memory)
   rmbg:    RMBG_MODEL=birefnet-general (or isnet-general-use, u2net)
 Models are kept in ~/.cache/prod/models (downloaded on first use).
@@ -19,6 +26,7 @@ import fnmatch
 import hashlib
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -199,6 +207,190 @@ def burn(video, srt, dest, maxchars):
         subprocess.run(cmd, check=True)
 
 
+TIME_RE = re.compile(r"^(?:(\d+):)?(\d{1,2}):(\d{2})[,.](\d{1,3})$")
+SUBS = {".srt", ".vtt"}
+
+
+def parse_time(s):
+    m = TIME_RE.match(s.strip())
+    if not m:
+        raise ValueError(s.strip())
+    h, mi, se, ms = m.groups()
+    if int(mi) > 59 or int(se) > 59:
+        raise ValueError(s.strip())
+    return int(h or 0) * 3600 + int(mi) * 60 + int(se) + int(ms.ljust(3, "0")) / 1000
+
+
+def read_subs(path):
+    """(cues, errors, warnings) of an edited .srt or .vtt. A cue is (start, end, text);
+    problems name their line. Reads UTF-8 (with or without BOM), else Thai TIS-620."""
+    raw = pathlib.Path(path).read_bytes()
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("cp874")
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    cues, errors, warnings = [], [], []
+    i, prev = 0, None
+    while i < len(lines):
+        line = lines[i].strip()
+        if "-->" not in line and re.match(r"^\d[\d:,.]*\s*[-=]+>?\s*\d", line):
+            errors.append(f"line {i + 1}: write the arrow as --> : {line[:40]}")
+            i += 1
+            while i < len(lines) and lines[i].strip():
+                i += 1
+            continue
+        if "-->" not in line:
+            if (
+                line
+                and not line.isdigit()
+                and not line.startswith(("WEBVTT", "NOTE", "STYLE", "REGION"))
+            ):
+                warnings.append(
+                    f"line {i + 1}: not part of a subtitle, ignored: {line[:40]}"
+                )
+            i += 1
+            continue
+        n = i + 1
+        left, _, right = line.partition("-->")
+        right = right.split()[0] if right.split() else ""
+        i += 1
+        body = []
+        while i < len(lines) and lines[i].strip():
+            body.append(lines[i].strip())
+            i += 1
+        try:
+            a, b = parse_time(left), parse_time(right)
+        except ValueError as e:
+            errors.append(f"line {n}: time not understood: {e} (use 00:01:02,500)")
+            continue
+        if b <= a:
+            errors.append(
+                f"line {n}: ends before it starts ({left.strip()} --> {right})"
+            )
+            continue
+        if not body:
+            errors.append(f"line {n}: no text under the time")
+            continue
+        if prev is not None and a < prev[0]:
+            errors.append(
+                f"line {n}: starts before the subtitle above it (out of order)"
+            )
+            continue
+        if prev is not None and a < prev[1]:
+            warnings.append(
+                f"line {n}: overlaps the subtitle above it (both will show)"
+            )
+        cue = (a, b, "\n".join(body))
+        cues.append(cue)
+        prev = cue
+    if not cues and not errors:
+        errors.append("no subtitles found")
+    return cues, errors, warnings
+
+
+def duration(path):
+    out = subprocess.run(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "csv=p=0",
+            str(path),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    try:
+        return float(out)
+    except ValueError:
+        return None
+
+
+def report_subs(path, cues, errors, warnings):
+    name = pathlib.Path(path).name
+    if errors:
+        print(f"{name}: {len(errors)} problem(s) to fix")
+    else:
+        end = cues[-1][1]
+        print(
+            f"{name}: {len(cues)} subtitles, up to {int(end) // 60}:{int(end) % 60:02d}, ok"
+        )
+    for e in errors:
+        print(f"  ERROR {e}")
+    for w in warnings:
+        print(f"  note  {w}")
+
+
+def subcheck(path, _out=None):
+    cues, errors, warnings = read_subs(path)
+    report_subs(path, cues, errors, warnings)
+    if errors:
+        sys.exit(1)
+
+
+def burn_edited(src, out):
+    src = pathlib.Path(src)
+    if not src.is_dir():
+        sys.exit("burn needs the project folder (the video and its edited .srt/.vtt)")
+    videos = inputs(src, VIDEO)
+    subs_files = inputs(src, SUBS)
+    if wanted := [n for n in os.environ.get("SUBFILES", "").split("/") if n]:
+        subs_files = [f for f in subs_files if f.name in wanted]
+        missing = set(wanted) - {f.name for f in subs_files}
+        if missing:
+            sys.exit("not in the project folder: " + ", ".join(sorted(missing)))
+    by_stem = {v.stem: v for v in videos}
+    pairs = []
+    for sf in subs_files:
+        video = by_stem.get(sf.stem)
+        if video is None and len(videos) == 1:
+            video = videos[0]
+        if video is None:
+            sys.exit(
+                f"{sf.name}: no video named {sf.stem}.mp4 (or similar) in {src}; "
+                "name the subtitle file after its video"
+            )
+        pairs.append((video, sf))
+    if len({v for v, _ in pairs}) != len(pairs):
+        sys.exit(
+            "two subtitle files for the same video; keep one: "
+            + ", ".join(s.name for _, s in pairs)
+        )
+    failed = False
+    for video, sf in pairs:
+        cues, errors, warnings = read_subs(sf)
+        report_subs(sf, cues, errors, warnings)
+        if errors:
+            failed = True
+            continue
+        length = duration(video)
+        if length and cues[-1][0] >= length:
+            print(
+                f"  note  the last subtitle starts after the video ends ({length:.0f}s)"
+            )
+        base = pathlib.Path(out, video.stem)
+        write_subs(cues, base)
+        longest = max(len(ln) for _, _, t in cues for ln in t.split("\n"))
+        maxchars = max(env_int("MAXCHARS", 38), longest)
+        t0 = time.time()
+        burn(
+            video,
+            base.with_suffix(".srt"),
+            pathlib.Path(out, f"{video.stem}_subs.mp4"),
+            maxchars,
+        )
+        print(
+            f"  burned into {video.stem}_subs.mp4 in {time.time() - t0:.0f}s (from {sf.name})"
+        )
+    if failed:
+        sys.exit("fix the subtitle file(s) above, then run prod burn again")
+
+
 def load_audio(path):
     """16 kHz mono float32 samples, decoded by ffmpeg (handles any format it reads)."""
     import numpy as np
@@ -377,21 +569,27 @@ def rmbg(src, out):
         )
 
 
-TOOLS = {"subs": subs, "upscale": upscale, "rmbg": rmbg}
+TOOLS = {"subs": subs, "upscale": upscale, "rmbg": rmbg, "burn": burn_edited}
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "subcheck":
+        if not pathlib.Path(sys.argv[2]).is_file():
+            sys.exit(f"not found: {sys.argv[2]}")
+        subcheck(sys.argv[2])
+        return
     if len(sys.argv) != 4 or sys.argv[1] not in TOOLS:
         sys.exit(__doc__)
     tool, src, out = sys.argv[1:]
     if not pathlib.Path(src).exists():
         sys.exit(f"input not found: {src}")
     pathlib.Path(out).mkdir(parents=True, exist_ok=True)
-    import onnxruntime  # used by rembg and by Whisper's voice detection
+    if tool in ("subs", "rmbg"):
+        import onnxruntime  # used by rembg and by Whisper's voice detection
 
-    onnxruntime.set_default_logger_severity(
-        3
-    )  # hide WSL /sys/class/drm device-discovery warnings
+        onnxruntime.set_default_logger_severity(
+            3
+        )  # hide WSL /sys/class/drm device-discovery warnings
     TOOLS[tool](src, out)
 
 

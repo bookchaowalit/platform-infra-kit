@@ -26,6 +26,11 @@
 #                                          queued like run: subs = Thai subtitles .srt/.vtt
 #                                          (BURN=1 burns them in, SUB_LANG=en), upscale = 4x
 #                                          images (SCALE=2), rmbg = transparent cut-out PNG
+#   prod burn <project> <edited.srt|.vtt>... [KEY=VALUE...]
+#                                          burn edited subtitles into the project's video
+#                                          (name the file after the video: talk.srt ->
+#                                          talk.mp4); checks the file first; job
+#                                          <project>/burn gives talk_subs.mp4
 #   prod social <project> [job-name] [KEY=VALUE...]
 #                                          (job <project>/social unless named)
 #                                          every image/video in the project as 9:16, 1:1,
@@ -126,6 +131,36 @@ case "$cmd" in
     for kv in "$@"; do args+=" $(printf '%q' "$kv")"; done
     ssh "$HOST" "[ -d ~/art/inbox/$project ] || { echo 'no folder ~/art/inbox/$project on WSL; first: prod push $project <files>' >&2; exit 2; }
       ~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh $name TOOL=$tool PROJECT=$project$args --detach" ;;
+  burn)
+    project="${1:-}"
+    [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "usage: prod burn <project> <edited.srt|.vtt>... [KEY=VALUE...]" >&2; exit 2; }
+    shift
+    files=() args=""
+    for a in "$@"; do
+      case "$a" in
+        *=*) args+=" $(printf '%q' "$a")" ;;
+        *.srt|*.vtt|*.SRT|*.VTT) [ -f "$a" ] || { echo "not found: $a" >&2; exit 2; }; files+=("$a") ;;
+        *) echo "not a subtitle file (.srt or .vtt): $a" >&2; exit 2 ;;
+      esac
+    done
+    [ ${#files[@]} -gt 0 ] || { echo "give the edited .srt or .vtt file(s)" >&2; exit 2; }
+    names=""
+    for f in "${files[@]}"; do
+      b="$(basename "$f")"
+      [[ "$b" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "rename $b: letters, digits, . _ - only" >&2; exit 2; }
+      names+="${names:+/}$b"
+    done
+    args+=" SUBFILES=$names"
+    ssh "$HOST" "[ -d ~/art/inbox/$project ]" || { echo "no folder ~/art/inbox/$project on WSL: push the video first (prod push $project <video>)" >&2; exit 2; }
+    rsync -h "${files[@]}" "$HOST:art/inbox/$project/"
+    ok=1
+    for f in "${files[@]}"; do
+      ssh "$HOST" "~/.local/bin/prod-ai subcheck ~/art/inbox/$project/$(printf '%q' "$(basename "$f")")" || ok=0
+    done
+    [ "$ok" = 1 ] || { echo "fix the file(s) above and run prod burn again (nothing queued)" >&2; exit 1; }
+    name="$(printf '%s' "$project" | tr 'A-Z_' 'a-z-')/burn"
+    check_name "$name"
+    ssh "$HOST" "~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh $name TOOL=burn PROJECT=$project$args --detach" ;;
   social)
     project="${1:-}"
     [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "usage: prod social <project> [job-name] [KEY=VALUE...]" >&2; exit 2; }
