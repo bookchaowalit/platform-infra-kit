@@ -28,10 +28,38 @@
 #   is the job name with / written as -- (acme/poster -> prod-acme--poster):
 #   follow with: journalctl --user -ft prod-<key>  (by identifier: lines from
 #   short-lived commands can reach the journal without the unit name)
+#   prod-run --resume <job folder under ~/art/renders> [--detach]
+# picks up a .blend frame job that stopped (cancelled, crashed, WSL restarted) in the
+# same folder with the same scene and settings (from its _job.env): frames already
+# written are kept, the rest are rendered, then the video is made and uploaded.
 set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH"
 ROOT="$HOME/art"
 usage="usage: prod-run <job.blend|job.py|job.sh> <job-name> [KEY=VALUE ...] [--detach]"
+resume="" resume_rel=""
+if [ "${1:-}" = --resume ]; then
+  resume_rel="${2:?usage: prod-run --resume <job folder under ~/art/renders> [--detach]}"
+  shift 2
+  [[ "$resume_rel" =~ ^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*(/v[0-9]{3,})?$ ]] \
+    || { echo "job must look like YYYY-MM-DD/name or project/shot/v001" >&2; exit 2; }
+  resume="$ROOT/renders/$resume_rel"
+  [ -f "$resume/_job.env" ] || { echo "no $resume/_job.env: the job does not exist or was made before resume support" >&2; exit 2; }
+  r_script="" r_name="" r_sha="" r_settings=()
+  while IFS= read -r line; do
+    case "$line" in
+      script=*) r_script="${line#script=}" ;;
+      name=*) r_name="${line#name=}" ;;
+      sha256=*) r_sha="${line#sha256=}" ;;
+      setting=*) r_settings+=("${line#setting=}") ;;
+    esac
+  done <"$resume/_job.env"
+  [ "${r_script##*.}" = blend ] || { echo "only .blend jobs can resume (this one ran ${r_script##*/})" >&2; exit 2; }
+  [ -f "$r_script" ] || { echo "the scene is gone: $r_script" >&2; exit 2; }
+  [ "$(sha256sum "$r_script" | cut -d' ' -f1)" = "$r_sha" ] \
+    || { echo "the scene changed since this job started ($r_script); start a new run instead" >&2; exit 2; }
+  for arg in "$@"; do [ "$arg" = --detach ] || { echo "resume takes no settings (it reuses the job's own)" >&2; exit 2; }; done
+  set -- "$r_script" "$r_name" "${r_settings[@]}" "$@"
+fi
 script="$(realpath "${1:?$usage}")"
 name="${2:?job name required}"
 shift 2
@@ -52,6 +80,7 @@ for arg in "$@"; do
     *=*)
       key="${arg%%=*}"
       [[ "$key" =~ ^[A-Z][A-Z0-9_]*$ ]] || { echo "setting name must be upper case: $key" >&2; exit 2; }
+      [[ "$arg" != *$'\n'* ]] || { echo "setting $key: no line breaks" >&2; exit 2; }
       case "$key" in PATH|HOME|SHELL|USER|LD_*|PROD_*) echo "setting $key is not allowed" >&2; exit 2 ;; esac
       settings+=("$arg")
       export "${arg?}" ;;
@@ -60,7 +89,8 @@ for arg in "$@"; do
 done
 
 if [ "$detach" = 1 ]; then
-  systemd-run --user --unit="prod-$jobkey" --collect -p SyslogIdentifier="prod-$jobkey" "$HOME/.local/bin/prod-run" "$script" "$name" "${settings[@]}"
+  if [ -n "$resume" ]; then rerun=(--resume "$resume_rel"); else rerun=("$script" "$name" "${settings[@]}"); fi
+  systemd-run --user --unit="prod-$jobkey" --collect -p SyslogIdentifier="prod-$jobkey" "$HOME/.local/bin/prod-run" "${rerun[@]}"
   echo "started unit prod-$jobkey; follow: journalctl --user -ft prod-$jobkey"
   exit 0
 fi
@@ -81,7 +111,12 @@ state="$state_dir/$jobkey"
 mkdir -p "$state_dir" "$ROOT/inbox"
 [ ! -e "$state" ] || ! kill -0 "$(sed -n 's/^pid=//p' "$state")" 2>/dev/null \
   || { echo "job $name is already queued or running" >&2; exit 2; }
-if [ -n "$project" ]; then
+if [ -n "$resume" ]; then
+  out="$resume"
+  version=""; [ -z "$project" ] || version="${out##*/}"
+  label="$name${version:+ $version} (resumed)"
+  stem="$name"; [ -z "$project" ] || stem="${shot}_$version"
+elif [ -n "$project" ]; then
   # Next version: one above the highest here or in R2; mkdir claims it atomically.
   base="$ROOT/renders/$project/$shot"
   mkdir -p "$base"
@@ -116,13 +151,23 @@ finish() {
   if [ "$rc" = 0 ]; then
     "$HOME/.local/bin/prod-notify" "done: $label (${took}s, $(find "$out" -maxdepth 2 -type f ! -name '_*' | wc -l) files)" || true
   else
-    "$HOME/.local/bin/prod-notify" "FAILED: $label (exit $rc after ${took}s); prod log $name" || true
+    local hint="prod log $name"
+    # Frames already rendered: say how to carry on instead of starting over.
+    [ "$ext" != blend ] || [ ! -d "$out/frames" ] || hint+="; prod resume ${out#"$ROOT/renders/"}"
+    "$HOME/.local/bin/prod-notify" "FAILED: $label (exit $rc after ${took}s); $hint" || true
   fi
 }
 trap finish EXIT
 trap 'exit 143' TERM INT   # prod cancel: still run finish()
 echo "job $label -> $out"
 [ ${#settings[@]} -eq 0 ] || echo "settings: ${settings[*]}"
+if [ -z "$resume" ]; then  # what --resume needs to run the job again the same way
+  {
+    echo "script=$script"; echo "name=$name"
+    [ "$ext" != blend ] || echo "sha256=$(sha256sum "$script" | cut -d' ' -f1)"
+    for kv in "${settings[@]}"; do echo "setting=$kv"; done
+  } >"$out/_job.env"
+fi
 
 # One job on the GPU at a time; the lock is released before the upload.
 mkdir -p "$HOME/.cache/prod"
@@ -138,11 +183,19 @@ start=$(date +%s)
 case "$ext" in
   blend)
     use_optix_libs
-    rm -rf "$out/frames"
-    { echo "scene: $script"; echo "sha256: $(sha256sum "$script" | cut -d' ' -f1)"; } >"$log"
+    if [ -n "$resume" ]; then
+      export PROD_RESUME=1   # blend_render.py keeps the finished frames
+      echo "=== resumed $(date '+%F %T')" >>"$log"
+    else
+      { echo "scene: $script"; echo "sha256: $(sha256sum "$script" | cut -d' ' -f1)"; } >"$log"
+    fi
+    logstart=$(wc -l <"$log")
     "$HOME/.local/bin/blender" -b --factory-startup "$script" \
       -P "$HOME/.local/share/prod/blend_render.py" -- "$out" >>"$log" 2>&1 || true
-    grep -E "^(GPU_BACKEND|ENGINE|FRAMES|MISSING) |Error|Traceback" "$log" || true
+    tail -n +$((logstart + 1)) "$log" | grep -E "^(GPU_BACKEND|ENGINE|FRAMES|RESUME|MISSING) |Error|Traceback" || true
+    # Blender stopped early (out of GPU memory, crash): fail, so the alert offers resume.
+    grep -q '^RENDER_DONE' <(tail -n +$((logstart + 1)) "$log") \
+      || { echo "Blender stopped before the last frame; see $log" >&2; exit 1; }
     nframes=0
     [ ! -d "$out/frames" ] || nframes=$(find "$out/frames" -maxdepth 1 -name '*.png' | wc -l)
     if [ "$nframes" -gt 1 ]; then

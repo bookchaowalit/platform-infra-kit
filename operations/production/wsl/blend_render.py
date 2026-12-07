@@ -6,6 +6,7 @@ Settings come from the environment:
            "1-120" or "42": that range or frame. Frames go to <out_dir>/frames/.
   SAMPLES  Cycles samples (default: the scene's own).
   RES      resolution scale in percent (default: the scene's own).
+  PROD_RESUME=1 (set by prod-run --resume): keep the frames already in frames/.
 """
 
 import os
@@ -76,8 +77,28 @@ else:
     else:
         start = end = int(frames)
     scene.frame_start, scene.frame_end = start, end
-    render.filepath = os.path.join(out_dir, "frames", "")
+    frames_dir = os.path.join(out_dir, "frames")
+    render.filepath = os.path.join(frames_dir, "")
+    render.use_placeholder = False
     render.use_overwrite = True
+    if os.environ.get("PROD_RESUME") == "1":
+        # Keep finished frames; Blender skips files that exist (use_overwrite off).
+        # A frame cut off while being written lacks the PNG end chunk: render it again.
+        done = 0
+        for name in sorted(os.listdir(frames_dir)) if os.path.isdir(frames_dir) else []:
+            path = os.path.join(frames_dir, name)
+            if not name.endswith(".png"):
+                continue
+            with open(path, "rb") as f:
+                f.seek(max(os.path.getsize(path) - 12, 0))
+                complete = b"IEND" in f.read()
+            if complete:
+                done += 1
+            else:
+                os.remove(path)
+                print("RESUME removed incomplete", name)
+        render.use_overwrite = False
+        print("RESUME", done, "frames already done")
     print("FRAMES", start, end)
     print("PROD_FPS", round(render.fps / render.fps_base, 3))
     bpy.ops.render.render(animation=True)
