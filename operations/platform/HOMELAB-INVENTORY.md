@@ -169,7 +169,10 @@ Other backups:
   is limited to `internal-sftp` and one restricted key). A systemd user timer
   runs `~/.local/bin/wsl-backup` nightly at 02:30 (catch-up if missed); caches,
   `node_modules`, virtualenvs, and build output are excluded. Retention: 7
-  daily, 4 weekly, 6 monthly; prune and `restic check` run on Sundays. The
+  daily, 4 weekly, 6 monthly; prune and `restic check` run on Sundays. Each run
+  reports heartbeat `wsl-backup` to the uptime monitor (ok:false alerts at once,
+  none for 50 h alerts as stale); script and units in
+  `operations/platform/wsl-backup/`. The
   repository password is kept on WSL (`~/.config/restic/beelink.pass`) and a
   copy is in the Mac mini login Keychain (item "restic: WSL backup on
   beelink") and an off-site copy in Infisical Cloud `/backup/offsite`
