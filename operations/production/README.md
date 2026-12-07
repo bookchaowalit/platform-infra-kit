@@ -38,8 +38,8 @@ prod status                         # jobs waiting for the GPU, running or uploa
 prod log <job-name>                 # job log so far
 prod cancel <job-name>              # stop a waiting or running job
 prod resume [job]                   # continue a stopped .blend frame range (default: latest)
-prod ai <subs|upscale|rmbg|denoise|loudness> <project> [job-name] [KEY=VALUE...]
-                                    # AI or audio tool over ~/art/inbox/<project> (see below)
+prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale> <project> [job-name] [KEY=VALUE...]
+                                    # AI, audio or video tool over ~/art/inbox/<project> (see below)
 prod tts <project> <script.txt>... [VOICE=name] [SPEED=1.0] [KEY=VALUE...]
                                     # Thai voice-over from text (see below)
 prod voice [<name> <sample> ['what it says']]
@@ -92,8 +92,8 @@ On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
 - `prod-post <job>`, `auth`, `channels`, `list`, `cancel`, `--tick`: posts a
   social job straight to the Instagram, Facebook, YouTube and TikTok APIs (see
   below); `prod-post.timer` runs `--tick` every minute to send scheduled posts.
-- `prod-ai <subs|upscale|rmbg|denoise|loudness|tts> <file|folder> <out>`: AI and
-  audio tools (see below), `prod-ai voice <sample> <folder>` makes a voice,
+- `prod-ai <subs|upscale|rmbg|denoise|loudness|tts|smooth|vupscale> <file|folder> <out>`:
+  AI, audio and video tools (see below), `prod-ai voice <sample> <folder>` makes a voice,
   usually started as job `~/.local/share/prod/jobs/ai.sh` (`TOOL=`, `PROJECT=`).
   `ai-setup` installs or updates them; `ai-setup --check` shows versions and GPU.
   `prod-ai burn <folder> <out>` burns edited subtitles into their videos;
@@ -210,6 +210,8 @@ like any other job, and uploads to R2.
 | `rmbg` | Transparent cut-out, rembg BiRefNet (onnxruntime on CUDA) | `RMBG_MODEL=isnet-general-use` (smaller, faster) | `<name>_cutout.png` |
 | `denoise` | Less background noise in speech (ffmpeg: 80 Hz high-pass, `afftdn` that follows the noise floor, a soft gate for the pauses), then even loudness | `NR=12` dB (6 gentle - 30 strong), `LUFS=-14` (`off`: keep the level) | `<name>_clean.wav`, or the video with its sound cleaned |
 | `loudness` | Even loudness only: one gain to the target and a -1 dBTP limiter (no compression) | `LUFS=-14` (`-16` podcasts, `-23` broadcast) | `<name>_loud.wav`, or the video |
+| `smooth` | Smoother motion: new in-between frames, RIFE v4.26 (fp16); no blend across scene cuts | `FPS=60` (up to 240; `59.94` works), `SLOW=2` (4, 8) slow motion instead, `SCENE=0.12` (`0`: never treat as a cut) | `<name>_60fps.mp4`, `<name>_slow2x.mp4` |
+| `vupscale` | Sharper, larger video, Real-ESRGAN models made for video (fp16) | `SCALE=2` (or `4`), `MODEL=anime` for drawn or cartoon video | `<name>_x2.mp4` |
 
 All tools take `ONLY='<glob>'` to process some files of the folder. Measured on
 the RTX 3050: 15 s of speech in 3 s (model load 4 s); 1280x720 to 5120x2880 in
@@ -242,7 +244,37 @@ clean `talk.srt` and `talk.vtt` made from the edited file.
 - Same style as `BURN=1`: Noto Sans Thai Bold, sized so the longest line fits
   the width (`MAXCHARS=38`, or the longest edited line if longer). NVENC, x264
   when NVENC fails; the audio is copied.
-- Video upscaling is not included (frame by frame takes hours on this card).
+- Video upscaling is `prod ai vupscale` (see "Smoother motion and larger video").
+
+### Smoother motion and larger video
+
+`prod push clip1 walk.mp4`, then `prod ai smooth clip1` (30 fps to 60 fps) or
+`prod ai vupscale clip1` (2x the size). Both keep the sound (copied; Vorbis and
+other sound that does not fit an `.mp4` becomes AAC), write H.264 `.mp4` with
+NVENC (x264 when NVENC fails), and turn phone video upright.
+
+- `smooth` makes the frames between the real ones with RIFE; the real frames
+  stay as they were. `FPS=` sets the new rate (`FPS=59.94` gives 60000/1001),
+  and a clip already at that rate or faster is skipped. `SLOW=4` makes 4x the
+  frames and plays them at the source rate: 4x slow motion, without sound.
+- Where two frames differ a lot (a cut to another scene), no in-between frame
+  is made: the nearer real frame is repeated, so cuts stay sharp. Lower
+  `SCENE` if a cut still shows a blend; raise it if fast motion stutters.
+- Fast motion, thin objects and text crossing each other can still warp a
+  little; check the result before you use it.
+- `vupscale` works frame by frame with the small Real-ESRGAN video models
+  (`realesr-general-x4v3`; `MODEL=anime` uses `realesr-animevideov3`).
+  `SCALE=2` is made at 4x and scaled down. Neither tool writes more than 4K
+  (3840x2160, or 2160x3840 upright): larger results are skipped with a note.
+- Measured on the RTX 3050, frames written per second: `smooth` 1080x1920 at
+  17/s, 3840x2160 at 5/s; `vupscale` 480x270 to 1920x1080 at 15/s, 360x640
+  to 720x1280 at 9/s, 1080x1920 to 2160x3840 at about 1/s (4 s of 30 fps
+  video took 2 minutes). Keep `vupscale` to short clips: a minute at 4K
+  output is about half an hour on the GPU.
+- Models (about 30 MB) download on first use into `~/.cache/prod/models`
+  (`rife/`, `realesrgan/`), checked by SHA-256. RIFE weights come from the
+  vs-rife releases; its network is in `wsl/prod_rife.py` (MIT, Practical-RIFE
+  and vs-rife). Real-ESRGAN is BSD-3-Clause.
 
 ### Cleaning up sound
 
@@ -557,7 +589,7 @@ Scripts, from this folder:
 ```bash
 install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/prod-post wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
-install -D -m 644 wsl/prod_ai.py wsl/prod_tts.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
+install -D -m 644 wsl/prod_ai.py wsl/prod_rife.py wsl/prod_tts.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
 install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer prod-post.timer   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```

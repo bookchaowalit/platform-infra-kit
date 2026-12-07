@@ -341,7 +341,8 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
   `prod-post.timer` (every minute) sends scheduled posts and alerts the phone.
 - `~/.local/bin/prod-ai`: AI tools on the GPU (Whisper subtitles and burning
   edited ones, Real-ESRGAN
-  upscale, rembg cut-out, ffmpeg denoise and loudness) from
+  upscale of images and video, RIFE in-between frames for smoother motion,
+  rembg cut-out, ffmpeg denoise and loudness) from
   `~/.local/share/prod/ai-venv`, and the Thai voice-over (F5-TTS-THAI) from
   `~/.local/share/prod/tts-venv` (both installed by `ai-setup`); models in
   `~/.cache/prod/models` (about 5.5 GB); voices in `~/art/voices/<name>/`.

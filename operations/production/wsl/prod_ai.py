@@ -16,6 +16,10 @@
   prod-ai voice <sample> <folder> make a voice for tts from a 3-12 s recording:
                                   <folder>/voice.wav and voice.txt (what it says,
                                   from VOICE_TEXT or written down by Whisper)
+  prod-ai smooth  <input> <out>   smoother motion: new in-between frames (RIFE),
+                                  <name>_60fps.mp4, or slow motion <name>_slow2x.mp4
+  prod-ai vupscale <input> <out>  sharper, larger video (Real-ESRGAN for video):
+                                  <name>_x2.mp4, sound kept, at most 4K (3840x2160)
   prod-ai subcheck <file.srt|.vtt>  check an edited subtitle file (no job needed)
 
 <input> is a file or a folder (every matching file in it, not subfolders).
@@ -30,6 +34,10 @@ Settings come from the environment (prod run / prod ai pass KEY=VALUE):
   rmbg:    RMBG_MODEL=birefnet-general (or isnet-general-use, u2net)
   denoise: NR=12 noise reduction in dB (6 gentle - 30 strong), LUFS=-14 (off:
            no loudness change); loudness: LUFS=-14 (-16 podcasts, -23 broadcast)
+  smooth:  FPS=60 target frame rate (up to 240; 59.94 works), SLOW=2 (or 4, 8)
+           slow motion instead (no sound), SCENE=0.12 how different two frames
+           must be to count as a cut (no in-between frame there; 0 = never)
+  vupscale: SCALE=2 (or 4), MODEL=general (or anime: drawn or cartoon video)
 Models are kept in ~/.cache/prod/models (downloaded on first use).
 """
 
@@ -43,6 +51,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from fractions import Fraction
 
 MODELS = pathlib.Path.home() / ".cache/prod/models"
 VIDEO = {".mp4", ".mov", ".mkv", ".webm", ".m4v"}
@@ -50,6 +59,20 @@ AUDIO = {".mp3", ".wav", ".m4a", ".flac", ".aac", ".ogg"}
 IMAGE = {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp"}
 ESRGAN_URL = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth"
 ESRGAN_SHA256 = "4fa0d38905f75ac06eb49a7951b426670021be3018265fd191d2125df9d682f1"
+ESRGAN_REL = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/"
+VIDEO_MODELS = {  # small Real-ESRGAN models made for video (BSD-3-Clause)
+    "general": (
+        "realesr-general-x4v3.pth",
+        "8dc7edb9ac80ccdc30c3a5dca6616509367f05fbc184ad95b731f05bece96292",
+    ),
+    "anime": (
+        "realesr-animevideov3.pth",
+        "b8a8376811077954d82ca3fcf476f1ac3da3e8a68a4f4d71363008000a18b75d",
+    ),
+}
+RIFE_URL = "https://github.com/HolyWu/vs-rife/releases/download/model/flownet_v4.26.pkl"
+RIFE_SHA256 = "45c7f74156704769dc9f85cfcaf8552e1e926f9399dcfa3a553dee88fac6f53f"
+MAX_W, MAX_H = 3840, 2160  # largest video the tools write: 4K UHD, either way up
 
 
 def inputs(src, kinds):
@@ -472,22 +495,26 @@ def subs(src, out):
 # ---------------------------------------------------------------- upscale
 
 
-def esrgan_weights():
-    path = MODELS / "realesrgan" / "RealESRGAN_x4plus.pth"
+def fetch_model(path, url, sha256):
+    """Download a model file once and check it; return its path."""
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".part")
-        print(f"downloading {ESRGAN_URL}", flush=True)
+        print(f"downloading {url}", flush=True)
         subprocess.run(
-            ["curl", "-fsSL", "--proto", "=https", "-o", str(tmp), ESRGAN_URL],
-            check=True,
+            ["curl", "-fsSL", "--proto", "=https", "-o", str(tmp), url], check=True
         )
         digest = hashlib.sha256(tmp.read_bytes()).hexdigest()
-        if digest != ESRGAN_SHA256:
+        if digest != sha256:
             tmp.unlink()
-            sys.exit(f"Real-ESRGAN weights: unexpected checksum {digest}")
+            sys.exit(f"{path.name}: unexpected checksum {digest}")
         tmp.rename(path)
     return path
+
+
+def esrgan_weights():
+    path = MODELS / "realesrgan" / "RealESRGAN_x4plus.pth"
+    return fetch_model(path, ESRGAN_URL, ESRGAN_SHA256)
 
 
 def upscale(src, out):
@@ -550,6 +577,323 @@ def upscale(src, out):
         )
         del x, result
         torch.cuda.empty_cache()
+
+
+# ---------------------------------------------------------------- video: smooth motion, upscale
+
+COPY_AUDIO = {"aac", "mp3", "opus", "ac3", "eac3", "alac"}  # fit in .mp4 as they are
+
+
+def video_info(f):
+    import json
+
+    cmd = ["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json"]
+    data = json.loads(
+        subprocess.run(
+            [*cmd, str(f)], check=True, capture_output=True, text=True
+        ).stdout
+    )
+    v = next((s for s in data["streams"] if s["codec_type"] == "video"), None)
+    if v is None:
+        return None
+    a = next((s for s in data["streams"] if s["codec_type"] == "audio"), None)
+    rate = v.get("avg_frame_rate", "0/0")
+    if rate.endswith("/0") or rate == "0/1":
+        rate = v.get("r_frame_rate", "0/0")
+    fps = Fraction(rate) if not rate.endswith("/0") else Fraction(0)
+    w, h = int(v["width"]), int(v["height"])
+    rot = next(
+        (int(d["rotation"]) for d in v.get("side_data_list", []) if "rotation" in d), 0
+    )
+    if abs(rot) % 180 == 90:  # phone video: ffmpeg turns the picture upright
+        w, h = h, w
+    dur = float(v.get("duration") or data["format"].get("duration") or 0)
+    return {
+        "w": w,
+        "h": h,
+        "fps": fps,
+        "duration": dur,
+        "frames": round(dur * fps) if fps else 0,
+        "audio": a["codec_name"] if a else None,
+    }
+
+
+def fits_4k(w, h):
+    return max(w, h) <= MAX_W and min(w, h) <= MAX_H
+
+
+def fps_text(fps):
+    return f"{float(fps):.3f}".rstrip("0").rstrip(".")
+
+
+def read_frames(f, info):
+    """Yield the frames of f as RGB bytes at a constant frame rate."""
+    w, h, fps = info["w"], info["h"], info["fps"]
+    cmd = [
+        "ffmpeg",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        str(f),
+        "-map",
+        "0:v:0",
+    ]
+    cmd += ["-vf", f"fps={fps.numerator}/{fps.denominator}", "-pix_fmt", "rgb24"]
+    cmd += ["-f", "rawvideo", "-"]
+    size = w * h * 3
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE) as proc:
+        while True:
+            buf = bytearray(size)  # writable, so torch can use it without a copy
+            if proc.stdout.readinto(buf) < size:
+                break
+            yield buf
+        proc.stdout.close()
+        if proc.wait() not in (0, None):
+            sys.exit(f"{f.name}: ffmpeg could not read the video")
+
+
+def open_writer(dest, w, h, fps, src, audio):
+    """ffmpeg reading RGB frames on stdin; adds the sound of src when audio is set."""
+    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo"]
+    cmd += ["-pix_fmt", "rgb24", "-s", f"{w}x{h}"]
+    cmd += ["-framerate", f"{fps.numerator}/{fps.denominator}", "-i", "-"]
+    if audio:
+        cmd += ["-i", str(src), "-map", "0:v", "-map", "1:a:0"]
+        cmd += (
+            ["-c:a", "copy"] if audio in COPY_AUDIO else ["-c:a", "aac", "-b:a", "192k"]
+        )
+    if nvenc_ok():
+        cmd += ["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", "19"]
+        cmd += ["-b:v", "0"]
+    else:
+        cmd += ["-c:v", "libx264", "-preset", "slow", "-crf", "18"]
+    cmd += ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"]
+    cmd += ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
+    cmd += ["-movflags", "+faststart", str(dest)]
+    return subprocess.Popen(cmd, stdin=subprocess.PIPE)
+
+
+def close_writer(proc, dest):
+    proc.stdin.close()
+    if proc.wait() != 0:
+        dest.unlink(missing_ok=True)
+        sys.exit(f"{dest.name}: ffmpeg could not write the video")
+
+
+class Progress:
+    """A line in the job log every 15 s while a long video runs."""
+
+    def __init__(self, name, total):
+        self.name, self.total = name, max(total, 1)
+        self.t0 = self.last = time.time()
+
+    def tick(self, n):
+        now = time.time()
+        if now - self.last >= 15:
+            self.last = now
+            rate = n / (now - self.t0)
+            left = max(self.total - n, 0) / rate
+            print(
+                f"{self.name}: {n}/{self.total} frames, {rate:.1f}/s, about {left:.0f}s left",
+                flush=True,
+            )
+
+
+def env_fraction(name, default, low, high):
+    raw = os.environ.get(name, default)
+    try:
+        value = Fraction(raw).limit_denominator(1001)
+    except (ValueError, ZeroDivisionError):
+        sys.exit(f"{name} must be a number: {raw}")
+    if not low <= value <= high:
+        sys.exit(f"{name} must be between {low} and {high}: {raw}")
+    return value
+
+
+def to_tensor(buf, w, h):
+    import numpy as np
+    import torch
+
+    arr = np.frombuffer(buf, dtype=np.uint8).reshape(h, w, 3)
+    x = torch.from_numpy(arr).cuda().permute(2, 0, 1).unsqueeze(0)
+    return x.half() / 255.0
+
+
+def to_bytes(x):
+    import torch
+
+    x = (x[0].float().clamp(0, 1) * 255).round().to(torch.uint8)
+    return x.permute(1, 2, 0).contiguous().cpu().numpy().tobytes()
+
+
+class Frame:
+    """A source frame: its bytes, RIFE's prepared tensors, and a tiny grey copy."""
+
+    def __init__(self, buf, rife, w, h):
+        import torch.nn.functional as F
+
+        x = to_tensor(buf, w, h)
+        self.buf, self.prep = buf, rife.prepare(x)
+        self.small = F.interpolate(x.mean(1, keepdim=True).float(), scale_factor=0.125)
+
+    def cut_to(self, other, scene):
+        """True when other looks like a new scene (mean difference above scene)."""
+        if other is None or not scene:
+            return False
+        return (self.small - other.small).abs().mean().item() > scene
+
+
+def smooth_one(f, info, writer, rife, make, scene):
+    """Write the frames of f at rate make, made with RIFE; return (frames, cuts)."""
+    w, h, fps = info["w"], info["h"], info["fps"]
+    step = fps / make  # source frames per output frame
+    bar = Progress(f.name, int(info["frames"] * make / fps))
+    frames = (Frame(buf, rife, w, h) for buf in read_frames(f, info))
+    a, b = next(frames, None), next(frames, None)
+    if a is None:
+        return 0, 0
+    cut = a.cut_to(b, scene)
+    ia, n, cuts = 0, 0, int(cut)
+    while True:
+        pos = n * step
+        i = pos.numerator // pos.denominator
+        t = pos - i
+        while i > ia and b is not None:
+            a, b, ia = b, next(frames, None), ia + 1
+            cut = a.cut_to(b, scene)
+            cuts += cut
+        if i > ia:
+            return n, cuts
+        if t == 0 or b is None:
+            writer.stdin.write(a.buf)
+        elif cut:  # a scene change: no in-between picture, keep the nearer frame
+            writer.stdin.write(a.buf if t < Fraction(1, 2) else b.buf)
+        else:
+            writer.stdin.write(to_bytes(rife.between(a.prep, b.prep, float(t))))
+        n += 1
+        bar.tick(n)
+
+
+def smooth(src, out):
+    import torch
+
+    from prod_rife import Rife
+
+    slow = env_int("SLOW", 1, {1, 2, 4, 8})
+    target = env_fraction("FPS", "60", 10, 240)
+    if abs(target * Fraction(1001, 1000) - round(target * Fraction(1001, 1000))) < 0.01:
+        target = Fraction(
+            round(target * Fraction(1001, 1000)) * 1000, 1001
+        )  # 59.94 etc.
+    scene = float(env_fraction("SCENE", "0.12", 0, 1))
+    weights = fetch_model(MODELS / "rife" / "flownet_v4.26.pkl", RIFE_URL, RIFE_SHA256)
+    print(f"MODEL RIFE v4.26 on {torch.cuda.get_device_name(0)}, fp16", flush=True)
+    done = 0
+    for f in inputs(src, VIDEO):
+        info = video_info(f)
+        if info is None or not info["fps"]:
+            print(f"{f.name}: no video track, skipped", flush=True)
+            continue
+        w, h, fps = info["w"], info["h"], info["fps"]
+        if slow > 1:  # slow motion: slow x the frames, played at the source rate
+            make, play, audio = fps * slow, fps, None
+            dest = pathlib.Path(out, f"{f.stem}_slow{slow}x.mp4")
+        else:
+            make, play, audio = target, target, info["audio"]
+            dest = pathlib.Path(out, f"{f.stem}_{fps_text(target)}fps.mp4")
+            if target <= fps:
+                print(f"{f.name}: already {fps_text(fps)} fps, skipped", flush=True)
+                continue
+        if not fits_4k(w, h):
+            print(f"{f.name}: {w}x{h} is larger than 4K, skipped", flush=True)
+            continue
+        t0 = time.time()
+        # optical flow at half size above 1440p: faster, and better for large motion
+        rife = Rife(weights, h, w, scale=0.5 if w * h > 2560 * 1440 else 1.0)
+        writer = open_writer(dest, w, h, play, f, audio)
+        try:
+            n, cuts = smooth_one(f, info, writer, rife, make, scene)
+        finally:
+            close_writer(writer, dest)
+        done += 1
+        how = (
+            f" played at {fps_text(play)} ({slow}x slower, no sound)"
+            if slow > 1
+            else ""
+        )
+        note = f", {cuts} scene cuts kept sharp" if cuts else ""
+        print(
+            f"{f.name}: {fps_text(fps)} -> {fps_text(make)} fps{how}, {n} frames"
+            f" -> {dest.name} in {time.time() - t0:.0f}s{note}",
+            flush=True,
+        )
+        del rife
+        torch.cuda.empty_cache()
+    if not done:
+        sys.exit("nothing to smooth")
+
+
+def vupscale(src, out):
+    import torch
+    import torch.nn.functional as F
+    from spandrel import ModelLoader
+
+    scale = env_int("SCALE", 2, {2, 4})
+    kind = os.environ.get("MODEL", "general")
+    if kind not in VIDEO_MODELS:
+        sys.exit(f"MODEL must be one of {sorted(VIDEO_MODELS)}: {kind}")
+    name, sha = VIDEO_MODELS[kind]
+    path = fetch_model(MODELS / "realesrgan" / name, ESRGAN_REL + name, sha)
+    model = ModelLoader().load_from_file(str(path)).cuda().eval()
+    model.model.half()
+    s = model.scale
+    print(
+        f"MODEL Real-ESRGAN {name} on {torch.cuda.get_device_name(0)}, fp16", flush=True
+    )
+    done = 0
+    for f in inputs(src, VIDEO):
+        info = video_info(f)
+        if info is None or not info["fps"]:
+            print(f"{f.name}: no video track, skipped", flush=True)
+            continue
+        w, h = info["w"], info["h"]
+        ow, oh = w * scale, h * scale
+        if not fits_4k(ow, oh):
+            print(
+                f"{f.name}: {w}x{h} x{scale} = {ow}x{oh} is larger than 4K"
+                f" ({MAX_W}x{MAX_H}), skipped"
+                + ("; try SCALE=2" if scale == 4 and fits_4k(w * 2, h * 2) else ""),
+                flush=True,
+            )
+            continue
+        t0 = time.time()
+        dest = pathlib.Path(out, f"{f.stem}_x{scale}.mp4")
+        bar = Progress(f.name, info["frames"])
+        writer = open_writer(dest, ow, oh, info["fps"], f, info["audio"])
+        n = 0
+        try:
+            with torch.inference_mode():
+                for buf in read_frames(f, info):
+                    y = model(to_tensor(buf, w, h))
+                    if scale != s:
+                        y = F.interpolate(
+                            y.float(), size=(oh, ow), mode="bicubic", antialias=True
+                        )
+                    writer.stdin.write(to_bytes(y))
+                    n += 1
+                    bar.tick(n)
+        finally:
+            close_writer(writer, dest)
+        done += 1
+        print(
+            f"{f.name}: {w}x{h} -> {ow}x{oh}, {n} frames -> {dest.name}"
+            f" in {time.time() - t0:.0f}s",
+            flush=True,
+        )
+        torch.cuda.empty_cache()
+    if not done:
+        sys.exit("nothing to upscale")
 
 
 # ---------------------------------------------------------------- background removal
@@ -799,6 +1143,8 @@ TOOLS = {
     "denoise": denoise,
     "loudness": loudness,
     "voice": voice,
+    "smooth": smooth,
+    "vupscale": vupscale,
 }
 
 
