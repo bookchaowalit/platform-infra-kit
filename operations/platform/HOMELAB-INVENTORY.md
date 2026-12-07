@@ -136,6 +136,8 @@ replays the journal and runs `e2fsck -fn` on every ext4 filesystem, checks
 First run by hand 2026-12-07 (off-host copies of 2026-12-06): CT 110 1 filesystem
 clean in 50 s, VM 130 2 filesystems clean with `level.dat` in 208 s, VM 201 2
 filesystems clean with `/home/dev` in 927 s (10 GB over NFS at 100 Mb/s).
+Run of the installed timer service the same day: 49 s, 209 s and 855 s, all
+passed, both heartbeats recorded.
 
 Other backups:
 
@@ -355,7 +357,7 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
 - [x] Proxmox QDevice for a third quorum vote.
 - [x] Off-host copies of every guest backup.
 - [x] Restore test of a guest backup (VM 130).
-- [ ] Monthly automated restore drill of every guest (script tested 2026-12-07; timer and heartbeats not installed yet).
+- [x] Monthly automated restore drill of every guest (installed 2026-12-07; first scheduled run 2027-01-06; heartbeats `restore-drill-beelink`, `restore-drill-asus-pve`).
 - [x] Nightly encrypted backup of the WSL home directory.
 - [x] Host firewall rules: NFS/rpcbind only from the other node; netdata
       (`19999`) only over Tailscale.
