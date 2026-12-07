@@ -63,7 +63,9 @@ send a phone alert (ntfy) when done or failed. `prod share <date/job> [hours]
 [--compare <date/older-job>]` makes an expiring review link for a client
 (default 72 h, max 7 days; anyone with the link can view those files and
 leave comments on the page; `prod comments [job]` shows them and each new one
-reaches the phone within 5 min).
+reaches the phone within 5 min). `prod storage` shows the space used on WSL,
+in R2 and here; `prod clean` lists what can go and deletes only with `--yes`
+(ask the owner first); `prod restore <job>` brings a cleaned job back from R2.
 `prod ai <subs|upscale|rmbg> <project>` runs an AI tool on the pushed files:
 Thai subtitles (`BURN=1` burns them in), 4x image upscale, background removal.
 `prod social <project> [TITLE='...']` makes 9:16, 1:1, 4:5 and 16:9 versions

@@ -1,0 +1,10 @@
+[Unit]
+Description=Check production storage once a day
+
+[Timer]
+OnCalendar=*-*-* 09:00
+Persistent=true
+RandomizedDelaySec=600
+
+[Install]
+WantedBy=timers.target

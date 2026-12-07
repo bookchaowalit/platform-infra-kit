@@ -1,0 +1,471 @@
+#!/usr/bin/env python3
+"""Where production files take space, and safe cleanup.
+
+  prod-storage                       report: WSL disk, renders per project (WSL and
+                                     R2), frames, inbox, model cache, R2 total
+  prod-storage clean [WHAT...] [--days N] [--keep N] [--yes]
+                                     list what would be deleted and how much it
+                                     frees; nothing is deleted without --yes
+  prod-storage --check               for the daily timer: alert the phone when WSL
+                                     is short of space, R2 grows past a limit, or a
+                                     lot could be freed
+  prod-storage --in-r2 <job>         exit 0 if every file of the job is in R2
+  prod-storage --restore <job>       copy a job back from R2 to WSL (after clean,
+                                     or to get its frames/ again)
+
+WHAT (default: frames local inbox):
+  frames    frames/ of finished jobs older than N days (default 14) on WSL; the
+            video and the frames stay in R2
+  local     whole job folders older than N days (default 30) on WSL
+  inbox     ~/art/inbox/<project> folders untouched for N days (default 30)
+  versions  versions older than the newest N (--keep, default 3) of each shot,
+            on WSL and in R2; only when asked by name
+
+Safety: a job folder or its frames/ is deleted from WSL only when every file in
+it (except _job.log and _comments.txt) is in R2 with the same size. Jobs that are
+waiting, running or uploading are skipped, and so are versions behind a review
+link that has not expired. versions is the only rule that deletes from R2; the
+beelink mirror is copy-only, so it keeps what R2 deletes. Settings may be set in
+~/.config/prod/storage.env: FRAMES_DAYS, LOCAL_DAYS, INBOX_DAYS, KEEP_VERSIONS,
+MIN_FREE_GB (100), R2_WARN_GB (8), RECLAIM_WARN_GB (20).
+"""
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+HOME = os.path.expanduser("~")
+ROOT = os.path.join(HOME, "art")
+RENDERS = os.path.join(ROOT, "renders")
+INBOX = os.path.join(ROOT, "inbox")
+BUCKET = os.environ.get("ART_BUCKET", "art-renders")
+RCLONE = os.path.join(HOME, ".local/bin/rclone")
+ENV_FILE = os.path.join(HOME, ".config/rclone/r2art.env")
+SETTINGS = os.path.join(HOME, ".config/prod/storage.env")
+STATE_DIR = os.path.join(HOME, ".cache/prod/state")
+SHARES = os.path.join(HOME, ".local/state/prod/shares.tsv")
+MODELS = os.path.join(HOME, ".cache/prod/models")
+PART = r"[a-z0-9][a-z0-9._-]*"
+DATE = r"\d{4}-\d{2}-\d{2}"
+DATED_RE = re.compile(rf"^{DATE}/{PART}$")
+VERSION_RE = re.compile(rf"^(?!{DATE}/)({PART}/{PART})/v(\d{{3,}})$")
+IGNORE = {"_job.log", "_comments.txt"}  # may change after the upload
+DAY = 86400
+GB = 1024**3
+DEFAULTS = {
+    "FRAMES_DAYS": 14,
+    "LOCAL_DAYS": 30,
+    "INBOX_DAYS": 30,
+    "KEEP_VERSIONS": 3,
+    "MIN_FREE_GB": 100,
+    "R2_WARN_GB": 8,
+    "RECLAIM_WARN_GB": 20,
+}
+
+
+def read_env(path):
+    env = {}
+    try:
+        with open(path) as f:
+            for line in f:
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    k, v = line.split("=", 1)
+                    env[k.removeprefix("export ").strip()] = v.strip().strip("'\"")
+    except FileNotFoundError:
+        pass
+    return env
+
+
+def settings():
+    s = dict(DEFAULTS)
+    for k, v in read_env(SETTINGS).items():
+        if k in s and v.isdigit():
+            s[k] = int(v)
+    return s
+
+
+def rclone_env():
+    env = dict(os.environ)
+    env.update(read_env(ENV_FILE))
+    env.update(
+        RCLONE_CONFIG_R2ART_TYPE="s3",
+        RCLONE_CONFIG_R2ART_PROVIDER="Cloudflare",
+        RCLONE_CONFIG_R2ART_ENV_AUTH="false",
+        RCLONE_CONFIG_R2ART_NO_CHECK_BUCKET="true",
+    )
+    return env
+
+
+def rclone(env, *args):
+    return subprocess.run(
+        [RCLONE, *args], env=env, check=True, capture_output=True, text=True
+    ).stdout
+
+
+def r2_files(env):
+    """{key: size} of the whole bucket (one listing)."""
+    out = rclone(
+        env,
+        "lsf",
+        "-R",
+        "--files-only",
+        "--format",
+        "ps",
+        "--separator",
+        "\t",
+        f"r2art:{BUCKET}",
+    )
+    files = {}
+    for line in out.splitlines():
+        key, _, size = line.rpartition("\t")
+        if key and size.isdigit():
+            files[key] = int(size)
+    return files
+
+
+def human(n):
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if n < 1024 or unit == "TB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+
+
+def walk(path):
+    """(total bytes, newest mtime, [relative file paths]) of a folder."""
+    total, newest, rel = 0, 0.0, []
+    for dirpath, _, names in os.walk(path):
+        for n in names:
+            p = os.path.join(dirpath, n)
+            try:
+                st = os.lstat(p)
+            except FileNotFoundError:
+                continue
+            total += st.st_size
+            # ctime too: rsync keeps old mtimes on files pushed today
+            newest = max(newest, st.st_mtime, st.st_ctime)
+            rel.append(os.path.relpath(p, path))
+    return total, newest, rel
+
+
+def jobs():
+    """Job paths under renders: YYYY-MM-DD/name and project/shot/vNNN."""
+    found = []
+    if not os.path.isdir(RENDERS):
+        return found
+    for top in sorted(os.listdir(RENDERS)):
+        tp = os.path.join(RENDERS, top)
+        if not os.path.isdir(tp):
+            continue
+        for sub in sorted(os.listdir(tp)):
+            sp = os.path.join(tp, sub)
+            if not os.path.isdir(sp):
+                continue
+            if re.fullmatch(DATE, top):
+                found.append(f"{top}/{sub}")
+                continue
+            for v in sorted(os.listdir(sp)):
+                if re.fullmatch(r"v\d{3,}", v) and os.path.isdir(os.path.join(sp, v)):
+                    found.append(f"{top}/{sub}/{v}")
+    return found
+
+
+def active_outs():
+    """Folders of jobs that are waiting, running or uploading."""
+    outs = set()
+    if not os.path.isdir(STATE_DIR):
+        return outs
+    for n in os.listdir(STATE_DIR):
+        st = read_env(os.path.join(STATE_DIR, n))
+        pid, out = st.get("pid", ""), st.get("out", "")
+        if pid.isdigit() and out:
+            try:
+                os.kill(int(pid), 0)
+            except ProcessLookupError:
+                continue
+            except PermissionError:
+                pass
+            outs.add(os.path.realpath(out))
+    return outs
+
+
+def shared_jobs():
+    """Jobs behind a review link that has not expired."""
+    now, keep = time.time(), set()
+    try:
+        with open(SHARES) as f:
+            for line in f:
+                job, _, exp = line.strip().partition("\t")
+                if exp.isdigit() and int(exp) > now:
+                    keep.add(job)
+    except FileNotFoundError:
+        pass
+    return keep
+
+
+def in_r2(r2, job, rel_files):
+    """Every file (except IGNORE) is in R2 with the same size."""
+    base = os.path.join(RENDERS, job)
+    for rel in rel_files:
+        if os.path.basename(rel) in IGNORE:
+            continue
+        size = os.lstat(os.path.join(base, rel)).st_size
+        if r2.get(f"{job}/{rel}") != size:
+            return False
+    return True
+
+
+def r2_by_project(r2):
+    sizes = {}
+    for key, size in r2.items():
+        top = key.split("/", 1)[0]
+        sizes[top] = sizes.get(top, 0) + size
+    return sizes
+
+
+def df(path):
+    u = shutil.disk_usage(path)
+    return u.free, u.total
+
+
+# ---- report -------------------------------------------------------------
+
+
+def report(env, s):
+    r2 = r2_files(env)
+    free, total = df(HOME)
+    print(f"WSL disk: {human(free)} free of {human(total)}")
+    print()
+    local = {}
+    frames = {}
+    for job in jobs():
+        size, _, _ = walk(os.path.join(RENDERS, job))
+        fsize, _, _ = walk(os.path.join(RENDERS, job, "frames"))
+        top = job.split("/", 1)[0]
+        local[top] = local.get(top, 0) + size
+        frames[top] = frames.get(top, 0) + fsize
+    remote = r2_by_project(r2)
+    tops = sorted(set(local) | set(remote))
+    print(
+        f"{'renders (project or date)':28} {'WSL':>10} {'of it frames':>13} {'R2':>10}"
+    )
+    for t in tops:
+        print(
+            f"{t:28} {human(local.get(t, 0)):>10} {human(frames.get(t, 0)):>13} "
+            f"{human(remote.get(t, 0)):>10}"
+        )
+    print(
+        f"{'total':28} {human(sum(local.values())):>10} "
+        f"{human(sum(frames.values())):>13} {human(sum(r2.values())):>10}"
+    )
+    print()
+    inbox = walk(INBOX)[0] if os.path.isdir(INBOX) else 0
+    models = walk(MODELS)[0] if os.path.isdir(MODELS) else 0
+    print(f"inbox (~/art/inbox): {human(inbox)}")
+    print(f"AI models (~/.cache/prod/models): {human(models)}")
+    print(f"R2 bucket {BUCKET}: {human(sum(r2.values()))} in {len(r2)} files")
+    print()
+    plan = plan_clean(r2, s, ["frames", "local", "inbox"], None, None)
+    freed = sum(x[2] for x in plan)
+    if plan:
+        print(f"prod clean would free {human(freed)} on WSL ({len(plan)} item(s)).")
+    else:
+        print("Nothing to clean with the default rules.")
+
+
+# ---- clean --------------------------------------------------------------
+
+
+def plan_clean(r2, s, what, days, keep):
+    """[(rule, path or R2 key, bytes, where)] to delete."""
+    now = time.time()
+    busy = active_outs()
+    shared = shared_jobs()
+    plan = []
+    taken = set()
+    if "versions" in what:
+        k = keep if keep is not None else s["KEEP_VERSIONS"]
+        if k < 1:
+            sys.exit("--keep must be at least 1 (the newest version always stays)")
+        shots = {}
+        for job in jobs():
+            if m := VERSION_RE.match(job):
+                shots.setdefault(m.group(1), set()).add(int(m.group(2)))
+        for key in r2:
+            parts = key.split("/")
+            if len(parts) > 3 and (m := VERSION_RE.match("/".join(parts[:3]))):
+                shots.setdefault(m.group(1), set()).add(int(m.group(2)))
+        for shot, vs in sorted(shots.items()):
+            for v in sorted(vs)[:-k]:
+                job = f"{shot}/v{v:03d}"
+                path = os.path.join(RENDERS, job)
+                if job in shared or os.path.realpath(path) in busy:
+                    continue
+                size = sum(sz for key, sz in r2.items() if key.startswith(job + "/"))
+                if size:
+                    plan.append(("versions", job, size, "R2"))
+                if os.path.isdir(path):
+                    plan.append(
+                        ("versions", path, walk(path)[0], "WSL" if size else "ONLY")
+                    )
+                taken.add(job)
+    for job in jobs():
+        if job in taken:
+            continue
+        path = os.path.join(RENDERS, job)
+        if os.path.realpath(path) in busy:
+            continue
+        size, newest, rel = walk(path)
+        age = (now - newest) / DAY if newest else 0
+        if "local" in what and age >= (days if days is not None else s["LOCAL_DAYS"]):
+            if in_r2(r2, job, rel):
+                plan.append(("local", path, size, "WSL"))
+            continue
+        fdir = os.path.join(path, "frames")
+        if "frames" in what and os.path.isdir(fdir):
+            fsize, _, frel = walk(fdir)
+            limit = days if days is not None else s["FRAMES_DAYS"]
+            if age >= limit and in_r2(r2, job, [f"frames/{r}" for r in frel]):
+                plan.append(("frames", fdir, fsize, "WSL"))
+    if "inbox" in what and os.path.isdir(INBOX):
+        limit = days if days is not None else s["INBOX_DAYS"]
+        for p in sorted(os.listdir(INBOX)):
+            path = os.path.join(INBOX, p)
+            if not os.path.isdir(path):
+                continue
+            size, newest, _ = walk(path)
+            st = os.stat(path)
+            newest = max(newest, st.st_mtime, st.st_ctime)
+            if (now - newest) / DAY >= limit:
+                plan.append(("inbox", path, size, "WSL"))
+    return plan
+
+
+def remove_empty_parents(path):
+    parent = os.path.dirname(path)
+    while parent.startswith(RENDERS + "/") and not os.listdir(parent):
+        os.rmdir(parent)
+        parent = os.path.dirname(parent)
+
+
+def clean(env, s, what, days, keep, yes):
+    r2 = r2_files(env)
+    plan = plan_clean(r2, s, what, days, keep)
+    if not plan:
+        print("Nothing to delete with these rules.")
+        return
+    for rule, target, size, where in plan:
+        shown = (
+            target.replace(HOME, "~") if where != "R2" else f"r2://{BUCKET}/{target}"
+        )
+        note = "  (not in R2: the only copy)" if where == "ONLY" else ""
+        print(f"{rule:9} {where:4} {human(size):>9}  {shown}{note}")
+    wsl = sum(x[2] for x in plan if x[3] != "R2")
+    r2_total = sum(x[2] for x in plan if x[3] == "R2")
+    print(
+        f"\nfrees {human(wsl)} on WSL"
+        + (f" and {human(r2_total)} in R2" if r2_total else "")
+    )
+    if not yes:
+        print("Nothing deleted. Run the same command with --yes to delete these.")
+        return
+    for _, target, _, where in plan:
+        if where == "R2":
+            rclone(env, "purge", f"r2art:{BUCKET}/{target}")
+        else:
+            real = os.path.realpath(target)
+            if not real.startswith((RENDERS + "/", INBOX + "/")):
+                sys.exit(f"refusing to delete outside ~/art: {target}")
+            shutil.rmtree(real)
+            remove_empty_parents(real)
+    print("deleted.")
+
+
+# ---- check (timer) ------------------------------------------------------
+
+
+def check(env, s):
+    msgs = []
+    free, _ = df(HOME)
+    if free < s["MIN_FREE_GB"] * GB:
+        msgs.append(f"WSL has only {human(free)} free (limit {s['MIN_FREE_GB']} GB)")
+    r2 = r2_files(env)
+    used = sum(r2.values())
+    if used > s["R2_WARN_GB"] * GB:
+        msgs.append(f"R2 {BUCKET} holds {human(used)} (limit {s['R2_WARN_GB']} GB)")
+    plan = plan_clean(r2, s, ["frames", "local", "inbox"], None, None)
+    freed = sum(x[2] for x in plan)
+    if freed > s["RECLAIM_WARN_GB"] * GB:
+        msgs.append(f"prod clean could free {human(freed)} on WSL")
+    if msgs:
+        subprocess.run(
+            [
+                os.path.join(HOME, ".local/bin/prod-notify"),
+                "storage: " + "; ".join(msgs),
+            ],
+            check=False,
+        )
+        print("\n".join(msgs))
+
+
+def main():
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    ap.add_argument("command", nargs="?", choices=["clean"])
+    ap.add_argument("what", nargs="*")
+    ap.add_argument("--days", type=int)
+    ap.add_argument("--keep", type=int)
+    ap.add_argument("--yes", action="store_true")
+    ap.add_argument("--check", action="store_true")
+    ap.add_argument("--in-r2", metavar="JOB")
+    ap.add_argument("--restore", metavar="JOB")
+    a = ap.parse_args()
+    if not os.access(ENV_FILE, os.R_OK):
+        sys.exit(f"missing {ENV_FILE} (R2 keys)")
+    env, s = rclone_env(), settings()
+    if a.days is not None and a.days < 0:
+        sys.exit("--days must be 0 or more (0: whatever the age)")
+    if a.check:
+        check(env, s)
+    elif a.in_r2:
+        job = a.in_r2
+        if not (DATED_RE.match(job) or VERSION_RE.match(job)):
+            sys.exit(f"not a job path: {job}")
+        r2 = r2_files(env)
+        local = os.path.join(RENDERS, job)
+        if os.path.isdir(local):
+            ok = in_r2(r2, job, walk(local)[2])
+        else:
+            ok = any(k.startswith(job + "/") for k in r2)
+        sys.exit(0 if ok else 1)
+    elif a.restore:
+        job = a.restore
+        if not (DATED_RE.match(job) or VERSION_RE.match(job)):
+            sys.exit(f"not a job path: {job}")
+        if not any(k.startswith(job + "/") for k in r2_files(env)):
+            sys.exit(f"{job} is not in R2")
+        dest = os.path.join(RENDERS, job)
+        os.makedirs(dest, exist_ok=True)
+        rclone(env, "copy", f"r2art:{BUCKET}/{job}", dest, "--transfers", "8")
+        print(f"restored {job} from R2 ({len(walk(dest)[2])} files on WSL)")
+    elif a.command == "clean":
+        what = a.what or ["frames", "local", "inbox"]
+        bad = [w for w in what if w not in ("frames", "local", "inbox", "versions")]
+        if bad:
+            sys.exit(f"unknown: {' '.join(bad)} (use frames, local, inbox, versions)")
+        clean(env, s, what, a.days, a.keep, a.yes)
+    else:
+        if a.what:
+            sys.exit(
+                "usage: prod-storage [clean [WHAT...] [--days N] [--keep N] [--yes]]"
+            )
+        report(env, s)
+
+
+if __name__ == "__main__":
+    main()

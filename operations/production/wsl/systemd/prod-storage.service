@@ -1,0 +1,6 @@
+[Unit]
+Description=Daily production storage check (prod-storage --check)
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/prod-storage --check
