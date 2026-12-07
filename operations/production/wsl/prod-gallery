@@ -1,0 +1,293 @@
+#!/usr/bin/env python3
+"""Build the private gallery page: every job and version, with previews.
+
+  prod-gallery [--hours N]    build ~/.cache/prod/gallery (index.html, data.js,
+                              thumbs/); prod gallery on the Mac copies it and opens it
+
+Jobs come from R2 bucket art-renders and from ~/art/renders (both, so jobs that
+were cleaned from WSL still show). Each image and video gets a small JPEG preview
+(480 px), made once from the WSL copy, or from R2 through a short presigned link
+when the job is only there; previews of jobs that are gone are removed. Settings
+come from each job's _job.env (fetched from R2 once and cached).
+
+The page links every file through a presigned R2 GET link valid for --hours
+(default 72, at most 168 = R2's limit), so it works without a server; prod
+gallery on the Mac makes it prefer copies already pulled to ~/Production. Anyone
+holding the built page can view the files until the links expire. Nothing is
+uploaded: the page stays on WSL and the Mac.
+"""
+
+import argparse
+import concurrent.futures
+import datetime as dt
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+HOME = os.path.expanduser("~")
+RENDERS = os.path.join(HOME, "art", "renders")
+OUT = os.path.join(HOME, ".cache", "prod", "gallery")
+THUMBS = os.path.join(OUT, "thumbs")
+META = os.path.join(HOME, ".cache", "prod", "gallery-meta.json")
+PART = r"[a-z0-9][a-z0-9._-]*"
+DATE = r"\d{4}-\d{2}-\d{2}"
+JOB_RE = re.compile(rf"^(?:{DATE}/{PART}|{PART}/{PART}/v\d{{3,}})$")
+IMAGE = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".tif", ".tiff", ".bmp", ".exr")
+VIDEO = (".mp4", ".mov", ".webm", ".m4v", ".mkv")
+AUDIO = (".wav", ".mp3", ".m4a", ".flac", ".aac", ".ogg")
+MAX_THUMBS = 12  # previews per job; the page lists the other files by name
+
+
+def load_share():
+    """prod-share (same folder) for its R2 helpers and presigned links."""
+    path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "prod-share")
+    loader = importlib.machinery.SourceFileLoader("prod_share", path)
+    spec = importlib.util.spec_from_loader("prod_share", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+def job_of(key):
+    """(job, path inside the job) for an R2 key or a renders path, or None."""
+    parts = key.split("/")
+    for n in (2, 3):
+        job = "/".join(parts[:n])
+        if len(parts) > n and JOB_RE.match(job):
+            return job, "/".join(parts[n:])
+    return None
+
+
+def r2_listing(share, env):
+    """{job: {rel: (size, mtime)}} for the whole bucket in one listing."""
+    out = share.rclone(
+        env, "lsf", "-R", "--files-only", "--format", "pst", "--separator", "\t",
+        f"r2art:{share.BUCKET}",
+    )  # fmt: skip
+    jobs = {}
+    for line in out.splitlines():
+        key, size, when = line.split("\t")
+        if found := job_of(key):
+            t = dt.datetime.strptime(when, "%Y-%m-%d %H:%M:%S").timestamp()
+            jobs.setdefault(found[0], {})[found[1]] = (int(size), t)
+    return jobs
+
+
+def local_listing():
+    jobs = {}
+    if not os.path.isdir(RENDERS):
+        return jobs
+    for dirpath, _, names in os.walk(RENDERS):
+        for n in names:
+            p = os.path.join(dirpath, n)
+            if found := job_of(os.path.relpath(p, RENDERS)):
+                st = os.stat(p)
+                jobs.setdefault(found[0], {})[found[1]] = (st.st_size, st.st_mtime)
+    return jobs
+
+
+def kind(rel):
+    low = rel.lower()
+    for name, exts in (("image", IMAGE), ("video", VIDEO), ("audio", AUDIO)):
+        if low.endswith(exts):
+            return name
+    return "file"
+
+
+def shown(rel):
+    """Files the page lists: not frames/ (counted) and not _job.log and friends."""
+    return not rel.startswith("frames/") and not any(
+        p.startswith((".", "_")) for p in rel.split("/")
+    )
+
+
+def settings_of(share, env, job, local, meta):
+    """script and settings from _job.env (local copy, else R2 once, then cached)."""
+    if job in meta:
+        return meta[job]
+    text = ""
+    path = os.path.join(RENDERS, job, "_job.env")
+    if os.path.exists(path):
+        with open(path, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    elif "_job.env" in local.get("r2", {}):
+        try:
+            text = share.rclone(env, "cat", f"r2art:{share.BUCKET}/{job}/_job.env")
+        except subprocess.CalledProcessError:
+            text = ""
+    script, settings = "", []
+    for line in text.splitlines():
+        k, _, v = line.partition("=")
+        if k == "script":
+            script = os.path.basename(v)
+        elif k == "setting":
+            settings.append(v)
+    meta[job] = {"script": script, "settings": settings}
+    return meta[job]
+
+
+def make_thumb(src, dest, is_video):
+    """A 480 px JPEG preview of an image or video (a frame 1 s in, or the first)."""
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    tmp = dest + ".part.jpg"
+    vf = "scale='min(480,iw)':'min(480,ih)':force_original_aspect_ratio=decrease"
+    base = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y"]
+    tail = ["-i", src, "-frames:v", "1", "-vf", vf, "-q:v", "4", tmp]
+    tries = [base + ["-ss", "1"] + tail, base + tail] if is_video else [base + tail]
+    for cmd in tries:
+        ok = subprocess.run(cmd, check=False, capture_output=True, timeout=120)
+        if ok.returncode == 0 and os.path.exists(tmp) and os.path.getsize(tmp) > 0:
+            os.replace(tmp, dest)
+            return True
+    if os.path.exists(tmp):
+        os.remove(tmp)
+    return False
+
+
+def label(job):
+    if m := re.fullmatch(rf"({PART})/({PART})/v(\d+)", job):
+        return m.group(1), f"{m.group(2)} v{m.group(3)}"
+    date, name = job.split("/", 1)
+    return date, name
+
+
+def build(hours):
+    share = load_share()
+    env = share.rclone_env()
+    t0 = time.time()
+    r2 = r2_listing(share, env)
+    local = local_listing()
+    try:
+        with open(META, encoding="utf-8") as f:
+            meta = json.load(f)
+    except (OSError, ValueError):
+        meta = {}
+    expires = dt.datetime.now(dt.UTC) + dt.timedelta(hours=hours)
+    jobs, todo, wanted = [], [], set()
+    for job in sorted(set(r2) | set(local)):
+        files_r2, files_local = r2.get(job, {}), local.get(job, {})
+        merged = {**files_r2, **files_local}
+        where = [w for w, f in (("wsl", files_local), ("r2", files_r2)) if f]
+        info = settings_of(share, env, job, {"r2": files_r2}, meta)
+        entries, previews = [], 0
+        names = sorted(
+            (r for r in merged if shown(r)),
+            key=lambda r: ({"video": 0, "image": 1, "audio": 2}.get(kind(r), 3), r),
+        )
+        for rel in names:
+            size, _ = merged[rel]
+            k = kind(rel)
+            entry = {"rel": rel, "size": size, "kind": k}
+            if rel in files_r2:
+                entry["url"] = share.presign(env, "GET", f"{job}/{rel}", hours * 3600)
+            if k in ("image", "video") and previews < MAX_THUMBS:
+                thumb = f"thumbs/{job}/{rel}.jpg"
+                dest = os.path.join(OUT, thumb)
+                wanted.add(dest)
+                if not os.path.exists(dest):
+                    if rel in files_local:
+                        src = os.path.join(RENDERS, job, rel)
+                    else:
+                        src = share.presign(env, "GET", f"{job}/{rel}", 3600)
+                    todo.append((src, dest, k == "video"))
+                entry["thumb"] = thumb
+                previews += 1
+            entries.append(entry)
+        group, title = label(job)
+        jobs.append(
+            {
+                "job": job,
+                "group": group,
+                "title": title,
+                "dated": bool(re.match(DATE, job)),
+                "time": max((t for _, t in merged.values()), default=0),
+                "size": sum(s for s, _ in merged.values()),
+                "where": where,
+                "frames": sum(1 for r in merged if r.startswith("frames/")),
+                "script": info["script"],
+                "settings": info["settings"],
+                "files": entries,
+            }
+        )
+    made = failed = 0
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        for ok in pool.map(lambda a: make_thumb(*a), todo):
+            made += ok
+            failed += not ok
+    for job in jobs:  # drop previews that could not be made
+        for e in job["files"]:
+            if "thumb" in e and not os.path.exists(os.path.join(OUT, e["thumb"])):
+                del e["thumb"]
+    prune(wanted)
+    meta = {j: v for j, v in meta.items() if j in r2 or j in local}
+    with open(META, "w", encoding="utf-8") as f:
+        json.dump(meta, f)
+    jobs.sort(key=lambda j: j["time"], reverse=True)
+    data = {
+        "built": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
+        "expires": expires.isoformat(timespec="seconds"),
+        "jobs": jobs,
+    }
+    write(
+        OUT,
+        "data.js",
+        "window.GALLERY = " + json.dumps(data, ensure_ascii=False) + ";\n",
+    )
+    shutil.copyfile(page_template(), os.path.join(OUT, "index.html"))
+    note = f", {failed} could not be made" if failed else ""
+    print(
+        f"gallery: {len(jobs)} jobs, {sum(len(j['files']) for j in jobs)} files,"
+        f" {made} new previews{note}, links valid {hours} h, built in"
+        f" {time.time() - t0:.0f}s -> {OUT}"
+    )
+
+
+def page_template():
+    """gallery.html next to this script (repo) or in ~/.local/share/prod (installed)."""
+    here = os.path.dirname(os.path.realpath(__file__))
+    for path in (
+        os.path.join(here, "gallery.html"),
+        os.path.join(HOME, ".local", "share", "prod", "gallery.html"),
+    ):
+        if os.path.exists(path):
+            return path
+    sys.exit("gallery.html not found; install it to ~/.local/share/prod/")
+
+
+def prune(wanted):
+    if not os.path.isdir(THUMBS):
+        return
+    for dirpath, _, names in os.walk(THUMBS, topdown=False):
+        for n in names:
+            p = os.path.join(dirpath, n)
+            if p not in wanted:
+                os.remove(p)
+        if dirpath != THUMBS and not os.listdir(dirpath):
+            os.rmdir(dirpath)
+
+
+def write(folder, name, text):
+    os.makedirs(folder, exist_ok=True)
+    tmp = os.path.join(folder, name + ".part")
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, os.path.join(folder, name))
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Build the private gallery page.")
+    ap.add_argument("--hours", type=int, default=72, help="link lifetime (1-168)")
+    args = ap.parse_args()
+    if not 1 <= args.hours <= 168:
+        sys.exit("--hours must be 1-168 (R2 presigned links last at most 7 days)")
+    build(args.hours)
+
+
+if __name__ == "__main__":
+    main()

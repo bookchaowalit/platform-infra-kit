@@ -63,7 +63,8 @@ send a phone alert (ntfy) when done or failed. `prod share <date/job> [hours]
 [--compare <date/older-job>]` makes an expiring review link for a client
 (default 72 h, max 7 days; anyone with the link can view those files and
 leave comments on the page; `prod comments [job]` shows them and each new one
-reaches the phone within 5 min). `prod storage` shows the space used on WSL,
+reaches the phone within 5 min). `prod gallery [hours]` opens a private page of
+every job and version (previews, search; R2 links 72 h). `prod storage` shows the space used on WSL,
 in R2 and here; `prod clean` lists what can go and deletes only with `--yes`
 (ask the owner first); `prod restore <job>` brings a cleaned job back from R2.
 `prod post <project> [--to ig,fb,yt,tt] [--caption ...] [--at 'YYYY-MM-DD HH:MM'|--now]`
