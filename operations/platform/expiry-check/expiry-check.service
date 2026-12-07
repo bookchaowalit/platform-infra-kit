@@ -1,0 +1,9 @@
+[Unit]
+Description=Weekly warning before domains, certificates, Tailscale keys and tokens expire
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/bin/expiry-check.py
+TimeoutStartSec=10min
