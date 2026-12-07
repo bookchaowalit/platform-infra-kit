@@ -30,7 +30,9 @@ The monitor's `HEARTBEAT_TOKEN` (Infisical `/monitoring`), first found wins:
    `/etc/host-heartbeat/env` (root, mode 600; host-heartbeat already uses it),
    read with `sed`, never sourced;
 3. `infisical run --path /monitoring` when `infisical` is on `PATH` (WSL user
-   units: `~/.local/bin/infisical`).
+   units: `~/.local/bin/infisical`). It first reads
+   `~/.config/solo-empire/environment.sh` for `INFISICAL_PROJECT_ID`, as
+   wsl-backup does; without it `infisical run` finds no project.
 
 The token never reaches argv or the output: curl reads the header from a config
 on stdin.
