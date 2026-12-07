@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily off-site backup freshness check, 12:00 Asia/Bangkok
+
+[Timer]
+OnCalendar=*-*-* 05:00:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

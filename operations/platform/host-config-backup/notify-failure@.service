@@ -1,0 +1,6 @@
+[Unit]
+Description=Mail the owner that %i failed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/notify-failure.sh %i

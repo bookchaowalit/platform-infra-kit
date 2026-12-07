@@ -67,7 +67,10 @@ rclone config --config /etc/offsite-backup/rclone.conf
    leaving the screen.
 3. `chmod 600 /etc/offsite-backup/rclone.conf`
 
-First run (long: about 30 GB at 6 MiB/s ≈ 1.5 h), detached so SSH can drop:
+First run, detached so SSH can drop. It is slow because of the file count, not the
+size: Google Drive creates only about 1-2 files a second, so the first copy of
+`r2-buckets` (about 53,000 small files) takes most of a day (2026-12-07: ~13 h for
+25 GB). Later runs upload only what changed:
 
 ```bash
 systemctl start --no-block offsite-backup.service
@@ -78,6 +81,27 @@ When it succeeds, enable the schedule:
 
 ```bash
 systemctl enable --now offsite-backup.timer
+```
+
+## Alerts
+
+Mail to root goes through `proxmox-mail-forward`, the notification matcher
+`system-mail` and the SMTP target `gmail` to the owner's inbox.
+
+- `offsite-backup.service` has `OnFailure=offsite-backup-alert.service`: a failed
+  or timed-out run (20 h limit) mails "off-site backup FAILED" with the last log lines.
+- `offsite-backup-check.timer` (daily 12:00 Asia/Bangkok) mails "off-site backup is
+  STALE" when the last good run is older than 30 h (`OFFSITE_MAX_AGE_HOURS`), which
+  also catches a timer that never ran. A run still in progress is not reported.
+- Test: `/usr/local/bin/offsite-backup-alert.sh test`
+
+Install (with the files above):
+
+```bash
+install -m 755 offsite-backup-alert.sh /usr/local/bin/
+install -m 644 offsite-backup-alert.service offsite-backup-check.service offsite-backup-check.timer /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now offsite-backup-check.timer
 ```
 
 ## Restore

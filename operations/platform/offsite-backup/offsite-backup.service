@@ -4,10 +4,12 @@ Wants=network-online.target
 After=network-online.target
 # Not configured yet (the owner runs rclone config): do nothing rather than fail every night.
 ConditionPathExists=/etc/offsite-backup/rclone.conf
+# Mail the owner when a run fails (offsite-backup-alert.sh).
+OnFailure=offsite-backup-alert.service
 
 [Service]
 Type=oneshot
 ExecStart=/usr/local/bin/offsite-backup.sh
 Nice=10
 IOSchedulingClass=idle
-TimeoutStartSec=12h
+TimeoutStartSec=20h

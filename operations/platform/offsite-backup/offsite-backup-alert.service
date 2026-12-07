@@ -1,0 +1,6 @@
+[Unit]
+Description=Mail the owner that the off-site backup failed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/offsite-backup-alert.sh failed

@@ -38,6 +38,12 @@ Mac mini (`~/.config/agents/OPERATOR.md`) and the homelab inventory in the
   `/etc/offsite-backup/sources`; result in `/var/lib/offsite-backup/last-run`.
   Never print `/etc/offsite-backup/rclone.conf` (OAuth token, crypt password).
   Source: `platform-infra-kit` `operations/platform/offsite-backup/`.
+  Alerts: failure mail via `offsite-backup-alert.service`; daily stale check
+  `offsite-backup-check.timer` 12:00 (limit 30 h).
+- Host configs: `host-config-backup.timer` 05:30 -> `/mnt/backup-vzdump/host-configs/`
+  (beelink, asus-pve, fedora; hosts list `/etc/host-config-backup/hosts`). The
+  archives hold secrets (shadow, host keys, `/etc/pve/priv`): never extract or
+  print them outside a restore. Source: `operations/platform/host-config-backup/`.
 
 ## Alerts
 

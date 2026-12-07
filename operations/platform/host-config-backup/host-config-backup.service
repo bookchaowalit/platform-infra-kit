@@ -1,0 +1,13 @@
+[Unit]
+Description=Nightly copy of the host configurations (beelink, asus-pve, fedora) to beelink
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=/mnt/backup-vzdump
+OnFailure=notify-failure@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/host-config-backup.sh
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=1h

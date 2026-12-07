@@ -1,0 +1,10 @@
+[Unit]
+Description=Nightly host configuration backup, 05:30 Asia/Bangkok (before the 06:00 off-site copy)
+
+[Timer]
+OnCalendar=*-*-* 22:30:00 UTC
+Persistent=true
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target

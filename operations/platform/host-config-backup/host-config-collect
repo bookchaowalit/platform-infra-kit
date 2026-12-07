@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Write a gzip tar of this host's configuration to stdout (run as root).
+# What: /etc (with /etc/pve on Proxmox), /usr/local, /root, cron spools, ~/.config of
+# each user, the Proxmox cluster database (consistent sqlite copy), and the package list.
+# Large tool folders and caches are left out. The output holds secrets (shadow, SSH host
+# keys, /etc/pve/priv, service tokens): keep it root-only and encrypted off-site.
+# Called by host-config-backup.sh on beelink (locally, or over SSH; on Fedora through a
+# forced-command key). Source of truth: platform-infra-kit operations/platform/host-config-backup/.
+set -euo pipefail
+umask 077
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+{
+  echo "host: $(hostname)"
+  echo "taken: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  echo "kernel: $(uname -r)"
+  [ -r /etc/os-release ] && grep -E '^PRETTY_NAME=' /etc/os-release
+} >"$tmp/backup-info.txt"
+
+if command -v dpkg-query >/dev/null; then
+  dpkg-query -W -f='${Package}\t${Version}\n' >"$tmp/packages.txt"
+elif command -v rpm >/dev/null; then
+  rpm -qa --qf '%{NAME}\t%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort >"$tmp/packages.txt"
+fi
+systemctl list-unit-files --state=enabled --no-pager --no-legend >"$tmp/enabled-units.txt" 2>/dev/null || true
+
+if [ -f /var/lib/pve-cluster/config.db ] && command -v sqlite3 >/dev/null; then
+  sqlite3 /var/lib/pve-cluster/config.db ".backup '$tmp/pve-cluster-config.db'"
+fi
+
+paths=()
+for p in etc usr/local root var/spool/cron home/*/.config; do
+  [ -e "/$p" ] && paths+=("$p")
+done
+
+# GNU tar exits 1 when a file changed while it was read (logs, sockets): still a usable copy.
+rc=0
+tar -C / -cz --warning=no-file-changed --warning=no-file-ignored --ignore-failed-read \
+  --exclude='root/.vscode-server' --exclude='root/.cache' --exclude='usr/local/go' \
+  --exclude='home/*/.config/kilo' --exclude='*/.cache' --exclude='*.sock' \
+  "${paths[@]}" -C "$tmp" . || rc=$?
+[ "$rc" -le 1 ] || exit "$rc"

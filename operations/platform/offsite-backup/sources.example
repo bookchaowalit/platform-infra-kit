@@ -4,3 +4,4 @@ vzdump-s14 /mnt/backup-vzdump/from-s14
 wsl-restic /mnt/backup-vzdump/wsl-restic
 db-backups /var/lib/db-backups-mirror
 r2-buckets /var/lib/r2-buckets-mirror/current
+host-configs /mnt/backup-vzdump/host-configs

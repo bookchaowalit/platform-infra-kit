@@ -1,0 +1,6 @@
+[Unit]
+Description=Mail the owner if the last good off-site backup is too old
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/offsite-backup-alert.sh check
