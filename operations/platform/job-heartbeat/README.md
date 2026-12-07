@@ -44,6 +44,7 @@ on stdin.
 | `host-config-backup` | beelink | `host-config-backup.service` (22:30 UTC) | 26 |
 | `offsite-backup` | beelink | `offsite-backup-check.service` (05:00 UTC): fails when the last good off-site run is over 30 h old | 26 |
 | `prod-storage` | WSL | `prod-storage.service` (user) | 50 |
+| `mc-world-backup` | beelink | `mc-backup-pull.service` (22:00 UTC): fails when VM 130's newest world backup is 12 h old or more (`../mc-backup-pull/`) | 26 |
 | `solo-empire-snapshot` | WSL | `solo-empire-snapshot.service` (user, from the hub) via the drop-in `solo-empire-snapshot-heartbeat.conf` | 50 |
 
 WSL jobs get 50 h because the machine may be off for a day.

@@ -1,0 +1,9 @@
+[Unit]
+Description=Delete Docker build cache not used for 7 days (CI runners build here)
+After=docker.service
+
+[Service]
+Type=oneshot
+# Only build cache: images, containers, volumes and the registry stay.
+ExecStart=/usr/bin/docker builder prune --force --filter until=168h
+ExecStartPost=/usr/bin/docker system df
