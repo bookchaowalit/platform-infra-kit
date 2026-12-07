@@ -8,6 +8,7 @@ posts {"ok":..,"failed":[..],"items":[..]} to heartbeat $HEARTBEAT_JOB
 within its warning window or a lookup fails, so the monitor alerts at once.
 Never prints the heartbeat token.
 """
+
 import datetime as dt
 import json
 import os
@@ -15,8 +16,7 @@ import socket
 import ssl
 import subprocess
 import sys
-import time
-import urllib.request
+import tempfile
 
 ENV_FILE = os.environ.get("EXPIRY_CHECK_ENV", "/etc/expiry-check/env")
 ITEMS_FILE = os.environ.get("EXPIRY_CHECK_ITEMS", "/etc/expiry-check/items")
@@ -24,10 +24,19 @@ STATE_FILE = os.environ.get("EXPIRY_CHECK_STATE", "/var/lib/expiry-check/last-ru
 NO_HEARTBEAT = os.environ.get("NO_HEARTBEAT") == "1"
 WARN_DEFAULT = {"domain": 45, "tls": 14, "tailscale": 30, "manual": 30}
 UA = "expiry-check/1 (homelab)"
+# Lookups that can fail for one item without stopping the others.
+LOOKUP_ERRORS = (
+    OSError,
+    ValueError,
+    KeyError,
+    IndexError,
+    RuntimeError,
+    subprocess.SubprocessError,
+)
 
 
 def log(msg):
-    print(f"{dt.datetime.now(dt.timezone.utc):%Y-%m-%dT%H:%M:%SZ} {msg}", flush=True)
+    print(f"{dt.datetime.now(dt.UTC):%Y-%m-%dT%H:%M:%SZ} {msg}", flush=True)
 
 
 def read_env(path):
@@ -42,14 +51,31 @@ def read_env(path):
     return env
 
 
-def http_json(url, timeout=20):
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/rdap+json, application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.load(r)
+def http_json(url):
+    if not url.startswith("https://"):
+        raise ValueError(f"not an https URL: {url}")
+    out = subprocess.run(
+        [
+            "curl",
+            "-fsSL",
+            "--max-time",
+            "20",
+            "-A",
+            UA,
+            "-H",
+            "Accept: application/rdap+json, application/json",
+            url,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    ).stdout
+    return json.loads(out)
 
 
 def parse_time(s):
-    return dt.datetime.fromisoformat(s.replace("Z", "+00:00"))
+    return dt.datetime.fromisoformat(s)
 
 
 _bootstrap = None
@@ -78,14 +104,22 @@ def domain_expiry(domain, opts):
 def tls_expiry(host, opts):
     port = int(opts.get("port", 443))
     ctx = ssl.create_default_context()
-    with socket.create_connection((host, port), timeout=15) as sock:
-        with ctx.wrap_socket(sock, server_hostname=host) as s:
-            cert = s.getpeercert()
-    return dt.datetime.fromtimestamp(ssl.cert_time_to_seconds(cert["notAfter"]), dt.timezone.utc)
+    with (
+        socket.create_connection((host, port), timeout=15) as sock,
+        ctx.wrap_socket(sock, server_hostname=host) as s,
+    ):
+        cert = s.getpeercert()
+    return dt.datetime.fromtimestamp(ssl.cert_time_to_seconds(cert["notAfter"]), dt.UTC)
 
 
 def tailscale_nodes(ignore):
-    out = subprocess.run(["tailscale", "status", "--json"], capture_output=True, text=True, timeout=30, check=True).stdout
+    out = subprocess.run(
+        ["tailscale", "status", "--json"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    ).stdout
     d = json.loads(out)
     me = d["Self"].get("UserID")
     for p in [d["Self"], *d.get("Peer", {}).values()]:
@@ -117,15 +151,26 @@ def parse_items(path):
 
 def main():
     env = {**read_env(ENV_FILE), **os.environ}
-    now = dt.datetime.now(dt.timezone.utc)
+    now = dt.datetime.now(dt.UTC)
     results, failed = [], []
 
     def add(kind, name, expires, warn, note=""):
         days = (expires - now).days
         state = "ok" if days > warn else ("expired" if days < 0 else "soon")
-        results.append({"kind": kind, "name": name, "expires": expires.date().isoformat(),
-                        "days_left": days, "warn_days": warn, "state": state, **({"note": note} if note else {})})
-        log(f"{state.upper():7} {kind}:{name} expires {expires.date()} ({days} d){' - ' + note if note and state != 'ok' else ''}")
+        results.append(
+            {
+                "kind": kind,
+                "name": name,
+                "expires": expires.date().isoformat(),
+                "days_left": days,
+                "warn_days": warn,
+                "state": state,
+                **({"note": note} if note else {}),
+            }
+        )
+        log(
+            f"{state.upper():7} {kind}:{name} expires {expires.date()} ({days} d){' - ' + note if note and state != 'ok' else ''}"
+        )
         if state != "ok":
             failed.append(f"{kind}:{name}")
 
@@ -142,12 +187,20 @@ def main():
                     add(kind, name, exp, warn)
             elif kind == "manual":
                 name, date = args[0], args[1]
-                add(kind, name, dt.datetime.fromisoformat(date).replace(tzinfo=dt.timezone.utc), warn, " ".join(args[2:]))
-        except Exception as e:  # one bad lookup must not hide the others
+                add(
+                    kind,
+                    name,
+                    dt.datetime.fromisoformat(date).replace(tzinfo=dt.UTC),
+                    warn,
+                    " ".join(args[2:]),
+                )
+        except LOOKUP_ERRORS as e:  # one bad lookup must not hide the others
             target = args[0] if args else "*"
             log(f"ERROR   {kind}:{target}: {e}")
             failed.append(f"lookup:{kind}:{target}")
-            results.append({"kind": kind, "name": target, "state": "error", "error": str(e)[:200]})
+            results.append(
+                {"kind": kind, "name": target, "state": "error", "error": str(e)[:200]}
+            )
 
     ok = not failed
     body = {"ok": ok, "failed": failed, "items": results}
@@ -160,24 +213,52 @@ def main():
         log(f"could not write {STATE_FILE}: {e}")
 
     if not NO_HEARTBEAT:
-        job, token = env.get("HEARTBEAT_JOB", "expiry-check"), env.get("HEARTBEAT_TOKEN")
+        job, token = (
+            env.get("HEARTBEAT_JOB", "expiry-check"),
+            env.get("HEARTBEAT_TOKEN"),
+        )
         if not token:
             log(f"HEARTBEAT_TOKEN missing in {ENV_FILE}")
             return 1
-        url = env.get("HEARTBEAT_URL", f"https://monitor.bookchaowalit.com/heartbeat/{job}")
-        data = json.dumps(body).encode()
-        for attempt in range(4):
-            try:
-                req = urllib.request.Request(url, data=data, method="POST", headers={
-                    "Authorization": f"Bearer {token}", "Content-Type": "application/json", "User-Agent": UA})
-                urllib.request.urlopen(req, timeout=20).close()
-                break
-            except Exception as e:
-                log(f"heartbeat try {attempt + 1} failed: {e}")
-                if attempt == 3:
-                    log("heartbeat NOT recorded")
-                    return 1
-                time.sleep(10)
+        url = env.get(
+            "HEARTBEAT_URL", f"https://monitor.bookchaowalit.com/heartbeat/{job}"
+        )
+        # The token goes to curl on stdin (curl config), never on the command line.
+        with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
+            json.dump(body, f)
+            f.flush()
+            res = subprocess.run(
+                [
+                    "curl",
+                    "-fsS",
+                    "--max-time",
+                    "20",
+                    "--retry",
+                    "3",
+                    "--retry-delay",
+                    "10",
+                    "--retry-all-errors",
+                    "-A",
+                    UA,
+                    "-H",
+                    "Content-Type: application/json",
+                    "--data-binary",
+                    "@" + f.name,
+                    "-K",
+                    "-",
+                    "-o",
+                    "/dev/null",
+                    url,
+                ],
+                input=f'header = "Authorization: Bearer {token}"\n',
+                capture_output=True,
+                text=True,
+                timeout=120,
+                check=False,
+            )
+        if res.returncode != 0:
+            log(f"heartbeat NOT recorded: {res.stderr.strip()}")
+            return 1
     return 0 if ok else 1
 
 
