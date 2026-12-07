@@ -56,6 +56,10 @@
 #                                          the link expires (default 72 h, max 168) and is
 #                                          copied to the clipboard; reviewers can leave
 #                                          comments on the page (--no-comments: none)
+#   prod gallery [hours]                   private page with every job and version on
+#                                          WSL and in R2: previews, search, filters; opens
+#                                          in Chrome (R2 links valid 72 h, max 168; copies
+#                                          already pulled to ~/Production play from here)
 #   prod storage                           space used on WSL, in R2 and on this Mac, and
 #                                          what prod clean would free
 #   prod clean [frames] [local] [inbox] [versions] [mac] [--days N] [--keep N] [--yes]
@@ -274,6 +278,33 @@ case "$cmd" in
     printf '%s' "$url" | pbcopy
     echo "review link for $job (valid $hours h, copied to the clipboard):"
     echo "$url" ;;
+  gallery)
+    hours=72
+    if [ -n "${1:-}" ]; then
+      [[ "$1" =~ ^[0-9]+$ ]] || { echo "usage: prod gallery [hours]  (1-168)" >&2; exit 2; }
+      hours="$1"
+    fi
+    ssh "$HOST" "~/.local/bin/prod-gallery --hours $hours"
+    dest="$LOCAL/.gallery"
+    mkdir -p "$dest"
+    rsync -a --delete --exclude local.js "$HOST:.cache/prod/gallery/" "$dest/"
+    # Files already pulled to ~/Production play from this Mac instead of R2.
+    python3 - "$LOCAL" "$dest/local.js" <<'EOF'
+import json, os, pathlib, sys
+root, out = pathlib.Path(sys.argv[1]), sys.argv[2]
+found = {}
+for dirpath, dirs, names in os.walk(root):
+    dirs[:] = [d for d in dirs if not d.startswith(".") and d != "frames"]
+    for n in names:
+        if not n.startswith((".", "_")):
+            p = pathlib.Path(dirpath, n)
+            found[p.relative_to(root).as_posix()] = p.as_uri()
+with open(out + ".part", "w", encoding="utf-8") as f:
+    f.write("window.LOCAL = " + json.dumps(found, ensure_ascii=False) + ";\n")
+os.replace(out + ".part", out)
+EOF
+    echo "gallery: $dest/index.html"
+    if [ -t 1 ]; then open -a "Google Chrome" "$dest/index.html" 2>/dev/null || open "$dest/index.html"; fi ;;
   storage)
     ssh "$HOST" "~/.local/bin/prod-storage"
     echo

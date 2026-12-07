@@ -54,6 +54,7 @@ prod share [job] [hours] [--compare <older job>|prev|v001] [--title T]
                                     # expiring review link for a client (clipboard),
                                     # with a comment form (--no-comments: without)
 prod comments [job|--list]          # comments left on a shared job (default: latest share)
+prod gallery [hours]                # private page of every job and version, opens in Chrome (see below)
 prod storage                        # space used on WSL, in R2 and on the Mac
 prod clean [frames|local|inbox|versions|mac] [--days N] [--keep N] [--yes]
                                     # list what can go; deletes only with --yes (see below)
@@ -524,6 +525,35 @@ form, also for a new share of the same job.
 - To answer, comment on the same page (it shows your name), or send a new
   version and share it with `--compare prev`.
 
+## Gallery page
+
+`prod gallery` builds a private page with every job and version, on WSL or only
+in R2, and opens it in Chrome on the Mac. Run it again to bring the page up to
+date; it takes a few seconds once the previews exist.
+
+- Each job is a card: date, size, where its files are (WSL, R2, Mac when
+  pulled), the script and settings it ran with (`_job.env`), up to 8 previews
+  and the other files by name. A project's versions sit together; plain-named
+  jobs are grouped by day, newest first.
+- Search matches job names, file names, settings and tools (`smooth`,
+  `HUE=120`, `.wav`; several words must all match; `/` jumps to the box).
+  Images, Video and Audio show only jobs with that kind of file. The search
+  stays in the page address, so a bookmark keeps it.
+- Clicking a preview opens the file full size: images, video and sound play in
+  the page; arrow keys step through the job's files, Esc closes. Buttons copy
+  `prod pull`, `prod share` and `prod versions` commands for the job.
+- Files already pulled to `~/Production` play from the Mac; the rest load from
+  R2 through presigned links valid for 72 h (`prod gallery 168` for the
+  7-day maximum). After that the page says so and previews still show; run
+  `prod gallery` again for fresh links.
+- The page stays private: it is built on WSL (`prod-gallery`, into
+  `~/.cache/prod/gallery`) and copied to `~/Production/.gallery/` on the Mac.
+  Nothing is uploaded. Anyone who gets a copy of the page can open the files
+  until the links expire, so do not send the page itself; use `prod share`.
+- Previews are 480 px JPEGs made once per image and video (up to 12 per job),
+  from the WSL copy, or read from R2 when the job is only there. Previews of
+  jobs gone from both places are removed at the next build.
+
 ## Storage and cleanup
 
 `prod storage` shows the WSL disk, renders per project or date (on WSL, how
@@ -587,8 +617,9 @@ verified against the vendor's published SHA-256 lists), not apt packages.
 Scripts, from this folder:
 
 ```bash
-install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/prod-post wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
+install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/prod-post wsl/prod-gallery wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
+install -D -m 644 wsl/gallery.html -t ~/.local/share/prod/                                                    # on WSL
 install -D -m 644 wsl/prod_ai.py wsl/prod_rife.py wsl/prod_tts.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
 install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer prod-post.timer   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac

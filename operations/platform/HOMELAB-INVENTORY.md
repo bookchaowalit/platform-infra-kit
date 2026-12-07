@@ -332,6 +332,9 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
   `<job>/_review.html` in R2 with presigned links (72 h default, 7 days max).
   Reviewers' comments go to `<job>/_comments/NNN.json` through presigned PUT
   links; user timer `prod-comments.timer` (5 min) sends new ones to the phone.
+- `~/.local/bin/prod-gallery`: builds the private gallery page (every job
+  and version in R2 and `~/art/renders`, previews in `~/.cache/prod/gallery`)
+  that `prod gallery` copies to the Mac `~/Production/.gallery/` and opens.
 - `~/.local/bin/prod-storage`: storage report and cleanup (WSL copies only
   once they are in R2); user timer `prod-storage.timer` (daily 09:00) alerts
   below 100 GB free on WSL or above 8 GB in R2 (`~/.config/prod/storage.env`).

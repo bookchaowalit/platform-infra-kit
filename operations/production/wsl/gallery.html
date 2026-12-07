@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Production gallery</title>
+<style>
+  :root {
+    --bg: #121212; --panel: #1b1b1d; --line: #2c2c30; --text: #e8e8ea;
+    --muted: #9a9aa2; --accent: #8ab4ff; --chip: #26262a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.45 system-ui, -apple-system, "Noto Sans Thai", sans-serif;
+  }
+  header {
+    position: sticky; top: 0; z-index: 5; background: rgba(18,18,18,.96);
+    border-bottom: 1px solid var(--line); padding: 12px 20px;
+    display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center;
+  }
+  h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  #search {
+    flex: 1 1 260px; max-width: 460px; background: var(--panel); color: var(--text);
+    border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: inherit;
+  }
+  #search:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chips button {
+    background: var(--chip); color: var(--muted); border: 1px solid var(--line);
+    border-radius: 999px; padding: 5px 11px; font: inherit; cursor: pointer;
+  }
+  .chips button[aria-pressed="true"] { color: var(--text); border-color: var(--accent); }
+  #status { color: var(--muted); font-size: 12px; margin-left: auto; }
+  #status.warn { color: #ffb86b; }
+  main { padding: 8px 20px 60px; max-width: 1500px; margin: 0 auto; }
+  h2 {
+    font-size: 13px; font-weight: 600; color: var(--muted); letter-spacing: .04em;
+    text-transform: uppercase; margin: 26px 0 10px;
+  }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; align-items: start; }
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0;
+  }
+  .card h3 { margin: 0; font-size: 15px; font-weight: 600; word-break: break-word; }
+  .meta { color: var(--muted); font-size: 12px; display: flex; flex-wrap: wrap; gap: 4px 10px; }
+  .where span {
+    font-size: 11px; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; margin-right: 4px;
+  }
+  .settings {
+    font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: #c9c9d1;
+    background: #151517; border-radius: 6px; padding: 5px 7px; word-break: break-all;
+  }
+  .thumbs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .thumbs button {
+    position: relative; padding: 0; border: 0; background: #0c0c0d; border-radius: 6px;
+    aspect-ratio: 1; overflow: hidden; cursor: zoom-in;
+  }
+  .thumbs img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .thumbs .tag {
+    position: absolute; left: 4px; bottom: 4px; background: rgba(0,0,0,.7); color: #fff;
+    font-size: 10px; border-radius: 3px; padding: 0 4px;
+  }
+  .thumbs .more { color: var(--muted); font-size: 13px; cursor: pointer; }
+  .files { margin: 0; padding: 0; list-style: none; font-size: 12px; }
+  .files li { display: flex; gap: 8px; justify-content: space-between; padding: 1px 0; }
+  .files a { color: var(--accent); text-decoration: none; word-break: break-all; }
+  .files a:hover { text-decoration: underline; }
+  .files .size { color: var(--muted); white-space: nowrap; }
+  .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: auto; }
+  .actions button {
+    background: var(--chip); color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 4px 8px; font: 12px ui-monospace, Menlo, monospace; cursor: pointer;
+  }
+  .actions button:hover { border-color: var(--accent); }
+  #empty { color: var(--muted); padding: 40px 0; text-align: center; }
+  #viewer {
+    position: fixed; inset: 0; background: rgba(0,0,0,.94); z-index: 10;
+    display: none; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  }
+  #viewer.open { display: flex; }
+  #stage { max-width: 94vw; max-height: 82vh; display: flex; }
+  #stage img, #stage video { max-width: 94vw; max-height: 82vh; object-fit: contain; }
+  #stage audio { width: min(600px, 90vw); }
+  #stage .missing { color: var(--muted); padding: 40px; }
+  #caption { color: var(--muted); font-size: 13px; text-align: center; padding: 0 20px; }
+  #caption a { color: var(--accent); }
+  #viewer .nav {
+    position: fixed; top: 50%; transform: translateY(-50%); background: rgba(255,255,255,.08);
+    color: #fff; border: 0; font-size: 28px; width: 46px; height: 64px; border-radius: 8px; cursor: pointer;
+  }
+  #prev { left: 12px; } #next { right: 12px; }
+  #close {
+    position: fixed; top: 12px; right: 16px; background: none; border: 0; color: #fff;
+    font-size: 28px; cursor: pointer;
+  }
+  #toast {
+    position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #2d2d33;
+    color: var(--text); padding: 8px 14px; border-radius: 8px; opacity: 0; transition: opacity .2s;
+    pointer-events: none; z-index: 20;
+  }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Production gallery</h1>
+  <input id="search" type="search" placeholder="Search jobs, files, settings…  ( / )" autocomplete="off">
+  <div class="chips" role="group" aria-label="Show">
+    <button data-kind="" aria-pressed="true">All</button>
+    <button data-kind="image" aria-pressed="false">Images</button>
+    <button data-kind="video" aria-pressed="false">Video</button>
+    <button data-kind="audio" aria-pressed="false">Audio</button>
+  </div>
+  <span id="status"></span>
+</header>
+<main><div id="list"></div><div id="empty" hidden>No job matches.</div></main>
+<div id="viewer" role="dialog" aria-modal="true" aria-label="File viewer">
+  <button id="close" aria-label="Close">×</button>
+  <button class="nav" id="prev" aria-label="Previous">‹</button>
+  <div id="stage"></div>
+  <div id="caption"></div>
+  <button class="nav" id="next" aria-label="Next">›</button>
+</div>
+<div id="toast" role="status"></div>
+<script src="data.js"></script>
+<script>window.LOCAL = {};</script>
+<script src="local.js"></script>
+<script>
+"use strict";
+const G = window.GALLERY || { jobs: [] };
+const LOCAL = window.LOCAL || {};
+const $ = (s) => document.querySelector(s);
+const el = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "text") e.textContent = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v);
+  }
+  for (const k of kids) if (k) e.append(k);
+  return e;
+};
+const human = (n) => {
+  for (const u of ["B", "KB", "MB", "GB", "TB"]) {
+    if (n < 1024 || u === "TB") return u === "B" ? `${n} B` : `${n.toFixed(1)} ${u}`;
+    n /= 1024;
+  }
+};
+const when = (t) => t ? new Date(t * 1000).toLocaleString(undefined, {
+  year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+// The Mac copy (prod pull) when there is one, else the presigned R2 link.
+const href = (job, f) => LOCAL[`${job.job}/${f.rel}`] || f.url || "";
+const expired = Date.now() > Date.parse(G.expires);
+
+for (const j of G.jobs) {
+  j.hay = [j.job, j.script, ...j.settings, ...j.files.map((f) => f.rel), j.where.join(" "),
+           Object.keys(LOCAL).some((k) => k.startsWith(j.job + "/")) ? "mac pulled" : ""]
+    .join(" ").toLowerCase();
+  j.kinds = new Set(j.files.map((f) => f.kind));
+}
+
+let viewList = [], viewAt = 0;
+function openViewer(list, i) { viewList = list; viewAt = i; showView(); $("#viewer").classList.add("open"); }
+function closeViewer() {
+  $("#viewer").classList.remove("open");
+  $("#stage").replaceChildren();
+}
+function showView() {
+  const { job, f } = viewList[viewAt];
+  const url = href(job, f), stage = $("#stage");
+  let node;
+  if (!url) node = el("div", { class: "missing", text: "This file is only on WSL: prod pull it, or build again after the upload." });
+  else if (f.kind === "image") node = el("img", { src: url, alt: f.rel });
+  else if (f.kind === "video") node = el("video", { src: url, controls: "", autoplay: "", playsinline: "" });
+  else if (f.kind === "audio") node = el("audio", { src: url, controls: "", autoplay: "" });
+  else node = el("div", { class: "missing", text: "No preview for this kind of file." });
+  stage.replaceChildren(node);
+  const open = url ? el("a", { href: url, target: "_blank", rel: "noopener", text: "open" }) : null;
+  $("#caption").replaceChildren(
+    `${job.job} / ${f.rel} · ${human(f.size)} · ${viewAt + 1} of ${viewList.length} `, open || "");
+  $("#prev").hidden = $("#next").hidden = viewList.length < 2;
+}
+function step(d) { viewAt = (viewAt + d + viewList.length) % viewList.length; showView(); }
+$("#close").onclick = closeViewer;
+$("#prev").onclick = () => step(-1);
+$("#next").onclick = () => step(1);
+$("#viewer").addEventListener("click", (e) => { if (e.target.id === "viewer") closeViewer(); });
+
+function toast(text) {
+  const t = $("#toast"); t.textContent = text; t.classList.add("show");
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.remove("show"), 1600);
+}
+function copyCmd(cmd) {
+  navigator.clipboard.writeText(cmd).then(() => toast(`Copied: ${cmd}`), () => toast(cmd));
+}
+
+function card(j, kindFilter) {
+  const files = kindFilter ? j.files.filter((f) => f.kind === kindFilter) : j.files;
+  const viewable = files.filter((f) => ["image", "video", "audio"].includes(f.kind))
+    .map((f) => ({ job: j, f }));
+  const thumbs = el("div", { class: "thumbs" });
+  const withThumb = files.filter((f) => f.thumb);
+  withThumb.slice(0, 8).forEach((f) => {
+    const i = viewable.findIndex((v) => v.f === f);
+    thumbs.append(el("button", { title: f.rel, onclick: () => openViewer(viewable, i) },
+      el("img", { src: f.thumb, alt: f.rel, loading: "lazy" }),
+      f.kind === "video" ? el("span", { class: "tag", text: "▶ video" }) : null));
+  });
+  if (withThumb.length > 8) {
+    thumbs.append(el("button", { class: "more", text: `+${withThumb.length - 8}`,
+      onclick: () => openViewer(viewable, viewable.findIndex((v) => v.f === withThumb[8])) }));
+  }
+  const list = el("ul", { class: "files" });
+  files.filter((f) => !f.thumb).slice(0, 8).forEach((f) => {
+    const url = href(j, f), i = viewable.findIndex((v) => v.f === f);
+    const name = i >= 0
+      ? el("a", { href: "#", text: f.rel, onclick: (e) => { e.preventDefault(); openViewer(viewable, i); } })
+      : url ? el("a", { href: url, target: "_blank", rel: "noopener", text: f.rel }) : el("span", { text: f.rel });
+    list.append(el("li", {}, name, el("span", { class: "size", text: human(f.size) })));
+  });
+  const rest = files.filter((f) => !f.thumb).length - 8;
+  if (rest > 0) list.append(el("li", { class: "size", text: `+${rest} more files` }));
+  const pulled = Object.keys(LOCAL).some((k) => k.startsWith(j.job + "/"));
+  const where = el("span", { class: "where" },
+    ...j.where.map((w) => el("span", { text: w === "r2" ? "R2" : "WSL" })),
+    pulled ? el("span", { text: "Mac" }) : null);
+  const shot = j.dated ? j.job : j.job.replace(/\/v\d+$/, "");
+  return el("article", { class: "card" },
+    el("h3", { text: j.dated ? j.title : `${j.group} / ${j.title}` }),
+    el("div", { class: "meta" },
+      el("span", { text: when(j.time) }), el("span", { text: human(j.size) }),
+      el("span", { text: `${j.files.length} file${j.files.length === 1 ? "" : "s"}` + (j.frames ? ` + ${j.frames} frames` : "") }), where),
+    j.script || j.settings.length
+      ? el("div", { class: "settings", text: [j.script, ...j.settings].filter(Boolean).join("  ") }) : null,
+    withThumb.length ? thumbs : null,
+    list.children.length ? list : null,
+    el("div", { class: "actions" },
+      el("button", { text: "pull", title: `prod pull ${j.job}`, onclick: () => copyCmd(`prod pull ${j.job}`) }),
+      el("button", { text: "share", title: `prod share ${j.job}`, onclick: () => copyCmd(`prod share ${j.job}`) }),
+      j.dated ? null : el("button", { text: "versions", title: `prod versions ${shot}`,
+        onclick: () => copyCmd(`prod versions ${shot}`) })));
+}
+
+let kindFilter = "";
+function render() {
+  const words = $("#search").value.toLowerCase().split(/\s+/).filter(Boolean);
+  const jobs = G.jobs.filter((j) => words.every((w) => j.hay.includes(w)) &&
+    (!kindFilter || j.kinds.has(kindFilter)));
+  // Group: a project's versions together; dated jobs by day. Newest group first.
+  const groups = new Map();
+  for (const j of jobs) {
+    const key = j.dated ? j.group : `project ${j.group}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(j);
+  }
+  const list = $("#list");
+  list.replaceChildren(...[...groups].map(([key, js]) =>
+    el("section", {}, el("h2", { text: key }), el("div", { class: "grid" }, ...js.map((j) => card(j, kindFilter))))));
+  $("#empty").hidden = jobs.length > 0;
+  history.replaceState(null, "", words.length ? `#${encodeURIComponent($("#search").value)}` : location.pathname);
+}
+
+const st = $("#status");
+st.textContent = `${G.jobs.length} jobs · built ${when(Date.parse(G.built) / 1000)} · ` +
+  (expired ? "R2 links have expired: run prod gallery again" : `R2 links work until ${when(Date.parse(G.expires) / 1000)}`);
+if (expired) st.classList.add("warn");
+$("#search").value = decodeURIComponent(location.hash.slice(1));
+$("#search").addEventListener("input", render);
+document.querySelectorAll(".chips button").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll(".chips button").forEach((x) => x.setAttribute("aria-pressed", x === b));
+  kindFilter = b.dataset.kind; render();
+}));
+document.addEventListener("keydown", (e) => {
+  const open = $("#viewer").classList.contains("open");
+  if (open && e.key === "Escape") closeViewer();
+  else if (open && e.key === "ArrowLeft") step(-1);
+  else if (open && e.key === "ArrowRight") step(1);
+  else if (!open && e.key === "/" && document.activeElement !== $("#search")) { e.preventDefault(); $("#search").focus(); }
+});
+render();
+</script>
+</body>
+</html>
