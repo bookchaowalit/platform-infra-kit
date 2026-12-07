@@ -1,0 +1,14 @@
+[Unit]
+Description=Copy the Minecraft world backups out of VM 130 to /mnt/backup-vzdump/mc-world-backups
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=/mnt/backup-vzdump
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/mc-backup-pull.sh
+# Report every run to the uptime monitor (heartbeat mc-world-backup; ../job-heartbeat/).
+ExecStopPost=-/usr/local/bin/job-heartbeat mc-world-backup
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=15min

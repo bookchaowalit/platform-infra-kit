@@ -19,6 +19,10 @@ Mac mini (`~/.config/agents/OPERATOR.md`) and the homelab inventory in the
 | `corosync-qnetd` | Proxmox QDevice (third quorum vote); TCP 5403 only from 192.168.152.10/31 |
 | Cockpit 9090 | only over Tailscale (firewalld zone `internal` = `tailscale0`) |
 
+Docker build cache: user timer `docker-cache-prune.timer` (Sunday 04:00) deletes
+build cache not used for 7 days; images, volumes and the registry are not touched.
+Source: `platform-infra-kit` `operations/platform/docker-cache-prune/`.
+
 There are no other containers or volumes on purpose (old projects were removed
 on 2026-12-06; their source is under `~/book_dev`).
 

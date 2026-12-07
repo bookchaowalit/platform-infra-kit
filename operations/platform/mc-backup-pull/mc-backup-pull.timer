@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily copy of the Minecraft world backups, 05:00 Asia/Bangkok (before the 06:00 off-site copy)
+
+[Timer]
+OnCalendar=*-*-* 22:00:00 UTC
+Persistent=true
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target
