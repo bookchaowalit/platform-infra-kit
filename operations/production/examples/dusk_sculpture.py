@@ -37,7 +37,7 @@ scene.render.resolution_percentage = 100
 try:
     scene.view_settings.view_transform = "AgX"
     scene.view_settings.look = "AgX - Punchy"
-except Exception as e:
+except TypeError as e:  # enum value not offered by this Blender version
     print("look skipped", e)
 
 
