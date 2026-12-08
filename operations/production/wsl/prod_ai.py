@@ -20,6 +20,9 @@
                                   <name>_60fps.mp4, or slow motion <name>_slow2x.mp4
   prod-ai vupscale <input> <out>  sharper, larger video (Real-ESRGAN for video):
                                   <name>_x2.mp4, sound kept, at most 4K (3840x2160)
+  prod-ai clips   <input> <out>   short vertical clips of the best moments of a
+                                  long video, subtitles burned in (prod_clips.py;
+                                  settings there: CLIPS, MINLEN, MAXLEN, FIT, BRIEF)
   prod-ai subcheck <file.srt|.vtt>  check an edited subtitle file (no job needed)
 
 <input> is a file or a folder (every matching file in it, not subfolders).
@@ -52,6 +55,7 @@ import sys
 import tempfile
 import time
 from fractions import Fraction
+import itertools
 
 MODELS = pathlib.Path.home() / ".cache/prod/models"
 VIDEO = {".mp4", ".mov", ".mkv", ".webm", ".m4v"}
@@ -127,10 +131,40 @@ def phrases(words):
         yield group
 
 
+def thai_words(pieces):
+    """Re-cut Whisper's pieces of words into whole words (PyThaiNLP), timing each
+    word by where its characters fall among the pieces. Without PyThaiNLP the
+    pieces are returned as they are."""
+    try:
+        from pythainlp.tokenize import word_tokenize
+    except ImportError:
+        return pieces
+    from types import SimpleNamespace
+
+    marks, pos = [], 0  # (character offset, time) at both edges of every piece
+    for p in pieces:
+        marks.append((pos, p.start))
+        pos += len(p.word)
+        marks.append((pos, p.end))
+
+    def at(off):
+        for (o1, t1), (o2, t2) in itertools.pairwise(marks):
+            if o1 <= off <= o2:
+                return t1 if o2 == o1 else t1 + (t2 - t1) * (off - o1) / (o2 - o1)
+        return marks[-1][1]
+
+    out, pos = [], 0
+    text = "".join(p.word for p in pieces)
+    for w in word_tokenize(text, engine="newmm", keep_whitespace=True):
+        out.append(SimpleNamespace(word=w, start=at(pos), end=at(pos + len(w))))
+        pos += len(w)
+    return out
+
+
 def cues(segments, maxchars):
     """Short subtitle cues: up to maxchars per line, a new line after a pause of
     0.6 s or more or sentence punctuation, never in the middle of a phrase
-    (unless one phrase alone is far too long)."""
+    unless the phrase alone is longer than a line: then between its words."""
     out, cur = [], []
 
     def text(ws):
@@ -148,9 +182,9 @@ def cues(segments, maxchars):
             ):
                 flush()
             if (
-                len(text(ph)) > maxchars * 1.6
-            ):  # no space for a long stretch: cut by length
-                for w in ph:
+                len(text(ph)) > maxchars
+            ):  # no space for a long stretch: cut by length, between words
+                for w in thai_words(ph):
                     if cur and len(text(cur + [w])) > maxchars:
                         flush()
                     cur.append(w)
@@ -1145,6 +1179,7 @@ TOOLS = {
     "voice": voice,
     "smooth": smooth,
     "vupscale": vupscale,
+    "clips": lambda src, out: __import__("prod_clips").clips(src, out),
 }
 
 
@@ -1161,7 +1196,7 @@ def main():
         sys.exit(f"input not found: {src}")
     if tool != "voice":
         pathlib.Path(out).mkdir(parents=True, exist_ok=True)
-    if tool in ("subs", "rmbg", "voice"):
+    if tool in ("subs", "rmbg", "voice", "clips"):
         import onnxruntime  # used by rembg and by Whisper's voice detection
 
         onnxruntime.set_default_logger_severity(

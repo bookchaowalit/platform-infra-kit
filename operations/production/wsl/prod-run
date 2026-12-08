@@ -133,7 +133,7 @@ if [ -n "$at" ]; then
   fi
 fi
 # Night window HH:MM-HH:MM (may pass midnight); read, not run, from the owner's file.
-night_win="$(sed -n 's/^NIGHT=//p' "$HOME/.config/prod/queue.env" 2>/dev/null | tail -1)"
+night_win="$( { sed -n 's/^NIGHT=//p' "$HOME/.config/prod/queue.env" 2>/dev/null || true; } | tail -1)"   # no file: the default window
 hm='([01][0-9]|2[0-3]):[0-5][0-9]'
 [[ "$night_win" =~ ^$hm-$hm$ ]] || night_win="01:00-07:00"
 qopts=()

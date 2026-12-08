@@ -27,7 +27,7 @@
 #                                          done), the queue in start order, scheduled jobs
 #   prod log <job-name>                    show the job's log so far
 #   prod cancel <job-name>                 stop a waiting or running job
-#   prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale> <project> [job-name] [KEY=VALUE...]
+#   prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips> <project> [job-name] [KEY=VALUE...]
 #                                          AI tool over ~/art/inbox/<project> (push first;
 #                                          job <project>/<tool> unless named),
 #                                          queued like run: subs = Thai subtitles .srt/.vtt
@@ -37,7 +37,11 @@
 #                                          (NR=12, LUFS=-14), loudness = even loudness only
 #                                          smooth = in-between frames for smoother motion
 #                                          (FPS=60, or SLOW=2 slow motion), vupscale =
-#                                          2x video (SCALE=4, MODEL=anime), at most 4K
+#                                          2x video (SCALE=4, MODEL=anime), at most 4K,
+#                                          clips = short 9:16 clips of the best moments of
+#                                          a long video, subtitles burned in, best first
+#                                          (CLIPS=3, MINLEN=15, MAXLEN=60, FIT=blur|crop,
+#                                          BRIEF='tips only'); each has a caption .txt
 #   prod burn <project> <edited.srt|.vtt>... [KEY=VALUE...]
 #                                          burn edited subtitles into the project's video
 #                                          (name the file after the video: talk.srt ->
@@ -160,7 +164,7 @@ case "$cmd" in
     ssh "$HOST" "~/.local/bin/prod-run ~/art/$dir/$base $name$args --detach" ;;
   ai)
     tool="${1:-}"; project="${2:-}"
-    case "$tool" in subs|upscale|rmbg|denoise|loudness|smooth|vupscale) ;; *) echo "usage: prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale> <project> [job-name] [KEY=VALUE...]" >&2; exit 2 ;; esac
+    case "$tool" in subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips) ;; *) echo "usage: prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips> <project> [job-name] [KEY=VALUE...]" >&2; exit 2 ;; esac
     [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "project: letters, digits, . _ - only (the folder you pushed)" >&2; exit 2; }
     shift 2
     name="$(printf '%s/%s' "$project" "$tool" | tr 'A-Z_' 'a-z-')"
@@ -226,7 +230,8 @@ case "$cmd" in
     done
     [ ${#files[@]} -gt 0 ] || { echo "give the script(s) as UTF-8 .txt files" >&2; exit 2; }
     for f in "${files[@]}"; do
-      iconv -f UTF-8 -t UTF-8 "$f" >/dev/null 2>&1 || { echo "$f: save it as UTF-8 text (TextEdit: Format > Make Plain Text, UTF-8)" >&2; exit 2; }
+      # compare instead of writing to /dev/null: macOS iconv fails on /dev/null for longer text
+      iconv -f UTF-8 -t UTF-8 < "$f" 2>/dev/null | cmp -s - "$f" || { echo "$f: save it as UTF-8 text (TextEdit: Format > Make Plain Text, UTF-8)" >&2; exit 2; }
     done
     ssh "$HOST" "mkdir -p ~/art/inbox/$project"
     rsync -h "${files[@]}" "$HOST:art/inbox/$project/"
