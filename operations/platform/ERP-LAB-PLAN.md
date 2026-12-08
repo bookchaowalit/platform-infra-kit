@@ -1,0 +1,81 @@
+---
+title: ERP and Enterprise Systems Lab Plan
+status: durable
+tags: [durable, operations, plan, portfolio]
+updated: 2026-12-08
+---
+
+# ERP and Enterprise Systems Lab Plan
+
+Goal: learn the enterprise systems that consulting clients use and build a
+portfolio of demo cases. Lab only: demo data, no customer data, no company
+(nexatech) data or accounts.
+
+## What runs where
+
+| System | Where | Status |
+|---|---|---|
+| Odoo 19 | VM 202 `vivobook-s14-erp-lab` (asus-pve), Docker, `:8069`, database `demo` | running |
+| ERPNext v16 | — | tried on VM 202, deleted 2026-12-08; the owner tries ERPNext at work |
+| Dynamics 365 Business Central | Microsoft cloud trial | planned, see below |
+| SAP | SAP BTP trial (cloud); ABAP Platform Trial on `msi-desktop` only if needed | planned |
+| ServiceNow | Personal Developer Instance (cloud, free) | idea |
+| Salesforce | Developer Edition (cloud, free) | idea |
+
+Vendor systems stay on the vendor's free cloud offers: no homelab capacity is
+needed for them. Check each offer's current terms before signing up.
+
+## Dynamics 365 Business Central trial (owner does the sign-up)
+
+1. Make a lab address on the own domain, e.g. `d365lab@bookchaowalit.com`
+   (iCloud Mail custom domain). Gmail/Outlook.com are refused; the nexatech
+   address must not be used.
+2. Dynamics 365 trial page → Finance and operations → Business Central
+   "Try for free"; sign up with the lab address.
+3. Side effect: Microsoft makes an unmanaged Entra tenant for
+   `bookchaowalit.com`. Using the domain with a paid Microsoft 365 tenant later
+   needs an "admin takeover".
+4. Start with the CRONUS sample company; Thailand localization if offered.
+
+Demo cases: quote to cash; procure to pay with stock; month-end close and a
+Power BI report; an integration through the Business Central API or Power
+Automate; the same process in Odoo, written up as a comparison.
+
+## Self-hosted additions (open source, Docker on VM 202)
+
+**Decision 2026-12-08:** the lab runs Odoo only for now. The list below is
+kept as options for later; nothing in it is deployed.
+
+The homelab already has K3s, Argo CD, NetBox, Grafana/Prometheus/Loki and a
+private registry, so these add only what an enterprise consultant shows that
+is missing. RAM figures are rough estimates; VM 202 has 6 GiB (balloon down to
+3 GiB) plus 4 GiB swap, Odoo uses about 1 GiB, so add at most two or three at a
+time and stop what is not in use.
+
+| Priority | System | Plays the role of | Why it helps a consultant | Rough RAM |
+|---|---|---|---|---|
+| 1 | Keycloak | Entra ID / Okta (SSO) | Single sign-on into Odoo and the other apps: every ERP project has an identity piece | ~0.7 GiB |
+| 1 | n8n | iPaaS (Power Automate, Boomi, SAP Integration Suite) | Integration flows between ERP, CRM and others: the skill the market lacks most | ~0.3 GiB |
+| 1 | Metabase | Power BI / SAP Analytics | Dashboards on top of the Odoo database: management reporting for demos | ~1 GiB |
+| 2 | GLPI | ServiceNow ITSM / ITAM | Incident, request and asset processes (ITIL) | ~0.3 GiB |
+| 2 | Twenty CRM | Salesforce / Dynamics 365 Sales | CRM linked to the ERP through n8n | ~1 GiB |
+| 3 | Camunda 8 or Flowable | SAP Build Process Automation / Pega | BPMN process modelling and approvals | 2+ GiB (Camunda heavy) |
+| 3 | Paperless-ngx | Document management | Scan invoices, OCR, feed the ERP | ~0.5 GiB |
+
+Portfolio story that ties them together: one fictitious Thai SME, with sign-in
+through Keycloak, sales in Twenty CRM, orders and stock and accounts in Odoo,
+n8n moving data between them, Metabase for the owner's dashboard, and GLPI for
+its IT support. The same processes are then shown in Business Central and SAP
+trials.
+
+If VM 202 runs short of memory, the options are: stop idle stacks; raise VM 202
+after VM 201 shrinks; or move the light tools to the K3s cluster on beelink.
+
+## Open items
+
+- [ ] Owner: sign up for the Business Central trial (steps above).
+- [ ] Owner: SAP BTP trial account.
+- [ ] Optional: Tailscale on VM 202 (owner runs the install and `tailscale up`).
+- [ ] Later, if wanted: pick self-hosted additions from the list above (not now).
+- [x] ERPNext deleted from VM 202 (2026-12-08).
+- [ ] Add VM 202 to the asus-pve host manual (`operations/agents/`).
