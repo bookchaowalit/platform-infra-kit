@@ -9,6 +9,8 @@ through each platform's own API (no third-party service), now or at a set time.
                                         --at sends it
   prod-post list [--days N]             posts and their state, with links
   prod-post cancel <id>                 drop the parts of a post that have not gone out
+  prod-post stats [--days N] [<id>]     views, likes, comments, shares of published posts,
+                                        with the change since the last check
   prod-post --tick                      for the timer: send posts that are due
 
 <job> is a prod social job (project/social/v002, as prod-versions --resolve gives).
@@ -343,10 +345,9 @@ def auth_meta(page):
     print(
         "Graph API Explorer (developers.facebook.com/tools/explorer): pick your app, add"
     )
-    print(
-        "pages_show_list, pages_read_engagement, pages_manage_posts, instagram_basic,"
-    )
-    print("instagram_content_publish and business_management, Generate Access Token.")
+    print("pages_show_list, pages_read_engagement, pages_manage_posts, read_insights,")
+    print("instagram_basic, instagram_content_publish, instagram_manage_insights and")
+    print("business_management, Generate Access Token.")
     short = getpass.getpass("Paste that token here (it is not shown): ").strip()
     if not short:
         raise Fail("no token given")
@@ -508,7 +509,7 @@ def auth_tiktok():
         {
             "client_key": app["TIKTOK_CLIENT_KEY"],
             "response_type": "code",
-            "scope": "user.info.basic,video.publish",
+            "scope": "user.info.basic,video.publish,video.list",
             "redirect_uri": redirect,
             "state": state,
             "code_challenge": challenge,
@@ -840,6 +841,8 @@ def send_tiktok(t, post):
     wait("TikTok processing", done, 900, POLL)
     ids = result.get("publicaly_available_post_id") or []
     user = (load("tiktok-token.json") or {}).get("username")
+    if ids:
+        t["video_id"] = str(ids[0])
     if ids and user:
         t["url"] = f"https://www.tiktok.com/@{user}/video/{ids[0]}"
     elif want == "SELF_ONLY":
@@ -1228,6 +1231,253 @@ def cancel(pid):
         print(f"already published, delete in the app if needed: {', '.join(sent)}")
 
 
+# --- stats --------------------------------------------------------------------------
+
+KEYS = ("views", "reach", "likes", "comments", "shares", "saves")
+HISTORY = 60  # checks kept per post part
+
+
+def num(v):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def stats_instagram(targets, why):
+    m = load("meta-token.json") or {}
+    tok = m.get("page_token")
+    if not tok:
+        why.add("Instagram: not connected (prod post auth meta)")
+        return
+    for t in targets:
+        mid = t["remote_id"]
+        try:
+            got = graph(
+                "GET",
+                f"{mid}/insights?metric=views,reach,likes,comments,shares,saved",
+                tok,
+            )
+            s = {
+                x.get("name"): num((x.get("values") or [{}])[0].get("value"))
+                for x in got.get("data", [])
+            }
+            s["saves"] = s.pop("saved", None)
+        except Fail as e:
+            # without instagram_manage_insights only the counts are there
+            why.add(f"Instagram views and reach: {e} (prod post auth meta again)")
+            got = graph("GET", f"{mid}?fields=like_count,comments_count", tok)
+            s = {
+                "likes": num(got.get("like_count")),
+                "comments": num(got.get("comments_count")),
+            }
+        t["_stats"] = s
+
+
+def stats_facebook(targets, why):
+    m = load("meta-token.json") or {}
+    tok = m.get("page_token")
+    if not tok:
+        why.add("Facebook: not connected (prod post auth meta)")
+        return
+    for t in targets:
+        rid = t["remote_id"]
+        if t["video"]:
+            got = graph(
+                "GET",
+                f"{rid}?fields=likes.limit(0).summary(true),comments.limit(0).summary(true)",
+                tok,
+            )
+            s = {
+                "likes": num(
+                    ((got.get("likes") or {}).get("summary") or {}).get("total_count")
+                ),
+                "comments": num(
+                    ((got.get("comments") or {}).get("summary") or {}).get(
+                        "total_count"
+                    )
+                ),
+            }
+            try:
+                vi = graph("GET", f"{rid}/video_insights?metric=total_video_views", tok)
+                vals = (vi.get("data") or [{}])[0].get("values") or [{}]
+                s["views"] = num(vals[-1].get("value"))
+            except Fail as e:
+                why.add(
+                    f"Facebook video views: {e} (needs read_insights: prod post auth meta again)"
+                )
+        else:
+            got = graph(
+                "GET",
+                f"{rid}?fields=reactions.limit(0).summary(true),comments.limit(0).summary(true),shares",
+                tok,
+            )
+            s = {
+                "likes": num(
+                    ((got.get("reactions") or {}).get("summary") or {}).get(
+                        "total_count"
+                    )
+                ),
+                "comments": num(
+                    ((got.get("comments") or {}).get("summary") or {}).get(
+                        "total_count"
+                    )
+                ),
+                "shares": num((got.get("shares") or {}).get("count", 0)),
+            }
+        t["_stats"] = s
+
+
+def stats_youtube(targets, why):
+    tok = google_access()
+    for i in range(0, len(targets), 50):
+        part = targets[i : i + 50]
+        ids = ",".join(t["remote_id"] for t in part)
+        got = call(
+            "GET",
+            "https://www.googleapis.com/youtube/v3/videos?part=statistics&id=" + ids,
+            headers={"Authorization": f"Bearer {tok}"},
+        )
+        by = {x.get("id"): x.get("statistics") or {} for x in got.get("items", [])}
+        for t in part:
+            st = by.get(t["remote_id"])
+            if st is None:
+                t["_gone"] = "not found on YouTube (deleted?)"
+                continue
+            t["_stats"] = {
+                "views": num(st.get("viewCount")),
+                "likes": num(st.get("likeCount")),
+                "comments": num(st.get("commentCount")),
+            }
+
+
+def tiktok_video_id(t):
+    if t.get("video_id"):
+        return t["video_id"]
+    m = re.search(r"/video/(\d+)", t.get("url") or "")
+    return m.group(1) if m else None
+
+
+def stats_tiktok(targets, why):
+    tok = tiktok_access()
+    ok = []
+    for t in targets:
+        if tiktok_video_id(t):
+            ok.append(t)
+        else:
+            t["_gone"] = "no video id (an only-me post has none)"
+    for i in range(0, len(ok), 20):
+        part = ok[i : i + 20]
+        try:
+            got = call(
+                "POST",
+                "https://open.tiktokapis.com/v2/video/query/?fields=id,view_count,like_count,comment_count,share_count",
+                body={"filters": {"video_ids": [tiktok_video_id(t) for t in part]}},
+                headers={"Authorization": f"Bearer {tok}"},
+            )
+        except Fail as e:
+            why.add(f"TikTok: {e} (needs video.list: prod post auth tiktok again)")
+            return
+        by = {str(v.get("id")): v for v in (got.get("data") or {}).get("videos", [])}
+        for t in part:
+            v = by.get(tiktok_video_id(t))
+            if v is None:
+                t["_gone"] = "not found on TikTok (deleted?)"
+                continue
+            t["_stats"] = {
+                "views": num(v.get("view_count")),
+                "likes": num(v.get("like_count")),
+                "comments": num(v.get("comment_count")),
+                "shares": num(v.get("share_count")),
+            }
+
+
+STATS = {
+    "instagram": stats_instagram,
+    "facebook": stats_facebook,
+    "youtube": stats_youtube,
+    "tiktok": stats_tiktok,
+}
+
+
+def show_stats(days, pid):
+    """Fetch the counts now, keep them in the post (for the change next time), print."""
+    if pid and not re.match(r"^[0-9a-f]{8,16}$", pid):
+        die("post id: as prod post list shows it")
+    since = now() - dt.timedelta(days=days)
+    with lock():
+        posts = [
+            p
+            for p in all_posts()
+            if (p["id"] == pid if pid else dt.datetime.fromisoformat(p["at"]) >= since)
+            and any(t["state"] == "published" for t in p["targets"])
+        ]
+        if not posts:
+            print(
+                f"no post {pid} published"
+                if pid
+                else f"no published posts in the last {days} days"
+            )
+            return
+        why = set()
+        for platform, fetch in STATS.items():
+            targets = [
+                t
+                for p in posts
+                for t in p["targets"]
+                if t["platform"] == platform
+                and t["state"] == "published"
+                and t.get("remote_id")
+            ]
+            if not targets:
+                continue
+            try:
+                fetch(targets, why)
+            except Fail as e:
+                why.add(f"{PLATFORMS[platform][0]}: {e}")
+        stamp = now().isoformat(timespec="seconds")
+        totals = {}
+        for p in posts:
+            print(f"{p['id']}  {bkk(dt.datetime.fromisoformat(p['at']))}  {p['job']}")
+            for t in p["targets"]:
+                if t["state"] != "published":
+                    continue
+                s = t.pop("_stats", None)
+                gone = t.pop("_gone", None)
+                hist = t.setdefault("stats", [])
+                prev = hist[-1] if hist else {}
+                if s:
+                    s = {k: v for k, v in s.items() if k in KEYS and v is not None}
+                    hist.append({"at": stamp, **s})
+                    del hist[:-HISTORY]
+                    parts = []
+                    for k in KEYS:
+                        if k not in s:
+                            continue
+                        d = s[k] - prev[k] if isinstance(prev.get(k), int) else None
+                        parts.append(f"{k} {s[k]:,}" + (f" (+{d:,})" if d else ""))
+                        totals.setdefault(t["platform"], {}).setdefault(k, 0)
+                        totals[t["platform"]][k] += s[k]
+                    line = "  ".join(parts) or "no counts yet"
+                elif gone:
+                    line = gone
+                elif hist:
+                    line = f"not read now; last at {bkk(dt.datetime.fromisoformat(hist[-1]['at']))}"
+                else:
+                    line = "not read"
+                print(f"    {t['platform']:<9} {line}")
+            write_post(p)
+    if len(posts) > 1 and totals:
+        print("total")
+        for platform, s in totals.items():
+            print(
+                f"    {platform:<9} "
+                + "  ".join(f"{k} {s[k]:,}" for k in KEYS if k in s)
+            )
+    for w in sorted(why):
+        print(f"note: {w}", file=sys.stderr)
+
+
 def channels():
     for p, (label, *_rest) in PLATFORMS.items():
         name, why = connected(p)
@@ -1240,13 +1490,16 @@ def main():
         if argv[:1] == ["--tick"]:
             tick()
             return
-        if argv[:1] in (["channels"], ["list"], ["cancel"], ["auth"]):
+        if argv[:1] in (["channels"], ["list"], ["cancel"], ["auth"], ["stats"]):
             cmd = argv[0]
             ap = argparse.ArgumentParser(prog=f"prod-post {cmd}")
             if cmd == "list":
                 ap.add_argument("--days", type=int, default=30)
             if cmd == "cancel":
                 ap.add_argument("post_id")
+            if cmd == "stats":
+                ap.add_argument("--days", type=int, default=30)
+                ap.add_argument("post_id", nargs="?")
             if cmd == "auth":
                 ap.add_argument("platform", choices=["meta", "youtube", "tiktok"])
                 ap.add_argument("--page")
@@ -1257,6 +1510,8 @@ def main():
                 show_list(a.days)
             elif cmd == "cancel":
                 cancel(a.post_id)
+            elif cmd == "stats":
+                show_stats(a.days, a.post_id)
             elif a.platform == "meta":
                 auth_meta(a.page)
             elif a.platform == "youtube":

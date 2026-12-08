@@ -74,7 +74,9 @@ in R2 and here; `prod clean` lists what can go and deletes only with `--yes`
 posts a `prod social` job straight to Instagram, a Facebook Page, YouTube and
 TikTok; it only shows the plan until `--yes`. Publishing is the owner's call:
 show them the plan and send only after their yes. `prod post list` shows the
-posts, `prod post cancel <id>` drops a scheduled one. `prod post auth ...`
+posts, `prod post cancel <id>` drops a scheduled one, `prod post stats
+[--days N]` shows views, likes and comments with the change since the last
+check. `prod post auth ...`
 is for the owner to run (it asks for their sign-in).
 `prod ai <subs|upscale|rmbg> <project>` runs an AI tool on the pushed files:
 Thai subtitles (`BURN=1` burns them in), 4x image upscale, background removal.

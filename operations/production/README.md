@@ -65,6 +65,7 @@ prod post <project|social job> [--to ig,tiktok,fb,yt] [--caption TEXT|--caption-
           [--title TEXT] [--at 'YYYY-MM-DD HH:MM'|--now] [--private] [--ai] [--file STEM] [--yes]
                                     # post a social job; asks first (see below)
 prod post channels|list [--days N]|cancel <post-id>
+prod post stats [--days N] [<post-id>]  # views, likes, comments of published posts
 prod post auth meta|youtube|tiktok  # connect an account (the owner, once)
 prod ls [n]                         # latest jobs
 prod pull [job]                     # copy output to ~/Production/<same path> (default: latest)
@@ -511,7 +512,8 @@ others can read and never prints a key or token.
    `META_APP_ID=...` and `META_APP_SECRET=...`, then `chmod 600` it.
    `prod post auth meta` explains the rest: in Graph API Explorer pick the app,
    add `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`,
-   `instagram_basic`, `instagram_content_publish`, `business_management`,
+   `read_insights`, `instagram_basic`, `instagram_content_publish`,
+   `instagram_manage_insights`, `business_management`,
    Generate Access Token and paste it (input is hidden). It is exchanged for a
    Page token that does not expire; `--page <id>` picks one of several Pages.
    While the app is in Development mode the posts may be seen only by the app's
@@ -527,7 +529,8 @@ others can read and never prints a key or token.
    comes back to WSL.
 3. **TikTok.** At developers.tiktok.com create an app with Login Kit (desktop,
    redirect URI `http://127.0.0.1:8766/callback/`) and the Content Posting API
-   with Direct Post, scopes `user.info.basic` and `video.publish`. Write
+   with Direct Post, scopes `user.info.basic`, `video.publish` and
+   `video.list` (for `prod post stats`). Write
    `~/.config/prod/social/tiktok.env` with `TIKTOK_CLIENT_KEY=...` and
    `TIKTOK_CLIENT_SECRET=...` (`chmod 600`), then `prod post auth tiktok`
    (port 8766 is forwarded the same way). The sign-in lasts a year; the
@@ -551,6 +554,7 @@ prod post launch --to ig,fb --caption 'Dusk #art' --at '2026-12-08 19:00'
 prod post launch/social/v002 --to yt,tt --title 'Dusk Sculpture' --private --now
 prod post list                                          # recent and waiting posts
 prod post cancel 1208190012ab                           # drop what has not gone out
+prod post stats                                         # views and likes, last 30 days
 ```
 
 - `prod post <project>` is the latest `<project>/social` version; a version or
@@ -583,6 +587,33 @@ prod post cancel 1208190012ab                           # drop what has not gone
   (every minute) sends what is due and alerts the phone (`📣` with the link,
   `⚠️` with the error). `prod post cancel <id>` drops the parts not sent yet;
   a published post is deleted in the app.
+
+### Views and likes
+
+`prod post stats` reads the numbers of every post published in the last 30
+days (`--days N`, or one post by its id) from each platform's API and prints
+them per post and in total:
+
+```
+1208190012ab  2026-12-08 19:00  launch/social/v002
+    instagram views 1,010 (+10)  reach 810 (+10)  likes 60 (+10)  comments 14 ...
+    youtube   views 5,010 (+10)  likes 90  comments 12
+```
+
+- What each platform gives: Instagram views, reach, likes, comments, shares,
+  saves; Facebook video views, likes, comments (photo: reactions, comments,
+  shares); YouTube views, likes, comments; TikTok views, likes, comments,
+  shares.
+- Each check is kept in the post's file (the last 60), and `(+n)` is the
+  change since the check before. Nothing runs by itself: run it when you want
+  the numbers.
+- Permissions: Instagram views and reach need `instagram_manage_insights`,
+  Facebook video views `read_insights`, TikTok `video.list`. An account
+  connected before these were asked for gets a note saying which; run
+  `prod post auth meta` or `prod post auth tiktok` again. Without
+  `instagram_manage_insights`, Instagram still shows likes and comments.
+- A TikTok "only me" post has no public video id, so it has no numbers; a
+  video deleted in the app shows as not found.
 
 ## Sharing a job for review
 
