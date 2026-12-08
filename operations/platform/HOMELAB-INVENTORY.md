@@ -55,6 +55,7 @@ Windows Tailscale device `bookchaowalit` was removed.
 | 110 | `beelink-me-mini-files` | `beelink` | LXC | `192.168.152.20` | Samba file share and Time Machine target for the Mac mini |
 | 130 | `beelink-me-mini-minecraft` | `beelink` | VM, 6 GiB RAM, 32 GiB disk | `192.168.152.57` (router DHCP reservation) | Minecraft server (Docker) published through playit |
 | 201 | `vivobook-s14-freelance-dev` | `proxmox-laptop-asus-vivobooks14` | VM, 4 vCPU, 8 GiB RAM, 80 GiB disk | `10.10.10.201` (NAT on `vmbr0`) | Isolated development VM for freelance client work |
+| 202 | `vivobook-s14-erp-lab` | `proxmox-laptop-asus-vivobooks14` | VM, 4 vCPU, 6 GiB RAM (balloon min 3 GiB) + 4 GiB swap, 80 GiB disk | `10.10.10.202` (NAT on `vmbr0`; Mac alias `erp-lab` jumps via the host and forwards 8069) | ERP lab for study and consulting portfolio (added 2026-12-08): Odoo 19 (`:8069`, database `demo` with demo data) in Docker; ERPNext v16 was tried and deleted 2026-12-08 (owner tries ERPNext at work instead) under `~/erp-lab/`; random passwords in each `.env`; firewall group `client-dev`; demo data only; backed up by `weekly-guests-s14` (local) and `weekly-s14-to-beelink` (Sun 03:30 / 04:30, keep 4) |
 | 9000 | `tpl-ubuntu-2404-dev` | `proxmox-laptop-asus-vivobooks14` | VM template | — | Ubuntu 24.04 cloud-image template |
 
 All running guests have `onboot=1`. Cloud-init is disabled inside VMs 130 and
