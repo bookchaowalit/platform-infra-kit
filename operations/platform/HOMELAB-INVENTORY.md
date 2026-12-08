@@ -328,8 +328,11 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
   writes to `~/art/renders/<YYYY-MM-DD>/<job-name>/` with the log, then
   uploads. `--detach` runs it as the systemd user unit `prod-<job-name>`
   (log identifier `prod-<job-name>`). Jobs queue for the GPU (one at a
-  time; `prod-status`) and `prod-notify` sends done or failed to the
-  owner's phone through an ntfy topic in `~/.config/prod/notify.env` (0600).
+  time; `prod-status`): `--first` jumps the queue, `--night` starts only in
+  the night window (`NIGHT=01:00-07:00` by default, `~/.config/prod/queue.env`),
+  `--at HH:MM` starts later, `prod-run --bump <job>` moves a queued job to the
+  front. `prod-notify` sends done or failed to the owner's phone through an
+  ntfy topic in `~/.config/prod/notify.env` (0600), quietly at night.
 - `~/.local/bin/prod-share <date/job>`: client review page
   `<job>/_review.html` in R2 with presigned links (72 h default, 7 days max).
   Reviewers' comments go to `<job>/_comments/NNN.json` through presigned PUT

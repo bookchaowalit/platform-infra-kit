@@ -59,7 +59,10 @@ are reviewed here in Final Cut Pro, Pixelmator Pro or QuickTime. From this Mac:
 [FRAMES=all|1-120] [SAMPLES=n] [RES=percent]`,
 `prod status`, `prod log <job-name>`, `prod cancel <job-name>`, `prod ls`,
 `prod pull [date/job]` (to `~/Production/`). Jobs take turns on the GPU and
-send a phone alert (ntfy) when done or failed. `prod share <date/job> [hours]
+send a phone alert (ntfy) when done or failed. Add `--first` to jump the queue,
+`--night` to start a heavy job only at night (01:00-07:00) or `--at HH:MM` to
+any command that queues a job; `prod first <job-name>` moves a queued job to
+the front. Alerts at night make no sound. `prod share <date/job> [hours]
 [--compare <date/older-job>]` makes an expiring review link for a client
 (default 72 h, max 7 days; anyone with the link can view those files and
 leave comments on the page; `prod comments [job]` shows them and each new one

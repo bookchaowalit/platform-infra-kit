@@ -32,11 +32,13 @@ over SSH alias `wsl`, no cloud keys on the Mac):
 
 ```bash
 prod push <project> <files...>      # send sources to ~/art/inbox/<project>/
-prod run <job> <job-name> [KEY=VALUE...]  # copy a .blend, .py or .sh job to WSL and run it detached
+prod run <job> <job-name> [KEY=VALUE...] [--first|--night|--at HH:MM]
+                                    # copy a .blend, .py or .sh job to WSL and run it detached
 prod versions [project[/shot]]      # projects, shots and versions on WSL
-prod status                         # jobs waiting for the GPU, running or uploading (frames, samples)
+prod status                         # running and uploading jobs (frames, samples), the queue in start order, scheduled jobs
 prod log <job-name>                 # job log so far
-prod cancel <job-name>              # stop a waiting or running job
+prod cancel <job-name>              # stop a waiting, scheduled or running job
+prod first <job-name>               # move a waiting or scheduled job to the front of the queue
 prod resume [job]                   # continue a stopped .blend frame range (default: latest)
 prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale> <project> [job-name] [KEY=VALUE...]
                                     # AI, audio or video tool over ~/art/inbox/<project> (see below)
@@ -103,8 +105,9 @@ On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
   `brand.env` (trims the logo's transparent border, reads the font family).
 - `prod-versions [<project>[/<shot>]]`, `--latest [n]`, `--resolve <job>`: lists
   projects, shots and versions; the Mac's `ls`, `pull` and `share` use it.
-- `prod-status`: waiting, running and uploading jobs, from
-  `~/.cache/prod/state/` (left-over entries of killed jobs are dropped).
+- `prod-status`: running and uploading jobs, then waiting ones in the order
+  they will start (`next #1`, `first`), then scheduled ones with their start,
+  from `~/.cache/prod/state/` (left-over entries of killed jobs are dropped).
 - `prod-notify "<message>"`: phone alert, called by `prod-run` when a job ends
   (`done: <job> (<s>, <n> files)` or `FAILED: <job> ...`). Channel in
   `~/.config/prod/notify.env` (0600): `NTFY_URL=https://ntfy.sh/<secret topic>`
@@ -115,6 +118,39 @@ Jobs take turns on the GPU: `prod-run` holds `~/.cache/prod/gpu.lock` while it
 renders and releases it before the upload, so a second job waits (`prod status`
 shows `waiting`) instead of sharing the 6 GB card. A name already waiting or
 running is refused. A job cancelled while waiting leaves no folder.
+
+### Queue order, night jobs and start times
+
+Waiting jobs start in order: jobs started with `--first` before the others,
+then the oldest. A running job is never stopped; a `--first` job takes the GPU
+when the running one ends. Every command that queues a job (`prod run`, `ai`,
+`burn`, `tts`, `social`, `resume`) takes these options after its other
+arguments:
+
+```bash
+prod run scene.blend acme/hero FRAMES=all --night   # heavy render: start at night only
+prod ai vupscale clip --at 22:30                    # start at 22:30 or later
+prod ai subs talk --first                           # jump the queue
+prod first acme/hero                                # move a queued job to the front now
+```
+
+- `--night` waits until the night window, 01:00-07:00 by default. Set another
+  one with `NIGHT=HH:MM-HH:MM` in `~/.config/prod/queue.env` on WSL (it may
+  pass midnight, e.g. `NIGHT=23:00-06:00`). A night job starts only inside the
+  window; one that has not started when the window closes waits for the next
+  night. Once started, it runs to the end.
+- `--at HH:MM` starts at that time or later: today, or tomorrow if the time
+  has passed. The time is worked out when the job is queued.
+- Until then `prod status` shows the job as `scheduled` with its start, and
+  `prod cancel` drops it (no folder is left). `prod first <job-name>`
+  (`prod-run --bump` on WSL) puts a waiting or scheduled job at the front and
+  drops its night or time limit.
+- Alerts sent inside the night window are quiet: ntfy priority low, Telegram
+  without sound. They are still on the phone in the morning.
+- How it works: each waiting job polls every 3 s and takes
+  `~/.cache/prod/gpu.lock` only when it is ready and no ready job is ahead of it
+  (state files hold `prio`, `queued` and `when`). `prod first` leaves
+  `~/.cache/prod/queue/<job>.first` for the job to pick up.
 - `art-upload <folder>`: copies a folder under `~/art/renders` to
   `r2art:art-renders/<same path>` (copy only). Keys come from
   `~/.config/rclone/r2art.env` (0600, token `wsl-art-renders-rw`, Object Read &

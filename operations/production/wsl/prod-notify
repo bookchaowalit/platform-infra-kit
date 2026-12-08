@@ -5,6 +5,8 @@
 #   NTFY_URL=https://ntfy.sh/<secret-topic>              (ntfy app), or
 #   TELEGRAM_BOT_TOKEN=...  TELEGRAM_CHAT_ID=...           (Telegram bot)
 # Without that file it does nothing, so jobs never fail because of it.
+# PROD_NOTIFY_QUIET=1 (prod-run sets it inside the night window) sends it without
+# sound or vibration: ntfy priority low, Telegram silent message.
 set -euo pipefail
 msg="${1:?usage: prod-notify <message>}"
 env_file="$HOME/.config/prod/notify.env"
@@ -12,9 +14,11 @@ env_file="$HOME/.config/prod/notify.env"
 # shellcheck disable=SC1090
 . "$env_file"
 if [ -n "${NTFY_URL:-}" ]; then
-  curl -fsS -m 15 -H "Title: production (WSL)" -d "$msg" "$NTFY_URL" >/dev/null
+  prio=default; [ "${PROD_NOTIFY_QUIET:-}" != 1 ] || prio=low
+  curl -fsS -m 15 -H "Title: production (WSL)" -H "Priority: $prio" -d "$msg" "$NTFY_URL" >/dev/null
 fi
 if [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ]; then
   curl -fsS -m 15 "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
-    --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" --data-urlencode "text=🎬 $msg" >/dev/null
+    --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" --data-urlencode "text=🎬 $msg" \
+    --data-urlencode "disable_notification=$([ "${PROD_NOTIFY_QUIET:-}" = 1 ] && echo true || echo false)" >/dev/null
 fi
