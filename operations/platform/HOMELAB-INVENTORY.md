@@ -425,7 +425,9 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
       link-speed suspect.
 - [x] Watch beelink `pve-root` usage: the R2 mirrors moved to `/mnt/backup-vzdump`
       on 2026-12-07 (units require that mount); watch that disk instead.
-- [ ] Turn on TOTP two-factor login for the Proxmox web UI.
+- [x] Turn on TOTP two-factor login for the Proxmox web UI: done 2026-12-08,
+      root@pam has a TOTP factor ("Apple Passwords"). The cluster shares it, so
+      both nodes ask for the code. Recovery keys are not set yet.
 - [x] Five archived, nearly empty Neon projects (book-localcrm-prod,
       book-tracking-prod, trading-bot, book-techspace-prod, book-project):
       dumped once on 2026-12-08 (`pg_dump` 17, checked with `pg_restore`,
