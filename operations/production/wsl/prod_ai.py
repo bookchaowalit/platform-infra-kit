@@ -26,6 +26,9 @@
   prod-ai reframe <input> <out>   wide video made tall (9:16, 4:5 or 1:1) with a
                                   crop that keeps the faces in the picture
                                   (prod_reframe.py; ASPECT=9:16)
+  prod-ai thumb   <input> <out>   YouTube thumbnails (1280x720) from the best
+                                  frames, with a big title and the brand logo
+                                  (prod_thumb.py; TITLE, COUNT=3, AT, SIDE)
   prod-ai subcheck <file.srt|.vtt>  check an edited subtitle file (no job needed)
 
 <input> is a file or a folder (every matching file in it, not subfolders).
@@ -1184,6 +1187,7 @@ TOOLS = {
     "vupscale": vupscale,
     "clips": lambda src, out: __import__("prod_clips").clips(src, out),
     "reframe": lambda src, out: __import__("prod_reframe").reframe(src, out),
+    "thumb": lambda src, out: __import__("prod_thumb").thumb(src, out),
 }
 
 

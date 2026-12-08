@@ -88,6 +88,9 @@ slow motion); `prod ai vupscale <project> [SCALE=2]` enlarges short video (up to
 clips of its best moments (picked offline by a small model), subtitles burned in.
 `prod ai reframe <project> [ASPECT=9:16|4:5|1:1]` makes wide video tall with a crop that
 keeps the faces in the picture and follows them.
+`prod ai thumb <project> [TITLE='..|..'] [COUNT=3] [AT=12.5]` makes 1280x720 YouTube
+thumbnails from the best frames, big title and brand logo; `prod post ... --thumb N`
+sets one on the YouTube upload.
 `prod tts <project> <script.txt> [VOICE=name]` makes a Thai voice-over (.wav, .mp3,
 .srt); `prod voice <name> <sample> 'exact words'` copies a voice from 3-12 s of speech.
 `prod social <project> [TITLE='...']` makes 9:16, 1:1, 4:5 and 16:9 versions

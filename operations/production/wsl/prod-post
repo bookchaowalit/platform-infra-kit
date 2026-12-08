@@ -19,6 +19,9 @@ Options for a job:
   --file STEM            which source when the job holds several (talk for talk_9x16.mp4)
   --caption TEXT         post text; --caption-file FILE (- = stdin) reads it from a file
   --title TEXT           YouTube title (default: first line of the caption)
+  --thumb N              YouTube thumbnail: <name>_thumbN.jpg from the latest
+                         <project>/thumb job (prod ai thumb); or JOB:N for another
+                         thumb job, e.g. launch/thumb/v002:2
   --at 'YYYY-MM-DD HH:MM'  publish then, Bangkok time (the timer sends it, within a
                          minute); --now publishes at once
   --private              YouTube private, TikTok only me (Instagram/Facebook have none)
@@ -741,6 +744,21 @@ def send_youtube(t, post):
     got = (out.get("status") or {}).get("privacyStatus")
     if got and got != status["privacyStatus"]:
         t["note"] = f"YouTube set it to {got}"
+    if post.get("thumb"):
+        try:
+            with open(post["thumb"], "rb") as f:
+                call(
+                    "POST",
+                    f"https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId={vid}&uploadType=media",
+                    body=f.read(),
+                    headers={
+                        "Authorization": f"Bearer {tok}",
+                        "Content-Type": "image/jpeg",
+                    },
+                )
+        except (Fail, OSError) as e:  # the video is up; only the picture is missing
+            note = f"thumbnail not set: {e} (a channel needs phone verification for custom thumbnails)"
+            t["note"] = "; ".join(x for x in (t.get("note"), note) if x)
 
 
 def chunks(size):
@@ -989,6 +1007,45 @@ def job_files(job, stem):
     return next(iter(found.items()))
 
 
+def thumb_file(job, stem, spec):
+    """The thumbnail for --thumb N or JOB:N (JOB a thumb job, with or without version)."""
+    m = re.match(rf"^(?:(?P<job>{PART}/thumb(?:/v\d{{3,}})?):)?(?P<n>[1-6])$", spec)
+    if not m:
+        die(
+            "--thumb: a number 1-6, or a thumb job and number, e.g. launch/thumb/v002:2"
+        )
+    tjob = m["job"]
+    if not tjob:
+        if "/social/" not in job:
+            die(
+                "--thumb: name the thumb job too for this job, e.g. --thumb launch/thumb:1"
+            )
+        tjob = job.split("/", 1)[0] + "/thumb"
+    if not re.search(r"/v\d{3,}$", tjob):
+        base = os.path.join(RENDERS, tjob)
+        versions = (
+            sorted(v for v in os.listdir(base) if re.match(r"^v\d{3,}$", v))
+            if os.path.isdir(base)
+            else []
+        )
+        if not versions:
+            die(
+                f"--thumb: no {tjob} job on WSL (make one: prod ai thumb {tjob.split('/')[0]})"
+            )
+        tjob = f"{tjob}/{versions[-1]}"
+    path = os.path.join(RENDERS, tjob, f"{stem}_thumb{m['n']}.jpg")
+    if not os.path.isfile(path):
+        there = (
+            sorted(n for n in os.listdir(os.path.dirname(path)) if n.endswith(".jpg"))
+            if os.path.isdir(os.path.dirname(path))
+            else []
+        )
+        die(
+            f"--thumb: no {tjob}/{stem}_thumb{m['n']}.jpg (there: {', '.join(there) or 'nothing'})"
+        )
+    return path
+
+
 def duration(path):
     try:
         out = subprocess.run(
@@ -1114,6 +1171,7 @@ def post(a):
     title = (a.title or caption.split("\n", 1)[0]).strip()
     kind, at = when(a)
     stem, files = job_files(a.job, a.file)
+    thumb = thumb_file(a.job, stem, a.thumb) if a.thumb else None
 
     plan, problems = [], []
     for p in pick_platforms(a.to):
@@ -1144,6 +1202,11 @@ def post(a):
     print(f"{a.job}: {stem} -> {head}")
     for t in plan:
         print(describe(t, title, a.private))
+    if thumb:
+        if any(t["platform"] == "youtube" for t in plan):
+            print(f"  youtube   thumbnail {os.path.relpath(thumb, RENDERS)}")
+        else:
+            problems.append("--thumb is for YouTube, which is not in this post")
     print("caption:" if caption else "caption: (none)")
     for line in caption.split("\n") if caption else []:
         print(f"  | {line}")
@@ -1172,6 +1235,7 @@ def post(a):
         "title": title[:100],
         "private": bool(a.private),
         "ai": bool(a.ai),
+        "thumb": thumb,
         "targets": plan,
     }
     with lock():
@@ -1529,6 +1593,7 @@ def main():
         g.add_argument("--caption")
         g.add_argument("--caption-file")
         ap.add_argument("--title")
+        ap.add_argument("--thumb")
         g2 = ap.add_mutually_exclusive_group()
         g2.add_argument("--at")
         g2.add_argument("--now", action="store_true")
