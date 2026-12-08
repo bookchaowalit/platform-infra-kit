@@ -94,6 +94,8 @@
 #   prod post channels|list [--days N]|cancel <post-id>
 #                                          connected accounts, recent and waiting posts,
 #                                          drop a post that has not gone out yet
+#   prod post stats [--days N] [<post-id>] views, likes, comments and shares of published
+#                                          posts, with the change since the last check
 #   prod post auth meta|youtube|tiktok     connect an account (the owner types it)
 # Transfers go over SSH (alias wsl); no cloud keys are kept on the Mac.
 set -euo pipefail
@@ -393,7 +395,7 @@ EOF
   post)
     sub="${1:-}"
     case "$sub" in
-      channels|list)
+      channels|list|stats)
         shift; args=""
         for a in "$@"; do args+=" $(printf '%q' "$a")"; done
         ssh "$HOST" "~/.local/bin/prod-post $sub$args" ;;
