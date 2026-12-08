@@ -282,8 +282,9 @@ UFW remains inactive on the K3s VM. Proxmox guest firewall is now enabled for
 VM `114` with inbound `DROP`, allowing only LAN SSH `22`, ingress `80/443`, and
 Kubernetes API `6443`. A post-change LAN scan confirmed `10250`, `32286`, and
 `32439` are filtered while `22/80/443/6443` remain reachable; K3s stayed
-`Ready` and health probes remained successful. The host management policy is
-still `ACCEPT` pending a separate cluster/management allowlist review.
+`Ready` and health probes remained successful. Since 2026-12-08 the host
+SSH and web UI ports accept only the LAN ipset `admin` and Tailscale (see
+`HOMELAB-INVENTORY.md`, Open items).
 
 Rollback snapshot: `/root/solo-empire-firewall-backup-20260820-2150` on
 Proxmox `beelink`.
