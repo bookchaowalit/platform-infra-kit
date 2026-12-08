@@ -414,7 +414,13 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
 - [x] Fedora: Cockpit `9090` only over Tailscale (`tailscale0` in firewalld
       zone `internal` with ssh + cockpit; removed from LAN zone
       `FedoraServer`). Registry `5000` is LAN-bound and requires TLS + login.
-- [ ] Review router WAN forwarding.
+- [x] Router WAN review (2026-12-08, read-only): the WAN address is carrier-grade
+      NAT (`100.64.0.0/10`), so nothing on the LAN is reachable from the internet
+      by a forward. DMZ off, no port-forwarding or port-trigger rules, router
+      firewall level Middle. UPnP is on and holds only the three Tailscale UDP
+      mappings (beelink, asus-pve, Mac mini to `41641`). The router reports
+      its LAN2 port (beelink) at 100 Mb/s too, so the cable or port is the
+      link-speed suspect.
 - [x] Watch beelink `pve-root` usage: the R2 mirrors moved to `/mnt/backup-vzdump`
       on 2026-12-07 (units require that mount); watch that disk instead.
 - [ ] Turn on TOTP two-factor login for the Proxmox web UI.
