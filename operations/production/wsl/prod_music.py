@@ -87,7 +87,7 @@ def save(lib):
 def slug(stem, lib):
     base = re.sub(r"[^a-z0-9._-]+", "-", stem.lower()).strip("-._")[:40]
     if not base:  # a name in Thai, for example
-        base = "track-" + hashlib.sha1(stem.encode()).hexdigest()[:6]
+        base = "track-" + hashlib.sha256(stem.encode()).hexdigest()[:6]
     name, n = base, 2
     while name in lib:
         name, n = f"{base}-{n}", n + 1
