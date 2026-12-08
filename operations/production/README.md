@@ -41,7 +41,7 @@ prod log <job-name>                 # job log so far
 prod cancel <job-name>              # stop a waiting, scheduled or running job
 prod first <job-name>               # move a waiting or scheduled job to the front of the queue
 prod resume [job]                   # continue a stopped .blend frame range (default: latest)
-prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music> <project> [job-name] [KEY=VALUE...]
+prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions> <project> [job-name] [KEY=VALUE...]
                                     # AI, audio or video tool over ~/art/inbox/<project> (see below)
 prod tts <project> <script.txt>... [VOICE=name] [SPEED=1.0] [KEY=VALUE...]
                                     # Thai voice-over from text (see below)
@@ -99,7 +99,7 @@ On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
 - `prod-post <job>`, `auth`, `channels`, `list`, `cancel`, `--tick`: posts a
   social job straight to the Instagram, Facebook, YouTube and TikTok APIs (see
   below); `prod-post.timer` runs `--tick` every minute to send scheduled posts.
-- `prod-ai <subs|upscale|rmbg|denoise|loudness|tts|smooth|vupscale|clips|reframe|thumb|music> <file|folder> <out>`:
+- `prod-ai <subs|upscale|rmbg|denoise|loudness|tts|smooth|vupscale|clips|reframe|thumb|music|captions> <file|folder> <out>`:
   AI, audio and video tools (see below), `prod-ai voice <sample> <folder>` makes a voice,
   usually started as job `~/.local/share/prod/jobs/ai.sh` (`TOOL=`, `PROJECT=`).
   `ai-setup` installs or updates them; `ai-setup --check` shows versions and GPU.
@@ -249,6 +249,7 @@ like any other job, and uploads to R2.
 | Tool | Does | Settings | Output |
 |---|---|---|---|
 | `subs` | Subtitles for each video or audio file, faster-whisper `large-v3` (int8 on the GPU) | `SUB_LANG=th` (default; `en`, `auto` ...), `BURN=1` also burns them into the video, `MAXCHARS=38`, `MODEL=large-v3-turbo` | `<name>.srt`, `<name>.vtt`, `<name>_subs.mp4` |
+| `captions` | Animated captions burned into each video: short lines, the spoken word in colour (Whisper word times, Thai cut into words by PyThaiNLP); an edited `<name>.srt` in the project is used instead | `STYLE=karaoke` (or `pop`, `word`), `POS=bottom`, `COLOR=#FFD400`, `SIZE=1`, `MAXCHARS=16` (tall) / `30` (wide), `WORDS=5`, `BRAND=` | `<name>_captions.mp4`, `<name>.srt`, `<name>.vtt` |
 | `upscale` | 4x sharper images, Real-ESRGAN x4plus (fp16, tiled) | `SCALE=2`, `TILE=384` (lower if the GPU runs out of memory) | `<name>_x4.png` |
 | `rmbg` | Transparent cut-out, rembg BiRefNet (onnxruntime on CUDA) | `RMBG_MODEL=isnet-general-use` (smaller, faster) | `<name>_cutout.png` |
 | `denoise` | Less background noise in speech (ffmpeg: 80 Hz high-pass, `afftdn` that follows the noise floor, a soft gate for the pauses), then even loudness | `NR=12` dB (6 gentle - 30 strong), `LUFS=-14` (`off`: keep the level) | `<name>_clean.wav`, or the video with its sound cleaned |
@@ -293,6 +294,36 @@ clean `talk.srt` and `talk.vtt` made from the edited file.
   the width (`MAXCHARS=38`, or the longest edited line if longer). NVENC, x264
   when NVENC fails; the audio is copied.
 - Video upscaling is `prod ai vupscale` (see "Smoother motion and larger video").
+
+### Animated captions
+
+```bash
+prod ai captions talk1                       # karaoke: the line, the spoken word in colour
+prod ai captions talk1 STYLE=pop             # the words of a line appear as they are spoken
+prod ai captions talk1 STYLE=word SIZE=1.2   # one big word at a time, in the middle
+prod pull talk1/captions                     # talk_captions.mp4 and talk.srt
+prod push talk1 ~/Production/talk1/captions/v001/talk.srt   # after fixing words in it
+prod ai captions talk1                       # again, with the fixed text
+```
+
+- Short lines for a phone (`MAXCHARS=16` letters on a tall video, `30` on a
+  wide one, Thai marks above and below a letter not counted; at most `WORDS=5`
+  words); a new line after a pause of half a second or the end of a sentence.
+  Every word keeps its place while the colour moves, so nothing jumps.
+- Text size: as large as reads well (12% of the width on a tall video), made
+  smaller when the longest lines would not fit 90% of the width (measured with
+  the real font); `SIZE=` scales it. On a tall video the text sits above the
+  bottom fifth, clear of the app's buttons and caption; `POS=middle` or `top`
+  moves it. White text, black outline, the spoken word in `COLOR=` (default:
+  the brand kit's colour, yellow if that is white); the font is the brand
+  kit's (Noto Sans Thai Bold without one).
+- Whisper still gets some Thai words wrong: fix them in `<name>.srt` and push
+  it into the project under the video's name. With that file there, Whisper is
+  not run: the text and times come from the file, and the words of each
+  subtitle are timed by their length (a good enough match within a short
+  line). It is checked as for `prod burn`.
+- A video with no sound and no `.srt` is skipped. NVENC (x264 when NVENC
+  fails); the sound is copied. About 15 s for a minute of 1080p video, plus Whisper.
 
 ### Smoother motion and larger video
 
@@ -829,7 +860,7 @@ Scripts, from this folder:
 install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-music wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/prod-post wsl/prod-gallery wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
 install -D -m 644 wsl/gallery.html -t ~/.local/share/prod/                                                    # on WSL
-install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_music.py wsl/prod_tts.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
+install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_music.py wsl/prod_captions.py wsl/prod_tts.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
 install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer prod-post.timer   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```
