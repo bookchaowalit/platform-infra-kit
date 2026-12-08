@@ -45,6 +45,8 @@ prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|
                                     # AI, audio or video tool over ~/art/inbox/<project> (see below)
 prod tts <project> <script.txt>... [VOICE=name] [SPEED=1.0] [KEY=VALUE...]
                                     # Thai voice-over from text (see below)
+prod gen <project> 'prompt' [KEY=VALUE...]
+                                    # new pictures from a text prompt, Thai or English (see below)
 prod voice [<name> <sample> ['what it says']]
                                     # list voices, or make one from a 3-12 s recording
 prod burn <project> <edited.srt|.vtt>... [KEY=VALUE...]
@@ -99,7 +101,7 @@ On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
 - `prod-post <job>`, `auth`, `channels`, `list`, `cancel`, `--tick`: posts a
   social job straight to the Instagram, Facebook, YouTube and TikTok APIs (see
   below); `prod-post.timer` runs `--tick` every minute to send scheduled posts.
-- `prod-ai <subs|upscale|rmbg|denoise|loudness|tts|smooth|vupscale|clips|reframe|thumb|music|captions> <file|folder> <out>`:
+- `prod-ai <subs|upscale|rmbg|denoise|loudness|tts|smooth|vupscale|clips|reframe|thumb|music|captions|gen> <file|folder> <out>`:
   AI, audio and video tools (see below), `prod-ai voice <sample> <folder>` makes a voice,
   usually started as job `~/.local/share/prod/jobs/ai.sh` (`TOOL=`, `PROJECT=`).
   `ai-setup` installs or updates them; `ai-setup --check` shows versions and GPU.
@@ -249,6 +251,7 @@ like any other job, and uploads to R2.
 | Tool | Does | Settings | Output |
 |---|---|---|---|
 | `subs` | Subtitles for each video or audio file, faster-whisper `large-v3` (int8 on the GPU) | `SUB_LANG=th` (default; `en`, `auto` ...), `BURN=1` also burns them into the video, `MAXCHARS=38`, `MODEL=large-v3-turbo` | `<name>.srt`, `<name>.vtt`, `<name>_subs.mp4` |
+| `gen` | New pictures from a text prompt (`prod gen`, see below) | `PROMPT`, `COUNT=4`, `ASPECT=1:1`, `STEPS=30`, `CFG=6.5`, `SEED`, `NEG`, `TRANSLATE=0` | `<words>_<seed>.png`, `gen.txt` |
 | `captions` | Animated captions burned into each video: short lines, the spoken word in colour (Whisper word times, Thai cut into words by PyThaiNLP); an edited `<name>.srt` in the project is used instead | `STYLE=karaoke` (or `pop`, `word`), `POS=bottom`, `COLOR=#FFD400`, `SIZE=1`, `MAXCHARS=16` (tall) / `30` (wide), `WORDS=5`, `BRAND=` | `<name>_captions.mp4`, `<name>.srt`, `<name>.vtt` |
 | `upscale` | 4x sharper images, Real-ESRGAN x4plus (fp16, tiled) | `SCALE=2`, `TILE=384` (lower if the GPU runs out of memory) | `<name>_x4.png` |
 | `rmbg` | Transparent cut-out, rembg BiRefNet (onnxruntime on CUDA) | `RMBG_MODEL=isnet-general-use` (smaller, faster) | `<name>_cutout.png` |
@@ -448,6 +451,40 @@ prod post talk1 --to yt --thumb 2 --title '...' --now   # the video with thumbna
   still posted and `prod post list` notes why. YouTube shows custom
   thumbnails on regular videos; Shorts may show a frame instead.
 - Runs on the CPU in a few seconds.
+
+### Pictures from a prompt
+
+```bash
+prod gen poster 'a red vintage bicycle on a quiet beach at sunrise, film photo'
+prod gen poster 'แมวส้มนั่งบนหลังคาวัดตอนพระอาทิตย์ตก' ASPECT=9:16 COUNT=6
+prod gen poster 'logo-free product shot of a ceramic mug || the same mug on a desk' SEED=42
+prod pull poster/gen                           # PNGs and gen.txt
+prod ai upscale poster ... / prod social ...   # push the ones you keep, then as any image
+```
+
+- Stable Diffusion XL base 1.0 (CreativeML OpenRAIL++-M: commercial use is
+  allowed within its use restrictions) with the fp16-fix VAE (MIT), offline on
+  the GPU through diffusers; about 7 GB in `~/.cache/prod/models/huggingface`,
+  downloaded on the first job. DPM++ 2M Karras, model CPU offload so it fits
+  in 6 GB.
+- A Thai prompt is put into English first by the clip picker's model
+  (Qwen3-4B-Instruct, 4-bit), since SDXL follows English far better; the job
+  log and `gen.txt` show both. `TRANSLATE=0` sends it as written.
+- `COUNT=4` pictures per prompt (1-8), each from its own seed: seed, seed+1 ...
+  `SEED=42` repeats a picture exactly with the same settings; without it a
+  random start seed is chosen and written in `gen.txt` and in each PNG
+  (text chunks `prompt`, `negative`, `settings`).
+- `ASPECT=1:1` (1024x1024), `16:9` (1344x768), `9:16` (768x1344), `4:5`
+  (896x1152), `3:2`, `2:3`, `21:9`: SDXL's own sizes. For print or 4K, run
+  `prod ai upscale` on the ones you keep.
+- `STEPS=30` (10-60), `CFG=6.5` (1-15, higher follows the prompt more
+  literally), `NEG='...'` adds to a built-in list (blurry, deformed, text,
+  watermark ...). `||` separates prompts in one job (at most 20); with no
+  prompt the job reads the project's `.txt` files, one prompt per line, `#`
+  for comments.
+- Files are `<first words of the prompt>_<seed>.png`.
+- SDXL does not write readable text and is weak at hands and exact counts;
+  put words on afterwards (`prod social TITLE=`, `prod ai thumb`).
 
 ### Background music
 
@@ -860,7 +897,7 @@ Scripts, from this folder:
 install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-music wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/prod-post wsl/prod-gallery wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
 install -D -m 644 wsl/gallery.html -t ~/.local/share/prod/                                                    # on WSL
-install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_music.py wsl/prod_captions.py wsl/prod_tts.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
+install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_music.py wsl/prod_captions.py wsl/prod_gen.py wsl/prod_tts.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
 install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer prod-post.timer   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```

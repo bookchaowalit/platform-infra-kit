@@ -61,6 +61,15 @@
 #   prod tts <project> <script.txt>... [VOICE=name] [SPEED=1.0] [KEY=VALUE...]
 #                                          Thai voice-over from UTF-8 text: job
 #                                          <project>/tts gives script.wav, .mp3 and .srt
+#   prod gen <project> 'prompt' [KEY=VALUE...] [--first|--night|--at HH:MM]
+#                                          new pictures from a text prompt (Stable
+#                                          Diffusion XL on the GPU; Thai is put into
+#                                          English first): job <project>/gen gives PNGs
+#                                          and gen.txt with prompts and seeds. COUNT=4,
+#                                          ASPECT=1:1|16:9|9:16|4:5|3:2|2:3|21:9, SEED=n,
+#                                          STEPS=30, CFG=6.5, NEG='keep out'; || splits
+#                                          prompts. No prompt: the project's .txt files,
+#                                          one prompt per line (push them first)
 #   prod voice [<name> <sample.wav|m4a|mp4> ['what it says']]
 #                                          list voices, or make one from a 3-12 s
 #                                          recording ("default" is used without VOICE=)
@@ -226,6 +235,26 @@ case "$cmd" in
     name="$(printf '%s' "$project" | tr 'A-Z_' 'a-z-')/burn"
     check_name "$name"
     ssh "$HOST" "~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh $name TOOL=burn PROJECT=$project$args --detach" ;;
+  gen)
+    project="${1:-}"
+    [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "usage: prod gen <project> 'prompt' [KEY=VALUE...]" >&2; exit 2; }
+    shift
+    args="" prompt="" at=""
+    for a in "$@"; do
+      if [ "$at" = next ]; then args+=" --at $(printf '%q' "$a")"; at=""; continue; fi
+      if [[ "$a" =~ ^[A-Z][A-Z0-9_]*= ]]; then args+=" $(printf '%q' "$a")"; continue; fi
+      case "$a" in
+        --first|--night) args+=" $a" ;;
+        --at) at=next ;;
+        *) [ -z "$prompt" ] || { echo "one prompt only (quote it; || separates several)" >&2; exit 2; }
+           prompt="$a" ;;
+      esac
+    done
+    [[ "$prompt" != *$'\n'* ]] || { echo "the prompt must be one line (|| separates several)" >&2; exit 2; }
+    [ -z "$prompt" ] || args+=" $(printf '%q' "PROMPT=$prompt")"
+    name="$(printf '%s' "$project" | tr 'A-Z_' 'a-z-')/gen"
+    check_name "$name"
+    ssh "$HOST" "mkdir -p ~/art/inbox/$project && ~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh $name TOOL=gen PROJECT=$project$args --detach" ;;
   tts)
     project="${1:-}"
     [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "usage: prod tts <project> <script.txt>... [VOICE=name] [SPEED=1.0] [KEY=VALUE...]" >&2; exit 2; }
