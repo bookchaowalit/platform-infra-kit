@@ -355,10 +355,11 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
   video picked by Qwen3-4B-Instruct in 4-bit, vertical crop that follows
   faces with OpenCV YuNet, YouTube thumbnails from the best frames,
   background music lowered under speech, picked from a library tagged by
-  CLAP, animated word-by-word captions from Whisper word times) from
+  CLAP, animated word-by-word captions from Whisper word times, pictures
+  from a text prompt with Stable Diffusion XL) from
   `~/.local/share/prod/ai-venv`, and the Thai voice-over (F5-TTS-THAI) from
   `~/.local/share/prod/tts-venv` (both installed by `ai-setup`); models in
-  `~/.cache/prod/models` (about 14 GB with the clip picker); voices in
+  `~/.cache/prod/models` (about 21 GB with the clip picker and SDXL); voices in
   `~/art/voices/<name>/`, music library in `~/art/music/` (`prod-music`).
 - `~/.local/share/prod/jobs/social.sh` and `~/.local/bin/prod-brand`: social
   formats (9:16, 1:1, 4:5, 16:9) with logo and title; brand kits in

@@ -1,0 +1,209 @@
+"""prod-ai gen: new pictures from a text prompt (Stable Diffusion XL, offline on the GPU).
+
+  prod-ai gen <project-folder> <out>
+
+The prompt comes from PROMPT, or else from the .txt files in the project
+folder (one prompt per line; lines starting with # are skipped). A Thai prompt
+is put into English first by the small language model prod ai clips uses
+(Qwen3-4B, 4-bit), since SDXL understands English best; both are kept in
+gen.txt. Each picture is a PNG named after its prompt, <words>_<seed>.png,
+with the prompt, seed and settings stored in the file too.
+
+Settings (prod gen <project> 'prompt' KEY=VALUE):
+  PROMPT='text'     what to draw; || separates several prompts
+  COUNT=4           pictures per prompt (1-8), each from its own seed
+  ASPECT=1:1        1:1 (1024x1024), 16:9, 9:16, 4:5, 3:2, 2:3, 21:9
+  STEPS=30          more steps: a little more detail, slower (10-60)
+  CFG=6.5           how closely to follow the prompt (1-15)
+  SEED=1234         start seed: the same seed and settings give the same picture
+                    (default: a new random seed, written in gen.txt)
+  NEG='text'        what to keep out, added to a built-in list (blurry, text ...)
+  TRANSLATE=0       send a Thai prompt as it is, without translating
+Model: stabilityai/stable-diffusion-xl-base-1.0 (CreativeML OpenRAIL++-M: commercial
+use allowed, with its use restrictions) and the fp16-fix VAE (MIT); about 7 GB,
+downloaded on first use. About 2 minutes per picture at 30 steps on the RTX 3050.
+"""
+
+import gc
+import os
+import pathlib
+import random
+import re
+import sys
+import time
+
+from prod_ai import env_int
+
+MODEL = "stabilityai/stable-diffusion-xl-base-1.0"
+MODEL_REV = "462165984030d82259a11f4367a4eed129e94a7b"
+VAE = "madebyollin/sdxl-vae-fp16-fix"  # the original VAE makes black images in fp16
+VAE_REV = "207b116dae70ace3637169f1ddd2434b91b3a8cd"
+SIZES = {  # SDXL's training sizes, about one megapixel each
+    "1:1": (1024, 1024),
+    "16:9": (1344, 768),
+    "9:16": (768, 1344),
+    "4:5": (896, 1152),
+    "3:2": (1216, 832),
+    "2:3": (832, 1216),
+    "21:9": (1536, 640),
+}
+NEGATIVE = (
+    "blurry, low quality, lowres, jpeg artifacts, deformed, disfigured, bad anatomy, "
+    "extra fingers, extra limbs, watermark, signature, text, logo"
+)
+THAI = re.compile(r"[฀-๿]")
+TRANSLATE_PROMPT = """Rewrite this request for a picture as one English prompt for the Stable Diffusion XL image model.
+Translate each Thai word faithfully (แมวส้ม is an orange cat, not a golden one).
+Keep every subject, detail, colour, place, mood and style it asks for; add nothing it does not ask for,
+except a few words on lighting and quality if it names none. Write comma-separated phrases, at most 60 words.
+Answer with the English prompt only, no quotes, no other text.
+
+Request: {text}"""
+
+
+def env_float(name, default, low, high):
+    raw = os.environ.get(name, "")
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        sys.exit(f"{name} must be a number: {raw}")
+    if not low <= value <= high:
+        sys.exit(f"{name} must be between {low} and {high}: {raw}")
+    return value
+
+
+def prompts(src):
+    raw = os.environ.get("PROMPT", "").strip()
+    if raw:
+        items = raw.split("||")
+    else:
+        src = pathlib.Path(src)
+        files = [src] if src.is_file() else sorted(src.glob("*.txt"))
+        files = [f for f in files if not f.name.startswith((".", "_"))]
+        if not files:
+            sys.exit(
+                "no prompt: give one (prod gen <project> 'a red bicycle on a beach')"
+                " or push a .txt file with one prompt per line"
+            )
+        items = [
+            line
+            for f in files
+            for line in f.read_text(encoding="utf-8").splitlines()
+            if not line.lstrip().startswith("#")
+        ]
+    items = [" ".join(p.split()) for p in items if p.strip()]
+    if not items:
+        sys.exit("the prompt is empty")
+    if len(items) > 20:
+        sys.exit(f"{len(items)} prompts: at most 20 per job")
+    return items
+
+
+def translate(items):
+    """English for each prompt; Thai ones go through the language model."""
+    if os.environ.get("TRANSLATE", "1") == "0" or not any(THAI.search(p) for p in items):
+        return list(items)
+    import torch
+
+    from prod_clips import ask, load_llm
+
+    tok, model = load_llm()
+    out = []
+    for p in items:
+        if not THAI.search(p):
+            out.append(p)
+            continue
+        en = " ".join(ask(tok, model, TRANSLATE_PROMPT.format(text=p)).split()).strip("\"' ")
+        if not en or THAI.search(en):
+            sys.exit(f"could not put the prompt into English: {p}\n  (answer: {en!r}; write it in English or use TRANSLATE=0)")
+        print(f"PROMPT {p}\n  -> {en}", flush=True)
+        out.append(en)
+    del model, tok
+    gc.collect()
+    torch.cuda.empty_cache()  # room for SDXL
+    return out
+
+
+def load_pipeline():
+    import torch
+    from diffusers import AutoencoderKL, DPMSolverMultistepScheduler, StableDiffusionXLPipeline
+    from diffusers.utils import logging as diffusers_logging
+    from huggingface_hub.utils import logging as hub_logging
+
+    hub_logging.set_verbosity_error()  # public models: no sign-in notice
+    diffusers_logging.disable_progress_bar()
+    t0 = time.time()
+    vae = AutoencoderKL.from_pretrained(VAE, revision=VAE_REV, dtype=torch.float16)
+    pipe = StableDiffusionXLPipeline.from_pretrained(
+        MODEL, revision=MODEL_REV, vae=vae, dtype=torch.float16, variant="fp16",
+        use_safetensors=True,
+    )
+    pipe.scheduler = DPMSolverMultistepScheduler.from_config(
+        pipe.scheduler.config, use_karras_sigmas=True
+    )  # DPM++ 2M Karras: sharp in 25-30 steps
+    pipe.enable_model_cpu_offload()  # one part on the 6 GB GPU at a time
+    pipe.vae.enable_tiling()  # decode in tiles: wide pictures fit too
+    pipe.set_progress_bar_config(disable=True)
+    print(f"MODEL {MODEL} loaded in {time.time() - t0:.0f}s", flush=True)
+    return pipe
+
+
+def slug(text):
+    words = re.findall(r"[a-z0-9]+", text.lower())[:5]
+    return "-".join(words) or "image"
+
+
+def gen(src, out):
+    import torch
+    from PIL.PngImagePlugin import PngInfo
+
+    out = pathlib.Path(out)
+    items = prompts(src)
+    count = env_int("COUNT", 4)
+    if not 1 <= count <= 8:
+        sys.exit("COUNT must be 1-8")
+    aspect = os.environ.get("ASPECT", "1:1")
+    if aspect not in SIZES:
+        sys.exit(f"ASPECT must be one of {', '.join(SIZES)}: {aspect}")
+    w, h = SIZES[aspect]
+    steps = env_int("STEPS", 30)
+    if not 10 <= steps <= 60:
+        sys.exit("STEPS must be 10-60")
+    cfg = env_float("CFG", 6.5, 1, 15)
+    seed = env_int("SEED", random.randrange(2**31))
+    neg = NEGATIVE + (", " + os.environ["NEG"] if os.environ.get("NEG") else "")
+    print(f"settings: {len(items)} prompt(s) x {count}, {w}x{h}, {steps} steps, CFG {cfg}, seed {seed}", flush=True)
+
+    english = translate(items)
+    pipe = load_pipeline()
+    log = [f"model: {MODEL}@{MODEL_REV[:10]}  size: {w}x{h}  steps: {steps}  cfg: {cfg}", f"negative: {neg}", ""]
+    made = 0
+    t_all = time.time()
+    for asked, en in zip(items, english):
+        log.append(f"prompt: {asked}")
+        if en != asked:
+            log.append(f"english: {en}")
+        for i in range(count):
+            s = seed + made
+            t0 = time.time()
+            image = pipe(
+                prompt=en, negative_prompt=neg, width=w, height=h,
+                num_inference_steps=steps, guidance_scale=cfg,
+                generator=torch.Generator("cpu").manual_seed(s),
+            ).images[0]
+            name = f"{slug(en)}_{s}.png"
+            meta = PngInfo()
+            meta.add_text("prompt", en)
+            if en != asked:
+                meta.add_itxt("prompt_original", asked)
+            meta.add_text("negative", neg)
+            meta.add_text("settings", f"model={MODEL} seed={s} size={w}x{h} steps={steps} cfg={cfg}")
+            image.save(out / name, pnginfo=meta)
+            made += 1
+            log.append(f"  {name}  seed {s}")
+            print(f"[{made}/{len(items) * count}] {name} in {time.time() - t0:.0f}s", flush=True)
+        log.append("")
+    (out / "gen.txt").write_text("\n".join(log), encoding="utf-8")
+    print(f"done: {made} picture(s) in {time.time() - t_all:.0f}s; prompts and seeds in gen.txt")

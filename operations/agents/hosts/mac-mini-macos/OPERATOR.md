@@ -98,6 +98,9 @@ each video, lower while someone speaks, with a credits `.txt`.
 `prod ai captions <project> [STYLE=karaoke|pop|word] [POS=..] [COLOR=#..]` burns animated
 captions in, the spoken word in colour; a fixed `<name>.srt` pushed into the project is used
 instead of Whisper.
+`prod gen <project> 'prompt' [COUNT=4] [ASPECT=1:1|16:9|9:16|4:5] [SEED=n]` makes new
+pictures from a prompt (Stable Diffusion XL on the GPU; a Thai prompt is put into English
+first), PNGs with the prompt and seed in `gen.txt`.
 `prod tts <project> <script.txt> [VOICE=name]` makes a Thai voice-over (.wav, .mp3,
 .srt); `prod voice <name> <sample> 'exact words'` copies a voice from 3-12 s of speech.
 `prod social <project> [TITLE='...']` makes 9:16, 1:1, 4:5 and 16:9 versions
