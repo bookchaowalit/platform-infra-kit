@@ -40,7 +40,7 @@ prod log <job-name>                 # job log so far
 prod cancel <job-name>              # stop a waiting, scheduled or running job
 prod first <job-name>               # move a waiting or scheduled job to the front of the queue
 prod resume [job]                   # continue a stopped .blend frame range (default: latest)
-prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale> <project> [job-name] [KEY=VALUE...]
+prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips> <project> [job-name] [KEY=VALUE...]
                                     # AI, audio or video tool over ~/art/inbox/<project> (see below)
 prod tts <project> <script.txt>... [VOICE=name] [SPEED=1.0] [KEY=VALUE...]
                                     # Thai voice-over from text (see below)
@@ -95,7 +95,7 @@ On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
 - `prod-post <job>`, `auth`, `channels`, `list`, `cancel`, `--tick`: posts a
   social job straight to the Instagram, Facebook, YouTube and TikTok APIs (see
   below); `prod-post.timer` runs `--tick` every minute to send scheduled posts.
-- `prod-ai <subs|upscale|rmbg|denoise|loudness|tts|smooth|vupscale> <file|folder> <out>`:
+- `prod-ai <subs|upscale|rmbg|denoise|loudness|tts|smooth|vupscale|clips> <file|folder> <out>`:
   AI, audio and video tools (see below), `prod-ai voice <sample> <folder>` makes a voice,
   usually started as job `~/.local/share/prod/jobs/ai.sh` (`TOOL=`, `PROJECT=`).
   `ai-setup` installs or updates them; `ai-setup --check` shows versions and GPU.
@@ -249,13 +249,15 @@ like any other job, and uploads to R2.
 | `loudness` | Even loudness only: one gain to the target and a -1 dBTP limiter (no compression) | `LUFS=-14` (`-16` podcasts, `-23` broadcast) | `<name>_loud.wav`, or the video |
 | `smooth` | Smoother motion: new in-between frames, RIFE v4.26 (fp16); no blend across scene cuts | `FPS=60` (up to 240; `59.94` works), `SLOW=2` (4, 8) slow motion instead, `SCENE=0.12` (`0`: never treat as a cut) | `<name>_60fps.mp4`, `<name>_slow2x.mp4` |
 | `vupscale` | Sharper, larger video, Real-ESRGAN models made for video (fp16) | `SCALE=2` (or `4`), `MODEL=anime` for drawn or cartoon video | `<name>_x2.mp4` |
+| `clips` | Short 9:16 clips of the best moments of a long video: Whisper, then Qwen3-4B-Instruct (4-bit) picks them, subtitles burned in | `CLIPS=3`, `MINLEN=15`, `MAXLEN=60`, `FIT=blur` (or `crop`), `BRIEF='...'`, `SUBS=0` | `<name>_clip01.mp4`, `.srt`, `.txt` (caption), `<name>_clips.txt` |
 
 All tools take `ONLY='<glob>'` to process some files of the folder. Measured on
 the RTX 3050: 15 s of speech in 3 s (model load 4 s); 1280x720 to 5120x2880 in
 12 s; a 1280x720 cut-out in 2-3 s (model load 3 s).
 
 - Subtitle lines break only at spaces or pauses: Thai has no spaces between
-  words and Whisper's word timestamps are pieces of words. Burned-in text uses
+  words and Whisper's word timestamps are pieces of words. A stretch with no
+  space that is too long for one line is cut between Thai words (PyThaiNLP). Burned-in text uses
   Noto Sans Thai Bold, sized so a full line fits the width (9:16 included).
 - Whisper still misspells some Thai words (names, rare words): read the `.srt`
   before burning it in, edit it, and burn the edited file with `prod burn`.
@@ -312,6 +314,47 @@ NVENC (x264 when NVENC fails), and turn phone video upright.
   (`rife/`, `realesrgan/`), checked by SHA-256. RIFE weights come from the
   vs-rife releases; its network is in `wsl/prod_rife.py` (MIT, Practical-RIFE
   and vs-rife). Real-ESRGAN is BSD-3-Clause.
+
+### Short clips from a long video
+
+`prod push talk1 interview.mp4`, then `prod ai clips talk1`: job
+`talk1/clips` writes `interview_clip01.mp4`, `_clip02` ... (best first), each
+1080x1920 with its subtitles burned in, plus for each clip a `.srt` (fix it
+and re-burn with `prod burn`) and a `.txt` with a suggested title and caption,
+`interview_clips.txt` (where each clip is in the source, its length, why it was
+chosen) and `interview.srt`/`.vtt` for the whole video.
+
+```bash
+prod ai clips talk1                                  # 3 clips of 15-60 s, picture on a blurred copy
+prod ai clips talk1 CLIPS=5 MAXLEN=30 FIT=crop       # 5 shorter clips, middle of the picture only
+prod ai clips talk1 "BRIEF=tips only, no jokes"      # a wish for the picker
+prod ai clips talk1 --night                          # long videos: run it at night
+```
+
+- Steps: Whisper `large-v3` writes down what is said; Qwen3-4B-Instruct-2507
+  (Apache-2.0, 4-bit on the GPU, offline once downloaded) reads the transcript
+  in parts of about 4,500 characters and suggests clips that start with a
+  hook, end at the end of a thought and make sense alone; overlapping ones are
+  dropped and the best by score kept; a second short question to the model
+  takes greetings and the closing ("subscribe", "see you next time") off the
+  ends of each chosen clip; ffmpeg cuts each one (NVENC, x264 when NVENC fails;
+  AAC sound).
+- A clip is never stretched into the lines around it to reach `MINLEN`:
+  a complete moment down to 60% of `MINLEN` is kept as it is. Clips longer
+  than `MAXLEN` lose lines at the end.
+- `FIT=blur` puts the whole picture on a blurred, darker copy of itself;
+  `FIT=crop` keeps only the middle (no face tracking: anything at the sides is
+  lost). Upright video is only scaled.
+- Subtitles in the clips: Noto Sans Thai Bold, `MAXCHARS=22` per line, at
+  about a quarter of the height from the bottom, clear of the app buttons.
+- Check before posting: the picker can misjudge, and the title and caption
+  repeat Whisper's mistakes (a wrong number in the transcript is wrong in the
+  caption too). `<name>_clips.txt` says why each clip was chosen.
+- First run downloads the model (about 8 GB, pinned to one revision) into
+  `~/.cache/prod/models/huggingface`; afterwards it loads in about 8 s.
+  Measured on the RTX 3050 with a 1-minute talk: Whisper 64-74 s, picking
+  25-40 s, cutting a few seconds per clip. The picker takes about 30 s per
+  4,500 characters of transcript (a 20-minute talk: about 5 minutes).
 
 ### Cleaning up sound
 
@@ -656,7 +699,7 @@ Scripts, from this folder:
 install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/prod-post wsl/prod-gallery wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
 install -D -m 644 wsl/gallery.html -t ~/.local/share/prod/                                                    # on WSL
-install -D -m 644 wsl/prod_ai.py wsl/prod_rife.py wsl/prod_tts.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
+install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_rife.py wsl/prod_tts.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
 install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer prod-post.timer   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```

@@ -82,6 +82,8 @@ After editing a `.srt`, `prod burn <project> <file.srt>` checks it and burns it 
 `prod ai denoise|loudness <project>` cleans speech and evens the level (-14 LUFS).
 `prod ai smooth <project> [FPS=60|SLOW=4]` adds in-between frames (smoother motion or
 slow motion); `prod ai vupscale <project> [SCALE=2]` enlarges short video (up to 4K).
+`prod ai clips <project> [CLIPS=3] [FIT=blur|crop]` cuts a long video into short 9:16
+clips of its best moments (picked offline by a small model), subtitles burned in.
 `prod tts <project> <script.txt> [VOICE=name]` makes a Thai voice-over (.wav, .mp3,
 .srt); `prod voice <name> <sample> 'exact words'` copies a voice from 3-12 s of speech.
 `prod social <project> [TITLE='...']` makes 9:16, 1:1, 4:5 and 16:9 versions

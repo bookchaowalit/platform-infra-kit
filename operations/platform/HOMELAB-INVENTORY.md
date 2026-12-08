@@ -350,10 +350,12 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
 - `~/.local/bin/prod-ai`: AI tools on the GPU (Whisper subtitles and burning
   edited ones, Real-ESRGAN
   upscale of images and video, RIFE in-between frames for smoother motion,
-  rembg cut-out, ffmpeg denoise and loudness) from
+  rembg cut-out, ffmpeg denoise and loudness, short 9:16 clips of a long
+  video picked by Qwen3-4B-Instruct in 4-bit) from
   `~/.local/share/prod/ai-venv`, and the Thai voice-over (F5-TTS-THAI) from
   `~/.local/share/prod/tts-venv` (both installed by `ai-setup`); models in
-  `~/.cache/prod/models` (about 5.5 GB); voices in `~/art/voices/<name>/`.
+  `~/.cache/prod/models` (about 13.5 GB with the clip picker); voices in
+  `~/art/voices/<name>/`.
 - `~/.local/share/prod/jobs/social.sh` and `~/.local/bin/prod-brand`: social
   formats (9:16, 1:1, 4:5, 16:9) with logo and title; brand kits in
   `~/art/brand/<name>/`.

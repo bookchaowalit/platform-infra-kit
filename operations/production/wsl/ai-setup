@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Install the AI tools used by prod-ai (subtitles, upscale, background removal,
-# Thai voice-over) into their own Python environments on WSL. Safe to run again.
+# Thai voice-over, the clip picker) into their own Python environments on WSL. Safe to run again.
 #   ai-setup            install or update the venv and download the models
 #   ai-setup --check    show versions, the GPU each tool sees, and model files
 # Venvs:  ~/.local/share/prod/ai-venv   (Python 3.12, managed by uv)
 #         ~/.local/share/prod/tts-venv  (F5-TTS; its pins clash with the tools above)
-# Models: ~/.cache/prod/models          (Whisper, Real-ESRGAN, rembg, RIFE, F5-TTS-THAI, Vocos)
+# Models: ~/.cache/prod/models          (Whisper, Real-ESRGAN, rembg, RIFE, F5-TTS-THAI, Vocos,
+#                                         Qwen3-4B-Instruct for clips: about 8 GB, on first use)
 set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH"
 VENV="$HOME/.local/share/prod/ai-venv"
@@ -17,7 +18,8 @@ TORCH_INDEX="${TORCH_INDEX:-https://download.pytorch.org/whl/cu129}"
 check() {
   "$PY" - <<'EOF'
 import importlib.metadata as md
-for p in ("torch", "faster-whisper", "ctranslate2", "onnxruntime-gpu", "rembg", "spandrel"):
+for p in ("torch", "faster-whisper", "ctranslate2", "onnxruntime-gpu", "rembg", "spandrel",
+          "transformers", "bitsandbytes", "pythainlp"):
     try:
         print(f"{p:16} {md.version(p)}")
     except md.PackageNotFoundError:
@@ -43,6 +45,9 @@ mkdir -p "$(dirname "$VENV")" "$MODELS"
 # onnxruntime-gpu 1.27 and later need CUDA 13, so rembg gets 1.26.
 uv pip install --python "$PY" --index-url "$TORCH_INDEX" torch torchvision
 uv pip install --python "$PY" faster-whisper "rembg[gpu]" "onnxruntime-gpu==1.26.*" spandrel pillow numpy
+# clips: a small language model in 4-bit picks the moments; PyThaiNLP keeps subtitle
+# lines from breaking inside a Thai word (subs and burn use it too).
+uv pip install --python "$PY" transformers accelerate bitsandbytes pythainlp
 
 # Thai voice-over: F5-TTS without its web UI and training extras (gradio, bitsandbytes,
 # torchcodec: its wheels need CUDA 13; prod_tts.py reads audio with soundfile instead).
