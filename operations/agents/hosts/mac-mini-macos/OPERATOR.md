@@ -95,6 +95,9 @@ sets one on the YouTube upload.
 tagged by mood and style offline; `prod music find calm piano` searches it;
 `prod ai music <project> [MOOD='calm piano'|TRACK=name] [START=end]` lays a track under
 each video, lower while someone speaks, with a credits `.txt`.
+`prod ai captions <project> [STYLE=karaoke|pop|word] [POS=..] [COLOR=#..]` burns animated
+captions in, the spoken word in colour; a fixed `<name>.srt` pushed into the project is used
+instead of Whisper.
 `prod tts <project> <script.txt> [VOICE=name]` makes a Thai voice-over (.wav, .mp3,
 .srt); `prod voice <name> <sample> 'exact words'` copies a voice from 3-12 s of speech.
 `prod social <project> [TITLE='...']` makes 9:16, 1:1, 4:5 and 16:9 versions

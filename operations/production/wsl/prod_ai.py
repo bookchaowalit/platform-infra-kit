@@ -29,6 +29,9 @@
   prod-ai thumb   <input> <out>   YouTube thumbnails (1280x720) from the best
                                   frames, with a big title and the brand logo
                                   (prod_thumb.py; TITLE, COUNT=3, AT, SIDE)
+  prod-ai captions <input> <out>  animated captions burned in, each word lit
+                                  up as it is spoken (prod_captions.py; STYLE,
+                                  POS, COLOR, SIZE, MAXCHARS, WORDS)
   prod-ai music   <input> <out>   background music under each video or
                                   voice-over, lower while someone speaks
                                   (prod_music.py; TRACK, MOOD, LEVEL, DUCK)
@@ -1193,6 +1196,7 @@ TOOLS = {
     "reframe": lambda src, out: __import__("prod_reframe").reframe(src, out),
     "thumb": lambda src, out: __import__("prod_thumb").thumb(src, out),
     "music": lambda src, out: __import__("prod_music").music(src, out),
+    "captions": lambda src, out: __import__("prod_captions").captions(src, out),
 }
 
 
@@ -1212,7 +1216,7 @@ def main():
         sys.exit(f"input not found: {src}")
     if tool != "voice":
         pathlib.Path(out).mkdir(parents=True, exist_ok=True)
-    if tool in ("subs", "rmbg", "voice", "clips"):
+    if tool in ("subs", "rmbg", "voice", "clips", "captions"):
         import onnxruntime  # used by rembg and by Whisper's voice detection
 
         onnxruntime.set_default_logger_severity(
