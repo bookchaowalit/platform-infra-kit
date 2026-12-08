@@ -404,8 +404,13 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
 - [x] Every scheduled job reports to the uptime monitor (2026-12-07: `job-heartbeat` for host-config-backup, offsite-backup, prod-storage and solo-empire-snapshot; see `operations/platform/job-heartbeat/`).
 - [x] Host firewall rules: NFS/rpcbind only from the other node; netdata
       (`19999`) only over Tailscale.
-- [ ] Proxmox host policy is still `ACCEPT`; restrict `22`/`8006` to admin
-      sources once admin addresses are fixed.
+- [x] Proxmox SSH `22`, web UI `8006` and SPICE proxy `3128` only from the
+      LAN devices in ipset `admin` (`cluster.fw`: both nodes, the Mac mini
+      `.55`, and `.4`, `.5`, `.56`, `.150`) and over Tailscale (`ts-input`
+      accepts `tailscale0` before the Proxmox chains), 2026-12-08. The host
+      policy stays `ACCEPT` for NFS helpers and corosync. To allow a new LAN
+      device, add it to `[IPSET admin]`. Backup of the old file:
+      `/root/cluster.fw.bak-20261208-131655` on beelink.
 - [x] Fedora: Cockpit `9090` only over Tailscale (`tailscale0` in firewalld
       zone `internal` with ssh + cockpit; removed from LAN zone
       `FedoraServer`). Registry `5000` is LAN-bound and requires TLS + login.
