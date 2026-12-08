@@ -418,10 +418,13 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
 - [x] Watch beelink `pve-root` usage: the R2 mirrors moved to `/mnt/backup-vzdump`
       on 2026-12-07 (units require that mount); watch that disk instead.
 - [ ] Turn on TOTP two-factor login for the Proxmox web UI.
-- [ ] Five archived, nearly empty Neon projects have no backup
-      (book-localcrm-prod, book-tracking-prod, trading-bot,
-      book-techspace-prod, book-project): take a one-time dump and delete
-      them, or leave them. productivity-tracking-api (`tracking`) joined the
-      nightly backup on 2026-12-06.
+- [x] Five archived, nearly empty Neon projects (book-localcrm-prod,
+      book-tracking-prod, trading-bot, book-techspace-prod, book-project):
+      dumped once on 2026-12-08 (`pg_dump` 17, checked with `pg_restore`,
+      age-encrypted with the nightly-backup key) to R2
+      `db-backups/archive/neon-retired-2026-12-08/<project>/<db>.dump.age`
+      (no lifecycle rule on `archive/`), then deleted from Neon (recoverable
+      there until 2026-12-15). productivity-tracking-api (`tracking`) joined
+      the nightly backup on 2026-12-06.
 
 See [Homelab Plan](HOMELAB-PLAN.md).
