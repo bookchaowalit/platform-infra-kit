@@ -251,7 +251,12 @@ must be rendered and reviewed for this cluster before use.
 ## Remaining safety gates
 
 - [x] Confirm the VM address is private and not forwarded from the router.
-- [ ] Confirm host firewall and VM firewall rules allow only the admin LAN.
+- [x] Confirm host firewall and VM firewall rules allow only the admin LAN.
+      Checked 2026-12-09: host SSH/web UI/SPICE accept only ipset `admin` and
+      Tailscale; NFS/rpcbind only from the other node. VM 114 is retired. The
+      remaining guests (CT 110, VM 130, 201, 202) drop inbound by default, take
+      SSH only from their host, and open only their service port to the LAN
+      (SMB 445 on CT 110, Minecraft 25565 on VM 130).
 - [x] Apply staged VM 114 guest firewall allowlist: LAN `22/80/443/6443`; external `10250` and NodePorts filtered.
 - [x] Decide whether ingress is HTTP-only for the lab or uses a local CA.
 - [x] Decide where homelab backups will live: encrypted copies on Fedora
