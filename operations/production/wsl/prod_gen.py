@@ -103,7 +103,9 @@ def prompts(src):
 
 def translate(items):
     """English for each prompt; Thai ones go through the language model."""
-    if os.environ.get("TRANSLATE", "1") == "0" or not any(THAI.search(p) for p in items):
+    if os.environ.get("TRANSLATE", "1") == "0" or not any(
+        THAI.search(p) for p in items
+    ):
         return list(items)
     import torch
 
@@ -115,9 +117,13 @@ def translate(items):
         if not THAI.search(p):
             out.append(p)
             continue
-        en = " ".join(ask(tok, model, TRANSLATE_PROMPT.format(text=p)).split()).strip("\"' ")
+        en = " ".join(ask(tok, model, TRANSLATE_PROMPT.format(text=p)).split()).strip(
+            "\"' "
+        )
         if not en or THAI.search(en):
-            sys.exit(f"could not put the prompt into English: {p}\n  (answer: {en!r}; write it in English or use TRANSLATE=0)")
+            sys.exit(
+                f"could not put the prompt into English: {p}\n  (answer: {en!r}; write it in English or use TRANSLATE=0)"
+            )
         print(f"PROMPT {p}\n  -> {en}", flush=True)
         out.append(en)
     del model, tok
@@ -128,7 +134,11 @@ def translate(items):
 
 def load_pipeline():
     import torch
-    from diffusers import AutoencoderKL, DPMSolverMultistepScheduler, StableDiffusionXLPipeline
+    from diffusers import (
+        AutoencoderKL,
+        DPMSolverMultistepScheduler,
+        StableDiffusionXLPipeline,
+    )
     from diffusers.utils import logging as diffusers_logging
     from huggingface_hub.utils import logging as hub_logging
 
@@ -137,7 +147,11 @@ def load_pipeline():
     t0 = time.time()
     vae = AutoencoderKL.from_pretrained(VAE, revision=VAE_REV, dtype=torch.float16)
     pipe = StableDiffusionXLPipeline.from_pretrained(
-        MODEL, revision=MODEL_REV, vae=vae, dtype=torch.float16, variant="fp16",
+        MODEL,
+        revision=MODEL_REV,
+        vae=vae,
+        dtype=torch.float16,
+        variant="fp16",
         use_safetensors=True,
     )
     pipe.scheduler = DPMSolverMultistepScheduler.from_config(
@@ -174,11 +188,18 @@ def gen(src, out):
     cfg = env_float("CFG", 6.5, 1, 15)
     seed = env_int("SEED", random.randrange(2**31))
     neg = NEGATIVE + (", " + os.environ["NEG"] if os.environ.get("NEG") else "")
-    print(f"settings: {len(items)} prompt(s) x {count}, {w}x{h}, {steps} steps, CFG {cfg}, seed {seed}", flush=True)
+    print(
+        f"settings: {len(items)} prompt(s) x {count}, {w}x{h}, {steps} steps, CFG {cfg}, seed {seed}",
+        flush=True,
+    )
 
     english = translate(items)
     pipe = load_pipeline()
-    log = [f"model: {MODEL}@{MODEL_REV[:10]}  size: {w}x{h}  steps: {steps}  cfg: {cfg}", f"negative: {neg}", ""]
+    log = [
+        f"model: {MODEL}@{MODEL_REV[:10]}  size: {w}x{h}  steps: {steps}  cfg: {cfg}",
+        f"negative: {neg}",
+        "",
+    ]
     made = 0
     t_all = time.time()
     for asked, en in zip(items, english):
@@ -189,8 +210,12 @@ def gen(src, out):
             s = seed + made
             t0 = time.time()
             image = pipe(
-                prompt=en, negative_prompt=neg, width=w, height=h,
-                num_inference_steps=steps, guidance_scale=cfg,
+                prompt=en,
+                negative_prompt=neg,
+                width=w,
+                height=h,
+                num_inference_steps=steps,
+                guidance_scale=cfg,
                 generator=torch.Generator("cpu").manual_seed(s),
             ).images[0]
             name = f"{slug(en)}_{s}.png"
@@ -199,11 +224,19 @@ def gen(src, out):
             if en != asked:
                 meta.add_itxt("prompt_original", asked)
             meta.add_text("negative", neg)
-            meta.add_text("settings", f"model={MODEL} seed={s} size={w}x{h} steps={steps} cfg={cfg}")
+            meta.add_text(
+                "settings",
+                f"model={MODEL} seed={s} size={w}x{h} steps={steps} cfg={cfg}",
+            )
             image.save(out / name, pnginfo=meta)
             made += 1
             log.append(f"  {name}  seed {s}")
-            print(f"[{made}/{len(items) * count}] {name} in {time.time() - t0:.0f}s", flush=True)
+            print(
+                f"[{made}/{len(items) * count}] {name} in {time.time() - t0:.0f}s",
+                flush=True,
+            )
         log.append("")
     (out / "gen.txt").write_text("\n".join(log), encoding="utf-8")
-    print(f"done: {made} picture(s) in {time.time() - t_all:.0f}s; prompts and seeds in gen.txt")
+    print(
+        f"done: {made} picture(s) in {time.time() - t_all:.0f}s; prompts and seeds in gen.txt"
+    )
