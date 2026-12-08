@@ -23,6 +23,9 @@
   prod-ai clips   <input> <out>   short vertical clips of the best moments of a
                                   long video, subtitles burned in (prod_clips.py;
                                   settings there: CLIPS, MINLEN, MAXLEN, FIT, BRIEF)
+  prod-ai reframe <input> <out>   wide video made tall (9:16, 4:5 or 1:1) with a
+                                  crop that keeps the faces in the picture
+                                  (prod_reframe.py; ASPECT=9:16)
   prod-ai subcheck <file.srt|.vtt>  check an edited subtitle file (no job needed)
 
 <input> is a file or a folder (every matching file in it, not subfolders).
@@ -1180,6 +1183,7 @@ TOOLS = {
     "smooth": smooth,
     "vupscale": vupscale,
     "clips": lambda src, out: __import__("prod_clips").clips(src, out),
+    "reframe": lambda src, out: __import__("prod_reframe").reframe(src, out),
 }
 
 

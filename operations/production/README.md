@@ -40,7 +40,7 @@ prod log <job-name>                 # job log so far
 prod cancel <job-name>              # stop a waiting, scheduled or running job
 prod first <job-name>               # move a waiting or scheduled job to the front of the queue
 prod resume [job]                   # continue a stopped .blend frame range (default: latest)
-prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips> <project> [job-name] [KEY=VALUE...]
+prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe> <project> [job-name] [KEY=VALUE...]
                                     # AI, audio or video tool over ~/art/inbox/<project> (see below)
 prod tts <project> <script.txt>... [VOICE=name] [SPEED=1.0] [KEY=VALUE...]
                                     # Thai voice-over from text (see below)
@@ -95,7 +95,7 @@ On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
 - `prod-post <job>`, `auth`, `channels`, `list`, `cancel`, `--tick`: posts a
   social job straight to the Instagram, Facebook, YouTube and TikTok APIs (see
   below); `prod-post.timer` runs `--tick` every minute to send scheduled posts.
-- `prod-ai <subs|upscale|rmbg|denoise|loudness|tts|smooth|vupscale|clips> <file|folder> <out>`:
+- `prod-ai <subs|upscale|rmbg|denoise|loudness|tts|smooth|vupscale|clips|reframe> <file|folder> <out>`:
   AI, audio and video tools (see below), `prod-ai voice <sample> <folder>` makes a voice,
   usually started as job `~/.local/share/prod/jobs/ai.sh` (`TOOL=`, `PROJECT=`).
   `ai-setup` installs or updates them; `ai-setup --check` shows versions and GPU.
@@ -249,7 +249,8 @@ like any other job, and uploads to R2.
 | `loudness` | Even loudness only: one gain to the target and a -1 dBTP limiter (no compression) | `LUFS=-14` (`-16` podcasts, `-23` broadcast) | `<name>_loud.wav`, or the video |
 | `smooth` | Smoother motion: new in-between frames, RIFE v4.26 (fp16); no blend across scene cuts | `FPS=60` (up to 240; `59.94` works), `SLOW=2` (4, 8) slow motion instead, `SCENE=0.12` (`0`: never treat as a cut) | `<name>_60fps.mp4`, `<name>_slow2x.mp4` |
 | `vupscale` | Sharper, larger video, Real-ESRGAN models made for video (fp16) | `SCALE=2` (or `4`), `MODEL=anime` for drawn or cartoon video | `<name>_x2.mp4` |
-| `clips` | Short 9:16 clips of the best moments of a long video: Whisper, then Qwen3-4B-Instruct (4-bit) picks them, subtitles burned in | `CLIPS=3`, `MINLEN=15`, `MAXLEN=60`, `FIT=blur` (or `crop`), `BRIEF='...'`, `SUBS=0` | `<name>_clip01.mp4`, `.srt`, `.txt` (caption), `<name>_clips.txt` |
+| `clips` | Short 9:16 clips of the best moments of a long video: Whisper, then Qwen3-4B-Instruct (4-bit) picks them, subtitles burned in | `CLIPS=3`, `MINLEN=15`, `MAXLEN=60`, `FIT=blur` (or `face`, `crop`), `BRIEF='...'`, `SUBS=0` | `<name>_clip01.mp4`, `.srt`, `.txt` (caption), `<name>_clips.txt` |
+| `reframe` | Wide video made tall with a crop that keeps the faces in the picture (YuNet face detector, OpenCV, on the CPU) | `ASPECT=9:16` (or `4:5`, `1:1`) | `<name>_9x16.mp4` (1080x1920; `_4x5`, `_1x1`) |
 
 All tools take `ONLY='<glob>'` to process some files of the folder. Measured on
 the RTX 3050: 15 s of speech in 3 s (model load 4 s); 1280x720 to 5120x2880 in
@@ -326,6 +327,7 @@ chosen) and `interview.srt`/`.vtt` for the whole video.
 
 ```bash
 prod ai clips talk1                                  # 3 clips of 15-60 s, picture on a blurred copy
+prod ai clips talk1 FIT=face                         # crop that keeps the faces in and follows them
 prod ai clips talk1 CLIPS=5 MAXLEN=30 FIT=crop       # 5 shorter clips, middle of the picture only
 prod ai clips talk1 "BRIEF=tips only, no jokes"      # a wish for the picker
 prod ai clips talk1 --night                          # long videos: run it at night
@@ -343,7 +345,8 @@ prod ai clips talk1 --night                          # long videos: run it at ni
   a complete moment down to 60% of `MINLEN` is kept as it is. Clips longer
   than `MAXLEN` lose lines at the end.
 - `FIT=blur` puts the whole picture on a blurred, darker copy of itself;
-  `FIT=crop` keeps only the middle (no face tracking: anything at the sides is
+  `FIT=face` crops along the faces, as `reframe` below (a clip with no face
+  gets `blur`); `FIT=crop` keeps only the middle (anything at the sides is
   lost). Upright video is only scaled.
 - Subtitles in the clips: Noto Sans Thai Bold, `MAXCHARS=22` per line, at
   about a quarter of the height from the bottom, clear of the app buttons.
@@ -355,6 +358,28 @@ prod ai clips talk1 --night                          # long videos: run it at ni
   Measured on the RTX 3050 with a 1-minute talk: Whisper 64-74 s, picking
   25-40 s, cutting a few seconds per clip. The picker takes about 30 s per
   4,500 characters of transcript (a 20-minute talk: about 5 minutes).
+
+### Vertical video that follows the faces
+
+`prod ai reframe talk1` makes every wide video of the project tall,
+`interview_9x16.mp4` (1080x1920, sound kept); `ASPECT=4:5` (1080x1350) or
+`ASPECT=1:1` (1080x1080) for feed posts. `prod ai clips ... FIT=face` frames its
+clips the same way.
+
+- Each shot is framed on its own; a cut (a big change of colour between two
+  frames) starts a new one and its framing starts on its first frame.
+- Everybody in the shot fits in the frame: the frame stays still, centred on
+  them. One person moving, or people too far apart for one frame: it follows
+  the face (the biggest, nearest the camera), looking a few frames ahead so a
+  walking person stays in the middle, with a dead zone so small head moves
+  don't shake it. No
+  face, or faces in under 30% of the shot: the middle of the picture.
+- The job log lists every shot and how it was framed: check the ones that say
+  "follows the biggest" when the wrong person might be the biggest.
+- Faces: YuNet (OpenCV `FaceDetectorYN`, MIT licence, 230 KB, downloaded on
+  first use from a pinned commit and checked) on a 640-wide copy, 10 looks a
+  second, on the CPU. A 24 s 1080p test video took about 6 s in all.
+- Not done: following who is speaking (the biggest face wins), and zooming in.
 
 ### Cleaning up sound
 
@@ -699,7 +724,7 @@ Scripts, from this folder:
 install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/prod-post wsl/prod-gallery wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
 install -D -m 644 wsl/gallery.html -t ~/.local/share/prod/                                                    # on WSL
-install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_rife.py wsl/prod_tts.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
+install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_tts.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
 install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer prod-post.timer   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```
