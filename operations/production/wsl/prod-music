@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Music library in ~/art/music/ (see ~/.local/share/prod/prod_music.py).
+#   prod-music                                   list the tracks
+#   prod-music add <file>... [TAGS=a,b] [SOURCE='text']
+#   prod-music find <words>                      tracks that fit a description
+#   prod-music tag <name> [TAGS=a,b] [SOURCE='text']
+#   prod-music rm <name>
+# From the Mac: prod music [add|find|tag|rm ...]
+set -euo pipefail
+exec "$HOME/.local/bin/prod-ai" musiclib "$@"

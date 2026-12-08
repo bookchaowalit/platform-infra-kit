@@ -24,6 +24,7 @@ on WSL.
 | `~/art/scripts/examples/` | copies of [`examples/`](examples/) |
 | `~/art/renders/<project>/<shot>/v001/` | output of a versioned job `<project>/<shot>`, plus `_job.log` (and `_script.*` for `.py`/`.sh`) |
 | `~/art/renders/<YYYY-MM-DD>/<job>/` | output of a job with a plain name, same contents |
+| `~/art/music/` | music library: tracks and `library.json` (`prod music`) |
 
 ## Commands
 
@@ -40,7 +41,7 @@ prod log <job-name>                 # job log so far
 prod cancel <job-name>              # stop a waiting, scheduled or running job
 prod first <job-name>               # move a waiting or scheduled job to the front of the queue
 prod resume [job]                   # continue a stopped .blend frame range (default: latest)
-prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb> <project> [job-name] [KEY=VALUE...]
+prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music> <project> [job-name] [KEY=VALUE...]
                                     # AI, audio or video tool over ~/art/inbox/<project> (see below)
 prod tts <project> <script.txt>... [VOICE=name] [SPEED=1.0] [KEY=VALUE...]
                                     # Thai voice-over from text (see below)
@@ -52,6 +53,8 @@ prod social <project> [job-name] [KEY=VALUE...]
                                     # social formats with logo and title (see below)
 prod brand [<name> [logo.png] [font.ttf] [KEY=VALUE...]]
                                     # list or set up a brand kit
+prod music [add <audio>... [TAGS=a,b] [SOURCE='..'] | find <words> | tag <name> .. | rm <name> | retag]
+                                    # the music library (see "Background music")
 prod share [job] [hours] [--compare <older job>|prev|v001] [--title T]
                                     # expiring review link for a client (clipboard),
                                     # with a comment form (--no-comments: without)
@@ -96,7 +99,7 @@ On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
 - `prod-post <job>`, `auth`, `channels`, `list`, `cancel`, `--tick`: posts a
   social job straight to the Instagram, Facebook, YouTube and TikTok APIs (see
   below); `prod-post.timer` runs `--tick` every minute to send scheduled posts.
-- `prod-ai <subs|upscale|rmbg|denoise|loudness|tts|smooth|vupscale|clips|reframe|thumb> <file|folder> <out>`:
+- `prod-ai <subs|upscale|rmbg|denoise|loudness|tts|smooth|vupscale|clips|reframe|thumb|music> <file|folder> <out>`:
   AI, audio and video tools (see below), `prod-ai voice <sample> <folder>` makes a voice,
   usually started as job `~/.local/share/prod/jobs/ai.sh` (`TOOL=`, `PROJECT=`).
   `ai-setup` installs or updates them; `ai-setup --check` shows versions and GPU.
@@ -104,6 +107,8 @@ On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
   `prod-ai subcheck <file>` checks an edited `.srt`/`.vtt` without a job.
 - `prod-brand [<name> [KEY=VALUE...]]`: lists brand kits or writes a kit's
   `brand.env` (trims the logo's transparent border, reads the font family).
+- `prod-music [add|find|tag|rm|retag ...]`: the music library in `~/art/music/`
+  (runs `prod-ai musiclib`, so it uses the AI venv for CLAP).
 - `prod-versions [<project>[/<shot>]]`, `--latest [n]`, `--resolve <job>`: lists
   projects, shots and versions; the Mac's `ls`, `pull` and `share` use it.
 - `prod-status`: running and uploading jobs, then waiting ones in the order
@@ -253,6 +258,7 @@ like any other job, and uploads to R2.
 | `clips` | Short 9:16 clips of the best moments of a long video: Whisper, then Qwen3-4B-Instruct (4-bit) picks them, subtitles burned in | `CLIPS=3`, `MINLEN=15`, `MAXLEN=60`, `FIT=blur` (or `face`, `crop`), `BRIEF='...'`, `SUBS=0` | `<name>_clip01.mp4`, `.srt`, `.txt` (caption), `<name>_clips.txt` |
 | `reframe` | Wide video made tall with a crop that keeps the faces in the picture (YuNet face detector, OpenCV, on the CPU) | `ASPECT=9:16` (or `4:5`, `1:1`) | `<name>_9x16.mp4` (1080x1920; `_4x5`, `_1x1`) |
 | `thumb` | YouTube thumbnails from the best frames of a video (or from an image), with a big title and the brand logo | `TITLE='...'`, `COUNT=3`, `AT=12.5,40`, `SIDE=auto`, `BRAND=` | `<name>_thumb1.jpg` ... (1280x720), `<name>_thumbs.txt` |
+| `music` | Background music under each video or voice-over, lower while someone speaks; the track is named or picked from the library by description (CLAP) | `TRACK=`, `MOOD='calm piano'`, `LEVEL=-8`, `DUCK=10`, `START=0` (or `end`), `FADE=3`, `LUFS=-14` | `<name>_music.mp4` (or `.wav`), `<name>_music.txt` (track and source) |
 
 All tools take `ONLY='<glob>'` to process some files of the folder. Measured on
 the RTX 3050: 15 s of speech in 3 s (model load 4 s); 1280x720 to 5120x2880 in
@@ -411,6 +417,44 @@ prod post talk1 --to yt --thumb 2 --title '...' --now   # the video with thumbna
   still posted and `prod post list` notes why. YouTube shows custom
   thumbnails on regular videos; Shorts may show a frame instead.
 - Runs on the CPU in a few seconds.
+
+### Background music
+
+```bash
+prod music add ~/Music/bg/*.mp3 SOURCE='YouTube Audio Library'   # into the library on WSL
+prod music                                    # list: length, tags, singing, source
+prod music find calm piano                    # tracks that fit a description, best first
+prod ai music talk1 MOOD='calm piano'         # best fitting track under each video
+prod ai music talk1 TRACK=sunrise START=end   # this track, ending with the video
+prod ai music talk1 TRACK=song.mp3            # an audio file pushed into the project
+```
+
+- The library is `~/art/music/` on WSL (backed up with the rest of `~/art`).
+  `prod music add` copies the files there; each track is measured (length,
+  loudness) and listened to once by CLAP (`laion/clap-htsat-unfused`, about
+  600 MB, on the CPU, a few seconds a track) for two or more mood tags (calm,
+  upbeat, dramatic ...), style tags (piano, electronic, lo-fi hip hop ...),
+  whether it has singing, and a fingerprint that `find` and `MOOD=` match a
+  description against. Your own `TAGS=` count a little extra when they match
+  a word. A file already in the library (same bytes) is skipped. Names come
+  from the file name (Thai names become `track-xxxxxx`; the list shows the
+  original). `SOURCE=` records where it is from (licence, credit line); keep
+  only music you may use, and the job's `.txt` repeats it for the credits.
+- `prod ai music`: the speech level is measured; the music sits `LEVEL=-8` dB
+  under it in the pauses and `DUCK=10` dB lower while someone speaks (it goes
+  down 0.15 s early, ignores gaps under 0.4 s and comes back over about half a
+  second). With no speech (a silent video) the music is the sound. A short
+  track repeats with a 2 s crossfade; `START=12` starts later, `START=end`
+  uses the track's own ending. 3 s fade-out (`FADE=`), result at `LUFS=-14`;
+  the picture is copied, not re-encoded. With speech, tracks with singing are
+  left out of `MOOD=` picks unless there is nothing else.
+- Audio files in the project (a voice-over) get `<name>_music.wav`; the file
+  named in `TRACK=` is not treated as an input.
+- `prod music retag` listens to every track again after a change of model or
+  tag list. `laion/larger_clap_music` does not load in transformers 5.x (it
+  keeps its starting values and matches everything at 0); the tool stops if a
+  model loads like that.
+- Runs on the CPU: a 20 s video takes about a second once the model is loaded.
 
 ### Cleaning up sound
 
@@ -782,10 +826,10 @@ verified against the vendor's published SHA-256 lists), not apt packages.
 Scripts, from this folder:
 
 ```bash
-install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/prod-post wsl/prod-gallery wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
+install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-music wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/prod-post wsl/prod-gallery wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
 install -D -m 644 wsl/gallery.html -t ~/.local/share/prod/                                                    # on WSL
-install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_tts.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
+install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_music.py wsl/prod_tts.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
 install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer prod-post.timer   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```

@@ -91,6 +91,10 @@ keeps the faces in the picture and follows them.
 `prod ai thumb <project> [TITLE='..|..'] [COUNT=3] [AT=12.5]` makes 1280x720 YouTube
 thumbnails from the best frames, big title and brand logo; `prod post ... --thumb N`
 sets one on the YouTube upload.
+`prod music add <audio>... [SOURCE='..']` keeps background tracks in a library on WSL,
+tagged by mood and style offline; `prod music find calm piano` searches it;
+`prod ai music <project> [MOOD='calm piano'|TRACK=name] [START=end]` lays a track under
+each video, lower while someone speaks, with a credits `.txt`.
 `prod tts <project> <script.txt> [VOICE=name]` makes a Thai voice-over (.wav, .mp3,
 .srt); `prod voice <name> <sample> 'exact words'` copies a voice from 3-12 s of speech.
 `prod social <project> [TITLE='...']` makes 9:16, 1:1, 4:5 and 16:9 versions
