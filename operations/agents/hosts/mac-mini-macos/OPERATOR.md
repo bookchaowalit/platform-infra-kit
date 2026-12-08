@@ -101,6 +101,9 @@ instead of Whisper.
 `prod gen <project> 'prompt' [COUNT=4] [ASPECT=1:1|16:9|9:16|4:5] [SEED=n]` makes new
 pictures from a prompt (Stable Diffusion XL on the GPU; a Thai prompt is put into English
 first), PNGs with the prompt and seed in `gen.txt`.
+`prod video <project> 'prompt' [SECONDS=2] [ASPECT=16:9|9:16|1:1] [SEED=n]` makes a short clip
+from a prompt (Wan2.1 1.3B on the GPU, no sound); slow (about 10 min for 2 s, 26 min for 5 s),
+so queue long ones with `--night`.
 `prod tts <project> <script.txt> [VOICE=name]` makes a Thai voice-over (.wav, .mp3,
 .srt); `prod voice <name> <sample> 'exact words'` copies a voice from 3-12 s of speech.
 `prod social <project> [TITLE='...']` makes 9:16, 1:1, 4:5 and 16:9 versions

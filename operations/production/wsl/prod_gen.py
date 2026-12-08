@@ -74,7 +74,7 @@ def env_float(name, default, low, high):
     return value
 
 
-def prompts(src):
+def prompts(src, example="prod gen <project> 'a red bicycle on a beach'"):
     raw = os.environ.get("PROMPT", "").strip()
     if raw:
         items = raw.split("||")
@@ -84,7 +84,7 @@ def prompts(src):
         files = [f for f in files if not f.name.startswith((".", "_"))]
         if not files:
             sys.exit(
-                "no prompt: give one (prod gen <project> 'a red bicycle on a beach')"
+                f"no prompt: give one ({example})"
                 " or push a .txt file with one prompt per line"
             )
         items = [
@@ -101,7 +101,7 @@ def prompts(src):
     return items
 
 
-def translate(items):
+def translate(items, template=TRANSLATE_PROMPT):
     """English for each prompt; Thai ones go through the language model."""
     if os.environ.get("TRANSLATE", "1") == "0" or not any(
         THAI.search(p) for p in items
@@ -117,9 +117,7 @@ def translate(items):
         if not THAI.search(p):
             out.append(p)
             continue
-        en = " ".join(ask(tok, model, TRANSLATE_PROMPT.format(text=p)).split()).strip(
-            "\"' "
-        )
+        en = " ".join(ask(tok, model, template.format(text=p)).split()).strip("\"' ")
         if not en or THAI.search(en):
             sys.exit(
                 f"could not put the prompt into English: {p}\n  (answer: {en!r}; write it in English or use TRANSLATE=0)"
@@ -128,7 +126,7 @@ def translate(items):
         out.append(en)
     del model, tok
     gc.collect()
-    torch.cuda.empty_cache()  # room for SDXL
+    torch.cuda.empty_cache()  # room for the picture or video model
     return out
 
 

@@ -38,6 +38,9 @@
   prod-ai gen     <input> <out>   new pictures from a text prompt (Stable
                                   Diffusion XL; prod_gen.py; PROMPT, COUNT=4,
                                   ASPECT=1:1, STEPS, CFG, SEED, NEG)
+  prod-ai video   <input> <out>   short video clips from a text prompt
+                                  (Wan2.1 1.3B; prod_video.py; PROMPT, SECONDS=2,
+                                  ASPECT=16:9, COUNT=1, STEPS, CFG, SEED, NEG)
   prod-ai musiclib [...]          the music library (prod-music)
   prod-ai subcheck <file.srt|.vtt>  check an edited subtitle file (no job needed)
 
@@ -1201,6 +1204,7 @@ TOOLS = {
     "music": lambda src, out: __import__("prod_music").music(src, out),
     "captions": lambda src, out: __import__("prod_captions").captions(src, out),
     "gen": lambda src, out: __import__("prod_gen").gen(src, out),
+    "video": lambda src, out: __import__("prod_video").video(src, out),
 }
 
 

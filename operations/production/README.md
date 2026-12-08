@@ -47,6 +47,8 @@ prod tts <project> <script.txt>... [VOICE=name] [SPEED=1.0] [KEY=VALUE...]
                                     # Thai voice-over from text (see below)
 prod gen <project> 'prompt' [KEY=VALUE...]
                                     # new pictures from a text prompt, Thai or English (see below)
+prod video <project> 'prompt' [KEY=VALUE...]
+                                    # short video clips from a text prompt (see below)
 prod voice [<name> <sample> ['what it says']]
                                     # list voices, or make one from a 3-12 s recording
 prod burn <project> <edited.srt|.vtt>... [KEY=VALUE...]
@@ -252,6 +254,7 @@ like any other job, and uploads to R2.
 |---|---|---|---|
 | `subs` | Subtitles for each video or audio file, faster-whisper `large-v3` (int8 on the GPU) | `SUB_LANG=th` (default; `en`, `auto` ...), `BURN=1` also burns them into the video, `MAXCHARS=38`, `MODEL=large-v3-turbo` | `<name>.srt`, `<name>.vtt`, `<name>_subs.mp4` |
 | `gen` | New pictures from a text prompt (`prod gen`, see below) | `PROMPT`, `COUNT=4`, `ASPECT=1:1`, `STEPS=30`, `CFG=6.5`, `SEED`, `NEG`, `TRANSLATE=0` | `<words>_<seed>.png`, `gen.txt` |
+| `video` | Short video clips from a text prompt (`prod video`, see below) | `PROMPT`, `SECONDS=2`, `ASPECT=16:9`, `COUNT=1`, `STEPS=30`, `CFG=5`, `SEED`, `NEG`, `TRANSLATE=0` | `<words>_<seed>.mp4`, `video.txt` |
 | `captions` | Animated captions burned into each video: short lines, the spoken word in colour (Whisper word times, Thai cut into words by PyThaiNLP); an edited `<name>.srt` in the project is used instead | `STYLE=karaoke` (or `pop`, `word`), `POS=bottom`, `COLOR=#FFD400`, `SIZE=1`, `MAXCHARS=16` (tall) / `30` (wide), `WORDS=5`, `BRAND=` | `<name>_captions.mp4`, `<name>.srt`, `<name>.vtt` |
 | `upscale` | 4x sharper images, Real-ESRGAN x4plus (fp16, tiled) | `SCALE=2`, `TILE=384` (lower if the GPU runs out of memory) | `<name>_x4.png` |
 | `rmbg` | Transparent cut-out, rembg BiRefNet (onnxruntime on CUDA) | `RMBG_MODEL=isnet-general-use` (smaller, faster) | `<name>_cutout.png` |
@@ -485,6 +488,42 @@ prod ai upscale poster ... / prod social ...   # push the ones you keep, then as
 - Files are `<first words of the prompt>_<seed>.png`.
 - SDXL does not write readable text and is weak at hands and exact counts;
   put words on afterwards (`prod social TITLE=`, `prod ai thumb`).
+
+### Video from a prompt
+
+```bash
+prod video cat 'an orange cat walks along a temple roof at sunset, the camera slowly follows'
+prod video cat 'แมวส้มเดินบนหลังคาวัดตอนพระอาทิตย์ตก กล้องค่อยๆ เลื่อนตาม' SECONDS=5 ASPECT=9:16 --night
+prod pull cat/video                            # MP4s and video.txt
+```
+
+- Wan2.1 T2V 1.3B (Apache 2.0, commercial use allowed), offline on the GPU
+  through diffusers; about 27 GB in `~/.cache/prod/models/huggingface` (the
+  UMT5 text encoder is most of it), downloaded on the first job.
+- On the 6 GB RTX 3050: the text encoder runs once in 4-bit and is dropped,
+  then the video model streams onto the GPU a block at a time (group offload),
+  so a clip needs about 2-2.5 GB of GPU memory. Without that it filled the card
+  and the driver borrowed system memory, which made it much slower.
+- Slow: about 10 minutes for 2 s and 26 minutes for 5 s at 30 steps. The log
+  shows the step and the minutes left (`prod log cat/video`); queue long ones
+  with `--night`, and try a prompt at `SECONDS=2` before a long one.
+- `SECONDS=2` (1-5; 5 s is the model's own length), 16 frames a second, no
+  sound. `ASPECT=16:9` (832x480), `9:16` (480x832) or `1:1` (624x624): the
+  model's 480p sizes. For a sharper or smoother clip run `prod ai vupscale`
+  (2x) and `prod ai smooth` (to 30 or 60 fps) on the ones you keep; add music
+  with `prod ai music`.
+- Describe the subject, the place, what moves and how the camera moves. A Thai
+  prompt is put into English first by the same model as `prod gen`, with
+  wording for video; the log and `video.txt` show both. It can still miss a
+  word: check the English, and write the prompt in English when a detail
+  matters (`TRANSLATE=0` sends Thai as written).
+- `COUNT=1` clips per prompt (1-4), seeds seed, seed+1 ...; `SEED=` repeats a
+  clip with the same settings. `STEPS=30` (10-50), `CFG=5` (1-10), `NEG='...'`
+  adds to the model card's list of faults to avoid. `||` separates prompts;
+  with no prompt the project's `.txt` files are read, as `prod gen`.
+- Files are `<first words of the English prompt>_<seed>.mp4`. Like any 1.3B
+  model it is weak at hands, text and fast action; short, simple scenes come
+  out best.
 
 ### Background music
 
@@ -897,7 +936,7 @@ Scripts, from this folder:
 install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-music wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/prod-post wsl/prod-gallery wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
 install -D -m 644 wsl/gallery.html -t ~/.local/share/prod/                                                    # on WSL
-install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_music.py wsl/prod_captions.py wsl/prod_gen.py wsl/prod_tts.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
+install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_music.py wsl/prod_captions.py wsl/prod_gen.py wsl/prod_video.py wsl/prod_tts.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
 install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer prod-post.timer   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```
