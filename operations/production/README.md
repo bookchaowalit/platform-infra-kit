@@ -40,7 +40,7 @@ prod log <job-name>                 # job log so far
 prod cancel <job-name>              # stop a waiting, scheduled or running job
 prod first <job-name>               # move a waiting or scheduled job to the front of the queue
 prod resume [job]                   # continue a stopped .blend frame range (default: latest)
-prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe> <project> [job-name] [KEY=VALUE...]
+prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb> <project> [job-name] [KEY=VALUE...]
                                     # AI, audio or video tool over ~/art/inbox/<project> (see below)
 prod tts <project> <script.txt>... [VOICE=name] [SPEED=1.0] [KEY=VALUE...]
                                     # Thai voice-over from text (see below)
@@ -62,7 +62,7 @@ prod clean [frames|local|inbox|versions|mac] [--days N] [--keep N] [--yes]
                                     # list what can go; deletes only with --yes (see below)
 prod restore <job>                  # copy a cleaned job (or its frames) back to WSL from R2
 prod post <project|social job> [--to ig,tiktok,fb,yt] [--caption TEXT|--caption-file FILE]
-          [--title TEXT] [--at 'YYYY-MM-DD HH:MM'|--now] [--private] [--ai] [--file STEM] [--yes]
+          [--title TEXT] [--thumb N] [--at 'YYYY-MM-DD HH:MM'|--now] [--private] [--ai] [--file STEM] [--yes]
                                     # post a social job; asks first (see below)
 prod post channels|list [--days N]|cancel <post-id>
 prod post stats [--days N] [<post-id>]  # views, likes, comments of published posts
@@ -96,7 +96,7 @@ On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
 - `prod-post <job>`, `auth`, `channels`, `list`, `cancel`, `--tick`: posts a
   social job straight to the Instagram, Facebook, YouTube and TikTok APIs (see
   below); `prod-post.timer` runs `--tick` every minute to send scheduled posts.
-- `prod-ai <subs|upscale|rmbg|denoise|loudness|tts|smooth|vupscale|clips|reframe> <file|folder> <out>`:
+- `prod-ai <subs|upscale|rmbg|denoise|loudness|tts|smooth|vupscale|clips|reframe|thumb> <file|folder> <out>`:
   AI, audio and video tools (see below), `prod-ai voice <sample> <folder>` makes a voice,
   usually started as job `~/.local/share/prod/jobs/ai.sh` (`TOOL=`, `PROJECT=`).
   `ai-setup` installs or updates them; `ai-setup --check` shows versions and GPU.
@@ -252,6 +252,7 @@ like any other job, and uploads to R2.
 | `vupscale` | Sharper, larger video, Real-ESRGAN models made for video (fp16) | `SCALE=2` (or `4`), `MODEL=anime` for drawn or cartoon video | `<name>_x2.mp4` |
 | `clips` | Short 9:16 clips of the best moments of a long video: Whisper, then Qwen3-4B-Instruct (4-bit) picks them, subtitles burned in | `CLIPS=3`, `MINLEN=15`, `MAXLEN=60`, `FIT=blur` (or `face`, `crop`), `BRIEF='...'`, `SUBS=0` | `<name>_clip01.mp4`, `.srt`, `.txt` (caption), `<name>_clips.txt` |
 | `reframe` | Wide video made tall with a crop that keeps the faces in the picture (YuNet face detector, OpenCV, on the CPU) | `ASPECT=9:16` (or `4:5`, `1:1`) | `<name>_9x16.mp4` (1080x1920; `_4x5`, `_1x1`) |
+| `thumb` | YouTube thumbnails from the best frames of a video (or from an image), with a big title and the brand logo | `TITLE='...'`, `COUNT=3`, `AT=12.5,40`, `SIDE=auto`, `BRAND=` | `<name>_thumb1.jpg` ... (1280x720), `<name>_thumbs.txt` |
 
 All tools take `ONLY='<glob>'` to process some files of the folder. Measured on
 the RTX 3050: 15 s of speech in 3 s (model load 4 s); 1280x720 to 5120x2880 in
@@ -381,6 +382,35 @@ clips the same way.
   first use from a pinned commit and checked) on a 640-wide copy, 10 looks a
   second, on the CPU. A 24 s 1080p test video took about 6 s in all.
 - Not done: following who is speaking (the biggest face wins), and zooming in.
+
+### YouTube thumbnails
+
+```bash
+prod ai thumb talk1 TITLE='ปลาหมึกมี|หัวใจ 3 ดวง!'     # 3 thumbnails per video, best first
+prod ai thumb talk1 talk1/thumb AT=12.5,40 BRAND=acme   # these seconds, another brand kit
+prod post talk1 --to yt --thumb 2 --title '...' --now   # the video with thumbnail 2
+```
+
+- Frames are taken across the video (2 a second, the first and last 3 % left
+  out) and scored on a small copy: sharp, well lit, with contrast and colour,
+  and a big face counts most (YuNet, as `reframe`). The best ones at least a
+  few seconds apart become `<name>_thumb1.jpg`, `_thumb2.jpg` ... (1280x720,
+  under 2 MB); `<name>_thumbs.txt` and the job log give each one's second.
+  `AT=12.5,40` takes those seconds instead. An image gives one thumbnail.
+- With `TITLE` (`|` starts a line; 2-3 short lines read best on a phone) the
+  face goes to one side, zoomed in when small, and the title to the other
+  over a dark fade, as large as fits; no face: the title at the bottom.
+  `SIDE=left|right|bottom` sets it. The title is drawn once and measured, so
+  it fills its space with any brand font. Font, colour and logo come from the
+  brand kit, as `prod social`; `LOGO=0` leaves the logo out.
+- Tall or square sources: the whole picture on one side over a blurred copy.
+- `prod post ... --thumb N` sets `<name>_thumbN.jpg` from the latest
+  `<project>/thumb` job as the YouTube video's thumbnail after the upload
+  (`--thumb launch/thumb/v002:1` for another job). The channel must be
+  verified (phone) for custom thumbnails; if YouTube refuses it, the video is
+  still posted and `prod post list` notes why. YouTube shows custom
+  thumbnails on regular videos; Shorts may show a frame instead.
+- Runs on the CPU in a few seconds.
 
 ### Cleaning up sound
 
@@ -755,7 +785,7 @@ Scripts, from this folder:
 install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/prod-post wsl/prod-gallery wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
 install -D -m 644 wsl/gallery.html -t ~/.local/share/prod/                                                    # on WSL
-install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_tts.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
+install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_tts.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
 install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer prod-post.timer   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```
