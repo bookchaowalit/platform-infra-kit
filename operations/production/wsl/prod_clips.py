@@ -18,7 +18,9 @@ Settings (prod ai clips <project> KEY=VALUE):
                  of it is kept as it is, never padded with the lines around it
   MAXLEN=60      longest clip in seconds (10-180, more than MINLEN)
   FIT=blur       how a wide picture fills the tall frame: blur (whole picture on
-                 a blurred copy of itself) or crop (the middle only, sides cut)
+                 a blurred copy of itself), face (a crop that keeps the faces in the
+                 picture and follows them, prod_reframe.py; a clip with no face
+                 gets blur) or crop (the middle only, sides cut)
   SUBS=1         0 = no subtitles burned in (the .srt files are still written)
   MAXCHARS=22    characters per subtitle line in the clips
   SUB_LANG=th    language spoken (en, ja, auto ...); MODEL=large-v3 Whisper model
@@ -66,8 +68,8 @@ def settings():
     }
     if s["maxlen"] <= s["minlen"]:
         sys.exit(f"MAXLEN ({s['maxlen']}) must be more than MINLEN ({s['minlen']})")
-    if s["fit"] not in ("blur", "crop"):
-        sys.exit(f"FIT must be blur or crop: {s['fit']}")
+    if s["fit"] not in ("blur", "face", "crop"):
+        sys.exit(f"FIT must be blur, face or crop: {s['fit']}")
     if s["subs"] not in ("0", "1"):
         sys.exit(f"SUBS must be 0 or 1: {s['subs']}")
     return s
@@ -329,19 +331,34 @@ def clip_cues(all_cues, t0, t1):
     return out
 
 
+BLUR = (
+    f"[0:v]split[a][b];[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
+    f"boxblur=30:3,eq=brightness=-0.08[bg];[b]scale={W}:{H}:force_original_aspect_ratio=decrease[fg];"
+    "[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1"
+)
+
+
 def cut(f, t0, t1, srt, dest, s, venc):
     w, h = video_size(f)
-    if (
-        w * 16 >= h * 9 * 1.02 and s["fit"] == "blur"
-    ):  # wider than 9:16: picture on a blurred copy
-        graph = (
-            f"[0:v]split[a][b];[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
-            f"boxblur=30:3,eq=brightness=-0.08[bg];[b]scale={W}:{H}:force_original_aspect_ratio=decrease[fg];"
-            "[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1"
-        )
-    else:
-        graph = f"[0:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1"
+    wide = w * 16 >= h * 9 * 1.02  # wider than 9:16
     with tempfile.TemporaryDirectory() as tmp:
+        graph = f"[0:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1"
+        if wide and s["fit"] == "blur":  # picture on a blurred copy
+            graph = BLUR
+        elif wide and s["fit"] == "face":
+            from prod_reframe import crop_graph, plan
+
+            p = plan(f, t0, t1)
+            for n in p["notes"]:
+                print(f"    {n}", flush=True)
+            if p["faces"]:
+                graph = crop_graph(p, pathlib.Path(tmp, "rf.cmd"), W, H)
+            else:
+                print(
+                    "    no face in this clip: picture on a blurred copy instead",
+                    flush=True,
+                )
+                graph = BLUR
         if srt:
             plain = pathlib.Path(
                 tmp, "s.srt"
