@@ -6,7 +6,7 @@
 Settings come from the environment (prod tts passes KEY=VALUE):
   VOICE=<name>     a voice made with prod voice (~/art/voices/<name>); default:
                    the voice named "default", else the model's sample voice
-  SPEED=1.0        0.5-1.5; 0.8-0.9 helps when words come out wrong or rushed
+  SPEED=0.85       0.5-1.5; 1.0 reads faster but drops and blurs more words
   STEPS=32         16-64 steps per chunk (more: slower, a little cleaner)
   CFG=2.0          how closely it follows the text (1.0-4.0)
   SEED=<number>    same seed + same text = same reading (default: random, printed)
@@ -277,7 +277,9 @@ def tts(src, out):
             sys.exit("not in the project folder: " + ", ".join(sorted(missing)))
     if not scripts:
         sys.exit(f"no .txt scripts in {src}")
-    speed = env_float("SPEED", 1.0, 0.5, 1.5)
+    speed = env_float(
+        "SPEED", 0.85, 0.5, 1.5
+    )  # 1.0 was rushed: about 9 syllables a second
     steps = int(env_float("STEPS", 32, 16, 64))
     cfg = env_float("CFG", 2.0, 1.0, 4.0)
     maxchars = int(env_float("MAXCHARS", 100, 30, 200))

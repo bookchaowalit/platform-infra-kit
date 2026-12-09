@@ -45,7 +45,7 @@ prod first <job-name>               # move a waiting or scheduled job to the fro
 prod resume [job]                   # continue a stopped .blend frame range (default: latest)
 prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|assemble|edit|dub|grade> <project> [job-name] [KEY=VALUE...]
                                     # AI, audio or video tool over ~/art/inbox/<project> (see below)
-prod tts <project> <script.txt>... [VOICE=name] [SPEED=1.0] [KEY=VALUE...]
+prod tts <project> <script.txt>... [VOICE=name] [SPEED=0.85] [KEY=VALUE...]
                                     # Thai voice-over from text (see below)
 prod gen <project> 'prompt' [KEY=VALUE...]
                                     # new pictures from a text prompt, Thai or English (see below)
@@ -807,7 +807,10 @@ English words both work. About 10 s of speech takes 6-8 s on the RTX 3050.
   pause between): the model reads long text badly. Numbers become Thai words
   (`1,500` → หนึ่งพันห้าร้อย; more than 7 digits are read digit by digit, as
   for a phone number), `ๆ` repeats the word before it, and symbols are dropped.
-- `SPEED=0.9` (or 0.8) when words come out wrong or rushed; `SEED=<n>` gives
+- `SPEED=0.85` by default: at 1.0 a 33 s script came out rushed (about 9
+  syllables a second) and Whisper, listening back, got about twice as many
+  words wrong ("เต็มหมด" for "เต็มไปหมด", a dropped "เพิ่ม"); 0.85 took 38 s.
+  `SPEED=0.8` if words still come out wrong, `1.0` for faster. `SEED=<n>` gives
   the same reading again (each run prints the seed it used). `STEPS=32` and
   `CFG=2.0` rarely need changing.
 - It still misreads some words, especially rare ones and tones (in tests
