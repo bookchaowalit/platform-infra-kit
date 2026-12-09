@@ -456,8 +456,10 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
 - [x] MSI desktop Wake-on-LAN from the Mac mini (`wake-msi`), 2026-12-09.
 - [ ] MSI desktop BIOS power-on after power loss: the owner set it on 2026-12-09; not tested with a
       power cut yet.
-- [ ] Router: DHCP reservation for the MSI desktop Ethernet (MAC `34:5A:60:A2:B5:2F` → `192.168.152.13`);
-      a new address would be blocked by the Proxmox `admin` ipset.
+- [x] Router: DHCP reservation for the MSI desktop Ethernet (MAC `34:5A:60:A2:B5:2F` → `192.168.152.13`):
+      already there as binding `proxmox-pc` (left from when this PC ran Linux; same network card),
+      checked 2026-12-09 on the AIS Fibre ZTE F6107A, Local Network → LAN → DHCP Binding.
+      A new address would be blocked by the Proxmox `admin` ipset.
 - [x] Every scheduled job reports to the uptime monitor (2026-12-07: `job-heartbeat` for host-config-backup, offsite-backup, prod-storage and solo-empire-snapshot; see `operations/platform/job-heartbeat/`).
 - [x] Host firewall rules: NFS/rpcbind only from the other node; netdata
       (`19999`) only over Tailscale.
