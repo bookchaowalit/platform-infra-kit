@@ -37,7 +37,6 @@ import unicodedata
 from types import SimpleNamespace
 
 from prod_ai import (
-    MODELS,
     VIDEO,
     env_int,
     inputs,
@@ -49,6 +48,7 @@ from prod_ai import (
     thai_words,
     video_info,
     write_subs,
+    whisper_model,
 )
 
 STYLES = ("karaoke", "pop", "word")
@@ -98,8 +98,9 @@ def ass_colour(hex_rgb):
 
 def vis(text):
     """Letters as they take up room: Thai vowel and tone marks above or below a
-    letter do not count."""
-    return sum(1 for c in text.strip() if not unicodedata.combining(c))
+    letter do not count (Unicode category Mn: unicodedata.combining() is 0 for
+    most of them)."""
+    return sum(1 for c in text.strip() if unicodedata.category(c) != "Mn")
 
 
 def esc(text):
@@ -397,15 +398,8 @@ def captions(src, out):
                 print(f"{f.name}: no sound and no .srt, skipped")
                 continue
             if model is None:
-                from faster_whisper import WhisperModel
-
                 name = os.environ.get("MODEL", "large-v3")
-                model = WhisperModel(
-                    name,
-                    device="cuda",
-                    compute_type="int8_float16",
-                    download_root=str(MODELS / "whisper"),
-                )
+                model = whisper_model(name)
                 print(f"MODEL whisper {name} on cuda", flush=True)
             words, language = whisper_words(model, f, lang)
             source = f"Whisper, language {language}"

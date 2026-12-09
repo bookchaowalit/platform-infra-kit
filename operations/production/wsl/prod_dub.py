@@ -47,7 +47,16 @@ import time
 
 import numpy as np
 
-from prod_ai import AUDIO, MODELS, VIDEO, inputs, load_audio, read_subs, stamp
+from prod_ai import (
+    AUDIO,
+    MODELS,
+    VIDEO,
+    inputs,
+    load_audio,
+    read_subs,
+    stamp,
+    whisper_model,
+)
 
 LANGS = {
     "th": "Thai", "en": "English", "zh": "Chinese (Simplified)", "ja": "Japanese",
@@ -142,12 +151,7 @@ def free_gpu():
 
 def transcribe(files, src_lang):
     """{file: (language, [(start, end, text)])} from Whisper."""
-    from faster_whisper import WhisperModel
-
-    model = WhisperModel(
-        os.environ.get("MODEL", "large-v3"), device="cuda", compute_type="int8_float16",
-        download_root=str(MODELS / "whisper"),
-    )  # fmt: skip
+    model = whisper_model(os.environ.get("MODEL", "large-v3"))
     out = {}
     for f in files:
         segs, info = model.transcribe(

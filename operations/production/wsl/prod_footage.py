@@ -47,7 +47,15 @@ import time
 
 import numpy as np
 
-from prod_ai import IMAGE, MODELS, VIDEO, has_audio, load_audio, nvenc_ok, video_info
+from prod_ai import (
+    IMAGE,
+    VIDEO,
+    has_audio,
+    load_audio,
+    nvenc_ok,
+    video_info,
+    whisper_model,
+)
 
 PROD_ROOT = pathlib.Path(os.environ.get("PROD_ROOT", pathlib.Path.home() / "art"))
 ROOT = PROD_ROOT / "footage"
@@ -325,15 +333,8 @@ _whisper = None
 def speech(path, lang):
     """[[start, end, text]] of what is said, or [] (no speech found)."""
     global _whisper
-    from faster_whisper import WhisperModel
-
     if _whisper is None:
-        _whisper = WhisperModel(
-            "large-v3-turbo",
-            device="cuda",
-            compute_type="int8_float16",
-            download_root=str(MODELS / "whisper"),
-        )
+        _whisper = whisper_model("large-v3-turbo")
     segments, _info = _whisper.transcribe(
         load_audio(path),
         language=None if lang == "auto" else lang,

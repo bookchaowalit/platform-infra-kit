@@ -497,6 +497,33 @@ def burn_edited(src, out):
         sys.exit("fix the subtitle file(s) above, then run prod burn again")
 
 
+def whisper_model(name="large-v3"):
+    """faster-whisper on the GPU in float16: int8 makes Thai worse (on a Thai
+    voice-over "ประติมากรรม" came out "ปฏิมกรรม", "มีชิ้น" "มิชชิ้น") for no gain in
+    speed. int8 only when float16 does not fit in the GPU's memory."""
+    from faster_whisper import WhisperModel
+
+    try:
+        return WhisperModel(
+            name,
+            device="cuda",
+            compute_type="float16",
+            download_root=str(MODELS / "whisper"),
+        )
+    except RuntimeError as e:
+        if "memory" not in str(e).lower():
+            raise
+        print(
+            f"  (no GPU room for whisper {name} in float16: int8 instead)", flush=True
+        )
+        return WhisperModel(
+            name,
+            device="cuda",
+            compute_type="int8_float16",
+            download_root=str(MODELS / "whisper"),
+        )
+
+
 def load_audio(path):
     """16 kHz mono float32 samples, decoded by ffmpeg (handles any format it reads)."""
     import numpy as np
@@ -521,19 +548,12 @@ def load_audio(path):
 
 
 def subs(src, out):
-    from faster_whisper import WhisperModel
-
     files = inputs(src, VIDEO | AUDIO)
     lang = os.environ.get("SUB_LANG", "th")
     name = os.environ.get("MODEL", "large-v3")
     maxchars = env_int("MAXCHARS", 38)
     t0 = time.time()
-    model = WhisperModel(
-        name,
-        device="cuda",
-        compute_type="int8_float16",
-        download_root=str(MODELS / "whisper"),
-    )
+    model = whisper_model(name)
     print(
         f"MODEL whisper {name} on cuda, loaded in {time.time() - t0:.0f}s", flush=True
     )
@@ -1201,14 +1221,7 @@ def voice(sample, folder):
         shutil.copy(tmpwav, wav)
     text = os.environ.get("VOICE_TEXT", "").strip()
     if not text:
-        from faster_whisper import WhisperModel
-
-        model = WhisperModel(
-            os.environ.get("MODEL", "large-v3"),
-            device="cuda",
-            compute_type="int8_float16",
-            download_root=str(MODELS / "whisper"),
-        )
+        model = whisper_model(os.environ.get("MODEL", "large-v3"))
         segments, _info = model.transcribe(
             load_audio(wav), language="th", beam_size=5, vad_filter=False
         )
