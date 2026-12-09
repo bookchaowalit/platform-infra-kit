@@ -5,7 +5,10 @@
 Output per video: <name>_thumb1.jpg, _thumb2.jpg ... best first, and
 <name>_thumbs.txt with the second each one comes from. An image gives one
 <name>_thumb1.jpg. Frames are scored on a small copy: sharp, well lit, with
-contrast, and a big face scores higher (YuNet, as prod ai reframe). With a
+contrast, and a big face scores higher (YuNet, as prod ai reframe). A frame
+that already has a line of text on it (a burned-in title or subtitle, found by
+the PP-OCRv3 text detector, OpenCV, Apache 2.0, 2.4 MB, on the CPU) scores a
+third: the thumbnail title would land on top of it. With a
 title the face goes to one side and the title, large with an outline, to the
 other, over a dark fade; without a face the title sits at the bottom. The
 brand kit gives the font, colour and logo (as prod social).
@@ -28,9 +31,16 @@ import subprocess
 import sys
 import tempfile
 
-from prod_ai import IMAGE, VIDEO, env_int, inputs, video_info
+from prod_ai import IMAGE, MODELS, VIDEO, env_int, fetch_model, inputs, video_info
 
 W, H = 1280, 720
+PPOCR_URL = (
+    "https://github.com/opencv/opencv_zoo/raw/48b10fa505aeb51fbd127fc60a5c660040e823b7/"
+    "models/text_detection_ppocr/text_detection_en_ppocrv3_2023may.onnx"
+)
+PPOCR_SHA256 = "03f550c6b406fda8bf54bd8327815f6c7e2edd98cea02348c93d879254366587"
+TEXT_PENALTY = 0.35  # score of a frame with text on it, as a share
+RECHECK = 12  # at least this many of the best frames are checked for text
 AW = 640  # width of the copy frames are scored on
 MAX_BYTES = 2 * 2**20  # YouTube's old limit; small files load fast everywhere
 
@@ -87,6 +97,54 @@ def score(img, det):
             share = min(fw / img.shape[1], 0.3) / 0.3
             bonus = 1.6 + 1.4 * share * float(f[-1])
     return math.log1p(sharp) * light * contrast * (0.8 + 0.4 * sat) * bonus, face
+
+
+def text_detector():
+    import cv2
+
+    model = fetch_model(
+        MODELS / "ppocr" / "text_detection_en_ppocrv3_2023may.onnx",
+        PPOCR_URL,
+        PPOCR_SHA256,
+    )
+    det = cv2.dnn_TextDetectionModel_DB(str(model))
+    det.setBinaryThreshold(0.3)
+    det.setPolygonThreshold(0.5)
+    det.setMaxCandidates(200)
+    det.setUnclipRatio(2.0)
+    return det
+
+
+def text_lines(img, tdet):
+    """Lines of text on a frame: boxes at least 3 times as wide as high, found
+    with confidence 0.8 or more (rounder boxes are eyes, lamps, windows)."""
+    import cv2
+    import numpy as np
+
+    h = img.shape[0] // 32 * 32
+    tdet.setInputParams(
+        1.0 / 255.0, (img.shape[1] // 32 * 32, h), (122.68, 116.67, 104.0), False
+    )
+    boxes, conf = tdet.detect(img)
+    n = 0
+    for b, c in zip(boxes, conf):
+        _, (bw, bh), _ = cv2.minAreaRect(np.array(b, np.float32))
+        if c >= 0.8 and max(bw, bh) >= 3 * max(1.0, min(bw, bh)):
+            n += 1
+    return n
+
+
+def without_text(f, info, samples, count, tdet):
+    """The samples with the best ones checked for text: a frame with text keeps
+    TEXT_PENALTY of its score. Returns them and the times that had text."""
+    top = sorted(samples, key=lambda x: -x[1])[: max(RECHECK, count * 4)]
+    found = set()
+    out = {t: (t, s, face) for t, s, face in samples}
+    for t, s, face in top:
+        if text_lines(grab(f, info, t), tdet):
+            out[t] = (t, s * TEXT_PENALTY, face)
+            found.add(t)
+    return list(out.values()), found
 
 
 def sample(f, info, det):
@@ -325,10 +383,12 @@ def thumb(src, out):
             sys.exit(f"AT must be seconds, e.g. AT=12.5,40: {os.environ['AT']}")
     kit, logo, bdir = brand()
     det = detector(360)
+    tdet = text_detector()
     made = 0
     for f in inputs(src, VIDEO | IMAGE):
         is_video = f.suffix.lower() in VIDEO
         info = video_info(f) if is_video else None
+        texty = set()
         if is_video and (info is None or info["duration"] <= 0):
             print(f"{f.name}: no picture, skipped")
             continue
@@ -353,8 +413,17 @@ def thumb(src, out):
                 picks.append((t, one[0], one[1]))
         else:
             samples = sample(f, info, det)
+            samples, texty = without_text(f, info, samples, count, tdet)
             picks = choose(samples, count, info["duration"])
-            print(f"{f.name}: {len(samples)} frames looked at", flush=True)
+            print(
+                f"{f.name}: {len(samples)} frames looked at"
+                + (
+                    f", {len(texty)} of the best with text on them (scored lower)"
+                    if texty
+                    else ""
+                ),
+                flush=True,
+            )
         notes = []
         with tempfile.TemporaryDirectory() as tmp:
             for i, (t, s, face) in enumerate(picks, 1):
@@ -373,8 +442,10 @@ def thumb(src, out):
                     pathlib.Path(tmp),
                 )
                 where = f"{t:7.1f} s" if t is not None else "image"
-                what = ("face" if face else "no face") + (
-                    f", title {side}" if side else ""
+                what = (
+                    ("face" if face else "no face")
+                    + (f", title {side}" if side else "")
+                    + (", text already on it" if t in texty else "")
                 )
                 line = (
                     f"{dest.name}  {where}  "
@@ -393,6 +464,11 @@ def thumb(src, out):
 
 
 def sample_at(f, info, t, det):
+    return score(grab(f, info, t), det)
+
+
+def grab(f, info, t):
+    """The frame at t seconds, AW wide (BGR)."""
     import numpy as np
 
     ah = round(AW * info["h"] / info["w"] / 2) * 2
@@ -420,5 +496,4 @@ def sample_at(f, info, t, det):
         "-",
     ]
     buf = subprocess.run(cmd, check=True, capture_output=True).stdout
-    img = np.frombuffer(buf[: AW * ah * 3], np.uint8).reshape(ah, AW, 3).copy()
-    return score(img, det)
+    return np.frombuffer(buf[: AW * ah * 3], np.uint8).reshape(ah, AW, 3).copy()

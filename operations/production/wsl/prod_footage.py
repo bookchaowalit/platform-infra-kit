@@ -27,7 +27,9 @@ as a queued GPU job; searching runs on the CPU in a few seconds.
 
 Settings for the index job (environment):
   STEP=3           seconds between fingerprints inside a shot
-  SCENE=0.3        how big a picture change starts a new shot (0.1-0.9)
+  SCENE=0.3        how big a picture change starts a new shot (0.1-0.9); a
+                   crossfade counts too: the picture 1 s apart changed this
+                   much (x100) and the middle is a mix of both sides
   SPEECH=auto      write down what is said (auto, or 0 to skip)
   SPEECH_LANG=auto language of the speech (th, en or auto)
 """
@@ -287,12 +289,54 @@ def shots(path, length, scene):
         text=True,
     ).stderr
     cuts = [float(m.group(1)) for m in re.finditer(r"pts_time:([\d.]+)", out)]
+    cuts = sorted(cuts + fades(path, scene * 100))
     edges = [0.0]
     for c in cuts:
         if c - edges[-1] >= 1.0 and length - c >= 1.0:
             edges.append(c)
     edges.append(length)
     return list(itertools.pairwise(edges))
+
+
+FADE_FPS = 4  # small frames a second looked at for crossfades
+FADE_GAP = 4  # frames compared: 1 s apart
+
+
+def fades(path, thr, maxres=0.35):
+    """Seconds where one shot dissolves into the next: ffmpeg's scene score
+    compares neighbouring frames, which change little in a slow crossfade.
+    Frames 1 s apart that differ by more than thr (mean of 0-255) mark a
+    change; it is a crossfade when the frame between them is a mix of the two
+    (a pan or someone moving is not, and stays one shot). The cut goes where
+    the mix is half and half."""
+    raw = subprocess.run(
+        ["ffmpeg", "-v", "error", "-nostdin", "-i", str(path), "-an", "-vf"]
+        + [f"fps={FADE_FPS},scale=32:32", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"],
+        check=True,
+        capture_output=True,
+    ).stdout
+    fr = np.frombuffer(raw, np.uint8).reshape(-1, 32 * 32 * 3).astype(np.float32)
+    k = FADE_GAP
+    diff = np.zeros(len(fr))
+    for i in range(k, len(fr)):
+        diff[i] = np.abs(fr[i] - fr[i - k]).mean()
+
+    def mix(m, a, b):
+        ab = a - b
+        share = float(np.clip(((m - b) * ab).sum() / max((ab * ab).sum(), 1e-6), 0, 1))
+        rest = np.abs(m - (share * a + (1 - share) * b)).mean()
+        return share, rest / max(np.abs(ab).mean(), 1e-6)
+
+    out = []
+    for i in range(k, len(fr)):
+        if diff[i] < thr or diff[i] < diff[max(k, i - k) : i + k + 1].max():
+            continue
+        a, b = fr[i - k], fr[i]
+        if mix(fr[i - k // 2], a, b)[1] >= maxres:
+            continue
+        j = next(j for j in range(i - k + 1, i + 1) if mix(fr[j], a, b)[0] <= 0.5)
+        out.append((j - 0.5) / FADE_FPS)
+    return out
 
 
 def frame_times(shot_list, step):

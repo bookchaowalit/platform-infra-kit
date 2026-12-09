@@ -311,7 +311,10 @@ the RTX 3050: 15 s of speech in 3 s (model load 4 s); 1280x720 to 5120x2880 in
 
 - Subtitle lines break only at spaces or pauses: Thai has no spaces between
   words and Whisper's word timestamps are pieces of words. A stretch with no
-  space that is too long for one line is cut between Thai words (PyThaiNLP). Burned-in text uses
+  space that is too long for one line is cut between Thai words (PyThaiNLP);
+  words spelt from English (แซมเพิล, ซับสไครบ์, ไลท์ติ้ง) are not in its
+  dictionary and come out in bits, which are joined again so a line never
+  breaks inside them. Burned-in text uses
   Noto Sans Thai Bold, sized so a full line fits the width (9:16 included).
 - Whisper still misspells some Thai words (names, rare words): read the `.srt`
   before burning it in, edit it, and burn the edited file with `prod burn`.
@@ -549,8 +552,14 @@ prod post talk1 --to yt --thumb 2 --title '...' --now   # the video with thumbna
 
 - Frames are taken across the video (2 a second, the first and last 3 % left
   out) and scored on a small copy: sharp, well lit, with contrast and colour,
-  and a big face counts most (YuNet, as `reframe`). The best ones at least a
-  few seconds apart become `<name>_thumb1.jpg`, `_thumb2.jpg` ... (1280x720,
+  and a big face counts most (YuNet, as `reframe`). The best frames are then
+  checked for a line of text already on them (a burned-in title or subtitle;
+  PP-OCRv3 text detector, 2.4 MB, downloaded on first use, on the CPU): such a
+  frame keeps a third of its score, as the thumbnail title would land on top
+  of it. In a test on an 8 s video with a title over its first 3.5 s, 2 of the
+  3 thumbnails had that title before and 1 after (the video had no third
+  clean moment); `<name>_thumbs.txt` marks it "text already on it". The best
+  ones at least a few seconds apart become `<name>_thumb1.jpg`, `_thumb2.jpg` ... (1280x720,
   under 2 MB); `<name>_thumbs.txt` and the job log give each one's second.
   `AT=12.5,40` takes those seconds instead. An image gives one thumbnail.
 - With `TITLE` (`|` starts a line; 2-3 short lines read best on a phone) the
@@ -746,7 +755,10 @@ prod ai assemble promo                         # then edit as usual
   `footage/index` (it alerts the phone when done). Videos and pictures; names
   come from the file names (a Thai name becomes `clip-a1b2c3`, the list shows
   the original). The same file twice is kept once.
-- Indexing: shots are cut where the picture changes (`SCENE=0.3`), then a
+- Indexing: shots are cut where the picture changes (`SCENE=0.3`), and in the
+  middle of a crossfade (frames 1 s apart that differ a lot, with the frame
+  between them a mix of the two; a pan or someone moving is not a mix and
+  stays one shot), then a
   fingerprint is taken every 3 s inside each shot (`STEP=3`; at most 1,500 per
   clip) with SigLIP 2 (`google/siglip2-so400m-patch16-256`, about 4.5 GB,
   downloaded on first use, 2.3 GB of GPU memory). Whisper (`large-v3-turbo`,
