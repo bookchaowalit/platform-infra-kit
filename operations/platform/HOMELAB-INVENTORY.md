@@ -2,7 +2,7 @@
 title: Homelab inventory
 status: evidence
 tags: [evidence, operations]
-updated: 2026-12-07
+updated: 2026-12-10
 ---
 
 # Homelab inventory
@@ -489,14 +489,19 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
       (`19999`) only over Tailscale.
 - [x] Proxmox SSH `22`, web UI `8006` and SPICE proxy `3128` only from the
       LAN devices in ipset `admin` (`cluster.fw`: both nodes, the Mac mini
-      `.55`, the MSI desktop `.13` Ethernet and `.5` Wi-Fi, and `.4`, `.56`, `.150`) and over Tailscale (`ts-input`
+      `.55` and `.15`, the MSI desktop `.13` Ethernet and `.5` Wi-Fi, and `.4`, `.56`, `.150`) and over Tailscale (`ts-input`
       accepts `tailscale0` before the Proxmox chains), 2026-12-08. The host
       policy stays `ACCEPT` for NFS helpers and corosync. To allow a new LAN
       device, add it to `[IPSET admin]`. Backup of the old file:
       `/root/cluster.fw.bak-20261208-131655` on beelink. `.13` added 2026-12-09
       when the MSI desktop moved to Ethernet (WSL reaches the LAN through
       Windows NAT, so it shows up as the Windows address); backup
-      `/root/cluster.fw.bak-20261209-110233`.
+      `/root/cluster.fw.bak-20261209-110233`. `.15` added 2026-12-10: the Mac
+      mini now gets `.15` from DHCP instead of `.55`, so LAN SSH and the web UI
+      timed out from it (Tailscale still worked) and `wake-msi` could not send
+      from beelink. `.55` stays until a router DHCP binding pins the Mac again;
+      then drop whichever address it no longer uses. Backup
+      `/root/cluster.fw.bak-20261210-002756`.
 - [x] Fedora: Cockpit `9090` only over Tailscale (`tailscale0` in firewalld
       zone `internal` with ssh + cockpit; removed from LAN zone
       `FedoraServer`). Registry `5000` is LAN-bound and requires TLS + login.
