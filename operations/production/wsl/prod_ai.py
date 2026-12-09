@@ -38,6 +38,9 @@
   prod-ai gen     <input> <out>   new pictures from a text prompt (Stable
                                   Diffusion XL; prod_gen.py; PROMPT, COUNT=4,
                                   ASPECT=1:1, STEPS, CFG, SEED, NEG)
+  prod-ai edit    <input> <out>   change part of a picture or make it bigger
+                                  (SDXL inpainting, CLIPSeg, LaMa; prod_edit.py;
+                                  EXTEND, MASK, BOX, PROMPT, COUNT=2, POS, GROW)
   prod-ai video   <input> <out>   short video clips from a text prompt
                                   (Wan2.1 1.3B; prod_video.py; PROMPT, SECONDS=2,
                                   ASPECT=16:9, COUNT=1, STEPS, CFG, SEED, NEG)
@@ -1213,6 +1216,7 @@ TOOLS = {
     "music": lambda src, out: __import__("prod_music").music(src, out),
     "captions": lambda src, out: __import__("prod_captions").captions(src, out),
     "gen": lambda src, out: __import__("prod_gen").gen(src, out),
+    "edit": lambda src, out: __import__("prod_edit").edit(src, out),
     "video": lambda src, out: __import__("prod_video").video(src, out),
     "jumpcut": lambda src, out: __import__("prod_jumpcut").jumpcut(src, out),
     "assemble": lambda src, out: __import__("prod_assemble").assemble(src, out),
