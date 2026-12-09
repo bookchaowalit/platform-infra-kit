@@ -453,6 +453,10 @@ def proof(rgb, cmyk, profile, trim_px, bleed_px, safe_px, dest):
 # ---------------------------------------------------------------- main
 
 
+def to_px(mm, dpi):
+    return round(mm / 25.4 * dpi)
+
+
 def fmt_mm(v):
     return f"{v:g}" if abs(v - round(v)) < 0.05 else f"{v:.1f}"
 
@@ -511,9 +515,8 @@ def print_files(src, out):
                         f"  {dpi} dpi instead of {dpi_wanted:g} (a page this big; fine from viewing distance)"
                     )
                 dpis.append(dpi)
-                px = lambda mm: round(mm / 25.4 * dpi)  # noqa: E731
-                trim_px = (px(tw_mm), px(th_mm))
-                bleed_px = px(bleed)
+                trim_px = (to_px(tw_mm, dpi), to_px(th_mm, dpi))
+                bleed_px = to_px(bleed, dpi)
                 page, fit, scale, lost = lay_out(rgb, fit_wanted, trim_px, bleed_px)
                 ppi = dpi / scale if scale else 0
                 sharp = (
@@ -536,7 +539,7 @@ def print_files(src, out):
                     profile,
                     trim_px,
                     bleed_px,
-                    px(safe),
+                    to_px(safe, dpi),
                     out / f"{stem}_proof.jpg",
                 )
                 cmyk.save(
@@ -551,8 +554,10 @@ def print_files(src, out):
                     "contain": "the whole picture inside the cut, white around",
                 }[fit]
                 lines = [
-                    f"{name} -> {'portrait' if portrait else 'landscape'} {fmt_mm(tw_mm)}x{fmt_mm(th_mm)} mm"
-                    f" + {bleed:g} mm bleed, {page.width}x{page.height} px at {dpi:g} dpi",
+                    (
+                        f"{name} -> {'portrait' if portrait else 'landscape'} {fmt_mm(tw_mm)}x{fmt_mm(th_mm)} mm"
+                        f" + {bleed:g} mm bleed, {page.width}x{page.height} px at {dpi:g} dpi"
+                    ),
                     f"  fit: {fit} ({fit_note})",
                 ]
                 if fit == "cover" and max(lost) > 0.02:
