@@ -418,8 +418,9 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
   CLAP, animated word-by-word captions from Whisper word times, pauses
   and filler words cut out of talking video (Silero VAD, Whisper), clips
   joined with brand intro/outro, lower thirds and cross-fades, pictures
-  from a text prompt with Stable Diffusion XL, short video clips from a
-  text prompt with Wan2.1 1.3B) from
+  from a text prompt with Stable Diffusion XL, pictures extended or partly
+  redrawn with the SDXL inpainting model, CLIPSeg and LaMa, short video
+  clips from a text prompt with Wan2.1 1.3B) from
   `~/.local/share/prod/ai-venv`, and the Thai voice-over (F5-TTS-THAI) from
   `~/.local/share/prod/tts-venv` (both installed by `ai-setup`); models in
   `~/.cache/prod/models` (about 50 GB with the clip picker, SDXL and Wan2.1); voices in

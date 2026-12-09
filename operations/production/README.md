@@ -43,7 +43,7 @@ prod log <job-name>                 # job log so far
 prod cancel <job-name>              # stop a waiting, scheduled or running job
 prod first <job-name>               # move a waiting or scheduled job to the front of the queue
 prod resume [job]                   # continue a stopped .blend frame range (default: latest)
-prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|assemble> <project> [job-name] [KEY=VALUE...]
+prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|assemble|edit> <project> [job-name] [KEY=VALUE...]
                                     # AI, audio or video tool over ~/art/inbox/<project> (see below)
 prod tts <project> <script.txt>... [VOICE=name] [SPEED=1.0] [KEY=VALUE...]
                                     # Thai voice-over from text (see below)
@@ -285,6 +285,7 @@ like any other job, and uploads to R2.
 | Tool | Does | Settings | Output |
 |---|---|---|---|
 | `subs` | Subtitles for each video or audio file, faster-whisper `large-v3` (int8 on the GPU) | `SUB_LANG=th` (default; `en`, `auto` ...), `BURN=1` also burns them into the video, `MAXCHARS=38`, `MODEL=large-v3-turbo` | `<name>.srt`, `<name>.vtt`, `<name>_subs.mp4` |
+| `edit` | Change part of each pushed picture, or make it bigger (see "Editing pictures") | `EXTEND=9:16`, `MASK='the car'`, `BOX=x1,y1,x2,y2`, `PROMPT`, `STRENGTH=0.99`, `COUNT=2`, `POS=center`, `GROW=2`, `THRESHOLD=0.4`, `SEED` | `<name>_extend_<seed>.png`, `<name>_edit_<seed>.png` or `<name>_erase.png`, `<name>_mask.png`, `edit.txt` |
 | `gen` | New pictures from a text prompt (`prod gen`, see below) | `PROMPT`, `COUNT=4`, `ASPECT=1:1`, `STEPS=30`, `CFG=6.5`, `SEED`, `NEG`, `TRANSLATE=0` | `<words>_<seed>.png`, `gen.txt` |
 | `video` | Short video clips from a text prompt (`prod video`, see below) | `PROMPT`, `SECONDS=2`, `ASPECT=16:9`, `COUNT=1`, `STEPS=30`, `CFG=5`, `SEED`, `NEG`, `TRANSLATE=0` | `<words>_<seed>.mp4`, `video.txt` |
 | `captions` | Animated captions burned into each video: short lines, the spoken word in colour (Whisper word times, Thai cut into words by PyThaiNLP); an edited `<name>.srt` in the project is used instead | `STYLE=karaoke` (or `pop`, `word`), `POS=bottom`, `COLOR=#FFD400`, `SIZE=1`, `MAXCHARS=16` (tall) / `30` (wide), `WORDS=5`, `BRAND=` | `<name>_captions.mp4`, `<name>.srt`, `<name>.vtt` |
@@ -591,6 +592,51 @@ prod ai upscale poster ... / prod social ...   # push the ones you keep, then as
 - Files are `<first words of the prompt>_<seed>.png`.
 - SDXL does not write readable text and is weak at hands and exact counts;
   put words on afterwards (`prod social TITLE=`, `prod ai thumb`).
+
+### Editing pictures
+
+```bash
+prod push car car.png                                          # any picture, ours or from prod gen
+prod ai edit car EXTEND=9:16                                   # taller: new sky and road drawn above and below
+prod ai edit car EXTEND=25% POS=bottom                         # 25 % more on every side but the bottom
+prod ai edit car MASK='รถสีแดง'                                 # erase the red car (filled from around it)
+prod ai edit car MASK='the red car' PROMPT='a blue bicycle'    # put something else in its place
+prod ai edit car MASK='red tree' PROMPT='pink cherry blossom tree' STRENGTH=0.75  # same shape, new look
+prod ai edit car BOX=0,55,40,90                                # erase a box (percent of width and height)
+prod pull car/edit
+```
+
+- Every picture in the project is edited the same way (`ONLY=` is not
+  supported: push the ones to edit into their own project). Each job leaves
+  `<name>_mask.png`, the picture with the changed part in red, and
+  `edit.txt` with the settings, prompts and seeds. Pixels outside the
+  changed part are the original ones.
+- `EXTEND=9:16` (or `16:9`, `4:5`, `1:1` ...) makes the frame that shape
+  around the picture; `EXTEND=25%` adds that much on every side. `POS=top`
+  keeps the picture at the top (new part below), and so on. The new part is
+  drawn by the SDXL inpainting model (`COUNT=2` versions) to continue the
+  picture; a `prod gen` picture's own prompt is used, else `PROMPT=`, else a
+  neutral "same scene" prompt. The result is at most 4096 px on its long side.
+- The part to change: `MASK='words'` finds it (CLIPSeg; a Thai description
+  is put into English first), widened by `GROW=2` % so edges and shadows go
+  too; nothing found stops with a hint (`THRESHOLD=0.3` finds more).
+  `BOX=x1,y1,x2,y2` in percent, or a mask painted by hand: push
+  `<name>_mask.png` next to `<name>.png` (white = change, black = keep).
+- Without `PROMPT` the part is erased by LaMa, made for removing things:
+  seconds, on the GPU. A box that cuts through an object stretches the rest
+  of it into the gap; cover the whole thing. A shadow outside the mask stays
+  (a larger `GROW` or a `BOX`).
+- With `PROMPT` (Thai is put into English) SDXL draws it there, about 80 s
+  a version on the RTX 3050. `STRENGTH=0.99` draws something new and takes
+  its colours from around the part: good for putting a thing in, poor for a
+  thing of a very different colour. Under 0.9 it starts from what is there
+  and changes its look while keeping its shape (`STRENGTH=0.75`: the red
+  tree as a pink cherry tree, a car in another colour). Make 2-4 versions
+  and pick: some seeds give ghosts or odd fill.
+- Models (on first use, about 6 GB more next to `prod gen`'s SDXL):
+  `diffusers/stable-diffusion-xl-1.0-inpainting-0.1` (the UNet, 5.1 GB,
+  CreativeML OpenRAIL++-M), `CIDAS/clipseg-rd64-refined` (0.6 GB,
+  Apache-2.0), `Carve/LaMa-ONNX` (0.2 GB, Apache-2.0).
 
 ### Video from a prompt
 
@@ -1142,7 +1188,7 @@ Scripts, from this folder:
 install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-music wsl/prod-footage wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/prod-post wsl/prod-gallery wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
 install -D -m 644 wsl/gallery.html -t ~/.local/share/prod/                                                    # on WSL
-install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_music.py wsl/prod_captions.py wsl/prod_gen.py wsl/prod_video.py wsl/prod_jumpcut.py wsl/prod_assemble.py wsl/prod_qc.py wsl/prod_footage.py wsl/prod_tts.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh wsl/jobs/footage.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
+install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_music.py wsl/prod_captions.py wsl/prod_gen.py wsl/prod_edit.py wsl/prod_video.py wsl/prod_jumpcut.py wsl/prod_assemble.py wsl/prod_qc.py wsl/prod_footage.py wsl/prod_tts.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh wsl/jobs/footage.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
 install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer prod-post.timer   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```

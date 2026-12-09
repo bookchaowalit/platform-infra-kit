@@ -113,6 +113,9 @@ and cross-fades into `<project>_edit.mp4`, plus YouTube `chapters.txt`.
 `prod gen <project> 'prompt' [COUNT=4] [ASPECT=1:1|16:9|9:16|4:5] [SEED=n]` makes new
 pictures from a prompt (Stable Diffusion XL on the GPU; a Thai prompt is put into English
 first), PNGs with the prompt and seed in `gen.txt`.
+`prod ai edit <project> [EXTEND=9:16|25%] [MASK='the car'|BOX=..] [PROMPT='..']` edits the
+pushed pictures: EXTEND draws new sides, MASK/BOX picks a part that is erased, or redrawn as
+PROMPT (`STRENGTH=0.75` keeps its shape); a `<name>_mask.png` shows what changed.
 `prod video <project> 'prompt' [SECONDS=2] [ASPECT=16:9|9:16|1:1] [SEED=n]` makes a short clip
 from a prompt (Wan2.1 1.3B on the GPU, no sound); slow (about 10 min for 2 s, 26 min for 5 s),
 so queue long ones with `--night`.
