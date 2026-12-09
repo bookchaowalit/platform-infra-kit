@@ -14,6 +14,7 @@ plans; implementation belongs under `infra/`.
 - [Homelab Observability Runbook](HOMELAB-OBSERVABILITY-RUNBOOK.md)
 - [Homelab Plan](HOMELAB-PLAN.md)
 - [ERP and Enterprise Systems Lab Plan](ERP-LAB-PLAN.md)
+- [Emergency Runbook](EMERGENCY-RUNBOOK.md)
 - [Homelab Platform Operations](HOMELAB-PLATFORM-OPERATIONS.md)
 - [Homelab URL Catalog](HOMELAB-URL-CATALOG.md)
 - [Kubernetes Platform Readiness](KUBERNETES-PLATFORM-READINESS.md)
