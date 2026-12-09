@@ -421,8 +421,10 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
   from a text prompt with Stable Diffusion XL, pictures extended or partly
   redrawn with the SDXL inpainting model, CLIPSeg and LaMa, short video
   clips from a text prompt with Wan2.1 1.3B) from
-  `~/.local/share/prod/ai-venv`, and the Thai voice-over (F5-TTS-THAI) from
-  `~/.local/share/prod/tts-venv` (both installed by `ai-setup`); models in
+  `~/.local/share/prod/ai-venv`, the Thai voice-over (F5-TTS-THAI) from
+  `~/.local/share/prod/tts-venv`, and dubbing into 23 other languages
+  (Chatterbox Multilingual, with Whisper, Qwen3-4B and Demucs from the AI
+  venv) from `~/.local/share/prod/dub-venv` (all installed by `ai-setup`); models in
   `~/.cache/prod/models` (about 50 GB with the clip picker, SDXL and Wan2.1); voices in
   `~/art/voices/<name>/`, music library in `~/art/music/` (`prod-music`),
   footage/B-roll library in `~/art/footage/` (`prod-footage`: shots

@@ -43,7 +43,7 @@ prod log <job-name>                 # job log so far
 prod cancel <job-name>              # stop a waiting, scheduled or running job
 prod first <job-name>               # move a waiting or scheduled job to the front of the queue
 prod resume [job]                   # continue a stopped .blend frame range (default: latest)
-prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|assemble|edit> <project> [job-name] [KEY=VALUE...]
+prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|assemble|edit|dub> <project> [job-name] [KEY=VALUE...]
                                     # AI, audio or video tool over ~/art/inbox/<project> (see below)
 prod tts <project> <script.txt>... [VOICE=name] [SPEED=1.0] [KEY=VALUE...]
                                     # Thai voice-over from text (see below)
@@ -285,6 +285,7 @@ like any other job, and uploads to R2.
 | Tool | Does | Settings | Output |
 |---|---|---|---|
 | `subs` | Subtitles for each video or audio file, faster-whisper `large-v3` (int8 on the GPU) | `SUB_LANG=th` (default; `en`, `auto` ...), `BURN=1` also burns them into the video, `MAXCHARS=38`, `MODEL=large-v3-turbo` | `<name>.srt`, `<name>.vtt`, `<name>_subs.mp4` |
+| `dub` | The speech of each video or audio file in another language, in the speaker's own voice, over the original music and sounds (see "Dubbing into another language") | `TO=en`, `FROM=auto`, `VOICE=`, `MIX=replace`, `MAXSPEED=1.25`, `MODEL=large-v3`, `SEED` | `<name>_<TO>.mp4` (or `.wav`), `<name>_<TO>.srt`, `<name>_<TO>_voice.wav`, `<name>_<TO>.txt`, `dub.txt` |
 | `edit` | Change part of each pushed picture, or make it bigger (see "Editing pictures") | `EXTEND=9:16`, `MASK='the car'`, `BOX=x1,y1,x2,y2`, `PROMPT`, `STRENGTH=0.99`, `COUNT=2`, `POS=center`, `GROW=2`, `THRESHOLD=0.4`, `SEED` | `<name>_extend_<seed>.png`, `<name>_edit_<seed>.png` or `<name>_erase.png`, `<name>_mask.png`, `edit.txt` |
 | `gen` | New pictures from a text prompt (`prod gen`, see below) | `PROMPT`, `COUNT=4`, `ASPECT=1:1`, `STEPS=30`, `CFG=6.5`, `SEED`, `NEG`, `TRANSLATE=0` | `<words>_<seed>.png`, `gen.txt` |
 | `video` | Short video clips from a text prompt (`prod video`, see below) | `PROMPT`, `SECONDS=2`, `ASPECT=16:9`, `COUNT=1`, `STEPS=30`, `CFG=5`, `SEED`, `NEG`, `TRANSLATE=0` | `<words>_<seed>.mp4`, `video.txt` |
@@ -820,6 +821,53 @@ prod tts launch script.txt VOICE=book
   printed text and make the voice again with the exact words if needed.
 - Only copy voices of people who agreed to it.
 
+### Dubbing into another language
+
+```bash
+prod push trip talk.mp4                        # a video with speech (Thai or any language)
+prod ai dub trip TO=en                         # English, in the speaker's own voice
+prod ai dub trip trip/dub-ja TO=ja             # Japanese, as its own job
+prod pull trip/dub                             # talk_en.mp4, .srt, _voice.wav, .txt
+# wrong names or words? edit talk_en.srt (text only) and push it back:
+prod push trip talk_en.srt && prod ai dub trip TO=en
+```
+
+- Steps, offline on the GPU: Whisper `large-v3` writes down the speech line
+  by line (`MODEL=large-v3-turbo` is faster but mishears more Thai);
+  Qwen3-4B (the `prod gen` translator) translates, asked to keep each line
+  about as long to say; Demucs `htdemucs` splits the voice from the music and
+  other sounds; a new voice reads each line, copied from 5-12 s of the
+  speaker (or `VOICE=`, a voice made with `prod voice`); the voice goes over
+  the original background at -14 LUFS, the picture is copied untouched.
+- `TO=`: `th` (F5-TTS-THAI, as `prod tts`) or one of the 23 languages of
+  Chatterbox Multilingual (MIT): `en zh ja ko ar da de el es fi fr he hi it
+  ms nl no pl pt ru sv sw tr`. The setting is `TO`, not `LANG` (the locale).
+- Timing: each line starts where the original did. A line that runs long is
+  sped up (rubberband, at most `MAXSPEED=1.25`) and only then pushes the next
+  one later; `<name>_<TO>.txt` lists every line with the original, the
+  translation and how it was fitted ("sped up x1.14", "starts 0.4s late").
+  For Thai the length is set for F5 (about 14 letters a second, at most the
+  room it has), since F5 guesses it badly after a sample in another language.
+- `MIX=replace` (default) drops the original voice; `MIX=over` keeps it 18 dB
+  lower under the new one (news-style voice-over); the music stays as it was.
+- A fixed translation: push `<name>_<TO>.srt` back to the project (times and
+  text as the job wrote them, edited) and the next run reads those lines
+  instead of translating. Check names and places in the `.txt` first:
+  Whisper and the translator get them wrong most often.
+- Speed on the RTX 3050: a 19 s clip took about a minute (models loading
+  included). On the test (machine-made Thai speech) English, Japanese and
+  Spanish read clearly and in time; Thai from English too, but English
+  words left inside a Thai line come out garbled (write them in Thai).
+- Chatterbox adds Resemble's inaudible Perth watermark to its voice. Its
+  model (`ResembleAI/chatterbox`, about 3.2 GB, MIT) and a 35 MB word list
+  for Chinese download on first use; Demucs weights (80 MB) too.
+- Only dub people who agreed to have their voice copied.
+
+The dub voices run from a third venv, `~/.local/share/prod/dub-venv`:
+`chatterbox-tts==0.1.7` pins torch 2.6.0 (`cu124` index) and transformers
+5.2.0, so it gets them alone, installed without its gradio web UI. Demucs
+4.1.0 goes into the AI venv.
+
 The voice-over runs from its own venv, `~/.local/share/prod/tts-venv`, because
 F5-TTS pins clash with the tools above: torch and torchaudio from the same
 `cu129` index, `f5-tts==1.2.0` without its web UI and training extras (its
@@ -1188,7 +1236,7 @@ Scripts, from this folder:
 install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-music wsl/prod-footage wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/prod-post wsl/prod-gallery wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
 install -D -m 644 wsl/gallery.html -t ~/.local/share/prod/                                                    # on WSL
-install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_music.py wsl/prod_captions.py wsl/prod_gen.py wsl/prod_edit.py wsl/prod_video.py wsl/prod_jumpcut.py wsl/prod_assemble.py wsl/prod_qc.py wsl/prod_footage.py wsl/prod_tts.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh wsl/jobs/footage.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
+install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_music.py wsl/prod_captions.py wsl/prod_gen.py wsl/prod_edit.py wsl/prod_dub.py wsl/prod_dubvoice.py wsl/prod_video.py wsl/prod_jumpcut.py wsl/prod_assemble.py wsl/prod_qc.py wsl/prod_footage.py wsl/prod_tts.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh wsl/jobs/footage.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
 install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer prod-post.timer   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```
