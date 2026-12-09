@@ -98,6 +98,8 @@ each video, lower while someone speaks, with a credits `.txt`.
 `prod ai captions <project> [STYLE=karaoke|pop|word] [POS=..] [COLOR=#..]` burns animated
 captions in, the spoken word in colour; a fixed `<name>.srt` pushed into the project is used
 instead of Whisper.
+`prod ai jumpcut <project> [GAP=0.4] [PAD=0.12] [FILLERS=0] [WORDS=..]` cuts the pauses and
+filler words (เอ่อ, อ่า, อืม; um, uh) out of talking video, with a list of every cut.
 `prod gen <project> 'prompt' [COUNT=4] [ASPECT=1:1|16:9|9:16|4:5] [SEED=n]` makes new
 pictures from a prompt (Stable Diffusion XL on the GPU; a Thai prompt is put into English
 first), PNGs with the prompt and seed in `gen.txt`.

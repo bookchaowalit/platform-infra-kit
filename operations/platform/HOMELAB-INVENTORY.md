@@ -411,7 +411,8 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
   video picked by Qwen3-4B-Instruct in 4-bit, vertical crop that follows
   faces with OpenCV YuNet, YouTube thumbnails from the best frames,
   background music lowered under speech, picked from a library tagged by
-  CLAP, animated word-by-word captions from Whisper word times, pictures
+  CLAP, animated word-by-word captions from Whisper word times, pauses
+  and filler words cut out of talking video (Silero VAD, Whisper), pictures
   from a text prompt with Stable Diffusion XL, short video clips from a
   text prompt with Wan2.1 1.3B) from
   `~/.local/share/prod/ai-venv`, and the Thai voice-over (F5-TTS-THAI) from
