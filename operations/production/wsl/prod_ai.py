@@ -41,6 +41,9 @@
   prod-ai video   <input> <out>   short video clips from a text prompt
                                   (Wan2.1 1.3B; prod_video.py; PROMPT, SECONDS=2,
                                   ASPECT=16:9, COUNT=1, STEPS, CFG, SEED, NEG)
+  prod-ai jumpcut <input> <out>   talking video with the pauses and filler
+                                  words cut out: <name>_cut.mp4 and a list of
+                                  the cuts (prod_jumpcut.py; GAP, PAD, FILLERS, WORDS)
   prod-ai musiclib [...]          the music library (prod-music)
   prod-ai subcheck <file.srt|.vtt>  check an edited subtitle file (no job needed)
 
@@ -1205,6 +1208,7 @@ TOOLS = {
     "captions": lambda src, out: __import__("prod_captions").captions(src, out),
     "gen": lambda src, out: __import__("prod_gen").gen(src, out),
     "video": lambda src, out: __import__("prod_video").video(src, out),
+    "jumpcut": lambda src, out: __import__("prod_jumpcut").jumpcut(src, out),
 }
 
 
@@ -1224,7 +1228,7 @@ def main():
         sys.exit(f"input not found: {src}")
     if tool != "voice":
         pathlib.Path(out).mkdir(parents=True, exist_ok=True)
-    if tool in ("subs", "rmbg", "voice", "clips", "captions"):
+    if tool in ("subs", "rmbg", "voice", "clips", "captions", "jumpcut"):
         import onnxruntime  # used by rembg and by Whisper's voice detection
 
         onnxruntime.set_default_logger_severity(
