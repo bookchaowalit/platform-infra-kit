@@ -122,6 +122,16 @@
 #   prod restore <job>                     copy a cleaned job (or its frames) back to WSL
 #   prod comments [job|--list]             comments left on a shared job (default: the
 #                                          latest share); new ones also reach the phone
+#   prod qc <project|job> [--to ig,fb,yt,tt] [--safe] [--fresh]
+#                                          check videos and pictures before posting:
+#                                          codec, size, frame rate, length, file size, sound
+#                                          format, loudness (-14 LUFS), peaks, black start,
+#                                          shape vs name, per platform (FAIL = refused,
+#                                          WARN = goes out but worse); a project checks
+#                                          ~/art/inbox/<project>, a job its output (prod post
+#                                          runs the same checks); --safe pulls <name>_safe.jpg
+#                                          to ~/Production/qc/<target>/: tall frames with the
+#                                          parts the apps cover shaded red
 #   prod post <project|social job> [--to ig,tiktok,fb,yt] [--file STEM]
 #             [--caption TEXT|--caption-file FILE] [--title TEXT] [--thumb N]
 #             [--at 'YYYY-MM-DD HH:MM'|--now] [--private] [--ai] [--yes]
@@ -501,6 +511,44 @@ EOF
       job="$(ssh "$HOST" "~/.local/bin/prod-versions --resolve $job")"
       ssh "$HOST" "~/.local/bin/prod-comments $job"
     fi ;;
+  qc)
+    target="${1:-}"
+    [ -n "$target" ] || { echo "usage: prod qc <project|job> [--to ig,fb,yt,tt] [--safe] [--fresh]" >&2; exit 2; }
+    shift
+    args="" safe=0
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --to) [ $# -ge 2 ] || { echo "--to needs ig,fb,yt,tt" >&2; exit 2; }
+              [[ "$2" =~ ^[a-z,]+$ ]] || { echo "--to: ig,fb,yt,tt" >&2; exit 2; }
+              args+=" --to $2"; shift ;;
+        --safe) safe=1 ;;
+        --fresh) args+=" --fresh" ;;
+        *) echo "unknown: $1 (--to --safe --fresh)" >&2; exit 2 ;;
+      esac
+      shift
+    done
+    if [[ "$target" =~ ^[A-Za-z0-9._-]+$ ]] && ssh "$HOST" "[ -d ~/art/inbox/$target ]"; then
+      where="art/inbox/$target"
+    elif [[ "$target" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}/$part$ || "$target" =~ ^$part/$part(/v[0-9]{3,})?$ ]]; then
+      where="art/renders/$(ssh "$HOST" "~/.local/bin/prod-versions --resolve $target")" || exit 1
+    else
+      echo "no project ~/art/inbox/$target on WSL, and not a job (project/shot, YYYY-MM-DD/name)" >&2; exit 2
+    fi
+    echo "checking ~/$where"
+    if [ "$safe" = 1 ]; then
+      tmp="/tmp/prod-qc-$$"
+      ssh "$HOST" "~/.local/bin/prod-ai qc ~/$where$args --safe $tmp"; rc=$?
+      dest="$HOME/Production/qc/${target//\//_}"
+      mkdir -p "$dest"
+      if ssh "$HOST" "ls $tmp/*_safe.jpg" >/dev/null 2>&1; then
+        rsync -rq "$HOST:$tmp/" "$dest/" && echo "safe-area pictures: $dest" && open "$dest"
+      else
+        echo "no tall video or picture: no safe-area pictures"
+      fi
+      ssh "$HOST" "rm -rf $tmp"
+      exit "$rc"
+    fi
+    ssh "$HOST" "~/.local/bin/prod-ai qc ~/$where$args" ;;
   post)
     sub="${1:-}"
     case "$sub" in

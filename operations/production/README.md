@@ -71,6 +71,8 @@ prod restore <job>                  # copy a cleaned job (or its frames) back to
 prod post <project|social job> [--to ig,tiktok,fb,yt] [--caption TEXT|--caption-file FILE]
           [--title TEXT] [--thumb N] [--at 'YYYY-MM-DD HH:MM'|--now] [--private] [--ai] [--file STEM] [--yes]
                                     # post a social job; asks first (see below)
+prod qc <project|job> [--to ig,fb,yt,tt] [--safe] [--fresh]
+                                    # check files against each platform before posting
 prod post channels|list [--days N]|cancel <post-id>
 prod post stats [--days N] [<post-id>]  # views, likes, comments of published posts
 prod post auth meta|youtube|tiktok  # connect an account (the owner, once)
@@ -829,7 +831,8 @@ prod post stats                                         # views and likes, last 
   line (1-100 characters, no `<` or `>`).
 - Checked before anything is sent: caption length (Instagram and TikTok 2200,
   YouTube 5000, Facebook 60000), at most 30 hashtags on Instagram, the YouTube
-  title, a file each platform can use, the time.
+  title, a file each platform can use, the time, and each file against its
+  platform's limits (`prod qc`, below).
 - Each platform is tried once and on its own: one failing does not stop the
   others, and nothing is retried by itself. `prod post list` shows each part
   as `queued`, `published` (with the link), `failed` (with the platform's
@@ -839,6 +842,41 @@ prod post stats                                         # views and likes, last 
   (every minute) sends what is due and alerts the phone (`📣` with the link,
   `⚠️` with the error). `prod post cancel <id>` drops the parts not sent yet;
   a published post is deleted in the app.
+
+### Checking files before posting (QC)
+
+```bash
+prod qc launch/social                 # the latest social job: every file, every platform it suits
+prod qc talk1                         # the files pushed to ~/art/inbox/talk1
+prod qc launch/social --to ig,tt      # by Instagram's and TikTok's rules only
+prod qc launch/social --safe          # also ~/Production/qc/launch_social/<name>_safe.jpg
+```
+
+- Per file: container and codec (H.264/HEVC, 4:2:0), size in pixels, frame
+  rate (Instagram and TikTok 23-60 fps), length (Instagram and TikTok 3 s or
+  more; Reels 15 min, TikTok 10 min at most, most TikTok accounts 3 min; a
+  9:16 YouTube video over 3 min is not a Short), file size (Reels 300 MB,
+  TikTok 4 GB), sound (Instagram: AAC, 48 kHz at most), loudness (-14 LUFS is
+  what the apps play at; warns below -16.5 or above -11.5), true peak above
+  -1 dBTP, black at the start or end, the index at the start of the file
+  (faststart), and that `<name>_9x16.mp4` really is 9:16. Pictures: JPEG, 8 MB
+  and 4:5 to 1.91:1 for Instagram, 1080 on the short side.
+- A social file is judged for the platforms `prod post` would send it to;
+  other files by their shape. `FAIL` = the platform refuses it (or `prod
+  post` cannot send it), `WARN` = it goes out but looks or sounds worse. The
+  exit code is 1 when anything fails.
+- `prod post` runs the same checks on the files it is about to send: a `FAIL`
+  stops the post (listed under `not possible:`), warnings are shown under
+  `checks` and the post can still go.
+- `--safe` makes, for each tall file, three frames with the parts the apps
+  cover darkened and edged in red (top 10 %, bottom 22 %, the button column on
+  the right); look that no text or face sits there. The tool cannot read text
+  in the picture itself.
+- Results are kept in `~/.cache/prod/qc` by path, size and time, so `prod post`
+  does not measure a file again; `--fresh` measures again. About 2 s for six
+  short files (it decodes the whole file once for loudness and black).
+- Fix quiet or loud sound with `prod ai loudness <project>` (push the file
+  first), then `prod social` again.
 
 ### Views and likes
 
@@ -1007,7 +1045,7 @@ Scripts, from this folder:
 install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-music wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/prod-post wsl/prod-gallery wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
 install -D -m 644 wsl/gallery.html -t ~/.local/share/prod/                                                    # on WSL
-install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_music.py wsl/prod_captions.py wsl/prod_gen.py wsl/prod_video.py wsl/prod_jumpcut.py wsl/prod_assemble.py wsl/prod_tts.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
+install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_music.py wsl/prod_captions.py wsl/prod_gen.py wsl/prod_video.py wsl/prod_jumpcut.py wsl/prod_assemble.py wsl/prod_qc.py wsl/prod_tts.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
 install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer prod-post.timer   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```
