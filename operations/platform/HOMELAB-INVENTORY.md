@@ -37,7 +37,7 @@ hostname alias on Tailscale is `vivobook-s14-pve`.
 
 | Name | Operating system | CPU | RAM | Local disk | Role |
 |---|---|---:|---:|---:|---|
-| `beelink-me-mini-pve` (`192.168.152.10`) | Proxmox VE 9.3.1 / kernel 7.0.14-32-pve | Intel N150, 4 vCPU | 15 GiB | 931.5 GB NVMe | Proxmox node `beelink`; hosts CT 110 and VM 130; backup target |
+| `beelink-me-mini-pve` (`192.168.152.10`) | Proxmox VE 9.3.1 / kernel 7.0.14-32-pve | Intel N150, 4 vCPU | 15 GiB | 931.5 GB NVMe | Proxmox node `beelink`; hosts CT 110, VM 130, and VM 140; backup target |
 | `vivobook-s14-pve` (`192.168.152.11`) | Proxmox VE 9.3.1 / kernel 7.0.14-32-pve | AMD Ryzen 5 7535HS, 12 vCPU | 14 GiB | 476.9 GB NVMe | Proxmox node `proxmox-laptop-asus-vivobooks14`; hosts VM 201; off-host backup target for beelink; battery charge capped at 80% (`battery-charge-limit.service`) |
 | `vivobook-flip14-fedora` (`192.168.152.12`) | Fedora Linux 43 | AMD Ryzen 7 4700U, 8 vCPU | 15 GiB | 476.9 GB NVMe | Private container registry, local CI runners, encrypted backup target, Proxmox QDevice (`corosync-qnetd`) |
 | `msi-desktop-win11` (`192.168.152.13` Ethernet, DHCP) | Windows 11 Pro 26H2 (build 26300) with AtlasOS | Intel Core i5-14400F, 16 logical CPU | 61 GiB | 931.5 GB NVMe | Operator/development workstation; NVIDIA GeForce RTX 3050 6 GB (used from WSL for rendering); wired at 1 Gb/s since 2026-12-09 (Wi-Fi was `192.168.152.5`); Wake-on-LAN on in Windows (MAC `34:5A:60:A2:B5:2F`) |
@@ -54,6 +54,7 @@ Windows Tailscale device `bookchaowalit` was removed.
 |---|---|---|---|---|---|
 | 110 | `beelink-me-mini-files` | `beelink` | LXC | `192.168.152.20` | Samba file share and Time Machine target for the Mac mini |
 | 130 | `beelink-me-mini-minecraft` | `beelink` | VM, 6 GiB RAM, 32 GiB disk | `192.168.152.57` (router DHCP reservation) | Minecraft server (Docker) published through playit |
+| 140 | `beelink-me-mini-homeassistant` | `beelink` | VM, 2 vCPU, 3 GiB RAM, 32 GiB disk | `192.168.152.70` | Home Assistant OS (added 2026-12-09); controls the living-room Hisense VIDAA TV over LAN via the `vidaa_tv` custom integration (mutual-TLS client cert in `/config/certs/`); served on port 80 |
 | 201 | `vivobook-s14-freelance-dev` | `proxmox-laptop-asus-vivobooks14` | VM, 4 vCPU, 8 GiB RAM, 80 GiB disk | `10.10.10.201` (NAT on `vmbr0`) | Isolated development VM for freelance client work |
 | 202 | `vivobook-s14-erp-lab` | `proxmox-laptop-asus-vivobooks14` | VM, 4 vCPU, 6 GiB RAM (balloon min 3 GiB) + 4 GiB swap, 80 GiB disk | `10.10.10.202` (NAT on `vmbr0`; Mac alias `erp-lab` jumps via the host and forwards 8069) | ERP lab for study and consulting portfolio (added 2026-12-08): Odoo 19 (`:8069`, database `demo` with demo data) in Docker; ERPNext v16 was tried and deleted 2026-12-08 (owner tries ERPNext at work instead) under `~/erp-lab/`; random passwords in each `.env`; firewall group `client-dev`; demo data only; backed up by `weekly-guests-s14` (local) and `weekly-s14-to-beelink` (Sun 03:30 / 04:30, keep 4) |
 | 9000 | `tpl-ubuntu-2404-dev` | `proxmox-laptop-asus-vivobooks14` | VM template | — | Ubuntu 24.04 cloud-image template |
@@ -155,10 +156,10 @@ answered SSH about 1 min 20 s later, nobody signed in).
 
 | Job | Schedule | Guests | Storage | Retention |
 |---|---|---|---|---|
-| `weekly-guests` | Sun 03:30 | 110, 130 | `backup-vzdump` (beelink local disk) | keep-last 4 |
+| `weekly-guests` | Sun 03:30 | 110, 130, 140 | `backup-vzdump` (beelink local disk) | keep-last 4 |
 | `weekly-guests-s14` | Sun 03:30 | 201 | `local` on `proxmox-laptop-asus-vivobooks14` | keep-last 4 |
 | `weekly-s14-to-beelink` | Sun 04:30 | 201 | `backup-beelink` (NFS 4.2 from beelink `/mnt/backup-vzdump/from-s14`) | keep-last 4 |
-| `weekly-beelink-to-s14` | Sun 05:00 | 110, 130 | `backup-s14` (NFS 4.2 from S14 thin LV `/mnt/backup-from-beelink`, 60 GiB) | keep-last 4 |
+| `weekly-beelink-to-s14` | Sun 05:00 | 110, 130, 140 | `backup-s14` (NFS 4.2 from S14 thin LV `/mnt/backup-from-beelink`, 60 GiB) | keep-last 4 |
 
 All jobs use snapshot mode and zstd compression. Every guest therefore has one
 copy on its own node and one on a different physical machine. beelink sets
