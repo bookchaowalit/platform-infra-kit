@@ -41,7 +41,7 @@ prod log <job-name>                 # job log so far
 prod cancel <job-name>              # stop a waiting, scheduled or running job
 prod first <job-name>               # move a waiting or scheduled job to the front of the queue
 prod resume [job]                   # continue a stopped .blend frame range (default: latest)
-prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut> <project> [job-name] [KEY=VALUE...]
+prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|assemble> <project> [job-name] [KEY=VALUE...]
                                     # AI, audio or video tool over ~/art/inbox/<project> (see below)
 prod tts <project> <script.txt>... [VOICE=name] [SPEED=1.0] [KEY=VALUE...]
                                     # Thai voice-over from text (see below)
@@ -103,7 +103,7 @@ On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
 - `prod-post <job>`, `auth`, `channels`, `list`, `cancel`, `--tick`: posts a
   social job straight to the Instagram, Facebook, YouTube and TikTok APIs (see
   below); `prod-post.timer` runs `--tick` every minute to send scheduled posts.
-- `prod-ai <subs|upscale|rmbg|denoise|loudness|tts|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|gen> <file|folder> <out>`:
+- `prod-ai <subs|upscale|rmbg|denoise|loudness|tts|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|assemble|gen> <file|folder> <out>`:
   AI, audio and video tools (see below), `prod-ai voice <sample> <folder>` makes a voice,
   usually started as job `~/.local/share/prod/jobs/ai.sh` (`TOOL=`, `PROJECT=`).
   `ai-setup` installs or updates them; `ai-setup --check` shows versions and GPU.
@@ -257,6 +257,7 @@ like any other job, and uploads to R2.
 | `video` | Short video clips from a text prompt (`prod video`, see below) | `PROMPT`, `SECONDS=2`, `ASPECT=16:9`, `COUNT=1`, `STEPS=30`, `CFG=5`, `SEED`, `NEG`, `TRANSLATE=0` | `<words>_<seed>.mp4`, `video.txt` |
 | `captions` | Animated captions burned into each video: short lines, the spoken word in colour (Whisper word times, Thai cut into words by PyThaiNLP); an edited `<name>.srt` in the project is used instead | `STYLE=karaoke` (or `pop`, `word`), `POS=bottom`, `COLOR=#FFD400`, `SIZE=1`, `MAXCHARS=16` (tall) / `30` (wide), `WORDS=5`, `BRAND=` | `<name>_captions.mp4`, `<name>.srt`, `<name>.vtt` |
 | `jumpcut` | Talking video with the pauses and filler words cut out (Silero voice detection for the pauses, Whisper `large-v3-turbo` word times for เอ่อ/อ่า/อืม/um/uh); picture and sound cut at the same frames | `GAP=0.4`, `PAD=0.12`, `FILLERS=1`, `WORDS='แบบว่า|คือแบบ'`, `SUB_LANG=th`, `MODEL=large-v3-turbo` | `<name>_cut.mp4`, `<name>_cuts.txt` |
+| `assemble` | The project's clips (and pictures) joined into one video: brand intro/outro or logo cards, lower thirds, cross-fades, one size and frame rate, even loudness | `order.txt`, `ASPECT=auto`, `RES=1080`, `FIT=blur`, `XFADE=0.3`, `TRANSITION=fade`, `TITLE`, `NAME`, `INTRO=0`, `OUTRO=0`, `STILL=4`, `LUFS=-14`, `BRAND=` | `<project>_edit.mp4`, `chapters.txt`, `edit.txt` |
 | `upscale` | 4x sharper images, Real-ESRGAN x4plus (fp16, tiled) | `SCALE=2`, `TILE=384` (lower if the GPU runs out of memory) | `<name>_x4.png` |
 | `rmbg` | Transparent cut-out, rembg BiRefNet (onnxruntime on CUDA) | `RMBG_MODEL=isnet-general-use` (smaller, faster) | `<name>_cutout.png` |
 | `denoise` | Less background noise in speech (ffmpeg: 80 Hz high-pass, `afftdn` that follows the noise floor, a soft gate for the pauses), then even loudness | `NR=12` dB (6 gentle - 30 strong), `LUFS=-14` (`off`: keep the level) | `<name>_clean.wav`, or the video with its sound cleaned |
@@ -358,6 +359,48 @@ prod pull talk1/jumpcut                      # talk_cut.mp4 and talk_cuts.txt
 - `<name>_cuts.txt` lists every cut with its time in the original and why
   (`pause`, `word "อืม"`, `short sound, no word`), to find a cut that went too
   far. Run `captions` or `subs` on the cut video afterwards, not before.
+
+### Joining clips into one video (intro, outro, lower third)
+
+```bash
+prod push talk1 ~/Movies/talk.mp4 ~/Movies/broll.mp4 ~/Pictures/slide.png
+prod ai assemble talk1                         # name order, brand intro/outro, cross-fades
+prod ai assemble talk1 TITLE='ตอนที่ 1|เริ่มต้นตัดต่อ' NAME='Book Chaowalit|ผู้ก่อตั้ง'
+prod ai assemble talk1 ASPECT=9:16 XFADE=0 INTRO=0   # tall, straight cuts, no intro
+prod pull talk1/assemble                       # talk1_edit.mp4, chapters.txt, edit.txt
+```
+
+- Order: file names, or `order.txt` in the project (push it like a clip): one
+  file per line, and after it, if wanted, that clip's lower third, `|` between
+  its two lines: `talk.mp4 | Book Chaowalit | ผู้ก่อตั้ง`. Lines starting with
+  `#` are skipped.
+- Intro and outro: `intro.*` / `outro.*` in the project, else `intro.mp4` /
+  `outro.mp4` in the brand kit (`~/art/brand/<name>/`), else a 2.5 s card with
+  the kit's logo on black (`TITLE` under it on the intro); no logo and no
+  `TITLE`: none. `INTRO=0` / `OUTRO=0` leave them out.
+- Every piece is fitted to one size and frame rate: `ASPECT=auto` takes the
+  shape of the first video (or `16:9`, `9:16`, `1:1`, `4:5`), `RES=1080` the
+  short side, `FPS=` the rate (default: the first video's, at most 60). A clip
+  of another shape gets `FIT=blur` (whole picture on a blurred copy of itself),
+  `crop` or `pad`. A picture stays `STILL=4` s; a clip with no sound gets
+  silence.
+- Transitions: `XFADE=0.3` s of ffmpeg `xfade` (`TRANSITION=fade`, `fadeblack`,
+  `slideleft`, `wipeleft`, `circleopen` ...) with a matching sound cross-fade;
+  `XFADE=0` joins with straight cuts.
+- Lower third: a dark box with a bar in the brand colour (yellow when the kit
+  is white or there is none), the name in white and the second line in the
+  colour, sliding in at `LOWER_AT=1` s into the clip for `LOWER_FOR=4` s; on a
+  tall video it stays above the bottom fifth (the app's buttons). `NAME=` puts
+  one on the first clip without an `order.txt`.
+- The sound is evened out to `LUFS=-14` (`off`: as it is). NVENC, x264 when
+  NVENC fails.
+- `chapters.txt` is ready for a YouTube description: the start of each clip,
+  named after its file (rename them), first at 0:00, a clip that starts less
+  than 10 s after the last chapter joined to it (YouTube's rules; it shows
+  chapters only from 3). `edit.txt` lists every piece, where it starts and its
+  length.
+- Run `jumpcut` on talking clips first, and `music` or `captions` on the
+  joined video afterwards.
 
 ### Smoother motion and larger video
 
@@ -964,7 +1007,7 @@ Scripts, from this folder:
 install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-music wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/prod-post wsl/prod-gallery wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
 install -D -m 644 wsl/gallery.html -t ~/.local/share/prod/                                                    # on WSL
-install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_music.py wsl/prod_captions.py wsl/prod_gen.py wsl/prod_video.py wsl/prod_jumpcut.py wsl/prod_tts.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
+install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_music.py wsl/prod_captions.py wsl/prod_gen.py wsl/prod_video.py wsl/prod_jumpcut.py wsl/prod_assemble.py wsl/prod_tts.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
 install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer prod-post.timer   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```
