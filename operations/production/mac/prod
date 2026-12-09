@@ -104,6 +104,15 @@
 #                                          the music library on WSL (~/art/music): list,
 #                                          add tracks (tagged by mood and style offline),
 #                                          find one by description
+#   prod footage [add <video|picture>... [TAGS=a,b] [SOURCE=..] | find <words> [--show]
+#                 [--n 8] | use <name@start-end>... <project> [PAD=1] | tag <name> ..
+#                 | rm <name> | reindex [name]]
+#                                          the footage/B-roll library on WSL (~/art/footage):
+#                                          add indexes each shot on the GPU (queued job
+#                                          footage/index); find takes Thai or English and
+#                                          finds what the picture shows or what is said;
+#                                          --show opens a contact sheet of the hits; use cuts
+#                                          the hits into ~/art/inbox/<project> for assemble
 #   prod brand [<name> [logo.png] [font.ttf|otf] [COLOR=#RRGGBB] [LOGO_POS=tr|tl|br|bl]]
 #                                          list or set up a brand kit ("default" is used
 #                                          when a job names none)
@@ -419,6 +428,58 @@ HOOK
         for a in "$@"; do args+=" $(printf '%q' "$a")"; done
         ssh "$HOST" "~/.local/bin/prod-music $sub$args" ;;
       *) echo "usage: prod music [add <audio>... | find <words> | tag <name> TAGS=.. | rm <name> | retag]" >&2; exit 2 ;;
+    esac ;;
+  footage)
+    sub="${1:-}"
+    [ $# -gt 0 ] && shift
+    case "$sub" in
+      "") ssh "$HOST" "~/.local/bin/prod-footage" ;;
+      add)
+        args="" files=0
+        for a in "$@"; do
+          case "$a" in
+            TAGS=*|SOURCE=*) args+=" $(printf %q "$a")" ;;
+            *)
+              [ -f "$a" ] || { echo "not a file: $a" >&2; exit 2; }
+              case "$(printf %s "${a##*.}" | tr A-Z a-z)" in
+                mp4|mov|mkv|webm|m4v|png|jpg|jpeg|webp|tif|tiff|bmp) ;;
+                *) echo "not a video or picture (mp4 mov mkv webm m4v png jpg webp tif bmp): $a" >&2; exit 2 ;;
+              esac
+              ssh "$HOST" "mkdir -p ~/art/footage/_incoming"
+              rsync -h "$a" "$HOST:art/footage/_incoming/"
+              args+=" $(printf %q "$(basename "$a")")"
+              files=$((files + 1)) ;;
+          esac
+        done
+        [ "$files" -gt 0 ] || { echo "usage: prod footage add <video|picture>... [TAGS=a,b] [SOURCE=where from]" >&2; exit 2; }
+        ssh "$HOST" "~/.local/bin/prod-footage add$args" ;;
+      find)
+        show=0 args=""
+        for a in "$@"; do
+          case "$a" in
+            --show) show=1 ;;
+            *) args+=" $(printf %q "$a")" ;;
+          esac
+        done
+        [ -n "$args" ] || { echo "usage: prod footage find <words> [--show] [--n 8]" >&2; exit 2; }
+        if [ "$show" = 1 ]; then
+          tmp="/tmp/prod-footage-$$.jpg"
+          ssh "$HOST" "~/.local/bin/prod-footage find$args --sheet $tmp"
+          dest="$HOME/Production/footage/find-$(date +%Y%m%d-%H%M%S).jpg"
+          mkdir -p "$(dirname "$dest")"
+          if scp -q "$HOST:$tmp" "$dest" 2>/dev/null; then
+            ssh "$HOST" "rm -f $tmp"
+            echo "contact sheet: $dest"
+            [ -t 1 ] && open "$dest" || true
+          fi
+        else
+          ssh "$HOST" "~/.local/bin/prod-footage find$args"
+        fi ;;
+      use|tag|rm|reindex)
+        args=""
+        for a in "$@"; do args+=" $(printf %q "$a")"; done
+        ssh "$HOST" "~/.local/bin/prod-footage $sub$args" ;;
+      *) echo "usage: prod footage [add <files>... | find <words> [--show] | use <name@start-end>... <project> | tag <name> TAGS=.. | rm <name> | reindex [name]]" >&2; exit 2 ;;
     esac ;;
   brand)
     [ $# -gt 0 ] || { ssh "$HOST" "~/.local/bin/prod-brand"; exit 0; }

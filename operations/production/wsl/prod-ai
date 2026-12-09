@@ -6,6 +6,7 @@
 #   prod-ai qc <file|folder> [--to ig,fb,yt,tt] [--safe <dir>] [--fresh]
 #                                                      check files before posting (prod_qc.py)
 #   prod-ai musiclib [add|find|tag|rm ...]             the music library (prod-music)
+#   prod-ai footagelib [add|find|use|tag|rm|reindex|index ...]  the footage library (prod-footage)
 # Usually started as a queued job: prod-run ~/.local/share/prod/jobs/ai.sh <job-name>
 #   TOOL=subs PROJECT=<inbox folder> [KEY=VALUE...]   (from the Mac: prod ai ...)
 # Install or update the tools first with: ai-setup

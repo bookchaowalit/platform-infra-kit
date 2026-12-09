@@ -49,6 +49,8 @@
                                   transitions (prod_assemble.py; order.txt, ASPECT,
                                   XFADE, TITLE, NAME)
   prod-ai musiclib [...]          the music library (prod-music)
+  prod-ai footagelib [...]        the footage library (prod-footage): add, find
+                                  by words (Thai or English), use in a project
   prod-ai subcheck <file.srt|.vtt>  check an edited subtitle file (no job needed)
 
 <input> is a file or a folder (every matching file in it, not subfolders).
@@ -1220,6 +1222,9 @@ TOOLS = {
 def main():
     if len(sys.argv) >= 2 and sys.argv[1] == "musiclib":
         __import__("prod_music").cli(sys.argv[2:])
+        return
+    if len(sys.argv) >= 2 and sys.argv[1] == "footagelib":
+        __import__("prod_footage").cli(sys.argv[2:])
         return
     if len(sys.argv) >= 2 and sys.argv[1] == "qc":
         __import__("prod_qc").cli(sys.argv[2:])
