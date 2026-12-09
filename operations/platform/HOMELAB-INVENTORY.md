@@ -225,6 +225,11 @@ Other backups:
   copy is in the Mac mini login Keychain (item "restic: WSL backup on
   beelink") and an off-site copy in Infisical Cloud `/backup/offsite`
   (`RESTIC_WSL_PASSWORD`); without it the backups cannot be read.
+- Mac mini Photos originals → beelink `/mnt/backup-vzdump/mac-photos`, nightly 01:30
+  (launchd `com.bookchaowalit.mac-photos-push`, user `macphotos` with write-only `rrsync`), and
+  from there to Google Drive with the off-site job. The Time Machine share on CT 110 (`mp0`,
+  `backup=0`) is in neither the vzdump backups nor the off-site copy (checked 2026-12-10).
+  Details: `operations/platform/mac-photos-push/`.
 - Off-site copy (third copy) on Google Drive, from beelink:
   `offsite-backup.timer` nightly 06:00 runs `/usr/local/bin/offsite-backup.sh`,
   which mirrors the vzdump archives of all guests (VM 201 included, owner
