@@ -589,21 +589,60 @@ def esrgan_weights():
     return fetch_model(path, ESRGAN_URL, ESRGAN_SHA256)
 
 
-def upscale(src, out):
-    import numpy as np
-    import torch
-    from PIL import Image
+def esrgan_model():
+    """Real-ESRGAN x4plus on the GPU (fp16 when it can)."""
     from spandrel import ModelLoader
 
-    files = inputs(src, IMAGE)
-    scale = env_int("SCALE", 4, {2, 4})
-    tile = env_int("TILE", 384)
-    pad = 16
     model = ModelLoader().load_from_file(str(esrgan_weights()))
     half = model.supports_half
     model = model.cuda().eval()
     if half:
         model.model.half()
+    return model, half
+
+
+def esrgan_run(model, half, img, tile=384, pad=16):
+    """A PIL RGB picture made `model.scale` times bigger, in tiles (uint8 array)."""
+    import numpy as np
+    import torch
+
+    s = model.scale
+    rgb = np.asarray(img.convert("RGB"), dtype=np.float32) / 255.0
+    h, w, _ = rgb.shape
+    x = torch.from_numpy(rgb).permute(2, 0, 1).unsqueeze(0).cuda()
+    x = x.half() if half else x
+    result = torch.zeros(
+        (1, 3, h * s, w * s), dtype=x.dtype
+    )  # in RAM: a 4x image can outgrow 6 GB
+    with torch.inference_mode():
+        for y0 in range(0, h, tile):
+            for x0 in range(0, w, tile):
+                y1, x1 = min(y0 + tile, h), min(x0 + tile, w)
+                ya, xa = max(y0 - pad, 0), max(x0 - pad, 0)
+                yb, xb = min(y1 + pad, h), min(x1 + pad, w)
+                up = model(x[:, :, ya:yb, xa:xb])
+                oy, ox = (y0 - ya) * s, (x0 - xa) * s
+                result[:, :, y0 * s : y1 * s, x0 * s : x1 * s] = up[
+                    :, :, oy : oy + (y1 - y0) * s, ox : ox + (x1 - x0) * s
+                ].cpu()
+    arr = (
+        (result[0].float().clamp(0, 1).permute(1, 2, 0).numpy() * 255)
+        .round()
+        .astype(np.uint8)
+    )
+    del x, result
+    torch.cuda.empty_cache()
+    return arr
+
+
+def upscale(src, out):
+    import torch
+    from PIL import Image
+
+    files = inputs(src, IMAGE)
+    scale = env_int("SCALE", 4, {2, 4})
+    tile = env_int("TILE", 384)
+    model, half = esrgan_model()
     s = model.scale
     print(
         f"MODEL Real-ESRGAN x{s} on {torch.cuda.get_device_name(0)}, fp16={half}, tile {tile}",
@@ -613,30 +652,8 @@ def upscale(src, out):
         t0 = time.time()
         img = Image.open(f)
         alpha = img.getchannel("A") if "A" in img.getbands() else None
-        rgb = np.asarray(img.convert("RGB"), dtype=np.float32) / 255.0
-        h, w, _ = rgb.shape
-        x = torch.from_numpy(rgb).permute(2, 0, 1).unsqueeze(0).cuda()
-        x = x.half() if half else x
-        result = torch.zeros(
-            (1, 3, h * s, w * s), dtype=x.dtype
-        )  # in RAM: a 4x image can outgrow 6 GB
-        with torch.inference_mode():
-            for y0 in range(0, h, tile):
-                for x0 in range(0, w, tile):
-                    y1, x1 = min(y0 + tile, h), min(x0 + tile, w)
-                    ya, xa = max(y0 - pad, 0), max(x0 - pad, 0)
-                    yb, xb = min(y1 + pad, h), min(x1 + pad, w)
-                    up = model(x[:, :, ya:yb, xa:xb])
-                    oy, ox = (y0 - ya) * s, (x0 - xa) * s
-                    result[:, :, y0 * s : y1 * s, x0 * s : x1 * s] = up[
-                        :, :, oy : oy + (y1 - y0) * s, ox : ox + (x1 - x0) * s
-                    ].cpu()
-        arr = (
-            (result[0].float().clamp(0, 1).permute(1, 2, 0).numpy() * 255)
-            .round()
-            .astype(np.uint8)
-        )
-        big = Image.fromarray(arr)
+        w, h = img.size
+        big = Image.fromarray(esrgan_run(model, half, img, tile))
         if alpha is not None:
             big.putalpha(alpha.resize(big.size, Image.LANCZOS))
         if scale != s:
@@ -647,8 +664,6 @@ def upscale(src, out):
             f"{f.name}: {w}x{h} -> {big.width}x{big.height} in {time.time() - t0:.1f}s",
             flush=True,
         )
-        del x, result
-        torch.cuda.empty_cache()
 
 
 # ---------------------------------------------------------------- video: smooth motion, upscale
