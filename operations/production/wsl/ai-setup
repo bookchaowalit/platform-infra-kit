@@ -5,6 +5,7 @@
 #   ai-setup --check    show versions, the GPU each tool sees, and model files
 # Venvs:  ~/.local/share/prod/ai-venv   (Python 3.12, managed by uv)
 #         ~/.local/share/prod/tts-venv  (F5-TTS; its pins clash with the tools above)
+#         ~/.local/share/prod/dub-venv  (Chatterbox Multilingual for dub; needs torch 2.6)
 # Models: ~/.cache/prod/models          (Whisper, Real-ESRGAN, rembg, RIFE, F5-TTS-THAI, Vocos,
 #                                         Qwen3-4B-Instruct for clips: about 8 GB, YuNet faces:
 #                                         230 KB; SDXL for gen: about 7 GB; on first use)
@@ -14,6 +15,7 @@ VENV="$HOME/.local/share/prod/ai-venv"
 MODELS="$HOME/.cache/prod/models"
 PY="$VENV/bin/python"
 TTS_PY="$HOME/.local/share/prod/tts-venv/bin/python"
+DUB_PY="$HOME/.local/share/prod/dub-venv/bin/python"
 TORCH_INDEX="${TORCH_INDEX:-https://download.pytorch.org/whl/cu129}"
 
 check() {
@@ -35,6 +37,11 @@ import importlib.metadata as md
 import torch
 print("tts-venv        ", "f5-tts", md.version("f5-tts"), "torch", torch.__version__, "cuda", torch.cuda.is_available())
 EOF
+  "$DUB_PY" - <<'EOF' 2>/dev/null || echo "dub-venv         MISSING"
+import importlib.metadata as md
+import torch
+print("dub-venv        ", "chatterbox-tts", md.version("chatterbox-tts"), "torch", torch.__version__, "cuda", torch.cuda.is_available())
+EOF
   du -sh "$MODELS"/* 2>/dev/null || echo "no models yet in $MODELS"
 }
 if [ "${1:-}" = "--check" ]; then check; exit 0; fi
@@ -53,6 +60,8 @@ uv pip install --python "$PY" transformers accelerate bitsandbytes pythainlp
 uv pip install --python "$PY" opencv-python-headless
 # gen: Stable Diffusion XL through diffusers (prompts in Thai go through the clips model first).
 uv pip install --python "$PY" diffusers
+# dub: Demucs splits the voice from the music and other sounds.
+uv pip install --python "$PY" "demucs==4.1.0"
 
 # Thai voice-over: F5-TTS without its web UI and training extras (gradio, bitsandbytes,
 # torchcodec: its wheels need CUDA 13; prod_tts.py reads audio with soundfile instead).
@@ -64,4 +73,11 @@ uv pip install --python "$TTS_PY" torchdiffeq "x_transformers>=1.31.14" vocos li
   safetensors omegaconf hydra-core ema_pytorch pypinyin rjieba transformers cached_path matplotlib \
   accelerate datasets wandb pythainlp
 "$TTS_PY" "$HOME/.local/share/prod/prod_tts.py" fetch   # model files, pinned and checksummed
+# dub voices: Chatterbox Multilingual (MIT, 23 languages, copies a voice from any language).
+# It pins torch 2.6 and transformers 5.2, so it has its own venv; no gradio web UI.
+[ -x "$DUB_PY" ] || uv venv --python 3.12 "$(dirname "$(dirname "$DUB_PY")")"
+uv pip install --python "$DUB_PY" --index-url https://download.pytorch.org/whl/cu124 torch==2.6.0 torchaudio==2.6.0
+uv pip install --python "$DUB_PY" --no-deps "chatterbox-tts==0.1.7"
+uv pip install --python "$DUB_PY" "numpy<2" librosa==0.11.0 s3tokenizer transformers==5.2.0 diffusers==0.29.0 \
+  "resemble-perth>=1.0.0" conformer==0.3.2 safetensors==0.5.3 spacy-pkuseg pykakasi==2.3.0 pyloudnorm omegaconf soundfile
 check
