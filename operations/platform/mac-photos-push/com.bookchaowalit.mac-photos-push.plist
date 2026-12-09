@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Nightly copy of the Photos library originals to beelink (mac-photos-push).
+     launchd runs /usr/bin/rsync itself (no shell script) so that only /usr/bin/rsync needs
+     Full Disk Access to read the Photos library. beelink receives it as user "macphotos"
+     (forced command: rrsync -wo -no-del /mnt/backup-vzdump/mac-photos): it can only add and
+     update files, never delete or run commands. offsite-backup.sh sends that folder to Google Drive.
+     Install to ~/Library/LaunchAgents/, then: launchctl bootstrap gui/$(id -u) <plist>
+     Source of truth: platform-infra-kit operations/platform/mac-photos-push/. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.bookchaowalit.mac-photos-push</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/rsync</string>
+    <string>-rtv</string>
+    <string>--timeout=600</string>
+    <string>--exclude=.DS_Store</string>
+    <string>-e</string>
+    <string>ssh -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 -i /Users/bookchaowalit/.ssh/mac-photos_ed25519</string>
+    <string>/Users/bookchaowalit/Pictures/Photos Library.photoslibrary/originals</string>
+    <string>macphotos@192.168.152.10:.</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>1</integer>
+    <key>Minute</key>
+    <integer>30</integer>
+  </dict>
+  <key>LowPriorityIO</key>
+  <true/>
+  <key>Nice</key>
+  <integer>10</integer>
+  <key>StandardOutPath</key>
+  <string>/Users/bookchaowalit/Library/Logs/mac-photos-push.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/bookchaowalit/Library/Logs/mac-photos-push.log</string>
+  <key>ProcessType</key>
+  <string>Background</string>
+</dict>
+</plist>
