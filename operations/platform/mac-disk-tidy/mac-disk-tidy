@@ -1,0 +1,40 @@
+#!/bin/bash
+# Monthly disk tidy for this Mac mini (launchd: com.bookchaowalit.disk-tidy).
+# Clears only caches that rebuild themselves (Homebrew, npm).
+# Never deletes user files: Downloads older than 30 days are only listed.
+# Log: ~/Library/Logs/disk-tidy.log
+set -u
+export PATH="/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+
+notify() { osascript -e "display notification \"$1\" with title \"Disk tidy\"" >/dev/null 2>&1 || true; }
+free_mb() { df -m /System/Volumes/Data | awk 'NR==2{print $4}'; }
+used_pct() { df /System/Volumes/Data | awk 'NR==2{gsub("%","",$5); print $5}'; }
+
+echo "=== $(date '+%Y-%m-%d %H:%M') ==="
+before=$(free_mb)
+echo "free before: $((before/1024)) GB"
+
+echo "-- brew cleanup (all cached downloads; installed packages stay)"
+brew cleanup -s --prune=all 2>&1 | tail -3
+echo "-- npm cache clean"
+npm cache clean --force 2>&1 | tail -1
+
+after=$(free_mb)
+echo "free after: $((after/1024)) GB (freed $((after - before)) MB; files kept by Time Machine local snapshots come back within 24 h)"
+
+old=$(find "$HOME/Downloads" -mindepth 1 -maxdepth 1 ! -name '.*' -mtime +30 2>/dev/null)
+n_old=0
+if [ -n "$old" ]; then
+  n_old=$(printf '%s\n' "$old" | wc -l | tr -d ' ')
+  echo "-- Downloads older than 30 days (not deleted; move to the file server or delete by hand):"
+  printf '%s\n' "$old" | while IFS= read -r f; do du -sh "$f" 2>/dev/null; done
+fi
+
+pct=$(used_pct)
+msg="Freed $((after - before)) MB, $((after/1024)) GB free (${pct}% used)."
+[ "$n_old" -gt 0 ] && msg="$msg ${n_old} old item(s) in Downloads to review."
+if [ "$pct" -ge 85 ]; then
+  msg="LOW SPACE: $msg"
+fi
+echo "$msg"
+notify "$msg"

@@ -312,6 +312,16 @@ SSH from the Mac mini (`ssh <alias> cat /root/AGENTS.md` to read a manual).
 - Hooks started by the desktop app do not get the login-shell `PATH`; tools
   they need (for example `node`) are linked into `~/.local/bin`.
 
+### Disk tidy on the Mac mini
+
+- Set up 2026-12-09. The launchd agent `com.bookchaowalit.disk-tidy` runs
+  `~/.local/bin/mac-disk-tidy` on the 1st of each month at 10:00. It clears
+  the Homebrew and npm caches and lists `~/Downloads` items older than 30 days
+  without deleting them. A macOS notification shows the result and says
+  `LOW SPACE` at 85% used or more.
+- Log: `~/Library/Logs/disk-tidy.log`.
+  Source: `operations/platform/mac-disk-tidy/`.
+
 ### R2 buckets in Finder on the Mac mini
 
 Set up 2026-12-07. All personal R2 buckets show up read-only in Finder at

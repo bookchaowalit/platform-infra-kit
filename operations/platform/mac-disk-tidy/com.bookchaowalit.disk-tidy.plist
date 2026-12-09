@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Monthly cache cleanup on the Mac mini (mac-disk-tidy). Install to
+     ~/Library/LaunchAgents/ with HOME_DIR replaced, then: launchctl bootstrap gui/$(id -u) <plist>
+     Source of truth: platform-infra-kit operations/platform/mac-disk-tidy/. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.bookchaowalit.disk-tidy</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>HOME_DIR/.local/bin/mac-disk-tidy</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Day</key>
+    <integer>1</integer>
+    <key>Hour</key>
+    <integer>10</integer>
+    <key>Minute</key>
+    <integer>0</integer>
+  </dict>
+  <key>LowPriorityIO</key>
+  <true/>
+  <key>Nice</key>
+  <integer>10</integer>
+  <key>StandardOutPath</key>
+  <string>HOME_DIR/Library/Logs/disk-tidy.log</string>
+  <key>StandardErrorPath</key>
+  <string>HOME_DIR/Library/Logs/disk-tidy.log</string>
+  <key>ProcessType</key>
+  <string>Background</string>
+</dict>
+</plist>
