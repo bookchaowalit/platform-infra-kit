@@ -118,6 +118,24 @@ sign-in).
   `wsl-boot-setup.log`. To undo: delete the task in Task Scheduler and run
   `tailscale set --unattended=false` as administrator.
 
+### MSI desktop: Wake-on-LAN
+
+Works since 2026-12-09 (tested: shut down, woken from the Mac mini, WSL
+answered SSH about 1 min 20 s later, nobody signed in).
+
+- On the Mac mini: `wake-msi` (`~/.local/bin/wake-msi`, not in a repository)
+  sends the magic packet to MAC `34:5A:60:A2:B5:2F`, then waits up to 5 min
+  for `ssh wsl`; `wake-msi --no-wait` only sends. The Mac mini is on Wi-Fi,
+  so it also sends the packet from beelink (wired). It works only from the
+  home LAN: a powered-off PC is not on Tailscale.
+- BIOS: Wake Up Event Setup set to BIOS with Resume By PCI-E Device on
+  (this was the missing piece). The network card keeps standby power when
+  the PC is off (its link light stays on).
+- Windows: Realtek driver has Wake on Magic Packet and Shutdown Wake-On-Lan
+  on; in Device Manager the card may turn off and may wake the computer
+  (set 2026-12-09 with `C:\Users\bookchaowalit\wol-fix.ps1`, log
+  `wol-fix.log`). Fast Startup is off.
+
 ## Access and hardening
 
 - Cluster-wide root `authorized_keys` (`/etc/pve/priv/authorized_keys`) holds
@@ -435,8 +453,9 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
       2026-12-07, two tokens (first 2027-02-24); see `expiry-check/README.md`.
 - [x] Nightly encrypted backup of the WSL home directory.
 - [x] WSL on the MSI desktop comes up after a reboot with nobody signed in (2026-12-09).
-- [ ] MSI desktop BIOS: turn on power-on after power loss, so the PC (and WSL) come back after a power cut,
-      and Wake-on-LAN, so the Mac mini can wake it.
+- [x] MSI desktop Wake-on-LAN from the Mac mini (`wake-msi`), 2026-12-09.
+- [ ] MSI desktop BIOS power-on after power loss: the owner set it on 2026-12-09; not tested with a
+      power cut yet.
 - [ ] Router: DHCP reservation for the MSI desktop Ethernet (MAC `34:5A:60:A2:B5:2F` → `192.168.152.13`);
       a new address would be blocked by the Proxmox `admin` ipset.
 - [x] Every scheduled job reports to the uptime monitor (2026-12-07: `job-heartbeat` for host-config-backup, offsite-backup, prod-storage and solo-empire-snapshot; see `operations/platform/job-heartbeat/`).
