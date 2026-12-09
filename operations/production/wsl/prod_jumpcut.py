@@ -33,7 +33,15 @@ import tempfile
 import time
 import unicodedata
 
-from prod_ai import MODELS, VIDEO, inputs, load_audio, nvenc_ok, stamp, video_info
+from prod_ai import (
+    VIDEO,
+    inputs,
+    load_audio,
+    nvenc_ok,
+    stamp,
+    video_info,
+    whisper_model,
+)
 from prod_captions import whisper_words
 from prod_gen import env_float
 
@@ -250,15 +258,8 @@ def jumpcut(src, out):
         words = []
         if s["fillers"] or s["words"]:
             if model is None:
-                from faster_whisper import WhisperModel
-
                 name = os.environ.get("MODEL", "large-v3-turbo")
-                model = WhisperModel(
-                    name,
-                    device="cuda",
-                    compute_type="int8_float16",
-                    download_root=str(MODELS / "whisper"),
-                )
+                model = whisper_model(name)
                 print(f"MODEL whisper {name} on cuda", flush=True)
             words, _ = whisper_words(model, f, lang)
         keep, cuts = plan(spans, words, s, length)

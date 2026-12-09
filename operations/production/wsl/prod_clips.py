@@ -39,7 +39,6 @@ import tempfile
 import time
 
 from prod_ai import (
-    MODELS,
     VIDEO,
     cues,
     env_int,
@@ -48,6 +47,7 @@ from prod_ai import (
     nvenc_ok,
     stamp,
     write_subs,
+    whisper_model,
 )
 
 LLM_ID = "Qwen/Qwen3-4B-Instruct-2507"  # Apache-2.0, writes Thai; about 3 GB of GPU memory in 4-bit
@@ -80,16 +80,9 @@ def settings():
 
 def transcribe(files):
     """Whisper on every file first, then free the GPU for the language model."""
-    from faster_whisper import WhisperModel
-
     lang = os.environ.get("SUB_LANG", "th")
     name = os.environ.get("MODEL", "large-v3")
-    model = WhisperModel(
-        name,
-        device="cuda",
-        compute_type="int8_float16",
-        download_root=str(MODELS / "whisper"),
-    )
+    model = whisper_model(name)
     print(f"MODEL whisper {name} on cuda", flush=True)
     out = {}
     for f in files:

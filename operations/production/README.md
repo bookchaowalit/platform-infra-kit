@@ -285,7 +285,7 @@ like any other job, and uploads to R2.
 
 | Tool | Does | Settings | Output |
 |---|---|---|---|
-| `subs` | Subtitles for each video or audio file, faster-whisper `large-v3` (int8 on the GPU) | `SUB_LANG=th` (default; `en`, `auto` ...), `BURN=1` also burns them into the video, `MAXCHARS=38`, `MODEL=large-v3-turbo` | `<name>.srt`, `<name>.vtt`, `<name>_subs.mp4` |
+| `subs` | Subtitles for each video or audio file, faster-whisper `large-v3` (float16 on the GPU, as every tool that listens: int8 spelled Thai worse; int8 only when float16 does not fit) | `SUB_LANG=th` (default; `en`, `auto` ...), `BURN=1` also burns them into the video, `MAXCHARS=38`, `MODEL=large-v3-turbo` | `<name>.srt`, `<name>.vtt`, `<name>_subs.mp4` |
 | `grade` | One colour look over every clip and picture, or their colours matched to a reference (see "Colour grading") | `LUT=film`, `MATCH=ref.jpg\|first`, `STRENGTH=1.0` | `<name>_graded.<ext>`, `<name>_grade.cube`, `grade.jpg` (before \| after), `grade.txt` |
 | `dub` | The speech of each video or audio file in another language, in the speaker's own voice, over the original music and sounds (see "Dubbing into another language") | `TO=en`, `FROM=auto`, `VOICE=`, `MIX=replace`, `MAXSPEED=1.25`, `MODEL=large-v3`, `SEED` | `<name>_<TO>.mp4` (or `.wav`), `<name>_<TO>.srt`, `<name>_<TO>_voice.wav`, `<name>_<TO>.txt`, `dub.txt` |
 | `edit` | Change part of each pushed picture, or make it bigger (see "Editing pictures") | `EXTEND=9:16`, `MASK='the car'`, `BOX=x1,y1,x2,y2`, `PROMPT`, `STRENGTH=0.99`, `COUNT=2`, `POS=center`, `GROW=2`, `THRESHOLD=0.4`, `SEED` | `<name>_extend_<seed>.png`, `<name>_edit_<seed>.png` or `<name>_erase.png`, `<name>_mask.png`, `edit.txt` |
