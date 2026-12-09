@@ -172,7 +172,9 @@ def phrases(words):
 def thai_words(pieces):
     """Re-cut Whisper's pieces of words into whole words (PyThaiNLP), timing each
     word by where its characters fall among the pieces. Without PyThaiNLP the
-    pieces are returned as they are."""
+    pieces are returned as they are. Words spelt from English (แซมเพิล,
+    ซับสไครบ์) are not in the dictionary and come out in bits; the bits are
+    joined again so a line never breaks inside them."""
     try:
         from pythainlp.tokenize import word_tokenize
     except ImportError:
@@ -193,9 +195,33 @@ def thai_words(pieces):
 
     out, pos = [], 0
     text = "".join(p.word for p in pieces)
-    for w in word_tokenize(text, engine="newmm", keep_whitespace=True):
+    for w in join_bits(word_tokenize(text, engine="newmm", keep_whitespace=True)):
         out.append(SimpleNamespace(word=w, start=at(pos), end=at(pos + len(w))))
         pos += len(w)
+    return out
+
+
+def join_bits(words):
+    """Join Thai bits that are not dictionary words to the word before them
+    (or after, at the start); a bit of one letter (ส in ซับ|ส|ไค|รบ์) also takes
+    the word after it."""
+    from pythainlp.corpus import thai_words as dictionary
+
+    known = dictionary()
+
+    def thai(w):
+        return bool(w) and not w.isspace() and all("\u0e00" <= c <= "\u0e7f" for c in w)
+
+    out, glue = [], False
+    for w in words:
+        bit = thai(w) and w not in known
+        if out and thai(out[-1]) and thai(w) and (bit or glue):
+            out[-1] += w
+        else:
+            out.append(w)
+        glue = bit and len(w.rstrip("\u0e48\u0e49\u0e4a\u0e4b\u0e4c")) <= 1
+    if len(out) > 1 and thai(out[0]) and thai(out[1]) and out[0] not in known:
+        out[:2] = [out[0] + out[1]]
     return out
 
 
