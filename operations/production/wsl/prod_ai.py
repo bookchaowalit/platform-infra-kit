@@ -44,6 +44,10 @@
   prod-ai dub     <input> <out>   the speech in another language, in the
                                   speaker's voice (prod_dub.py; TO=en, FROM,
                                   VOICE, MIX=replace|over, MAXSPEED=1.25)
+  prod-ai grade   <input> <out>   a colour look (LUT) over the clips and
+                                  pictures, or colours matched to one of them
+                                  (prod_grade.py; LUT, MATCH, STRENGTH)
+  prod-ai lutlist                 the built-in looks and ~/art/luts
   prod-ai video   <input> <out>   short video clips from a text prompt
                                   (Wan2.1 1.3B; prod_video.py; PROMPT, SECONDS=2,
                                   ASPECT=16:9, COUNT=1, STEPS, CFG, SEED, NEG)
@@ -1221,6 +1225,7 @@ TOOLS = {
     "gen": lambda src, out: __import__("prod_gen").gen(src, out),
     "edit": lambda src, out: __import__("prod_edit").edit(src, out),
     "dub": lambda src, out: __import__("prod_dub").dub(src, out),
+    "grade": lambda src, out: __import__("prod_grade").grade(src, out),
     "video": lambda src, out: __import__("prod_video").video(src, out),
     "jumpcut": lambda src, out: __import__("prod_jumpcut").jumpcut(src, out),
     "assemble": lambda src, out: __import__("prod_assemble").assemble(src, out),
@@ -1233,6 +1238,9 @@ def main():
         return
     if len(sys.argv) >= 2 and sys.argv[1] == "footagelib":
         __import__("prod_footage").cli(sys.argv[2:])
+        return
+    if len(sys.argv) >= 2 and sys.argv[1] == "lutlist":
+        __import__("prod_grade").cli(sys.argv[2:])
         return
     if len(sys.argv) >= 2 and sys.argv[1] == "qc":
         __import__("prod_qc").cli(sys.argv[2:])

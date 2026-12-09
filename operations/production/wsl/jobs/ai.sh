@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Job for prod-run: one AI tool over the files in ~/art/inbox/<PROJECT>/.
-#   prod-run ~/.local/share/prod/jobs/ai.sh <job-name> TOOL=subs|upscale|rmbg|burn|denoise|loudness|tts|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|assemble|edit|dub|gen|video PROJECT=<folder> [KEY=VALUE...]
-# From the Mac: prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|assemble|edit|dub> <project> [job-name] [KEY=VALUE...]
+#   prod-run ~/.local/share/prod/jobs/ai.sh <job-name> TOOL=subs|upscale|rmbg|burn|denoise|loudness|tts|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|assemble|edit|dub|grade|gen|video PROJECT=<folder> [KEY=VALUE...]
+# From the Mac: prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|assemble|edit|dub|grade> <project> [job-name] [KEY=VALUE...]
 #               prod burn <project> <edited.srt|.vtt>... [KEY=VALUE...]   (TOOL=burn)
 #               prod gen <project> 'prompt' [KEY=VALUE...]             (TOOL=gen)
 #               prod video <project> 'prompt' [KEY=VALUE...]           (TOOL=video)
 #               prod tts <project> <script.txt>... [KEY=VALUE...]         (TOOL=tts)
 set -euo pipefail
-: "${TOOL:?TOOL=subs, upscale, rmbg, burn, denoise, loudness, tts, smooth, vupscale, clips, reframe, thumb, music, captions, jumpcut, assemble, edit, dub, gen or video}" "${PROJECT:?PROJECT=<folder in ~/art/inbox>}"
+: "${TOOL:?TOOL=subs, upscale, rmbg, burn, denoise, loudness, tts, smooth, vupscale, clips, reframe, thumb, music, captions, jumpcut, assemble, edit, dub, grade, gen or video}" "${PROJECT:?PROJECT=<folder in ~/art/inbox>}"
 [[ "$PROJECT" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "PROJECT: letters, digits, . _ - only" >&2; exit 2; }
 exec "$HOME/.local/bin/prod-ai" "$TOOL" "$PROD_INBOX/$PROJECT" "$1"

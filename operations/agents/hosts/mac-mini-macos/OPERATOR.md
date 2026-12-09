@@ -119,6 +119,10 @@ PROMPT (`STRENGTH=0.75` keeps its shape); a `<name>_mask.png` shows what changed
 `prod video <project> 'prompt' [SECONDS=2] [ASPECT=16:9|9:16|1:1] [SEED=n]` makes a short clip
 from a prompt (Wan2.1 1.3B on the GPU, no sound); slow (about 10 min for 2 s, 26 min for 5 s),
 so queue long ones with `--night`.
+`prod ai grade <project> [LUT=film|teal-orange|..|<name>] [MATCH=ref.jpg|first] [STRENGTH=0.6]`
+puts one colour look over the pushed clips and pictures, or matches their colours to a reference
+(`<name>_graded`, a `.cube` for Final Cut Pro, `grade.jpg` before | after); `prod lut add <file.cube>`
+keeps LUTs in a library on WSL.
 `prod ai dub <project> [TO=en|ja|th|..] [MIX=replace|over]` dubs the pushed videos into another
 language in the speaker's own voice over the original music (`<name>_<TO>.mp4`, `.srt`, `.txt`
 to check); an edited `<name>_<TO>.srt` pushed back is used instead of a new translation.
