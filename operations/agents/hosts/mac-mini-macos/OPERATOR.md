@@ -5,7 +5,9 @@ point for questions about **all** personal systems. Answer cross-system
 questions from here; for work on one system, connect to that system and use
 its own manual (`AGENTS.md` on that host).
 
-The owner writes in Thai: reply in Thai, in plain words.
+The owner writes in Thai: reply in Thai, in plain words. Keep replies short:
+lead with the answer, use everyday words instead of technical terms, and
+leave out detail the owner did not ask for. Offer more only if it matters.
 
 ## Where the knowledge is
 
