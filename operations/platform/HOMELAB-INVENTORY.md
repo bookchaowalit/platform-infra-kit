@@ -92,6 +92,32 @@ names in this document. Server devices have key expiry disabled. The tailnet
 ACL defines a host alias per device name and grants SSH only from the operator
 workstations. Company devices are deliberately not on this tailnet.
 
+### MSI desktop: WSL starts at boot without sign-in
+
+Set up 2026-12-09, after Windows Update restarted the PC at 07:00 and WSL
+stayed down until someone signed in (the older keep-alive tasks run only at
+sign-in).
+
+- Scheduled task `WSL Boot (Ubuntu)`: at startup (30 s delay), as
+  `bookchaowalit` with logon type S4U ("Do not store password"), runs
+  `conhost.exe --headless wsl.exe -d Ubuntu --exec /bin/sleep infinity`;
+  no time limit, restarts every minute if it stops. `sshd` and `tailscaled`
+  start inside WSL through systemd (`/etc/wsl.conf`: `systemd=true`).
+- Tailscale on Windows runs in Unattended Mode (`tailscale set --unattended`,
+  `ForceDaemon: true`), so `msi-desktop-win11` stays on the tailnet without a
+  signed-in user.
+- The older sign-in tasks `WSL Keepalive (Ubuntu)` and
+  `WSL Keep-Alive (Claude Remote Control)` are still there; they do the same
+  once someone signs in.
+- Windows auto sign-in is off (`AutoAdminLogon=0`) on purpose: no password is
+  stored on the PC. Sleep and hibernate on AC are set to never (Atlas power
+  plan). Windows Update active hours are 09:00-02:00.
+- Tested 2026-12-09: restart with nobody signed in; WSL answered SSH about
+  1 min after Windows booted.
+- Setup script and log: `C:\Users\bookchaowalit\wsl-boot-setup.ps1` and
+  `wsl-boot-setup.log`. To undo: delete the task in Task Scheduler and run
+  `tailscale set --unattended=false` as administrator.
+
 ## Access and hardening
 
 - Cluster-wide root `authorized_keys` (`/etc/pve/priv/authorized_keys`) holds
@@ -408,6 +434,8 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
 - [x] List every API token that has an end date in `/etc/expiry-check/items` on beelink (`manual` lines):
       2026-12-07, two tokens (first 2027-02-24); see `expiry-check/README.md`.
 - [x] Nightly encrypted backup of the WSL home directory.
+- [x] WSL on the MSI desktop comes up after a reboot with nobody signed in (2026-12-09).
+- [ ] MSI desktop BIOS: turn on power-on after power loss, so the PC (and WSL) come back after a power cut.
 - [x] Every scheduled job reports to the uptime monitor (2026-12-07: `job-heartbeat` for host-config-backup, offsite-backup, prod-storage and solo-empire-snapshot; see `operations/platform/job-heartbeat/`).
 - [x] Host firewall rules: NFS/rpcbind only from the other node; netdata
       (`19999`) only over Tailscale.
