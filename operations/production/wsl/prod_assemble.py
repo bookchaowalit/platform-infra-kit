@@ -46,6 +46,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 from fractions import Fraction
 
 from prod_ai import (
@@ -271,12 +272,23 @@ def lower_third(w, h, text, at, length, font, accent, fonts_dir):
     return ass_head(w, h, styles) + "\n".join(ev) + "\n"
 
 
-def title_card(w, h, text, length, font, y):
+def title_card(w, h, text, length, font, y, alone=False):
+    """The title under the logo (top at y), or alone in the middle of the card:
+    then as big as fits, about 0.55 em a character over 88 % of the width, at
+    most 10 % of the short side."""
     short = min(w, h)
+    parts = [x.strip() for x in text.split("|")]
     size = round(short * 0.06)
+    if alone:
+        # Thai vowel and tone marks sit above or below a letter: not counted
+        longest = max(
+            1, max(sum(unicodedata.category(c) != "Mn" for c in x) for x in parts)
+        )
+        size = max(size, round(min(short * 0.10, w * 0.88 / (longest * 0.55))))
     styles = [style("T", font, size, "&H00FFFFFF", True, 1, max(2, size // 14))]
-    lines = "\\N".join(esc(x.strip()) for x in text.split("|"))
-    ev = f"Dialogue: 0,{ts(0.2)},{ts(length - 0.2)},T,,0,0,0,,{{\\an8\\pos({w // 2},{y})\\fad(400,300)}}{lines}"
+    lines = "\\N".join(esc(x) for x in parts)
+    pos = f"\\an5\\pos({w // 2},{h // 2})" if alone else f"\\an8\\pos({w // 2},{y})"
+    ev = f"Dialogue: 0,{ts(0.2)},{ts(length - 0.2)},T,,0,0,0,,{{{pos}\\fad(400,300)}}{lines}"
     return ass_head(w, h, styles) + ev + "\n"
 
 
@@ -393,7 +405,9 @@ def card(dest, w, h, fps, length, logo, title, font, fonts, nv, tmp):
     if title:
         ass = pathlib.Path(tmp, f"{dest.stem}.ass")
         ty = round(h / 2 + short * 0.18) if logo else round(h / 2 - short * 0.04)
-        ass.write_text(title_card(w, h, title, length, font, ty), encoding="utf-8")
+        ass.write_text(
+            title_card(w, h, title, length, font, ty, alone=not logo), encoding="utf-8"
+        )
         chain += f"{bg}ass={ass}{fonts}[bg2];"
         bg = "[bg2]"
     chain += (

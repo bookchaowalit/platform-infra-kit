@@ -1,9 +1,12 @@
-"""prod-ai reframe: make a wide video tall (9:16), or 4:5 or square, keeping the faces in the picture.
+"""prod-ai reframe: make a video 9:16, 4:5 or square, keeping the faces in the picture.
 
   prod-ai reframe <input> <out>
 
 Output per video: <name>_9x16.mp4 (1080x1920; _4x5 1080x1350, _1x1 1080x1080),
-sound kept. Each shot is framed on its own (a cut in the video starts a new shot):
+sound kept. A video wider than the shape loses its sides; a taller one (a 9:16
+video made 4:5 or square for a feed) loses its top and bottom, with the faces a
+little above the middle. A video already that shape is left as it is.
+Each shot is framed on its own (a cut in the video starts a new shot):
   - everybody in the shot fits in the frame: the frame stays still, centred on them
   - people too far apart for one frame: the frame follows the biggest face (the
     one nearest the camera), moving smoothly, and keeps still while it stays put
@@ -59,8 +62,8 @@ def detector(h):
 
 def look(f, info, t0, t1):
     """Read the video once at AW wide, frame by frame as decoded: a cut flag for
-    every frame, faces for every few frames as (left, right, width) in source
-    pixels, and each frame's time as the crop will see it (showinfo), so a new
+    every frame, faces for every few frames as (left, right, width, top, bottom)
+    in source pixels, and each frame's time as the crop will see it (showinfo), so a new
     shot's framing starts on its first frame."""
     import re
     import threading
@@ -114,8 +117,9 @@ def look(f, info, t0, t1):
                 boxes = []
                 for r in found if found is not None else []:
                     x, bw = float(r[0]) * scale, float(r[2]) * scale
+                    y, bh = float(r[1]) * scale, float(r[3]) * scale
                     if bw >= 12 * scale:
-                        boxes.append((x, x + bw, bw))
+                        boxes.append((x, x + bw, bw, y, y + bh))
                 faces.append(boxes)
             else:
                 faces.append(None)  # not looked at
@@ -192,16 +196,26 @@ def median(xs):
 
 
 def plan(f, t0=None, t1=None, shape="9:16"):
-    """The crop for f (or f from t0 to t1): None when the picture is not wider than
-    the shape; else crop width and height, the left edge for every frame, and a line
+    """The crop for f (or f from t0 to t1): None when the picture is already the
+    shape; else crop width and height, the axis it moves along (x for a wider
+    picture, y for a taller one), its left or top edge for every frame, and a line
     per shot for the log."""
     info = video_info(f)
     aw, ah = SHAPES[shape][:2]
     w, h, fps = info["w"], info["h"], info["fps"]
-    if w * ah <= h * aw * 1.02:
+    if w * ah > h * aw * 1.02:  # wider: crop the sides, as below
+        axis, size, cw, ch, bias = "x", w, int(h * aw / ah) // 2 * 2, h, 0.0
+    elif h * aw > w * ah * 1.02:  # taller: crop top and bottom
+        axis, size, cw, ch = "y", h, w, int(w * ah / aw) // 2 * 2
+        bias = ch * 0.1  # faces at 40 % from the top, where a portrait puts them
+    else:
         return None
-    cw = int(h * aw / ah) // 2 * 2
     cuts, faces, pts = look(f, info, t0, t1)
+    if axis == "y":  # the same framing, along the height
+        faces = [
+            x if x is None else [(b[3], b[4], b[4] - b[3]) for b in x] for x in faces
+        ]
+    cl = cw if axis == "x" else ch  # crop length along the axis
     xs, notes, found = [], [], 0
     for a, b in shots(cuts, fps):
         looks = [x for x in faces[a:b] if x is not None]
@@ -210,22 +224,22 @@ def plan(f, t0=None, t1=None, shape="9:16"):
         span = f"{a / float(fps):6.1f}-{b / float(fps):6.1f} s"
         if not seen:
             notes.append(f"{span}  no face: middle of the picture")
-            xs += [w / 2] * (b - a)
+            xs += [size / 2] * (b - a)
             continue
         if len(seen) < len(looks) * 0.3:
             notes.append(f"{span}  faces in few frames: middle of the picture")
-            xs += [w / 2] * (b - a)
+            xs += [size / 2] * (b - a)
             continue
         lo = min(bx[0] for x in seen for bx in x)
         hi = max(bx[1] for x in seen for bx in x)
-        if hi - lo <= cw * 0.92:
+        if hi - lo <= cl * 0.92:
             notes.append(f"{span}  {max(len(x) for x in seen)} face(s), still frame")
-            xs += [(lo + hi) / 2] * (b - a)
+            xs += [(lo + hi) / 2 + bias] * (b - a)
             continue
         marks, last = [], None  # (frame, centre) at every look that found a face
         for i, x in enumerate(faces[a:b]):
             if x:
-                last = target(x, cw, last)
+                last = target(x, cl, last)
                 marks.append((i, last))
         # a median over three looks drops a one-off wrong face; the centre is then
         # drawn as a straight line from look to look
@@ -247,26 +261,40 @@ def plan(f, t0=None, t1=None, shape="9:16"):
             notes.append(f"{span}  1 face moving: follows it")
         else:
             notes.append(f"{span}  faces too far apart: follows the biggest")
-        xs += follow(goal, cw, fps)
-    left = [int(min(max(c - cw / 2, 0), w - cw)) // 2 * 2 for c in xs]
-    return {"cw": cw, "h": h, "left": left, "pts": pts, "notes": notes, "faces": found}
+        xs += [c + bias for c in follow(goal, cl, fps)]
+    edge = [int(min(max(c - cl / 2, 0), size - cl)) // 2 * 2 for c in xs]
+    return {
+        "cw": cw,
+        "ch": ch,
+        "axis": axis,
+        "edge": edge,
+        "pts": pts,
+        "notes": notes,
+        "faces": found,
+    }
 
 
 def write_cmds(p, path):
-    """ffmpeg sendcmd file: a new crop left edge whenever it changes."""
+    """ffmpeg sendcmd file: a new crop edge whenever it changes; False when it
+    never does (sendcmd refuses a file without commands)."""
     lines, last, pts = [], None, p["pts"]
-    for i, x in enumerate(p["left"]):
+    for i, x in enumerate(p["edge"]):
         if x != last and i:  # halfway between this frame and the one before
-            lines.append(f"{(pts[i - 1] + pts[i]) / 2:.4f} crop@rf x {x};")
+            lines.append(f"{(pts[i - 1] + pts[i]) / 2:.4f} crop@rf {p['axis']} {x};")
         last = x
     pathlib.Path(path).write_text("\n".join(lines) + "\n")
+    return bool(lines)
 
 
 def crop_graph(p, cmds, ow, oh):
     """Filter chain from [0:v] that crops along the plan and scales to ow x oh."""
-    write_cmds(p, cmds)
+    moves = write_cmds(p, cmds)
+    first = p["edge"][0] if p["edge"] else 0
+    x, y = (first, 0) if p["axis"] == "x" else (0, first)
     return (
-        f"[0:v]sendcmd=f='{cmds}',crop@rf=w={p['cw']}:h={p['h']}:x={p['left'][0] if p['left'] else 0}:y=0,"
+        "[0:v]"
+        + (f"sendcmd=f='{cmds}'," if moves else "")
+        + f"crop@rf=w={p['cw']}:h={p['ch']}:x={x}:y={y},"
         f"scale={ow}:{oh}:flags=lanczos,setsar=1"
     )
 
@@ -278,11 +306,12 @@ def reframe(src, out):
     if shape not in SHAPES:
         sys.exit(f"ASPECT must be 9:16, 4:5 or 1:1: {shape}")
     ow, oh = SHAPES[shape][2:]
-    made = 0
+    made = same = 0
     for f in inputs(src, VIDEO):
         p = plan(f, shape=shape)
         if p is None:
-            print(f"{f.name}: already {shape} or taller, nothing to do", flush=True)
+            print(f"{f.name}: already {shape}, left as it is", flush=True)
+            same += 1
             continue
         print(f"{f.name}: {len(p['notes'])} shot(s)", flush=True)
         for n in p["notes"]:
@@ -324,5 +353,5 @@ def reframe(src, out):
                 sys.exit(f"{f.name}: ffmpeg could not write the video")
         print(f"wrote {dest.name}", flush=True)
         made += 1
-    if not made:
+    if not made and not same:
         sys.exit("no video to reframe")
