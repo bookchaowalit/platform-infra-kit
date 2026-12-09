@@ -130,6 +130,10 @@ language in the speaker's own voice over the original music (`<name>_<TO>.mp4`, 
 to check); an edited `<name>_<TO>.srt` pushed back is used instead of a new translation.
 `prod tts <project> <script.txt> [VOICE=name]` makes a Thai voice-over (.wav, .mp3,
 .srt); `prod voice <name> <sample> 'exact words'` copies a voice from 3-12 s of speech.
+`prod print <project> [SIZE=A3|card|600x900mm] [PAPER=coated|uncoated] [MARKS=0]` makes files for a
+print shop from the pushed pictures or PDFs: CMYK `<name>_print.pdf` with 3 mm bleed and crop marks,
+a CMYK `.tif`, `<name>_proof.jpg` (screen | paper | colour shift, cut line and safe area) and
+`print.txt` (sharpness, colour check, a line in Thai to send to the shop).
 `prod social <project> [TITLE='...']` makes 9:16, 1:1, 4:5 and 16:9 versions
 with the brand logo (`prod brand <name> logo.png [font.ttf]` sets up a kit).
 A job named `<project>/<shot>` gets a new version folder per run (v001,

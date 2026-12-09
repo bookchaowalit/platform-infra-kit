@@ -55,6 +55,8 @@ prod voice [<name> <sample> ['what it says']]
                                     # list voices, or make one from a 3-12 s recording
 prod burn <project> <edited.srt|.vtt>... [KEY=VALUE...]
                                     # check edited subtitles, then burn them in (see below)
+prod print <project> [job-name] [SIZE=A4] [KEY=VALUE...]
+                                    # print-ready CMYK PDF and TIFF with bleed and crop marks (see below)
 prod social <project> [job-name] [KEY=VALUE...]
                                     # social formats with logo and title (see below)
 prod brand [<name> [logo.png] [font.ttf] [KEY=VALUE...]]
@@ -943,6 +945,64 @@ puts those wheel libraries on `LD_LIBRARY_PATH`. Models download on first use
 to `~/.cache/prod/models` (Whisper large-v3 3 GB, BiRefNet 1 GB, Real-ESRGAN
 64 MB, checked against its SHA-256).
 
+## Print files (posters, cards)
+
+```bash
+prod push expo poster.png flyer.pdf         # pictures or PDF pages (from Canva, Affinity ...)
+prod print expo SIZE=A3                     # job expo/print: files for the print shop
+prod print expo SIZE=card MARKS=0           # name cards, page and bleed only (online printers)
+prod print expo SIZE=600x900mm DPI=150 PAPER=uncoated   # big poster on offset paper
+prod print expo PROFILE=shop.icc            # the shop's own colour profile, pushed into the project
+prod pull expo/print                        # then send <name>_print.pdf and the line from print.txt
+```
+
+Each picture (PNG, JPG, TIFF, WebP) or PDF becomes:
+
+| File | What |
+|---|---|
+| `<name>_print.pdf` | CMYK, the colour profile embedded (also as the output intent), page plus bleed, crop marks outside the bleed, trim and bleed boxes set. A PDF in gives one page per page |
+| `<name>_print.tif` | the same page plus bleed as a CMYK TIFF (LZW, profile and DPI set, no marks) for shops that take pictures; `_pN` per PDF page |
+| `<name>_proof.jpg` | screen \| paper \| colour shift: the paper view is the CMYK file shown with the paper's white; pink marks what changes colour noticeably; red line = the cut, blue = the safe area for text |
+| `print.txt` | per file: size and pixels, the fit, sharpness, colour shift and the most ink, then a line in Thai to send to the shop (size, bleed, marks, profile, DPI) |
+
+- `SIZE=`: the finished size after the cut: `A0`-`A6`, `card` (90x55 mm,
+  the Thai name card), `card-eu` (85x55), `postcard` (4x6 in), `letter`,
+  `50x70` (cm), or `600x900mm`, `30x40cm`, `18x24in`. Default A4. Each picture
+  is laid portrait or landscape like itself (`ORIENT=portrait|landscape` to
+  force it).
+- `BLEED=3` mm of picture past the cut on each side (what most shops ask);
+  `BLEED=0` for none. `SAFE=5` mm is the band inside the cut to keep text out
+  of (drawn on the proof only).
+- `FIT=auto`: a picture already shaped page-plus-bleed is used whole
+  (`cover`); one shaped like the page (a design made without bleed) gets its
+  edges mirrored into the bleed (`mirror`), so nothing inside the cut is
+  lost; any other shape fills the page and the overflow is cut from the
+  middle out (`cover`), and `print.txt` says how much (a warning past 10%).
+  `FIT=contain` keeps the whole picture inside the cut with white around.
+- `DPI=300` (150-600). `print.txt` gives the picture's own sharpness at that
+  size: 250 ppi and up is good, 150-249 is fine for posters seen from a step
+  back, under 150 is a warning (run `prod ai upscale` first). A page that
+  would pass 120 megapixels (A0 at 300) is made at a lower DPI, and it says so.
+- Colour: `PAPER=coated` (FOGRA39, the ISO Coated v2 condition: art paper,
+  what most shops print to), `uncoated` (FOGRA29: offset and writing paper),
+  `newsprint` (IFRA26), or `PROFILE=<file.icc>` pushed into the project.
+  Profiles from the `colord-data` package (`/usr/share/color/icc/colord/`).
+  `INTENT=relative` (default, with black point compensation) keeps every
+  colour the paper can print exact; `perceptual` eases the whole picture into
+  the paper's range, smoother for very vivid pictures. Screen-only colours
+  (bright RGB blue, green, orange) always print duller: the proof shows where.
+- `MARKS=0` leaves the crop marks out (the PDF page is then page plus bleed),
+  for online printers that ask for that.
+- Pictures with transparency go on white paper; CMYK pictures are read with
+  their own profile (or the paper's when they have none). PDFs are rendered
+  by Ghostscript at `DPI` with their bleed box, so text and lines become
+  pixels: fine for posters and cards, but send the shop your vector PDF when
+  it has small text and they can take it as is.
+- Not a full PDF/X check: no font or spot-colour checks, and black text in a
+  picture prints in four inks (rich black). For fine body text, ask the shop.
+- Offline on the CPU (Pillow with littleCMS, numpy, Ghostscript): an A4 page
+  in about a second, A0 in about 20 s.
+
 ## Social formats and brand kits
 
 `prod social <project>` turns every image and video in `~/art/inbox/<project>/`
@@ -1293,7 +1353,7 @@ Scripts, from this folder:
 install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-music wsl/prod-footage wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/prod-post wsl/prod-gallery wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
 install -D -m 644 wsl/gallery.html -t ~/.local/share/prod/                                                    # on WSL
-install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_music.py wsl/prod_captions.py wsl/prod_gen.py wsl/prod_edit.py wsl/prod_dub.py wsl/prod_dubvoice.py wsl/prod_grade.py wsl/prod_video.py wsl/prod_jumpcut.py wsl/prod_assemble.py wsl/prod_qc.py wsl/prod_footage.py wsl/prod_tts.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh wsl/jobs/footage.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
+install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_music.py wsl/prod_captions.py wsl/prod_gen.py wsl/prod_edit.py wsl/prod_dub.py wsl/prod_dubvoice.py wsl/prod_grade.py wsl/prod_video.py wsl/prod_jumpcut.py wsl/prod_assemble.py wsl/prod_qc.py wsl/prod_footage.py wsl/prod_tts.py wsl/prod_print.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh wsl/jobs/footage.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
 install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer prod-post.timer   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```
