@@ -25,6 +25,7 @@ on WSL.
 | `~/art/renders/<project>/<shot>/v001/` | output of a versioned job `<project>/<shot>`, plus `_job.log` (and `_script.*` for `.py`/`.sh`) |
 | `~/art/renders/<YYYY-MM-DD>/<job>/` | output of a job with a plain name, same contents |
 | `~/art/music/` | music library: tracks and `library.json` (`prod music`) |
+| `~/art/footage/` | footage/B-roll library: clips, `library.json`, `_index/` (fingerprints), `_thumbs/` (`prod footage`) |
 
 ## Commands
 
@@ -60,6 +61,8 @@ prod brand [<name> [logo.png] [font.ttf] [KEY=VALUE...]]
                                     # list or set up a brand kit
 prod music [add <audio>... [TAGS=a,b] [SOURCE='..'] | find <words> | tag <name> .. | rm <name> | retag]
                                     # the music library (see "Background music")
+prod footage [add <files>... [TAGS=..] [SOURCE=..] | find <words> [--show] | use <name@a-b>... <project> | tag | rm | reindex]
+                                    # the footage/B-roll library (see "Footage library")
 prod share [job] [hours] [--compare <older job>|prev|v001] [--title T]
                                     # expiring review link for a client (clipboard),
                                     # with a comment form and approve / request changes
@@ -118,6 +121,9 @@ On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
   `brand.env` (trims the logo's transparent border, reads the font family).
 - `prod-music [add|find|tag|rm|retag ...]`: the music library in `~/art/music/`
   (runs `prod-ai musiclib`, so it uses the AI venv for CLAP).
+- `prod-footage [add|find|use|tag|rm|reindex|index ...]`: the footage library in
+  `~/art/footage/` (runs `prod-ai footagelib`); `add` and `reindex` queue
+  `jobs/footage.sh` as the job `footage/index`.
 - `prod-versions [<project>[/<shot>]]`, `--latest [n]`, `--resolve <job>`: lists
   projects, shots and versions; the Mac's `ls`, `pull` and `share` use it.
 - `prod-status`: running and uploading jobs, then waiting ones in the order
@@ -660,6 +666,51 @@ prod ai music talk1 TRACK=song.mp3            # an audio file pushed into the pr
   model loads like that.
 - Runs on the CPU: a 20 s video takes about a second once the model is loaded.
 
+### Footage library
+
+```bash
+prod footage add ~/Movies/broll/*.mp4 SOURCE='Pexels, free to use'  # into the library; queues footage/index
+prod footage                                   # list: length, shots, tags, speech, source
+prod footage find ชายหาด ต้นมะพร้าว              # moments that look like it (Thai or English)
+prod footage find กาแฟดริป --show                # ... and a contact sheet of the hits, opened here
+prod footage use broll_mix@5.0-11.0 clip-58cab4@1.3-4.6 promo PAD=0.5  # cut into ~/art/inbox/promo
+prod ai assemble promo                         # then edit as usual
+```
+
+- The library is `~/art/footage/` on WSL (backed up with the rest of `~/art`).
+  `prod footage add` copies the files to `_incoming/` and queues the GPU job
+  `footage/index` (it alerts the phone when done). Videos and pictures; names
+  come from the file names (a Thai name becomes `clip-a1b2c3`, the list shows
+  the original). The same file twice is kept once.
+- Indexing: shots are cut where the picture changes (`SCENE=0.3`), then a
+  fingerprint is taken every 3 s inside each shot (`STEP=3`; at most 1,500 per
+  clip) with SigLIP 2 (`google/siglip2-so400m-patch16-256`, about 4.5 GB,
+  downloaded on first use, 2.3 GB of GPU memory). Whisper (`large-v3-turbo`,
+  voice detection on, `SPEECH_LANG=auto`) writes down what is said; lines that
+  look like noise made into words are dropped, `SPEECH=0` skips it. Each shot
+  gets a thumbnail and a label for the list (city street, beach, food ...).
+  The job folder has `added.txt` and `footage_sheet.jpg`, one picture per
+  shot. A 22 s clip of 4 shots took 12 s.
+- `find` (CPU, about 5 s): the words are matched against every fingerprint;
+  each hit is the best shot of a clip (at most 3 per clip; the 8 s around the
+  best moment of a shot longer than 12 s), written `name@start-end`. Your own
+  `TAGS` add a little. SigLIP 2 reads Thai directly (no translation); on the
+  test, the right shot came first for every Thai and English query, scoring
+  about 0.08-0.13 against 0.06 or less for the rest. Under 0.06 it says that
+  nothing looks much like the words. "said" lists the speech lines that
+  contain all the words; a Thai word of 4+ letters may differ by about a
+  quarter, since Whisper often mishears one sound ("กาแฟริบ" for "กาแฟดริป").
+  The smaller `siglip2-base` also reads Thai but separated the test pictures
+  far less clearly.
+- `--show` makes a contact sheet of the hits (the frame each was found at) in
+  `~/Production/footage/` on the Mac and opens it.
+- `use` cuts each hit into the project (H.264 at quality 18 with NVENC, AAC
+  sound; a picture is copied) as `<name>_<start>-<end>.mp4`; `PAD=0.5` adds
+  half a second each side. It prints each clip's `SOURCE` for the credits.
+- `tag <name> TAGS=a,b SOURCE=..` changes your tags; `rm <name>` deletes the
+  clip, its fingerprints and thumbnails; `reindex [name]` indexes again (all
+  clips when none is named), e.g. after a change of model or `STEP`.
+
 ### Cleaning up sound
 
 `prod push clip1 talk.mp4` and `prod ai denoise clip1`, or `prod ai loudness
@@ -1088,10 +1139,10 @@ verified against the vendor's published SHA-256 lists), not apt packages.
 Scripts, from this folder:
 
 ```bash
-install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-music wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/prod-post wsl/prod-gallery wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
+install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-music wsl/prod-footage wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/prod-post wsl/prod-gallery wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
 install -D -m 644 wsl/gallery.html -t ~/.local/share/prod/                                                    # on WSL
-install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_music.py wsl/prod_captions.py wsl/prod_gen.py wsl/prod_video.py wsl/prod_jumpcut.py wsl/prod_assemble.py wsl/prod_qc.py wsl/prod_tts.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
+install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_music.py wsl/prod_captions.py wsl/prod_gen.py wsl/prod_video.py wsl/prod_jumpcut.py wsl/prod_assemble.py wsl/prod_qc.py wsl/prod_footage.py wsl/prod_tts.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh wsl/jobs/footage.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
 install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer prod-post.timer   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```

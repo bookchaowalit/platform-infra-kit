@@ -98,6 +98,10 @@ sets one on the YouTube upload.
 tagged by mood and style offline; `prod music find calm piano` searches it;
 `prod ai music <project> [MOOD='calm piano'|TRACK=name] [START=end]` lays a track under
 each video, lower while someone speaks, with a credits `.txt`.
+`prod footage add <videos|pictures>... [SOURCE='..']` keeps B-roll in a library on WSL,
+each shot indexed on the GPU (queued job `footage/index`); `prod footage find ชายหาด [--show]`
+finds moments by what they show or what is said, in Thai or English (`--show` opens a contact
+sheet); `prod footage use <name@start-end>... <project>` cuts them into a project for assemble.
 `prod ai captions <project> [STYLE=karaoke|pop|word] [POS=..] [COLOR=#..]` burns animated
 captions in, the spoken word in colour; a fixed `<name>.srt` pushed into the project is used
 instead of Whisper.

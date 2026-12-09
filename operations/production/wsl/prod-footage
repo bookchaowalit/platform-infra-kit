@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Footage library in ~/art/footage/ (see ~/.local/share/prod/prod_footage.py).
+#   prod-footage                                  list the clips
+#   prod-footage add <file>... [TAGS=a,b] [SOURCE='text']   add and queue indexing
+#   prod-footage find <words> [--n 8] [--sheet out.jpg]      search, Thai or English
+#   prod-footage use <name@start-end>... <project> [PAD=0]  cut into ~/art/inbox/<project>
+#   prod-footage tag <name> [TAGS=a,b] [SOURCE='text']
+#   prod-footage rm <name>
+#   prod-footage reindex [<name>...]
+# From the Mac: prod footage [add|find|use|tag|rm|reindex ...]
+set -euo pipefail
+exec "$HOME/.local/bin/prod-ai" footagelib "$@"

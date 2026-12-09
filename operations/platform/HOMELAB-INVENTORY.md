@@ -423,7 +423,10 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
   `~/.local/share/prod/ai-venv`, and the Thai voice-over (F5-TTS-THAI) from
   `~/.local/share/prod/tts-venv` (both installed by `ai-setup`); models in
   `~/.cache/prod/models` (about 50 GB with the clip picker, SDXL and Wan2.1); voices in
-  `~/art/voices/<name>/`, music library in `~/art/music/` (`prod-music`).
+  `~/art/voices/<name>/`, music library in `~/art/music/` (`prod-music`),
+  footage/B-roll library in `~/art/footage/` (`prod-footage`: shots
+  fingerprinted by SigLIP 2 so400m and speech by Whisper in the queued job
+  `footage/index`, searched in Thai or English on the CPU).
 - `~/.local/share/prod/jobs/social.sh` and `~/.local/bin/prod-brand`: social
   formats (9:16, 1:1, 4:5, 16:9) with logo and title; brand kits in
   `~/art/brand/<name>/`.
