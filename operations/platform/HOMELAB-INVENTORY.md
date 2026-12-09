@@ -40,7 +40,7 @@ hostname alias on Tailscale is `vivobook-s14-pve`.
 | `beelink-me-mini-pve` (`192.168.152.10`) | Proxmox VE 9.3.1 / kernel 7.0.14-32-pve | Intel N150, 4 vCPU | 15 GiB | 931.5 GB NVMe | Proxmox node `beelink`; hosts CT 110 and VM 130; backup target |
 | `vivobook-s14-pve` (`192.168.152.11`) | Proxmox VE 9.3.1 / kernel 7.0.14-32-pve | AMD Ryzen 5 7535HS, 12 vCPU | 14 GiB | 476.9 GB NVMe | Proxmox node `proxmox-laptop-asus-vivobooks14`; hosts VM 201; off-host backup target for beelink; battery charge capped at 80% (`battery-charge-limit.service`) |
 | `vivobook-flip14-fedora` (`192.168.152.12`) | Fedora Linux 43 | AMD Ryzen 7 4700U, 8 vCPU | 15 GiB | 476.9 GB NVMe | Private container registry, local CI runners, encrypted backup target, Proxmox QDevice (`corosync-qnetd`) |
-| `msi-desktop-win11` | Windows 11 Pro 26H2 (build 26300) with AtlasOS | Intel Core i5-14400F, 16 logical CPU | 61 GiB | 931.5 GB NVMe | Operator/development workstation; NVIDIA GeForce RTX 3050 6 GB (used from WSL for rendering) |
+| `msi-desktop-win11` (`192.168.152.13` Ethernet, DHCP) | Windows 11 Pro 26H2 (build 26300) with AtlasOS | Intel Core i5-14400F, 16 logical CPU | 61 GiB | 931.5 GB NVMe | Operator/development workstation; NVIDIA GeForce RTX 3050 6 GB (used from WSL for rendering); wired at 1 Gb/s since 2026-12-09 (Wi-Fi was `192.168.152.5`); Wake-on-LAN on in Windows (MAC `34:5A:60:A2:B5:2F`) |
 | `msi-desktop-wsl-ubuntu` | Ubuntu 26.04.1 LTS on WSL2 (on `msi-desktop-win11`) | shared | shared | shared | Main development shell; repositories live here |
 | `mac-mini-macos` | macOS | Apple M6 | 16 GiB | — | Operator workstation; Time Machine client; never sleeps, restarts after power loss |
 
@@ -435,17 +435,23 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
       2026-12-07, two tokens (first 2027-02-24); see `expiry-check/README.md`.
 - [x] Nightly encrypted backup of the WSL home directory.
 - [x] WSL on the MSI desktop comes up after a reboot with nobody signed in (2026-12-09).
-- [ ] MSI desktop BIOS: turn on power-on after power loss, so the PC (and WSL) come back after a power cut.
+- [ ] MSI desktop BIOS: turn on power-on after power loss, so the PC (and WSL) come back after a power cut,
+      and Wake-on-LAN, so the Mac mini can wake it.
+- [ ] Router: DHCP reservation for the MSI desktop Ethernet (MAC `34:5A:60:A2:B5:2F` → `192.168.152.13`);
+      a new address would be blocked by the Proxmox `admin` ipset.
 - [x] Every scheduled job reports to the uptime monitor (2026-12-07: `job-heartbeat` for host-config-backup, offsite-backup, prod-storage and solo-empire-snapshot; see `operations/platform/job-heartbeat/`).
 - [x] Host firewall rules: NFS/rpcbind only from the other node; netdata
       (`19999`) only over Tailscale.
 - [x] Proxmox SSH `22`, web UI `8006` and SPICE proxy `3128` only from the
       LAN devices in ipset `admin` (`cluster.fw`: both nodes, the Mac mini
-      `.55`, and `.4`, `.5`, `.56`, `.150`) and over Tailscale (`ts-input`
+      `.55`, the MSI desktop `.13` Ethernet and `.5` Wi-Fi, and `.4`, `.56`, `.150`) and over Tailscale (`ts-input`
       accepts `tailscale0` before the Proxmox chains), 2026-12-08. The host
       policy stays `ACCEPT` for NFS helpers and corosync. To allow a new LAN
       device, add it to `[IPSET admin]`. Backup of the old file:
-      `/root/cluster.fw.bak-20261208-131655` on beelink.
+      `/root/cluster.fw.bak-20261208-131655` on beelink. `.13` added 2026-12-09
+      when the MSI desktop moved to Ethernet (WSL reaches the LAN through
+      Windows NAT, so it shows up as the Windows address); backup
+      `/root/cluster.fw.bak-20261209-110233`.
 - [x] Fedora: Cockpit `9090` only over Tailscale (`tailscale0` in firewalld
       zone `internal` with ssh + cockpit; removed from LAN zone
       `FedoraServer`). Registry `5000` is LAN-bound and requires TLS + login.
