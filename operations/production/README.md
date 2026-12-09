@@ -620,6 +620,15 @@ prod pull car/edit
   drawn by the SDXL inpainting model (`COUNT=2` versions) to continue the
   picture; a `prod gen` picture's own prompt is used, else `PROMPT=`, else a
   neutral "same scene" prompt. The result is at most 4096 px on its long side.
+- SDXL draws at about a megapixel. When the area to fill is bigger (EXTEND
+  on a big picture, a large MASK), its drawing is enlarged with Real-ESRGAN
+  (as `upscale`) rather than plain scaling, so the new part is about as
+  sharp as the picture around it (on a 832x1216 poster made 16:9: detail
+  1.7 -> 2.35 against the original's 2.8; up to about 3 minutes more per version).
+  A faint line can still show where the original ends: the new part
+  continues the picture as SDXL saw it at reduced size, so a horizon may
+  not meet exactly. Try another `SEED`, extend less (`EXTEND=25%`), or for
+  a `prod gen` picture make it in the wanted shape (`ASPECT=16:9`).
 - The part to change: `MASK='words'` finds it (CLIPSeg; a Thai description
   is put into English first), widened by `GROW=2` % so edges and shadows go
   too; nothing found stops with a hint (`THRESHOLD=0.3` finds more).

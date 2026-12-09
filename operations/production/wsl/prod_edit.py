@@ -320,6 +320,35 @@ def pipeline():
     return _pipe
 
 
+_ESRGAN = []
+
+
+def enlarge(img, size):
+    """`img` brought to `size`. SDXL draws at about a megapixel; when the area
+    is bigger, plain scaling leaves the drawing softer than the picture around
+    it (a visible join), so it goes through Real-ESRGAN 4x and back down.
+    Plain scaling for small changes, or if the GPU has no room."""
+    from PIL import Image
+
+    if size[0] <= img.width * 1.15 and size[1] <= img.height * 1.15:
+        return img.resize(size, Image.LANCZOS)
+    import torch
+
+    try:
+        if not _ESRGAN:
+            from prod_ai import esrgan_model
+
+            _ESRGAN.extend(esrgan_model())
+        from prod_ai import esrgan_run
+
+        big = Image.fromarray(esrgan_run(*_ESRGAN, img, tile=256))
+    except torch.cuda.OutOfMemoryError:
+        torch.cuda.empty_cache()
+        print("  (no GPU room for Real-ESRGAN; plain scaling)", flush=True)
+        return img.resize(size, Image.LANCZOS)
+    return big.resize(size, Image.LANCZOS)
+
+
 def paint(image, mask, prompt, neg, seeds, steps, cfg, strength=0.99):
     """SDXL inpainting of the masked part, one picture per seed. It works at
     about a megapixel: on the area around the mask for a big picture, then
@@ -360,7 +389,7 @@ def paint(image, mask, prompt, neg, seeds, steps, cfg, strength=0.99):
             guidance_scale=cfg,
             generator=torch.Generator("cpu").manual_seed(s),
         ).images[0]
-        out = out.resize(region.size, Image.LANCZOS)
+        out = enlarge(out, region.size)
         result = image.copy()
         soft = feather(rmask, max(3, round(max(region.size) / 150)))
         result.paste(out, crop[:2], soft)
