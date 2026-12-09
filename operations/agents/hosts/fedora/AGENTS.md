@@ -28,6 +28,9 @@ on 2026-12-06; their source is under `~/book_dev`).
 
 ## Rules here
 
+- The owner writes in Thai: reply in Thai, short and in plain words. Lead with
+  the answer, use everyday words instead of technical terms, and leave out
+  detail the owner did not ask for.
 - Ask the owner before changing firewalld, Docker, runners or the registry.
 - Never print the runner tokens or registry credentials (container env, `~/.docker`).
 - `sudo` needs the owner's password: hand them the command instead of running it.
