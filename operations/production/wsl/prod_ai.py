@@ -48,6 +48,9 @@
                                   pictures, or colours matched to one of them
                                   (prod_grade.py; LUT, MATCH, STRENGTH)
   prod-ai lutlist                 the built-in looks and ~/art/luts
+  prod-ai print   <input> <out>   print-ready CMYK PDF and TIFF with bleed and
+                                  crop marks, and a proof (prod_print.py; SIZE=A4,
+                                  BLEED=3, DPI=300, FIT, PAPER=coated, MARKS=1)
   prod-ai video   <input> <out>   short video clips from a text prompt
                                   (Wan2.1 1.3B; prod_video.py; PROMPT, SECONDS=2,
                                   ASPECT=16:9, COUNT=1, STEPS, CFG, SEED, NEG)
@@ -1280,6 +1283,7 @@ TOOLS = {
     "edit": lambda src, out: __import__("prod_edit").edit(src, out),
     "dub": lambda src, out: __import__("prod_dub").dub(src, out),
     "grade": lambda src, out: __import__("prod_grade").grade(src, out),
+    "print": lambda src, out: __import__("prod_print").print_files(src, out),
     "video": lambda src, out: __import__("prod_video").video(src, out),
     "jumpcut": lambda src, out: __import__("prod_jumpcut").jumpcut(src, out),
     "assemble": lambda src, out: __import__("prod_assemble").assemble(src, out),

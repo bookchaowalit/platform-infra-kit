@@ -17,7 +17,7 @@
 #                                          Job name <project>/<shot>: each run is a new
 #                                          version, <project>/<shot>/v001, v002 ...; a plain
 #                                          <name> goes to <YYYY-MM-DD>/<name>
-#   Queue options for run, ai, burn, tts, social and resume (see prod-run):
+#   Queue options for run, ai, print, burn, tts, social and resume (see prod-run):
 #     --first        jump the queue: starts as soon as the GPU is free
 #     --night        start only at night (01:00-07:00, NIGHT= in
 #                    ~/.config/prod/queue.env on WSL); alerts at night make no sound
@@ -106,6 +106,16 @@
 #                                          (before | after). STRENGTH=0.6 for less
 #   prod lut [add <file.cube>...]          the built-in looks and the LUT library on WSL
 #                                          (~/art/luts), used as LUT=<name>
+#   prod print <project> [job-name] [SIZE=A4] [KEY=VALUE...] [--first|--night|--at HH:MM]
+#                                          print-ready files of the pushed pictures and PDFs
+#                                          for a print shop: <name>_print.pdf (CMYK, bleed,
+#                                          crop marks), <name>_print.tif, <name>_proof.jpg
+#                                          (screen | paper | colour shift) and print.txt
+#                                          (sharpness and colour check, a line in Thai for
+#                                          the shop). SIZE=A0-A6|card|postcard|50x70|600x900mm,
+#                                          BLEED=3, DPI=300, FIT=auto|cover|mirror|contain,
+#                                          PAPER=coated|uncoated|newsprint or PROFILE=shop.icc,
+#                                          INTENT=relative|perceptual, MARKS=0 (no crop marks)
 #   prod video <project> 'prompt' [KEY=VALUE...] [--first|--night|--at HH:MM]
 #                                          short video clips from a text prompt (Wan2.1
 #                                          1.3B on the GPU, no sound; Thai is put into
@@ -290,6 +300,17 @@ HOOK
     for kv in "$@"; do args+=" $(printf '%q' "$kv")"; done
     ssh "$HOST" "[ -d ~/art/inbox/$project ] || { echo 'no folder ~/art/inbox/$project on WSL; first: prod push $project <files>' >&2; exit 2; }
       ~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh $name TOOL=$tool PROJECT=$project$args --detach" ;;
+  print)
+    project="${1:-}"
+    [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "usage: prod print <project> [job-name] [SIZE=A4] [KEY=VALUE...]" >&2; exit 2; }
+    shift
+    name="$(printf '%s/print' "$project" | tr 'A-Z_' 'a-z-')"
+    if [ $# -gt 0 ] && [[ "$1" != *=* && "$1" != --* ]]; then name="$1"; shift; fi
+    check_name "$name"
+    args=""
+    for kv in "$@"; do args+=" $(printf '%q' "$kv")"; done
+    ssh "$HOST" "[ -d ~/art/inbox/$project ] || { echo 'no folder ~/art/inbox/$project on WSL; first: prod push $project <pictures or PDFs>' >&2; exit 2; }
+      ~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh $name TOOL=print PROJECT=$project$args --detach" ;;
   burn)
     project="${1:-}"
     [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "usage: prod burn <project> <edited.srt|.vtt>... [KEY=VALUE...]" >&2; exit 2; }
