@@ -17,7 +17,8 @@ Mac mini (`~/.config/agents/OPERATOR.md`) and the homelab inventory in the
 | ID | Name | What | Address |
 |---|---|---|---|
 | 110 | `beelink-me-mini-files` (LXC, unprivileged) | Samba share + Mac Time Machine (`/srv/files`, mp0 not in vzdump); guest firewall: SMB from LAN, SSH from this host only | 192.168.152.20 |
-| 130 | `beelink-me-mini-minecraft` (VM) | Minecraft in Docker (`mc-pilot`, world in volume `mc-pilot_data`), published via playit | 192.168.152.57 |
+| 130 | `beelink-me-mini-minecraft` (VM) | Minecraft in Docker (`mc-pilot`, world in volume `mc-pilot_data`), published via playit. **Off since 2026-12-10** (owner decision: nobody played for 7 days; frees 6 GiB). To play: `qm set 130 --onboot 1 && qm start 130`, then add `vm:130` back to `EXPECT_GUESTS` in `/etc/host-heartbeat/env` | 192.168.152.57 |
+| 140 | `beelink-me-mini-homeassistant` (VM) | Home Assistant OS, 4 GiB RAM since 2026-12-10 (was 3, always full) | 192.168.152.70 |
 
 ## Storage and backups
 
