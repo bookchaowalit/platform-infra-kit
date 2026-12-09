@@ -391,8 +391,9 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
   ntfy topic in `~/.config/prod/notify.env` (0600), quietly at night.
 - `~/.local/bin/prod-share <date/job>`: client review page
   `<job>/_review.html` in R2 with presigned links (72 h default, 7 days max).
-  Reviewers' comments go to `<job>/_comments/NNN.json` through presigned PUT
-  links; user timer `prod-comments.timer` (5 min) sends new ones to the phone.
+  Reviewers' comments, approvals and change requests go to
+  `<job>/_comments/NNN.json` through presigned PUT links; user timer
+  `prod-comments.timer` (5 min) sends new ones to the phone.
 - `~/.local/bin/prod-gallery`: builds the private gallery page (every job
   and version in R2 and `~/art/renders`, previews in `~/.cache/prod/gallery`)
   that `prod gallery` copies to the Mac `~/Production/.gallery/` and opens.
