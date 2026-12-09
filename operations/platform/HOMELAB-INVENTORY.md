@@ -404,6 +404,9 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
   (`prod post stats`; app keys and sign-ins in
   `~/.config/prod/social/`, posts in `~/.local/state/prod/posts/`); user timer
   `prod-post.timer` (every minute) sends scheduled posts and alerts the phone.
+  Before sending it checks each file against the platform's limits with
+  `~/.local/share/prod/prod_qc.py` (also `prod qc`; results cached in
+  `~/.cache/prod/qc/`).
 - `~/.local/bin/prod-ai`: AI tools on the GPU (Whisper subtitles and burning
   edited ones, Real-ESRGAN
   upscale of images and video, RIFE in-between frames for smoother motion,

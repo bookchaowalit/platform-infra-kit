@@ -1143,6 +1143,28 @@ def check(platform, caption, title, private):
     return out
 
 
+def qc_checks(plan):
+    """prod_qc's checks for each file and platform: (fails, warnings). Skipped,
+    with a note, when prod_qc is not installed."""
+    sys.path.insert(0, os.path.expanduser("~/.local/share/prod"))
+    try:
+        import prod_qc
+    except ImportError:
+        return [], ["checks skipped: ~/.local/share/prod/prod_qc.py is not installed"]
+    fails, warns = [], []
+    for t in plan:
+        label = PLATFORMS[t["platform"]][0]
+        name = os.path.basename(t["path"])
+        try:
+            f, w = prod_qc.check(t["path"], t["platform"])
+        except (subprocess.CalledProcessError, OSError) as e:
+            fails.append(f"{label}: {name} cannot be checked ({e})")
+            continue
+        fails += [f"{label}: {name}: {x}" for x in f]
+        warns += [f"{label}: {name}: {x}" for x in w]
+    return fails, warns
+
+
 def describe(t, title, private):
     p = t["platform"]
     extra = ""
@@ -1194,6 +1216,9 @@ def post(a):
                 f"{r2_key(path)} is not in R2 yet (Instagram and Facebook fetch it from there)"
             )
 
+    qc_fail, qc_warn = qc_checks(plan)
+    problems += qc_fail
+
     head = {
         None: "nothing sent yet",
         "now": "PUBLISH NOW",
@@ -1207,6 +1232,10 @@ def post(a):
             print(f"  youtube   thumbnail {os.path.relpath(thumb, RENDERS)}")
         else:
             problems.append("--thumb is for YouTube, which is not in this post")
+    if qc_warn:
+        print("checks (it can still go out):")
+        for w in qc_warn:
+            print(f"  ! {w}")
     print("caption:" if caption else "caption: (none)")
     for line in caption.split("\n") if caption else []:
         print(f"  | {line}")

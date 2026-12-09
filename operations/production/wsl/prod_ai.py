@@ -1221,6 +1221,9 @@ def main():
     if len(sys.argv) >= 2 and sys.argv[1] == "musiclib":
         __import__("prod_music").cli(sys.argv[2:])
         return
+    if len(sys.argv) >= 2 and sys.argv[1] == "qc":
+        __import__("prod_qc").cli(sys.argv[2:])
+        return
     if len(sys.argv) == 3 and sys.argv[1] == "subcheck":
         if not pathlib.Path(sys.argv[2]).is_file():
             sys.exit(f"not found: {sys.argv[2]}")

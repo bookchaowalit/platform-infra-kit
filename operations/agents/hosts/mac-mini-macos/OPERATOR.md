@@ -76,7 +76,9 @@ TikTok; it only shows the plan until `--yes`. Publishing is the owner's call:
 show them the plan and send only after their yes. `prod post list` shows the
 posts, `prod post cancel <id>` drops a scheduled one, `prod post stats
 [--days N]` shows views, likes and comments with the change since the last
-check. `prod post auth ...`
+check. `prod qc <project|job> [--to ig,tt] [--safe]` checks files against each
+platform's limits (codec, length, size, loudness, black start, shape) before posting;
+`prod post` runs the same checks and stops on a FAIL. `prod post auth ...`
 is for the owner to run (it asks for their sign-in).
 `prod ai <subs|upscale|rmbg> <project>` runs an AI tool on the pushed files:
 Thai subtitles (`BURN=1` burns them in), 4x image upscale, background removal.
