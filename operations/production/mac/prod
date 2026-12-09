@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 # Mac-side helper for the production pipeline on WSL (msi-desktop-wsl-ubuntu).
 #   prod push <project> <file|folder>...   send source files to WSL ~/art/inbox/<project>/
+#   prod tether <project> [KEY=VALUE...]   tether a USB camera (Canon R50, etc.) on this
+#                                          Mac and auto-push every shot to WSL
+#                                          ~/art/inbox/<project>/ as you press the shutter
+#                                          (needs gphoto2; RAW/JPEG as set on the camera;
+#                                          originals stay on the card; KEEP=0 clears the
+#                                          card after each shot; Ctrl-C to stop)
 #   prod ls [n]                            list the latest n jobs on WSL (default 10)
 #   prod pull [job]                        copy a job's output to ~/Production/<same path>
 #                                          (default: the latest job) and open it in Finder
@@ -170,6 +176,31 @@ case "$cmd" in
     ssh "$HOST" "mkdir -p ~/art/inbox/$project"
     rsync -ah --progress "$@" "$HOST:art/inbox/$project/"
     echo "on WSL: ~/art/inbox/$project/" ;;
+  tether)
+    project="${1:?usage: prod tether <project> [KEY=VALUE...]}"; shift || true
+    [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "project: letters, digits, . _ - only" >&2; exit 2; }
+    command -v gphoto2 >/dev/null || { echo "gphoto2 is not installed on this Mac - run: brew install gphoto2" >&2; exit 1; }
+    keep=--keep
+    for kv in "$@"; do
+      case "$kv" in
+        KEEP=0) keep=--no-keep ;;
+        KEEP=1) keep=--keep ;;
+        *) echo "prod tether: unknown option '$kv' (only KEEP=0|1)" >&2; exit 2 ;;
+      esac
+    done
+    stage="$LOCAL/tether/$project"; mkdir -p "$stage"
+    killall PTPCamera ptpcamerad >/dev/null 2>&1 || true   # release the camera from macOS
+    gphoto2 --auto-detect | grep -qi 'usb:' || { echo "no camera detected over USB - connect it, power it on, set it to allow a PC connection, then retry" >&2; exit 1; }
+    ssh "$HOST" "mkdir -p ~/art/inbox/$project"
+    hook="$(mktemp -t prod-tether)"; trap 'rm -f "$hook"' EXIT
+    cat >"$hook" <<HOOK
+#!/usr/bin/env bash
+[ "\$ACTION" = download ] || exit 0
+rsync -a "\$ARGUMENT" "$HOST:art/inbox/$project/" && echo "  -> pushed \$(basename "\$ARGUMENT")"
+HOOK
+    chmod +x "$hook"
+    echo "tethering -> $stage  ->  prod inbox/$project   (shoot now; Ctrl-C to stop)"
+    gphoto2 --capture-tethered $keep --hook-script="$hook" --filename "$stage/%Y%m%d-%H%M%S.%C" ;;
   ls)
     [[ "${1:-10}" =~ ^[0-9]+$ ]] || { echo "usage: prod ls [n]" >&2; exit 2; }
     latest "${1:-10}" ;;

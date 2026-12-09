@@ -33,6 +33,7 @@ over SSH alias `wsl`, no cloud keys on the Mac):
 
 ```bash
 prod push <project> <files...>      # send sources to ~/art/inbox/<project>/
+prod tether <project> [KEY=VALUE...] # tether a USB camera on the Mac, auto-push each shot to ~/art/inbox/<project>/
 prod run <job> <job-name> [KEY=VALUE...] [--first|--night|--at HH:MM]
                                     # copy a .blend, .py or .sh job to WSL and run it detached
 prod versions [project[/shot]]      # projects, shots and versions on WSL
@@ -168,6 +169,27 @@ prod first acme/hero                                # move a queued job to the f
   `~/.config/rclone/r2art.env` (0600, token `wsl-art-renders-rw`, Object Read &
   Write on `art-renders` only); without it the upload is skipped and the
   output stays local.
+
+## Tethered capture (camera)
+
+`prod tether <project>` drives a USB camera attached to the **Mac** with
+[gphoto2](http://gphoto.org/) (`brew install gphoto2`) and, every time you press
+the shutter, downloads the shot to `~/Production/tether/<project>/` and pushes it
+to `~/art/inbox/<project>/` on WSL - ready for `prod ai`, `prod social`, etc.
+Runs in the foreground; press Ctrl-C to stop.
+
+```bash
+prod tether shoot1          # shoot; each frame lands in inbox/shoot1 (RAW/JPEG as set on the camera)
+```
+
+- Image quality (RAW/JPEG) is whatever the camera is set to; RAW is saved as the
+  camera's own file (e.g. Canon `.CR3`).
+- Originals also stay on the memory card by default; `KEEP=0` clears each shot
+  from the card after it downloads.
+- First connect: power the camera on, set it to allow a PC/remote connection, and
+  close Canon EOS Utility if it is open (it holds the USB device).
+- Tested target: Canon EOS R50 (works with libgphoto2 2.5.31+; shoot one test
+  frame to confirm before a real session).
 
 ## Tools on WSL
 
