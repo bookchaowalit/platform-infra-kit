@@ -844,15 +844,19 @@ prod ai grade trip LUT=kodak                 # ... used by name
 - `MATCH=`: a picture or clip in the project, or `first` (the first file by
   name). Each other file's brightness, contrast, colour cast and saturation
   are moved to the reference's (Reinhard transfer in Lab over 8 frames,
-  with clipped blacks and whites left out, held within limits so a dark
-  night clip does not turn grey). The reference itself is left as it is.
+  with clipped blacks and whites left out). The reference itself is left
+  as it is. It is held back: lightness moves at most 15 and colour at most
+  10 Lab units (`grade.txt` says "held back" when a file wanted more: a
+  reference from similar light will match better), and the change fades out
+  toward black and white, so blacks, fades and white titles get no cast.
   On the test, two clips made too blue and too yellow came from 12.5 and
   15.1 Lab units away from the reference to about 1.
 - With both, the colours are matched first and the look goes on top;
   `STRENGTH=0.1-1.0` uses part of the change.
 - Every file gets its own `<name>_grade.cube` (33 points): load it in Final
   Cut Pro (Custom LUT effect) or any editor to get the same result on the
-  full-quality original. `grade.jpg` shows before | after for up to 6 files.
+  full-quality original. `grade.jpg` shows before | after for up to 6 files
+  (for a clip, the frame with the most detail, not a fade to black).
 - It moves colours as a whole: it does not track skin or a sky. For shots
   from very different light, match to a reference from similar light.
 
