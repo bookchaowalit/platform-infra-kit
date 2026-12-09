@@ -112,7 +112,8 @@
 #                                          before/after compare (prev = the version before);
 #                                          the link expires (default 72 h, max 168) and is
 #                                          copied to the clipboard; reviewers can leave
-#                                          comments on the page (--no-comments: none)
+#                                          comments, approve or request changes on the
+#                                          page (--no-comments: none of these)
 #   prod gallery [hours]                   private page with every job and version on
 #                                          WSL and in R2: previews, search, filters; opens
 #                                          in Chrome (R2 links valid 72 h, max 168; copies
@@ -126,8 +127,9 @@
 #                                          --keep 3 of each shot, also in R2; mac: pulled
 #                                          copies in ~/Production older than 30 days
 #   prod restore <job>                     copy a cleaned job (or its frames) back to WSL
-#   prod comments [job|--list]             comments left on a shared job (default: the
-#                                          latest share); new ones also reach the phone
+#   prod comments [job|--list]             comments and approval status of a shared job
+#                                          (default: the latest share); new ones, approvals
+#                                          and change requests also reach the phone
 #   prod qc <project|job> [--to ig,fb,yt,tt] [--safe] [--fresh]
 #                                          check videos and pictures before posting:
 #                                          codec, size, frame rate, length, file size, sound

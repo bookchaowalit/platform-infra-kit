@@ -65,8 +65,9 @@ any command that queues a job; `prod first <job-name>` moves a queued job to
 the front. Alerts at night make no sound. `prod share <date/job> [hours]
 [--compare <date/older-job>]` makes an expiring review link for a client
 (default 72 h, max 7 days; anyone with the link can view those files and
-leave comments on the page; `prod comments [job]` shows them and each new one
-reaches the phone within 5 min). `prod gallery [hours]` opens a private page of
+leave comments, approve or request changes on the page; `prod comments [job]`
+shows them with the approval status and each new one reaches the phone within
+5 min). `prod gallery [hours]` opens a private page of
 every job and version (previews, search; R2 links 72 h). `prod storage` shows the space used on WSL,
 in R2 and here; `prod clean` lists what can go and deletes only with `--yes`
 (ask the owner first); `prod restore <job>` brings a cleaned job back from R2.

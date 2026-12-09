@@ -20,7 +20,13 @@ moment of a video) without any server. Each link only accepts a body of exactly
 4096 bytes and only creates its file (If-None-Match: *, signed), so a comment
 cannot overwrite another and nobody can upload anything larger. The page reads
 the comments back through presigned GET links. A new share of the same job
-shows the comments made so far. prod-comments reads them; its timer sends new
+shows the comments made so far.
+
+Approval: a comment can also be a decision, "approve" or "changes" (request
+changes, with what to change). It is stored the same way, with "kind" set. The
+page shows the latest decision at the top; a later one replaces it (someone
+can approve after asking for changes, or the other way round). Decisions
+belong to the job shared, so each version has its own. prod-comments reads them; its timer sends new
 ones to the phone. Shares are recorded in ~/.local/state/prod/shares.tsv.
 Keys come from ~/.config/rclone/r2art.env, as for art-upload.
 """
@@ -261,6 +267,12 @@ button.send{background:#3b6fd8}button:disabled{opacity:.5;cursor:default}
 #cform textarea{min-height:90px;resize:vertical}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 #cmsg{color:#9a9aa2;font-size:13px}
+#status{margin-top:12px;padding:10px 14px;border-radius:8px;background:#1b1c20;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+#status.approve{background:#16351f;color:#b8f0c6}#status.changes{background:#3a2a12;color:#ffd79a}
+#status a{color:#8ab4ff;text-decoration:none}
+.badge{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:10px;margin-left:6px}
+.badge.approve{background:#1f6b35;color:#fff}.badge.changes{background:#8a5a12;color:#fff}
+.kinds{display:flex;gap:14px;flex-wrap:wrap}.kinds label{display:flex;gap:6px;align-items:center;cursor:pointer}
 """
 
 SLIDER_JS = """
@@ -280,14 +292,39 @@ COMMENTS_JS = r"""
       form=document.getElementById('cform'), sel=document.getElementById('cfile'),
       at=document.getElementById('cat'), msg=document.getElementById('cmsg'),
       nameIn=document.getElementById('cname'), text=document.getElementById('ctext'),
-      send=form.querySelector('button.send'), next=0, atTime=null;
+      send=form.querySelector('button.send'), next=0, atTime=null,
+      statusEl=document.getElementById('status'), latest=null,
+      KIND={approve:'✅ Approved / อนุมัติแล้ว',changes:'✏️ Changes requested / ขอแก้ไข'},
+      SEND={comment:'Send / ส่ง',approve:'Approve / อนุมัติ',changes:'Request changes / ขอแก้ไข'};
   try{ nameIn.value=localStorage.getItem('prod-review-name')||''; }catch(e){}
+  function kind(){ var r=form.querySelector('input[name="ckind"]:checked'); return r?r.value:'comment'; }
+  function status(){
+    if(!statusEl) return;
+    statusEl.hidden=false; statusEl.textContent=''; statusEl.className=latest?latest.kind:'';
+    var s=document.createElement('span');
+    if(latest){
+      var w=latest.at?new Date(latest.at):null;
+      s.textContent=KIND[latest.kind]+' · '+String(latest.name||'(no name)')+(w&&!isNaN(w)?' · '+w.toLocaleString():'');
+    } else s.textContent='Waiting for approval / รออนุมัติ';
+    var a=document.createElement('a'); a.href='#cform';
+    a.textContent='Approve or request changes / อนุมัติหรือขอแก้ไข ↓';
+    a.addEventListener('click',function(e){ e.preventDefault();
+      form.scrollIntoView({behavior:'smooth',block:'center'}); });
+    statusEl.appendChild(s); statusEl.appendChild(a);
+  }
+  function decide(c){
+    if(!KIND[c.kind]) return;
+    if(!latest||String(c.at||'')>=String(latest.at||'')) latest=c;
+    status();
+  }
   function fmt(t){ t=Math.floor(t); var m=Math.floor(t/60), s=t%60; return m+':'+(s<10?'0':'')+s; }
   function fig(file){ return document.querySelector('figure[data-file="'+CSS.escape(file)+'"]'); }
   function show(c){
     var d=document.createElement('div'); d.className='c';
     var who=document.createElement('div'); who.className='who';
     var b=document.createElement('b'); b.textContent=String(c.name||'(no name)'); who.appendChild(b);
+    if(KIND[c.kind]){ var g=document.createElement('span'); g.className='badge '+c.kind;
+      g.textContent=KIND[c.kind]; who.appendChild(g); }
     var when=c.at?new Date(c.at):null;
     who.appendChild(document.createTextNode(when&&!isNaN(when)?' · '+when.toLocaleString():''));
     if(c.file){
@@ -301,6 +338,7 @@ COMMENTS_JS = r"""
     }
     var p=document.createElement('p'); p.textContent=String(c.text||'');
     d.appendChild(who); d.appendChild(p); list.appendChild(d);
+    decide(c);
   }
   function load(){
     if(next>=D.slots.length) return Promise.resolve();
@@ -332,11 +370,19 @@ COMMENTS_JS = r"""
         next++;
       });
   }
+  form.querySelectorAll('input[name="ckind"]').forEach(function(r){
+    r.addEventListener('change',function(){ send.textContent=SEND[kind()]; msg.textContent=''; });
+  });
   form.addEventListener('submit',function(e){
     e.preventDefault();
-    var t=text.value.trim(); if(!t) return;
-    var c={v:1,name:nameIn.value.trim().slice(0,60),text:t,file:sel.value||null,
+    var k=kind(), t=text.value.trim(), who=nameIn.value.trim();
+    if(k==='approve'&&!who){ msg.textContent='Write your name to approve. / ใส่ชื่อก่อนกดอนุมัติ'; nameIn.focus(); return; }
+    if(k==='changes'&&!t){ msg.textContent='Write what to change. / บอกว่าต้องแก้อะไร'; text.focus(); return; }
+    if(k==='approve'&&!t) t='Approved / อนุมัติ';
+    if(!t) return;
+    var c={v:1,name:who.slice(0,60),text:t,file:sel.value||null,
            t:(sel.value&&atTime!==null)?Math.round(atTime*10)/10:null,at:new Date().toISOString()};
+    if(k!=='comment') c.kind=k;
     var bytes=new TextEncoder().encode(JSON.stringify(c));
     if(bytes.length>D.max){ msg.textContent='Too long, please shorten it. / ข้อความยาวเกินไป'; return; }
     var body=new Uint8Array(D.max); body.fill(32); body.set(bytes);
@@ -344,9 +390,10 @@ COMMENTS_JS = r"""
     send.disabled=true; msg.textContent='Sending… / กำลังส่ง';
     load().then(function(){ return put(body); }).then(function(){
       show(c); text.value=''; msg.textContent='Sent, thank you. / ส่งแล้ว ขอบคุณครับ';
+      var r=form.querySelector('input[name="ckind"][value="comment"]'); if(r){ r.checked=true; send.textContent=SEND.comment; }
     }).catch(function(err){ msg.textContent=err.message; }).then(function(){ send.disabled=false; });
   });
-  load();
+  status(); load();
 })();
 """
 
@@ -359,24 +406,29 @@ def comments_section(slots, files):
     )
     return (
         '<section id="comments"><h2>Comments · ความคิดเห็น</h2><div id="clist"></div>'
-        '<form id="cform"><div class="row">'
+        '<form id="cform"><div class="kinds">'
+        '<label><input type="radio" name="ckind" value="comment" checked> Comment / ติชม</label>'
+        '<label><input type="radio" name="ckind" value="approve"> ✅ Approve / อนุมัติ</label>'
+        '<label><input type="radio" name="ckind" value="changes"> ✏️ Request changes / ขอแก้ไข</label>'
+        '</div><div class="row">'
         '<input id="cname" placeholder="Your name / ชื่อ" maxlength="60">'
         '<select id="cfile"><option value="">Whole job / ทั้งงาน</option>'
         f'{options}</select><span id="cat" class="meta"></span></div>'
-        '<textarea id="ctext" maxlength="1200" required '
-        'placeholder="Write a comment / พิมพ์ความคิดเห็น"></textarea>'
+        '<textarea id="ctext" maxlength="1200" '
+        'placeholder="Write a comment, or what to change / พิมพ์ความคิดเห็น หรือสิ่งที่ต้องแก้"></textarea>'
         '<div class="row"><button class="send" type="submit">Send / ส่ง</button>'
         '<span id="cmsg"></span></div></form>'
         f'<script type="application/json" id="cdata">{data}</script></section>'
     )
 
 
-def page(title, job, hours, expires, sections):
+def page(title, job, hours, expires, sections, decisions=True):
+    status = '<div id="status" hidden></div>' if decisions else ""
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><title>{html.escape(title)}</title><style>{CSS}</style></head>
 <body><header><h1>{html.escape(title)}</h1>
-<div class="meta">{html.escape(job)} · links work for {hours} h, until {html.escape(expires)}</div></header>
+<div class="meta">{html.escape(job)} · links work for {hours} h, until {html.escape(expires)}</div>{status}</header>
 <main>{"".join(sections)}</main><script>{SLIDER_JS}{COMMENTS_JS}</script></body></html>
 """
 
@@ -505,7 +557,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "_review.html")
         with open(path, "w") as f:
-            f.write(page(title, a.job, a.hours, expires, sections))
+            f.write(page(title, a.job, a.hours, expires, sections, not a.no_comments))
         rclone(
             env,
             "copyto",

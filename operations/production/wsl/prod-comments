@@ -3,7 +3,7 @@
 
   prod-comments [<job>]     print a job's comments (default: the latest share)
                             and save them to ~/art/renders/<job>/_comments.txt
-  prod-comments --list      shares with their expiry and comment counts
+  prod-comments --list      shares with their expiry, comment counts and decision
   prod-comments --poll      for the timer: send new comments on shares that have
                             not expired (or expired less than a day ago) to the
                             phone with prod-notify
@@ -12,6 +12,10 @@
 prod comments resolves project/shot first. Comments are <job>/_comments/NNN.json
 in R2 (see prod-share). Their text comes from anyone holding the link, so control
 characters are removed before anything is printed or sent.
+
+A comment with "kind" approve or changes is a reviewer's decision; the latest
+one is the job's status (approved, changes requested, or waiting). It is shown
+first, saved with the comments, and an alert says it plainly (✅ / ✏️).
 """
 
 import argparse
@@ -35,6 +39,7 @@ PART = r"[a-z0-9][a-z0-9._-]*"
 JOB_RE = re.compile(rf"^(\d{{4}}-\d{{2}}-\d{{2}}/{PART}|{PART}/{PART}/v\d{{3,}})$")
 SLOT_RE = re.compile(r"^\d{3}\.json$")
 GRACE = 24 * 3600  # keep polling a day after the link expires
+KINDS = {"approve": "✅ APPROVED", "changes": "✏️ CHANGES REQUESTED"}
 
 
 def rclone_env():
@@ -112,7 +117,21 @@ def read(env, job, name):
         "file": clean(c.get("file"), 200, False),
         "t": t if isinstance(t, (int, float)) and 0 <= t < 360000 else None,
         "at": clean(c.get("at"), 40, False),
+        "kind": c.get("kind") if c.get("kind") in KINDS else None,
     }
+
+
+def decision(comments):
+    """The latest approve/changes comment (by its time, then its slot), or None."""
+    found = [c for c in comments if c["kind"]]
+    return max(found, key=lambda c: (c["at"], c["n"])) if found else None
+
+
+def status_line(comments):
+    d = decision(comments)
+    if not d:
+        return "status: waiting for approval"
+    return f"status: {KINDS[d['kind']]} by {d['name']} {when(d)} (#{d['n']})"
 
 
 def when(c):
@@ -135,9 +154,10 @@ def where(c):
 
 
 def render(job, comments):
-    lines = [f"Comments on {job} ({len(comments)})", ""]
+    lines = [f"Comments on {job} ({len(comments)})", status_line(comments), ""]
     for c in comments:
-        lines.append(f"#{c['n']} {when(c)}  {c['name']}{where(c)}")
+        mark = f"  {KINDS[c['kind']]}" if c["kind"] else ""
+        lines.append(f"#{c['n']} {when(c)}  {c['name']}{where(c)}{mark}")
         lines += ["    " + ln for ln in c["text"].splitlines() or [""]]
         lines.append("")
     return "\n".join(lines)
@@ -179,7 +199,12 @@ def poll(env):
             if c["n"] + ".json" not in fresh:
                 continue
             body = clean(c["text"], 300, False)
-            msg = f"💬 {job}{where(c)}: {c['name']}: {body}"
+            if c["kind"] == "approve":
+                msg = f"✅ {job} approved by {c['name']}: {body}"
+            elif c["kind"] == "changes":
+                msg = f"✏️ {job}: {c['name']} asks for changes{where(c)}: {body}"
+            else:
+                msg = f"💬 {job}{where(c)}: {c['name']}: {body}"
             subprocess.run(
                 [os.path.expanduser("~/.local/bin/prod-notify"), msg[:500]], check=False
             )
@@ -210,7 +235,10 @@ def main():
         for job, exp in sorted(known.items(), key=lambda kv: kv[1]):
             left = "expired" if exp < time.time() else "until"
             stamp = dt.datetime.fromtimestamp(exp).strftime("%Y-%m-%d %H:%M")
-            print(f"{job}\t{left} {stamp}\t{len(slots(env, job))} comment(s)")
+            comments = [c for n in slots(env, job) if (c := read(env, job, n))]
+            d = decision(comments)
+            state = f"{KINDS[d['kind']]} ({d['name']})" if d else "waiting"
+            print(f"{job}\t{left} {stamp}\t{len(comments)} comment(s)\t{state}")
         return
     job = a.job
     if not job:

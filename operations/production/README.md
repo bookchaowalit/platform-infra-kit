@@ -62,8 +62,10 @@ prod music [add <audio>... [TAGS=a,b] [SOURCE='..'] | find <words> | tag <name> 
                                     # the music library (see "Background music")
 prod share [job] [hours] [--compare <older job>|prev|v001] [--title T]
                                     # expiring review link for a client (clipboard),
-                                    # with a comment form (--no-comments: without)
-prod comments [job|--list]          # comments left on a shared job (default: latest share)
+                                    # with a comment form and approve / request changes
+                                    # (--no-comments: neither)
+prod comments [job|--list]          # comments and approval status of a shared job
+                                    # (default: latest share)
 prod gallery [hours]                # private page of every job and version, opens in Chrome (see below)
 prod storage                        # space used on WSL, in R2 and on the Mac
 prod clean [frames|local|inbox|versions|mac] [--days N] [--keep N] [--yes]
@@ -95,11 +97,11 @@ On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
   `.blend` jobs; logs a `PROGRESS` line (frame, samples, time left) every 5 s.
 - `prod-share <YYYY-MM-DD/job> [--hours N] [--compare <older job>] [--title T]`:
   review page in R2 (see below); prints its link. `--no-comments` leaves out
-  the comment form.
+  the comment form and the approve / request-changes choice.
 - `prod-comments [<job>]`, `--list`, `--poll`: prints a shared job's comments
-  and saves them as `_comments.txt` in the job folder; the user timer
-  `prod-comments.timer` runs `--poll` every 5 min and sends new ones to the
-  phone.
+  and approval status and saves them as `_comments.txt` in the job folder; the
+  user timer `prod-comments.timer` runs `--poll` every 5 min and sends new
+  comments and decisions to the phone.
 - `prod-storage`, `clean`, `--check`, `--in-r2 <job>`, `--restore <job>`:
   storage report and cleanup (see below); `prod-storage.timer` runs
   `--check` daily at 09:00.
@@ -971,6 +973,28 @@ form, also for a new share of the same job.
   `prod comments --list` lists shares with their expiry and comment count.
 - To answer, comment on the same page (it shows your name), or send a new
   version and share it with `--compare prev`.
+
+### Approve or request changes
+
+Above the comment form the reviewer picks **Comment**, **Approve** or
+**Request changes**. Approve needs a name (the text is optional); Request
+changes needs the text, and like a comment it can point at a file and a moment
+in a video. A bar under the page title shows the job's status: waiting for
+approval, approved (green) or changes requested (amber), with who and when.
+
+- A decision is a comment with `"kind": "approve"` or `"changes"`, in the same
+  write-once slots, so it cannot be changed or deleted afterwards. The latest
+  decision is the status: someone can approve after asking for changes, or the
+  other way round. Each version is its own job, so `prod share acme/poster`
+  of v004 starts as waiting even if v003 was approved.
+- The phone gets `✅ <job> approved by <name>: <text>` or `✏️ <job>: <name>
+  asks for changes [file @ 0:12]: <text>` within 5 min.
+- `prod comments [job]` prints `status: ✅ APPROVED by <name> <time> (#002)`
+  (or `CHANGES REQUESTED`, or `waiting for approval`) above the comments and
+  marks each decision; `prod comments --list` adds the status per share.
+- Anyone with the link can approve, so the status is a record of what the
+  reviewer said, not a proof of who they are. Send the link only to the people
+  who decide.
 
 ## Gallery page
 
