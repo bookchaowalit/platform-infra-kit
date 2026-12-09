@@ -66,7 +66,9 @@ fi
 title_ass() {  # <W> <H> <bottom margin> <file>
   local w=$1 h=$2 mv=$3 longest=0 line text size
   text="$(printf '%s' "$TITLE" | tr -d '{}\\' | sed 's/|/\\N/g')"
-  while IFS= read -r line; do [ ${#line} -le "$longest" ] || longest=${#line}; done < <(printf '%s' "$TITLE" | tr '|' '\n')
+  # "|| [ -n ..]": the last line has no newline after it and would be skipped.
+  while IFS= read -r line || [ -n "$line" ]; do [ ${#line} -le "$longest" ] || longest=${#line}; done < <(printf '%s' "$TITLE" | tr '|' '\n')
+  [ "$longest" -gt 0 ] || longest=1
   # 0.5 em per character on average: fit 88 % of the width, at most 7 % of the short side.
   size=$(awk -v w="$w" -v h="$h" -v n="$longest" 'BEGIN { s = 0.88 * w / (n * 0.5); m = 0.07 * (w < h ? w : h); printf "%d", (s < m ? s : m) }')
   cat >"$4" <<EOF
