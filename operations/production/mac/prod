@@ -33,7 +33,7 @@
 #                                          done), the queue in start order, scheduled jobs
 #   prod log <job-name>                    show the job's log so far
 #   prod cancel <job-name>                 stop a waiting or running job
-#   prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|assemble|edit|dub> <project> [job-name] [KEY=VALUE...]
+#   prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|assemble|edit|dub|grade> <project> [job-name] [KEY=VALUE...]
 #                                          AI tool over ~/art/inbox/<project> (push first;
 #                                          job <project>/<tool> unless named),
 #                                          queued like run: subs = Thai subtitles .srt/.vtt
@@ -98,6 +98,13 @@
 #                                          Chatterbox or F5-TTS-THAI): <name>_<TO>.mp4, .srt,
 #                                          _voice.wav and a .txt to check; an edited
 #                                          <name>_<TO>.srt pushed back is used as it is
+#   prod ai grade <project> [LUT=film|warm|cool|teal-orange|bw|vivid|fade|<file.cube>] [MATCH=ref.jpg|first]
+#                                          one colour look over the pushed clips and pictures,
+#                                          or their colours matched to a reference: <name>_graded,
+#                                          <name>_grade.cube (for Final Cut Pro) and grade.jpg
+#                                          (before | after). STRENGTH=0.6 for less
+#   prod lut [add <file.cube>...]          the built-in looks and the LUT library on WSL
+#                                          (~/art/luts), used as LUT=<name>
 #   prod video <project> 'prompt' [KEY=VALUE...] [--first|--night|--at HH:MM]
 #                                          short video clips from a text prompt (Wan2.1
 #                                          1.3B on the GPU, no sound; Thai is put into
@@ -272,7 +279,7 @@ HOOK
     ssh "$HOST" "~/.local/bin/prod-run ~/art/$dir/$base $name$args --detach" ;;
   ai)
     tool="${1:-}"; project="${2:-}"
-    case "$tool" in subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|assemble|edit|dub) ;; *) echo "usage: prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|assemble|edit|dub> <project> [job-name] [KEY=VALUE...]" >&2; exit 2 ;; esac
+    case "$tool" in subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|assemble|edit|dub|grade) ;; *) echo "usage: prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|assemble|edit|dub|grade> <project> [job-name] [KEY=VALUE...]" >&2; exit 2 ;; esac
     [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "project: letters, digits, . _ - only (the folder you pushed)" >&2; exit 2; }
     shift 2
     name="$(printf '%s/%s' "$project" "$tool" | tr 'A-Z_' 'a-z-')"
@@ -443,6 +450,24 @@ HOOK
         ssh "$HOST" "~/.local/bin/prod-music $sub$args" ;;
       *) echo "usage: prod music [add <audio>... | find <words> | tag <name> TAGS=.. | rm <name> | retag]" >&2; exit 2 ;;
     esac ;;
+  lut)
+    sub="${1:-}"
+    [ $# -gt 0 ] && shift
+    case "$sub" in
+      "") ;;
+      add)
+        [ $# -gt 0 ] || { echo "usage: prod lut add <file.cube>..." >&2; exit 2; }
+        for a in "$@"; do
+          [ -f "$a" ] || { echo "not a file: $a" >&2; exit 2; }
+          [[ "$(printf '%s' "${a##*.}" | tr 'A-Z' 'a-z')" == cube ]] || { echo "not a .cube LUT: $a" >&2; exit 2; }
+          b="$(basename "$a")"
+          [[ "$b" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "rename $b: letters, digits, . _ - only" >&2; exit 2; }
+        done
+        ssh "$HOST" "mkdir -p ~/art/luts"
+        rsync -h "$@" "$HOST:art/luts/" ;;
+      *) echo "usage: prod lut [add <file.cube>...]" >&2; exit 2 ;;
+    esac
+    ssh "$HOST" "~/.local/bin/prod-ai lutlist" ;;
   footage)
     sub="${1:-}"
     [ $# -gt 0 ] && shift

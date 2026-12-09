@@ -429,7 +429,8 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
   `~/art/voices/<name>/`, music library in `~/art/music/` (`prod-music`),
   footage/B-roll library in `~/art/footage/` (`prod-footage`: shots
   fingerprinted by SigLIP 2 so400m and speech by Whisper in the queued job
-  `footage/index`, searched in Thai or English on the CPU).
+  `footage/index`, searched in Thai or English on the CPU), colour LUT
+  library in `~/art/luts/` (`.cube` files for `prod ai grade`).
 - `~/.local/share/prod/jobs/social.sh` and `~/.local/bin/prod-brand`: social
   formats (9:16, 1:1, 4:5, 16:9) with logo and title; brand kits in
   `~/art/brand/<name>/`.

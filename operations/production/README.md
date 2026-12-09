@@ -43,7 +43,7 @@ prod log <job-name>                 # job log so far
 prod cancel <job-name>              # stop a waiting, scheduled or running job
 prod first <job-name>               # move a waiting or scheduled job to the front of the queue
 prod resume [job]                   # continue a stopped .blend frame range (default: latest)
-prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|assemble|edit|dub> <project> [job-name] [KEY=VALUE...]
+prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|assemble|edit|dub|grade> <project> [job-name] [KEY=VALUE...]
                                     # AI, audio or video tool over ~/art/inbox/<project> (see below)
 prod tts <project> <script.txt>... [VOICE=name] [SPEED=1.0] [KEY=VALUE...]
                                     # Thai voice-over from text (see below)
@@ -63,6 +63,7 @@ prod music [add <audio>... [TAGS=a,b] [SOURCE='..'] | find <words> | tag <name> 
                                     # the music library (see "Background music")
 prod footage [add <files>... [TAGS=..] [SOURCE=..] | find <words> [--show] | use <name@a-b>... <project> | tag | rm | reindex]
                                     # the footage/B-roll library (see "Footage library")
+prod lut [add <file.cube>...]       # the built-in colour looks and the LUT library (see "Colour grading")
 prod share [job] [hours] [--compare <older job>|prev|v001] [--title T]
                                     # expiring review link for a client (clipboard),
                                     # with a comment form and approve / request changes
@@ -285,6 +286,7 @@ like any other job, and uploads to R2.
 | Tool | Does | Settings | Output |
 |---|---|---|---|
 | `subs` | Subtitles for each video or audio file, faster-whisper `large-v3` (int8 on the GPU) | `SUB_LANG=th` (default; `en`, `auto` ...), `BURN=1` also burns them into the video, `MAXCHARS=38`, `MODEL=large-v3-turbo` | `<name>.srt`, `<name>.vtt`, `<name>_subs.mp4` |
+| `grade` | One colour look over every clip and picture, or their colours matched to a reference (see "Colour grading") | `LUT=film`, `MATCH=ref.jpg\|first`, `STRENGTH=1.0` | `<name>_graded.<ext>`, `<name>_grade.cube`, `grade.jpg` (before \| after), `grade.txt` |
 | `dub` | The speech of each video or audio file in another language, in the speaker's own voice, over the original music and sounds (see "Dubbing into another language") | `TO=en`, `FROM=auto`, `VOICE=`, `MIX=replace`, `MAXSPEED=1.25`, `MODEL=large-v3`, `SEED` | `<name>_<TO>.mp4` (or `.wav`), `<name>_<TO>.srt`, `<name>_<TO>_voice.wav`, `<name>_<TO>.txt`, `dub.txt` |
 | `edit` | Change part of each pushed picture, or make it bigger (see "Editing pictures") | `EXTEND=9:16`, `MASK='the car'`, `BOX=x1,y1,x2,y2`, `PROMPT`, `STRENGTH=0.99`, `COUNT=2`, `POS=center`, `GROW=2`, `THRESHOLD=0.4`, `SEED` | `<name>_extend_<seed>.png`, `<name>_edit_<seed>.png` or `<name>_erase.png`, `<name>_mask.png`, `edit.txt` |
 | `gen` | New pictures from a text prompt (`prod gen`, see below) | `PROMPT`, `COUNT=4`, `ASPECT=1:1`, `STEPS=30`, `CFG=6.5`, `SEED`, `NEG`, `TRANSLATE=0` | `<words>_<seed>.png`, `gen.txt` |
@@ -821,6 +823,39 @@ prod tts launch script.txt VOICE=book
   printed text and make the voice again with the exact words if needed.
 - Only copy voices of people who agreed to it.
 
+### Colour grading
+
+```bash
+prod push trip a.mp4 b.mp4 ref.jpg           # clips, plus a picture with the colours wanted
+prod ai grade trip MATCH=ref.jpg             # every clip's colours matched to ref.jpg
+prod ai grade trip trip/film LUT=film        # a built-in look, as its own job
+prod ai grade trip MATCH=first LUT=teal-orange STRENGTH=0.6   # both, held back
+prod lut add ~/Downloads/kodak.cube          # a LUT into the library on WSL
+prod ai grade trip LUT=kodak                 # ... used by name
+```
+
+- Offline on the CPU with numpy and ffmpeg's `lut3d`; seconds per clip plus
+  the encode (H.264 quality 18, NVENC when it works; sound copied; pictures
+  stay in their own format).
+- `LUT=`: a built-in look (`warm`, `cool`, `teal-orange`, `film`, `bw`,
+  `vivid`, `fade`; `prod lut` lists them), a `.cube` pushed into the project,
+  or one in the library `~/art/luts` (`prod lut add`). 3D `.cube` only, with
+  the usual 0-1 domain.
+- `MATCH=`: a picture or clip in the project, or `first` (the first file by
+  name). Each other file's brightness, contrast, colour cast and saturation
+  are moved to the reference's (Reinhard transfer in Lab over 8 frames,
+  with clipped blacks and whites left out, held within limits so a dark
+  night clip does not turn grey). The reference itself is left as it is.
+  On the test, two clips made too blue and too yellow came from 12.5 and
+  15.1 Lab units away from the reference to about 1.
+- With both, the colours are matched first and the look goes on top;
+  `STRENGTH=0.1-1.0` uses part of the change.
+- Every file gets its own `<name>_grade.cube` (33 points): load it in Final
+  Cut Pro (Custom LUT effect) or any editor to get the same result on the
+  full-quality original. `grade.jpg` shows before | after for up to 6 files.
+- It moves colours as a whole: it does not track skin or a sky. For shots
+  from very different light, match to a reference from similar light.
+
 ### Dubbing into another language
 
 ```bash
@@ -1236,7 +1271,7 @@ Scripts, from this folder:
 install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-music wsl/prod-footage wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/prod-post wsl/prod-gallery wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
 install -D -m 644 wsl/gallery.html -t ~/.local/share/prod/                                                    # on WSL
-install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_music.py wsl/prod_captions.py wsl/prod_gen.py wsl/prod_edit.py wsl/prod_dub.py wsl/prod_dubvoice.py wsl/prod_video.py wsl/prod_jumpcut.py wsl/prod_assemble.py wsl/prod_qc.py wsl/prod_footage.py wsl/prod_tts.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh wsl/jobs/footage.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
+install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_music.py wsl/prod_captions.py wsl/prod_gen.py wsl/prod_edit.py wsl/prod_dub.py wsl/prod_dubvoice.py wsl/prod_grade.py wsl/prod_video.py wsl/prod_jumpcut.py wsl/prod_assemble.py wsl/prod_qc.py wsl/prod_footage.py wsl/prod_tts.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh wsl/jobs/footage.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
 install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer prod-post.timer   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```
