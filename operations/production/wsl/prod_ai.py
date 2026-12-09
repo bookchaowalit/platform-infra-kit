@@ -44,6 +44,10 @@
   prod-ai jumpcut <input> <out>   talking video with the pauses and filler
                                   words cut out: <name>_cut.mp4 and a list of
                                   the cuts (prod_jumpcut.py; GAP, PAD, FILLERS, WORDS)
+  prod-ai assemble <input> <out>  the project's clips joined into one video with
+                                  the brand intro/outro, a lower third and soft
+                                  transitions (prod_assemble.py; order.txt, ASPECT,
+                                  XFADE, TITLE, NAME)
   prod-ai musiclib [...]          the music library (prod-music)
   prod-ai subcheck <file.srt|.vtt>  check an edited subtitle file (no job needed)
 
@@ -1209,6 +1213,7 @@ TOOLS = {
     "gen": lambda src, out: __import__("prod_gen").gen(src, out),
     "video": lambda src, out: __import__("prod_video").video(src, out),
     "jumpcut": lambda src, out: __import__("prod_jumpcut").jumpcut(src, out),
+    "assemble": lambda src, out: __import__("prod_assemble").assemble(src, out),
 }
 
 

@@ -27,7 +27,7 @@
 #                                          done), the queue in start order, scheduled jobs
 #   prod log <job-name>                    show the job's log so far
 #   prod cancel <job-name>                 stop a waiting or running job
-#   prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut> <project> [job-name] [KEY=VALUE...]
+#   prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|assemble> <project> [job-name] [KEY=VALUE...]
 #                                          AI tool over ~/art/inbox/<project> (push first;
 #                                          job <project>/<tool> unless named),
 #                                          queued like run: subs = Thai subtitles .srt/.vtt
@@ -56,6 +56,11 @@
 #                                          jumpcut = talking video with the pauses and filler
 #                                          words (เอ่อ, อ่า, อืม; um, uh) cut out, plus a list of
 #                                          the cuts (GAP=0.4, PAD=0.12, FILLERS=0, WORDS='แบบว่า')
+#                                          assemble = the project's clips joined into one video
+#                                          (name order, or order.txt: file | name | role per
+#                                          line), brand intro/outro, lower third, cross-fades;
+#                                          gives <project>_edit.mp4 and chapters.txt (ASPECT=auto,
+#                                          XFADE=0.3, TITLE='..', NAME='name|role', INTRO=0)
 #   prod burn <project> <edited.srt|.vtt>... [KEY=VALUE...]
 #                                          burn edited subtitles into the project's video
 #                                          (name the file after the video: talk.srt ->
@@ -201,7 +206,7 @@ case "$cmd" in
     ssh "$HOST" "~/.local/bin/prod-run ~/art/$dir/$base $name$args --detach" ;;
   ai)
     tool="${1:-}"; project="${2:-}"
-    case "$tool" in subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut) ;; *) echo "usage: prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut> <project> [job-name] [KEY=VALUE...]" >&2; exit 2 ;; esac
+    case "$tool" in subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|assemble) ;; *) echo "usage: prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|assemble> <project> [job-name] [KEY=VALUE...]" >&2; exit 2 ;; esac
     [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "project: letters, digits, . _ - only (the folder you pushed)" >&2; exit 2; }
     shift 2
     name="$(printf '%s/%s' "$project" "$tool" | tr 'A-Z_' 'a-z-')"
