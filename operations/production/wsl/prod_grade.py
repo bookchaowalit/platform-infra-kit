@@ -34,6 +34,7 @@ from prod_ai import IMAGE, VIDEO, inputs, nvenc_ok
 
 LIBRARY = pathlib.Path.home() / "art/luts"
 SIZE = 33
+MAX_L, MAX_AB = 15, 10  # the most MATCH moves lightness and colour (Lab units)
 
 
 # ---------------------------------------------------------------- colour helpers
@@ -249,13 +250,17 @@ def lab_stats(px):
 
 def matcher(src_stats, ref_stats):
     """A function moving colours from one clip's spread to the reference's
-    (Reinhard transfer in Lab), held back so it never goes wild."""
+    (Reinhard transfer in Lab), held back so it never goes wild: the shift is
+    capped, and black and white stay where they are and stay neutral (the
+    change fades out toward both ends, so blacks and white text get no cast)."""
     import cv2
 
     (ms, ss), (mr, sr) = src_stats, ref_stats
     ratio = np.clip(sr / ss, [0.75, 0.6, 0.6], [1.33, 1.6, 1.6]).astype(np.float32)
-    shift = (mr - ms).astype(np.float32)
-    shift[0] = np.clip(shift[0], -25, 25)
+    wanted = (mr - ms).astype(np.float32)
+    limit = np.array([MAX_L, MAX_AB, MAX_AB], dtype=np.float32)
+    shift = np.clip(wanted, -limit, limit)
+    capped = bool((np.abs(wanted) > limit + 0.5).any())
 
     def fn(rgb):
         shape = rgb.shape
@@ -263,15 +268,22 @@ def matcher(src_stats, ref_stats):
             np.clip(rgb, 0, 1).reshape(-1, 1, 3).astype(np.float32), cv2.COLOR_RGB2LAB
         )
         lab = lab.reshape(-1, 3)
-        lab = (lab - ms) * ratio + ms + shift
+        moved = (lab - ms) * ratio + ms + shift
+        L = lab[:, 0:1]
+        tone = np.clip(L / 10, 0, 1) * np.clip((100 - L) / 10, 0, 1)
+        colour = np.clip(L / 18, 0, 1) * np.clip((100 - L) / 15, 0, 1)
+        lab = lab + (moved - lab) * np.concatenate([tone, colour, colour], axis=1)
         lab[:, 0] = np.clip(lab[:, 0], 0, 100)
         out = cv2.cvtColor(lab.reshape(-1, 1, 3).astype(np.float32), cv2.COLOR_LAB2RGB)
         return out.reshape(shape)
 
-    return (
-        fn,
-        f"L {shift[0]:+.0f}, a {shift[1]:+.0f}, b {shift[2]:+.0f}, contrast x{ratio[0]:.2f}",
-    )
+    how = f"L {shift[0]:+.0f}, a {shift[1]:+.0f}, b {shift[2]:+.0f}, contrast x{ratio[0]:.2f}"
+    if capped:
+        how += (
+            f"; held back from L {wanted[0]:+.0f}, a {wanted[1]:+.0f}, b {wanted[2]:+.0f}:"
+            " very different colours, a reference from similar light matches better"
+        )
+    return fn, how
 
 
 # ---------------------------------------------------------------- applying
@@ -329,18 +341,34 @@ def sheet(pairs, dest):
     out.save(dest, quality=88)
 
 
-def still(f, dest):
-    """The middle frame of a clip (or the picture) as a PNG."""
-    t = 0.0
-    if f.suffix.lower() in VIDEO:
-        dur = subprocess.run(
-            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(f)],
-            capture_output=True, text=True, check=True,
-        ).stdout.strip()  # fmt: skip
-        t = float(dur or 0) / 2
+def grab(f, t, dest, width=None):
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y"]
-    cmd += ["-ss", f"{t:.2f}"] if f.suffix.lower() in VIDEO else []
-    subprocess.run([*cmd, "-i", str(f), "-frames:v", "1", str(dest)], check=True)
+    cmd += ["-ss", f"{t:.2f}"] if t is not None else []
+    cmd += ["-i", str(f), "-frames:v", "1"]
+    cmd += ["-vf", f"scale={width}:-2"] if width else []
+    subprocess.run([*cmd, str(dest)], check=True)
+
+
+def show_time(f, tmp):
+    """For a clip, the time of the frame with the most detail among five
+    spread over it (a fade to black in the middle would say nothing)."""
+    if f.suffix.lower() not in VIDEO:
+        return None
+    from PIL import Image
+
+    dur = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(f)],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()  # fmt: skip
+    dur = float(dur or 0)
+    best, best_t = -1.0, dur / 2
+    for k in (0.5, 0.3, 0.7, 0.15, 0.85):
+        probe = pathlib.Path(tmp, "probe.png")
+        grab(f, dur * k, probe, width=160)
+        spread = float(np.asarray(Image.open(probe).convert("L"), np.float32).std())
+        if spread > best + 2:
+            best, best_t = spread, dur * k
+    return best_t
 
 
 def grade(src, out):
@@ -400,8 +428,9 @@ def grade(src, out):
                 pathlib.Path(tmp, f"{f.stem}_a.png"),
                 pathlib.Path(tmp, f"{f.stem}_b.png"),
             )
-            still(f, before)
-            still(dest, after)
+            when = show_time(f, tmp)
+            grab(f, when, before)
+            grab(dest, when, after)
             pairs.append((before, after))
             note = "; ".join(steps) + (f"; strength {strength}" if strength < 1 else "")
             print(f"{f.name}: {note} -> {dest.name}", flush=True)
