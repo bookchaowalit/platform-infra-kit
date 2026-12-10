@@ -78,6 +78,9 @@
   prod-ai motion  <folder> <out>  still pictures made to move: 3D parallax camera
                                   moves (depth map), or AI=1 with PROMPT for motion
                                   in the scene (Wan VACE 1.3B; prod_motion.py)
+  prod-ai vector  <folder> <out>  logos, drawings and line art as SVG, PDF and EPS
+                                  (VTracer; prod_vector.py; MODE=auto|color|bw,
+                                  COLORS=auto|2-24, BG=auto|drop|all|keep, DETAIL)
   prod-ai mockup  <folder> <out>  designs shown on a shirt, tote, mug, framed
                                   poster, canvas or phone screen, or on your own
                                   photos with a <name>_area.png (prod_mockup.py;
@@ -1353,6 +1356,7 @@ TOOLS = {
     "layout": lambda src, out: __import__("prod_layout").layout(src, out),
     "motion": lambda src, out: __import__("prod_motion").motion(src, out),
     "mockup": lambda src, out: __import__("prod_mockup").mockup(src, out),
+    "vector": lambda src, out: __import__("prod_vector").vector(src, out),
     "sketch": lambda src, out: __import__("prod_sketch").sketch(src, out),
     "lineart": lambda src, out: __import__("prod_sketch").lineart(src, out),
     "animate": lambda src, out: __import__("prod_animate").animate(src, out),
