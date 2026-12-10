@@ -44,7 +44,7 @@ prod log <job-name>                 # job log so far
 prod cancel <job-name>              # stop a waiting, scheduled or running job
 prod first <job-name>               # move a waiting or scheduled job to the front of the queue
 prod resume [job]                   # continue a stopped .blend frame range (default: latest)
-prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|face|stems|text|assemble|edit|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]
+prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|edit|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]
                                     # AI, audio or video tool over ~/art/inbox/<project> (see below)
 prod tts <project> <script.txt>... [VOICE=name] [SPEED=0.85] [KEY=VALUE...]
                                     # Thai voice-over from text (see below)
@@ -125,7 +125,7 @@ On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
 - `prod-post <job>`, `auth`, `channels`, `list`, `cancel`, `--tick`: posts a
   social job straight to the Instagram, Facebook, YouTube and TikTok APIs (see
   below); `prod-post.timer` runs `--tick` every minute to send scheduled posts.
-- `prod-ai <subs|upscale|rmbg|denoise|loudness|tts|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|face|stems|text|assemble|gen> <file|folder> <out>`:
+- `prod-ai <subs|upscale|rmbg|denoise|loudness|tts|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|gen> <file|folder> <out>`:
   AI, audio and video tools (see below), `prod-ai voice <sample> <folder>` makes a voice,
   usually started as job `~/.local/share/prod/jobs/ai.sh` (`TOOL=`, `PROJECT=`).
   `ai-setup` installs or updates them; `ai-setup --check` shows versions and GPU.
@@ -311,6 +311,7 @@ like any other job, and uploads to R2.
 | `video` | Short video clips from a text prompt (`prod video`, see below) | `PROMPT`, `SECONDS=2`, `ASPECT=16:9`, `COUNT=1`, `STEPS=30`, `CFG=5`, `SEED`, `NEG`, `TRANSLATE=0` | `<words>_<seed>.mp4`, `video.txt` |
 | `captions` | Animated captions burned into each video: short lines, the spoken word in colour (Whisper word times, Thai cut into words by PyThaiNLP); an edited `<name>.srt` in the project is used instead | `STYLE=karaoke` (or `pop`, `word`), `POS=bottom`, `COLOR=#FFD400`, `SIZE=1`, `MAXCHARS=16` (tall) / `30` (wide), `WORDS=5`, `BRAND=` | `<name>_captions.mp4`, `<name>.srt`, `<name>.vtt` |
 | `jumpcut` | Talking video with the pauses and filler words cut out (Silero voice detection for the pauses, Whisper `large-v3-turbo` word times for เอ่อ/อ่า/อืม/um/uh); picture and sound cut at the same frames | `GAP=0.4`, `PAD=0.12`, `FILLERS=1`, `WORDS='แบบว่า|คือแบบ'`, `SUB_LANG=th`, `MODEL=large-v3-turbo` | `<name>_cut.mp4`, `<name>_cuts.txt` |
+| `broll` | Footage from the library (`prod footage`) over a talking video where the words fit: Whisper `large-v3` phrases, put into a few English words by the small language model, matched with SigLIP 2; short fades, the talk's own sound (see "B-roll over a talking video") | `MINSCORE=0.1`, `MAXLEN=4`, `MINLEN=1.5`, `GAP=6`, `START=2`, `SHARE=0.4`, `FADE=0.2`, `TRANSLATE=0`, `SUB_LANG=th`, `MODEL=large-v3` | `<name>_broll.mp4`, `<name>_broll.txt` |
 | `face` | Sharper, cleaner faces in each picture: YuNet finds them, GFPGAN v1.4 (TencentARC, Apache-2.0) redraws each one, and it goes back with a soft edge (see "Repairing faces") | `STRENGTH=0.8`, `SCALE=1` (or `2`, `4`: Real-ESRGAN first), `MINFACE=24` | `<name>_face.png`, `<name>_face_compare.jpg`, `face.txt` |
 | `stems` | Each song or video split into the voice (singing or speech) and the music, Demucs (Meta, MIT; see "Voice and music apart") | `STEMS=2` (or `4`: drums, bass, other; `6`: also guitar, piano), `QUALITY=fast` (or `best`) | `<name>_vocals.wav`, `<name>_music.wav` (and each instrument), for video `<name>_vocals.mp4`, `<name>_music.mp4`; `stems.txt` |
 | `text` | What is said in each video, one numbered phrase per line with its time, to edit; then `prod textcut` cuts the video to match (see "Editing a video by its text") | `SUB_LANG=th`, `MODEL=large-v3` (`large-v3-turbo` faster) | `<name>_text.txt`; `_<name>_words.json` in the project folder |
@@ -1048,6 +1049,48 @@ prod ai assemble promo                         # then edit as usual
   clip, its fingerprints and thumbnails; `reindex [name]` indexes again (all
   clips when none is named), e.g. after a change of model or `STEP`.
 
+### B-roll over a talking video
+
+```bash
+prod push talk1 ~/Movies/talk.mp4
+prod ai broll talk1                      # footage from the library where the words fit
+prod ai broll talk1 GAP=3 SHARE=0.6      # more inserts, closer together
+prod ai broll talk1 MINSCORE=0.13        # only clear matches
+prod pull talk1/broll                    # talk_broll.mp4 and talk_broll.txt
+```
+
+- Needs footage in the library first (`prod footage add`, see above); the
+  footage itself is not changed, and a shot is used at most once per video.
+- Whisper (`large-v3`; turbo heard "ชายหาดไซลขาว" for "ชายหาดทรายขาว") writes
+  down what is said, cut into short phrases at pauses (0.25 s) and at the
+  spaces between Thai phrases. The small language model of `prod gen` turns
+  each phrase into one or two short English noun phrases of what a camera
+  could film ("white sand beach"), each looked for on its own. SigLIP 2
+  matches those far better than the Thai: on the test footage "white sand
+  beach" scored 0.13 and "hot coffee in a small cafe" 0.15 against the right
+  picture, while the Thai "ชายหาด" scored 0.05 and "ขอบคุณที่รับชมครับ" (thank
+  you for watching) wrongly scored 0.10 against an unrelated clip.
+  `TRANSLATE=0` looks for the Thai words themselves.
+- The best-matching phrases get footage first, at least `MINSCORE=0.1`
+  (unrelated words score 0.00-0.06). Each insert starts with its phrase, lasts
+  as long as it is said (`MINLEN=1.5` to `MAXLEN=4` s), fades in and out
+  (`FADE=0.2`), fills the frame (cropped to the talk's size), and keeps
+  `GAP=6` s of speaker from the next. None in the first `START=2` s, and at
+  most `SHARE=0.4` of the video under footage. Sound and length stay the
+  talk's own.
+- `<name>_broll.txt` lists each insert (time, the words, what was looked for,
+  the clip as `name@start-end` and its score) and every phrase left out with
+  its best score: change the footage or `MINSCORE` from there, or cut your own
+  with `prod footage use` and Final Cut Pro.
+- Test: a 20 s Thai voice-over about a beach trip, a coffee and a render, with
+  4 pieces of footage. The beach went over "ชายหาดทรายขาว" (0.13) and the
+  glass sculpture render over "เรนเดอร์ประติมากรรมแก้ว" (0.12-0.17); the
+  greeting, "thank you for watching" and the line on taxes got nothing. The
+  coffee was missed: the voice-over ran "น้ำทะเลใสมาก แล้วแวะนั่งดื่มกาแฟ" into
+  one phrase, and the language model named the sea and "small café seating".
+  Real speech pauses between sentences, which gives cleaner phrases. Whisper,
+  the language model and SigLIP took 12 s, rendering 4 s.
+
 ### Cleaning up sound
 
 `prod push clip1 talk.mp4` and `prod ai denoise clip1`, or `prod ai loudness
@@ -1624,7 +1667,7 @@ Scripts, from this folder:
 install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-music wsl/prod-footage wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/prod-post wsl/prod-gallery wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
 install -D -m 644 wsl/gallery.html -t ~/.local/share/prod/                                                    # on WSL
-install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_music.py wsl/prod_captions.py wsl/prod_gen.py wsl/prod_edit.py wsl/prod_dub.py wsl/prod_dubvoice.py wsl/prod_grade.py wsl/prod_video.py wsl/prod_jumpcut.py wsl/prod_face.py wsl/prod_stems.py wsl/prod_textcut.py wsl/prod_assemble.py wsl/prod_qc.py wsl/prod_footage.py wsl/prod_tts.py wsl/prod_print.py wsl/prod_compose.py wsl/prod_compose_run.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh wsl/jobs/footage.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
+install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_music.py wsl/prod_captions.py wsl/prod_gen.py wsl/prod_edit.py wsl/prod_dub.py wsl/prod_dubvoice.py wsl/prod_grade.py wsl/prod_video.py wsl/prod_jumpcut.py wsl/prod_broll.py wsl/prod_face.py wsl/prod_stems.py wsl/prod_textcut.py wsl/prod_assemble.py wsl/prod_qc.py wsl/prod_footage.py wsl/prod_tts.py wsl/prod_print.py wsl/prod_compose.py wsl/prod_compose_run.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh wsl/jobs/footage.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
 install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer prod-post.timer   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```
