@@ -36,6 +36,9 @@
 #                  to the front and drops its night or time limit
 # Alerts sent inside the night window are quiet (no sound or vibration).
 # When the job ends, prod-notify sends done or failed to the phone (if set up).
+# Before it lets go of the GPU, a job's pictures, videos and sound get a 0-100
+# score (prod-ai score, prod_score.py; _score.txt in the output, the score in the
+# alert); SCORE=0 skips it.
 # --detach runs it as systemd user unit prod-<key> (survives SSH drops), where <key>
 #   is the job name with / written as -- (acme/poster -> prod-acme--poster):
 #   follow with: journalctl --user -ft prod-<key>  (by identifier: lines from
@@ -256,7 +259,9 @@ finish() {
     rmdir "$(dirname "$out")" "$ROOT/renders/$project" 2>/dev/null || true
   fi
   if [ "$rc" = 0 ]; then
-    "$HOME/.local/bin/prod-notify" "done: $label (${took}s, $(find "$out" -maxdepth 2 -type f ! -name '_*' | wc -l) files)" || true
+    local score=""  # "คะแนน 74/100 (ใช้ได้)", the first part of _score.txt's first line
+    [ ! -f "$out/_score.txt" ] || score="$(head -1 "$out/_score.txt" 2>/dev/null | awk -F ' · ' '/^คะแนน [0-9]/ {print " · " $1}')" || score=""
+    "$HOME/.local/bin/prod-notify" "done: $label (${took}s, $(find "$out" -maxdepth 2 -type f ! -name '_*' | wc -l) files)$score" || true
   else
     local hint="prod log $name"
     # Frames already rendered: say how to carry on instead of starting over.
@@ -350,6 +355,18 @@ n=$(find "$out" -maxdepth 2 -type f ! -name '_*' | wc -l)
 echo "done in $(( $(date +%s) - start ))s, $n file(s):"
 (cd "$out" && find . -maxdepth 2 -type f ! -name '_*' ! -path './frames/*' -exec ls -lh {} + | awk '{print "  " $NF "  " $5}' | sed 's|  \./|  |')
 [ ! -d "$out/frames" ] || echo "  frames/  $(find "$out/frames" -maxdepth 1 -name '*.png' | wc -l) PNG, $(du -sh "$out/frames" | cut -f1)"
+# Score the work while the GPU is still this job's (prod_score.py; SCORE=0: not).
+# A cloud job (GPU=0) never took the lock: it is scored with the AI only if the GPU is free.
+# The score never fails the job.
+if [ "${SCORE:-1}" != 0 ]; then
+  held=1; [ "${GPU:-1}" != 0 ] || held=0
+  if PROD_GPU_HELD=$held timeout 900 "$HOME/.local/bin/prod-ai" score "$out" --auto >"$out/_score.log" 2>&1 \
+      && [ -f "$out/_score.txt" ]; then
+    head -1 "$out/_score.txt" 2>/dev/null || true
+  else
+    echo "score: skipped ($out/_score.log)"
+  fi
+fi
 flock -u 9
 set_state uploading
 "$HOME/.local/bin/art-upload" "$out" || echo "kept locally at $out (upload failed or skipped)"

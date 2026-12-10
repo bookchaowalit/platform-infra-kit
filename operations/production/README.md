@@ -27,6 +27,7 @@ on WSL.
 | `~/art/music/` | music library: tracks and `library.json` (`prod music`) |
 | `~/.local/share/prod/acestep/` | ACE-Step 1.5 source and its own venv (`prod compose`) |
 | `~/.local/share/prod/moss-sfx/` | MOSS-SoundEffect source (`src/`) and its own venv (`prod sfx`) |
+| `~/art/scores/` | `scores.jsonl` (every score run) and `ratings.jsonl` (the owner's own scores) (`prod score`) |
 | `~/art/footage/` | footage/B-roll library: clips, `library.json`, `_index/` (fingerprints), `_thumbs/` (`prod footage`) |
 
 ## Commands
@@ -104,6 +105,10 @@ prod post <project|social job> [--to ig,tiktok,fb,yt] [--caption TEXT|--caption-
                                     # post a social job; asks first (see below)
 prod qc <project|job> [--to ig,fb,yt,tt] [--safe] [--fresh]
                                     # check files against each platform before posting
+prod score [job] [--no-ai] [--fresh] # 0-100 score for a job's work (every job gets one by itself)
+prod score report [--days N]        # scores per tool, weakest jobs, AI vs your own scores
+prod score rate <job> <1-5> [--file NAME] [--note TEXT]
+                                    # your own score, kept next to the AI's
 prod post channels|list [--days N]|cancel <post-id>
 prod post stats [--days N] [<post-id>]  # views, likes, comments of published posts
 prod post auth meta|youtube|tiktok  # connect an account (the owner, once)
@@ -1961,6 +1966,64 @@ prod qc launch/social --safe          # also ~/Production/qc/launch_social/<name
 - Fix quiet or loud sound with `prod ai loudness <project>` (push the file
   first), then `prod social` again.
 
+### Scoring the work (prod score)
+
+Every job gets a score from 0 to 100 when it ends, before it lets go of the GPU,
+so weak work shows before it reaches a client or a post. The score is in the
+phone alert (`done: acme/poster (95s, 4 files) · คะแนน 74/100 (ใช้ได้)`), in the
+job's `_score.txt` and `_score.json`, and in `~/art/scores/scores.jsonl`.
+Everything runs offline on the GPU; nothing is paid.
+
+```bash
+prod score                       # the latest job (it is already scored: shows the result)
+prod score acme/poster --fresh   # score again (after changing files, or new scoring)
+prod score acme/poster --no-ai   # only what is measured, without the GPU
+prod score report                # the last 7 days: per tool, weakest jobs, AI vs you
+prod score rate acme/poster 4 --note 'สีดี แต่ตัวหนังสือเล็ก'   # your own 1-5
+prod score rate acme/poster 2 --file poster_2.png              # one file
+prod run job.sh name SCORE=0     # a job that is not scored
+```
+
+What each file is scored on (each part 0-5):
+
+| Part | Pictures | Videos | Sound |
+|---|---|---|---|
+| เทคนิค (tech, x1) | sharpness, blown-out or crushed areas, size | `prod qc` FAIL/WARN, frame sharpness | loudness against `LUFS` (default -14), peak, silence |
+| ความสวย (quality, x2) | Qwen3-VL-2B: "a high-quality, professional-looking picture?" | the same on 3 frames | - |
+| องค์ประกอบ (framing, x1) | "is the main subject clear and well framed?" | 3 frames | - |
+| ตรงโจทย์ (brief, x2) | each piece of the prompt asked on its own (the subject counts twice), with SigLIP 2 | SigLIP 2 over the frames | CLAP (English prompts) |
+| พูดตรงสคริปต์ (speech, x2) | - | `dub`, `talk`: Whisper vs the `.srt`/`.txt` | `tts`: Whisper vs the script |
+
+- A file's score is the weighted mean x 20, but no higher than its weakest
+  part allows (40 + 20 x that part): a sharp, pretty picture of the wrong thing
+  is not "very good". The job's score is the mean of its files. 85+ ดีมาก,
+  70+ ใช้ได้, 50+ ควรแก้, below 50 ไม่ผ่าน.
+- The model's answers are read as how sure it is (log-odds), not a number it
+  writes: small models write the same 5/5 for everything. Measured on our
+  renders and on blurred, over-compressed, noisy and badly cropped copies of
+  them: the copies come out clearly lower.
+- `brief` comes from the prompt the tool wrote down (`gen.txt`, `video.txt`,
+  `sketch.txt`, `compose.txt`, `sfx.txt`; the English the model got), else the
+  job's `PROMPT`. A Thai-only prompt is checked by SigLIP 2 alone (it reads
+  Thai); CLAP reads English only. Jobs without a prompt (upscale, rmbg, a
+  render) have no `brief`.
+- Files are the job's own: not `_*`, `frames/`, or check files (`_mask`,
+  `_check`, `_compare`, `_proof`, `_safe`, `grade.jpg`); a `.wav` and its
+  `.mp3` count once; at most 24 pictures, 6 videos and 8 sounds (spread over
+  the list). `.glb`, `.svg`, `.pdf` are not scored.
+- About 2-5 s a picture, 15-30 s a video (Whisper adds about a tenth of the
+  speech's length). By hand, `prod score` waits up to 10 minutes for a job on
+  the GPU, then measures without the AI. A cloud job (`GPU=0`) is scored with the
+  AI only when the GPU is free. A measured-only result reads `คะแนนเทคนิค`: it
+  says nothing about the look or the words, so it is left out of the alert and
+  the weekly mean, and the report lists the job until `prod score <job>` runs.
+- `prod score rate` keeps your own 1-5 (1 = 0, 3 = 50, 5 = 100) in
+  `ratings.jsonl`; `prod score report` shows how far the AI is from you and the
+  jobs where you differ by 25 or more. That is how the thresholds in
+  `prod_score.py` get tuned: rate a few jobs a week.
+- Every Monday at 08:30 the week's summary goes to the phone
+  (`prod-score.timer`).
+
 ### Views and likes
 
 `prod post stats` reads the numbers of every post published in the last 30
@@ -2151,7 +2214,7 @@ install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/p
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
 install -D -m 644 wsl/gallery.html -t ~/.local/share/prod/                                                    # on WSL
 install -D -m 644 wsl/prod_*.py -t ~/.local/share/prod/ && install -D -m 644 wsl/mockups/* -t ~/.local/share/prod/mockups/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh wsl/jobs/footage.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
-install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer prod-post.timer   # on WSL
+install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer prod-post.timer prod-score.timer   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```
 

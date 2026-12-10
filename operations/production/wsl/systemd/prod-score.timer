@@ -1,0 +1,10 @@
+[Unit]
+Description=Send the week's production scores every Monday morning
+
+[Timer]
+OnCalendar=Mon *-*-* 08:30
+Persistent=true
+RandomizedDelaySec=600
+
+[Install]
+WantedBy=timers.target

@@ -19,7 +19,8 @@
 #                                         ACE-Step turbo, VAE and text encoder for compose:
 #                                         about 7.3 GB, fetched here, pinned;
 #                                         MOSS-SoundEffect v2.0 for prod sfx: 11 GB, fetched
-#                                         here, pinned)
+#                                         here, pinned; Qwen3-VL-2B, SigLIP 2 and CLAP for
+#                                         prod score: about 6 GB, fetched here, pinned)
 set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH"
 VENV="$HOME/.local/share/prod/ai-venv"
@@ -27,6 +28,9 @@ MODELS="$HOME/.cache/prod/models"
 PY="$VENV/bin/python"
 TTS_PY="$HOME/.local/share/prod/tts-venv/bin/python"
 DUB_PY="$HOME/.local/share/prod/dub-venv/bin/python"
+SCORE_VL_REV="89644892e4d85e24eaac8bacfd4f463576704203"    # Qwen/Qwen3-VL-2B-Instruct (prod score)
+SCORE_SIG_REV="e8708ab72d125807e45b36fb7d4e0aacbb59f379"   # google/siglip2-so400m-patch16-256
+SCORE_CLAP_REV="8fa0f1c6d0433df6e97c127f64b2a1d6c0dcda8a"  # laion/clap-htsat-unfused
 ADAPTER_LINEART_REV="5f1f33b049b96fa599f0aa3d77b31dbef5095e97"  # TencentARC/t2i-adapter-lineart-sdxl-1.0
 ADAPTER_SKETCH_REV="cc3c4e3362296c6825c370b83838306723ece983"   # TencentARC/t2i-adapter-sketch-sdxl-1.0
 TSR="$HOME/.local/share/prod/triposr"
@@ -132,6 +136,16 @@ for repo, rev in (("TencentARC/t2i-adapter-lineart-sdxl-1.0", sys.argv[1]),
                   ("TencentARC/t2i-adapter-sketch-sdxl-1.0", sys.argv[2])):
     snapshot_download(repo, revision=rev,
                       allow_patterns=["config.json", "diffusion_pytorch_model.fp16.safetensors"])
+EOF
+# score (prod score): the models that judge the work, at pinned revisions: Qwen3-VL-2B-Instruct
+# (Apache-2.0, 4 GB), SigLIP 2 (Apache-2.0; prod footage uses it too), CLAP (Apache-2.0; prod music).
+HF_HOME="$MODELS/huggingface" "$VENV/bin/python" - "$SCORE_VL_REV" "$SCORE_SIG_REV" "$SCORE_CLAP_REV" <<'EOF'
+import sys
+from huggingface_hub import snapshot_download
+for repo, rev in (("Qwen/Qwen3-VL-2B-Instruct", sys.argv[1]),
+                  ("google/siglip2-so400m-patch16-256", sys.argv[2]),
+                  ("laion/clap-htsat-unfused", sys.argv[3])):
+    snapshot_download(repo, revision=rev)
 EOF
 # model3d: TripoSR (MIT). Its pins (transformers 4.x, numpy < 2) clash with ai-venv.
 # torchmcubes is not installed (it needs cmake and nvcc): prod_model3d_run.py uses
