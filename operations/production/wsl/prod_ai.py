@@ -61,6 +61,8 @@
   prod-ai jumpcut <input> <out>   talking video with the pauses and filler
                                   words cut out: <name>_cut.mp4 and a list of
                                   the cuts (prod_jumpcut.py; GAP, PAD, FILLERS, WORDS)
+  prod-ai stems   <input> <out>   each song or video split into the voice and the
+                                  music, Demucs (prod_stems.py; STEMS=2|4|6, QUALITY)
   prod-ai text    <input> <out>   what is said in each video, one phrase per line
                                   with its number and time, to edit (prod_textcut.py)
   prod-ai textcut <input> <out>   the videos cut to match their edited text
@@ -1296,6 +1298,7 @@ TOOLS = {
     "print": lambda src, out: __import__("prod_print").print_files(src, out),
     "video": lambda src, out: __import__("prod_video").video(src, out),
     "jumpcut": lambda src, out: __import__("prod_jumpcut").jumpcut(src, out),
+    "stems": lambda src, out: __import__("prod_stems").stems(src, out),
     "text": lambda src, out: __import__("prod_textcut").text(src, out),
     "textcut": lambda src, out: __import__("prod_textcut").textcut(src, out),
     "assemble": lambda src, out: __import__("prod_assemble").assemble(src, out),
