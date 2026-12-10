@@ -169,9 +169,14 @@ what is left, and the one question that needs an answer.
 This does not loosen any owner rule.
 
 Before deciding something for the owner, look up the facts that apply. Read
-only what the decision needs, not everything. Personal sources are in the
+only what the decision needs, not everything. Search first with the
+`knowledge` MCP when your tools have it (Claude Code here: read-only
+`knowledge.search`, `knowledge.store.get`, `.list`, `.history`, space
+`knowledge-base`; it runs on WSL over `ssh wsl`, registered with
+`claude mcp add --scope user knowledge`). If it is missing or fails, use the
 read-only snapshot `~/.cache/solo-empire/knowledge-base` (check its age with
-`knowledge_snapshot.py`, see above; say so when it is stale):
+`knowledge_snapshot.py`, see above; say so when it is stale). The paths below
+are the same in both:
 
 - `decisions/OWNER-DECISION-GUIDE.md`: how the owner sets priorities and what
   may be decided alone. Read it first.
