@@ -112,6 +112,9 @@ from a lyrics file (Thai works);
 `prod animate <project> [FPS=12] [TWEEN=2|3|4] [LOOP=1|0|pingpong]` makes an MP4, a GIF
 and a sprite sheet (`.png` + `.json` for game engines) from numbered drawings; TWEEN draws
 in-betweens on the GPU.
+`prod motion <project> [MOVE=push,left,orbit] [ASPECT=9:16] [LOOP=1]` makes each pushed picture
+move: the camera travels through it in 3D (depth map, 1080p, seconds a clip); `AI=1
+PROMPT='..'` makes the scene itself move (Wan VACE, 480p, about 13 min for 2 s, `--night`).
 `prod layout <project> [TITLE='..|..'] [SUB=..] [PRICE=..] [CTA=..] [SIZE=post,story,A4]
 [STYLE=overlay|split|frame] [CAROUSEL=1]` lays the pushed pictures out as posters, posts,
 banners or a carousel with Thai text and the brand kit (a `pages.txt` gives each page its
