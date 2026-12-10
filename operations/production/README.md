@@ -44,7 +44,7 @@ prod log <job-name>                 # job log so far
 prod cancel <job-name>              # stop a waiting, scheduled or running job
 prod first <job-name>               # move a waiting or scheduled job to the front of the queue
 prod resume [job]                   # continue a stopped .blend frame range (default: latest)
-prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|edit|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]
+prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|edit|product|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]
                                     # AI, audio or video tool over ~/art/inbox/<project> (see below)
 prod tts <project> <script.txt>... [VOICE=name] [SPEED=0.85] [KEY=VALUE...]
                                     # Thai voice-over from text (see below)
@@ -307,6 +307,7 @@ like any other job, and uploads to R2.
 | `grade` | One colour look over every clip and picture, or their colours matched to a reference (see "Colour grading") | `LUT=film`, `MATCH=ref.jpg\|first`, `STRENGTH=1.0` | `<name>_graded.<ext>`, `<name>_grade.cube`, `grade.jpg` (before \| after), `grade.txt` |
 | `dub` | The speech of each video or audio file in another language, in the speaker's own voice, over the original music and sounds (see "Dubbing into another language") | `TO=en`, `FROM=auto`, `VOICE=`, `MIX=replace`, `MAXSPEED=1.25`, `MODEL=large-v3`, `SEED` | `<name>_<TO>.mp4` (or `.wav`), `<name>_<TO>.srt`, `<name>_<TO>_voice.wav`, `<name>_<TO>.txt`, `dub.txt` |
 | `edit` | Change part of each pushed picture, or make it bigger (see "Editing pictures") | `EXTEND=9:16`, `MASK='the car'`, `BOX=x1,y1,x2,y2`, `PROMPT`, `STRENGTH=0.99`, `COUNT=2`, `POS=center`, `GROW=2`, `THRESHOLD=0.4`, `SEED` | `<name>_extend_<seed>.png`, `<name>_edit_<seed>.png` or `<name>_erase.png`, `<name>_mask.png`, `edit.txt` |
+| `product` | Each product photo put into a new scene from a prompt: background taken away (BiRefNet), product placed on a new canvas, the scene drawn around it by SDXL inpainting, then the product's own pixels put back (see "Products in a new scene") | `PROMPT` (required), `ASPECT=1:1`, `SIZE=0.6`, `POS=bottom`, `SHADOW=0.5`, `SCALE=1` (or `2`), `COUNT=2`, `SEED`, `STEPS=30`, `CFG=7`, `NEG`, `RMBG_MODEL` | `<name>_scene_<seed>.png`, `<name>_cutout.png`, `product.jpg`, `product.txt` |
 | `gen` | New pictures from a text prompt (`prod gen`, see below) | `PROMPT`, `COUNT=4`, `ASPECT=1:1`, `STEPS=30`, `CFG=6.5`, `SEED`, `NEG`, `TRANSLATE=0` | `<words>_<seed>.png`, `gen.txt` |
 | `video` | Short video clips from a text prompt (`prod video`, see below) | `PROMPT`, `SECONDS=2`, `ASPECT=16:9`, `COUNT=1`, `STEPS=30`, `CFG=5`, `SEED`, `NEG`, `TRANSLATE=0` | `<words>_<seed>.mp4`, `video.txt` |
 | `captions` | Animated captions burned into each video: short lines, the spoken word in colour (Whisper word times, Thai cut into words by PyThaiNLP); an edited `<name>.srt` in the project is used instead | `STYLE=karaoke` (or `pop`, `word`), `POS=bottom`, `COLOR=#FFD400`, `SIZE=1`, `MAXCHARS=16` (tall) / `30` (wide), `WORDS=5`, `BRAND=` | `<name>_captions.mp4`, `<name>.srt`, `<name>.vtt` |
@@ -794,6 +795,44 @@ prod pull car/edit
   `diffusers/stable-diffusion-xl-1.0-inpainting-0.1` (the UNet, 5.1 GB,
   CreativeML OpenRAIL++-M), `CIDAS/clipseg-rd64-refined` (0.6 GB,
   Apache-2.0), `Carve/LaMa-ONNX` (0.2 GB, Apache-2.0).
+
+### Products in a new scene
+
+```bash
+prod push soap ~/Pictures/soap-bottle.jpg       # a product photo (any plain background), or a cut-out PNG
+prod ai product soap PROMPT='บนเคาน์เตอร์หินอ่อนในห้องน้ำ แสงแดดยามเช้า'
+prod ai product soap PROMPT='on a beach towel, summer' ASPECT=9:16 SCALE=2
+prod ai product soap PROMPT='..' POS=left SIZE=0.45 SHADOW=0.8 COUNT=4
+prod pull soap/product                          # soap_scene_<seed>.png, product.jpg
+```
+
+- The background of each photo is taken away with BiRefNet (as `prod ai
+  rmbg`); a PNG that is already cut out keeps its own edges. Values from 250
+  up count as solid (BiRefNet gives 254 inside a product), so none of the
+  new scene shows through.
+- The product is placed on a new canvas of `ASPECT` (about a megapixel),
+  `SIZE=0.6` of the picture by its longer side, standing at the bottom
+  (`POS=bottom`; `left`, `right` stand it to a side, `center` floats it).
+  The SDXL inpainting model of `prod ai edit` draws the scene from `PROMPT`
+  around it, seeing the product, so the surface, the light and the shadows
+  fit; " professional product photography ..." is added to the prompt, and
+  "duplicate product, copies, floating objects" to the negative.
+- Then the original product pixels go back on top: its label, logo, colours
+  and text are never redrawn (checked: 0 difference on every solid product
+  pixel). `SHADOW=0.5` darkens a soft patch at its foot; 0 leaves it to the
+  model. `SCALE=2` makes the picture twice as big: the scene through
+  Real-ESRGAN, the product from its own photo, so it stays sharp.
+- Thai prompts go into English first (as `prod gen`); "หินอ่อน" came out
+  "soft stone" in the first test, so it is now in the word list (marble).
+- Speed: about 2 minutes a picture on the RTX 3050 (3 when another job shares
+  the GPU), so `COUNT=2` per product by default; `product.jpg` shows each
+  cut-out with its versions.
+- Test: an SDXL shampoo bottle and mug on white, in a bathroom and on a white
+  marble counter by a window (1:1, and 9:16 at `SCALE=2`, 1536x2736). Light
+  and shadows fitted, the edges had no white fringe. In one of four versions
+  the model drew a pump on top of the bottle's cap: it extends the product
+  past its edge now and then (the product's own pixels stay; pick another
+  version or `SEED`).
 
 ### Video from a prompt
 
@@ -1667,7 +1706,7 @@ Scripts, from this folder:
 install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-music wsl/prod-footage wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/prod-post wsl/prod-gallery wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
 install -D -m 644 wsl/gallery.html -t ~/.local/share/prod/                                                    # on WSL
-install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_music.py wsl/prod_captions.py wsl/prod_gen.py wsl/prod_edit.py wsl/prod_dub.py wsl/prod_dubvoice.py wsl/prod_grade.py wsl/prod_video.py wsl/prod_jumpcut.py wsl/prod_broll.py wsl/prod_face.py wsl/prod_stems.py wsl/prod_textcut.py wsl/prod_assemble.py wsl/prod_qc.py wsl/prod_footage.py wsl/prod_tts.py wsl/prod_print.py wsl/prod_compose.py wsl/prod_compose_run.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh wsl/jobs/footage.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
+install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_music.py wsl/prod_captions.py wsl/prod_gen.py wsl/prod_edit.py wsl/prod_product.py wsl/prod_dub.py wsl/prod_dubvoice.py wsl/prod_grade.py wsl/prod_video.py wsl/prod_jumpcut.py wsl/prod_broll.py wsl/prod_face.py wsl/prod_stems.py wsl/prod_textcut.py wsl/prod_assemble.py wsl/prod_qc.py wsl/prod_footage.py wsl/prod_tts.py wsl/prod_print.py wsl/prod_compose.py wsl/prod_compose_run.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh wsl/jobs/footage.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
 install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer prod-post.timer   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```
