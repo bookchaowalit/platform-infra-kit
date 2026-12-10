@@ -29,6 +29,10 @@ What happens depends on the settings:
                    it keeps the shape of what is there and changes its look
                    (0.6-0.8: a red tree made pink, a car in another colour)
 
+Videos: MASK, BOX or a <name>_mask.png without PROMPT takes the thing out
+of every frame (followed as it moves), see prod_vedit.py; SCENE='a brick
+wall' says what is behind it, FAST=1 and CLOUD=1 are quicker ways.
+
 Output: <name>_extend_<seed>.png, <name>_edit_<seed>.png or <name>_erase.png,
 plus <name>_mask.png (the part that was changed, drawn in red over the
 picture) and edit.txt (settings, prompts, seeds). The original pixels outside
@@ -51,7 +55,7 @@ import time
 
 import numpy as np
 
-from prod_ai import IMAGE, env_int, inputs
+from prod_ai import IMAGE, VIDEO, env_int, inputs
 from prod_gen import (
     MODEL,
     MODEL_REV,
@@ -162,8 +166,8 @@ def parse_box(raw, w, h):
 _clipseg = None
 
 
-def find_mask(image, words, threshold):
-    """0-255 mask of the thing the words name (CLIPSeg), or None."""
+def heat(image, words):
+    """How sure CLIPSeg is, 0-1 per pixel, that it is the thing the words name."""
     global _clipseg
     import torch
     from PIL import Image
@@ -181,10 +185,17 @@ def find_mask(image, words, threshold):
     batch = proc(text=[words], images=[image], return_tensors="pt", padding=True)
     with torch.inference_mode():
         prob = torch.sigmoid(model(**batch).logits).squeeze().numpy()
-    heat = Image.fromarray((prob * 255).astype(np.uint8)).resize(
+    big = Image.fromarray((prob * 255).astype(np.uint8)).resize(
         image.size, Image.BILINEAR
     )
-    m = (np.array(heat) >= threshold * 255).astype(np.uint8) * 255
+    return np.array(big) / 255
+
+
+def find_mask(image, words, threshold):
+    """0-255 mask of the thing the words name (CLIPSeg), or None."""
+    from PIL import Image
+
+    m = (heat(image, words) >= threshold).astype(np.uint8) * 255
     if m.mean() < 255 * 0.0005:  # under 0.05 % of the picture: nothing found
         return None
     return Image.fromarray(m)
@@ -477,13 +488,20 @@ def free_llm():
 
 def edit(src, out):
     out = pathlib.Path(out)
-    files = [f for f in inputs(src, IMAGE) if not f.stem.endswith("_mask")]
+    files = [f for f in inputs(src, IMAGE | VIDEO) if not f.stem.endswith("_mask")]
     if not files:
-        sys.exit("no pictures (a <name>_mask.png alone is not edited)")
+        sys.exit("no pictures or videos (a <name>_mask.png alone is not edited)")
+    videos = [f for f in files if f.suffix.lower() in VIDEO]
     extend = os.environ.get("EXTEND", "").strip()
     words = os.environ.get("MASK", "").strip()
     box = os.environ.get("BOX", "").strip()
     prompt = os.environ.get("PROMPT", "").strip()
+    scene = os.environ.get("SCENE", "").strip()
+    if videos and (extend or prompt):
+        sys.exit(
+            "videos can only have a thing taken out (MASK=, BOX= or a <name>_mask.png,"
+            " no PROMPT or EXTEND); SCENE='...' says what is behind it"
+        )
     painted = any(f.with_name(f"{f.stem}_mask.png").exists() for f in files)
     if extend and (words or box):
         sys.exit(
@@ -513,16 +531,28 @@ def edit(src, out):
         words = english([words], MASK_PROMPT)[0]
     if prompt and THAI.search(prompt):
         prompt = english([prompt])[0]
+    if videos:
+        from prod_vedit import NOTHING
+
+        scene = (english([scene])[0] if THAI.search(scene) else scene) or NOTHING
     free_llm()
 
     settings = (
         f"settings: EXTEND={extend} MASK={words} BOX={box} PROMPT={prompt} "
         f"COUNT={count} STRENGTH={strength} STEPS={steps} CFG={cfg} SEED={seed}"
     )
+    if videos:
+        settings = f"settings: MASK={words} BOX={box} GROW={grow_pct} SCENE={scene}"
     log = [settings, ""]
     t_all = time.time()
     made = 0
     for f in files:
+        if f in videos:
+            from prod_vedit import erase_video
+
+            if erase_video(f, out, words, box, grow_pct, threshold, scene, log):
+                made += 1
+            continue
         image = load_rgb(f)
         print(f"{f.name}: {image.width}x{image.height}", flush=True)
         seeds = [seed + made + i for i in range(count)]
@@ -562,8 +592,6 @@ def edit(src, out):
             log.append(f"  {name}")
             made += 1
     (out / "edit.txt").write_text("\n".join(log) + "\n", encoding="utf-8")
-    print(
-        f"done: {made} picture(s) in {time.time() - t_all:.0f}s; settings in edit.txt"
-    )
+    print(f"done: {made} file(s) in {time.time() - t_all:.0f}s; settings in edit.txt")
     if not made:
         sys.exit(1)

@@ -147,6 +147,10 @@ first), PNGs with the prompt and seed in `gen.txt`.
 `prod ai edit <project> [EXTEND=9:16|25%] [MASK='the car'|BOX=..] [PROMPT='..']` edits the
 pushed pictures: EXTEND draws new sides, MASK/BOX picks a part that is erased, or redrawn as
 PROMPT (`STRENGTH=0.75` keeps its shape); a `<name>_mask.png` shows what changed.
+It also takes videos: MASK/BOX (followed as it moves; `TRACK=0` keeps a box in place,
+`WHEN=0-4` only in that time) takes the thing out of every frame, filled from other frames
+or drawn by Wan VACE (slow: `--night`; `FAST=1` quick but smeared; `CLOUD=1` VOID on fal.ai,
+$0.05 for every 6.5 s); `<name>_erase.mp4` and a before | after `<name>_check.jpg`.
 `prod video <project> 'prompt' [SECONDS=2] [ASPECT=16:9|9:16|1:1] [SEED=n]` makes a short clip
 from a prompt (Wan2.1 1.3B on the GPU, no sound); slow (about 10 min for 2 s, 26 min for 5 s),
 so queue long ones with `--night`.
