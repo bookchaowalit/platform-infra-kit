@@ -110,7 +110,7 @@ in Thai or English for free on the GPU (MOSS-SoundEffect v2.0, Apache 2.0; about
 a door, glass breaking, rain; `LOOP=1` loops without a seam. Sound fitted to a video is
 `prod ai sfx` (paid).
 `prod lora <project> NAME=<name> [WORD=BOTO] [STYLE=1]` teaches the picture model a
-product, character or look from 6-60 pushed pictures, free on the GPU (SDXL, about 40 min;
+product, character or look from 6-60 pushed pictures, free on the GPU (SDXL, about an hour;
 `test.jpg` shows four pictures drawn with it); then `prod gen|sketch ... LORA=<name>`
 draws with it, free.
 `prod sketch <project> 'prompt' [COUNT=2] [FOLLOW=loose|strict]` turns each pushed drawing

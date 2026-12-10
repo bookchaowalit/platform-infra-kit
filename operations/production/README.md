@@ -1381,7 +1381,7 @@ prod sfx fx 'footsteps on gravel||a car door slams||birds at dawn' COUNT=1
 
 ```bash
 prod push boto boto_*.png                                 # 6-60 pictures of one thing
-prod lora boto NAME=boto WORD=BOTO --night                # about 40 minutes
+prod lora boto NAME=boto WORD=BOTO --night                # about an hour
 prod pull boto/lora                                       # test.jpg, lora.txt, boto.safetensors
 prod gen ads 'BOTO on a beach at sunset' LORA=boto        # free, as any prod gen
 prod sketch doodles 'BOTO waving, cartoon' LORA=boto      # also with drawings
@@ -1391,8 +1391,10 @@ prod lora looks NAME=inkwash STYLE=1                      # a look: WORD style, 
 - Trains a LoRA for Stable Diffusion XL with kohya-ss sd-scripts (Apache 2.0)
   on the 6 GB RTX 3050: the UNet in fp8, gradient checkpointing, captions and
   pictures encoded once before training, AdamW8bit, rank 16. Measured:
-  about 2 s a step at the default 768 px, so the default 1200 steps take about 40 minutes, then 4 test pictures in about 7 minutes; captions take 5 s a picture. `RES=1024` does not fit in the card's memory and runs about 8
-  times slower: a night job.
+  2-3 s a step at the default 768 px, so the default 1200 steps take 40-55
+  minutes, then 4 test pictures in about 5 minutes; captions take 5 s a
+  picture (16 pictures: 57 minutes in all). `RES=1024` does not fit in the
+  card's memory and runs about 8 times slower: a night job.
 - Push pictures of one product, character or face from different sides, in
   different light and on different backgrounds (10-20 is a good number); for
   `STYLE=1`, pictures in one look with different content. Each picture is
