@@ -18,6 +18,9 @@ sketch settings:
   STRENGTH=0.6     how hard the lines hold (0.3-1.2); higher keeps the pen
                    lines visible, lower lets the prompt change more
   STEPS=30 CFG=6.5 SEED=n NEG='..'   as prod gen
+  LORA=<name>      draw with a LoRA trained at home (prod lora): a product,
+                   character or look; its word goes in front of the prompt;
+                   LORA_STRENGTH=1 (0.3-1.5)
   Output: <drawing>_<seed>.png per take, <drawing>_lines.png (the lines the
   model followed) and sketch.txt (prompt, English, seeds, settings).
 
@@ -259,10 +262,13 @@ def sketch(src, out):
     for f, m in maps.items():
         m.save(out / f"{f.stem}_lines.png")
     pipe = load_pipeline(follow)
+    from prod_lora import attach
+
+    label, (english,) = attach(pipe, [english], key="LORA_STRENGTH")
     log = [
         (
             f"prod sketch: {len(files)} drawing(s) x {count}, FOLLOW={follow}, STRENGTH={strength},"
-            f" {steps} steps, CFG {cfg}"
+            f" {steps} steps, CFG {cfg}{label}"
         ),
         f"prompt: {raw}",
     ]

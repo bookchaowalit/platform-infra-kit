@@ -28,6 +28,8 @@ on WSL.
 | `~/.local/share/prod/acestep/` | ACE-Step 1.5 source and its own venv (`prod compose`) |
 | `~/.local/share/prod/moss-sfx/` | MOSS-SoundEffect source (`src/`) and its own venv (`prod sfx`) |
 | `~/art/scores/` | `scores.jsonl` (every score run) and `ratings.jsonl` (the owner's own scores) (`prod score`) |
+| `~/.local/share/prod/sd-scripts/` | kohya-ss sd-scripts and its own venv (`prod lora`) |
+| `~/art/loras/<name>/` | LoRAs: `lora.safetensors` and `info.json`, from `prod lora` (SDXL) or `prod ai lora` (FLUX) |
 | `~/art/footage/` | footage/B-roll library: clips, `library.json`, `_index/` (fingerprints), `_thumbs/` (`prod footage`) |
 
 ## Commands
@@ -87,6 +89,8 @@ prod compose <project> 'prompt' [lyrics.txt] [KEY=VALUE...]
                                     # new music from a description (see "New music (compose)")
 prod sfx <project> 'prompt' [KEY=VALUE...]
                                     # sound effects from words, free (see "Sound effects")
+prod lora <project> NAME=<name> [KEY=VALUE...]
+                                    # teach SDXL a product or look, free (see "Teaching the picture model")
 prod footage [add <files>... [TAGS=..] [SOURCE=..] | find <words> [--show] | use <name@a-b>... <project> | tag | rm | reindex]
                                     # the footage/B-roll library (see "Footage library")
 prod lut [add <file.cube>...]       # the built-in colour looks and the LUT library (see "Colour grading")
@@ -359,11 +363,11 @@ like any other job, and uploads to R2.
 | `product` | Each product photo put into a new scene from a prompt: background taken away (BiRefNet), product placed on a new canvas, the scene drawn around it by SDXL inpainting, then the product's own pixels put back (see "Products in a new scene") | `PROMPT` (required), `ASPECT=1:1`, `SIZE=0.6`, `POS=bottom`, `SHADOW=0.5`, `SCALE=1` (or `2`), `COUNT=2`, `SEED`, `STEPS=30`, `CFG=7`, `NEG`, `RMBG_MODEL` | `<name>_scene_<seed>.png`, `<name>_cutout.png`, `product.jpg`, `product.txt` |
 | `i2v` | Each picture made into a 5 or 10 s clip, the picture as the first frame and `PROMPT` saying what moves; **cloud** (fal.ai: Kling 2.5 Turbo Pro or Wan 2.2), see "Cloud tools" | `PROMPT` (required), `SECONDS=5` (or `10`), `MODEL=kling` (or `wan`, `wan480`), `END=<picture>`, `NEG`, `SEED` (wan), `CLOUD_MAX=2` | `<name>_i2v.mp4`, `i2v.txt` |
 | `lipsync` | A face's mouth moved to fit a pushed voice (a video, or a still face picture, plus `<same name>.wav`); **cloud** (fal.ai: LatentSync or sync.so 2.0) | `MODEL=latentsync` (or `sync`), `CLOUD_MAX=2` | `<name>_lipsync.mp4`, `lipsync.txt` |
-| `lora` | Teaches the picture model one product, person or look from 4-60 pushed pictures (captions from `<name>.txt`); **cloud** (fal.ai FLUX.1 dev LoRA trainer); then `prod gen ... LORA=<name>` | `NAME` (required), `STYLE=1`, `WORD=`, `STEPS=1000`, `REPLACE=1`, `CLOUD_MAX=2` | `<NAME>.safetensors`, `lora.txt`; kept in `~/art/loras/<NAME>/` on WSL |
+| `lora` | Teaches the picture model one product, person or look from 4-60 pushed pictures (captions from `<name>.txt`); **cloud** (fal.ai FLUX.1 dev LoRA trainer), or with `LOCAL=1` free on the GPU (SDXL, as `prod lora`); then `prod gen ... LORA=<name>` | `NAME` (required), `STYLE=1`, `WORD=`, `STEPS=1000`, `REPLACE=1`, `CLOUD_MAX=2` | `<NAME>.safetensors`, `lora.txt`; kept in `~/art/loras/<NAME>/` on WSL |
 | `talk` | A talking video from a face (picture or video) and a script `<name>.txt`: Thai voice by `prod tts` on the GPU, then the mouth moved to it on fal.ai (lipsync) | `VOICE`, `SPEED`, `SEED` (as `prod tts`), `MODEL=latentsync` (or `sync`), `CLOUD_MAX=2` | `<name>_talk.mp4`, `<name>.wav`, `<name>.srt`, `talk.txt` |
 | `sfx` | Sound effects from words (ElevenLabs), or sound made to fit each pushed video (MMAudio); **cloud** (fal.ai) | `PROMPT` (or a `.txt`, a line per sound), `SECONDS`, `COUNT=2`, `LOOP=1`; videos: `MIX=auto` (`replace`, `over`), `VOL=0.5`, `CLOUD_MAX=2` | `<words>_<n>.wav`/`.mp3`, or `<name>_sfx.mp4` + `<name>_sfx.wav`; `sfx.txt` |
 | `stable` | Shaky handheld video made steady, ffmpeg vid.stab on the CPU (two passes, smoothed camera path, zoom that hides the edges); no GPU wait | `SMOOTH=30` (5-60), `SHAKY=5` (1-10), `ZOOM=auto` (`0`, or a percent), `TRIPOD=1` | `<name>_stable.mp4` (sound kept), `<name>_compare.mp4` (before \| after) |
-| `gen` | New pictures from a text prompt (`prod gen`, see below) | `PROMPT`, `COUNT=4`, `ASPECT=1:1`, `STEPS=30`, `CFG=6.5`, `SEED`, `NEG`, `TRANSLATE=0` | `<words>_<seed>.png`, `gen.txt` |
+| `gen` | New pictures from a text prompt (`prod gen`, see below) | `PROMPT`, `COUNT=4`, `ASPECT=1:1`, `STEPS=30`, `CFG=6.5`, `SEED`, `NEG`, `TRANSLATE=0`, `LORA=`, `STRENGTH=1` | `<words>_<seed>.png`, `gen.txt` |
 | `video` | Short video clips from a text prompt (`prod video`, see below) | `PROMPT`, `SECONDS=2`, `ASPECT=16:9`, `COUNT=1`, `STEPS=30`, `CFG=5`, `SEED`, `NEG`, `TRANSLATE=0` | `<words>_<seed>.mp4`, `video.txt` |
 | `captions` | Animated captions burned into each video: short lines, the spoken word in colour (Whisper word times, Thai cut into words by PyThaiNLP); an edited `<name>.srt` in the project is used instead | `STYLE=karaoke` (or `pop`, `word`), `POS=bottom`, `COLOR=#FFD400`, `SIZE=1`, `MAXCHARS=16` (tall) / `30` (wide), `WORDS=5`, `BRAND=` | `<name>_captions.mp4`, `<name>.srt`, `<name>.vtt` |
 | `jumpcut` | Talking video with the pauses and filler words cut out (Silero voice detection for the pauses, Whisper `large-v3-turbo` word times for เอ่อ/อ่า/อืม/um/uh); picture and sound cut at the same frames | `GAP=0.4`, `PAD=0.12`, `FILLERS=1`, `WORDS='แบบว่า|คือแบบ'`, `SUB_LANG=th`, `MODEL=large-v3-turbo` | `<name>_cut.mp4`, `<name>_cuts.txt` |
@@ -817,6 +821,9 @@ prod ai upscale poster ... / prod social ...   # push the ones you keep, then as
 - Files are `<first words of the prompt>_<seed>.png`.
 - SDXL does not write readable text and is weak at hands and exact counts;
   put words on afterwards (`prod social TITLE=`, `prod ai thumb`).
+- `LORA=<name>` draws with a LoRA: one from `prod lora` here, free, its word
+  put in front of the prompt when missing (`STRENGTH=1`, 0.3-1.5); one from
+  `prod ai lora` with FLUX.1 dev on fal.ai (paid, see "Cloud tools").
 
 ### Editing pictures
 
@@ -1060,7 +1067,8 @@ prod ai sfx clip PROMPT='waves on a beach, gulls'   # clip has videos: sound mad
   `WORD` (default: `NAME` in capitals) calls it up in a prompt and is added
   when missing. `STYLE=1` learns a look instead of a thing. Pictures come
   from FLUX.1 dev, not SDXL: the LoRA is made for it. `STRENGTH=1` (0.3-1.5)
-  in `prod gen`.
+  in `prod gen`. Free on the GPU instead: `prod lora` (see "Teaching the
+  picture model").
 - `talk`: one video per script `<name>.txt`, with the face of the same name
   or the only face pushed. The voice is `prod tts` (F5-TTS-THAI; `VOICE=`
   from `prod voice`), so the job takes its turn on the GPU, then the mouth
@@ -1368,6 +1376,51 @@ prod sfx fx 'footsteps on gravel||a car door slams||birds at dawn' COUNT=1
   pinned revision) in `~/.cache/prod/models/moss-soundeffect-v2`.
   `prod_sound.py` runs in `ai-venv` and calls `prod_sound_run.py` in that venv,
   offline.
+
+### Teaching the picture model (LoRA, free on the GPU)
+
+```bash
+prod push boto boto_*.png                                 # 6-60 pictures of one thing
+prod lora boto NAME=boto WORD=BOTO --night                # about 40 minutes
+prod pull boto/lora                                       # test.jpg, lora.txt, boto.safetensors
+prod gen ads 'BOTO on a beach at sunset' LORA=boto        # free, as any prod gen
+prod sketch doodles 'BOTO waving, cartoon' LORA=boto      # also with drawings
+prod lora looks NAME=inkwash STYLE=1                      # a look: WORD style, ...
+```
+
+- Trains a LoRA for Stable Diffusion XL with kohya-ss sd-scripts (Apache 2.0)
+  on the 6 GB RTX 3050: the UNet in fp8, gradient checkpointing, captions and
+  pictures encoded once before training, AdamW8bit, rank 16. Measured:
+  about 2 s a step at the default 768 px, so the default 1200 steps take about 40 minutes, then 4 test pictures in about 7 minutes; captions take 5 s a picture. `RES=1024` does not fit in the card's memory and runs about 8
+  times slower: a night job.
+- Push pictures of one product, character or face from different sides, in
+  different light and on different backgrounds (10-20 is a good number); for
+  `STYLE=1`, pictures in one look with different content. Each picture is
+  captioned by Qwen3-VL-2B (Apache 2.0) on the GPU: with a thing, only what is
+  around it ("BOTO, a plain grey backdrop, soft light"), so the word learns the
+  thing and the rest stays free in prompts; with a look, only what is shown
+  ("BOTO style, an old man fishing"). A pushed `<picture>.txt` is used
+  instead; `CAPTION=0` uses the word alone.
+- `NAME` (required) names the LoRA; `WORD` (default `NAME` in capitals) calls
+  it up in prompts. `STEPS=1200` (300-4000): fewer learns less of its look,
+  many more can copy the pictures (backgrounds included). `RANK=16` (4-64).
+  `REPLACE=1` trains an existing name again.
+- The job: `<NAME>.safetensors` (the LoRA, also kept in `~/art/loras/<NAME>/`
+  with `info.json`), `test_1-4.png` and `test.jpg` (four pictures drawn with
+  it: kitchen, beach, street at night, forest), `lora.txt` (settings and every
+  caption). Look at `test.jpg` first: a thing that does not look like itself
+  wants more steps or more pictures; one that brings its background along
+  wants fewer steps or more varied pictures.
+- Then `prod gen ... LORA=<NAME>` and `prod sketch ... LORA=<NAME>` draw with
+  it here, free; `STRENGTH=` (gen) or `LORA_STRENGTH=` (sketch) sets how much
+  (1, 0.3-1.5). The base model's licence applies to the pictures (SDXL:
+  CreativeML OpenRAIL++-M; commercial use within its restrictions).
+- Installed by `ai-setup`: sd-scripts at a pinned tag in
+  `~/.local/share/prod/sd-scripts` with its own `.venv` (torch 2.9), the
+  caption model, and SDXL's fp16 files (the ones `prod gen` uses), which
+  `prod_loratrain.py` links into the layout sd-scripts loads.
+- The cloud `prod ai lora` (fal.ai, about $2) trains FLUX.1 dev instead:
+  better at fine detail and text on products, and paid for each picture too.
 
 ### Drawings to pictures (sketch) and line art
 

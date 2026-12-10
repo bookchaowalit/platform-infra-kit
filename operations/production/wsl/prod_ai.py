@@ -63,7 +63,8 @@
                                   prod_stable.py; SMOOTH, SHAKY, ZOOM, TRIPOD)
   prod-ai lora    <input> <out>   teach the picture model a product, person or look
                                   from the pictures (fal.ai cloud, prod_lora.py;
-                                  NAME, STYLE, WORD, STEPS); prod gen LORA=<name>
+                                  NAME, STYLE, WORD, STEPS); LOCAL=1 trains SDXL on
+                                  the GPU, free (prod_loratrain.py); prod gen LORA=<name>
   prod-ai dub     <input> <out>   the speech in another language, in the
                                   speaker's voice (prod_dub.py; TO=en, FROM,
                                   VOICE, MIX=replace|over, MAXSPEED=1.25)

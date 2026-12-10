@@ -12,6 +12,8 @@
 #                                         and the .venv its uv.lock makes; torch 2.10)
 #         ~/.local/share/prod/moss-sfx  (MOSS-SoundEffect v2.0 for prod sfx: its source at a
 #                                         pinned commit in src/, its .venv; torch 2.9)
+#         ~/.local/share/prod/sd-scripts (kohya-ss sd-scripts for prod lora: its source at
+#                                         a pinned tag and its .venv; torch 2.9)
 # Models: ~/.cache/prod/models          (Whisper, Real-ESRGAN, rembg, RIFE, F5-TTS-THAI, Vocos,
 #                                         Qwen3-4B-Instruct for clips: about 8 GB, YuNet faces:
 #                                         230 KB; SDXL for gen: about 7 GB; on first use;
@@ -20,7 +22,8 @@
 #                                         about 7.3 GB, fetched here, pinned;
 #                                         MOSS-SoundEffect v2.0 for prod sfx: 11 GB, fetched
 #                                         here, pinned; Qwen3-VL-2B, SigLIP 2 and CLAP for
-#                                         prod score: about 6 GB, fetched here, pinned)
+#                                         prod score: about 6 GB, fetched here, pinned; for prod
+#                                         lora: SDXL's fp16 files, fetched here, and that Qwen3-VL-2B)
 set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH"
 VENV="$HOME/.local/share/prod/ai-venv"
@@ -46,13 +49,18 @@ ACE_LM_REV="148d8ea0225bdab342ee1ae3a354275ccd60ca80"     # ACE-Step/acestep-5Hz
 MOSS="$HOME/.local/share/prod/moss-sfx"
 MOSS_COMMIT="6d24d68d3cb785c9ce8b627e18e1ae83c162c7f0"     # OpenMOSS/MOSS-TTS (moss_soundeffect_v2/)
 MOSS_MODEL_REV="517659da401f2702565ddafda9379efc7ccfc6ab"  # OpenMOSS-Team/MOSS-SoundEffect-v2.0
+KOHYA="$HOME/.local/share/prod/sd-scripts"
+KOHYA_TAG="v0.13.1"                                         # kohya-ss/sd-scripts release
+KOHYA_COMMIT="88ff6b5391e89822d0463df8769591273d0d28b1"      # what that tag pointed to when pinned
+SDXL_REV="462165984030d82259a11f4367a4eed129e94a7b"          # stabilityai/stable-diffusion-xl-base-1.0
+SDXL_VAE_REV="207b116dae70ace3637169f1ddd2434b91b3a8cd"      # madebyollin/sdxl-vae-fp16-fix
 TORCH_INDEX="${TORCH_INDEX:-https://download.pytorch.org/whl/cu129}"
 
 check() {
   "$PY" - <<'EOF'
 import importlib.metadata as md
 for p in ("torch", "faster-whisper", "ctranslate2", "onnxruntime-gpu", "rembg", "spandrel",
-          "transformers", "diffusers", "bitsandbytes", "pythainlp", "opencv-python-headless"):
+          "transformers", "diffusers", "peft", "bitsandbytes", "pythainlp", "opencv-python-headless"):
     try:
         print(f"{p:16} {md.version(p)}")
     except md.PackageNotFoundError:
@@ -87,6 +95,11 @@ import importlib.metadata as md
 import torch
 print("moss-sfx        ", "moss-soundeffect-v2", md.version("moss-soundeffect-v2"), "torch", torch.__version__, "cuda", torch.cuda.is_available())
 EOF
+  "$KOHYA/.venv/bin/python" - <<'EOF' 2>/dev/null || echo "sd-scripts       MISSING"
+import importlib.metadata as md
+import torch
+print("sd-scripts      ", "diffusers", md.version("diffusers"), "torch", torch.__version__, "cuda", torch.cuda.is_available())
+EOF
   du -sh "$MODELS"/* 2>/dev/null || echo "no models yet in $MODELS"
 }
 if [ "${1:-}" = "--check" ]; then check; exit 0; fi
@@ -104,7 +117,7 @@ uv pip install --python "$PY" transformers accelerate bitsandbytes pythainlp
 # reframe and clips FIT=face: OpenCV's YuNet face detector (runs on the CPU).
 uv pip install --python "$PY" opencv-python-headless
 # gen: Stable Diffusion XL through diffusers (prompts in Thai go through the clips model first).
-uv pip install --python "$PY" diffusers
+uv pip install --python "$PY" diffusers peft   # peft: LoRAs in prod gen and sketch
 # vector: VTracer (visioncortex, MIT or Apache 2.0) traces pictures into SVG curves.
 # CairoSVG (LGPL 3) writes its PDF and EPS.
 uv pip install --python "$PY" "vtracer==1.0.0" "cairosvg==2.9.1"
@@ -195,5 +208,28 @@ uv pip install --python "$MOSS/.venv/bin/python" --index-strategy unsafe-best-ma
 import sys
 from huggingface_hub import snapshot_download
 snapshot_download("OpenMOSS-Team/MOSS-SoundEffect-v2.0", revision=sys.argv[2], local_dir=sys.argv[1])
+EOF
+# lora (prod lora): kohya-ss sd-scripts (Apache 2.0) trains SDXL LoRAs on the 6 GB card
+# (fp8 UNet, gradient checkpointing). Its pins (accelerate, transformers 5.17,
+# diffusers 0.40) are not ai-venv's: its own .venv. prod_loratrain.py links SDXL's fp16
+# files from the Hugging Face cache into the layout it loads; nothing is copied.
+[ -d "$KOHYA/.git" ] || git clone -q https://github.com/kohya-ss/sd-scripts.git "$KOHYA"
+git -C "$KOHYA" cat-file -e "$KOHYA_COMMIT^{commit}" 2>/dev/null || git -C "$KOHYA" fetch -q --tags origin
+[ "$(git -C "$KOHYA" rev-parse "$KOHYA_TAG^{commit}")" = "$KOHYA_COMMIT" ] || { echo "sd-scripts $KOHYA_TAG moved; check it" >&2; exit 1; }
+git -C "$KOHYA" checkout -q "$KOHYA_COMMIT"
+[ -x "$KOHYA/.venv/bin/python" ] || uv venv -q --python 3.12 "$KOHYA/.venv"
+uv pip install --python "$KOHYA/.venv/bin/python" --index-strategy unsafe-best-match \
+  --extra-index-url https://download.pytorch.org/whl/cu128 "torch==2.9.0+cu128" "torchvision==0.24.0+cu128"
+(cd "$KOHYA" && uv pip install --python "$KOHYA/.venv/bin/python" -r requirements.txt)
+# SDXL's fp16 files (prod gen fetches the same on first use). Captions: prod score's Qwen3-VL-2B.
+HF_HOME="$MODELS/huggingface" "$VENV/bin/python" - "$SDXL_REV" "$SDXL_VAE_REV" <<'EOF'
+import sys
+from huggingface_hub import snapshot_download
+snapshot_download("stabilityai/stable-diffusion-xl-base-1.0", revision=sys.argv[1],
+                  allow_patterns=["model_index.json", "*/config.json", "scheduler/*", "tokenizer*/*",
+                                  "unet/diffusion_pytorch_model.fp16.safetensors",
+                                  "text_encoder*/model.fp16.safetensors"])
+snapshot_download("madebyollin/sdxl-vae-fp16-fix", revision=sys.argv[2],
+                  allow_patterns=["config.json", "diffusion_pytorch_model.safetensors"])
 EOF
 check
