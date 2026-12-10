@@ -226,7 +226,8 @@ Other backups:
   See [neon-standby](neon-standby/).
 - Provider settings: every night at 02:10 WSL exports all Infisical secrets,
   every Railway project (services, build/deploy settings, variables) and the
-  Cloudflare DNS zone, Workers and R2 bucket settings, age-encrypted to the
+  Cloudflare DNS zone, Workers and R2 bucket settings, the Vercel projects
+  and the Render services, age-encrypted to the
   database-backup key, into `~/backups/platform-config/` (heartbeat
   `platform-config-backup`); `wsl-backup` carries them to beelink and
   Google Drive. See [platform-config-backup](platform-config-backup/).
