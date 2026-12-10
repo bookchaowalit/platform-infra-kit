@@ -17,7 +17,7 @@
 #                                          Job name <project>/<shot>: each run is a new
 #                                          version, <project>/<shot>/v001, v002 ...; a plain
 #                                          <name> goes to <YYYY-MM-DD>/<name>
-#   Queue options for run, ai, print, compose, burn, tts, social and resume (see prod-run):
+#   Queue options for run, ai, print, model3d, sketch, animate, compose, burn, tts, social and resume (see prod-run):
 #     --first        jump the queue: starts as soon as the GPU is free
 #     --night        start only at night (01:00-07:00, NIGHT= in
 #                    ~/.config/prod/queue.env on WSL); alerts at night make no sound
@@ -33,7 +33,7 @@
 #                                          done), the queue in start order, scheduled jobs
 #   prod log <job-name>                    show the job's log so far
 #   prod cancel <job-name>                 stop a waiting or running job
-#   prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|face|stems|text|assemble|edit|dub|grade> <project> [job-name] [KEY=VALUE...]
+#   prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|face|stems|text|assemble|edit|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]
 #                                          AI tool over ~/art/inbox/<project> (push first;
 #                                          job <project>/<tool> unless named),
 #                                          queued like run: subs = Thai subtitles .srt/.vtt
@@ -130,6 +130,35 @@
 #                                          project; VOCALS=th|en|..). SECONDS=60 (10-600),
 #                                          COUNT=2, BPM=, KEY='A minor', SEED=n, ADD=1 (also
 #                                          into the music library for prod ai music MOOD=)
+#   prod sketch <project> 'prompt' [KEY=VALUE...] [--first|--night|--at HH:MM]
+#                                          a finished picture from each pushed drawing
+#                                          (photo of a paper sketch, scribble or line art),
+#                                          keeping its lines: SDXL + a T2I-Adapter on the
+#                                          GPU, Thai prompt put into English first. Job
+#                                          <project>/sketch gives <drawing>_<seed>.png,
+#                                          <drawing>_lines.png (what it followed) and
+#                                          sketch.txt. COUNT=2, FOLLOW=loose (strict keeps
+#                                          every inked line), STRENGTH=0.6, STEPS, CFG, SEED
+#   prod ai lineart <project>              clean line art from pushed pictures or photos
+#                                          of paper sketches: <name>_lineart.png (black on
+#                                          white) and _lineart_clear.png (transparent, for
+#                                          colouring in); LINES=bold for thicker strokes
+#   prod animate <project> [job-name] [KEY=VALUE...] [--first|--night|--at HH:MM]
+#                                          a 2D animation from the pushed numbered drawings
+#                                          (frame1.png, frame2.png ...): job <project>/animate
+#                                          gives <project>.mp4, .gif, _sheet.png + .json
+#                                          (sprite sheet for games) and _frames/. FPS=12,
+#                                          TWEEN=2|3|4 adds in-betweens (RIFE on the GPU),
+#                                          LOOP=1|0|pingpong, REPEAT, BG=white, WIDTH, COLS
+#   prod model3d <project> [job-name] [KEY=VALUE...] [--first|--night|--at HH:MM]
+#                                          a 3D model from each pushed picture of an object
+#                                          (TripoSR on the GPU, MIT licence): job
+#                                          <project>/model3d gives <name>.glb (Blender, web),
+#                                          .usdz (Quick Look on Mac/iPhone), .stl (3D print,
+#                                          longest side 100 mm), _turntable.mp4, _preview.jpg
+#                                          and model3d.txt. TEXTURE=1024 (0: vertex colours),
+#                                          DETAIL=256, FILL=0.85, CUTOUT=0 for a ready
+#                                          cut-out PNG, TURN=120 frames (0: no turntable)
 #   prod print <project> [job-name] [SIZE=A4] [KEY=VALUE...] [--first|--night|--at HH:MM]
 #                                          print-ready files of the pushed pictures and PDFs
 #                                          for a print shop: <name>_print.pdf (CMYK, bleed,
@@ -314,7 +343,7 @@ HOOK
     ssh "$HOST" "~/.local/bin/prod-run ~/art/$dir/$base $name$args --detach" ;;
   ai)
     tool="${1:-}"; project="${2:-}"
-    case "$tool" in subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|face|stems|text|assemble|edit|dub|grade) ;; *) echo "usage: prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|face|stems|text|assemble|edit|dub|grade> <project> [job-name] [KEY=VALUE...]" >&2; exit 2 ;; esac
+    case "$tool" in subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|face|stems|text|assemble|edit|dub|grade|lineart) ;; *) echo "usage: prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|face|stems|text|assemble|edit|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]" >&2; exit 2 ;; esac
     [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "project: letters, digits, . _ - only (the folder you pushed)" >&2; exit 2; }
     shift 2
     name="$(printf '%s/%s' "$project" "$tool" | tr 'A-Z_' 'a-z-')"
@@ -353,6 +382,39 @@ HOOK
     name="$(printf '%s' "$project" | tr 'A-Z_' 'a-z-')/compose"
     check_name "$name"
     ssh "$HOST" "~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh $name TOOL=compose PROJECT=$project$args --detach" ;;
+  model3d|animate)
+    project="${1:-}"
+    [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "usage: prod $cmd <project> [job-name] [KEY=VALUE...]" >&2; exit 2; }
+    shift
+    name="$(printf '%s/%s' "$project" "$cmd" | tr 'A-Z_' 'a-z-')"
+    if [ $# -gt 0 ] && [[ "$1" != *=* && "$1" != --* ]]; then name="$1"; shift; fi
+    check_name "$name"
+    args=""
+    for kv in "$@"; do args+=" $(printf '%q' "$kv")"; done
+    ssh "$HOST" "[ -d ~/art/inbox/$project ] || { echo 'no folder ~/art/inbox/$project on WSL; first: prod push $project <pictures>' >&2; exit 2; }
+      ~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh $name TOOL=$cmd PROJECT=$project$args --detach" ;;
+  sketch)
+    project="${1:-}"
+    [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "usage: prod sketch <project> 'prompt' [KEY=VALUE...]" >&2; exit 2; }
+    shift
+    args="" prompt="" at=""
+    for a in "$@"; do
+      if [ "$at" = next ]; then args+=" --at $(printf '%q' "$a")"; at=""; continue; fi
+      if [[ "$a" =~ ^[A-Z][A-Z0-9_]*= ]]; then args+=" $(printf '%q' "$a")"; continue; fi
+      case "$a" in
+        --first|--night) args+=" $a" ;;
+        --at) at=next ;;
+        *) [ -z "$prompt" ] || { echo "one prompt only (quote it)" >&2; exit 2; }
+           prompt="$a" ;;
+      esac
+    done
+    [ -n "$prompt" ] || { echo "usage: prod sketch <project> 'what the finished picture is' [KEY=VALUE...]" >&2; exit 2; }
+    [[ "$prompt" != *$'\n'* ]] || { echo "the prompt must be one line" >&2; exit 2; }
+    args+=" $(printf '%q' "PROMPT=$prompt")"
+    name="$(printf '%s' "$project" | tr 'A-Z_' 'a-z-')/sketch"
+    check_name "$name"
+    ssh "$HOST" "[ -d ~/art/inbox/$project ] || { echo 'no folder ~/art/inbox/$project on WSL; first: prod push $project <drawings>' >&2; exit 2; }
+      ~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh $name TOOL=sketch PROJECT=$project$args --detach" ;;
   print)
     project="${1:-}"
     [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "usage: prod print <project> [job-name] [SIZE=A4] [KEY=VALUE...]" >&2; exit 2; }

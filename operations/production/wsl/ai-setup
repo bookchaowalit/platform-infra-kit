@@ -6,11 +6,14 @@
 # Venvs:  ~/.local/share/prod/ai-venv   (Python 3.12, managed by uv)
 #         ~/.local/share/prod/tts-venv  (F5-TTS; its pins clash with the tools above)
 #         ~/.local/share/prod/dub-venv  (Chatterbox Multilingual for dub; needs torch 2.6)
+#         ~/.local/share/prod/triposr   (TripoSR for model3d: source at a pinned commit)
+#         ~/.local/share/prod/triposr-venv (its venv: torch 2.6, transformers 4.44)
 #         ~/.local/share/prod/acestep   (ACE-Step 1.5 for compose: its source at a pinned tag
 #                                         and the .venv its uv.lock makes; torch 2.10)
 # Models: ~/.cache/prod/models          (Whisper, Real-ESRGAN, rembg, RIFE, F5-TTS-THAI, Vocos,
 #                                         Qwen3-4B-Instruct for clips: about 8 GB, YuNet faces:
 #                                         230 KB; SDXL for gen: about 7 GB; on first use;
+#                                         T2I-Adapters for sketch: 316 MB, fetched here;
 #                                         ACE-Step turbo, VAE and text encoder for compose:
 #                                         about 7.3 GB, fetched here, pinned)
 set -euo pipefail
@@ -20,6 +23,13 @@ MODELS="$HOME/.cache/prod/models"
 PY="$VENV/bin/python"
 TTS_PY="$HOME/.local/share/prod/tts-venv/bin/python"
 DUB_PY="$HOME/.local/share/prod/dub-venv/bin/python"
+ADAPTER_LINEART_REV="5f1f33b049b96fa599f0aa3d77b31dbef5095e97"  # TencentARC/t2i-adapter-lineart-sdxl-1.0
+ADAPTER_SKETCH_REV="cc3c4e3362296c6825c370b83838306723ece983"   # TencentARC/t2i-adapter-sketch-sdxl-1.0
+TSR="$HOME/.local/share/prod/triposr"
+TSR_PY="$HOME/.local/share/prod/triposr-venv/bin/python"
+TSR_COMMIT="107cefdc244c39106fa830359024f6a2f1c78871"       # VAST-AI-Research/TripoSR
+TSR_MODEL_REV="5b521936b01fbe1890f6f9baed0254ab6351c04a"    # stabilityai/TripoSR
+DINO_REV="f205d5d8e640a89a2b8ef0369670dfc37cc07fc2"         # facebook/dino-vitb16 (config only)
 ACE="$HOME/.local/share/prod/acestep"
 ACE_TAG="v0.1.8"                                      # ACE-Step 1.5 source release
 ACE_COMMIT="dce621408bee8c31b4fcf4811682eb9359e1bc94"  # what that tag pointed to when pinned
@@ -50,6 +60,11 @@ EOF
 import importlib.metadata as md
 import torch
 print("dub-venv        ", "chatterbox-tts", md.version("chatterbox-tts"), "torch", torch.__version__, "cuda", torch.cuda.is_available())
+EOF
+  "$TSR_PY" - <<'EOF' 2>/dev/null || echo "triposr          MISSING"
+import importlib.metadata as md
+import torch
+print("triposr         ", "transformers", md.version("transformers"), "torch", torch.__version__, "cuda", torch.cuda.is_available())
 EOF
   "$ACE/.venv/bin/python" - <<'EOF' 2>/dev/null || echo "acestep          MISSING"
 import importlib.metadata as md
@@ -94,6 +109,33 @@ uv pip install --python "$DUB_PY" --index-url https://download.pytorch.org/whl/c
 uv pip install --python "$DUB_PY" --no-deps "chatterbox-tts==0.1.7"
 uv pip install --python "$DUB_PY" "numpy<2" librosa==0.11.0 s3tokenizer transformers==5.2.0 diffusers==0.29.0 \
   "resemble-perth>=1.0.0" conformer==0.3.2 safetensors==0.5.3 spacy-pkuseg pykakasi==2.3.0 pyloudnorm omegaconf soundfile
+# sketch: T2I-Adapters for SDXL (TencentARC, Apache-2.0), fp16 files at pinned revisions.
+HF_HOME="$MODELS/huggingface" "$VENV/bin/python" - "$ADAPTER_LINEART_REV" "$ADAPTER_SKETCH_REV" <<'EOF'
+import sys
+from huggingface_hub import snapshot_download
+for repo, rev in (("TencentARC/t2i-adapter-lineart-sdxl-1.0", sys.argv[1]),
+                  ("TencentARC/t2i-adapter-sketch-sdxl-1.0", sys.argv[2])):
+    snapshot_download(repo, revision=rev,
+                      allow_patterns=["config.json", "diffusion_pytorch_model.fp16.safetensors"])
+EOF
+# model3d: TripoSR (MIT). Its pins (transformers 4.x, numpy < 2) clash with ai-venv.
+# torchmcubes is not installed (it needs cmake and nvcc): prod_model3d_run.py uses
+# scikit-image's marching cubes in its place. Texture baking renders with moderngl on
+# Mesa's software EGL (WSL has no display).
+[ -d "$TSR/.git" ] || git clone -q https://github.com/VAST-AI-Research/TripoSR.git "$TSR"
+git -C "$TSR" -c advice.detachedHead=false checkout -q "$TSR_COMMIT"
+[ -x "$TSR_PY" ] || uv venv -q --python 3.11 "$(dirname "$(dirname "$TSR_PY")")"
+uv pip install -q --python "$TSR_PY" --index-url https://download.pytorch.org/whl/cu124 torch==2.6.0
+uv pip install -q --python "$TSR_PY" omegaconf==2.3.0 Pillow==10.4.0 einops==0.7.0 transformers==4.44.2 \
+  trimesh==4.0.5 huggingface-hub==0.25.2 xatlas==0.0.9 moderngl==5.10.0 scikit-image==0.24.0 "numpy<2"
+"$TSR_PY" - "$MODELS" "$TSR_MODEL_REV" "$DINO_REV" <<'EOF'
+import sys
+from huggingface_hub import snapshot_download
+snapshot_download("stabilityai/TripoSR", revision=sys.argv[2], local_dir=sys.argv[1] + "/triposr",
+                  allow_patterns=["config.yaml", "model.ckpt"])
+snapshot_download("facebook/dino-vitb16", revision=sys.argv[3], local_dir=sys.argv[1] + "/dino-vitb16",
+                  allow_patterns=["config.json"])
+EOF
 # compose: ACE-Step 1.5 (MIT). Its pins (torch 2.10, transformers < 4.58) clash with the
 # venvs above, so its own uv.lock makes its own .venv. Only the 2B turbo model, the VAE
 # and the text encoder are fetched, and the 0.6B planning LM for sung takes (the

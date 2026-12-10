@@ -106,6 +106,8 @@ GLOSSARY = {
     "ต้มยำ": "tom yum soup",
     "ข้าวเหนียวมะม่วง": "mango sticky rice",
     "ครก": "mortar (for pounding)",
+    "กาน้ำชา": "teapot",
+    "กาน้ำ": "kettle",
 }
 
 

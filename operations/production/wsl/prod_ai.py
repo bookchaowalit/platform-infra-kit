@@ -55,6 +55,18 @@
   prod-ai print   <input> <out>   print-ready CMYK PDF and TIFF with bleed and
                                   crop marks, and a proof (prod_print.py; SIZE=A4,
                                   BLEED=3, DPI=300, FIT, PAPER=coated, MARKS=1)
+  prod-ai sketch  <input> <out>   a finished picture that keeps the lines of each
+                                  drawing (SDXL + T2I-Adapter; prod_sketch.py;
+                                  PROMPT, COUNT=2, FOLLOW=loose|strict, STRENGTH=0.6)
+  prod-ai lineart <input> <out>   clean black line art from a photo of a paper
+                                  sketch or from a picture (prod_sketch.py;
+                                  LINES=fine|bold, KIND=auto|scan|photo)
+  prod-ai animate <folder> <out>  2D animation from numbered drawings: MP4, GIF,
+                                  sprite sheet (prod_animate.py; FPS=12, TWEEN=1-4
+                                  in-betweens by RIFE, LOOP=1|0|pingpong, BG, WIDTH)
+  prod-ai model3d <input> <out>   a 3D model from one picture of an object
+                                  (TripoSR; prod_model3d.py; TEXTURE=1024,
+                                  DETAIL=256, FILL=0.85, CUTOUT=1, TURN=120)
   prod-ai video   <input> <out>   short video clips from a text prompt
                                   (Wan2.1 1.3B; prod_video.py; PROMPT, SECONDS=2,
                                   ASPECT=16:9, COUNT=1, STEPS, CFG, SEED, NEG)
@@ -1298,6 +1310,10 @@ TOOLS = {
     "grade": lambda src, out: __import__("prod_grade").grade(src, out),
     "compose": lambda src, out: __import__("prod_compose").compose(src, out),
     "print": lambda src, out: __import__("prod_print").print_files(src, out),
+    "model3d": lambda src, out: __import__("prod_model3d").model3d(src, out),
+    "sketch": lambda src, out: __import__("prod_sketch").sketch(src, out),
+    "lineart": lambda src, out: __import__("prod_sketch").lineart(src, out),
+    "animate": lambda src, out: __import__("prod_animate").animate(src, out),
     "video": lambda src, out: __import__("prod_video").video(src, out),
     "jumpcut": lambda src, out: __import__("prod_jumpcut").jumpcut(src, out),
     "stems": lambda src, out: __import__("prod_stems").stems(src, out),
