@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """How-to guide for doing a prod job by hand in an app (Thai, for the owner).
 
 prod-run calls it after every job that finishes: it writes HOWTO.md into the job's
