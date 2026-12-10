@@ -7,3 +7,4 @@ r2-buckets /mnt/backup-vzdump/r2-buckets-mirror/current
 host-configs /mnt/backup-vzdump/host-configs
 mc-world /mnt/backup-vzdump/mc-world-backups
 mac-photos /mnt/backup-vzdump/mac-photos
+ct110-files /mnt/offsite-snap/ct110-files

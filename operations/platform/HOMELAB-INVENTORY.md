@@ -198,7 +198,11 @@ Tailscale key 2027-05-27; the servers have key expiry disabled.
 Other backups:
 
 - Mac mini → Time Machine on CT 110 (`smb://…@192.168.152.20/timemachine`),
-  hourly; a file restore was tested successfully on 2026-12-06.
+  hourly; a file restore was tested successfully on 2026-12-06. CT 110 `mp0`
+  (`/srv/files`: this share and `shared`, 106 GB on 2026-12-10) has `backup=0`, so vzdump
+  skips it; since 2026-12-10 the off-site job copies it to Google Drive as `ct110-files`,
+  from a read-only LVM thin snapshot taken at the start of each run
+  (`offsite-snapshot.sh`, `operations/platform/offsite-backup/`).
 - Second copy of the cloud backups on beelink (backup disk `/mnt/backup-vzdump`
   since 2026-12-07, before that `pve-root`), both copy-only
   with read-only R2 tokens (details: `platform-db-backup` runbook, "Second
@@ -228,8 +232,7 @@ Other backups:
   (`RESTIC_WSL_PASSWORD`); without it the backups cannot be read.
 - Mac mini Photos originals → beelink `/mnt/backup-vzdump/mac-photos`, nightly 01:30
   (launchd `com.bookchaowalit.mac-photos-push`, user `macphotos` with write-only `rrsync`), and
-  from there to Google Drive with the off-site job. The Time Machine share on CT 110 (`mp0`,
-  `backup=0`) is in neither the vzdump backups nor the off-site copy (checked 2026-12-10).
+  from there to Google Drive with the off-site job.
   Details: `operations/platform/mac-photos-push/`.
 - Off-site copy (third copy) on Google Drive, from beelink:
   `offsite-backup.timer` nightly 06:00 runs `/usr/local/bin/offsite-backup.sh`,

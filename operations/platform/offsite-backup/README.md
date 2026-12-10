@@ -11,6 +11,7 @@ below to Google Drive every night at 06:00 Asia/Bangkok, encrypted with rclone
 | `wsl-restic` | `/mnt/backup-vzdump/wsl-restic` | restic repository of the WSL home |
 | `db-backups` | `/mnt/backup-vzdump/db-backups-mirror` | age-encrypted nightly DB dumps (second copy of R2 `db-backups`) |
 | `r2-buckets` | `/mnt/backup-vzdump/r2-buckets-mirror/current` | the 12 other R2 buckets (plain text at home: crypt matters here) |
+| `ct110-files` | `/mnt/offsite-snap/ct110-files` | CT 110 `mp0` (`/srv/files`): the Mac mini Time Machine share and `shared`; from a snapshot, see below (added 2026-12-10) |
 
 ## How it behaves
 
@@ -119,6 +120,37 @@ install -m 755 offsite-backup-alert.sh /usr/local/bin/
 install -m 644 offsite-backup-alert.service offsite-backup-check.service offsite-backup-check.timer /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now offsite-backup-check.timer
+```
+
+## CT 110 file disk (Time Machine) from a snapshot
+
+CT 110 `mp0` (`/srv/files`) has `backup=0`, so vzdump skips it. Copying it live while the Mac
+writes its hourly Time Machine backup would mix bands from two moments, so a drop-in on
+`offsite-backup.service` wraps each run:
+
+- before: `offsite-snapshot.sh mount` takes an LVM thin snapshot of `pve/vm-110-disk-1`
+  (instant; it grows only by what changes during the run) and mounts it read-only at
+  `/mnt/offsite-snap/ct110-files`. ext4 replays its journal into the snapshot, so the view is
+  the disk as after a power cut, which Time Machine handles.
+- after (also after a failed or killed run): `offsite-snapshot.sh umount` unmounts and removes
+  the snapshot. A leftover from a crashed run is removed by the next `mount`.
+- If the snapshot fails, the other sources are still copied, `ct110-files` is reported
+  `missing` and the run fails (mail alert).
+- Size: 106 GB, and the Mac changed about 67 GB of bands in the 24 h to 2026-12-10 (originals
+  were still downloading from iCloud). Changed bands go to `versions/` for 35 days like any
+  other file, so watch the Drive space for the first weeks
+  (`rclone --config /etc/offsite-backup/rclone.conf about gdrive:`).
+- Restore: download `ct110-files/current/timemachine/<name>.sparsebundle` whole to a Mac
+  (or back into the share) and open it in Finder or Time Machine. For an older state, lay
+  `versions/<run_id>/` folders over `current/`, newest first, down to the run wanted.
+
+Install (with the files above):
+
+```bash
+install -m 755 offsite-snapshot.sh /usr/local/bin/offsite-snapshot.sh
+install -d -m 755 /etc/systemd/system/offsite-backup.service.d
+install -m 644 ct110-snapshot.conf /etc/systemd/system/offsite-backup.service.d/
+systemctl daemon-reload
 ```
 
 ## Restore
