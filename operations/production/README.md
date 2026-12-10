@@ -44,7 +44,7 @@ prod log <job-name>                 # job log so far
 prod cancel <job-name>              # stop a waiting, scheduled or running job
 prod first <job-name>               # move a waiting or scheduled job to the front of the queue
 prod resume [job]                   # continue a stopped .blend frame range (default: latest)
-prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|assemble|edit|dub|grade> <project> [job-name] [KEY=VALUE...]
+prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|text|assemble|edit|dub|grade> <project> [job-name] [KEY=VALUE...]
                                     # AI, audio or video tool over ~/art/inbox/<project> (see below)
 prod tts <project> <script.txt>... [VOICE=name] [SPEED=0.85] [KEY=VALUE...]
                                     # Thai voice-over from text (see below)
@@ -56,6 +56,8 @@ prod voice [<name> <sample> ['what it says']]
                                     # list voices, or make one from a 3-12 s recording
 prod burn <project> <edited.srt|.vtt>... [KEY=VALUE...]
                                     # check edited subtitles, then burn them in (see below)
+prod textcut <project> <name>_text.txt... [KEY=VALUE...]
+                                    # cut a video to match its edited text (see below)
 prod print <project> [job-name] [SIZE=A4] [KEY=VALUE...]
                                     # print-ready CMYK PDF and TIFF with bleed and crop marks (see below)
 prod social <project> [job-name] [KEY=VALUE...]
@@ -117,12 +119,14 @@ On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
 - `prod-post <job>`, `auth`, `channels`, `list`, `cancel`, `--tick`: posts a
   social job straight to the Instagram, Facebook, YouTube and TikTok APIs (see
   below); `prod-post.timer` runs `--tick` every minute to send scheduled posts.
-- `prod-ai <subs|upscale|rmbg|denoise|loudness|tts|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|assemble|gen> <file|folder> <out>`:
+- `prod-ai <subs|upscale|rmbg|denoise|loudness|tts|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|text|assemble|gen> <file|folder> <out>`:
   AI, audio and video tools (see below), `prod-ai voice <sample> <folder>` makes a voice,
   usually started as job `~/.local/share/prod/jobs/ai.sh` (`TOOL=`, `PROJECT=`).
   `ai-setup` installs or updates them; `ai-setup --check` shows versions and GPU.
   `prod-ai burn <folder> <out>` burns edited subtitles into their videos;
-  `prod-ai subcheck <file>` checks an edited `.srt`/`.vtt` without a job.
+  `prod-ai subcheck <file>` checks an edited `.srt`/`.vtt` without a job;
+  `prod-ai textcut <folder> <out>` cuts videos to match their edited text
+  (`TEXTFILES=`) and `prod-ai textcheck <file>` checks one without a job.
 - `prod-brand [<name> [KEY=VALUE...]]`: lists brand kits or writes a kit's
   `brand.env` (trims the logo's transparent border, reads the font family).
 - `prod-music [add|find|tag|rm|retag ...]`: the music library in `~/art/music/`
@@ -301,6 +305,7 @@ like any other job, and uploads to R2.
 | `video` | Short video clips from a text prompt (`prod video`, see below) | `PROMPT`, `SECONDS=2`, `ASPECT=16:9`, `COUNT=1`, `STEPS=30`, `CFG=5`, `SEED`, `NEG`, `TRANSLATE=0` | `<words>_<seed>.mp4`, `video.txt` |
 | `captions` | Animated captions burned into each video: short lines, the spoken word in colour (Whisper word times, Thai cut into words by PyThaiNLP); an edited `<name>.srt` in the project is used instead | `STYLE=karaoke` (or `pop`, `word`), `POS=bottom`, `COLOR=#FFD400`, `SIZE=1`, `MAXCHARS=16` (tall) / `30` (wide), `WORDS=5`, `BRAND=` | `<name>_captions.mp4`, `<name>.srt`, `<name>.vtt` |
 | `jumpcut` | Talking video with the pauses and filler words cut out (Silero voice detection for the pauses, Whisper `large-v3-turbo` word times for เอ่อ/อ่า/อืม/um/uh); picture and sound cut at the same frames | `GAP=0.4`, `PAD=0.12`, `FILLERS=1`, `WORDS='แบบว่า|คือแบบ'`, `SUB_LANG=th`, `MODEL=large-v3-turbo` | `<name>_cut.mp4`, `<name>_cuts.txt` |
+| `text` | What is said in each video, one numbered phrase per line with its time, to edit; then `prod textcut` cuts the video to match (see "Editing a video by its text") | `SUB_LANG=th`, `MODEL=large-v3` (`large-v3-turbo` faster) | `<name>_text.txt`; `_<name>_words.json` in the project folder |
 | `assemble` | The project's clips (and pictures) joined into one video: brand intro/outro or logo cards, lower thirds, cross-fades, one size and frame rate, even loudness | `order.txt`, `ASPECT=auto`, `RES=1080`, `FIT=blur`, `XFADE=0.3`, `TRANSITION=fade`, `TITLE`, `NAME`, `INTRO=0`, `OUTRO=0`, `STILL=4`, `LUFS=-14`, `BRAND=` | `<project>_edit.mp4`, `chapters.txt`, `edit.txt` |
 | `upscale` | 4x sharper images, Real-ESRGAN x4plus (fp16, tiled) | `SCALE=2`, `TILE=384` (lower if the GPU runs out of memory) | `<name>_x4.png` |
 | `rmbg` | Transparent cut-out, rembg BiRefNet (onnxruntime on CUDA) | `RMBG_MODEL=isnet-general-use` (smaller, faster) | `<name>_cutout.png` |
@@ -406,6 +411,49 @@ prod pull talk1/jumpcut                      # talk_cut.mp4 and talk_cuts.txt
 - `<name>_cuts.txt` lists every cut with its time in the original and why
   (`pause`, `word "อืม"`, `short sound, no word`), to find a cut that went too
   far. Run `captions` or `subs` on the cut video afterwards, not before.
+
+### Editing a video by its text
+
+Cut a talking video by deleting words from what was said, instead of finding
+them on a timeline:
+
+```bash
+prod push talk1 ~/Movies/talk.mp4
+prod ai text talk1                           # job talk1/text: talk_text.txt
+prod pull talk1/text                         # open talk_text.txt and delete what should go
+prod textcut talk1 ~/Production/talk1/text/v001/talk_text.txt
+prod pull talk1/textcut                      # talk_textcut.mp4 and talk_textcuts.txt
+```
+
+`talk_text.txt` has one phrase per line (a new line after a pause or at the
+end of a sentence), each starting with its number and time:
+
+```
+[002 00:04.7] ประโยคนี้เป็นประโยคที่พูดผิดและควรตัดทิ้งไป
+[003 00:08.0] งานชิ้นนี้เรนเดอร์ด้วย Blender บนการ์ดจอที่บ้านใช้เวลาไม่นาน
+```
+
+- Delete a whole line to cut the phrase, or delete words inside a line (Thai
+  can be cut anywhere: spaces do not count). Keep the `[number]` of every line
+  that stays, and the `# video:` line at the top.
+- The words left are matched letter by letter against the words heard; a word
+  stays when at least half of its letters do, so fixing a misheard letter does
+  not cut it. Each run of deleted words is cut out together with the pause
+  before it, keeping `PAD=0.08` s of quiet next to the words kept. Deleting
+  the first or last words also cuts the quiet before or after them.
+- Lines keep their original order (moving them does nothing), and words typed
+  in are not in the recording: the check names the line and leaves them out.
+- `prod textcut` copies the file to `~/art/inbox/<project>/`, checks it (a line
+  without its number or there twice, a number not in the text, everything
+  deleted, a video changed since `prod ai text`) and only then queues job
+  `<project>/textcut`. The word times are in `_<name>_words.json` in the
+  project folder, so the video and that file must still be in the inbox.
+- `talk_textcuts.txt` lists every cut with its time in the original and the
+  words taken out.
+- Whisper `large-v3` by default: the text is for reading, so every word
+  should be right (a 5 min video takes about 6 min; `MODEL=large-v3-turbo`
+  about 80 s). Run `jumpcut` afterwards for the pauses and filler words, and
+  `captions` or `subs` on the cut video.
 
 ### Joining clips into one video (intro, outro, lower third)
 
@@ -1422,7 +1470,7 @@ Scripts, from this folder:
 install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-music wsl/prod-footage wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/prod-post wsl/prod-gallery wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
 install -D -m 644 wsl/gallery.html -t ~/.local/share/prod/                                                    # on WSL
-install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_music.py wsl/prod_captions.py wsl/prod_gen.py wsl/prod_edit.py wsl/prod_dub.py wsl/prod_dubvoice.py wsl/prod_grade.py wsl/prod_video.py wsl/prod_jumpcut.py wsl/prod_assemble.py wsl/prod_qc.py wsl/prod_footage.py wsl/prod_tts.py wsl/prod_print.py wsl/prod_compose.py wsl/prod_compose_run.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh wsl/jobs/footage.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
+install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_music.py wsl/prod_captions.py wsl/prod_gen.py wsl/prod_edit.py wsl/prod_dub.py wsl/prod_dubvoice.py wsl/prod_grade.py wsl/prod_video.py wsl/prod_jumpcut.py wsl/prod_textcut.py wsl/prod_assemble.py wsl/prod_qc.py wsl/prod_footage.py wsl/prod_tts.py wsl/prod_print.py wsl/prod_compose.py wsl/prod_compose_run.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh wsl/jobs/footage.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
 install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer prod-post.timer   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```

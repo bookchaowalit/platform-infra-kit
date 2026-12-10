@@ -61,6 +61,11 @@
   prod-ai jumpcut <input> <out>   talking video with the pauses and filler
                                   words cut out: <name>_cut.mp4 and a list of
                                   the cuts (prod_jumpcut.py; GAP, PAD, FILLERS, WORDS)
+  prod-ai text    <input> <out>   what is said in each video, one phrase per line
+                                  with its number and time, to edit (prod_textcut.py)
+  prod-ai textcut <input> <out>   the videos cut to match their edited text
+                                  (TEXTFILES=a_text.txt, PAD; prod textcut sets it)
+  prod-ai textcheck <file>        check an edited text file (no job needed)
   prod-ai assemble <input> <out>  the project's clips joined into one video with
                                   the brand intro/outro, a lower third and soft
                                   transitions (prod_assemble.py; order.txt, ASPECT,
@@ -1291,6 +1296,8 @@ TOOLS = {
     "print": lambda src, out: __import__("prod_print").print_files(src, out),
     "video": lambda src, out: __import__("prod_video").video(src, out),
     "jumpcut": lambda src, out: __import__("prod_jumpcut").jumpcut(src, out),
+    "text": lambda src, out: __import__("prod_textcut").text(src, out),
+    "textcut": lambda src, out: __import__("prod_textcut").textcut(src, out),
     "assemble": lambda src, out: __import__("prod_assemble").assemble(src, out),
 }
 
@@ -1308,6 +1315,9 @@ def main():
     if len(sys.argv) >= 2 and sys.argv[1] == "qc":
         __import__("prod_qc").cli(sys.argv[2:])
         return
+    if len(sys.argv) == 3 and sys.argv[1] == "textcheck":
+        __import__("prod_textcut").textcheck(sys.argv[2])
+        return
     if len(sys.argv) == 3 and sys.argv[1] == "subcheck":
         if not pathlib.Path(sys.argv[2]).is_file():
             sys.exit(f"not found: {sys.argv[2]}")
@@ -1320,7 +1330,7 @@ def main():
         sys.exit(f"input not found: {src}")
     if tool != "voice":
         pathlib.Path(out).mkdir(parents=True, exist_ok=True)
-    if tool in ("subs", "rmbg", "voice", "clips", "captions", "jumpcut"):
+    if tool in ("subs", "rmbg", "voice", "clips", "captions", "jumpcut", "text"):
         import onnxruntime  # used by rembg and by Whisper's voice detection
 
         onnxruntime.set_default_logger_severity(
