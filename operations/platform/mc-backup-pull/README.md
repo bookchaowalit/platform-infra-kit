@@ -16,6 +16,11 @@ copies older than 7 days. Those files sit on the VM's own disk.
 
 At 06:00 `offsite-backup` copies the folder to Google Drive (source `mc-world`).
 
+**Server off on purpose (since 2026-12-10):** when VM 130 is stopped *and* has
+`onboot: 0`, the script copies nothing, deletes nothing (the last world never
+ages out) and reports ok. A crashed VM still has `onboot: 1`, so it still fails.
+The last world before switching off is `world-20261210-005301.tar.gz`.
+
 ## Access
 
 The key `/root/.ssh/mc-backup-pull_ed25519` on beelink may only read the

@@ -20,6 +20,17 @@ MC_KEEP_DAYS="${MC_KEEP_DAYS:-30}"
 mkdir -p "$MC_DEST"
 chmod 750 "$MC_DEST"
 
+# Server switched off on purpose (VM stopped and onboot 0, owner decision 2026-12-10): there is nothing new to
+# copy, so report ok and keep every copy here (no pruning, so the last world never ages out). Starting the VM
+# again with `qm set <id> --onboot 1` brings back the normal checks.
+MC_VMID="${MC_VMID:-130}"
+if command -v qm >/dev/null 2>&1 && qm status "$MC_VMID" 2>/dev/null | grep -qx 'status: stopped' \
+   && qm config "$MC_VMID" 2>/dev/null | grep -qx 'onboot: 0'; then
+  echo "mc-backup-pull: VM $MC_VMID is off on purpose; nothing to copy," \
+    "$(find "$MC_DEST" -maxdepth 1 -name 'world-*.tar.gz' | wc -l) copies kept"
+  exit 0
+fi
+
 # rrsync serves only the backups folder, so the remote path is relative to it. No --delete: the VM prunes
 # after 7 days and this copy keeps MC_KEEP_DAYS.
 rsync -a --timeout=120 --include='world-*.tar.gz' --exclude='*' \

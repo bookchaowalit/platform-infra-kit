@@ -19,6 +19,8 @@ Mac mini (`~/.config/agents/OPERATOR.md`) and the homelab inventory in the
 | ID | Name | What | Address |
 |---|---|---|---|
 | 201 | `vivobook-s14-freelance-dev` (VM) | isolated dev VM for freelance client work (user `dev`) | 10.10.10.201 NAT; reach via Tailscale `vivobook-s14-freelance-dev` |
+| 202 | `vivobook-s14-erp-lab` (VM) | Odoo study lab. **Off when not in use** since 2026-12-10 (`onboot 0`); start with `qm start 202` | 10.10.10.202 NAT; Mac alias `erp-lab` |
+| 210 | `vivobook-s14-ci-runner` (VM, 6 vCPU, 6 GiB, balloon min 5 GiB, 80 GiB) | GitHub Actions runners instance 2 (`ci-runner-local-2`, runners `local2-*`), moved here from Fedora 2026-12-10 to use this node's idle CPU. User `ci`, Docker from apt; firewall group `client-dev` (internet only, SSH from this host) | 10.10.10.210 NAT; alias `ci-s14` (jumps via this host) |
 | 9000 | `tpl-ubuntu-2404-dev` | Ubuntu 24.04 cloud-image template | — |
 
 Client work stays inside VM 201. Do not copy client data to other hosts.

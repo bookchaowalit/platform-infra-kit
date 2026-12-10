@@ -9,8 +9,8 @@ alert has to come from outside.
 
 | Node | Heartbeat | Extra mounts checked | Guests that must run |
 |---|---|---|---|
-| beelink | `host-beelink` | `/mnt/backup-vzdump`, `/mnt/pve/backup-s14` | VM 130 (Minecraft), CT 110 (files) |
-| asus-pve | `host-asus-pve` | `/mnt/backup-from-beelink`, `/mnt/pve/backup-beelink` | VM 201 (freelance dev) |
+| beelink | `host-beelink` | `/mnt/backup-vzdump`, `/mnt/pve/backup-s14` | CT 110 (files), VM 140 (Home Assistant); VM 130 (Minecraft) left out while it is off on purpose (2026-12-10) |
+| asus-pve | `host-asus-pve` | `/mnt/backup-from-beelink`, `/mnt/pve/backup-beelink` | VM 201 (freelance dev), VM 210 (CI runners, since 2026-12-10) |
 
 ## What it reports
 
