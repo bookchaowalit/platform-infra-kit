@@ -1,0 +1,13 @@
+[Unit]
+Description=Nightly encrypted export of Infisical secrets, Railway and Cloudflare settings
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/share/fnm/aliases/default/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/bin/platform-config-backup
+# Report every run to the uptime monitor (heartbeat platform-config-backup; platform job-heartbeat/).
+ExecStopPost=-%h/.local/bin/job-heartbeat platform-config-backup
+TimeoutStartSec=1h
+Nice=10

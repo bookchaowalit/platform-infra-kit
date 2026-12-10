@@ -97,6 +97,7 @@ WSL เปิดเองหลัง Windows บูต โดยไม่ต้
 | VM หรือ container | หน้า Proxmox → storage `backup-vzdump` หรือ `backup-s14` → Backups → Restore **ไปที่ VM ID ใหม่** | [guest-restore-drill](guest-restore-drill/) |
 | ฐานข้อมูล | `scripts/restore.sh` ของ `platform-db-backup` ไปยังฐานข้อมูลชั่วคราว (เช่น Neon branch) ก่อนเสมอ | `platform-db-backup` `docs/runbook.md` |
 | Neon ล่มหรือบัญชีหาย | ข้อมูลทุกฐานกู้ไว้แล้วในเครื่องสำรอง CT 150 บน beelink (อัปเดตทุกเช้า) ย้ายฐานที่ต้องใช้ไป Railway Postgres ตามขั้นตอน "Switch over" | [neon-standby](neon-standby/) |
+| Infisical, Railway หรือ Cloudflare ล่มหรือบัญชีหาย | สำเนาค่าตั้งทั้งหมด (รหัสลับทุกตัว, การตั้งค่าทุก service ของ Railway, DNS และ Workers) อยู่ใน `~/backups/platform-config/` บน WSL ทุกคืน เปิดด้วยกุญแจ age ของฐานข้อมูล ถ้า Infisical ล่มใช้ `secrets-from-backup` แทน `infisical run` | [platform-config-backup](platform-config-backup/) |
 | home ของ WSL | `restic restore` จาก repository บน beelink | [wsl-backup](wsl-backup/) |
 | บ้านเสียหายทั้งหมด | ดึงจาก Google Drive ด้วย rclone `crypt` ไปไว้ในเครื่องใหม่ แล้วกู้ตามแถวด้านบน | [offsite-backup](offsite-backup/) |
 

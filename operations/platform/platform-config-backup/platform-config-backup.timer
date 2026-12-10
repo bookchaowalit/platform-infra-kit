@@ -1,0 +1,10 @@
+[Unit]
+Description=Export platform settings every night before wsl-backup (02:30)
+
+[Timer]
+OnCalendar=*-*-* 02:10
+Persistent=true
+RandomizedDelaySec=5m
+
+[Install]
+WantedBy=timers.target
