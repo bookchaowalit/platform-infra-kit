@@ -6,9 +6,13 @@
 # Venvs:  ~/.local/share/prod/ai-venv   (Python 3.12, managed by uv)
 #         ~/.local/share/prod/tts-venv  (F5-TTS; its pins clash with the tools above)
 #         ~/.local/share/prod/dub-venv  (Chatterbox Multilingual for dub; needs torch 2.6)
+#         ~/.local/share/prod/acestep   (ACE-Step 1.5 for compose: its source at a pinned tag
+#                                         and the .venv its uv.lock makes; torch 2.10)
 # Models: ~/.cache/prod/models          (Whisper, Real-ESRGAN, rembg, RIFE, F5-TTS-THAI, Vocos,
 #                                         Qwen3-4B-Instruct for clips: about 8 GB, YuNet faces:
-#                                         230 KB; SDXL for gen: about 7 GB; on first use)
+#                                         230 KB; SDXL for gen: about 7 GB; on first use;
+#                                         ACE-Step turbo, VAE and text encoder for compose:
+#                                         about 7.3 GB, fetched here, pinned)
 set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH"
 VENV="$HOME/.local/share/prod/ai-venv"
@@ -16,6 +20,11 @@ MODELS="$HOME/.cache/prod/models"
 PY="$VENV/bin/python"
 TTS_PY="$HOME/.local/share/prod/tts-venv/bin/python"
 DUB_PY="$HOME/.local/share/prod/dub-venv/bin/python"
+ACE="$HOME/.local/share/prod/acestep"
+ACE_TAG="v0.1.8"                                      # ACE-Step 1.5 source release
+ACE_COMMIT="dce621408bee8c31b4fcf4811682eb9359e1bc94"  # what that tag pointed to when pinned
+ACE_MODEL_REV="19671f406d603126926c1b7e2adc169acbcade22"  # ACE-Step/Ace-Step1.5 on Hugging Face
+ACE_LM_REV="148d8ea0225bdab342ee1ae3a354275ccd60ca80"     # ACE-Step/acestep-5Hz-lm-0.6B
 TORCH_INDEX="${TORCH_INDEX:-https://download.pytorch.org/whl/cu129}"
 
 check() {
@@ -41,6 +50,11 @@ EOF
 import importlib.metadata as md
 import torch
 print("dub-venv        ", "chatterbox-tts", md.version("chatterbox-tts"), "torch", torch.__version__, "cuda", torch.cuda.is_available())
+EOF
+  "$ACE/.venv/bin/python" - <<'EOF' 2>/dev/null || echo "acestep          MISSING"
+import importlib.metadata as md
+import torch
+print("acestep         ", "ace-step", md.version("ace-step"), "torch", torch.__version__, "cuda", torch.cuda.is_available())
 EOF
   du -sh "$MODELS"/* 2>/dev/null || echo "no models yet in $MODELS"
 }
@@ -80,4 +94,21 @@ uv pip install --python "$DUB_PY" --index-url https://download.pytorch.org/whl/c
 uv pip install --python "$DUB_PY" --no-deps "chatterbox-tts==0.1.7"
 uv pip install --python "$DUB_PY" "numpy<2" librosa==0.11.0 s3tokenizer transformers==5.2.0 diffusers==0.29.0 \
   "resemble-perth>=1.0.0" conformer==0.3.2 safetensors==0.5.3 spacy-pkuseg pykakasi==2.3.0 pyloudnorm omegaconf soundfile
+# compose: ACE-Step 1.5 (MIT). Its pins (torch 2.10, transformers < 4.58) clash with the
+# venvs above, so its own uv.lock makes its own .venv. Only the 2B turbo model, the VAE
+# and the text encoder are fetched, and the 0.6B planning LM for sung takes (the
+# larger LMs do not fit on 6 GB).
+if [ ! -d "$ACE/.git" ]; then
+  git clone -q --depth 1 --branch "$ACE_TAG" https://github.com/ACE-Step/ACE-Step-1.5.git "$ACE"
+fi
+[ "$(git -C "$ACE" rev-parse HEAD)" = "$ACE_COMMIT" ] || { echo "acestep: $ACE is not at $ACE_TAG ($ACE_COMMIT)" >&2; exit 1; }
+(cd "$ACE" && uv sync --frozen --no-dev)
+"$ACE/.venv/bin/python" - "$MODELS/acestep" "$ACE_MODEL_REV" "$ACE_LM_REV" <<'EOF'
+import sys
+from huggingface_hub import snapshot_download
+snapshot_download("ACE-Step/Ace-Step1.5", revision=sys.argv[2], local_dir=sys.argv[1],
+                  allow_patterns=["acestep-v15-turbo/*", "vae/*", "Qwen3-Embedding-0.6B/*"])
+snapshot_download("ACE-Step/acestep-5Hz-lm-0.6B", revision=sys.argv[3],
+                  local_dir=sys.argv[1] + "/acestep-5Hz-lm-0.6B")
+EOF
 check

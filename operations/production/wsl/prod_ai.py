@@ -48,6 +48,10 @@
                                   pictures, or colours matched to one of them
                                   (prod_grade.py; LUT, MATCH, STRENGTH)
   prod-ai lutlist                 the built-in looks and ~/art/luts
+  prod-ai compose <input> <out>   new music from a description, instrumental
+                                  or sung from a lyrics file (ACE-Step 1.5;
+                                  prod_compose.py; PROMPT, SECONDS=60, COUNT=2,
+                                  LYRICS, VOCALS, BPM, KEY, SEED, ADD=1)
   prod-ai print   <input> <out>   print-ready CMYK PDF and TIFF with bleed and
                                   crop marks, and a proof (prod_print.py; SIZE=A4,
                                   BLEED=3, DPI=300, FIT, PAPER=coated, MARKS=1)
@@ -1283,6 +1287,7 @@ TOOLS = {
     "edit": lambda src, out: __import__("prod_edit").edit(src, out),
     "dub": lambda src, out: __import__("prod_dub").dub(src, out),
     "grade": lambda src, out: __import__("prod_grade").grade(src, out),
+    "compose": lambda src, out: __import__("prod_compose").compose(src, out),
     "print": lambda src, out: __import__("prod_print").print_files(src, out),
     "video": lambda src, out: __import__("prod_video").video(src, out),
     "jumpcut": lambda src, out: __import__("prod_jumpcut").jumpcut(src, out),

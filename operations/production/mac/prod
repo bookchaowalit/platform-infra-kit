@@ -17,7 +17,7 @@
 #                                          Job name <project>/<shot>: each run is a new
 #                                          version, <project>/<shot>/v001, v002 ...; a plain
 #                                          <name> goes to <YYYY-MM-DD>/<name>
-#   Queue options for run, ai, print, burn, tts, social and resume (see prod-run):
+#   Queue options for run, ai, print, compose, burn, tts, social and resume (see prod-run):
 #     --first        jump the queue: starts as soon as the GPU is free
 #     --night        start only at night (01:00-07:00, NIGHT= in
 #                    ~/.config/prod/queue.env on WSL); alerts at night make no sound
@@ -106,6 +106,15 @@
 #                                          (before | after). STRENGTH=0.6 for less
 #   prod lut [add <file.cube>...]          the built-in looks and the LUT library on WSL
 #                                          (~/art/luts), used as LUT=<name>
+#   prod compose <project> 'prompt' [lyrics.txt] [KEY=VALUE...] [--first|--night|--at HH:MM]
+#                                          new music from a description, Thai or English
+#                                          (ACE-Step 1.5 on the GPU, MIT licence): job
+#                                          <project>/compose gives <name>_<seed>.wav and .mp3
+#                                          per take and compose.txt. Instrumental, or sung
+#                                          when a lyrics .txt is given (pushed into the
+#                                          project; VOCALS=th|en|..). SECONDS=60 (10-600),
+#                                          COUNT=2, BPM=, KEY='A minor', SEED=n, ADD=1 (also
+#                                          into the music library for prod ai music MOOD=)
 #   prod print <project> [job-name] [SIZE=A4] [KEY=VALUE...] [--first|--night|--at HH:MM]
 #                                          print-ready files of the pushed pictures and PDFs
 #                                          for a print shop: <name>_print.pdf (CMYK, bleed,
@@ -300,6 +309,35 @@ HOOK
     for kv in "$@"; do args+=" $(printf '%q' "$kv")"; done
     ssh "$HOST" "[ -d ~/art/inbox/$project ] || { echo 'no folder ~/art/inbox/$project on WSL; first: prod push $project <files>' >&2; exit 2; }
       ~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh $name TOOL=$tool PROJECT=$project$args --detach" ;;
+  compose)
+    project="${1:-}"
+    [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "usage: prod compose <project> 'prompt' [lyrics.txt] [KEY=VALUE...]" >&2; exit 2; }
+    shift
+    args="" prompt="" at="" lyrics=""
+    for a in "$@"; do
+      if [ "$at" = next ]; then args+=" --at $(printf '%q' "$a")"; at=""; continue; fi
+      if [[ "$a" =~ ^[A-Z][A-Z0-9_]*= ]]; then args+=" $(printf '%q' "$a")"; continue; fi
+      case "$a" in
+        --first|--night) args+=" $a" ;;
+        --at) at=next ;;
+        *.txt) [ -f "$a" ] || { echo "not found: $a" >&2; exit 2; }; lyrics="$a" ;;
+        *) [ -z "$prompt" ] || { echo "one prompt only (quote it; || separates several)" >&2; exit 2; }
+           prompt="$a" ;;
+      esac
+    done
+    [ -n "$prompt" ] || { echo "usage: prod compose <project> 'calm lo-fi piano, soft drums' [lyrics.txt] [KEY=VALUE...]" >&2; exit 2; }
+    [[ "$prompt" != *$'\n'* ]] || { echo "the prompt must be one line (|| separates several)" >&2; exit 2; }
+    args+=" $(printf '%q' "PROMPT=$prompt")"
+    ssh "$HOST" "mkdir -p ~/art/inbox/$project"
+    if [ -n "$lyrics" ]; then
+      b="$(basename "$lyrics")"
+      [[ "$b" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "rename $b: letters, digits, . _ - only" >&2; exit 2; }
+      rsync -h "$lyrics" "$HOST:art/inbox/$project/"
+      args+=" LYRICS=$b"
+    fi
+    name="$(printf '%s' "$project" | tr 'A-Z_' 'a-z-')/compose"
+    check_name "$name"
+    ssh "$HOST" "~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh $name TOOL=compose PROJECT=$project$args --detach" ;;
   print)
     project="${1:-}"
     [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "usage: prod print <project> [job-name] [SIZE=A4] [KEY=VALUE...]" >&2; exit 2; }

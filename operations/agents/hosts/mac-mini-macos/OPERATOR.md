@@ -100,6 +100,11 @@ sets one on the YouTube upload.
 tagged by mood and style offline; `prod music find calm piano` searches it;
 `prod ai music <project> [MOOD='calm piano'|TRACK=name] [START=end]` lays a track under
 each video, lower while someone speaks, with a credits `.txt`.
+`prod compose <project> 'prompt' [lyrics.txt] [SECONDS=60] [COUNT=2] [BPM=] [KEY=] [ADD=1]`
+makes new music from a description in Thai or English (ACE-Step 1.5 on the GPU, MIT
+licence; about 15 s per 45 s instrumental take, up to 2 min per 30 s sung): instrumental, or sung
+from a lyrics file (Thai works);
+`.wav` and `.mp3` per take, `ADD=1` also puts them in the music library.
 `prod footage add <videos|pictures>... [SOURCE='..']` keeps B-roll in a library on WSL,
 each shot indexed on the GPU (queued job `footage/index`); `prod footage find ชายหาด [--show]`
 finds moments by what they show or what is said, in Thai or English (`--show` opens a contact
