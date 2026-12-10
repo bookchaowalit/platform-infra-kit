@@ -110,6 +110,11 @@ GLOSSARY = {
     "กาน้ำ": "kettle",
     "หินอ่อน": "marble",
     "เคาน์เตอร์": "counter",
+    # sound words, for prod ai sfx (none is part of a longer everyday word)
+    "เอี๊ยด": "creak",
+    "กริ๊ง": "ring (of a bell)",
+    "ตุ้บ": "thud",
+    "เปรี้ยง": "thunderclap",
 }
 
 

@@ -18,6 +18,7 @@ import datetime as dt
 import importlib.machinery
 import importlib.util
 import json
+import math
 import os
 import pathlib
 import re
@@ -36,6 +37,13 @@ LEDGER = pathlib.Path("~/.local/state/prod/cloud.tsv").expanduser()
 SHARE = pathlib.Path("~/.local/bin/prod-share").expanduser()
 QUEUE = os.environ.get("FAL_QUEUE", "https://queue.fal.run")  # tests point it elsewhere
 LOCAL = {"127.0.0.1", "localhost", "::1"}
+
+
+def suggest(limit, need):
+    """A CLOUD_MAX that covers `need`: double the limit, rounded up to cents
+    (whole dollars from $1)."""
+    want = max(limit * 2, need)
+    return math.ceil(want) if want >= 1 else math.ceil(want * 100) / 100
 
 
 def checked_url(url, key=False):
@@ -155,13 +163,22 @@ class Cloud:
                     sys.exit(f"fal.ai cannot be reached: {e}")
             time.sleep(5 * (attempt + 1))
 
+    def afford(self, usd, what):
+        """Stop before anything is sent when the whole job would cost too much."""
+        if usd > self.max + 1e-9:
+            sys.exit(
+                f"cloud: {what} would cost about ${usd:.2f}, over CLOUD_MAX=${self.max:g}."
+                f" Run it again with CLOUD_MAX={suggest(self.max, usd):g} if that is fine"
+            )
+        print(f"cloud: {what}, about ${usd:.2f} in all", flush=True)
+
     def run(self, model, args, usd, what):
         """Send one request to a fal model and wait for its result (a dict)."""
         if self.spent + usd > self.max + 1e-9:
             sys.exit(
                 f"cloud: {what} would cost about ${usd:.2f}; with ${self.spent:.2f}"
                 f" already in this job that is over CLOUD_MAX=${self.max:g}."
-                f" Run it again with CLOUD_MAX={max(self.max * 2, self.spent + usd):.0f}"
+                f" Run it again with CLOUD_MAX={suggest(self.max, self.spent + usd):g}"
                 " if that is fine"
             )
         print(f"cloud: {model} for {what}, about ${usd:.2f}", flush=True)
