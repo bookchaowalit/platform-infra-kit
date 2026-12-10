@@ -156,10 +156,15 @@ Cloud tools on fal.ai (paid per use; key in `~/.config/prod/fal.env` on WSL, mad
 owner; they skip the GPU queue): `prod ai i2v <project> PROMPT='..'` makes each picture
 a 5-10 s clip ($0.35 per 5 s), `prod ai lipsync <project>` moves a face's mouth to a pushed
 voice ($0.20 up to 40 s), `prod ai lora <project> NAME=..` teaches the picture model a
-product or look from 10-20 photos ($2), then `prod gen ... LORA=<name>`; `prod ai rmbg ...
-CLOUD=1` is the cloud backup for video cut-out. Each job prints its estimate and stops above
+product or look from 10-20 photos ($2), then `prod gen ... LORA=<name>`;
+`prod ai talk <project>` makes a talking video from a face picture and a Thai script
+`<name>.txt` (voice by prod tts, mouth on fal.ai); `prod ai sfx <project> PROMPT='..'` makes
+sound effects ($0.002 a second), or sound that fits each pushed video ($0.001 a second);
+`prod ai rmbg ... CLOUD=1` is the cloud backup for video cut-out. Each job prints its estimate and stops above
 `CLOUD_MAX=2` dollars. Spending is the owner's call: say the estimate and run a cloud job
 only when the owner asked for that work.
+`prod ai stable <project> [SMOOTH=30]` steadies shaky handheld video (free, on the CPU):
+`<name>_stable.mp4` and a before | after `<name>_compare.mp4`.
 `prod ai grade <project> [LUT=film|teal-orange|..|<name>] [MATCH=ref.jpg|first] [STRENGTH=0.6]`
 puts one colour look over the pushed clips and pictures, or matches their colours to a reference
 (`<name>_graded`, a `.cube` for Final Cut Pro, `grade.jpg` before | after); `prod lut add <file.cube>`

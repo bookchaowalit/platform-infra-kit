@@ -49,6 +49,12 @@
                                   END; prod_cloud.py: key, CLOUD_MAX=2 dollars)
   prod-ai lipsync <input> <out>   a face's mouth moved to fit a pushed voice
                                   (fal.ai cloud, prod_lipsync.py; MODEL)
+  prod-ai talk    <input> <out>   a talking video from a face and a script <name>.txt
+                                  (prod tts voice, then lipsync on fal.ai; prod_talk.py)
+  prod-ai sfx     <input> <out>   sound effects from PROMPT, or sound made to fit each
+                                  video (fal.ai cloud, prod_sfx.py; SECONDS, COUNT, MIX)
+  prod-ai stable  <input> <out>   shaky video made steady (ffmpeg vid.stab on the CPU,
+                                  prod_stable.py; SMOOTH, SHAKY, ZOOM, TRIPOD)
   prod-ai lora    <input> <out>   teach the picture model a product, person or look
                                   from the pictures (fal.ai cloud, prod_lora.py;
                                   NAME, STYLE, WORD, STEPS); prod gen LORA=<name>
@@ -1348,6 +1354,9 @@ TOOLS = {
     "i2v": lambda src, out: __import__("prod_i2v").i2v(src, out),
     "lipsync": lambda src, out: __import__("prod_lipsync").lipsync(src, out),
     "lora": lambda src, out: __import__("prod_lora").lora(src, out),
+    "talk": lambda src, out: __import__("prod_talk").talk(src, out),
+    "sfx": lambda src, out: __import__("prod_sfx").sfx(src, out),
+    "stable": lambda src, out: __import__("prod_stable").stable(src, out),
     "dub": lambda src, out: __import__("prod_dub").dub(src, out),
     "grade": lambda src, out: __import__("prod_grade").grade(src, out),
     "compose": lambda src, out: __import__("prod_compose").compose(src, out),

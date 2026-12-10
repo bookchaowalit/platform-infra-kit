@@ -44,7 +44,7 @@ prod log <job-name>                 # job log so far
 prod cancel <job-name>              # stop a waiting, scheduled or running job
 prod first <job-name>               # move a waiting or scheduled job to the front of the queue
 prod resume [job]                   # continue a stopped .blend frame range (default: latest)
-prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|edit|product|i2v|lipsync|lora|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]
+prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]
                                     # AI, audio or video tool over ~/art/inbox/<project> (see below)
 prod tts <project> <script.txt>... [VOICE=name] [SPEED=0.85] [KEY=VALUE...]
                                     # Thai voice-over from text (see below)
@@ -319,6 +319,9 @@ like any other job, and uploads to R2.
 | `i2v` | Each picture made into a 5 or 10 s clip, the picture as the first frame and `PROMPT` saying what moves; **cloud** (fal.ai: Kling 2.5 Turbo Pro or Wan 2.2), see "Cloud tools" | `PROMPT` (required), `SECONDS=5` (or `10`), `MODEL=kling` (or `wan`, `wan480`), `END=<picture>`, `NEG`, `SEED` (wan), `CLOUD_MAX=2` | `<name>_i2v.mp4`, `i2v.txt` |
 | `lipsync` | A face's mouth moved to fit a pushed voice (a video, or a still face picture, plus `<same name>.wav`); **cloud** (fal.ai: LatentSync or sync.so 2.0) | `MODEL=latentsync` (or `sync`), `CLOUD_MAX=2` | `<name>_lipsync.mp4`, `lipsync.txt` |
 | `lora` | Teaches the picture model one product, person or look from 4-60 pushed pictures (captions from `<name>.txt`); **cloud** (fal.ai FLUX.1 dev LoRA trainer); then `prod gen ... LORA=<name>` | `NAME` (required), `STYLE=1`, `WORD=`, `STEPS=1000`, `REPLACE=1`, `CLOUD_MAX=2` | `<NAME>.safetensors`, `lora.txt`; kept in `~/art/loras/<NAME>/` on WSL |
+| `talk` | A talking video from a face (picture or video) and a script `<name>.txt`: Thai voice by `prod tts` on the GPU, then the mouth moved to it on fal.ai (lipsync) | `VOICE`, `SPEED`, `SEED` (as `prod tts`), `MODEL=latentsync` (or `sync`), `CLOUD_MAX=2` | `<name>_talk.mp4`, `<name>.wav`, `<name>.srt`, `talk.txt` |
+| `sfx` | Sound effects from words (ElevenLabs), or sound made to fit each pushed video (MMAudio); **cloud** (fal.ai) | `PROMPT` (or a `.txt`, a line per sound), `SECONDS`, `COUNT=2`, `LOOP=1`; videos: `MIX=auto` (`replace`, `over`), `VOL=0.5`, `CLOUD_MAX=2` | `<words>_<n>.wav`/`.mp3`, or `<name>_sfx.mp4` + `<name>_sfx.wav`; `sfx.txt` |
+| `stable` | Shaky handheld video made steady, ffmpeg vid.stab on the CPU (two passes, smoothed camera path, zoom that hides the edges); no GPU wait | `SMOOTH=30` (5-60), `SHAKY=5` (1-10), `ZOOM=auto` (`0`, or a percent), `TRIPOD=1` | `<name>_stable.mp4` (sound kept), `<name>_compare.mp4` (before \| after) |
 | `gen` | New pictures from a text prompt (`prod gen`, see below) | `PROMPT`, `COUNT=4`, `ASPECT=1:1`, `STEPS=30`, `CFG=6.5`, `SEED`, `NEG`, `TRANSLATE=0` | `<words>_<seed>.png`, `gen.txt` |
 | `video` | Short video clips from a text prompt (`prod video`, see below) | `PROMPT`, `SECONDS=2`, `ASPECT=16:9`, `COUNT=1`, `STEPS=30`, `CFG=5`, `SEED`, `NEG`, `TRANSLATE=0` | `<words>_<seed>.mp4`, `video.txt` |
 | `captions` | Animated captions burned into each video: short lines, the spoken word in colour (Whisper word times, Thai cut into words by PyThaiNLP); an edited `<name>.srt` in the project is used instead | `STYLE=karaoke` (or `pop`, `word`), `POS=bottom`, `COLOR=#FFD400`, `SIZE=1`, `MAXCHARS=16` (tall) / `30` (wide), `WORDS=5`, `BRAND=` | `<name>_captions.mp4`, `<name>.srt`, `<name>.vtt` |
@@ -605,6 +608,27 @@ NVENC (x264 when NVENC fails), and turn phone video upright.
   (`rife/`, `realesrgan/`), checked by SHA-256. RIFE weights come from the
   vs-rife releases; its network is in `wsl/prod_rife.py` (MIT, Practical-RIFE
   and vs-rife). Real-ESRGAN is BSD-3-Clause.
+
+### Steadier handheld video
+
+`prod push walk walk.mp4`, then `prod ai stable walk`: `walk_stable.mp4` with
+the sound as it was, and `walk_compare.mp4`, before and after side by side.
+ffmpeg's vid.stab measures the shake in one pass and moves each frame against
+it in a second, along a camera path smoothed over `SMOOTH=30` frames each
+side. It runs on the CPU (about twice real time for 1080x1920) and does not
+wait for the GPU.
+
+- `ZOOM=auto` zooms in just enough that moved frames never show an edge, so a
+  little of the sides is lost; `ZOOM=0` keeps the full frame and shows black
+  where it moved; `ZOOM=5` zooms a fixed 5%.
+- Lower `SMOOTH` keeps more of a deliberate pan or walk; higher is steadier.
+  `TRIPOD=1` locks the shot still, for one meant not to move. `SHAKY=8`
+  for very shaky footage.
+- It follows details in the picture: smooth, dark or blurred shots give it
+  less to hold on to. Tested on a still picture shaken by hand-like motion
+  (drift, jitter and tilt): frame-to-frame movement (95th percentile) went
+  from 14.3 px to 3.9 px, and what is left is the slow drift, kept as camera
+  movement; a soft, low-detail render went only from 16 px to 9 px.
 
 ### Short clips from a long video
 
@@ -902,6 +926,10 @@ prod ai lipsync host                    # host_lipsync.mp4, $0.20 up to 40 s
 prod push mybottle ~/Pictures/bottle/*.jpg                                  # 10-20 photos of it
 prod ai lora mybottle NAME=mybottle     # $2, about 5 minutes; kept in ~/art/loras/mybottle
 prod gen ads 'MYBOTTLE on a beach at sunset' LORA=mybottle ASPECT=9:16      # about $0.04 a picture
+prod push promo host.jpg host.txt       # a face and what it says (Thai)
+prod ai talk promo VOICE=me             # host_talk.mp4: voice by prod tts, mouth on fal.ai
+prod ai sfx fx PROMPT='a wooden door creaks open' SECONDS=3                  # 2 takes, about $0.01
+prod ai sfx clip PROMPT='waves on a beach, gulls'   # clip has videos: sound made for each
 ```
 
 - The key is read from `~/.config/prod/fal.env` only (never from a job
@@ -917,10 +945,12 @@ prod gen ads 'MYBOTTLE on a beach at sunset' LORA=mybottle ASPECT=9:16      # ab
   Pro $0.35 for 5 s, $0.07 a second more; Wan 2.2 $0.08 a second at 720p,
   $0.04 at 480p; LatentSync $0.20 up to 40 s, then $0.005 a second; sync.so
   2.0 $3 a minute; LoRA training $2 per 1000 steps; FLUX.1 dev with a LoRA
-  $0.035 a megapixel; BEN video $0.001 a megapixel.
+  $0.035 a megapixel; BEN video $0.001 a megapixel; ElevenLabs sound effects
+  $0.002 a second; MMAudio $0.001 a second. Where the whole job can be
+  priced first (`sfx`), it stops before sending anything.
 - Cloud jobs do not wait for the GPU: `prod` adds `GPU=0` for `i2v`,
-  `lipsync`, `lora`, `gen LORA=` and `rmbg CLOUD=1`, and `prod-run` starts
-  those at once. A Thai prompt still needs the GPU for the language model
+  `lipsync`, `lora`, `sfx`, `gen LORA=` and `rmbg CLOUD=1`, and `prod-run`
+  starts those at once (`talk` waits: its voice is made on the GPU). A Thai prompt still needs the GPU for the language model
   that puts it into English; such a job takes the GPU only for that and says
   so (an English prompt never waits).
 - `i2v`: the picture is the first frame; `END=<picture>` (pushed too) is the
@@ -935,11 +965,29 @@ prod gen ads 'MYBOTTLE on a beach at sunset' LORA=mybottle ASPECT=9:16      # ab
   when missing. `STYLE=1` learns a look instead of a thing. Pictures come
   from FLUX.1 dev, not SDXL: the LoRA is made for it. `STRENGTH=1` (0.3-1.5)
   in `prod gen`.
+- `talk`: one video per script `<name>.txt`, with the face of the same name
+  or the only face pushed. The voice is `prod tts` (F5-TTS-THAI; `VOICE=`
+  from `prod voice`), so the job takes its turn on the GPU, then the mouth
+  is moved on fal.ai as `lipsync`. The `.srt` is ready for `prod burn` or
+  `prod ai captions`. Use only faces of people who agreed, and say the
+  video is made with AI. Tested with a generated portrait and a 6.8 s Thai
+  shop script (voice in 6 s on the RTX 3050) and the stand-in below; the
+  mouth itself is only seen on the first real run.
+- `sfx`: without videos, `PROMPT` (or each line of a pushed `.txt`) becomes
+  `COUNT` takes; `SECONDS` 0.5-22, or the model picks; `LOOP=1` for a sound
+  that repeats without a seam. With videos, each gets sound that fits what
+  is on screen and `PROMPT`: a video without sound gets it alone, one with
+  sound gets it under the original at `VOL` (`MIX=replace|over` to choose).
+  Up to 30 s of each video (`SECONDS=`). Good for `prod video` and `i2v`
+  clips, which have no sound. A Thai prompt is put into English as a sound
+  (no picture words). Licences: local sound-effect models are mostly
+  non-commercial, so this one is cloud only.
 - Tested without spending: a stand-in for fal's queue API on WSL took every
   request, downloaded each input from its R2 link (the exact file sizes
   arrived) and answered with sample files; all five paths, the budget stop,
-  a wrong or missing key and the R2 clean-up worked. The first real run with
-  a key is still to come.
+  a wrong or missing key and the R2 clean-up worked; later `talk` and both
+  `sfx` paths (words, a silent video, a video with sound) the same way. The
+  first real run with a key is still to come.
 
 ### Video from a prompt
 

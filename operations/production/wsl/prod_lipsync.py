@@ -15,6 +15,7 @@ Output: <name>_lipsync.mp4 with the new voice, lipsync.txt with prices.
 
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -129,60 +130,70 @@ def price(model, seconds):
     return max(0.20, 0.005 * seconds)
 
 
-def lipsync(src, out):
-    out = pathlib.Path(out)
+def sync_one(cloud, model, face, voice, dest, tmp):
+    """One face (picture or video) made to speak one voice file, into dest.
+    Returns the voice's length and the estimated price."""
+    tmp = pathlib.Path(tmp)
+    secs = duration(voice)
+    name = face.name
+    if face.suffix.lower() in IMAGE:
+        face = still_video(face, secs + 0.2, tmp / f"{face.stem}_still.mp4")
+    args = {"video_url": cloud.upload(face), "audio_url": cloud.upload(voice)}
+    if model == "latentsync":
+        args["loop_mode"] = "pingpong"
+    else:
+        args["sync_mode"] = "bounce"
+    cost = price(model, secs)
+    res = cloud.run(MODELS[model], args, cost, f"{name} + {voice.name} ({secs:.1f}s)")
+    got = cloud.fetch(file_url(res, "video"), tmp / "got.mp4")
+    if has_audio(got):
+        shutil.move(got, dest)  # the temp folder can be on another disk
+    else:  # put the voice back on
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-i",
+                str(got),
+                "-i",
+                str(voice),
+                "-map",
+                "0:v",
+                "-map",
+                "1:a",
+                "-c:v",
+                "copy",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "192k",
+                "-shortest",
+                str(dest),
+            ],
+            check=True,
+        )
+    return secs, cost
+
+
+def check_model():
     model = os.environ.get("MODEL", "latentsync")
     if model not in MODELS:
         sys.exit(f"MODEL must be {', '.join(MODELS)}: {model}")
+    return model
+
+
+def lipsync(src, out):
+    out = pathlib.Path(out)
+    model = check_model()
     jobs = pairs(src)
     log = [f"model: {MODELS[model]}"]
     with Cloud() as cloud, tempfile.TemporaryDirectory() as tmp:
         for face, voice in jobs:
-            secs = duration(voice)
-            if face.suffix.lower() in IMAGE:
-                face = still_video(
-                    face, secs + 0.2, pathlib.Path(tmp) / f"{face.stem}.mp4"
-                )
-            args = {"video_url": cloud.upload(face), "audio_url": cloud.upload(voice)}
-            if model == "latentsync":
-                args["loop_mode"] = "pingpong"
-            else:
-                args["sync_mode"] = "bounce"
-            cost = price(model, secs)
-            res = cloud.run(
-                MODELS[model], args, cost, f"{face.name} + {voice.name} ({secs:.1f}s)"
-            )
             dest = out / f"{face.stem}_lipsync.mp4"
-            got = cloud.fetch(file_url(res, "video"), pathlib.Path(tmp) / "got.mp4")
-            if has_audio(got):
-                got.replace(dest)
-            else:  # put the voice back on
-                subprocess.run(
-                    [
-                        "ffmpeg",
-                        "-hide_banner",
-                        "-loglevel",
-                        "error",
-                        "-y",
-                        "-i",
-                        str(got),
-                        "-i",
-                        str(voice),
-                        "-map",
-                        "0:v",
-                        "-map",
-                        "1:a",
-                        "-c:v",
-                        "copy",
-                        "-c:a",
-                        "aac",
-                        "-b:a",
-                        "192k",
-                        "-shortest",
-                        str(dest),
-                    ],
-                    check=True,
-                )
+            secs, cost = sync_one(cloud, model, face, voice, dest, tmp)
             print(f"{face.name} + {voice.name} -> {dest.name}", flush=True)
             log.append(
                 f"  {face.name} + {voice.name} -> {dest.name}  {secs:.1f}s  about ${cost:.2f}"
