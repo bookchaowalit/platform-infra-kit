@@ -25,6 +25,7 @@ on WSL.
 | `~/art/renders/<project>/<shot>/v001/` | output of a versioned job `<project>/<shot>`, plus `_job.log` (and `_script.*` for `.py`/`.sh`) |
 | `~/art/renders/<YYYY-MM-DD>/<job>/` | output of a job with a plain name, same contents |
 | `~/art/music/` | music library: tracks and `library.json` (`prod music`) |
+| `~/.local/share/prod/acestep/` | ACE-Step 1.5 source and its own venv (`prod compose`) |
 | `~/art/footage/` | footage/B-roll library: clips, `library.json`, `_index/` (fingerprints), `_thumbs/` (`prod footage`) |
 
 ## Commands
@@ -63,6 +64,8 @@ prod brand [<name> [logo.png] [font.ttf] [KEY=VALUE...]]
                                     # list or set up a brand kit
 prod music [add <audio>... [TAGS=a,b] [SOURCE='..'] | find <words> | tag <name> .. | rm <name> | retag]
                                     # the music library (see "Background music")
+prod compose <project> 'prompt' [lyrics.txt] [KEY=VALUE...]
+                                    # new music from a description (see "New music (compose)")
 prod footage [add <files>... [TAGS=..] [SOURCE=..] | find <words> [--show] | use <name@a-b>... <project> | tag | rm | reindex]
                                     # the footage/B-roll library (see "Footage library")
 prod lut [add <file.cube>...]       # the built-in colour looks and the LUT library (see "Colour grading")
@@ -741,6 +744,49 @@ prod ai music talk1 TRACK=song.mp3            # an audio file pushed into the pr
   model loads like that.
 - Runs on the CPU: a 20 s video takes about a second once the model is loaded.
 
+### New music (compose)
+
+```bash
+prod compose cooking 'calm acoustic guitar and piano, light percussion'   # 2 takes of 60 s
+prod compose cooking 'เพลงสนุก ๆ กลองชุด กีตาร์ไฟฟ้า' SECONDS=30 COUNT=4 BPM=120
+prod compose jingle 'bright pop, female vocal' ~/Desktop/song.txt          # sung: lyrics file
+prod compose cooking 'lo-fi hip hop, soft piano' ADD=1   # also into the music library
+prod ai music talk1 MOOD='lo-fi piano'                   # ... then under the videos as usual
+```
+
+- ACE-Step 1.5 (MIT licence; its model card says the output may be used
+  commercially and the training data was licensed): the 2B turbo model, 8
+  steps, INT8 weights, each part on the GPU only while it runs (its own
+  setting for 4-6 GB cards), so it fits the 6 GB RTX 3050. Tempo and key come
+  from `BPM=` and `KEY=` or are chosen by the model. Instrumental: about 15 s
+  per 45 s take once loaded (about 30 s, plus 12 s to put a Thai prompt into
+  English). Sung takes also run the 0.6B planning model (ACE-Step's
+  `thinking`; peak 5.5 GB): 30 s to 2 min per 30 s take. Without it Thai lyrics
+  came out as mumbling; with it Whisper reads most of the words back.
+- Job `<project>/compose`: `<first words of the English prompt>_<seed>.wav`
+  (48 kHz) and `.mp3` (320 kbps) per take, trailing silence cut, at
+  `LUFS=-14` (`off` keeps the model's level), and `compose.txt` (the prompt,
+  the English the model got, seed, tempo, key, time per take, licence line).
+  `SEED=` makes a take again; the next takes use the next seeds.
+- Thai prompts go through the clips language model into English first (shown
+  in the log and `compose.txt`; `TRANSLATE=0` sends them as they are).
+  `||` separates prompts; each gets `COUNT=` takes (1-8). `SECONDS=` 10-600.
+- A `.txt` on the command line is a lyrics file: it is pushed into the
+  project and the take is sung (`[Verse]`, `[Chorus]`, `[Bridge]` on their own
+  lines help; at most 4000 characters). `VOCALS=th|en|ja|..` is the language
+  (default th when the lyrics have Thai letters). Without lyrics the music is
+  instrumental.
+- `ADD=1` adds the `.mp3` takes to the music library (tagged by CLAP, `SOURCE`
+  records the prompt and the licence) so `prod ai music MOOD=` can pick them.
+- Listen before using a take: if it sounds like a song you know, do not use it.
+- Installed by `ai-setup`: the source at tag v0.1.8 in
+  `~/.local/share/prod/acestep` with the `.venv` its `uv.lock` makes (torch
+  2.10, 7.6 GB; its pins clash with `ai-venv`), and the turbo model, VAE and
+  text encoder (6 GB) and the 0.6B planning model (1.3 GB), pinned revisions,
+  in `~/.cache/prod/models/acestep`.
+  `prod_compose.py` runs in `ai-venv` and calls `prod_compose_run.py` in that
+  venv, offline.
+
 ### Footage library
 
 ```bash
@@ -1365,7 +1411,7 @@ Scripts, from this folder:
 install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-music wsl/prod-footage wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/prod-post wsl/prod-gallery wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
 install -D -m 644 wsl/gallery.html -t ~/.local/share/prod/                                                    # on WSL
-install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_music.py wsl/prod_captions.py wsl/prod_gen.py wsl/prod_edit.py wsl/prod_dub.py wsl/prod_dubvoice.py wsl/prod_grade.py wsl/prod_video.py wsl/prod_jumpcut.py wsl/prod_assemble.py wsl/prod_qc.py wsl/prod_footage.py wsl/prod_tts.py wsl/prod_print.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh wsl/jobs/footage.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
+install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_music.py wsl/prod_captions.py wsl/prod_gen.py wsl/prod_edit.py wsl/prod_dub.py wsl/prod_dubvoice.py wsl/prod_grade.py wsl/prod_video.py wsl/prod_jumpcut.py wsl/prod_assemble.py wsl/prod_qc.py wsl/prod_footage.py wsl/prod_tts.py wsl/prod_print.py wsl/prod_compose.py wsl/prod_compose_run.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh wsl/jobs/footage.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
 install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer prod-post.timer   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```
