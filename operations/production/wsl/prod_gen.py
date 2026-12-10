@@ -20,6 +20,10 @@ Settings (prod gen <project> 'prompt' KEY=VALUE):
                     (default: a new random seed, written in gen.txt)
   NEG='text'        what to keep out, added to a built-in list (blurry, text ...)
   TRANSLATE=0       send a Thai prompt as it is, without translating
+  LORA=<name>       draw with a LoRA from ~/art/loras (prod ai lora): one trained
+                    at home (LOCAL=1, SDXL) draws here, free, its word put in front
+                    of the prompt; STRENGTH=1 (0.3-1.5). One trained on fal.ai
+                    (FLUX) draws on fal.ai (prod_lora.py)
 Model: stabilityai/stable-diffusion-xl-base-1.0 (CreativeML OpenRAIL++-M: commercial
 use allowed, with its use restrictions) and the fp16-fix VAE (MIT); about 7 GB,
 downloaded on first use. About 2 minutes per picture at 30 steps on the RTX 3050.
@@ -275,9 +279,10 @@ def slug(text):
 
 def gen(src, out):
     if os.environ.get("LORA", "").strip():
-        from prod_lora import draw
+        from prod_lora import draw, entry, local
 
-        return draw(src, out)
+        if not local(entry()[2]):  # trained on fal.ai: FLUX, drawn there
+            return draw(src, out)
     import torch
     from PIL.PngImagePlugin import PngInfo
 
@@ -303,8 +308,12 @@ def gen(src, out):
 
     english = translate(items)
     pipe = load_pipeline()
+    from prod_lora import attach
+
+    label, english = attach(pipe, english)
+    model = MODEL + label
     log = [
-        f"model: {MODEL}@{MODEL_REV[:10]}  size: {w}x{h}  steps: {steps}  cfg: {cfg}",
+        f"model: {model}@{MODEL_REV[:10]}  size: {w}x{h}  steps: {steps}  cfg: {cfg}",
         f"negative: {neg}",
         "",
     ]
@@ -334,7 +343,7 @@ def gen(src, out):
             meta.add_text("negative", neg)
             meta.add_text(
                 "settings",
-                f"model={MODEL} seed={s} size={w}x{h} steps={steps} cfg={cfg}",
+                f"model={model} seed={s} size={w}x{h} steps={steps} cfg={cfg}",
             )
             image.save(out / name, pnginfo=meta)
             made += 1

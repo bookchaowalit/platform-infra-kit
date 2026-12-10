@@ -109,6 +109,10 @@ from a lyrics file (Thai works);
 in Thai or English for free on the GPU (MOSS-SoundEffect v2.0, Apache 2.0; about 45 s a take):
 a door, glass breaking, rain; `LOOP=1` loops without a seam. Sound fitted to a video is
 `prod ai sfx` (paid).
+`prod lora <project> NAME=<name> [WORD=BOTO] [STYLE=1]` teaches the picture model a
+product, character or look from 6-60 pushed pictures, free on the GPU (SDXL, about 40 min;
+`test.jpg` shows four pictures drawn with it); then `prod gen|sketch ... LORA=<name>`
+draws with it, free.
 `prod sketch <project> 'prompt' [COUNT=2] [FOLLOW=loose|strict]` turns each pushed drawing
 (a phone photo of a paper sketch works) into a finished picture that keeps its lines
 (SDXL + a T2I-Adapter on the GPU, Thai prompt works); `prod ai lineart <project>
@@ -164,7 +168,8 @@ Cloud tools on fal.ai (paid per use; key in `~/.config/prod/fal.env` on WSL, mad
 owner; they skip the GPU queue): `prod ai i2v <project> PROMPT='..'` makes each picture
 a 5-10 s clip ($0.35 per 5 s), `prod ai lipsync <project>` moves a face's mouth to a pushed
 voice ($0.20 up to 40 s), `prod ai lora <project> NAME=..` teaches the picture model a
-product or look from 10-20 photos ($2), then `prod gen ... LORA=<name>`;
+product or look from 10-20 photos ($2; free on the GPU: `prod lora`), then
+`prod gen ... LORA=<name>`;
 `prod ai talk <project>` makes a talking video from a face picture and a Thai script
 `<name>.txt` (voice by prod tts, mouth on fal.ai); `prod ai sfx <project> PROMPT='..'` makes
 sound effects ($0.002 a second), or sound that fits each pushed video ($0.001 a second);

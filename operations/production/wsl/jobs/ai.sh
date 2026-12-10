@@ -15,6 +15,7 @@
 #               prod mockup <project> [job-name] [KEY=VALUE...]         (TOOL=mockup)
 #               prod vector <project> [job-name] [KEY=VALUE...]         (TOOL=vector)
 #               prod sfx <project> 'prompt' [KEY=VALUE...]              (TOOL=sound)
+#               prod lora <project> NAME=<name> [KEY=VALUE...]          (TOOL=lora LOCAL=1)
 #               prod sketch <project> 'prompt' [KEY=VALUE...]          (TOOL=sketch)
 #               prod compose <project> 'prompt' [lyrics.txt] [KEY=VALUE...]   (TOOL=compose)
 set -euo pipefail

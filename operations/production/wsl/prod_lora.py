@@ -14,6 +14,8 @@ Settings (training):
   STYLE=1         the pictures share a look to learn, not one thing
   WORD=MYBOTTLE   the word that calls it up in prompts (default: NAME in capitals)
   STEPS=1000      longer learns more detail (300-4000; $2 per 1000 steps)
+LOCAL=1 trains on the home GPU instead, free (SDXL; prod_loratrain.py); prod gen
+then draws with it at home too.
 Settings (prod gen ... LORA=<NAME>):
   STRENGTH=1      how strongly the LoRA shows (0.3-1.5)
   COUNT, ASPECT, SEED, STEPS (default 28), CFG (default 3.5) as for prod gen
@@ -47,6 +49,10 @@ def _name():
 
 
 def lora(src, out):
+    if os.environ.get("LOCAL") == "1":  # free, on the home GPU (SDXL)
+        from prod_loratrain import train
+
+        return train(src, out)
     out = pathlib.Path(out)
     name = _name()
     style = os.environ.get("STYLE", "0") == "1"
@@ -117,6 +123,45 @@ def lora(src, out):
     )
 
 
+def entry():
+    """(name, folder, info) of the LoRA named by LORA=, or stop with the names there are."""
+    name = os.environ["LORA"].strip().lower()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,39}", name):
+        sys.exit(f"LORA: a name from ~/art/loras (letters, digits, -): {name}")
+    dest = LIBRARY / name
+    if not (dest / "lora.safetensors").is_file():
+        have = sorted(p.name for p in LIBRARY.iterdir()) if LIBRARY.is_dir() else []
+        sys.exit(f"no LoRA named {name}; made so far: {', '.join(have) or 'none'}")
+    return name, dest, json.loads((dest / "info.json").read_text())
+
+
+def local(info):
+    """A LoRA trained at home on SDXL (prod_loratrain.py) draws at home."""
+    return info.get("base", "").startswith("SDXL")
+
+
+def attach(pipe, english, key="STRENGTH"):
+    """Load the home-trained LoRA named by LORA= (if any) into an SDXL pipeline
+    (prod gen, prod sketch). Returns (label for the logs, the prompts with its
+    word in front where they lack it). key: the setting that holds its strength."""
+    if not os.environ.get("LORA", "").strip():
+        return "", english
+    from prod_gen import env_float
+
+    name, dest, info = entry()
+    if not local(info):
+        sys.exit(f"LoRA {name} was trained on fal.ai (FLUX): use it with prod gen")
+    strength = env_float(key, 1.0, 0.3, 1.5)
+    pipe.load_lora_weights(str(dest), weight_name="lora.safetensors", adapter_name=name)
+    pipe.set_adapters([name], adapter_weights=[strength])
+    word = info["word"] + (" style" if info.get("style") else "")
+    english = [
+        e if info["word"].lower() in e.lower() else f"{word}, {e}" for e in english
+    ]
+    print(f"LoRA {name} (word {info['word']}) at strength {strength}", flush=True)
+    return f" + LoRA {name}:{strength}", english
+
+
 def draw(src, out):
     """prod gen with LORA=<name>: FLUX.1 dev plus the LoRA, on fal.ai."""
     from PIL import Image
@@ -126,12 +171,7 @@ def draw(src, out):
 
     out = pathlib.Path(out)
     fal_key(), max_usd()  # before any slow step
-    name = os.environ["LORA"].strip().lower()
-    dest = LIBRARY / name
-    if not (dest / "lora.safetensors").is_file():
-        have = sorted(p.name for p in LIBRARY.iterdir()) if LIBRARY.is_dir() else []
-        sys.exit(f"no LoRA named {name}; made so far: {', '.join(have) or 'none'}")
-    info = json.loads((dest / "info.json").read_text())
+    name, dest, info = entry()
     word = info["word"]
     items = prompts(src)
     count = env_int("COUNT", 4)
