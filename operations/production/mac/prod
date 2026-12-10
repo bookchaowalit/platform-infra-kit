@@ -33,12 +33,14 @@
 #                                          done), the queue in start order, scheduled jobs
 #   prod log <job-name>                    show the job's log so far
 #   prod cancel <job-name>                 stop a waiting or running job
-#   prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|edit|product|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]
+#   prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|edit|product|i2v|lipsync|lora|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]
 #                                          AI tool over ~/art/inbox/<project> (push first;
 #                                          job <project>/<tool> unless named),
 #                                          queued like run: subs = Thai subtitles .srt/.vtt
 #                                          (BURN=1 burns them in, SUB_LANG=en), upscale = 4x
-#                                          images (SCALE=2), rmbg = transparent cut-out PNG,
+#                                          images (SCALE=2), rmbg = transparent cut-out PNG
+#                                          (a video: ProRes 4444 with alpha; BG=#00B140,
+#                                          blur or a pushed <file> for a new background),
 #                                          denoise = less background noise + even loudness
 #                                          (NR=12, LUFS=-14), loudness = even loudness only
 #                                          smooth = in-between frames for smoother motion
@@ -103,7 +105,9 @@
 #                                          ASPECT=1:1|16:9|9:16|4:5|3:2|2:3|21:9, SEED=n,
 #                                          STEPS=30, CFG=6.5, NEG='keep out'; || splits
 #                                          prompts. No prompt: the project's .txt files,
-#                                          one prompt per line (push them first)
+#                                          one prompt per line (push them first).
+#                                          LORA=<name>: draws with a LoRA from prod ai lora
+#                                          (FLUX.1 dev on fal.ai, about $0.04 a picture)
 #   prod ai edit <project> [EXTEND=9:16|25%] [MASK='the car'|BOX=x1,y1,x2,y2] [PROMPT='..']
 #                                          change part of the pushed pictures, or make them
 #                                          bigger (SDXL inpainting on the GPU; Thai is put
@@ -117,6 +121,21 @@
 #                                          SDXL inpainting; the product's own pixels kept):
 #                                          POS=bottom|center|left|right, SHADOW=0.5,
 #                                          SCALE=2, COUNT=2; product.jpg to compare
+#   Cloud tools (fal.ai, paid per use; key in ~/.config/prod/fal.env on WSL; each job
+#   stops before spending more than CLOUD_MAX=2 dollars; they do not wait for the GPU):
+#   prod ai i2v <project> PROMPT='slow push in' [SECONDS=5|10] [MODEL=kling|wan|wan480]
+#                                          each pushed picture made into a moving clip
+#                                          (END=<picture> to end on); kling $0.35 for 5 s
+#   prod ai lipsync <project> [MODEL=latentsync|sync]
+#                                          a face's mouth moved to fit a voice: push
+#                                          clip.mp4 (or a face picture) + clip.wav;
+#                                          latentsync $0.20 up to 40 s
+#   prod ai lora <project> NAME=mybottle [STYLE=1] [WORD=..] [STEPS=1000]
+#                                          teach the picture model a product, person or
+#                                          look from 6-30 pushed pictures ($2); then
+#                                          prod gen <project> 'prompt' LORA=mybottle
+#   prod ai rmbg ... CLOUD=1               video cut-out made on fal.ai (about $0.50
+#                                          for 8 s of 1080x1920)
 #   prod ai dub <project> [TO=en] [FROM=auto] [VOICE=name] [MIX=replace|over]
 #                                          the speech of each pushed video in another
 #                                          language, in the speaker's own voice, over the
@@ -372,7 +391,7 @@ HOOK
     ssh "$HOST" "~/.local/bin/prod-run ~/art/$dir/$base $name$args --detach" ;;
   ai)
     tool="${1:-}"; project="${2:-}"
-    case "$tool" in subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|edit|product|dub|grade|lineart) ;; *) echo "usage: prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|edit|product|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]" >&2; exit 2 ;; esac
+    case "$tool" in subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|edit|product|i2v|lipsync|lora|dub|grade|lineart) ;; *) echo "usage: prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|edit|product|i2v|lipsync|lora|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]" >&2; exit 2 ;; esac
     [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "project: letters, digits, . _ - only (the folder you pushed)" >&2; exit 2; }
     shift 2
     name="$(printf '%s/%s' "$project" "$tool" | tr 'A-Z_' 'a-z-')"
@@ -380,6 +399,9 @@ HOOK
     check_name "$name"
     args=""
     for kv in "$@"; do args+=" $(printf '%q' "$kv")"; done
+    case "$tool:$args" in   # cloud models: no turn on the GPU needed
+      i2v:*|lipsync:*|lora:*|rmbg:*CLOUD=1*) args+=" GPU=0" ;;
+    esac
     ssh "$HOST" "[ -d ~/art/inbox/$project ] || { echo 'no folder ~/art/inbox/$project on WSL; first: prod push $project <files>' >&2; exit 2; }
       ~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh $name TOOL=$tool PROJECT=$project$args --detach" ;;
   compose)
@@ -539,6 +561,7 @@ HOOK
     done
     [[ "$prompt" != *$'\n'* ]] || { echo "the prompt must be one line (|| separates several)" >&2; exit 2; }
     [ -z "$prompt" ] || args+=" $(printf '%q' "PROMPT=$prompt")"
+    case "$args" in *" LORA="*) args+=" GPU=0" ;; esac   # FLUX + LoRA on fal.ai
     name="$(printf '%s' "$project" | tr 'A-Z_' 'a-z-')/gen"
     check_name "$name"
     ssh "$HOST" "mkdir -p ~/art/inbox/$project && ~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh $name TOOL=gen PROJECT=$project$args --detach" ;;

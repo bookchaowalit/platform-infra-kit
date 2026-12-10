@@ -44,6 +44,14 @@
   prod-ai product <input> <out>   each product photo put into a new scene from
                                   PROMPT; the product pixels kept (prod_product.py;
                                   ASPECT, SIZE, POS, SHADOW, SCALE, COUNT=2)
+  prod-ai i2v     <input> <out>   each picture made into a 5-10 s clip from PROMPT
+                                  (fal.ai cloud, prod_i2v.py; SECONDS, MODEL,
+                                  END; prod_cloud.py: key, CLOUD_MAX=2 dollars)
+  prod-ai lipsync <input> <out>   a face's mouth moved to fit a pushed voice
+                                  (fal.ai cloud, prod_lipsync.py; MODEL)
+  prod-ai lora    <input> <out>   teach the picture model a product, person or look
+                                  from the pictures (fal.ai cloud, prod_lora.py;
+                                  NAME, STYLE, WORD, STEPS); prod gen LORA=<name>
   prod-ai dub     <input> <out>   the speech in another language, in the
                                   speaker's voice (prod_dub.py; TO=en, FROM,
                                   VOICE, MIX=replace|over, MAXSPEED=1.25)
@@ -112,7 +120,9 @@ Settings come from the environment (prod run / prod ai pass KEY=VALUE):
   burn:    MAXCHARS=38 (longer edited lines make the text smaller to fit),
            SUBFILES=a.srt/b.srt only these subtitle files (prod burn sets it)
   upscale: SCALE=4 (or 2), TILE=384 tile size (smaller uses less GPU memory)
-  rmbg:    RMBG_MODEL=birefnet-general (or isnet-general-use, u2net)
+  rmbg:    RMBG_MODEL=birefnet-general (or isnet-general-use, u2net); videos
+           too (prod_vmatte.py, isnet-general-use by default):
+           BG=#00B140|blur|<file>, SMOOTH=0.4, CLOUD=1
   denoise: NR=12 noise reduction in dB (6 gentle - 30 strong), LUFS=-14 (off:
            no loudness change); loudness: LUFS=-14 (-16 podcasts, -23 broadcast)
   smooth:  FPS=60 target frame rate (up to 240; 59.94 works), SLOW=2 (or 4, 8)
@@ -1077,16 +1087,25 @@ def rmbg(src, out):
     from PIL import Image
     from rembg import new_session, remove
 
-    files = inputs(src, IMAGE)
+    bg = os.environ.get("BG", "").strip()
+    files = [f for f in inputs(src, IMAGE | VIDEO) if f.name != bg]
     name = os.environ.get("RMBG_MODEL", "birefnet-general")
-    providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
-    t0 = time.time()
-    session = new_session(name, providers=providers)
-    used = session.inner_session.get_providers()[0]
-    print(
-        f"MODEL rembg {name} on {used}, loaded in {time.time() - t0:.0f}s", flush=True
-    )
+    session = None
+    if any(f.suffix.lower() in IMAGE for f in files):
+        providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+        t0 = time.time()
+        session = new_session(name, providers=providers)
+        used = session.inner_session.get_providers()[0]
+        print(
+            f"MODEL rembg {name} on {used}, loaded in {time.time() - t0:.0f}s",
+            flush=True,
+        )
     for f in files:
+        if f.suffix.lower() in VIDEO:
+            from prod_vmatte import matte
+
+            matte(f, out)
+            continue
         t0 = time.time()
         cut = remove(Image.open(f).convert("RGB"), session=session)
         dest = pathlib.Path(out, f"{f.stem}_cutout.png")
@@ -1319,6 +1338,9 @@ TOOLS = {
     "gen": lambda src, out: __import__("prod_gen").gen(src, out),
     "edit": lambda src, out: __import__("prod_edit").edit(src, out),
     "product": lambda src, out: __import__("prod_product").product(src, out),
+    "i2v": lambda src, out: __import__("prod_i2v").i2v(src, out),
+    "lipsync": lambda src, out: __import__("prod_lipsync").lipsync(src, out),
+    "lora": lambda src, out: __import__("prod_lora").lora(src, out),
     "dub": lambda src, out: __import__("prod_dub").dub(src, out),
     "grade": lambda src, out: __import__("prod_grade").grade(src, out),
     "compose": lambda src, out: __import__("prod_compose").compose(src, out),

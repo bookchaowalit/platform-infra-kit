@@ -188,6 +188,7 @@ def translate(items, template=TRANSLATE_PROMPT):
 
     from prod_clips import ask, load_llm
 
+    gpu = gpu_turn()
     tok, model = load_llm()
     out = []
     for p in items:
@@ -205,7 +206,29 @@ def translate(items, template=TRANSLATE_PROMPT):
     del model, tok
     gc.collect()
     torch.cuda.empty_cache()  # room for the picture or video model
+    if gpu is not None:
+        gpu.close()  # a cloud job gives the GPU back
     return out
+
+
+def gpu_turn():
+    """A cloud job (GPU=0) did not wait for the GPU: take it just for the language
+    model. Other jobs already hold their turn (prod-run's lock)."""
+    if os.environ.get("GPU") != "0":
+        return None
+    import fcntl
+
+    lock = open(pathlib.Path("~/.cache/prod/gpu.lock").expanduser(), "a")  # noqa: SIM115 - held until translate() is done
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print(
+            "waiting for the GPU to put the Thai prompt into English"
+            " (an English prompt does not wait)",
+            flush=True,
+        )
+        fcntl.flock(lock, fcntl.LOCK_EX)
+    return lock
 
 
 def load_pipeline():
@@ -246,6 +269,10 @@ def slug(text):
 
 
 def gen(src, out):
+    if os.environ.get("LORA", "").strip():
+        from prod_lora import draw
+
+        return draw(src, out)
     import torch
     from PIL.PngImagePlugin import PngInfo
 
