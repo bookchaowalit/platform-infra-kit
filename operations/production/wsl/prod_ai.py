@@ -41,6 +41,9 @@
   prod-ai edit    <input> <out>   change part of a picture or make it bigger
                                   (SDXL inpainting, CLIPSeg, LaMa; prod_edit.py;
                                   EXTEND, MASK, BOX, PROMPT, COUNT=2, POS, GROW)
+  prod-ai product <input> <out>   each product photo put into a new scene from
+                                  PROMPT; the product pixels kept (prod_product.py;
+                                  ASPECT, SIZE, POS, SHADOW, SCALE, COUNT=2)
   prod-ai dub     <input> <out>   the speech in another language, in the
                                   speaker's voice (prod_dub.py; TO=en, FROM,
                                   VOICE, MIX=replace|over, MAXSPEED=1.25)
@@ -1309,6 +1312,7 @@ TOOLS = {
     "captions": lambda src, out: __import__("prod_captions").captions(src, out),
     "gen": lambda src, out: __import__("prod_gen").gen(src, out),
     "edit": lambda src, out: __import__("prod_edit").edit(src, out),
+    "product": lambda src, out: __import__("prod_product").product(src, out),
     "dub": lambda src, out: __import__("prod_dub").dub(src, out),
     "grade": lambda src, out: __import__("prod_grade").grade(src, out),
     "compose": lambda src, out: __import__("prod_compose").compose(src, out),

@@ -33,7 +33,7 @@
 #                                          done), the queue in start order, scheduled jobs
 #   prod log <job-name>                    show the job's log so far
 #   prod cancel <job-name>                 stop a waiting or running job
-#   prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|edit|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]
+#   prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|edit|product|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]
 #                                          AI tool over ~/art/inbox/<project> (push first;
 #                                          job <project>/<tool> unless named),
 #                                          queued like run: subs = Thai subtitles .srt/.vtt
@@ -111,6 +111,12 @@
 #                                          MASK (words), BOX (percent) or a pushed
 #                                          <name>_mask.png picks a part, redrawn as PROMPT
 #                                          or erased without one (LaMa). COUNT=2, POS=center
+#   prod ai product <project> PROMPT='on a marble counter' [ASPECT=1:1] [SIZE=0.6]
+#                                          puts each pushed product photo into a new
+#                                          scene drawn around it (background taken away,
+#                                          SDXL inpainting; the product's own pixels kept):
+#                                          POS=bottom|center|left|right, SHADOW=0.5,
+#                                          SCALE=2, COUNT=2; product.jpg to compare
 #   prod ai dub <project> [TO=en] [FROM=auto] [VOICE=name] [MIX=replace|over]
 #                                          the speech of each pushed video in another
 #                                          language, in the speaker's own voice, over the
@@ -347,7 +353,7 @@ HOOK
     ssh "$HOST" "~/.local/bin/prod-run ~/art/$dir/$base $name$args --detach" ;;
   ai)
     tool="${1:-}"; project="${2:-}"
-    case "$tool" in subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|edit|dub|grade|lineart) ;; *) echo "usage: prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|edit|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]" >&2; exit 2 ;; esac
+    case "$tool" in subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|edit|product|dub|grade|lineart) ;; *) echo "usage: prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|edit|product|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]" >&2; exit 2 ;; esac
     [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "project: letters, digits, . _ - only (the folder you pushed)" >&2; exit 2; }
     shift 2
     name="$(printf '%s/%s' "$project" "$tool" | tr 'A-Z_' 'a-z-')"

@@ -108,6 +108,8 @@ GLOSSARY = {
     "ครก": "mortar (for pounding)",
     "กาน้ำชา": "teapot",
     "กาน้ำ": "kettle",
+    "หินอ่อน": "marble",
+    "เคาน์เตอร์": "counter",
 }
 
 
