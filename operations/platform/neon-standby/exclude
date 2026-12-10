@@ -1,0 +1,4 @@
+# Backup targets the standby leaves out, one per line.
+# Not Neon: teeparinwat is client work (work Railway), x-intel is a Supabase schema.
+teeparinwat
+x-intel

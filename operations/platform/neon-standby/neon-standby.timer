@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh the warm standby PostgreSQL every morning after the backup mirror
+
+[Timer]
+OnCalendar=*-*-* 04:00
+RandomizedDelaySec=5m
+Persistent=true
+
+[Install]
+WantedBy=timers.target
