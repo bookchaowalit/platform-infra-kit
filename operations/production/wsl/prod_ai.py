@@ -73,6 +73,9 @@
   prod-ai jumpcut <input> <out>   talking video with the pauses and filler
                                   words cut out: <name>_cut.mp4 and a list of
                                   the cuts (prod_jumpcut.py; GAP, PAD, FILLERS, WORDS)
+  prod-ai broll   <input> <out>   footage from the library over a talking video
+                                  where the words fit (prod_broll.py; MINSCORE,
+                                  MAXLEN, GAP, START, SHARE)
   prod-ai face    <input> <out>   sharper, cleaner faces in each picture, GFPGAN
                                   (prod_face.py; STRENGTH, SCALE, MINFACE)
   prod-ai stems   <input> <out>   each song or video split into the voice and the
@@ -1318,6 +1321,7 @@ TOOLS = {
     "jumpcut": lambda src, out: __import__("prod_jumpcut").jumpcut(src, out),
     "stems": lambda src, out: __import__("prod_stems").stems(src, out),
     "face": lambda src, out: __import__("prod_face").face(src, out),
+    "broll": lambda src, out: __import__("prod_broll").broll(src, out),
     "text": lambda src, out: __import__("prod_textcut").text(src, out),
     "textcut": lambda src, out: __import__("prod_textcut").textcut(src, out),
     "assemble": lambda src, out: __import__("prod_assemble").assemble(src, out),
@@ -1352,7 +1356,16 @@ def main():
         sys.exit(f"input not found: {src}")
     if tool != "voice":
         pathlib.Path(out).mkdir(parents=True, exist_ok=True)
-    if tool in ("subs", "rmbg", "voice", "clips", "captions", "jumpcut", "text"):
+    if tool in (
+        "subs",
+        "rmbg",
+        "voice",
+        "clips",
+        "captions",
+        "jumpcut",
+        "text",
+        "broll",
+    ):
         import onnxruntime  # used by rembg and by Whisper's voice detection
 
         onnxruntime.set_default_logger_severity(
