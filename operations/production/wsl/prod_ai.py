@@ -67,6 +67,9 @@
   prod-ai animate <folder> <out>  2D animation from numbered drawings: MP4, GIF,
                                   sprite sheet (prod_animate.py; FPS=12, TWEEN=1-4
                                   in-betweens by RIFE, LOOP=1|0|pingpong, BG, WIDTH)
+  prod-ai motion  <folder> <out>  still pictures made to move: 3D parallax camera
+                                  moves (depth map), or AI=1 with PROMPT for motion
+                                  in the scene (Wan VACE 1.3B; prod_motion.py)
   prod-ai layout  <folder> <out>  posters, posts, banners and carousels from
                                   pictures and Thai text (prod_layout.py; TITLE,
                                   SUB, PRICE, CTA, INFO, SIZE=post, STYLE=overlay)
@@ -1322,6 +1325,7 @@ TOOLS = {
     "print": lambda src, out: __import__("prod_print").print_files(src, out),
     "model3d": lambda src, out: __import__("prod_model3d").model3d(src, out),
     "layout": lambda src, out: __import__("prod_layout").layout(src, out),
+    "motion": lambda src, out: __import__("prod_motion").motion(src, out),
     "sketch": lambda src, out: __import__("prod_sketch").sketch(src, out),
     "lineart": lambda src, out: __import__("prod_sketch").lineart(src, out),
     "animate": lambda src, out: __import__("prod_animate").animate(src, out),

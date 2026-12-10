@@ -60,6 +60,8 @@ prod model3d <project> [job-name] [KEY=VALUE...]
                                     # a 3D model from a picture of an object (see below)
 prod layout <project> [job-name] [KEY=VALUE...]
                                     # posters, posts, banners, carousels with Thai text (see below)
+prod motion <project> [job-name] [KEY=VALUE...]
+                                    # still pictures made to move: 3D camera or AI (see below)
 prod voice [<name> <sample> ['what it says']]
                                     # list voices, or make one from a 3-12 s recording
 prod burn <project> <edited.srt|.vtt>... [KEY=VALUE...]
@@ -871,6 +873,46 @@ prod pull cat/video                            # MP4s and video.txt
 - Files are `<first words of the English prompt>_<seed>.mp4`. Like any 1.3B
   model it is weak at hands, text and fast action; short, simple scenes come
   out best.
+
+### Moving pictures (motion)
+
+```bash
+prod push shop bottle.png room.jpg
+prod motion shop                                     # the camera pushes in, 6 s, 1080p, 3D parallax
+prod motion shop MOVE=push,left,orbit ASPECT=9:16    # three clips per picture, for Reels and TikTok
+prod motion shop MOVE=pull LOOP=1 SECONDS=8          # out and back: loops without a jump
+prod motion fest AI=1 PROMPT='โคมลอยขึ้นช้า ๆ น้ำกระเพื่อม' SECONDS=3 --night   # the scene itself moves
+```
+
+- Parallax (default): Depth Anything V2 Small (Apache 2.0, 100 MB, pinned) makes
+  a depth map. The camera then moves through the picture so near things move
+  more than far ones. Moves: `push`, `pull`, `left`, `right`, `up`, `down` and
+  `orbit`, one clip each.
+  - The picture keeps its full size: 1080 on the short side. `ASPECT=` crops it
+    around the subject, as `prod layout` does.
+  - `STRENGTH=1` (0.3-2) sets how far the camera travels, and `FPS=30` the
+    frame rate.
+  - Near the edges of things the background stretches a little rather than
+    tearing; at `STRENGTH` above 1 it shows.
+  - About 10-30 s a picture.
+- `AI=1`: the scene itself moves (water, smoke, hair, leaves, people) the way
+  `PROMPT` says, Thai or English. The picture is the first frame.
+  - Model: Wan2.1 VACE 1.3B (Apache 2.0, pinned). Its transformer is 7 GB,
+    downloaded on first use; the text encoder and VAE are the ones `prod video`
+    already has.
+  - Output: 832x480, 480x832 or 624x624 (the nearest shape), 16 fps,
+    `SECONDS=1-5`.
+  - It runs a little slower than `prod video`: about 13 minutes for 2 seconds, so queue
+    long ones with `--night`. `prod ai vupscale` and `prod ai smooth` then make
+    the clip larger and smoother.
+  - `STEPS`, `CFG` and `SEED` work as in `prod video`. Check the clip: faces
+    and hands can drift.
+- Job `<project>/motion`:
+  - parallax: `<name>_<move>.mp4` (H.264, no sound) and `<name>_depth.png` (the
+    depth map, white is near);
+  - AI: `<name>_ai_<seed>.mp4`;
+  - both: `motion.txt`.
+- Transparent PNGs are put on white. At most 20 pictures a job.
 
 ### Background music
 
