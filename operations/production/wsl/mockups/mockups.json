@@ -1,0 +1,160 @@
+{
+ "shirt": {
+  "file": "shirt.jpg",
+  "label": "white t-shirt on a hanger",
+  "kind": "fabric",
+  "fit": "contain",
+  "corners": [
+   [
+    682,
+    820
+   ],
+   [
+    1092,
+    820
+   ],
+   [
+    1092,
+    1290
+   ],
+   [
+    682,
+    1290
+   ]
+  ]
+ },
+ "shirt-black": {
+  "file": "shirt-black.jpg",
+  "label": "black t-shirt, laid flat",
+  "kind": "fabric",
+  "fit": "contain",
+  "corners": [
+   [
+    648,
+    696
+   ],
+   [
+    1160,
+    696
+   ],
+   [
+    1160,
+    1284
+   ],
+   [
+    648,
+    1284
+   ]
+  ]
+ },
+ "tote": {
+  "file": "tote.jpg",
+  "label": "canvas tote bag",
+  "kind": "fabric",
+  "fit": "contain",
+  "corners": [
+   [
+    480,
+    1120
+   ],
+   [
+    1260,
+    1120
+   ],
+   [
+    1260,
+    1960
+   ],
+   [
+    480,
+    1960
+   ]
+  ]
+ },
+ "mug": {
+  "file": "mug.jpg",
+  "label": "white mug",
+  "kind": "mug",
+  "fit": "contain",
+  "cx": 1084,
+  "radius": 280,
+  "top": 1120,
+  "bottom": 1580,
+  "b": 36,
+  "theta": 55
+ },
+ "frame": {
+  "file": "frame.jpg",
+  "label": "framed poster on a living-room wall",
+  "kind": "flat",
+  "fit": "cover",
+  "corners": [
+   [
+    874,
+    580
+   ],
+   [
+    1358,
+    580
+   ],
+   [
+    1358,
+    1300
+   ],
+   [
+    874,
+    1300
+   ]
+  ]
+ },
+ "canvas": {
+  "file": "canvas.jpg",
+  "label": "canvas on a wall",
+  "kind": "flat",
+  "fit": "cover",
+  "corners": [
+   [
+    386,
+    286
+   ],
+   [
+    1356,
+    286
+   ],
+   [
+    1356,
+    1116
+   ],
+   [
+    386,
+    1116
+   ]
+  ],
+  "light": "outside"
+ },
+ "phone": {
+  "file": "phone.jpg",
+  "label": "phone in a hand",
+  "kind": "screen",
+  "fit": "cover",
+  "gloss": 0.25,
+  "corners": [
+   [
+    722,
+    600
+   ],
+   [
+    1180,
+    590
+   ],
+   [
+    1160,
+    1788
+   ],
+   [
+    710,
+    1766
+   ]
+  ]
+ }
+}

@@ -17,7 +17,7 @@
 #                                          Job name <project>/<shot>: each run is a new
 #                                          version, <project>/<shot>/v001, v002 ...; a plain
 #                                          <name> goes to <YYYY-MM-DD>/<name>
-#   Queue options for run, ai, print, layout, motion, model3d, sketch, animate, compose, burn, tts, social and resume (see prod-run):
+#   Queue options for run, ai, print, layout, motion, mockup, model3d, sketch, animate, compose, burn, tts, social and resume (see prod-run):
 #     --first        jump the queue: starts as soon as the GPU is free
 #     --night        start only at night (01:00-07:00, NIGHT= in
 #                    ~/.config/prod/queue.env on WSL); alerts at night make no sound
@@ -197,6 +197,15 @@
 #                                          STRENGTH=1, LOOP=1. AI=1 PROMPT='..': the scene
 #                                          itself moves (Wan VACE 1.3B, 832x480, 1-5 s,
 #                                          about 13 min for 2 s; --night for long ones)
+#   prod mockup <project> [job-name] [KEY=VALUE...] [--first|--night|--at HH:MM]
+#                                          each pushed design shown on things, its pixels
+#                                          kept: ON=shirt,shirt-black,tote,mug,frame,canvas,
+#                                          phone (default all) and your own photos pushed with
+#                                          a <name>_area.png (white where the design goes;
+#                                          KEEP=1 keeps them for later). FIT=auto|cover|contain,
+#                                          SIZE=0.8, POS=center|top, WHITE=auto|drop|keep,
+#                                          SHADE=1. Job <project>/mockup: <design>_<scene>.jpg,
+#                                          mockup_sheet.jpg and mockup.txt
 #   prod layout <project> [job-name] [KEY=VALUE...] [--first|--night|--at HH:MM]
 #                                          posters, social posts, banners and carousels from
 #                                          the pushed pictures and Thai text, with the brand
@@ -433,7 +442,7 @@ HOOK
     name="$(printf '%s' "$project" | tr 'A-Z_' 'a-z-')/compose"
     check_name "$name"
     ssh "$HOST" "~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh $name TOOL=compose PROJECT=$project$args --detach" ;;
-  model3d|animate|layout|motion)
+  model3d|animate|layout|motion|mockup)
     project="${1:-}"
     [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "usage: prod $cmd <project> [job-name] [KEY=VALUE...]" >&2; exit 2; }
     shift

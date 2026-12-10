@@ -62,6 +62,8 @@ prod layout <project> [job-name] [KEY=VALUE...]
                                     # posters, posts, banners, carousels with Thai text (see below)
 prod motion <project> [job-name] [KEY=VALUE...]
                                     # still pictures made to move: 3D camera or AI (see below)
+prod mockup <project> [job-name] [KEY=VALUE...]
+                                    # designs shown on a shirt, mug, frame, phone ... (see below)
 prod voice [<name> <sample> ['what it says']]
                                     # list voices, or make one from a 3-12 s recording
 prod burn <project> <edited.srt|.vtt>... [KEY=VALUE...]
@@ -1013,6 +1015,57 @@ prod motion fest AI=1 PROMPT='โคมลอยขึ้นช้า ๆ น้
   - both: `motion.txt`.
 - Transparent PNGs are put on white. At most 20 pictures a job.
 
+### Mockups (designs shown on things)
+
+```bash
+prod push shop logo.png poster.jpg
+prod mockup shop                                   # every design on every scene
+prod mockup shop ON=shirt,shirt-black,mug SIZE=0.6 # only these, the design smaller
+prod mockup shop ON=frame,canvas FIT=contain       # the whole design, nothing cut off
+prod push shop cafe_wall.jpg cafe_wall_area.png    # your own photo: white in _area where it goes
+prod mockup shop KEEP=1                            # ... used too, and kept for later projects
+```
+
+- Every pushed picture is a design, and each design is put on each scene. The
+  design's own pixels are never redrawn, so the client sees the real artwork:
+  - it is bent to the print area (in perspective, or round the mug);
+  - the scene's light and shadow go over it;
+  - on fabric it follows the folds.
+- Built-in scenes (`ON=`, default all):
+
+  | Scene | What it shows | Default fit |
+  |---|---|---|
+  | `shirt`, `shirt-black` | t-shirt laid flat | contain |
+  | `tote` | canvas tote bag | contain |
+  | `mug` | white mug | contain, round the cup |
+  | `frame` | framed poster on a living-room wall | cover |
+  | `canvas` | large landscape canvas on a wall | cover |
+  | `phone` | a phone in a hand, the design on the screen | cover |
+
+  They were drawn with Stable Diffusion XL for this tool (no stock photos) and
+  are kept in the repository (`wsl/mockups/`, installed next to the tools).
+- Your own scenes:
+  - push a photo with a `<name>_area.png` next to it: the same size, white where
+    the design goes and black elsewhere, with four straight sides (paint it in
+    Pixelmator Pro);
+  - `SURFACE=flat` (paper, wall) by default, `fabric` for folds, `screen` for a
+    lit screen;
+  - `KEEP=1` copies them to `~/art/mockups/` on WSL, and the name then works in
+    `ON=` in any project.
+- Settings:
+  - `FIT=cover` fills the print area and cuts off what does not fit;
+    `FIT=contain` shows the whole design at `SIZE=0.8` of the area, with
+    `POS=center` or `top`.
+  - `WHITE=auto` takes a plain white background away on fabric and mugs, so only
+    the design is printed; white inside the design stays. `WHITE=keep` prints
+    the white box, `WHITE=drop` takes the white away everywhere. A PNG with
+    transparency prints only its shapes.
+  - `SHADE=1` (0-1.5) sets how strongly the light and the folds show.
+- Job `<project>/mockup`: `<design>_<scene>.jpg`, `mockup_sheet.jpg` (all side by
+  side) and `mockup.txt`. The report gives each print area, what was cut off,
+  and designs enlarged so much they may look soft. Offline, no GPU, a few
+  seconds a picture; at most 20 designs a job.
+
 ### Background music
 
 ```bash
@@ -1913,7 +1966,7 @@ Scripts, from this folder:
 install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-music wsl/prod-footage wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/prod-post wsl/prod-gallery wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
 install -D -m 644 wsl/gallery.html -t ~/.local/share/prod/                                                    # on WSL
-install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_music.py wsl/prod_captions.py wsl/prod_gen.py wsl/prod_edit.py wsl/prod_product.py wsl/prod_vmatte.py wsl/prod_cloud.py wsl/prod_i2v.py wsl/prod_lipsync.py wsl/prod_lora.py wsl/prod_dub.py wsl/prod_dubvoice.py wsl/prod_grade.py wsl/prod_video.py wsl/prod_jumpcut.py wsl/prod_broll.py wsl/prod_face.py wsl/prod_stems.py wsl/prod_textcut.py wsl/prod_assemble.py wsl/prod_qc.py wsl/prod_footage.py wsl/prod_tts.py wsl/prod_print.py wsl/prod_compose.py wsl/prod_compose_run.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh wsl/jobs/footage.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
+install -D -m 644 wsl/prod_*.py -t ~/.local/share/prod/ && install -D -m 644 wsl/mockups/* -t ~/.local/share/prod/mockups/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh wsl/jobs/footage.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
 install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer prod-post.timer   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```
