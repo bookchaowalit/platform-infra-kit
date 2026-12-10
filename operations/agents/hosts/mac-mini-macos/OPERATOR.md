@@ -105,6 +105,10 @@ makes new music from a description in Thai or English (ACE-Step 1.5 on the GPU, 
 licence; about 15 s per 45 s instrumental take, up to 2 min per 30 s sung): instrumental, or sung
 from a lyrics file (Thai works);
 `.wav` and `.mp3` per take, `ADD=1` also puts them in the music library.
+`prod sfx <project> 'prompt' [SECONDS=5] [COUNT=2] [LOOP=1]` makes sound effects from words
+in Thai or English for free on the GPU (MOSS-SoundEffect v2.0, Apache 2.0; about 45 s a take):
+a door, glass breaking, rain; `LOOP=1` loops without a seam. Sound fitted to a video is
+`prod ai sfx` (paid).
 `prod sketch <project> 'prompt' [COUNT=2] [FOLLOW=loose|strict]` turns each pushed drawing
 (a phone photo of a paper sketch works) into a finished picture that keeps its lines
 (SDXL + a T2I-Adapter on the GPU, Thai prompt works); `prod ai lineart <project>

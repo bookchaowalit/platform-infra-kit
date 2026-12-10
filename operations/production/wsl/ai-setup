@@ -10,12 +10,16 @@
 #         ~/.local/share/prod/triposr-venv (its venv: torch 2.6, transformers 4.44)
 #         ~/.local/share/prod/acestep   (ACE-Step 1.5 for compose: its source at a pinned tag
 #                                         and the .venv its uv.lock makes; torch 2.10)
+#         ~/.local/share/prod/moss-sfx  (MOSS-SoundEffect v2.0 for prod sfx: its source at a
+#                                         pinned commit in src/, its .venv; torch 2.9)
 # Models: ~/.cache/prod/models          (Whisper, Real-ESRGAN, rembg, RIFE, F5-TTS-THAI, Vocos,
 #                                         Qwen3-4B-Instruct for clips: about 8 GB, YuNet faces:
 #                                         230 KB; SDXL for gen: about 7 GB; on first use;
 #                                         T2I-Adapters for sketch: 316 MB, fetched here;
 #                                         ACE-Step turbo, VAE and text encoder for compose:
-#                                         about 7.3 GB, fetched here, pinned)
+#                                         about 7.3 GB, fetched here, pinned;
+#                                         MOSS-SoundEffect v2.0 for prod sfx: 11 GB, fetched
+#                                         here, pinned)
 set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH"
 VENV="$HOME/.local/share/prod/ai-venv"
@@ -35,6 +39,9 @@ ACE_TAG="v0.1.8"                                      # ACE-Step 1.5 source rele
 ACE_COMMIT="dce621408bee8c31b4fcf4811682eb9359e1bc94"  # what that tag pointed to when pinned
 ACE_MODEL_REV="19671f406d603126926c1b7e2adc169acbcade22"  # ACE-Step/Ace-Step1.5 on Hugging Face
 ACE_LM_REV="148d8ea0225bdab342ee1ae3a354275ccd60ca80"     # ACE-Step/acestep-5Hz-lm-0.6B
+MOSS="$HOME/.local/share/prod/moss-sfx"
+MOSS_COMMIT="6d24d68d3cb785c9ce8b627e18e1ae83c162c7f0"     # OpenMOSS/MOSS-TTS (moss_soundeffect_v2/)
+MOSS_MODEL_REV="517659da401f2702565ddafda9379efc7ccfc6ab"  # OpenMOSS-Team/MOSS-SoundEffect-v2.0
 TORCH_INDEX="${TORCH_INDEX:-https://download.pytorch.org/whl/cu129}"
 
 check() {
@@ -70,6 +77,11 @@ EOF
 import importlib.metadata as md
 import torch
 print("acestep         ", "ace-step", md.version("ace-step"), "torch", torch.__version__, "cuda", torch.cuda.is_available())
+EOF
+  "$MOSS/.venv/bin/python" - <<'EOF' 2>/dev/null || echo "moss-sfx         MISSING"
+import importlib.metadata as md
+import torch
+print("moss-sfx        ", "moss-soundeffect-v2", md.version("moss-soundeffect-v2"), "torch", torch.__version__, "cuda", torch.cuda.is_available())
 EOF
   du -sh "$MODELS"/* 2>/dev/null || echo "no models yet in $MODELS"
 }
@@ -155,5 +167,19 @@ snapshot_download("ACE-Step/Ace-Step1.5", revision=sys.argv[2], local_dir=sys.ar
                   allow_patterns=["acestep-v15-turbo/*", "vae/*", "Qwen3-Embedding-0.6B/*"])
 snapshot_download("ACE-Step/acestep-5Hz-lm-0.6B", revision=sys.argv[3],
                   local_dir=sys.argv[1] + "/acestep-5Hz-lm-0.6B")
+EOF
+# sfx (prod sfx): MOSS-SoundEffect v2.0 (OpenMOSS, Apache 2.0 code and weights). Its pins
+# (torch 2.9, transformers 4.57, numpy 1.26) clash with the venvs above: its own .venv.
+# On the 6 GB card prod_sound_run.py swaps the text encoder, DiT and VAE through the GPU.
+[ -d "$MOSS/src/.git" ] || git clone -q https://github.com/OpenMOSS/MOSS-TTS.git "$MOSS/src"
+git -C "$MOSS/src" cat-file -e "$MOSS_COMMIT^{commit}" 2>/dev/null || git -C "$MOSS/src" fetch -q origin
+git -C "$MOSS/src" checkout -q "$MOSS_COMMIT"
+[ -x "$MOSS/.venv/bin/python" ] || uv venv -q --python 3.12 "$MOSS/.venv"
+uv pip install --python "$MOSS/.venv/bin/python" --index-strategy unsafe-best-match \
+  --extra-index-url https://download.pytorch.org/whl/cu128 "$MOSS/src/moss_soundeffect_v2[torch-cu128]"
+"$MOSS/.venv/bin/python" - "$MODELS/moss-soundeffect-v2" "$MOSS_MODEL_REV" <<'EOF'
+import sys
+from huggingface_hub import snapshot_download
+snapshot_download("OpenMOSS-Team/MOSS-SoundEffect-v2.0", revision=sys.argv[2], local_dir=sys.argv[1])
 EOF
 check
