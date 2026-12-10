@@ -163,6 +163,23 @@ publish, posting, passwords). Then report in one short message: what is done,
 what is left, and the one question that needs an answer.
 This does not loosen any owner rule.
 
+Before deciding something for the owner, look up the facts that apply. Read
+only what the decision needs, not everything. Personal sources are in the
+read-only snapshot `~/.cache/solo-empire/knowledge-base` (check its age with
+`knowledge_snapshot.py`, see above; say so when it is stale):
+
+- `decisions/OWNER-DECISION-GUIDE.md`: how the owner sets priorities and what
+  may be decided alone. Read it first.
+- `goals/ACTIVE.md`: current goals; `tasks/ACTIVE.md`, `tasks/BLOCKED.md`:
+  work in progress and what is stuck.
+- `decisions/README.md`: approval gates; `roles/<role>/`: how that kind of
+  work is done (money, clients, support, content).
+- For systems: the hub `AGENTS.md` and the homelab inventory.
+
+If the sources leave a choice open and it is easy to undo, pick what fits the
+guide, say in one line what you picked and why, and keep going. If it is hard
+to undo, or the sources disagree, ask.
+
 ## Owner rules (do not break)
 
 - Never display private keys, tokens, passwords or the restic repository password.
