@@ -141,6 +141,15 @@ qopts=()
 [ "$night" = 0 ] || qopts+=(--night)
 [ -z "$at_epoch" ] || qopts+=(--at "@$at_epoch")
 
+# A job of the same name already waiting or running: say so before starting
+# anything (systemd-run would only say its unit is "already loaded").
+state="$state_dir/$jobkey"
+if { [ -e "$state" ] && kill -0 "$(sed -n 's/^pid=//p' "$state")" 2>/dev/null; } \
+  || { [ "$detach" = 1 ] && systemctl --user is-active --quiet "prod-$jobkey"; }; then
+  echo "job $name is already queued or running (prod status; prod cancel $name stops it)" >&2
+  exit 2
+fi
+
 if [ "$detach" = 1 ]; then
   if [ -n "$resume" ]; then rerun=(--resume "$resume_rel"); else rerun=("$script" "$name" "${settings[@]}"); fi
   rerun+=("${qopts[@]}")
@@ -160,11 +169,8 @@ use_optix_libs() {
   fi
 }
 
-state="$state_dir/$jobkey"
 bump="$queue_dir/$jobkey.first"
 mkdir -p "$state_dir" "$ROOT/inbox"
-[ ! -e "$state" ] || ! kill -0 "$(sed -n 's/^pid=//p' "$state")" 2>/dev/null \
-  || { echo "job $name is already queued or running" >&2; exit 2; }
 if [ -n "$resume" ]; then
   out="$resume"
   version=""; [ -z "$project" ] || version="${out##*/}"
