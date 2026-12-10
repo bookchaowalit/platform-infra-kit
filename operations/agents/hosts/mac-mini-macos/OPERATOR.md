@@ -115,6 +115,9 @@ in-betweens on the GPU.
 `prod motion <project> [MOVE=push,left,orbit] [ASPECT=9:16] [LOOP=1]` makes each pushed picture
 move: the camera travels through it in 3D (depth map, 1080p, seconds a clip); `AI=1
 PROMPT='..'` makes the scene itself move (Wan VACE, 480p, about 13 min for 2 s, `--night`).
+`prod vector <project> [COLORS=3] [MODE=bw] [BG=all]` turns logos, drawings and line art
+into vector files (`.svg`, `.pdf`, `.eps`) that scale without blur, with a picture | vector
+check image; photos come out as a poster of flat colours.
 `prod mockup <project> [ON=shirt,mug,frame,phone] [FIT=cover|contain]` shows each pushed
 design on a white or black t-shirt, tote, mug, framed poster, wall canvas or phone screen,
 the design's pixels kept; push your own photo with a `<name>_area.png` (white where the

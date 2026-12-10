@@ -89,6 +89,9 @@ uv pip install --python "$PY" transformers accelerate bitsandbytes pythainlp
 uv pip install --python "$PY" opencv-python-headless
 # gen: Stable Diffusion XL through diffusers (prompts in Thai go through the clips model first).
 uv pip install --python "$PY" diffusers
+# vector: VTracer (visioncortex, MIT or Apache 2.0) traces pictures into SVG curves.
+# CairoSVG (LGPL 3) writes its PDF and EPS.
+uv pip install --python "$PY" "vtracer==1.0.0" "cairosvg==2.9.1"
 # dub: Demucs splits the voice from the music and other sounds.
 uv pip install --python "$PY" "demucs==4.1.0"
 

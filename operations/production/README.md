@@ -64,6 +64,8 @@ prod motion <project> [job-name] [KEY=VALUE...]
                                     # still pictures made to move: 3D camera or AI (see below)
 prod mockup <project> [job-name] [KEY=VALUE...]
                                     # designs shown on a shirt, mug, frame, phone ... (see below)
+prod vector <project> [job-name] [KEY=VALUE...]
+                                    # logos and line art as SVG, PDF, EPS (see below)
 prod voice [<name> <sample> ['what it says']]
                                     # list voices, or make one from a 3-12 s recording
 prod burn <project> <edited.srt|.vtt>... [KEY=VALUE...]
@@ -1065,6 +1067,47 @@ prod mockup shop KEEP=1                            # ... used too, and kept for 
   side) and `mockup.txt`. The report gives each print area, what was cut off,
   and designs enlarged so much they may look soft. Offline, no GPU, a few
   seconds a picture; at most 20 designs a job.
+
+### Vector files (logos and line art)
+
+```bash
+prod push shop logo.jpg sketch.jpg
+prod vector shop                         # SVG, PDF and EPS of each picture
+prod vector shop COLORS=3                # exactly three flat colours
+prod vector shop MODE=bw INK=#1E3A8A     # one ink colour, e.g. a scanned drawing or a stamp
+prod vector shop BG=all                  # letter holes see-through too (for dark shirts)
+```
+
+- For logos, drawings, line art, icons and lettering: the result scales to any
+  size without blur, for signs, screen printing, cutting plotters and
+  embroidery files.
+- How it works:
+  - Each picture is enlarged (or reduced) to about 2400 px on its long side, and
+    JPEG or scan noise is smoothed without softening edges.
+  - It is cleaned into the fewest flat colours that still look like it. A small
+    patch of its own colour, such as small text, keeps its colour. A colour
+    found only on the soft edges between two others is folded into them, so
+    shapes get no ragged rims. Each colour is the median of its own pixels, so
+    brand colours stay exact.
+  - It is traced into smooth curves by VTracer (visioncortex, MIT or Apache
+    2.0, in the AI venv). CairoSVG (LGPL 3) writes the PDF and EPS.
+- `MODE=auto` traces black-on-white pictures (scans of drawings) as one ink
+  colour (`INK=`), and everything else in colour. `MODE=bw` forces one ink:
+  dark colours become the ink.
+- `COLORS=auto` (2-24), `DETAIL=fine|normal|smooth` (dots and sharp corners, or
+  rounder curves without specks).
+- `BG=auto` takes a white or near-white background round the edges away.
+  `BG=all` also takes away every patch of that colour inside (letter holes and
+  white text become see-through), `BG=drop` any background colour round the
+  edges, `BG=keep` nothing.
+- Job `<project>/vector`: `<name>.svg`, `<name>.pdf`, `<name>.eps`,
+  `<name>_check.png` (the picture | the vector) and `vector.txt` (colours in
+  hex, shapes, file size, how closely it matches, warnings).
+- Photos come out as a poster of flat colours and thousands of shapes; the
+  report says so. A very small picture (under 400 px) is traced from an
+  enlargement: small text in its own colour can merge into the colour next to
+  it, so give `COLORS=` or a bigger file. Offline, no GPU, a few seconds a
+  picture; at most 30 pictures a job.
 
 ### Background music
 
