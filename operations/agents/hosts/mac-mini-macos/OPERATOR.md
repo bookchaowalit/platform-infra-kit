@@ -151,6 +151,18 @@ example jobs: `platform-infra-kit` repo, `operations/production/README.md`.
   clone, which lives only on WSL. Sessions that work on WSL (`ssh wsl`, coding
   in the repository clones) still follow it there.
 
+## Working toward a goal
+
+When the owner gives a goal (in words or with `/goal`), keep working until it
+is done; do not stop after each step to ask what to do next. Pick the next
+step yourself, check your own work (tests, builds, a look at the result) and
+fix what fails. Stop only when the goal is met, when you are blocked on
+something only the owner can do or decide, or when the next step is one the
+owner rules below say to ask about first (deleting data, commit, push,
+publish, posting, passwords). Then report in one short message: what is done,
+what is left, and the one question that needs an answer.
+This does not loosen any owner rule.
+
 ## Owner rules (do not break)
 
 - Never display private keys, tokens, passwords or the restic repository password.
