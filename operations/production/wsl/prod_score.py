@@ -46,8 +46,14 @@ STORE = ROOT / "scores"
 LOCK = pathlib.Path.home() / ".cache/prod/gpu.lock"
 
 VL_ID, VL_REV = "Qwen/Qwen3-VL-2B-Instruct", "89644892e4d85e24eaac8bacfd4f463576704203"
-SIG_ID, SIG_REV = "google/siglip2-so400m-patch16-256", "e8708ab72d125807e45b36fb7d4e0aacbb59f379"
-CLAP_ID, CLAP_REV = "laion/clap-htsat-unfused", "8fa0f1c6d0433df6e97c127f64b2a1d6c0dcda8a"
+SIG_ID, SIG_REV = (
+    "google/siglip2-so400m-patch16-256",
+    "e8708ab72d125807e45b36fb7d4e0aacbb59f379",
+)
+CLAP_ID, CLAP_REV = (
+    "laion/clap-htsat-unfused",
+    "8fa0f1c6d0433df6e97c127f64b2a1d6c0dcda8a",
+)
 
 IMAGE = {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp"}
 VIDEO = {".mp4", ".mov", ".mkv", ".webm", ".m4v"}
@@ -178,7 +184,11 @@ def job_meta(folder):
         name = pathlib.Path(script).name
         tool = {"social.sh": "social", "footage.sh": "footage"}.get(name)
         if not tool:
-            tool = "render" if name.endswith((".blend", ".py")) or (folder / "_render.log").exists() else "other"
+            tool = (
+                "render"
+                if name.endswith((".blend", ".py")) or (folder / "_render.log").exists()
+                else "other"
+            )
     return tool, settings
 
 
@@ -254,7 +264,11 @@ def prompts_for(folder, files, settings):
                 current, last = (m[2] if m else line).strip(), []
                 continue
             hit = [names[t] for t in re.findall(r"[\w.+-]+\.\w+", line) if t in names]
-            hit += [stems[t] for t in re.findall(r"[\w+-]+", line) if t in stems and stems[t] not in hit]
+            hit += [
+                stems[t]
+                for t in re.findall(r"[\w+-]+", line)
+                if t in stems and stems[t] not in hit
+            ]
             if hit:
                 last = hit
                 for f in hit:
@@ -333,7 +347,15 @@ def picture_tech(img):
     if size < 2.5:
         notes.append(f"ภาพเล็กไป ({img.size[0]}x{img.size[1]})")
     tech = round(0.5 * sharp + 0.25 * expo + 0.25 * size, 2)
-    return tech, notes, {"sharpness": round(var, 1), "clipped": round(clipped, 3), "size": list(img.size)}
+    return (
+        tech,
+        notes,
+        {
+            "sharpness": round(var, 1),
+            "clipped": round(clipped, 3),
+            "size": list(img.size),
+        },
+    )
 
 
 def video_frames(path, n=3):
@@ -359,7 +381,9 @@ def video_frames(path, n=3):
             check=False, capture_output=True,
         ).stdout  # fmt: skip
         if len(raw) == fw * fh * 3:
-            frames.append(Image.fromarray(np.frombuffer(raw, np.uint8).reshape(fh, fw, 3)))
+            frames.append(
+                Image.fromarray(np.frombuffer(raw, np.uint8).reshape(fh, fw, 3))
+            )
     return frames, info
 
 
@@ -372,7 +396,9 @@ def video_tech(path, frames, info):
     sharp = None
     if frames:
         vals = [gray_sharpness(f)[0] for f in frames]
-        sharp = lin(math.log10(sum(vals) / len(vals) + 1), math.log10(15), math.log10(300))
+        sharp = lin(
+            math.log10(sum(vals) / len(vals) + 1), math.log10(15), math.log10(300)
+        )
     tech = qc if sharp is None else round(0.6 * qc + 0.4 * sharp, 2)
     notes = [f"qc: {t}" for t in fails + warns][:3]
     if sharp is not None and sharp < 2.5:
@@ -402,7 +428,9 @@ def sound_tech(path, settings):
         return 0.0, ["ไม่มีเสียง (เงียบทั้งไฟล์)"], {"lufs": None}
     tech = lin(abs(lufs - target), 8, 1.5)
     if abs(lufs - target) > 3:
-        notes.append(f"เสียง{'เบา' if lufs < target else 'ดัง'}ไป ({lufs:.1f} LUFS, ควร {target:g})")
+        notes.append(
+            f"เสียง{'เบา' if lufs < target else 'ดัง'}ไป ({lufs:.1f} LUFS, ควร {target:g})"
+        )
     if peak is not None and peak > -1:
         tech -= 1.5
         notes.append(f"เสียงพีคเกิน ({peak:+.1f} dBTP)")
@@ -410,7 +438,16 @@ def sound_tech(path, settings):
     if share > 0.15:
         tech -= 5 - lin(share, 0.6, 0.15)
         notes.append(f"เงียบ {share:.0%} ของความยาว")
-    return round(max(0.0, tech), 2), notes, {"lufs": lufs, "peak": peak, "silent": round(share, 3), "seconds": round(total, 1)}
+    return (
+        round(max(0.0, tech), 2),
+        notes,
+        {
+            "lufs": lufs,
+            "peak": peak,
+            "silent": round(share, 3),
+            "seconds": round(total, 1),
+        },
+    )
 
 
 # ---------------------------------------------------------------- AI parts
@@ -457,9 +494,21 @@ class Looker:
     def _inputs(self, img, text):
         img = img.copy()
         img.thumbnail((768, 768))
-        msgs = [{"role": "user", "content": [{"type": "image", "image": img}, {"type": "text", "text": text}]}]
+        msgs = [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "image", "image": img},
+                    {"type": "text", "text": text},
+                ],
+            }
+        ]
         return self.proc.apply_chat_template(
-            msgs, tokenize=True, add_generation_prompt=True, return_dict=True, return_tensors="pt"
+            msgs,
+            tokenize=True,
+            add_generation_prompt=True,
+            return_dict=True,
+            return_tensors="pt",
         ).to("cuda")
 
     def log_odds(self, img, question):
@@ -475,7 +524,9 @@ class Looker:
         inp = self._inputs(img, question)
         with self.torch.inference_mode():
             out = self.model.generate(**inp, max_new_tokens=words, do_sample=False)
-        return self.proc.batch_decode(out[:, inp["input_ids"].shape[1] :], skip_special_tokens=True)[0].strip()
+        return self.proc.batch_decode(
+            out[:, inp["input_ids"].shape[1] :], skip_special_tokens=True
+        )[0].strip()
 
 
 def look(looker, imgs, prompt):
@@ -506,7 +557,9 @@ def look(looker, imgs, prompt):
         notes.append("AI มองว่างานยังไม่สวยพอ")
     if framing < 2.5:
         notes.append("สิ่งที่เป็นจุดสนใจไม่ชัด หรือจัดวางไม่ดี")
-    detail["ai_note"] = looker.say(mid, "In under 12 words, what is the biggest visual problem in this picture?")
+    detail["ai_note"] = looker.say(
+        mid, "In under 12 words, what is the biggest visual problem in this picture?"
+    )
     return quality, framing, brief, notes, detail
 
 
@@ -519,7 +572,11 @@ class Matcher:
 
         quiet_hub()
         self.torch = torch
-        self.model = AutoModel.from_pretrained(SIG_ID, revision=SIG_REV, dtype=torch.float16).to("cuda").eval()
+        self.model = (
+            AutoModel.from_pretrained(SIG_ID, revision=SIG_REV, dtype=torch.float16)
+            .to("cuda")
+            .eval()
+        )
         self.proc = AutoProcessor.from_pretrained(SIG_ID, revision=SIG_REV)
 
     def logit(self, imgs, text):
@@ -539,11 +596,15 @@ class Listener:
 
         quiet_hub()
         self.torch = torch
-        self.model = ClapModel.from_pretrained(CLAP_ID, revision=CLAP_REV).to("cuda").eval()
+        self.model = (
+            ClapModel.from_pretrained(CLAP_ID, revision=CLAP_REV).to("cuda").eval()
+        )
         # A checkpoint this transformers cannot map loads with its starting values
         # (scale 1) and matches everything equally (as prod_music checks).
         if float(self.model.logit_scale_a.detach().exp()) < 2:
-            raise RuntimeError(f"{CLAP_ID} did not load properly with this transformers")
+            raise RuntimeError(
+                f"{CLAP_ID} did not load properly with this transformers"
+            )
         self.proc = ClapProcessor.from_pretrained(CLAP_ID, revision=CLAP_REV)
 
     def cosine(self, path, text):
@@ -622,14 +683,23 @@ def score_job(folder, use_ai=True, fresh=False, auto=False):
         if gpu_turn(auto):
             files = pick_files(folder)  # a job may have written more while we waited
         else:
-            print("GPU ไม่ว่าง: ให้คะแนนเฉพาะส่วนที่วัดได้ (ไม่มี AI); สั่ง prod score อีกครั้งเมื่อว่าง", flush=True)
+            print(
+                "GPU ไม่ว่าง: ให้คะแนนเฉพาะส่วนที่วัดได้ (ไม่มี AI); สั่ง prod score อีกครั้งเมื่อว่าง",
+                flush=True,
+            )
             use_ai = False
     prompts = prompts_for(folder, files, settings)
     t0 = time.time()
     rows = []
     visuals = {}  # file -> pictures to show the models
     for f, kind in files:
-        row = {"file": str(f.relative_to(folder)), "kind": kind, "parts": {}, "notes": [], "detail": {}}
+        row = {
+            "file": str(f.relative_to(folder)),
+            "kind": kind,
+            "parts": {},
+            "notes": [],
+            "detail": {},
+        }
         try:
             if kind == "picture":
                 img = open_picture(f)
@@ -642,7 +712,11 @@ def score_job(folder, use_ai=True, fresh=False, auto=False):
             else:
                 tech, notes, det = sound_tech(f, settings)
         except Exception as e:  # noqa: BLE001 - one broken file must not stop the rest
-            tech, notes, det = 0.0, [f"เปิดไฟล์ไม่ได้: {e.__class__.__name__}"], {"error": str(e)[:200]}
+            tech, notes, det = (
+                0.0,
+                [f"เปิดไฟล์ไม่ได้: {e.__class__.__name__}"],
+                {"error": str(e)[:200]},
+            )
         row["parts"]["tech"] = tech
         row["notes"] += notes
         row["detail"].update(det)
@@ -650,7 +724,9 @@ def score_job(folder, use_ai=True, fresh=False, auto=False):
     if use_ai and rows:
         ai_parts(rows, visuals, prompts, tool, settings)
         if any(row["detail"].get("errors") for _f, _k, row in rows):
-            use_ai = False  # incomplete: shown as measured-only, and tried again next time
+            use_ai = (
+                False  # incomplete: shown as measured-only, and tried again next time
+            )
     for _f, _k, row in rows:
         row["score"] = overall(row["parts"])
     scores = [row["score"] for _f, _k, row in rows if row["score"] is not None]
@@ -713,14 +789,22 @@ def ai_parts(rows, visuals, prompts, tool, settings):
                     sig = lin(lg, -12, 2)
                     row["detail"]["siglip_logit"] = round(lg, 2)
                     vl = row["parts"].get("brief")
-                    row["parts"]["brief"] = round(sig if vl is None else (vl + sig) / 2, 2)
-                    if row["parts"]["brief"] < 2.5 and not any(n.startswith("ไม่ตรงโจทย์") for n in row["notes"]):
+                    row["parts"]["brief"] = round(
+                        sig if vl is None else (vl + sig) / 2, 2
+                    )
+                    if row["parts"]["brief"] < 2.5 and not any(
+                        n.startswith("ไม่ตรงโจทย์") for n in row["notes"]
+                    ):
                         row["notes"].append("ภาพไม่ค่อยตรงกับโจทย์")
 
                 safely(row, "เทียบภาพกับโจทย์", matched)
             del matcher
             free_gpu()
-    sounds = [(f, row) for f, kind, row in rows if kind == "sound" and prompts.get(f) and not THAI.search(prompts[f])]
+    sounds = [
+        (f, row)
+        for f, kind, row in rows
+        if kind == "sound" and prompts.get(f) and not THAI.search(prompts[f])
+    ]
     if sounds and tool not in SPEECH_TOOLS:
         listener = Listener()
         for f, row in sounds:
@@ -750,7 +834,9 @@ def ai_parts(rows, visuals, prompts, tool, settings):
         for f, row, words in speech:
 
             def listened(f=f, row=row, words=words):
-                segs, _info = model.transcribe(load_audio(f), language=lang or None, beam_size=5, vad_filter=True)
+                segs, _info = model.transcribe(
+                    load_audio(f), language=lang or None, beam_size=5, vad_filter=True
+                )
                 rate = cer(words, " ".join(s.text for s in segs))
                 if rate is None:
                     return
@@ -776,10 +862,14 @@ def render_text(result):
     if result["ai"]:
         head = f"คะแนน {s}/100 ({band(s)}) · {len(files)} ไฟล์ · {result['job']}"
     else:  # not a real score: no band, and prod-run keeps it out of the alert
-        head = f"คะแนนเทคนิค {s}/100 · ยังไม่ได้ให้ AI ดู · {len(files)} ไฟล์ · {result['job']}"
+        head = (
+            f"คะแนนเทคนิค {s}/100 · ยังไม่ได้ให้ AI ดู · {len(files)} ไฟล์ · {result['job']}"
+        )
     lines = [head]
     for row in sorted(files, key=lambda r: (r["score"] is None, r["score"] or 0)):
-        parts = " ".join(f"{PART_TH[k]} {v:.1f}" for k, v in row["parts"].items() if v is not None)
+        parts = " ".join(
+            f"{PART_TH[k]} {v:.1f}" for k, v in row["parts"].items() if v is not None
+        )
         lines.append(f"  {row['score']:>3}  {row['file']}  ({parts})")
         for n in row["notes"][:3]:
             lines.append(f"       - {n}")
@@ -812,13 +902,21 @@ def stars_to_score(stars):
 
 
 def report(days=7, notify=False):
-    since = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - days * 86400))
-    jobs = {j: r for j, r in latest_by_job(read_lines(STORE / "scores.jsonl")).items() if r["time"] >= since}
+    since = time.strftime(
+        "%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - days * 86400)
+    )
+    jobs = {
+        j: r
+        for j, r in latest_by_job(read_lines(STORE / "scores.jsonl")).items()
+        if r["time"] >= since
+    }
     ratings = read_lines(STORE / "ratings.jsonl")
     lines = [f"คะแนนงานสื่อ {days} วันล่าสุด: {len(jobs)} งาน"]
     # only full scores count: a measured-only one says nothing about the look
     scored = [r for r in jobs.values() if r.get("score") is not None and r.get("ai")]
-    waiting = sorted(j for j, r in jobs.items() if r.get("score") is not None and not r.get("ai"))
+    waiting = sorted(
+        j for j, r in jobs.items() if r.get("score") is not None and not r.get("ai")
+    )
     if scored:
         avg = round(sum(r["score"] for r in scored) / len(scored))
         low = [r for r in scored if r["score"] < 50]
@@ -827,15 +925,23 @@ def report(days=7, notify=False):
         for r in scored:
             by_tool.setdefault(r["tool"], []).append(r["score"])
         lines.append("ตามเครื่องมือ:")
-        for tool, vals in sorted(by_tool.items(), key=lambda kv: sum(kv[1]) / len(kv[1])):
-            lines.append(f"  {tool:<10} {round(sum(vals) / len(vals)):>3}  ({len(vals)} งาน, ต่ำสุด {min(vals)})")
+        for tool, vals in sorted(
+            by_tool.items(), key=lambda kv: sum(kv[1]) / len(kv[1])
+        ):
+            lines.append(
+                f"  {tool:<10} {round(sum(vals) / len(vals)):>3}  ({len(vals)} งาน, ต่ำสุด {min(vals)})"
+            )
         worst = sorted(scored, key=lambda r: r["score"])[:5]
         lines.append("งานที่คะแนนต่ำสุด:")
         for r in worst:
             notes = [n for row in r["files"] for n in row.get("notes", [])]
-            lines.append(f"  {r['score']:>3}  {r['job']}" + (f"  - {notes[0]}" if notes else ""))
+            lines.append(
+                f"  {r['score']:>3}  {r['job']}" + (f"  - {notes[0]}" if notes else "")
+            )
     if waiting:
-        lines.append(f"ยังไม่ได้ให้ AI ดู {len(waiting)} งาน (GPU ไม่ว่างตอนจบงาน): prod score <งาน>")
+        lines.append(
+            f"ยังไม่ได้ให้ AI ดู {len(waiting)} งาน (GPU ไม่ว่างตอนจบงาน): prod score <งาน>"
+        )
         lines += [f"  {j}" for j in waiting[:5]]
     # owner vs AI: the latest rating per job (whole job or one file)
     pairs = []
@@ -859,7 +965,9 @@ def report(days=7, notify=False):
         far = sorted(pairs, key=lambda p: -abs(p[2] - p[3]))[:3]
         for job, file, ai, own in far:
             if abs(ai - own) >= 25:
-                lines.append(f"  ต่างกันมาก: {job}{'/' + file if file else ''} AI {ai} คุณ {own}")
+                lines.append(
+                    f"  ต่างกันมาก: {job}{'/' + file if file else ''} AI {ai} คุณ {own}"
+                )
     elif jobs:
         lines.append("ยังไม่มีคะแนนจากคุณ: prod score rate <งาน> <1-5> เพื่อเทียบกับ AI")
     text = "\n".join(lines)
@@ -870,7 +978,9 @@ def report(days=7, notify=False):
             keep.append("ต่ำสุด:" + lines[lines.index("งานที่คะแนนต่ำสุด:") + 1])
         keep += [ln for ln in lines if ln.startswith("คุณให้")]
         short = "\n".join(keep)
-        subprocess.run([str(pathlib.Path.home() / ".local/bin/prod-notify"), short], check=False)
+        subprocess.run(
+            [str(pathlib.Path.home() / ".local/bin/prod-notify"), short], check=False
+        )
     return text
 
 
@@ -891,7 +1001,11 @@ def rate(folder, stars, file=None, note=""):
     sc = folder / "_score.json"
     if sc.is_file():
         r = json.loads(sc.read_text())
-        ai = r["score"] if not file else next((x["score"] for x in r["files"] if x["file"] == file), None)
+        ai = (
+            r["score"]
+            if not file
+            else next((x["score"] for x in r["files"] if x["file"] == file), None)
+        )
     own = stars_to_score(stars)
     print(f"บันทึกแล้ว: {entry['job']}{'/' + file if file else ''} คุณ {stars}/5 (= {own}/100)"
           + (f", AI ให้ {ai}/100" if ai is not None else ", ยังไม่มีคะแนนจาก AI"))  # fmt: skip
@@ -917,7 +1031,9 @@ def cli(argv):
         a = p.parse_args(argv[1:])
         rate(a.job, a.stars, a.file, a.note)
         return
-    p = argparse.ArgumentParser(prog="prod-ai score", description=__doc__.split("\n\n")[0])
+    p = argparse.ArgumentParser(
+        prog="prod-ai score", description=__doc__.split("\n\n")[0]
+    )
     p.add_argument("job")
     p.add_argument("--no-ai", action="store_true")
     p.add_argument("--fresh", action="store_true")
