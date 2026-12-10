@@ -53,6 +53,9 @@
                                   (prod tts voice, then lipsync on fal.ai; prod_talk.py)
   prod-ai sfx     <input> <out>   sound effects from PROMPT, or sound made to fit each
                                   video (fal.ai cloud, prod_sfx.py; SECONDS, COUNT, MIX)
+  prod-ai sound   <input> <out>   sound effects from PROMPT, free on the GPU
+                                  (MOSS-SoundEffect v2.0; prod_sound.py; SECONDS=5,
+                                  COUNT=2, LOOP=1, SEED, STEPS=50, LUFS)
   prod-ai stable  <input> <out>   shaky video made steady (ffmpeg vid.stab on the CPU,
                                   prod_stable.py; SMOOTH, SHAKY, ZOOM, TRIPOD)
   prod-ai lora    <input> <out>   teach the picture model a product, person or look
@@ -1366,6 +1369,7 @@ TOOLS = {
     "motion": lambda src, out: __import__("prod_motion").motion(src, out),
     "mockup": lambda src, out: __import__("prod_mockup").mockup(src, out),
     "vector": lambda src, out: __import__("prod_vector").vector(src, out),
+    "sound": lambda src, out: __import__("prod_sound").sound(src, out),
     "sketch": lambda src, out: __import__("prod_sketch").sketch(src, out),
     "lineart": lambda src, out: __import__("prod_sketch").lineart(src, out),
     "animate": lambda src, out: __import__("prod_animate").animate(src, out),

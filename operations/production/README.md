@@ -26,6 +26,7 @@ on WSL.
 | `~/art/renders/<YYYY-MM-DD>/<job>/` | output of a job with a plain name, same contents |
 | `~/art/music/` | music library: tracks and `library.json` (`prod music`) |
 | `~/.local/share/prod/acestep/` | ACE-Step 1.5 source and its own venv (`prod compose`) |
+| `~/.local/share/prod/moss-sfx/` | MOSS-SoundEffect source (`src/`) and its own venv (`prod sfx`) |
 | `~/art/footage/` | footage/B-roll library: clips, `library.json`, `_index/` (fingerprints), `_thumbs/` (`prod footage`) |
 
 ## Commands
@@ -82,6 +83,8 @@ prod music [add <audio>... [TAGS=a,b] [SOURCE='..'] | find <words> | tag <name> 
                                     # the music library (see "Background music")
 prod compose <project> 'prompt' [lyrics.txt] [KEY=VALUE...]
                                     # new music from a description (see "New music (compose)")
+prod sfx <project> 'prompt' [KEY=VALUE...]
+                                    # sound effects from words, free (see "Sound effects")
 prod footage [add <files>... [TAGS=..] [SOURCE=..] | find <words> [--show] | use <name@a-b>... <project> | tag | rm | reindex]
                                     # the footage/B-roll library (see "Footage library")
 prod lut [add <file.cube>...]       # the built-in colour looks and the LUT library (see "Colour grading")
@@ -930,6 +933,7 @@ prod push promo host.jpg host.txt       # a face and what it says (Thai)
 prod ai talk promo VOICE=me             # host_talk.mp4: voice by prod tts, mouth on fal.ai
 prod ai sfx fx PROMPT='a wooden door creaks open' SECONDS=3                  # 2 takes, about $0.01
 prod ai sfx clip PROMPT='waves on a beach, gulls'   # clip has videos: sound made for each
+# sound effects from words alone are free on the GPU: prod sfx (see "Sound effects")
 ```
 
 - The key is read from `~/.config/prod/fal.env` only (never from a job
@@ -1237,6 +1241,41 @@ prod ai music talk1 MOOD='lo-fi piano'                   # ... then under the vi
   in `~/.cache/prod/models/acestep`.
   `prod_compose.py` runs in `ai-venv` and calls `prod_compose_run.py` in that
   venv, offline.
+
+### Sound effects (free, on the GPU)
+
+```bash
+prod sfx fx 'a wooden door creaks open'                         # 2 takes of 5 s
+prod sfx fx 'เสียงแก้วแตกบนพื้นกระเบื้อง' COUNT=4                 # Thai works
+prod sfx fx 'heavy rain on a tin roof' SECONDS=20 LOOP=1        # loops without a seam
+prod sfx fx 'footsteps on gravel||a car door slams||birds at dawn' COUNT=1
+```
+
+- MOSS-SoundEffect v2.0 (OpenMOSS, Apache 2.0 for the code and the weights, so
+  the sounds can go into paid work): a 1.3B DiT with a Qwen3 text encoder and a
+  DAC VAE. The 6 GB RTX 3050 cannot hold all three, so `prod_sound_run.py` keeps
+  them on the CPU and moves one at a time to the GPU (the DiT in bf16). TIMING
+- Job `<project>/sfx`: `<first words of the English prompt>_<seed>.wav` (48 kHz,
+  mono) and `.mp3` (320 kbps) per take, silence at both ends cut, the peak at
+  -1 dB (`LUFS=-16` sets a loudness instead), and `sfx.txt` (the prompt, the
+  English the model got, seed, time per take, licence line). `SEED=` makes a
+  take again; the next takes use the next seeds.
+- `SECONDS=5` (1-30), `COUNT=2` (1-4), `STEPS=50` (10-100). `LOOP=1` makes
+  1 s more and fades the end into the start, so the sound plays round without
+  a click (rain, wind, a room hum; the silence is not cut).
+- Thai prompts go through the clips language model into English first, with
+  the same sound words as `prod ai sfx` (`TRANSLATE=0` sends them as they are).
+  `||` separates prompts; without a prompt, each line of a pushed `.txt` is one.
+- Listen before using a take: a take can miss the prompt or add a sound it did
+  not ask for; try another seed or more words.
+- Sound made to fit a video (steps where someone walks) needs the picture:
+  that is `prod ai sfx` on fal.ai (paid, see "Cloud tools").
+- Installed by `ai-setup`: the MOSS-TTS source at a pinned commit in
+  `~/.local/share/prod/moss-sfx/src` with its own `.venv` (torch 2.9,
+  transformers 4.57; its pins clash with `ai-venv`), and the model (11 GB,
+  pinned revision) in `~/.cache/prod/models/moss-soundeffect-v2`.
+  `prod_sound.py` runs in `ai-venv` and calls `prod_sound_run.py` in that venv,
+  offline.
 
 ### Drawings to pictures (sketch) and line art
 

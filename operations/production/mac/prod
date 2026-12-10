@@ -17,7 +17,7 @@
 #                                          Job name <project>/<shot>: each run is a new
 #                                          version, <project>/<shot>/v001, v002 ...; a plain
 #                                          <name> goes to <YYYY-MM-DD>/<name>
-#   Queue options for run, ai, print, layout, motion, mockup, vector, model3d, sketch, animate, compose, burn, tts, social and resume (see prod-run):
+#   Queue options for run, ai, print, layout, motion, mockup, vector, model3d, sketch, animate, compose, sfx, burn, tts, social and resume (see prod-run):
 #     --first        jump the queue: starts as soon as the GPU is free
 #     --night        start only at night (01:00-07:00, NIGHT= in
 #                    ~/.config/prod/queue.env on WSL); alerts at night make no sound
@@ -172,6 +172,15 @@
 #                                          project; VOCALS=th|en|..). SECONDS=60 (10-600),
 #                                          COUNT=2, BPM=, KEY='A minor', SEED=n, ADD=1 (also
 #                                          into the music library for prod ai music MOOD=)
+#   prod sfx <project> 'prompt' [KEY=VALUE...] [--first|--night|--at HH:MM]
+#                                          sound effects from words, Thai or English, free
+#                                          on the GPU (MOSS-SoundEffect v2.0, Apache 2.0):
+#                                          job <project>/sfx gives <words>_<seed>.wav and
+#                                          .mp3 per take and sfx.txt. SECONDS=5 (1-30),
+#                                          COUNT=2, LOOP=1 (loops without a seam), SEED=n,
+#                                          STEPS=50, LUFS=-16 (default: peak at -1 dB);
+#                                          || separates several. Sound fitted to a video:
+#                                          prod ai sfx (fal.ai, paid)
 #   prod sketch <project> 'prompt' [KEY=VALUE...] [--first|--night|--at HH:MM]
 #                                          a finished picture from each pushed drawing
 #                                          (photo of a paper sketch, scribble or line art),
@@ -434,6 +443,28 @@ HOOK
     esac
     ssh "$HOST" "[ -d ~/art/inbox/$project ] || { echo 'no folder ~/art/inbox/$project on WSL; first: prod push $project <files>' >&2; exit 2; }
       ~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh $name TOOL=$tool PROJECT=$project$args --detach" ;;
+  sfx)
+    project="${1:-}"
+    [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "usage: prod sfx <project> 'a wooden door creaks open' [KEY=VALUE...]" >&2; exit 2; }
+    shift
+    args="" prompt="" at=""
+    for a in "$@"; do
+      if [ "$at" = next ]; then args+=" --at $(printf '%q' "$a")"; at=""; continue; fi
+      if [[ "$a" =~ ^[A-Z][A-Z0-9_]*= ]]; then args+=" $(printf '%q' "$a")"; continue; fi
+      case "$a" in
+        --first|--night) args+=" $a" ;;
+        --at) at=next ;;
+        *) [ -z "$prompt" ] || { echo "one prompt only (quote it; || separates several)" >&2; exit 2; }
+           prompt="$a" ;;
+      esac
+    done
+    [ -n "$prompt" ] || { echo "usage: prod sfx <project> 'a wooden door creaks open' [KEY=VALUE...]" >&2; exit 2; }
+    [[ "$prompt" != *$'\n'* ]] || { echo "the prompt must be one line (|| separates several)" >&2; exit 2; }
+    args+=" $(printf '%q' "PROMPT=$prompt")"
+    ssh "$HOST" "mkdir -p ~/art/inbox/$project"
+    name="$(printf '%s' "$project" | tr 'A-Z_' 'a-z-')/sfx"
+    check_name "$name"
+    ssh "$HOST" "~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh $name TOOL=sound PROJECT=$project$args --detach" ;;
   compose)
     project="${1:-}"
     [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "usage: prod compose <project> 'prompt' [lyrics.txt] [KEY=VALUE...]" >&2; exit 2; }
