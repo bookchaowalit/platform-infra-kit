@@ -26,6 +26,7 @@ import shutil
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 KEY_FILE = pathlib.Path(
@@ -34,6 +35,22 @@ KEY_FILE = pathlib.Path(
 LEDGER = pathlib.Path("~/.local/state/prod/cloud.tsv").expanduser()
 SHARE = pathlib.Path("~/.local/bin/prod-share").expanduser()
 QUEUE = os.environ.get("FAL_QUEUE", "https://queue.fal.run")  # tests point it elsewhere
+LOCAL = {"127.0.0.1", "localhost", "::1"}
+
+
+def checked_url(url, key=False):
+    """url if it is safe to open: https, or http on this machine (the test
+    stand-in). Never file: or another scheme from a reply. key=True (a call
+    that carries the fal key) also needs the queue's own host."""
+    u = urllib.parse.urlsplit(url)
+    ok = u.scheme == "https" or (u.scheme == "http" and u.hostname in LOCAL)
+    if key and ok:
+        ok = u.hostname == urllib.parse.urlsplit(QUEUE).hostname
+    if not ok:
+        sys.exit(f"cloud: refusing to open {url[:120]!r}")
+    return url
+
+
 NO_KEY = (
     "no fal.ai key on WSL. The owner makes one at https://fal.ai/dashboard/keys"
     " (pay as you go) and saves it as ~/.config/prod/fal.env with the line"
@@ -111,12 +128,16 @@ class Cloud:
 
     def _call(self, method, url, body=None):
         data = json.dumps(body).encode() if body is not None else None
-        req = urllib.request.Request(url, data=data, method=method)
+        req = urllib.request.Request(
+            checked_url(url, key=True), data=data, method=method
+        )
         req.add_header("Authorization", f"Key {self.key}")
         if data is not None:
             req.add_header("Content-Type", "application/json")
         for attempt in range(4):
             try:
+                # checked_url: https to the queue host only
+                # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
                 with urllib.request.urlopen(req, timeout=120) as r:
                     return json.loads(r.read() or b"{}")
             except urllib.error.HTTPError as e:
@@ -187,6 +208,8 @@ class Cloud:
 
             dest.write_bytes(base64.b64decode(url.split(",", 1)[1]))
             return dest
+        url = checked_url(url)  # https only: never a file: link from a reply
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
         with urllib.request.urlopen(url, timeout=600) as r, dest.open("wb") as f:
             shutil.copyfileobj(r, f)
         return dest
