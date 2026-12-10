@@ -596,7 +596,15 @@ prod ai upscale poster ... / prod social ...   # push the ones you keep, then as
   in 6 GB.
 - A Thai prompt is put into English first by the clip picker's model
   (Qwen3-4B-Instruct, 4-bit), since SDXL follows English far better; the job
-  log and `gen.txt` show both. `TRANSLATE=0` sends it as written.
+  log and `gen.txt` show both. `TRANSLATE=0` sends it as written. The small
+  model gets colours and Thai things wrong (สีส้ม came out pink or yellow,
+  ตุ๊กตุ๊ก a rickshaw, ส้มตำ a pineapple salad), so those in the prompt are
+  handed to it with their English (`GLOSSARY` and `COLOURS` in `prod_gen.py`;
+  add a word there when one keeps coming out wrong). The same goes for
+  `prod video` and `prod ai edit`. An example in the instructions ("แมวส้ม is
+  an orange cat") used to put orange cats in pictures that had none:
+  "โคมลอยสีส้ม..." gave a golden-orange cat by a lake, a floating market got
+  "an orange cat sitting on the boat".
 - `COUNT=4` pictures per prompt (1-8), each from its own seed: seed, seed+1 ...
   `SEED=42` repeats a picture exactly with the same settings; without it a
   random start seed is chosen and written in `gen.txt` and in each PNG
