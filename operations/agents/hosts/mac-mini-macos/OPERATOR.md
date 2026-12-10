@@ -115,6 +115,10 @@ in-betweens on the GPU.
 `prod motion <project> [MOVE=push,left,orbit] [ASPECT=9:16] [LOOP=1]` makes each pushed picture
 move: the camera travels through it in 3D (depth map, 1080p, seconds a clip); `AI=1
 PROMPT='..'` makes the scene itself move (Wan VACE, 480p, about 13 min for 2 s, `--night`).
+`prod mockup <project> [ON=shirt,mug,frame,phone] [FIT=cover|contain]` shows each pushed
+design on a white or black t-shirt, tote, mug, framed poster, wall canvas or phone screen,
+the design's pixels kept; push your own photo with a `<name>_area.png` (white where the
+design goes) to use it too (`KEEP=1` keeps it for later).
 `prod layout <project> [TITLE='..|..'] [SUB=..] [PRICE=..] [CTA=..] [SIZE=post,story,A4]
 [STYLE=overlay|split|frame] [CAROUSEL=1]` lays the pushed pictures out as posters, posts,
 banners or a carousel with Thai text and the brand kit (a `pages.txt` gives each page its
