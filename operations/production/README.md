@@ -58,6 +58,8 @@ prod animate <project> [job-name] [KEY=VALUE...]
                                     # MP4, GIF and sprite sheet from numbered drawings (see below)
 prod model3d <project> [job-name] [KEY=VALUE...]
                                     # a 3D model from a picture of an object (see below)
+prod layout <project> [job-name] [KEY=VALUE...]
+                                    # posters, posts, banners, carousels with Thai text (see below)
 prod voice [<name> <sample> ['what it says']]
                                     # list voices, or make one from a 3-12 s recording
 prod burn <project> <edited.srt|.vtt>... [KEY=VALUE...]
@@ -1297,6 +1299,70 @@ from uv). Everything uses CUDA 12: torch and torchvision from the PyTorch
 puts those wheel libraries on `LD_LIBRARY_PATH`. Models download on first use
 to `~/.cache/prod/models` (Whisper large-v3 3 GB, BiRefNet 1 GB, Real-ESRGAN
 64 MB, checked against its SHA-256).
+
+## Layouts (posters, posts, banners, carousels)
+
+```bash
+prod push fest lantern.jpg                           # one or more pictures
+prod layout fest TITLE='เทศกาลโคมไฟ|ริมน้ำเจ้าพระยา' SUB='ชมโคมลอยนับพันดวง' \
+  PRICE='฿299' CTA='จองบัตรเลย' INFO='15-17 พ.ย. · ท่าเรือมหาราช' SIZE=post,story,wide
+prod layout fest STYLE=split SIZE=square             # picture and a colour panel
+prod layout fest SIZE=A3 TITLE='...'                 # poster: PNG with bleed + print-shop files
+prod push shop shampoo_cutout.png                    # a cut-out from prod ai rmbg
+prod layout shop STYLE=frame TITLE='แชมพูสมุนไพร' PRICE='฿189' CTA='สั่งซื้อ LINE @shop'
+```
+
+- Every picture in the project becomes a design per `SIZE`: `post` (1080x1350),
+  `square`, `story` (1080x1920, text kept out of the top 12 % and bottom 20 %),
+  `wide` (1920x1080), `cover` (1640x624 Facebook page cover, text kept in the
+  middle phones show), `A5`-`A2` (300 dpi, `-l` for landscape) or `WxH` pixels;
+  several at once with commas.
+- `STYLE=overlay` (default): the picture fills the page and the text sits on the
+  calmer side over a dark fade, just strong enough for 4.5:1 contrast. A picture
+  whose shape is far from the page's (a square photo on a wide banner) is not
+  cropped hard: it stays whole on the side away from the text and blends into a
+  blurred copy. `split`: picture and a colour panel; `frame`: the picture inset
+  with rounded corners on a light background.
+- Crops keep faces in the frame (YuNet, as `prod ai reframe`), else the busiest
+  part (`FOCUS=` to choose). A transparent PNG (from `prod ai rmbg`) is placed
+  whole with a soft shadow, which suits product posts.
+- Colours come from the picture: a vivid accent for the price tag, button and
+  line, and a dark panel or light background in its colour family. `ACCENT=`,
+  `BG=` and `COLOR=` (text on pictures) override them; the brand kit's `COLOR`,
+  logo (`LOGO_POS`, `LOGO_SIZE`) and font are used when there is one
+  (`prod brand`). Without a brand font the text is Kanit (Cadson Demak, SIL Open
+  Font License; downloaded once at a pinned commit); characters a brand font
+  lacks (Thai in a Latin font) are drawn in Kanit.
+- `TITLE` breaks Thai lines between words (pythainlp); `|` forces a break, and
+  the tool keeps your breaks while the text stays large. Text shrinks to fit;
+  `layout.txt` warns when it gets too small for a phone or a picture had to be
+  enlarged (run `prod ai upscale` first).
+- Carousel: `CAROUSEL=1` makes all pictures pages of one post in name order, the
+  text on the first page and page dots on every page. For text per page, push a
+  `pages.txt`:
+
+  ```text
+  title: 3 เหตุผล|ที่ต้องมางานนี้
+  sub: ปัดดูต่อ →
+  ---
+  image: lantern.jpg
+  title: 1. โคมลอยนับพันดวง
+  ---
+  image: shampoo_cutout.png
+  style: split
+  title: 2. ของที่ระลึก
+  price: ฿189
+  ---
+  title: 3. เข้าฟรี!
+  cta: ลงทะเบียน bit.ly/xxxx
+  ```
+
+  A block without `image:` is a page of text on the first picture's colours.
+  Files are numbered `01_...`, `02_...` in posting order.
+- Job `<project>/layout`: `<name>_<size>.jpg` (print sizes: `.png` at 300 dpi with
+  3 mm bleed, and `print/` with the CMYK PDF, TIFF and proof from `prod print`),
+  `layout_sheet.jpg` (all designs side by side) and `layout.txt`. No GPU; a few
+  seconds a design.
 
 ## Print files (posters, cards)
 

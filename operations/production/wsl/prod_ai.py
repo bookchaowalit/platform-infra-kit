@@ -67,6 +67,9 @@
   prod-ai animate <folder> <out>  2D animation from numbered drawings: MP4, GIF,
                                   sprite sheet (prod_animate.py; FPS=12, TWEEN=1-4
                                   in-betweens by RIFE, LOOP=1|0|pingpong, BG, WIDTH)
+  prod-ai layout  <folder> <out>  posters, posts, banners and carousels from
+                                  pictures and Thai text (prod_layout.py; TITLE,
+                                  SUB, PRICE, CTA, INFO, SIZE=post, STYLE=overlay)
   prod-ai model3d <input> <out>   a 3D model from one picture of an object
                                   (TripoSR; prod_model3d.py; TEXTURE=1024,
                                   DETAIL=256, FILL=0.85, CUTOUT=1, TURN=120)
@@ -1318,6 +1321,7 @@ TOOLS = {
     "compose": lambda src, out: __import__("prod_compose").compose(src, out),
     "print": lambda src, out: __import__("prod_print").print_files(src, out),
     "model3d": lambda src, out: __import__("prod_model3d").model3d(src, out),
+    "layout": lambda src, out: __import__("prod_layout").layout(src, out),
     "sketch": lambda src, out: __import__("prod_sketch").sketch(src, out),
     "lineart": lambda src, out: __import__("prod_sketch").lineart(src, out),
     "animate": lambda src, out: __import__("prod_animate").animate(src, out),
