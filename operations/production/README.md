@@ -44,7 +44,7 @@ prod log <job-name>                 # job log so far
 prod cancel <job-name>              # stop a waiting, scheduled or running job
 prod first <job-name>               # move a waiting or scheduled job to the front of the queue
 prod resume [job]                   # continue a stopped .blend frame range (default: latest)
-prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|edit|product|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]
+prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|edit|product|i2v|lipsync|lora|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]
                                     # AI, audio or video tool over ~/art/inbox/<project> (see below)
 prod tts <project> <script.txt>... [VOICE=name] [SPEED=0.85] [KEY=VALUE...]
                                     # Thai voice-over from text (see below)
@@ -312,6 +312,9 @@ like any other job, and uploads to R2.
 | `dub` | The speech of each video or audio file in another language, in the speaker's own voice, over the original music and sounds (see "Dubbing into another language") | `TO=en`, `FROM=auto`, `VOICE=`, `MIX=replace`, `MAXSPEED=1.25`, `MODEL=large-v3`, `SEED` | `<name>_<TO>.mp4` (or `.wav`), `<name>_<TO>.srt`, `<name>_<TO>_voice.wav`, `<name>_<TO>.txt`, `dub.txt` |
 | `edit` | Change part of each pushed picture, or make it bigger (see "Editing pictures") | `EXTEND=9:16`, `MASK='the car'`, `BOX=x1,y1,x2,y2`, `PROMPT`, `STRENGTH=0.99`, `COUNT=2`, `POS=center`, `GROW=2`, `THRESHOLD=0.4`, `SEED` | `<name>_extend_<seed>.png`, `<name>_edit_<seed>.png` or `<name>_erase.png`, `<name>_mask.png`, `edit.txt` |
 | `product` | Each product photo put into a new scene from a prompt: background taken away (BiRefNet), product placed on a new canvas, the scene drawn around it by SDXL inpainting, then the product's own pixels put back (see "Products in a new scene") | `PROMPT` (required), `ASPECT=1:1`, `SIZE=0.6`, `POS=bottom`, `SHADOW=0.5`, `SCALE=1` (or `2`), `COUNT=2`, `SEED`, `STEPS=30`, `CFG=7`, `NEG`, `RMBG_MODEL` | `<name>_scene_<seed>.png`, `<name>_cutout.png`, `product.jpg`, `product.txt` |
+| `i2v` | Each picture made into a 5 or 10 s clip, the picture as the first frame and `PROMPT` saying what moves; **cloud** (fal.ai: Kling 2.5 Turbo Pro or Wan 2.2), see "Cloud tools" | `PROMPT` (required), `SECONDS=5` (or `10`), `MODEL=kling` (or `wan`, `wan480`), `END=<picture>`, `NEG`, `SEED` (wan), `CLOUD_MAX=2` | `<name>_i2v.mp4`, `i2v.txt` |
+| `lipsync` | A face's mouth moved to fit a pushed voice (a video, or a still face picture, plus `<same name>.wav`); **cloud** (fal.ai: LatentSync or sync.so 2.0) | `MODEL=latentsync` (or `sync`), `CLOUD_MAX=2` | `<name>_lipsync.mp4`, `lipsync.txt` |
+| `lora` | Teaches the picture model one product, person or look from 4-60 pushed pictures (captions from `<name>.txt`); **cloud** (fal.ai FLUX.1 dev LoRA trainer); then `prod gen ... LORA=<name>` | `NAME` (required), `STYLE=1`, `WORD=`, `STEPS=1000`, `REPLACE=1`, `CLOUD_MAX=2` | `<NAME>.safetensors`, `lora.txt`; kept in `~/art/loras/<NAME>/` on WSL |
 | `gen` | New pictures from a text prompt (`prod gen`, see below) | `PROMPT`, `COUNT=4`, `ASPECT=1:1`, `STEPS=30`, `CFG=6.5`, `SEED`, `NEG`, `TRANSLATE=0` | `<words>_<seed>.png`, `gen.txt` |
 | `video` | Short video clips from a text prompt (`prod video`, see below) | `PROMPT`, `SECONDS=2`, `ASPECT=16:9`, `COUNT=1`, `STEPS=30`, `CFG=5`, `SEED`, `NEG`, `TRANSLATE=0` | `<words>_<seed>.mp4`, `video.txt` |
 | `captions` | Animated captions burned into each video: short lines, the spoken word in colour (Whisper word times, Thai cut into words by PyThaiNLP); an edited `<name>.srt` in the project is used instead | `STYLE=karaoke` (or `pop`, `word`), `POS=bottom`, `COLOR=#FFD400`, `SIZE=1`, `MAXCHARS=16` (tall) / `30` (wide), `WORDS=5`, `BRAND=` | `<name>_captions.mp4`, `<name>.srt`, `<name>.vtt` |
@@ -322,7 +325,7 @@ like any other job, and uploads to R2.
 | `text` | What is said in each video, one numbered phrase per line with its time, to edit; then `prod textcut` cuts the video to match (see "Editing a video by its text") | `SUB_LANG=th`, `MODEL=large-v3` (`large-v3-turbo` faster) | `<name>_text.txt`; `_<name>_words.json` in the project folder |
 | `assemble` | The project's clips (and pictures) joined into one video: brand intro/outro or logo cards, lower thirds, cross-fades, one size and frame rate, even loudness | `order.txt`, `ASPECT=auto`, `RES=1080`, `FIT=blur`, `XFADE=0.3`, `TRANSITION=fade`, `TITLE`, `NAME`, `INTRO=0`, `OUTRO=0`, `STILL=4`, `LUFS=-14`, `BRAND=` | `<project>_edit.mp4`, `chapters.txt`, `edit.txt` |
 | `upscale` | 4x sharper images, Real-ESRGAN x4plus (fp16, tiled) | `SCALE=2`, `TILE=384` (lower if the GPU runs out of memory) | `<name>_x4.png` |
-| `rmbg` | Transparent cut-out, rembg BiRefNet (onnxruntime on CUDA) | `RMBG_MODEL=isnet-general-use` (smaller, faster) | `<name>_cutout.png` |
+| `rmbg` | Transparent cut-out, rembg BiRefNet (onnxruntime on CUDA); videos frame by frame (see "Video without its background") | `RMBG_MODEL=isnet-general-use` (smaller, faster; the default for videos); videos: `BG=#00B140` (or `blur`, or a picture or video in the project), `SMOOTH=0.4` | `<name>_cutout.png`; videos: `<name>_alpha.mov` (ProRes 4444 with alpha), `<name>_matte.mp4`, `<name>_bg.mp4` (with `BG`), `<name>_check.jpg` |
 | `denoise` | Less background noise in speech (ffmpeg: 80 Hz high-pass, `afftdn` that follows the noise floor, a soft gate for the pauses), then even loudness | `NR=12` dB (6 gentle - 30 strong), `LUFS=-14` (`off`: keep the level) | `<name>_clean.wav`, or the video with its sound cleaned |
 | `loudness` | Even loudness only: one gain to the target and a -1 dBTP limiter (no compression) | `LUFS=-14` (`-16` podcasts, `-23` broadcast) | `<name>_loud.wav`, or the video |
 | `smooth` | Smoother motion: new in-between frames, RIFE v4.26 (fp16); no blend across scene cuts | `FPS=60` (up to 240; `59.94` works), `SLOW=2` (4, 8) slow motion instead, `SCENE=0.12` (`0`: never treat as a cut) | `<name>_60fps.mp4`, `<name>_slow2x.mp4` |
@@ -837,6 +840,102 @@ prod pull soap/product                          # soap_scene_<seed>.png, product
   the model drew a pump on top of the bottle's cap: it extends the product
   past its edge now and then (the product's own pixels stay; pick another
   version or `SEED`).
+
+### Video without its background
+
+```bash
+prod push talk ~/Movies/interview.mp4 ~/Pictures/studio.jpg
+prod ai rmbg talk                       # interview_alpha.mov (ProRes 4444 with alpha) for Final Cut Pro
+prod ai rmbg talk BG=studio.jpg         # also interview_bg.mp4: the person over studio.jpg
+prod ai rmbg talk BG=blur               # ... over its own background, blurred
+prod ai rmbg talk BG='#00B140'          # ... over green (for editors without alpha)
+prod ai rmbg talk CLOUD=1               # matte made on fal.ai: the GPU is busy, or a long video
+```
+
+- `prod ai rmbg` takes videos as well as pictures. Every frame goes through
+  the same BiRefNet model as a picture (`prod_vmatte.py`). Where the picture
+  hardly changes from the frame before, the matte is mixed with the last one
+  (`SMOOTH=0.4`, 0 to 0.8), so still edges do not flicker and moving ones stay
+  sharp.
+- Per video: `<name>_alpha.mov` (ProRes 4444 with transparency and the
+  original sound; Final Cut Pro, Premiere and DaVinci read it),
+  `<name>_matte.mp4` (white = kept, for editors that take a separate matte),
+  `<name>_bg.mp4` with `BG=`, and `<name>_check.jpg`, four frames over a
+  checkerboard to look at the edges. A `BG` video is looped or cut to length;
+  a `BG` picture or video is pushed into the same project and is not cut out
+  itself.
+- Videos use IS-Net on the GPU by default: about 4 frames a second for
+  1080x1920 (8 s in about a minute). Its edges are rougher than the pictures'
+  BiRefNet: on people it can leave faint bits of the background and keeps what
+  they sit at. `RMBG_MODEL=birefnet-general` gives finer hair and edges at
+  about 10 seconds a frame (it does not fit the 6 GB card; queue it with
+  `--night`), or use `CLOUD=1`. The H.264 outputs are encoded on the CPU so
+  the GPU memory stays with the model.
+- `CLOUD=1` sends the video to fal.ai (BEN v2 video, $0.001 a megapixel: about
+  $0.50 for 8 s of 1080x1920 at 30 fps; see "Cloud tools"); the job does not
+  wait for the GPU and writes the same files (2.3 frames a second on the CPU
+  for 1080x1920).
+- Test: a 1080x1920 8 s render (240 frames) in 62 s and a 480x832 talking
+  clip (33 frames) in 6 s, with a picture as the new background; ProRes alpha,
+  matte and new-background videos with the original sound.
+
+### Cloud tools (fal.ai)
+
+Some work needs a bigger GPU than the RTX 3050: a picture made into video,
+lip-sync, training a LoRA. These run on [fal.ai](https://fal.ai) and are paid
+per use; the same helper (`prod_cloud.py`) is the backup for a local tool when
+the GPU is busy (`prod ai rmbg ... CLOUD=1`).
+
+```bash
+# once, on WSL (the owner makes the key at https://fal.ai/dashboard/keys and adds credit):
+install -m 600 /dev/null ~/.config/prod/fal.env && nano ~/.config/prod/fal.env   # FAL_KEY=...
+
+prod push shop bottle.jpg
+prod ai i2v shop PROMPT='slow push in, light moving across the glass'      # $0.35 for 5 s (Kling)
+prod ai i2v shop PROMPT='ภาพหมุนรอบขวดช้าๆ' MODEL=wan480 SECONDS=10         # $0.40, cheaper and open
+prod push host host.mp4 host.wav        # a talking video (or a face picture) and the new voice
+prod ai lipsync host                    # host_lipsync.mp4, $0.20 up to 40 s
+prod push mybottle ~/Pictures/bottle/*.jpg                                  # 10-20 photos of it
+prod ai lora mybottle NAME=mybottle     # $2, about 5 minutes; kept in ~/art/loras/mybottle
+prod gen ads 'MYBOTTLE on a beach at sunset' LORA=mybottle ASPECT=9:16      # about $0.04 a picture
+```
+
+- The key is read from `~/.config/prod/fal.env` only (never from a job
+  setting, which is saved with the job), and never printed. With no key, a
+  cloud job stops with how to make one.
+- Inputs go to the private R2 bucket under `_cloud/<random>/` and fal gets a
+  link that works for one hour; the copies are deleted when the job ends.
+  Results are downloaded into the job's folder and go to R2 with the job.
+- Money: every call prints its estimate from fal's price list before it is
+  sent and is written to `~/.local/state/prod/cloud.tsv` (time, job, model,
+  dollars, request id). A job stops before it would pass `CLOUD_MAX=2`
+  dollars; `CLOUD_MAX=5` raises it for one job. Prices used: Kling 2.5 Turbo
+  Pro $0.35 for 5 s, $0.07 a second more; Wan 2.2 $0.08 a second at 720p,
+  $0.04 at 480p; LatentSync $0.20 up to 40 s, then $0.005 a second; sync.so
+  2.0 $3 a minute; LoRA training $2 per 1000 steps; FLUX.1 dev with a LoRA
+  $0.035 a megapixel; BEN video $0.001 a megapixel.
+- Cloud jobs do not wait for the GPU: `prod` adds `GPU=0` for `i2v`,
+  `lipsync`, `lora`, `gen LORA=` and `rmbg CLOUD=1`, and `prod-run` starts
+  those at once. A Thai prompt still needs the GPU for the language model
+  that puts it into English; such a job takes the GPU only for that and says
+  so (an English prompt never waits).
+- `i2v`: the picture is the first frame; `END=<picture>` (pushed too) is the
+  last. `MODEL=kling` moves best; `wan` and `wan480` are the open Wan 2.2
+  A14B (`SEED` repeats a clip). No sound.
+- `lipsync`: the voice is `<same name>.wav|.mp3|.m4a`, or one voice file for
+  every video. A face picture is made into a still video as long as the
+  voice first. A video shorter than the voice plays forwards and backwards.
+- `lora`: 4-60 pictures of one product, person or look (10-20 from different
+  sides and light is better); `<picture>.txt` is that picture's caption.
+  `WORD` (default: `NAME` in capitals) calls it up in a prompt and is added
+  when missing. `STYLE=1` learns a look instead of a thing. Pictures come
+  from FLUX.1 dev, not SDXL: the LoRA is made for it. `STRENGTH=1` (0.3-1.5)
+  in `prod gen`.
+- Tested without spending: a stand-in for fal's queue API on WSL took every
+  request, downloaded each input from its R2 link (the exact file sizes
+  arrived) and answered with sample files; all five paths, the budget stop,
+  a wrong or missing key and the R2 clean-up worked. The first real run with
+  a key is still to come.
 
 ### Video from a prompt
 
@@ -1814,7 +1913,7 @@ Scripts, from this folder:
 install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-music wsl/prod-footage wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/prod-post wsl/prod-gallery wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
 install -D -m 644 wsl/gallery.html -t ~/.local/share/prod/                                                    # on WSL
-install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_music.py wsl/prod_captions.py wsl/prod_gen.py wsl/prod_edit.py wsl/prod_product.py wsl/prod_dub.py wsl/prod_dubvoice.py wsl/prod_grade.py wsl/prod_video.py wsl/prod_jumpcut.py wsl/prod_broll.py wsl/prod_face.py wsl/prod_stems.py wsl/prod_textcut.py wsl/prod_assemble.py wsl/prod_qc.py wsl/prod_footage.py wsl/prod_tts.py wsl/prod_print.py wsl/prod_compose.py wsl/prod_compose_run.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh wsl/jobs/footage.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
+install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_music.py wsl/prod_captions.py wsl/prod_gen.py wsl/prod_edit.py wsl/prod_product.py wsl/prod_vmatte.py wsl/prod_cloud.py wsl/prod_i2v.py wsl/prod_lipsync.py wsl/prod_lora.py wsl/prod_dub.py wsl/prod_dubvoice.py wsl/prod_grade.py wsl/prod_video.py wsl/prod_jumpcut.py wsl/prod_broll.py wsl/prod_face.py wsl/prod_stems.py wsl/prod_textcut.py wsl/prod_assemble.py wsl/prod_qc.py wsl/prod_footage.py wsl/prod_tts.py wsl/prod_print.py wsl/prod_compose.py wsl/prod_compose_run.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh wsl/jobs/footage.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
 install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer prod-post.timer   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```

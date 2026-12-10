@@ -143,6 +143,16 @@ PROMPT (`STRENGTH=0.75` keeps its shape); a `<name>_mask.png` shows what changed
 `prod video <project> 'prompt' [SECONDS=2] [ASPECT=16:9|9:16|1:1] [SEED=n]` makes a short clip
 from a prompt (Wan2.1 1.3B on the GPU, no sound); slow (about 10 min for 2 s, 26 min for 5 s),
 so queue long ones with `--night`.
+`prod ai rmbg` also takes videos: `<name>_alpha.mov` (ProRes 4444 with transparency for
+Final Cut Pro), `BG=<picture>|blur|#00B140` for a new background.
+Cloud tools on fal.ai (paid per use; key in `~/.config/prod/fal.env` on WSL, made by the
+owner; they skip the GPU queue): `prod ai i2v <project> PROMPT='..'` makes each picture
+a 5-10 s clip ($0.35 per 5 s), `prod ai lipsync <project>` moves a face's mouth to a pushed
+voice ($0.20 up to 40 s), `prod ai lora <project> NAME=..` teaches the picture model a
+product or look from 10-20 photos ($2), then `prod gen ... LORA=<name>`; `prod ai rmbg ...
+CLOUD=1` is the cloud backup for video cut-out. Each job prints its estimate and stops above
+`CLOUD_MAX=2` dollars. Spending is the owner's call: say the estimate and run a cloud job
+only when the owner asked for that work.
 `prod ai grade <project> [LUT=film|teal-orange|..|<name>] [MATCH=ref.jpg|first] [STRENGTH=0.6]`
 puts one colour look over the pushed clips and pictures, or matches their colours to a reference
 (`<name>_graded`, a `.cube` for Final Cut Pro, `grade.jpg` before | after); `prod lut add <file.cube>`

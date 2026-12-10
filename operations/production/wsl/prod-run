@@ -24,7 +24,8 @@
 # Jobs take turns on the GPU: a job waits while another one renders (lock
 # ~/.cache/prod/gpu.lock). Waiting jobs start in order: --first jobs before the
 # others, then the oldest first. A running job is never stopped. prod-status shows
-# the queue.
+# the queue. Jobs that only call cloud models (GPU=0, set by prod for i2v,
+# lipsync, lora, gen LORA= and rmbg CLOUD=1) start without waiting.
 # Queue options:
 #   --first        jump the queue (starts as soon as the GPU is free)
 #   --night        start only inside the night window, NIGHT=01:00-07:00 by default
@@ -287,6 +288,7 @@ while :; do
   fi
   if ready; then
     [ "$cur" = waiting ] || { set_state waiting; cur=waiting; }
+    if [ "${GPU:-1}" = 0 ]; then echo "cloud job: starts without waiting for the GPU"; break; fi
     if my_turn && flock -n 9; then break; fi
     [ "$said" = wait ] || { echo "waiting for the GPU (another job is running or ahead in the queue)"; said=wait; }
   else
