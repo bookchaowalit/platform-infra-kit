@@ -44,7 +44,7 @@ prod log <job-name>                 # job log so far
 prod cancel <job-name>              # stop a waiting, scheduled or running job
 prod first <job-name>               # move a waiting or scheduled job to the front of the queue
 prod resume [job]                   # continue a stopped .blend frame range (default: latest)
-prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|stems|text|assemble|edit|dub|grade> <project> [job-name] [KEY=VALUE...]
+prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|face|stems|text|assemble|edit|dub|grade> <project> [job-name] [KEY=VALUE...]
                                     # AI, audio or video tool over ~/art/inbox/<project> (see below)
 prod tts <project> <script.txt>... [VOICE=name] [SPEED=0.85] [KEY=VALUE...]
                                     # Thai voice-over from text (see below)
@@ -119,7 +119,7 @@ On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
 - `prod-post <job>`, `auth`, `channels`, `list`, `cancel`, `--tick`: posts a
   social job straight to the Instagram, Facebook, YouTube and TikTok APIs (see
   below); `prod-post.timer` runs `--tick` every minute to send scheduled posts.
-- `prod-ai <subs|upscale|rmbg|denoise|loudness|tts|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|stems|text|assemble|gen> <file|folder> <out>`:
+- `prod-ai <subs|upscale|rmbg|denoise|loudness|tts|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|face|stems|text|assemble|gen> <file|folder> <out>`:
   AI, audio and video tools (see below), `prod-ai voice <sample> <folder>` makes a voice,
   usually started as job `~/.local/share/prod/jobs/ai.sh` (`TOOL=`, `PROJECT=`).
   `ai-setup` installs or updates them; `ai-setup --check` shows versions and GPU.
@@ -305,6 +305,7 @@ like any other job, and uploads to R2.
 | `video` | Short video clips from a text prompt (`prod video`, see below) | `PROMPT`, `SECONDS=2`, `ASPECT=16:9`, `COUNT=1`, `STEPS=30`, `CFG=5`, `SEED`, `NEG`, `TRANSLATE=0` | `<words>_<seed>.mp4`, `video.txt` |
 | `captions` | Animated captions burned into each video: short lines, the spoken word in colour (Whisper word times, Thai cut into words by PyThaiNLP); an edited `<name>.srt` in the project is used instead | `STYLE=karaoke` (or `pop`, `word`), `POS=bottom`, `COLOR=#FFD400`, `SIZE=1`, `MAXCHARS=16` (tall) / `30` (wide), `WORDS=5`, `BRAND=` | `<name>_captions.mp4`, `<name>.srt`, `<name>.vtt` |
 | `jumpcut` | Talking video with the pauses and filler words cut out (Silero voice detection for the pauses, Whisper `large-v3-turbo` word times for เอ่อ/อ่า/อืม/um/uh); picture and sound cut at the same frames | `GAP=0.4`, `PAD=0.12`, `FILLERS=1`, `WORDS='แบบว่า|คือแบบ'`, `SUB_LANG=th`, `MODEL=large-v3-turbo` | `<name>_cut.mp4`, `<name>_cuts.txt` |
+| `face` | Sharper, cleaner faces in each picture: YuNet finds them, GFPGAN v1.4 (TencentARC, Apache-2.0) redraws each one, and it goes back with a soft edge (see "Repairing faces") | `STRENGTH=0.8`, `SCALE=1` (or `2`, `4`: Real-ESRGAN first), `MINFACE=24` | `<name>_face.png`, `<name>_face_compare.jpg`, `face.txt` |
 | `stems` | Each song or video split into the voice (singing or speech) and the music, Demucs (Meta, MIT; see "Voice and music apart") | `STEMS=2` (or `4`: drums, bass, other; `6`: also guitar, piano), `QUALITY=fast` (or `best`) | `<name>_vocals.wav`, `<name>_music.wav` (and each instrument), for video `<name>_vocals.mp4`, `<name>_music.mp4`; `stems.txt` |
 | `text` | What is said in each video, one numbered phrase per line with its time, to edit; then `prod textcut` cuts the video to match (see "Editing a video by its text") | `SUB_LANG=th`, `MODEL=large-v3` (`large-v3-turbo` faster) | `<name>_text.txt`; `_<name>_words.json` in the project folder |
 | `assemble` | The project's clips (and pictures) joined into one video: brand intro/outro or logo cards, lower thirds, cross-fades, one size and frame rate, even loudness | `order.txt`, `ASPECT=auto`, `RES=1080`, `FIT=blur`, `XFADE=0.3`, `TRANSITION=fade`, `TITLE`, `NAME`, `INTRO=0`, `OUTRO=0`, `STILL=4`, `LUFS=-14`, `BRAND=` | `<project>_edit.mp4`, `chapters.txt`, `edit.txt` |
@@ -412,6 +413,34 @@ prod pull talk1/jumpcut                      # talk_cut.mp4 and talk_cuts.txt
 - `<name>_cuts.txt` lists every cut with its time in the original and why
   (`pause`, `word "อืม"`, `short sound, no word`), to find a cut that went too
   far. Run `captions` or `subs` on the cut video afterwards, not before.
+
+### Repairing faces
+
+```bash
+prod push old1 ~/Pictures/old-photo.jpg ~/Pictures/group.png
+prod ai face old1                            # faces sharper, picture the same size
+prod ai face old1 SCALE=4                    # a small or old photo: 4x bigger too
+prod ai face old1 STRENGTH=0.5               # gentler: keep more of the real skin
+prod pull old1/face
+```
+
+- YuNet (OpenCV) finds every face and its eyes, nose and mouth; each face is
+  turned upright into a 512x512 crop, GFPGAN v1.4 redraws it, and it goes
+  back in place with a soft oval edge. Nothing outside the faces changes
+  (with `SCALE=2` or `4` the whole picture is first enlarged with Real-ESRGAN,
+  as `prod ai upscale`).
+- `STRENGTH` mixes the redrawn face with the original: `1` is GFPGAN alone,
+  `0.5` keeps more of the real skin and likeness.
+- `<name>_face_compare.jpg` shows each face before | after; `face.txt` lists
+  the faces found and their width. Faces narrower than `MINFACE=24` px are
+  left alone (too little to go on); a picture with no face is skipped.
+- GFPGAN redraws: on a small or blurred face it invents detail that looks
+  right but is a guess (a slightly different eye shape, smoother skin, fewer
+  wrinkles). Check the compare sheet before using it for a real person, and
+  say so if it is a client's photo. Measured 2026-12-10 on a portrait shrunk
+  to a quarter and blurred: `SCALE=4` gave sharp eyes, brows and skin close
+  to the original in 1 s; a sharp picture only gets slightly crisper.
+- Pictures only, not video.
 
 ### Voice and music apart (stems)
 
@@ -1500,7 +1529,7 @@ Scripts, from this folder:
 install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-music wsl/prod-footage wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/prod-post wsl/prod-gallery wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
 install -D -m 644 wsl/gallery.html -t ~/.local/share/prod/                                                    # on WSL
-install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_music.py wsl/prod_captions.py wsl/prod_gen.py wsl/prod_edit.py wsl/prod_dub.py wsl/prod_dubvoice.py wsl/prod_grade.py wsl/prod_video.py wsl/prod_jumpcut.py wsl/prod_stems.py wsl/prod_textcut.py wsl/prod_assemble.py wsl/prod_qc.py wsl/prod_footage.py wsl/prod_tts.py wsl/prod_print.py wsl/prod_compose.py wsl/prod_compose_run.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh wsl/jobs/footage.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
+install -D -m 644 wsl/prod_ai.py wsl/prod_clips.py wsl/prod_reframe.py wsl/prod_rife.py wsl/prod_thumb.py wsl/prod_music.py wsl/prod_captions.py wsl/prod_gen.py wsl/prod_edit.py wsl/prod_dub.py wsl/prod_dubvoice.py wsl/prod_grade.py wsl/prod_video.py wsl/prod_jumpcut.py wsl/prod_face.py wsl/prod_stems.py wsl/prod_textcut.py wsl/prod_assemble.py wsl/prod_qc.py wsl/prod_footage.py wsl/prod_tts.py wsl/prod_print.py wsl/prod_compose.py wsl/prod_compose_run.py -t ~/.local/share/prod/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh wsl/jobs/footage.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
 install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer prod-post.timer   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```
