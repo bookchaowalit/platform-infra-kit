@@ -46,7 +46,7 @@ on stdin.
 | `prod-storage` | WSL | `prod-storage.service` (user) | 50 |
 | `mc-world-backup` | beelink | `mc-backup-pull.service` (22:00 UTC): fails when VM 130's newest world backup is 12 h old or more (`../mc-backup-pull/`) | 26 |
 | `neon-standby` | beelink | `neon-standby.service` (21:00 UTC): restores new Neon dumps into CT 150 and checks row counts; fails on a bad target or while the standby is promoted (`../neon-standby/`) | 26 |
-| `platform-config-backup` | WSL | `platform-config-backup.service` (user, 02:10 local): encrypted export of Infisical secrets, Railway and Cloudflare settings; fails on a failed part or a count below 80 % of the night before (`../platform-config-backup/`) | 50 |
+| `platform-config-backup` | WSL | `platform-config-backup.service` (user, 02:10 local): encrypted export of Infisical secrets, Railway, Cloudflare, Vercel and Render settings; fails on a failed part or a count below 80 % of the night before (`../platform-config-backup/`) | 50 |
 | `solo-empire-snapshot` | WSL | `solo-empire-snapshot.service` (user, from the hub) via the drop-in `solo-empire-snapshot-heartbeat.conf` | 50 |
 
 WSL jobs get 50 h because the machine may be off for a day.

@@ -9,6 +9,12 @@
 #                        replicas, restart policy) and the variables of every service
 #   cloudflare.json.age  DNS zones (BIND export + records), Workers (settings and bindings, cron
 #                        triggers, custom domains, routes), R2 buckets (CORS, lifecycle rules)
+#   vercel.json.age      every project of the Vercel team: settings (framework, build, root dir, Git
+#                        link), domains, env vars (values of "sensitive" ones cannot be read back by
+#                        anyone: name and targets only, the value is in Infisical), account domains
+#   render.json.age      every Render service (settings, env vars, secret files, custom domains), env
+#                        groups, Postgres and Key Value instances. Needs RENDER_API_KEY in Infisical
+#                        /render; without it the part is skipped with a warning (not a failure)
 #
 # Each file is age-encrypted to the database-backup key (AGE_RECIPIENT, Infisical /db-backup), so
 # it opens without Infisical: the owner's offline copy of that key, or CT 150 on beelink.
@@ -29,7 +35,7 @@ RAILWAY_WORKSPACE=${RAILWAY_WORKSPACE:-b98db09f-4d8f-4cb5-a4cc-2340f8381662}  # 
 CF_SKIP_BUCKETS=${CF_SKIP_BUCKETS:-nexatech-gitlab-backup}                  # company data
 INFISICAL=${INFISICAL:-$HOME/.local/bin/infisical}
 LINKS=${LINKS:-$HOME/.cache/platform-config-backup/railway-links}
-PARTS=" ${PARTS:-infisical railway cloudflare} "   # PARTS=railway runs one part (manual checks)
+PARTS=" ${PARTS:-infisical railway cloudflare vercel render} "   # PARTS=railway runs one part (manual checks)
 
 log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 # shellcheck source=/dev/null
@@ -240,6 +246,123 @@ else
 fi
 rm -f "$work/cloudflare.json"
 
+# ---- Vercel ------------------------------------------------------------------------------------
+vercel_export() {
+  "$INFISICAL" run --projectId "$INFISICAL_PROJECT_ID" --silent --env dev --path /vercel -- bash -s <<'VC'
+set -uo pipefail
+t="teamId=$VERCEL_TEAM_ID"
+api() { curl -fsS --max-time 60 --retry 2 -H "Authorization: Bearer $VERCEL_TOKEN" "https://api.vercel.com$1"; }
+printf '[]' >"$TMPDIR/vp.json"
+until=""
+while :; do
+  r=$(api "/v10/projects?$t&limit=100${until:+&until=$until}") || exit 1
+  jq -c --argjson add "$(jq -c '[.projects[].id]' <<<"$r")" '. + $add' "$TMPDIR/vp.json" >"$TMPDIR/vp.tmp" && mv "$TMPDIR/vp.tmp" "$TMPDIR/vp.json"
+  until=$(jq -r '.pagination.next // empty' <<<"$r")
+  [ -z "$until" ] && break
+done
+printf '{"projects":['
+first=1
+for id in $(jq -r '.[]' "$TMPDIR/vp.json"); do
+  project=$(api "/v9/projects/$id?$t") || exit 1
+  envs=$(api "/v10/projects/$id/env?$t&decrypt=true") || exit 1
+  domains=$(api "/v9/projects/$id/domains?$t&limit=100") || exit 1
+  [ $first = 1 ] || printf ','
+  first=0
+  jq -cn --argjson p "$project" --argjson e "$envs" --argjson d "$domains" \
+    '{project: $p, env: [$e.envs[] | {key, type, target, customEnvironmentIds, gitBranch, comment,
+       value: (if .type == "sensitive" then null else .value end)}], domains: $d.domains}'
+done
+printf '],"domains":'
+api "/v5/domains?$t&limit=100" | jq -c '.domains'
+printf '}\n'
+VC
+}
+
+if [[ "$PARTS" != *" vercel "* ]]; then :
+elif TMPDIR="$work" vercel_export >"$work/vercel.json" 2>/dev/null && jq -e '.projects | length > 0' "$work/vercel.json" >/dev/null; then
+  p=$(jq '.projects | length' "$work/vercel.json")
+  e=$(jq '[.projects[].env | length] | add' "$work/vercel.json")
+  hidden=$(jq '[.projects[].env[] | select(.type == "sensitive")] | length' "$work/vercel.json")
+  if seal vercel.json <"$work/vercel.json"; then
+    counts+=("vercel_projects=$p" "vercel_env=$e")
+    log "OK vercel: $p projects, $e env vars ($hidden sensitive: name only, value in Infisical)"
+  else
+    failed+=("vercel:encrypt")
+  fi
+else
+  log "FAIL vercel: export failed"
+  failed+=("vercel")
+fi
+rm -f "$work"/vercel.json "$work"/vp.json
+
+# ---- Render ------------------------------------------------------------------------------------
+render_export() {
+  "$INFISICAL" run --projectId "$INFISICAL_PROJECT_ID" --silent --env dev --path /render -- bash -s <<'RD'
+set -uo pipefail
+[ -n "${RENDER_API_KEY:-}" ] || { printf '{"no_key":true}\n'; exit 0; }
+api() { curl -fsS --max-time 60 --retry 2 -H "Authorization: Bearer $RENDER_API_KEY" -H "Accept: application/json" "https://api.render.com/v1$1"; }
+# Render lists are pages of [{<item>, cursor}]; follow the cursor of the last row.
+all() {
+  local path="$1" sep out='[]' cursor="" page
+  while :; do
+    [[ "$path" == *\?* ]] && sep='&' || sep='?'
+    page=$(api "$path${sep}limit=100${cursor:+&cursor=$cursor}") || return 1
+    out=$(jq -c --argjson p "$page" '. + $p' <<<"$out")
+    [ "$(jq 'length' <<<"$page")" -lt 100 ] && break
+    cursor=$(jq -r '.[-1].cursor // empty' <<<"$page")
+    [ -z "$cursor" ] && break
+  done
+  printf '%s' "$out"
+}
+services=$(all "/services?includePreviews=false") || exit 1
+printf '{"services":['
+first=1
+for id in $(jq -r '.[].service.id' <<<"$services"); do
+  env=$(all "/services/$id/env-vars") || exit 1
+  files=$(all "/services/$id/secret-files") || exit 1
+  domains=$(all "/services/$id/custom-domains") || exit 1
+  [ $first = 1 ] || printf ','
+  first=0
+  jq -cn --argjson s "$services" --arg id "$id" --argjson e "$env" --argjson f "$files" --argjson d "$domains" \
+    '{service: ($s[] | select(.service.id == $id) | .service), env: [$e[].envVar],
+      secret_files: [$f[].secretFile], custom_domains: [$d[].customDomain]}'
+done
+groups=$(all /env-groups) || exit 1
+printf '],"env_groups":['
+first=1
+for g in $(jq -r '.[] | (.envGroup // .).id' <<<"$groups"); do
+  [ $first = 1 ] || printf ','
+  first=0
+  api "/env-groups/$g" || exit 1
+done
+printf ']'
+printf ',"postgres":%s' "$(all /postgres | jq -c '[.[].postgres]')"
+printf ',"key_value":%s}\n' "$(all /key-value | jq -c '[.[].keyValue]')"
+RD
+}
+
+if [[ "$PARTS" != *" render "* ]]; then :
+else
+  render_export >"$work/render.json" 2>/dev/null
+  rc=$?
+  if [ "$rc" = 0 ] && jq -e '.no_key == true' "$work/render.json" >/dev/null 2>&1; then
+    log "SKIP render: no RENDER_API_KEY in Infisical /render (create one in the Render dashboard)"
+  elif [ "$rc" = 0 ] && jq -e '.services | length > 0' "$work/render.json" >/dev/null; then
+    p=$(jq '.services | length' "$work/render.json")
+    e=$(jq '[.services[].env | length] | add' "$work/render.json")
+    if seal render.json <"$work/render.json"; then
+      counts+=("render_services=$p" "render_env=$e")
+      log "OK render: $p services, $e env vars, $(jq '.env_groups | length' "$work/render.json") env groups"
+    else
+      failed+=("render:encrypt")
+    fi
+  else
+    log "FAIL render: export failed"
+    failed+=("render")
+  fi
+fi
+rm -f "$work/render.json"
+
 # ---- Compare with last night, keep 30 days -----------------------------------------------------
 prev=$(find "$OUT" -mindepth 2 -maxdepth 2 -name counts -not -path "$dir/*" 2>/dev/null | sort | tail -n 1)
 for c in "${counts[@]+"${counts[@]}"}"; do
@@ -251,7 +374,7 @@ for c in "${counts[@]+"${counts[@]}"}"; do
     failed+=("shrink:$key")
   fi
 done
-[ "$PARTS" = " infisical railway cloudflare " ] && printf '%s\n' "${counts[@]+"${counts[@]}"}" >"$dir/counts"
+[ "$PARTS" = " infisical railway cloudflare vercel render " ] && printf '%s\n' "${counts[@]+"${counts[@]}"}" >"$dir/counts"
 find "$OUT" -mindepth 1 -maxdepth 1 -type d -name '20??-??-??' -mtime +"$KEEP_DAYS" -exec rm -rf -- {} +
 
 log "DONE failed=${#failed[@]} ${failed[*]+"${failed[*]}"}"
