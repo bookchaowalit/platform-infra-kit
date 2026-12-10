@@ -314,7 +314,7 @@ like any other job, and uploads to R2.
 | `subs` | Subtitles for each video or audio file, faster-whisper `large-v3` (float16 on the GPU, as every tool that listens: int8 spelled Thai worse; int8 only when float16 does not fit) | `SUB_LANG=th` (default; `en`, `auto` ...), `BURN=1` also burns them into the video, `MAXCHARS=38`, `MODEL=large-v3-turbo` | `<name>.srt`, `<name>.vtt`, `<name>_subs.mp4` |
 | `grade` | One colour look over every clip and picture, or their colours matched to a reference (see "Colour grading") | `LUT=film`, `MATCH=ref.jpg\|first`, `STRENGTH=1.0` | `<name>_graded.<ext>`, `<name>_grade.cube`, `grade.jpg` (before \| after), `grade.txt` |
 | `dub` | The speech of each video or audio file in another language, in the speaker's own voice, over the original music and sounds (see "Dubbing into another language") | `TO=en`, `FROM=auto`, `VOICE=`, `MIX=replace`, `MAXSPEED=1.25`, `MODEL=large-v3`, `SEED` | `<name>_<TO>.mp4` (or `.wav`), `<name>_<TO>.srt`, `<name>_<TO>_voice.wav`, `<name>_<TO>.txt`, `dub.txt` |
-| `edit` | Change part of each pushed picture, or make it bigger (see "Editing pictures") | `EXTEND=9:16`, `MASK='the car'`, `BOX=x1,y1,x2,y2`, `PROMPT`, `STRENGTH=0.99`, `COUNT=2`, `POS=center`, `GROW=2`, `THRESHOLD=0.4`, `SEED` | `<name>_extend_<seed>.png`, `<name>_edit_<seed>.png` or `<name>_erase.png`, `<name>_mask.png`, `edit.txt` |
+| `edit` | Change part of each pushed picture, or make it bigger; take a thing out of each pushed video (see "Editing pictures" and "Taking things out of videos") | `EXTEND=9:16`, `MASK='the car'`, `BOX=x1,y1,x2,y2`, `PROMPT`, `STRENGTH=0.99`, `COUNT=2`, `POS=center`, `GROW=2`, `THRESHOLD=0.4`, `SEED`; videos: `WHEN=0-3.5`, `TRACK=0`, `SCENE`, `STATIC`, `FAST=1`, `CLOUD=1`, `STEPS=20` | `<name>_extend_<seed>.png`, `<name>_edit_<seed>.png` or `<name>_erase.png`, `<name>_mask.png`; videos: `<name>_erase.mp4`, `<name>_mask.mp4`, `<name>_check.jpg`; `edit.txt` |
 | `product` | Each product photo put into a new scene from a prompt: background taken away (BiRefNet), product placed on a new canvas, the scene drawn around it by SDXL inpainting, then the product's own pixels put back (see "Products in a new scene") | `PROMPT` (required), `ASPECT=1:1`, `SIZE=0.6`, `POS=bottom`, `SHADOW=0.5`, `SCALE=1` (or `2`), `COUNT=2`, `SEED`, `STEPS=30`, `CFG=7`, `NEG`, `RMBG_MODEL` | `<name>_scene_<seed>.png`, `<name>_cutout.png`, `product.jpg`, `product.txt` |
 | `i2v` | Each picture made into a 5 or 10 s clip, the picture as the first frame and `PROMPT` saying what moves; **cloud** (fal.ai: Kling 2.5 Turbo Pro or Wan 2.2), see "Cloud tools" | `PROMPT` (required), `SECONDS=5` (or `10`), `MODEL=kling` (or `wan`, `wan480`), `END=<picture>`, `NEG`, `SEED` (wan), `CLOUD_MAX=2` | `<name>_i2v.mp4`, `i2v.txt` |
 | `lipsync` | A face's mouth moved to fit a pushed voice (a video, or a still face picture, plus `<same name>.wav`); **cloud** (fal.ai: LatentSync or sync.so 2.0) | `MODEL=latentsync` (or `sync`), `CLOUD_MAX=2` | `<name>_lipsync.mp4`, `lipsync.txt` |
@@ -831,6 +831,59 @@ prod pull car/edit
   CreativeML OpenRAIL++-M), `CIDAS/clipseg-rd64-refined` (0.6 GB,
   Apache-2.0), `Carve/LaMa-ONNX` (0.2 GB, Apache-2.0).
 
+### Taking things out of videos
+
+```bash
+prod push street walk.mp4
+prod ai edit street MASK='คนใส่เสื้อแดง'                 # followed through the clip and taken out
+prod ai edit title BOX=1,79,99,84.5 TRACK=0 WHEN=0-4   # a burned-in title, only while it shows
+prod ai edit logo                                     # with logo_mask.png pushed next to logo.mp4
+prod ai edit street MASK='the man in red' FAST=1      # minutes, not an hour; the fill can smear
+prod ai edit street MASK='the man in red' CLOUD=1     # on fal.ai (VOID), $0.05 for every 6.5 s
+prod pull street/edit                                 # walk_erase.mp4, walk_mask.mp4, walk_check.jpg
+```
+
+- `prod ai edit` takes videos as well as pictures. Without `PROMPT`, the part
+  named by `MASK=`, `BOX=` or a pushed `<name>_mask.png` is taken out of
+  every frame. `EXTEND` and `PROMPT` are for pictures only.
+- The mask: `MASK='words'` is found by CLIPSeg in the frame where it shows
+  best (up to five separate things), and SAM 2.1 follows each one through
+  the clip, forwards and backwards (about 0.7 s a frame on the RTX 3050).
+  `BOX` is followed the same way from its first frame; `TRACK=0` keeps it in
+  place (a logo, a title). A `<name>_mask.png` stays in place. `GROW=2` %
+  widens it; `WHEN=0-3.5` (seconds, `0-3.5,6-7` for two parts) limits it to
+  that time: without it a fixed box is filled in every frame, and where
+  nothing was there the drawing can change what was (checked: after the
+  title had gone, a drawn box turned a gold shape into a different one).
+- The fill, where the camera stands still (measured; `STATIC=1` or `0` to
+  say): each hidden pixel comes from the nearest frame that shows it, the
+  real background at full sharpness. A red ball rolling across a 5 s
+  1080x1920 clip: 100 % from other frames, 2.2 min with the tracking, no
+  trace left.
+- What no frame shows (or everything, when the camera moves) is drawn by
+  Wan2.1 VACE 1.3B in a crop around the hole, about 2.5 s at a time, each
+  piece starting from the end of the last so the fill stays steady; `SCENE='a
+  brick wall'` says what is behind (Thai into English; default: nothing
+  there). Slow: 8 s of 1080x1920 with the title band drawn took 57 min
+  (about 7 min per second of 30 fps video): queue it with `--night`. The
+  result is clean, the glass edge behind the title continued.
+- `FAST=1` fills each frame with LaMa instead: 1.6 min for the same 8 s,
+  but the band came out smeared and soft. Good enough for a small logo in a
+  corner; not for a large area.
+- `CLOUD=1` sends the clip (at most 1280 px) and the mask to fal.ai's VOID
+  (it also takes out shadows and reflections inside the mask), in pieces of
+  up to 197 frames, $0.05 each ($0.10 with `PASS2=1`, steadier on long
+  clips); the job prints the estimate first and keeps to `CLOUD_MAX`. Its
+  drawing goes back into the full-size frames.
+- Only the masked pixels change; the rest of each frame and the sound are
+  the original's. `<name>_mask.mp4` shows what was taken out in red,
+  `<name>_check.jpg` before | after at three moments. Up to 60 s and about
+  6 GB of frames a video (60 s of 1080p): cut a longer one first.
+- Models: `facebook/sam2.1-hiera-base-plus` (0.3 GB, Apache-2.0, on first
+  use) and the VACE model `prod motion AI=1` uses (Apache-2.0). Faster
+  removal models exist (MiniMax-Remover, ProPainter) but are licensed for
+  non-commercial use only, so they are not used.
+
 ### Products in a new scene
 
 ```bash
@@ -929,6 +982,7 @@ prod gen ads 'MYBOTTLE on a beach at sunset' LORA=mybottle ASPECT=9:16      # ab
 prod push promo host.jpg host.txt       # a face and what it says (Thai)
 prod ai talk promo VOICE=me             # host_talk.mp4: voice by prod tts, mouth on fal.ai
 prod ai sfx fx PROMPT='a wooden door creaks open' SECONDS=3                  # 2 takes, about $0.01
+prod ai edit street MASK='the man in red' CLOUD=1    # a thing taken out of a video (VOID), $0.05 for every 6.5 s
 prod ai sfx clip PROMPT='waves on a beach, gulls'   # clip has videos: sound made for each
 ```
 

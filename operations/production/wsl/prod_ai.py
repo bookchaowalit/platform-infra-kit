@@ -40,7 +40,10 @@
                                   ASPECT=1:1, STEPS, CFG, SEED, NEG)
   prod-ai edit    <input> <out>   change part of a picture or make it bigger
                                   (SDXL inpainting, CLIPSeg, LaMa; prod_edit.py;
-                                  EXTEND, MASK, BOX, PROMPT, COUNT=2, POS, GROW)
+                                  EXTEND, MASK, BOX, PROMPT, COUNT=2, POS, GROW);
+                                  videos: the thing taken out of every frame
+                                  (SAM 2.1, Wan VACE; prod_vedit.py; WHEN, TRACK,
+                                  SCENE, FAST=1, CLOUD=1)
   prod-ai product <input> <out>   each product photo put into a new scene from
                                   PROMPT; the product pixels kept (prod_product.py;
                                   ASPECT, SIZE, POS, SHADOW, SCALE, COUNT=2)

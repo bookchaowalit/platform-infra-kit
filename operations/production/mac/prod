@@ -115,6 +115,9 @@
 #                                          MASK (words), BOX (percent) or a pushed
 #                                          <name>_mask.png picks a part, redrawn as PROMPT
 #                                          or erased without one (LaMa). COUNT=2, POS=center
+#                                          Videos: MASK/BOX takes the thing out of every frame
+#                                          (followed; TRACK=0 keeps a box still, WHEN=0-4 in
+#                                          that time; slow, --night; FAST=1, CLOUD=1 quicker)
 #   prod ai product <project> PROMPT='on a marble counter' [ASPECT=1:1] [SIZE=0.6]
 #                                          puts each pushed product photo into a new
 #                                          scene drawn around it (background taken away,
