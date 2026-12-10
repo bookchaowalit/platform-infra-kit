@@ -172,6 +172,9 @@ prod first acme/hero                                # move a queued job to the f
   `prod cancel` drops it (no folder is left). `prod first <job-name>`
   (`prod-run --bump` on WSL) puts a waiting or scheduled job at the front and
   drops its night or time limit.
+- A job name that is already waiting, scheduled or running is refused with
+  "job <name> is already queued or running" (also for `prod resume`); once
+  that job ends the same name starts the next version.
 - Alerts sent inside the night window are quiet: ntfy priority low, Telegram
   without sound. They are still on the phone in the morning.
 - How it works: each waiting job polls every 3 s and takes
