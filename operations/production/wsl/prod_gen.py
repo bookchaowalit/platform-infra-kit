@@ -6,7 +6,8 @@ The prompt comes from PROMPT, or else from the .txt files in the project
 folder (one prompt per line; lines starting with # are skipped). A Thai prompt
 is put into English first by the small language model prod ai clips uses
 (Qwen3-4B, 4-bit), since SDXL understands English best; both are kept in
-gen.txt. Each picture is a PNG named after its prompt, <words>_<seed>.png,
+gen.txt. Colours and Thai things the small model gets wrong (สีส้ม, โคมลอย,
+ตุ๊กตุ๊ก, ส้มตำ ...) are handed to it with their English from GLOSSARY. Each picture is a PNG named after its prompt, <words>_<seed>.png,
 with the prompt, seed and settings stored in the file too.
 
 Settings (prod gen <project> 'prompt' KEY=VALUE):
@@ -53,12 +54,84 @@ NEGATIVE = (
 )
 THAI = re.compile(r"[฀-๿]")
 TRANSLATE_PROMPT = """Rewrite this request for a picture as one English prompt for the Stable Diffusion XL image model.
-Translate each Thai word faithfully (แมวส้ม is an orange cat, not a golden one).
+Translate each Thai word faithfully and keep its exact meaning; do not swap a thing for another.
 Keep every subject, detail, colour, place, mood and style it asks for; add nothing it does not ask for,
 except a few words on lighting and quality if it names none. Write comma-separated phrases, at most 60 words.
 Answer with the English prompt only, no quotes, no other text.
 
 Request: {text}"""
+# English for words the small model got wrong in tests (an example in the
+# instructions instead, "แมวส้ม is an orange cat", put cats in pictures that
+# had none). Colours count as a whole word, with or without สี; the others
+# wherever they appear in the text.
+COLOURS = {
+    "แดง": "red",
+    "ส้ม": "orange",
+    "เหลือง": "yellow",
+    "เขียว": "green",
+    "ฟ้า": "light blue",
+    "น้ำเงิน": "dark blue",
+    "กรมท่า": "navy blue",
+    "ม่วง": "purple",
+    "ชมพู": "pink",
+    "ขาว": "white",
+    "ดำ": "black",
+    "เทา": "gray",
+    "น้ำตาล": "brown",
+    "ครีม": "cream",
+    "ทอง": "gold",
+    "เงิน": "silver",
+}
+GLOSSARY = {
+    "โคมลอย": "floating sky lanterns",
+    "ตุ๊กตุ๊ก": "tuk-tuk (Thai three-wheeled taxi)",
+    "สองแถว": "songthaew (pickup-truck taxi)",
+    "เรือหางยาว": "long-tail boat",
+    "ตลาดน้ำ": "floating market",
+    "ลอยกระทง": "Loy Krathong festival",
+    "กระทง": "krathong (floating banana-leaf basket with candles)",
+    "สงกรานต์": "Songkran water festival",
+    "ชุดไทย": "traditional Thai dress",
+    "มวยไทย": "Muay Thai",
+    "บ้านทรงไทย": "traditional Thai wooden house",
+    "ศาลา": "sala (open Thai pavilion)",
+    "พระธาตุ": "stupa",
+    "เจดีย์": "chedi (stupa)",
+    "ดอย": "mountain",
+    "ทะเลหมอก": "sea of mist",
+    "ข้าวมันไก่": "Hainanese chicken rice",
+    "ส้มตำ": "som tam (green papaya salad)",
+    "ปลาร้า": "fermented fish",
+    "ผัดไทย": "pad thai",
+    "ต้มยำ": "tom yum soup",
+    "ข้าวเหนียวมะม่วง": "mango sticky rice",
+    "ครก": "mortar (for pounding)",
+}
+
+
+def glossary(text):
+    """The GLOSSARY and COLOURS entries in a Thai text, as 'th = en; ...'."""
+    from pythainlp.tokenize import word_tokenize
+
+    hits = {k: v for k, v in GLOSSARY.items() if k in text}
+    for w in word_tokenize(text, engine="newmm"):
+        w = w.strip()
+        key = w[2:] if w.startswith("สี") and w[2:] in COLOURS else w
+        if key in COLOURS:
+            hits[w] = COLOURS[key]
+    return "; ".join(f"{k} = {v}" for k, v in hits.items())
+
+
+def with_glossary(template, text):
+    """The template with a line of word meanings before its last part."""
+    words = glossary(text)
+    if not words:
+        return template
+    head, sep, tail = template.rpartition("\n\n")
+    if not sep:
+        return template
+    words = words.replace("{", "(").replace("}", ")")
+    return f"{head}\n\nSome of its Thai words mean: {words}{sep}{tail}"
 
 
 def env_float(name, default, low, high):
@@ -117,7 +190,8 @@ def translate(items, template=TRANSLATE_PROMPT):
         if not THAI.search(p):
             out.append(p)
             continue
-        en = " ".join(ask(tok, model, template.format(text=p)).split()).strip("\"' ")
+        prompt = with_glossary(template, p).format(text=p)
+        en = " ".join(ask(tok, model, prompt).split()).strip("\"' ")
         if not en or THAI.search(en):
             sys.exit(
                 f"could not put the prompt into English: {p}\n  (answer: {en!r}; write it in English or use TRANSLATE=0)"

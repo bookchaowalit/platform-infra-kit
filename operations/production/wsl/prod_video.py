@@ -48,8 +48,8 @@ NEGATIVE = (  # the model card's list, for Wan's usual faults
     "messy background, three legs, many people in the background, walking backwards"
 )
 VIDEO_PROMPT = """Rewrite this request for a short video clip as one English prompt for the Wan text-to-video model.
-Translate each Thai word faithfully: read compound words whole (แมวส้ม is an orange cat, not a golden one;
-หลังคา is a roof, not a back; ริมทะเล is a seashore).
+Translate each Thai word faithfully: read compound words whole (หลังคา is a roof, not a back;
+ริมทะเล is a seashore); do not swap a thing for another.
 Keep every subject, action, detail, colour, place, mood, style and camera movement it asks for; add nothing
 it does not ask for, except a few words on lighting and how the camera moves if it names none.
 Write one or two plain sentences, at most 60 words.
