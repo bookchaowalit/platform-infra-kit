@@ -105,6 +105,16 @@ makes new music from a description in Thai or English (ACE-Step 1.5 on the GPU, 
 licence; about 15 s per 45 s instrumental take, up to 2 min per 30 s sung): instrumental, or sung
 from a lyrics file (Thai works);
 `.wav` and `.mp3` per take, `ADD=1` also puts them in the music library.
+`prod sketch <project> 'prompt' [COUNT=2] [FOLLOW=loose|strict]` turns each pushed drawing
+(a phone photo of a paper sketch works) into a finished picture that keeps its lines
+(SDXL + a T2I-Adapter on the GPU, Thai prompt works); `prod ai lineart <project>
+[LINES=bold]` makes clean black line art (and a transparent copy) from drawings or pictures.
+`prod animate <project> [FPS=12] [TWEEN=2|3|4] [LOOP=1|0|pingpong]` makes an MP4, a GIF
+and a sprite sheet (`.png` + `.json` for game engines) from numbered drawings; TWEEN draws
+in-betweens on the GPU.
+`prod model3d <project> [TEXTURE=1024] [DETAIL=256]` makes a 3D model from each pushed
+picture of an object (TripoSR, MIT): `.glb`, `.usdz` (Quick Look), `.stl` (print,
+100 mm), a turntable video and a preview; the back is a guess, check the turntable.
 `prod footage add <videos|pictures>... [SOURCE='..']` keeps B-roll in a library on WSL,
 each shot indexed on the GPU (queued job `footage/index`); `prod footage find ชายหาด [--show]`
 finds moments by what they show or what is said, in Thai or English (`--show` opens a contact

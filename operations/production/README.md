@@ -44,7 +44,7 @@ prod log <job-name>                 # job log so far
 prod cancel <job-name>              # stop a waiting, scheduled or running job
 prod first <job-name>               # move a waiting or scheduled job to the front of the queue
 prod resume [job]                   # continue a stopped .blend frame range (default: latest)
-prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|face|stems|text|assemble|edit|dub|grade> <project> [job-name] [KEY=VALUE...]
+prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|face|stems|text|assemble|edit|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]
                                     # AI, audio or video tool over ~/art/inbox/<project> (see below)
 prod tts <project> <script.txt>... [VOICE=name] [SPEED=0.85] [KEY=VALUE...]
                                     # Thai voice-over from text (see below)
@@ -52,6 +52,12 @@ prod gen <project> 'prompt' [KEY=VALUE...]
                                     # new pictures from a text prompt, Thai or English (see below)
 prod video <project> 'prompt' [KEY=VALUE...]
                                     # short video clips from a text prompt (see below)
+prod sketch <project> 'prompt' [KEY=VALUE...]
+                                    # a finished picture from each pushed drawing (see below)
+prod animate <project> [job-name] [KEY=VALUE...]
+                                    # MP4, GIF and sprite sheet from numbered drawings (see below)
+prod model3d <project> [job-name] [KEY=VALUE...]
+                                    # a 3D model from a picture of an object (see below)
 prod voice [<name> <sample> ['what it says']]
                                     # list voices, or make one from a 3-12 s recording
 prod burn <project> <edited.srt|.vtt>... [KEY=VALUE...]
@@ -904,6 +910,95 @@ prod ai music talk1 MOOD='lo-fi piano'                   # ... then under the vi
   in `~/.cache/prod/models/acestep`.
   `prod_compose.py` runs in `ai-venv` and calls `prod_compose_run.py` in that
   venv, offline.
+
+### Drawings to pictures (sketch) and line art
+
+```bash
+prod push fox ~/Desktop/fox-sketch.jpg              # a phone photo of a paper sketch is fine
+prod sketch fox 'watercolour fox in a snowy forest, soft light'     # 2 takes
+prod sketch fox 'แมวส้มใส่หมวก สไตล์การ์ตูน' COUNT=4                  # Thai prompt
+prod sketch logo 'gold metal emblem on black' FOLLOW=strict    # keep every inked line
+prod ai lineart fox                                  # clean black lines from the photo
+prod ai lineart fox LINES=bold                       # thicker strokes, for colouring books
+```
+
+- `prod sketch`: Stable Diffusion XL with TencentARC's T2I-Adapters (lineart for
+  `strict`, sketch for `loose`; Apache-2.0, 158 MB each, fetched by `ai-setup`,
+  pinned). SDXL's UNet is kept in 8 bits so it all stays on the 6 GB GPU. The
+  drawing is first cleaned into
+  lines (`<drawing>_lines.png` shows what the model followed), then each take
+  keeps those lines and fills in the rest from the prompt.
+  `FOLLOW=loose` (default) takes the shapes from the drawing and draws a
+  finished picture; `FOLLOW=strict` keeps every line as drawn (inked line art,
+  logos; the lines tend to stay visible). `STRENGTH=` 0.3-1.2 (how
+  hard the lines hold, default 0.6; higher keeps the pen lines visible), `COUNT=` 1-8, `STEPS`, `CFG`, `SEED`, `NEG`
+  as `prod gen`. A Thai prompt goes into English first (`sketch.txt` keeps both
+  and every seed). The picture keeps the drawing's shape, about one megapixel.
+  About 45 seconds a take on the RTX 3050 (much slower while other programs on
+  the PC use the graphics card: the log shows the free GPU memory); at most 10
+  drawings a job.
+- `prod ai lineart`: no model, a second a picture. `KIND=auto` tells a drawing
+  on paper (`scan`: the paper, its shadows and grain go, the strokes stay) from
+  a photo or render (`photo`: its edges are drawn as pen lines). Output:
+  `<name>_lineart.png` (black on white) and `<name>_lineart_clear.png` (black
+  lines on transparent, to colour in Procreate, Pixelmator Pro or Krita).
+
+### 2D animation from drawings
+
+```bash
+prod push walk ~/Desktop/walk/*.png                  # walk1.png, walk2.png ... walk12.png
+prod animate walk                                    # 12 drawings a second, looped
+prod animate walk FPS=8 TWEEN=3                      # RIFE draws 2 in-betweens: plays at 24 fps
+prod animate walk LOOP=pingpong BG='#fdf6e3' REPEAT=5
+```
+
+- Each picture in the project is one frame, in name order with numbers read as
+  numbers (`walk2` before `walk10`). Frames of another size are fitted to the
+  first. Transparent PNGs stay transparent in the GIF and sprite sheet.
+- Job `<project>/animate`: `<project>.mp4` (H.264, over `BG=`, `REPEAT=` times;
+  for Final Cut Pro and posting), `<project>.gif` (at most 720 px wide unless
+  `WIDTH=`), `<project>_sheet.png` with `<project>_sheet.json` (each frame's
+  place, size and the frame rate, for Godot, Unity or Phaser; `COLS=` sets the
+  frames per row), `<project>_frames/` (every frame as PNG) and `animate.txt`.
+- `TWEEN=2|3|4` draws in-betweens with RIFE (the model `prod ai smooth` uses) on
+  the GPU, blended with their transparency. It works when the drawings change a
+  little from one to the next; a big jump (a new pose) blurs, so check the
+  frames. `LOOP=1` (default) also blends the last drawing back into the first;
+  `LOOP=0` plays once; `LOOP=pingpong` plays forward then back.
+- Without `TWEEN` the job needs no GPU and takes seconds; at most 2000 frames.
+
+### 3D models from a picture
+
+```bash
+prod push teapot ~/Desktop/teapot.jpg               # one object, seen a little from above
+prod model3d teapot                                  # .glb, .usdz, .stl, turntable, preview
+prod model3d mug TEXTURE=2048 DETAIL=320 TURN=0      # sharper colours, finer mesh, no turntable
+open ~/Production/*/teapot-model3d/*.usdz            # after prod pull: Quick Look turns it
+```
+
+- TripoSR (Stability AI and Tripo AI, MIT licence) on the GPU: the object is cut
+  out with BiRefNet (as `prod ai rmbg`; `CUTOUT=0` for a ready transparent PNG),
+  the model builds its shape and colours in under a minute, and the colours are
+  baked into a texture (`TEXTURE=1024`, 512-2048, or 0 for colours on the mesh
+  corners). `DETAIL=256` (128-320) is the mesh grid; `FILL=0.85` how much of
+  the picture the object fills before it goes in.
+- Job `<project>/model3d`, per picture: `<name>.glb` (Blender, the web, game
+  engines), `<name>.usdz` (Quick Look and AR on the Mac and iPhone), `<name>.stl`
+  (3D printing, longest side 100 mm; scale it in the slicer), `<name>_turntable.mp4`
+  (`TURN=120` frames, 0 for none), `<name>_preview.jpg` (the cut-out and three
+  views) and `model3d.txt`. Blender renders the views headless (Workbench).
+- The back of the object is the model's guess: check the turntable before you
+  use or print it. Clear single objects work best; people, scenes and thin parts
+  (handles, straps) come out rough. About 5 minutes a picture, most of it the
+  turntable (Blender draws it on the CPU); `TURN=0` takes about a minute. At
+  most 20 pictures a job.
+- Installed by `ai-setup` in its own venv (`~/.local/share/prod/triposr-venv`:
+  torch 2.6, transformers 4.44; its pins clash with `ai-venv`), the TripoSR
+  source at a pinned commit in `~/.local/share/prod/triposr` and the model
+  (1.6 GB, pinned) in `~/.cache/prod/models/triposr`. `prod_model3d.py` runs in
+  `ai-venv` and calls `prod_model3d_run.py` in that venv. Its CUDA marching
+  cubes is replaced by scikit-image's (no compiler on WSL), and the texture is
+  baked with Mesa's software OpenGL (WSL has no display).
 
 ### Footage library
 
