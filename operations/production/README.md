@@ -22,7 +22,7 @@ on WSL.
 | `~/art/scenes/` | Blender scene files sent with `prod run <scene.blend>` |
 | `~/art/scripts/` | job scripts: `.py` = Blender, `.sh` = shell job |
 | `~/art/scripts/examples/` | copies of [`examples/`](examples/) |
-| `~/art/renders/<project>/<shot>/v001/` | output of a versioned job `<project>/<shot>`, plus `_job.log` (and `_script.*` for `.py`/`.sh`) |
+| `~/art/renders/<project>/<shot>/v001/` | output of a versioned job `<project>/<shot>`, plus `_job.log` (and `_script.*` for `.py`/`.sh`) and `HOWTO.md` |
 | `~/art/renders/<YYYY-MM-DD>/<job>/` | output of a job with a plain name, same contents |
 | `~/art/music/` | music library: tracks and `library.json` (`prod music`) |
 | `~/.local/share/prod/acestep/` | ACE-Step 1.5 source and its own venv (`prod compose`) |
@@ -43,6 +43,7 @@ prod run <job> <job-name> [KEY=VALUE...] [--first|--night|--at HH:MM]
 prod versions [project[/shot]]      # projects, shots and versions on WSL
 prod status                         # running and uploading jobs (frames, samples), the queue in start order, scheduled jobs
 prod log <job-name>                 # job log so far
+prod howto [job|tool|--list]        # how to do the job by hand in an app (Thai; HOWTO.md)
 prod cancel <job-name>              # stop a waiting, scheduled or running job
 prod first <job-name>               # move a waiting or scheduled job to the front of the queue
 prod resume [job]                   # continue a stopped .blend frame range (default: latest)
@@ -244,6 +245,38 @@ prod tether shoot1          # shoot; each frame lands in inbox/shoot1 (RAW/JPEG 
 | Audio | sox, ffmpeg `loudnorm` |
 | Delivery | cwebp, optipng, pngquant, jpegoptim, exiftool, mediainfo |
 | Fonts | Noto (incl. Noto Sans Thai, CJK), TLWG. ffmpeg `drawtext` takes one font file without fallback: use a font with Thai and Latin (for example `Waree`) for mixed titles |
+
+## Doing a job by hand (HOWTO.md)
+
+Every job that finishes gets `HOWTO.md` in its folder (`wsl/prod_howto.py`, run
+by `prod-run` before the upload), so it travels with the files (`prod pull`,
+R2, the gallery). It is in Thai and says:
+
+- what the system did, in plain words, with this job's values filled in;
+- the settings the job used (and the defaults it fell back on), with what each
+  one means and where the same control is in the app;
+- the source files and the files made, and the side files that help to redo it
+  exactly (`.cube`, `gen.txt` with prompts and seeds, `_cuts.txt`, `.srt`,
+  `chapters.txt`, `_mask.png` ...);
+- numbered steps to get the same result yourself in Final Cut Pro, Pixelmator
+  Pro or Blender first, then a free app (Audacity, Inkscape, Scribus, Krita,
+  Draw Things for the picture models on the Mac, CapCut);
+- the command the system ran, or the nearest plain ffmpeg/ImageMagick one, to
+  take apart in Terminal;
+- what cannot be done by hand (the AI part) and how to check your result
+  against the job's.
+
+```bash
+prod howto                     # the latest job's guide
+prod howto acme/poster         # a job's guide (older jobs get one written now)
+prod howto grade               # the general guide for a tool, no job values
+prod howto --list              # tools that have a guide
+```
+
+A guide that cannot be written never fails the job (`prod-run` notes it in
+`_job.log`). A tool without its own guide still gets the settings, files and
+log pointers. Guides live in `GUIDES` in `wsl/prod_howto.py`: add one there
+when a new tool is added.
 
 ## Projects and versions
 

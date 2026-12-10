@@ -32,6 +32,13 @@
 #   prod status                            jobs running or uploading (frames and samples
 #                                          done), the queue in start order, scheduled jobs
 #   prod log <job-name>                    show the job's log so far
+#   prod howto [job|tool|--list]           how to do a job by hand in an app (Thai): what
+#                                          the job did, its settings, the steps in Final
+#                                          Cut Pro, Pixelmator Pro, Blender or a free app,
+#                                          and the command it ran (default: the latest
+#                                          job; every finished job has it as HOWTO.md);
+#                                          a tool name (grade, gen ...) gives the general
+#                                          guide for that tool
 #   prod cancel <job-name>                 stop a waiting or running job
 #   prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]
 #                                          AI tool over ~/art/inbox/<project> (push first;
@@ -1076,6 +1083,20 @@ EOF
           if [ "$ans" = yes ]; then send --yes; else echo "not sent"; fi
         fi ;;
     esac ;;
+  howto)
+    arg="${1:-}"
+    if [ "$arg" = --list ]; then
+      ssh "$HOST" "python3 ~/.local/share/prod/prod_howto.py --list"
+    elif [ -n "$arg" ] && [[ "$arg" != */* ]]; then
+      [[ "$arg" =~ ^[a-z0-9]+$ ]] || { echo "usage: prod howto [job|tool|--list]" >&2; exit 2; }
+      ssh "$HOST" "python3 ~/.local/share/prod/prod_howto.py --tool $arg"
+    else
+      job="${arg:-$(latest)}"
+      check_job "$job"
+      job="$(ssh "$HOST" "~/.local/bin/prod-versions --resolve $job")" \
+        || { echo "$job is not on WSL; prod pull it first (its HOWTO.md comes with it)" >&2; exit 1; }
+      ssh "$HOST" "python3 ~/.local/share/prod/prod_howto.py ~/art/renders/$job --print"
+    fi ;;
   log)
     job="${1:?usage: prod log <job-name>}"
     [[ "$job" =~ ^$part(/$part)?(/v[0-9]{3,})?$ ]] || { echo "job name: <name> or <project>/<shot>" >&2; exit 2; }

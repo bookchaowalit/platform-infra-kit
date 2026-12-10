@@ -1,0 +1,1731 @@
+#!/usr/bin/env python3
+"""How-to guide for doing a prod job by hand in an app (Thai, for the owner).
+
+prod-run calls it after every job that finishes: it writes HOWTO.md into the job's
+output folder, so the guide travels with the files (prod pull, R2, the gallery).
+HOWTO.md says what the system did, the settings this job used, the steps to get the
+same result yourself in Final Cut Pro, Pixelmator Pro, Blender or a free app, the
+command the system ran (to take apart), and what cannot be done by hand.
+
+  prod_howto.py <job folder>            write <job folder>/HOWTO.md
+  prod_howto.py <job folder> --print    write it if missing (older jobs), then print it
+  prod_howto.py --tool <name>           print the guide for a tool, with no job values
+  prod_howto.py --list                  the tools that have a guide
+
+Standard library only. It reads <job folder>/_job.env (written by prod-run) and the
+file names in the job and its inbox; it never changes the job's own files.
+"""
+
+import datetime
+import pathlib
+import re
+import sys
+
+ROOT = pathlib.Path.home() / "art"
+NAME = "HOWTO.md"
+
+# Apps the owner has on the Mac (Final Cut Pro, Pixelmator Pro, QuickTime) come first;
+# free ones after. Draw Things (App Store, free) runs Stable Diffusion XL, LoRA,
+# inpainting and ControlNet/T2I-Adapter on the Mac itself.
+DRAW_THINGS = "Draw Things (ฟรีใน App Store รันโมเดลวาดรูปบน Mac เอง)"
+
+GUIDES = {
+    # ---------------------------------------------------------------- video and sound
+    "subs": {
+        "title": "ซับไตเติลจากเสียงพูด",
+        "what": "ฟังเสียงพูดในวิดีโอหรือไฟล์เสียง แล้วเขียนเป็นซับพร้อมเวลา (.srt และ .vtt) "
+        "ถ้าตั้ง BURN=1 จะฝังซับลงในภาพด้วย",
+        "keys": {
+            "SUB_LANG": "ภาษาที่ฟัง (th, en ...)",
+            "BURN": "1 = ฝังซับลงในภาพ ลบออกไม่ได้",
+            "MAXCHARS": "จำนวนตัวอักษรสูงสุดต่อบรรทัด",
+            "MODEL": "โมเดล Whisper ที่ใช้ฟัง",
+        },
+        "apps": [
+            (
+                "Final Cut Pro",
+                [
+                    "ลากวิดีโอลง timeline",
+                    (
+                        "เลือกคลิป แล้วไปที่เมนู Edit > Captions > Transcribe to Captions (Final Cut Pro 11 ขึ้นไป) "
+                        "ให้แอปฟังแล้วเขียนซับให้"
+                    ),
+                    "หรือใช้ไฟล์ .srt จากงานนี้: File > Import > Captions แล้วเลือกไฟล์ .srt",
+                    "แก้คำผิดในช่อง Captions ของ Inspector",
+                    "ถ้าอยากฝังซับลงภาพ (เท่ากับ BURN=1): ตอน Share ไปที่แท็บ Roles แล้วเลือก Burn in captions",
+                ],
+            ),
+            (
+                "MacWhisper (มีรุ่นฟรี)",
+                [
+                    "ลากไฟล์เข้าแอป เลือกภาษา Thai แล้วกด Transcribe",
+                    "Export เป็น .srt แล้วนำเข้า Final Cut Pro ตามข้อด้านบน",
+                ],
+            ),
+        ],
+        "cli": "# ฝังซับลงภาพเหมือน BURN=1\n"
+        'ffmpeg -i input.mp4 -vf "subtitles=input.srt:charenc=UTF-8" -c:a copy output_subs.mp4',
+        "hard": "การฟังเสียงเป็นตัวหนังสือใช้ AI (Whisper large-v3) ถ้าทำมือต้องนั่งพิมพ์เองทีละประโยค",
+        "check": "เปิดซับของงานนี้กับของคุณเทียบกันใน Final Cut Pro ดูว่าเวลาขึ้น-ลงตรงกันไหม",
+    },
+    "burn": {
+        "title": "ฝังซับที่แก้แล้วลงในวิดีโอ",
+        "what": "เอาไฟล์ซับ (.srt หรือ .vtt) ที่คุณแก้แล้ว ฝังลงในภาพวิดีโอที่ชื่อเดียวกัน",
+        "keys": {"MAXCHARS": "จำนวนตัวอักษรสูงสุดต่อบรรทัด"},
+        "apps": [
+            (
+                "Final Cut Pro",
+                [
+                    "ลากวิดีโอลง timeline",
+                    "File > Import > Captions แล้วเลือกไฟล์ .srt",
+                    "ปรับตัวอักษรหรือตำแหน่งใน Inspector ของ caption ถ้าต้องการ",
+                    "File > Share แล้วเลือกแท็บ Roles จากนั้นเลือก Burn in captions แล้ว export",
+                ],
+            ),
+        ],
+        "cli": 'ffmpeg -i talk.mp4 -vf "subtitles=talk.srt:charenc=UTF-8,format=yuv420p" -c:a copy talk_subs.mp4',
+        "hard": "ไม่มี ส่วนนี้ทำมือได้ทั้งหมด",
+        "check": "เปิดผลของงานนี้กับของคุณใน QuickTime แล้วดูว่าบรรทัดซับขึ้นตรงเวลาเดียวกันไหม",
+    },
+    "captions": {
+        "title": "ซับแบบเคลื่อนไหว (คำที่พูดอยู่เปลี่ยนสี)",
+        "what": "ฟังเสียงพูดทีละคำ แล้วฝังซับลงภาพ โดยคำที่กำลังพูดจะเปลี่ยนสีหรือเด้งขึ้นมา",
+        "keys": {
+            "STYLE": "karaoke = ทั้งบรรทัดขึ้น คำที่พูดเปลี่ยนสี / pop = คำเด้ง / word = ขึ้นทีละคำ",
+            "POS": "ตำแหน่งซับ (bottom, middle, top)",
+            "COLOR": "สีของคำที่กำลังพูด",
+            "SIZE": "ขนาดตัวอักษร (1 = ปกติ)",
+            "MAXCHARS": "ตัวอักษรสูงสุดต่อบรรทัด",
+            "WORDS": "คำที่ให้เน้นเป็นพิเศษ",
+        },
+        "apps": [
+            (
+                "CapCut (ฟรี)",
+                [
+                    "นำเข้าวิดีโอ แล้วกด Captions > Auto captions เลือกภาษา Thai",
+                    "เลือกเทมเพลตแบบที่คำที่พูดเปลี่ยนสี (เช่นแบบ karaoke) แล้วตั้งสีเป็น {COLOR}",
+                    "ย้ายซับไปตำแหน่ง {POS} แล้ว export",
+                ],
+            ),
+            (
+                "Final Cut Pro (ทำมือ)",
+                [
+                    "สร้างซับก่อนด้วย Transcribe to Captions หรือนำเข้า .srt",
+                    (
+                        "ซับในตัว Final Cut Pro เปลี่ยนสีทีละคำไม่ได้ ต้องใช้ Title (Basic Title) วางทีละคำ "
+                        "หรือซื้อปลั๊กอินซับแบบเคลื่อนไหว"
+                    ),
+                    "ตั้งสีคำที่พูดเป็น {COLOR} และวางให้ตรงเวลาที่พูดคำนั้น",
+                ],
+            ),
+        ],
+        "cli": "# ระบบเขียนไฟล์ซับแบบ .ass ที่มีเวลาของทุกคำ แล้วฝังด้วย ffmpeg\n"
+        'ffmpeg -i input.mp4 -vf "ass=captions.ass" -c:a copy output_captions.mp4',
+        "hard": "การรู้เวลาของแต่ละคำใช้ AI (Whisper) ถ้าทำมือต้องจับเวลาเองทีละคำ ซึ่งช้ามาก",
+        "check": "เล่นสองไฟล์คู่กันแล้วดูว่าคำเปลี่ยนสีตรงกับเสียงพอ ๆ กันไหม",
+    },
+    "denoise": {
+        "title": "ลดเสียงรบกวนในเสียงพูด และปรับความดังให้เท่ากัน",
+        "what": "ตัดเสียงทุ้มต่ำกว่า 80 Hz ลดเสียงซ่าพื้นหลัง ทำให้ช่วงเงียบเบาลง "
+        "แล้วปรับความดังทั้งไฟล์ไปที่ {LUFS} LUFS ภาพไม่ถูกแตะ",
+        "defaults": {"NR": "12", "LUFS": "-14"},
+        "keys": {
+            "NR": "ลดเสียงซ่าแรงแค่ไหน (6-30 dB) ยิ่งมากยิ่งเงียบ แต่เสียงพูดอาจแปลก",
+            "LUFS": "ความดังเป้าหมาย -14 = มาตรฐาน YouTube, Instagram",
+        },
+        "apps": [
+            (
+                "Final Cut Pro",
+                [
+                    "เลือกคลิป ไปที่ Inspector > Audio > Audio Enhancements",
+                    (
+                        "เปิด Noise Removal แล้วปรับให้ใกล้ NR={NR} "
+                        "(Final Cut Pro 11 มี Voice Isolation ที่แรงกว่าให้ลองด้วย)"
+                    ),
+                    "ใส่ effect EQ ตัดความถี่ต่ำกว่า 80 Hz",
+                    "ปรับเสียงทั้งคลิปให้ดังเท่ากัน โดยดูมิเตอร์ Loudness ให้อยู่แถว {LUFS} LUFS",
+                ],
+            ),
+            (
+                "Audacity (ฟรี)",
+                [
+                    "เลือกช่วงที่มีแต่เสียงรบกวน แล้วไปที่ Effect > Noise Removal and Repair > Noise Reduction > Get Noise Profile",
+                    "เลือกทั้งไฟล์ (Cmd-A) เปิด Noise Reduction อีกครั้ง ตั้ง Noise reduction (dB) = {NR} แล้วกด OK",
+                    "Effect > EQ and Filters > High-Pass Filter ตั้งที่ 80 Hz",
+                    "Effect > Volume and Compression > Loudness Normalization ตั้งเป้า {LUFS} LUFS",
+                ],
+            ),
+        ],
+        "cli": 'ffmpeg -i in.wav -af "highpass=f=80,afftdn=nr={NR}:nf=-40:tn=1,loudnorm=I={LUFS}:TP=-1" out_clean.wav',
+        "hard": "ไม่มี ทุกขั้นเป็นการปรับเสียงธรรมดา ทำมือได้หมด",
+        "check": "เปิดสองไฟล์ใน Audacity แล้วเทียบรูปคลื่นในช่วงเงียบ และฟังว่าเสียงพูดชัดพอ ๆ กันไหม",
+    },
+    "loudness": {
+        "title": "ปรับความดังให้เท่ากัน",
+        "what": "วัดความดังทั้งไฟล์ แล้วปรับไปที่ {LUFS} LUFS โดยไม่ให้ยอดเสียงแตก",
+        "defaults": {"LUFS": "-14"},
+        "keys": {"LUFS": "ความดังเป้าหมาย -14 = มาตรฐาน YouTube, Instagram"},
+        "apps": [
+            (
+                "Audacity (ฟรี)",
+                [
+                    "เปิดไฟล์ แล้ว Cmd-A",
+                    "Effect > Volume and Compression > Loudness Normalization ตั้ง {LUFS} LUFS แล้วกด Apply",
+                ],
+            ),
+            (
+                "Final Cut Pro",
+                [
+                    "ใส่ effect Loudness Meter หรือเปิดมิเตอร์เสียง แล้วปรับ Volume ของคลิปจนอยู่แถว {LUFS} LUFS",
+                ],
+            ),
+        ],
+        "cli": 'ffmpeg -i in.mp4 -af "loudnorm=I={LUFS}:TP=-1:LRA=11" -c:v copy out_loud.mp4',
+        "hard": "ไม่มี",
+        "check": "วัดด้วย: ffmpeg -i ไฟล์ -af ebur128 -f null - แล้วดูค่า I: ของทั้งสองไฟล์",
+    },
+    "smooth": {
+        "title": "ภาพลื่นขึ้น หรือสโลว์โมชัน (เติมเฟรมระหว่างภาพ)",
+        "what": "สร้างเฟรมใหม่แทรกระหว่างเฟรมเดิมด้วย AI (RIFE) ภาพจึงลื่นขึ้นที่ {FPS} fps "
+        "หรือช้าลง {SLOW} เท่าโดยไม่กระตุก",
+        "defaults": {"FPS": "60", "SLOW": "1"},
+        "keys": {
+            "FPS": "จำนวนเฟรมต่อวินาทีของไฟล์ที่ได้",
+            "SLOW": "ช้าลงกี่เท่า (2, 4, 8) 1 = ไม่ช้า",
+        },
+        "apps": [
+            (
+                "Final Cut Pro",
+                [
+                    (
+                        "ภาพลื่น: สร้าง project ที่ {FPS} fps แล้ววางคลิปลงไป เลือกคลิป แล้วที่ Inspector > Video "
+                        "ตั้ง Rate Conform > Frame Sampling เป็น Optical Flow"
+                    ),
+                    (
+                        "สโลว์โมชัน: เลือกคลิป กด Cmd-R แล้วตั้งความเร็วเป็น 100/{SLOW} % "
+                        "จากนั้นไปที่เมนู Retime > Video Quality > Optical Flow"
+                    ),
+                    "รอให้ Render เสร็จแล้ว Share",
+                ],
+            ),
+        ],
+        "cli": "# ใกล้เคียงแบบไม่ใช้ AI (ช้าและเพี้ยนกว่า RIFE)\n"
+        'ffmpeg -i in.mp4 -vf "minterpolate=fps={FPS}:mi_mode=mci" out_{FPS}fps.mp4',
+        "hard": "RIFE เดาภาพตรงกลางได้ดีกว่า Optical Flow ของ Final Cut Pro ตรงขอบที่วัตถุเคลื่อนไหว "
+        "ผลทำมือจึงอาจมีขอบเบลอหรือบิด",
+        "check": "เปิดสองไฟล์ใน QuickTime แล้วกดลูกศรซ้าย-ขวาทีละเฟรมตรงช่วงที่เคลื่อนไหวเร็ว",
+    },
+    "vupscale": {
+        "title": "ขยายวิดีโอให้ใหญ่และคมขึ้น",
+        "what": "ขยายวิดีโอ {SCALE} เท่า (ไม่เกิน 4K) ด้วย AI (Real-ESRGAN) ที่เติมรายละเอียดให้คม เสียงเดิม",
+        "defaults": {"SCALE": "2"},
+        "keys": {"SCALE": "ขยายกี่เท่า (2 หรือ 4)", "MODEL": "anime = แบบที่เหมาะกับการ์ตูน"},
+        "apps": [
+            (
+                "Final Cut Pro (ขยายธรรมดา)",
+                [
+                    "สร้าง project ที่ขนาดใหญ่กว่า เช่น 4K แล้ววางคลิปลงไป",
+                    "Inspector > Video > Spatial Conform ตั้งเป็น Fit ภาพจะถูกขยายแต่ไม่ได้คมขึ้น",
+                ],
+            ),
+            ("แอปเสียเงิน", ["Topaz Video ทำแบบเดียวกับระบบ คือใช้ AI เติมรายละเอียด"]),
+        ],
+        "cli": "# ขยายธรรมดา (ไม่เติมรายละเอียด) ไว้เทียบกับผลของ AI\n"
+        'ffmpeg -i in.mp4 -vf "scale=iw*{SCALE}:ih*{SCALE}:flags=lanczos" -c:a copy out_x{SCALE}.mp4',
+        "hard": "การเติมรายละเอียดให้คมเป็นงานของ AI ทำมือได้แค่ขยายและเพิ่มความคม (sharpen) ซึ่งไม่เท่ากัน",
+        "check": "หยุดภาพเดียวกันในสองไฟล์ แล้วซูมดูขอบตัวหนังสือหรือเส้นผม",
+    },
+    "stable": {
+        "title": "กันภาพสั่น",
+        "what": "หาว่าภาพสั่นไปทางไหนทุกเฟรม (vid.stab) แล้วขยับภาพกลับเพื่อให้นิ่ง "
+        "ความนุ่มเท่ากับ {SMOOTH} เฟรม ขอบที่ว่างจะถูกซูมตัดออก",
+        "defaults": {"SMOOTH": "30", "SHAKY": "5"},
+        "keys": {
+            "SMOOTH": "นับกี่เฟรมมาเฉลี่ย ยิ่งมากภาพยิ่งนิ่ง แต่การแพนตั้งใจจะช้าลงด้วย",
+            "SHAKY": "ภาพสั่นมากแค่ไหน (1-10)",
+            "ZOOM": "ซูมเข้ากี่ % เพื่อซ่อนขอบ (auto = ให้ระบบเลือก)",
+            "TRIPOD": "1 = ทำให้นิ่งเหมือนตั้งขาตั้งกล้อง",
+        },
+        "apps": [
+            (
+                "Final Cut Pro",
+                [
+                    "เลือกคลิป แล้วที่ Inspector > Video ติ๊ก Stabilization",
+                    "Method: เลือก SmoothCam (ใกล้กับระบบที่สุด) หรือ Automatic",
+                    (
+                        "ปรับ Translation, Rotation และ Scale Smooth ให้สูงขึ้นถ้าอยากนิ่งเท่า SMOOTH={SMOOTH} "
+                        "ถ้าอยากนิ่งแบบตั้งกล้อง (TRIPOD=1) เลือก InertiaCam แล้วติ๊ก Tripod Mode"
+                    ),
+                ],
+            ),
+            (
+                "DaVinci Resolve (ฟรี)",
+                ["หน้า Color > Tracker > Stabilizer แล้วกด Stabilize"],
+            ),
+        ],
+        "cli": "ffmpeg -i in.mp4 -vf vidstabdetect=shakiness={SHAKY}:accuracy=15:result=t.trf -f null -\n"
+        'ffmpeg -i in.mp4 -vf "vidstabtransform=input=t.trf:smoothing={SMOOTH}:optzoom=1,unsharp=5:5:0.8" '
+        "-c:a copy out_stable.mp4",
+        "hard": "ไม่มี",
+        "check": "ดูไฟล์ _compare.mp4 ของงานนี้ (ซ้ายเดิม ขวานิ่ง) เทียบกับผลของคุณ",
+    },
+    "grade": {
+        "title": "ปรับสีด้วย LUT หรือเทียบสีให้เหมือนภาพตัวอย่าง",
+        "what": "ใส่สีแบบเดียวกัน (LUT) ให้ทุกคลิปและรูป หรือปรับความสว่าง คอนทราสต์ และสีของทุกไฟล์ "
+        "ให้เหมือนไฟล์ตัวอย่าง (MATCH) ความแรงเท่ากับ STRENGTH",
+        "defaults": {"STRENGTH": "1.0"},
+        "keys": {
+            "LUT": "ชื่อสีสำเร็จรูป (film, warm, teal-orange ...) หรือไฟล์ .cube",
+            "MATCH": "ไฟล์ที่ใช้เป็นตัวอย่างสี (first = ไฟล์แรก)",
+            "STRENGTH": "ใส่สีแรงแค่ไหน (1 = เต็ม, 0.6 = ผสมกับภาพเดิม 60%)",
+        },
+        "apps": [
+            (
+                "Final Cut Pro",
+                [
+                    (
+                        "ใช้ไฟล์ .cube ที่อยู่ในงานนี้: ลาก effect Custom LUT (หมวด Color) ไปใส่คลิป "
+                        "แล้วที่ Inspector เลือก LUT > Choose Custom LUT แล้วเลือกไฟล์ .cube"
+                    ),
+                    (
+                        "ความแรง STRENGTH={STRENGTH}: ปรับช่อง Mix ของ effect ถ้ามี หรือวางคลิปซ้อนสองชั้น "
+                        "ใส่ LUT ชั้นบน แล้วตั้ง Opacity เท่ากับ STRENGTH"
+                    ),
+                    (
+                        "ถ้าใช้ MATCH: เลือกคลิปที่จะแก้ แล้วไปที่ปุ่มไม้กายสิทธิ์ (Enhance) > Match Color "
+                        "จากนั้นคลิกที่ภาพตัวอย่าง แล้วกด Apply Match"
+                    ),
+                ],
+            ),
+            (
+                "Pixelmator Pro (รูปนิ่ง)",
+                [
+                    (
+                        "เปิดรูป ไปที่แท็บ Adjust แล้วนำเข้าไฟล์ .cube ของงานนี้เป็น LUT "
+                        "(ชื่อเมนูนำเข้าต่างกันไปตามรุ่นของแอป)"
+                    ),
+                    "ปรับความแรงของ LUT ให้ใกล้ STRENGTH={STRENGTH}",
+                    "ถ้าอยากเทียบสีกับภาพตัวอย่าง ใช้ Match Colors ในแท็บ Adjust",
+                ],
+            ),
+        ],
+        "cli": 'ffmpeg -i in.mp4 -vf "lut3d=file=look.cube:interp=tetrahedral" -c:a copy out_graded.mp4',
+        "hard": "ไม่มี ไฟล์ .cube ในงานนี้คือสีที่ระบบใช้จริง ใส่ในแอปไหนก็ได้สีเดียวกัน",
+        "check": "เปิด grade.jpg ของงานนี้ (ซ้ายเดิม ขวาหลังปรับ) เทียบกับภาพที่คุณปรับเอง",
+    },
+    "reframe": {
+        "title": "เปลี่ยนวิดีโอแนวนอนเป็นแนวตั้ง โดยภาพตามหน้าคน",
+        "what": "ตัดภาพให้เป็นสัดส่วน {ASPECT} แล้วเลื่อนกรอบตามหน้าคนในแต่ละช่วงให้หน้าอยู่ในภาพเสมอ",
+        "defaults": {"ASPECT": "9:16"},
+        "keys": {"ASPECT": "สัดส่วนที่ได้ (9:16, 4:5, 1:1)"},
+        "apps": [
+            (
+                "Final Cut Pro",
+                [
+                    (
+                        "File > Duplicate Project แล้วไปที่ Modify > Project Properties (หรือกด Cmd-J) "
+                        "เปลี่ยนขนาดเป็น Vertical {ASPECT}"
+                    ),
+                    "เลือกคลิปทั้งหมด แล้วไปที่ Modify > Smart Conform ระบบของแอปจะเลื่อนกรอบตามสิ่งสำคัญให้",
+                    "ช่วงที่กรอบหลุดหน้า: เปิด Transform ในภาพ (Shift-T) แล้วใส่ keyframe ที่ Position เอง",
+                ],
+            ),
+        ],
+        "cli": "# กรอบนิ่งตรงกลาง (ระบบจริงเลื่อนกรอบตามหน้าทุกช่วง)\n"
+        'ffmpeg -i in.mp4 -vf "crop=ih*9/16:ih,scale=1080:1920" -c:a copy out_9x16.mp4',
+        "hard": "การหาหน้าคนทุกเฟรมใช้ AI แต่ Smart Conform ของ Final Cut Pro ทำได้คล้ายกัน",
+        "check": "เปิดสองไฟล์คู่กัน ดูช่วงที่คนเดินหรือหันหน้า ว่ากรอบตามทันเหมือนกันไหม",
+    },
+    "clips": {
+        "title": "ตัดคลิปสั้นแนวตั้งจากวิดีโอยาว",
+        "what": "ฟังทั้งวิดีโอ ให้โมเดลภาษาเลือกช่วงที่ดีที่สุด {CLIPS} ช่วง (ยาว {MINLEN}-{MAXLEN} วินาที) "
+        "ตัดแต่ละช่วงเป็นวิดีโอ 9:16 แล้วฝังซับ",
+        "defaults": {"CLIPS": "3", "MINLEN": "15", "MAXLEN": "60", "FIT": "blur"},
+        "keys": {
+            "CLIPS": "จำนวนคลิป",
+            "MINLEN": "สั้นสุด (วินาที)",
+            "MAXLEN": "ยาวสุด (วินาที)",
+            "FIT": "blur = ภาพเดิมวางบนพื้นหลังเบลอ / face = ตัดตามหน้า / crop = ตัดตรงกลาง",
+            "BRIEF": "สิ่งที่บอกให้โมเดลเลือก",
+        },
+        "apps": [
+            (
+                "Final Cut Pro",
+                [
+                    "เปิดไฟล์ *_clips.txt ของงานนี้ ในนั้นบอกเวลาเริ่ม-จบของแต่ละคลิปในวิดีโอเดิม และเหตุผลที่เลือก",
+                    "ในวิดีโอเดิม กด I ที่เวลาเริ่ม และ O ที่เวลาจบ แล้วกด E เพื่อวางลง timeline",
+                    (
+                        "ทำ project ใหม่ขนาด 1080x1920 (9:16) แล้วใช้ Modify > Smart Conform "
+                        "ถ้าอยากได้แบบ FIT=blur ให้วางคลิปเดียวกันซ้อนไว้ข้างล่าง ขยายให้เต็มจอ แล้วใส่ effect Gaussian Blur"
+                    ),
+                    "ใส่ซับ: Edit > Captions > Transcribe to Captions หรือนำเข้า .srt ของคลิปนั้น แล้วตอน Share เลือก Burn in captions",
+                ],
+            ),
+        ],
+        "cli": "# ตัดหนึ่งคลิปตามเวลาใน *_clips.txt แล้วทำเป็นแนวตั้งแบบพื้นหลังเบลอ\n"
+        "ffmpeg -ss START -to END -i in.mp4 -filter_complex "
+        '"[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=20[bg];'
+        '[0:v]scale=1080:-2[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2" clip.mp4',
+        "hard": "การเลือกช่วงที่น่าสนใจใช้โมเดลภาษา (Qwen3) อ่านทั้งเรื่อง ทำมือต้องดูวิดีโอเองทั้งเรื่อง "
+        "แต่ใช้รายการใน *_clips.txt เป็นแนวทางได้",
+        "check": "เทียบเวลาเริ่ม-จบของคลิปคุณกับที่อยู่ใน *_clips.txt",
+    },
+    "jumpcut": {
+        "title": "ตัดช่วงเงียบและคำติดปาก",
+        "what": "ตัดช่วงเงียบที่ยาวเกิน {GAP} วินาที (เหลือขอบเงียบไว้ข้างละ {PAD} วินาที) "
+        "และตัดคำอย่าง เอ่อ อ่า อืม ออก แต่ละจุดตัดใส่เสียงค่อย ๆ หาย 10 ms เพื่อไม่ให้มีเสียงคลิก",
+        "defaults": {"GAP": "0.4", "PAD": "0.12"},
+        "keys": {
+            "GAP": "ช่วงเงียบยาวเกินกี่วินาทีจึงตัด",
+            "PAD": "เหลือความเงียบไว้ข้างละกี่วินาที คำจะได้ไม่ขาด",
+            "FILLERS": "0 = ตัดแค่ช่วงเงียบ ไม่ตัดคำติดปาก",
+            "WORDS": "คำอื่นที่ให้ตัดด้วย",
+        },
+        "apps": [
+            (
+                "Final Cut Pro",
+                [
+                    'เปิดไฟล์ *_cuts.txt ของงานนี้ ในนั้นบอกทุกจุดที่ตัด เวลาในวิดีโอเดิม และเหตุผล (pause, word "อืม")',
+                    "ขยายรูปคลื่นเสียงใน timeline (ปุ่ม Clip Appearance) จะเห็นช่วงเงียบเป็นเส้นแบน",
+                    "กด B (Blade) ตัดที่หัวและท้ายช่วงเงียบ โดยเว้นไว้ข้างละประมาณ {PAD} วินาที แล้วกด Delete",
+                    "หรือกด R (Range) ลากคลุมช่วงที่จะตัด แล้วกด Delete",
+                    "ถ้าได้ยินเสียงคลิกตรงรอยต่อ ลากจุดเล็ก ๆ ที่หัวและท้ายคลิปเสียงให้ค่อย ๆ เบาลงสั้น ๆ",
+                ],
+            ),
+        ],
+        "cli": "# หาช่วงเงียบแบบง่าย (ระบบจริงใช้โมเดลฟังเสียงพูด ซึ่งแม่นกว่า)\n"
+        "ffmpeg -i talk.mp4 -af silencedetect=noise=-35dB:d={GAP} -f null - 2>&1 | grep silence_",
+        "hard": "การหาคำติดปากใช้ Whisper ฟังทีละคำ ทำมือต้องฟังเอง แต่ใช้ *_cuts.txt เป็นแผนที่ได้",
+        "check": "ความยาวของวิดีโอที่คุณตัดควรใกล้กับ *_cut.mp4 ของงานนี้",
+    },
+    "text": {
+        "title": "เขียนสิ่งที่พูดเป็นบรรทัด เพื่อตัดวิดีโอด้วยการลบข้อความ",
+        "what": "ฟังวิดีโอแล้วเขียนสิ่งที่พูดเป็นวลี ใส่เลขบรรทัด (*_text.txt) "
+        "ให้คุณลบบรรทัดที่ไม่ต้องการ แล้วใช้ prod textcut ตัดวิดีโอตาม",
+        "keys": {"MODEL": "โมเดล Whisper", "SUB_LANG": "ภาษาที่ฟัง"},
+        "apps": [
+            (
+                "Final Cut Pro",
+                [
+                    "Edit > Captions > Transcribe to Captions เพื่อให้เห็นข้อความใต้ timeline",
+                    "ไล่อ่านซับ ช่วงไหนจะตัดก็กด R ลากคลุมช่วงนั้นแล้ว Delete",
+                ],
+            ),
+            (
+                "แอปที่ตัดด้วยข้อความได้",
+                [
+                    "DaVinci Resolve รุ่น Studio และ Descript (เสียเงิน) ลบข้อความแล้ววิดีโอถูกตัดตามได้เลย",
+                ],
+            ),
+        ],
+        "cli": "",
+        "hard": "การเขียนเสียงเป็นข้อความใช้ Whisper",
+        "check": "-",
+    },
+    "textcut": {
+        "title": "ตัดวิดีโอตามข้อความที่แก้แล้ว",
+        "what": "เทียบไฟล์ *_text.txt ที่คุณลบบรรทัดออก กับเวลาของแต่ละวลี แล้วตัดช่วงที่ลบออกจากวิดีโอ "
+        "รายการทุกจุดที่ตัดอยู่ใน *_textcuts.txt",
+        "defaults": {"PAD": "0.08"},
+        "keys": {"PAD": "เว้นขอบไว้ข้างละกี่วินาที"},
+        "apps": [
+            (
+                "Final Cut Pro",
+                [
+                    "เปิด *_textcuts.txt ของงานนี้ ในนั้นมีเวลาและคำของทุกช่วงที่ตัด",
+                    "ในวิดีโอเดิม กด R ลากคลุมแต่ละช่วงตามเวลาในไฟล์ (เว้นขอบไว้ {PAD} วินาที) แล้ว Delete",
+                ],
+            ),
+        ],
+        "cli": "",
+        "hard": "ไม่มี ถ้ามีรายการเวลาแล้ว ทำมือได้ทั้งหมด",
+        "check": "ความยาวรวมควรใกล้กับ *_textcut.mp4",
+    },
+    "broll": {
+        "title": "วางภาพประกอบ (B-roll) ทับวิดีโอคนพูด",
+        "what": "ฟังว่าแต่ละช่วงพูดเรื่องอะไร แล้วค้นภาพที่เข้ากันจากคลังฟุตเทจ (prod footage) "
+        "มาวางทับภาพคนพูด เสียงพูดเดิมอยู่ต่อเนื่อง",
+        "keys": {
+            "MINSCORE": "ภาพต้องเข้ากับคำพูดแค่ไหนจึงใช้",
+            "MAXLEN": "ภาพประกอบยาวสุดกี่วินาที",
+            "GAP": "เว้นระหว่างภาพประกอบอย่างน้อยกี่วินาที",
+            "START": "เริ่มวางหลังวินาทีที่เท่าไร",
+            "SHARE": "สัดส่วนสูงสุดที่ภาพประกอบทับได้",
+        },
+        "apps": [
+            (
+                "Final Cut Pro",
+                [
+                    "เปิด *_broll.txt ของงานนี้ ในนั้นบอกว่าวางภาพไหน ตรงวินาทีไหน เพราะคำว่าอะไร",
+                    "วางวิดีโอคนพูดเป็นแถวหลัก แล้ววาง B-roll เป็น connected clip ด้านบน (กด Q) ตรงเวลานั้น",
+                    "ปิดเสียงของ B-roll (ลากเส้นเสียงลงสุด หรือแยกเสียงออกแล้วลบ)",
+                    "ใส่ Cross Dissolve สั้น ๆ ที่หัวและท้าย B-roll ถ้าอยากให้นุ่ม",
+                ],
+            ),
+        ],
+        "cli": "",
+        "hard": "การจับคู่คำพูดกับภาพใช้ AI สองตัว (Whisper ฟัง และ SigLIP ดูภาพ) "
+        "ทำมือต้องเลือกภาพเอง แต่ใช้ *_broll.txt เป็นตัวช่วยได้",
+        "check": "เทียบจุดที่วางภาพกับรายการใน *_broll.txt",
+    },
+    "assemble": {
+        "title": "ต่อคลิปเป็นวิดีโอเดียว (intro, outro, ชื่อคน, ภาพจางต่อกัน)",
+        "what": "เรียงคลิปตามชื่อหรือตาม order.txt ใส่ intro และ outro ของแบรนด์ ชื่อคนกับตำแหน่ง (lower third) "
+        "ภาพจางต่อกัน {XFADE} วินาที แล้วเขียน chapters.txt สำหรับ YouTube",
+        "defaults": {"XFADE": "0.3", "ASPECT": "auto"},
+        "keys": {
+            "XFADE": "ช่วงที่ภาพจางต่อกันยาวกี่วินาที (0 = ตัดชนกัน)",
+            "ASPECT": "สัดส่วนภาพ",
+            "TITLE": "ชื่อเรื่อง",
+            "NAME": "ชื่อ|ตำแหน่ง ที่ขึ้นเป็น lower third",
+            "INTRO": "0 = ไม่ใส่ intro",
+            "TRANSITION": "แบบของการเปลี่ยนภาพ",
+        },
+        "apps": [
+            (
+                "Final Cut Pro",
+                [
+                    "ลากคลิปลง timeline ตามลำดับใน order.txt (หรือตามชื่อไฟล์)",
+                    (
+                        "เลือกรอยต่อทั้งหมด แล้วกด Cmd-T เพื่อใส่ Cross Dissolve จากนั้นตั้งความยาวเป็น {XFADE} วินาที "
+                        "(คลิกขวาที่ transition > Change Duration)"
+                    ),
+                    "ใส่ชื่อคน: เปิด Titles browser > Lower Thirds แล้วลากไปวางเหนือคลิป พิมพ์ {NAME}",
+                    "วาง intro และ outro ของแบรนด์ที่หัวและท้าย",
+                    (
+                        "ทำ chapter: ไปที่เวลาตาม chapters.txt กด M สองครั้ง เลือก Chapter Marker แล้วพิมพ์ชื่อ "
+                        "ตอน Share แอปจะใส่ chapter ให้"
+                    ),
+                ],
+            ),
+        ],
+        "cli": "# ต่อสองคลิปแบบภาพจาง (ระบบทำแบบนี้ทุกรอยต่อ); OFFSET = ความยาวคลิปแรก ลบ {XFADE}\n"
+        "ffmpeg -i a.mp4 -i b.mp4 -filter_complex "
+        '"[0:v][1:v]xfade=transition=fade:duration={XFADE}:offset=OFFSET[v];'
+        '[0:a][1:a]acrossfade=d={XFADE}[a]" -map "[v]" -map "[a]" joined.mp4',
+        "hard": "ไม่มี ทุกขั้นทำมือได้",
+        "check": "เทียบเวลาใน chapters.txt กับ chapter ในไฟล์ที่คุณ export",
+    },
+    "music": {
+        "title": "ใส่เพลงประกอบ และลดเพลงลงตอนมีคนพูด",
+        "what": "เลือกเพลงจากคลัง (หรือเพลงที่ส่งมา) วางใต้วิดีโอ ดังน้อยกว่าเสียงพูด {LEVEL} dB "
+        "และลดลงอีก {DUCK} dB ตอนมีคนพูด หัวท้ายค่อย ๆ ดังขึ้นและเบาลง เครดิตเพลงอยู่ในไฟล์ .txt",
+        "defaults": {"LEVEL": "-8", "DUCK": "10"},
+        "keys": {
+            "TRACK": "เพลงที่ใช้",
+            "MOOD": "อารมณ์เพลงที่ให้ระบบค้นหา",
+            "LEVEL": "เพลงเบากว่าเสียงพูดกี่ dB",
+            "DUCK": "ตอนพูด เพลงลดลงอีกกี่ dB",
+            "START": "end = ให้เพลงจบพร้อมวิดีโอ",
+        },
+        "apps": [
+            (
+                "Final Cut Pro",
+                [
+                    "ลากเพลงไปไว้ใต้ timeline (เป็น connected clip)",
+                    "ลดเสียงเพลงลงประมาณ {LEVEL} dB ใน Inspector > Audio > Volume",
+                    (
+                        "ตอนมีคนพูด: กด R ลากคลุมช่วงนั้นบนแถบเพลง แล้วลากเส้นเสียงลงอีก {DUCK} dB "
+                        "แอปจะใส่จุดปรับเสียงหัวท้ายให้เอง"
+                    ),
+                    "ลากจุดเล็ก ๆ ที่หัวและท้ายแถบเพลงเพื่อให้ค่อย ๆ ดังขึ้นและเบาลง",
+                ],
+            ),
+            (
+                "GarageBand (ฟรี)",
+                [
+                    "วางเสียงพูดหนึ่ง track และเพลงอีกหนึ่ง track",
+                    "เปิด Automation (กด A) แล้ววาดเส้นเสียงของเพลงให้ต่ำลงช่วงที่มีคนพูด",
+                ],
+            ),
+        ],
+        "cli": "# ให้เพลงเบาลงเองตอนมีเสียงพูด (sidechain)\n"
+        "ffmpeg -i talk.mp4 -i song.mp3 -filter_complex "
+        '"[1:a]volume={LEVEL}dB[m];[m][0:a]sidechaincompress=threshold=0.03:ratio=8[d];'
+        '[0:a][d]amix=inputs=2:duration=first[a]" -map 0:v -map "[a]" -c:v copy out_music.mp4',
+        "hard": "การเลือกเพลงตามอารมณ์ใช้ AI (CLAP) ส่วนการผสมเสียงทำมือได้หมด",
+        "check": "ฟังช่วงที่เริ่มพูดในทั้งสองไฟล์ ว่าเพลงลดลงเร็วและลึกพอ ๆ กันไหม",
+    },
+    "stems": {
+        "title": "แยกเสียงพูดออกจากดนตรี",
+        "what": "แยกเสียงร้องหรือเสียงพูดออกจากดนตรี (และแยกกลอง เบส ฯลฯ ถ้าตั้ง STEMS) ด้วย AI (Demucs)",
+        "keys": {
+            "STEMS": "4 = กลอง เบส อื่น ๆ / 6 = เพิ่มกีตาร์และเปียโน",
+            "QUALITY": "best = ช้าแต่สะอาดกว่า",
+        },
+        "apps": [
+            ("Logic Pro", ["คลิกขวาที่ไฟล์เสียง แล้วเลือก Stem Splitter (Logic Pro 11 ขึ้นไป)"]),
+            (
+                "Ultimate Vocal Remover (ฟรี)",
+                ["เลือกไฟล์ เลือกโมเดล Demucs แล้วกด Start Processing"],
+            ),
+            (
+                "Final Cut Pro 11 (เฉพาะเสียงพูด)",
+                [
+                    "Inspector > Audio > Voice Isolation เก็บเสียงพูดและลดเสียงอื่น แต่ไม่ได้ไฟล์ดนตรีแยก",
+                ],
+            ),
+        ],
+        "cli": "# รันโมเดลเดียวกับระบบบนเครื่องตัวเอง\npip install demucs && demucs --two-stems=vocals song.mp3",
+        "hard": "การแยกเสียงเป็นงานของ AI ทั้งหมด ไม่มีวิธีทำมือที่ได้ผลเท่ากัน",
+        "check": "ฟังไฟล์ _vocals.wav ของงานนี้เทียบกับของคุณ ว่ามีเสียงดนตรีหลุดมามากน้อยต่างกันไหม",
+    },
+    "dub": {
+        "title": "พากย์เป็นภาษาอื่นด้วยเสียงของคนพูดเอง",
+        "what": "ฟังเสียงพูด แปลเป็นภาษา {TO} สร้างเสียงพูดภาษาใหม่ด้วยเสียงของคนพูดเดิม "
+        "แล้ววางทับบนดนตรีพื้นหลังเดิม (MIX=replace) หรือทับเสียงเดิมเบา ๆ (MIX=over)",
+        "defaults": {"TO": "en", "MIX": "replace"},
+        "keys": {
+            "TO": "ภาษาที่พากย์",
+            "FROM": "ภาษาเดิม",
+            "VOICE": "เสียงที่ใช้พากย์",
+            "MIX": "replace = แทนเสียงเดิม / over = วางทับเสียงเดิมที่เบาลง",
+            "MAXSPEED": "ยอมพูดเร็วขึ้นได้กี่เท่าเพื่อให้ทันภาพ",
+        },
+        "apps": [
+            (
+                "ทำเองแบบอัดเสียง",
+                [
+                    "ใช้ไฟล์ .txt หรือ .srt ภาษา {TO} ของงานนี้เป็นบท แก้คำแปลถ้าต้องการ",
+                    "อัดเสียงอ่านบททีละประโยคใน QuickTime (File > New Audio Recording) หรือ GarageBand",
+                    "แยกดนตรีพื้นหลังออกจากเสียงพูดเดิมก่อน (ดูคู่มือ stems)",
+                    "ใน Final Cut Pro วางเสียงที่อัดให้ตรงเวลาในไฟล์ .srt แล้วปิดเสียงพูดเดิม เหลือแต่ดนตรี",
+                ],
+            ),
+            ("แอปเสียเงิน", ["ElevenLabs Dubbing ทำทั้งขั้นตอนเหมือนระบบ"]),
+        ],
+        "cli": "",
+        "hard": "การเลียนเสียงคนพูดใช้ AI ทำมือได้แค่อัดเสียงตัวเองหรือจ้างคนพากย์",
+        "check": "เทียบเวลาที่ประโยคขึ้นกับไฟล์ .srt ภาษา {TO} ของงานนี้",
+    },
+    "tts": {
+        "title": "เสียงพากย์ภาษาไทยจากบท",
+        "what": "อ่านบทในไฟล์ .txt เป็นเสียงพูดภาษาไทยด้วย AI แล้วทำไฟล์ .wav, .mp3 และซับ .srt ที่ตรงกับเสียง",
+        "keys": {
+            "VOICE": "เสียงที่ใช้ (จาก prod voice)",
+            "SPEED": "ความเร็วในการพูด",
+            "LUFS": "ความดังเป้าหมาย",
+        },
+        "apps": [
+            (
+                "macOS (มีอยู่แล้ว)",
+                [
+                    (
+                        "เปิด Terminal แล้วพิมพ์: say -v Kanya -o voice.aiff -f script.txt "
+                        "(Kanya คือเสียงภาษาไทยของ Mac)"
+                    ),
+                    "เปิด voice.aiff ใน QuickTime แล้ว File > Export As ถ้าต้องการไฟล์อื่น",
+                ],
+            ),
+            (
+                "อัดเสียงเอง",
+                [
+                    "QuickTime > File > New Audio Recording แล้วอ่านบท",
+                    "ทำความสะอาดเสียงตามคู่มือ denoise และปรับความดังตามคู่มือ loudness",
+                ],
+            ),
+        ],
+        "cli": "say -v Kanya -r 170 -o voice.aiff -f script.txt",
+        "hard": "เสียงที่เป็นธรรมชาติและการเลียนเสียงคน (VOICE) ใช้ AI เสียง Kanya ของ Mac ฟังเป็นหุ่นยนต์กว่า",
+        "check": "-",
+    },
+    "voice": {
+        "title": "ทำเสียงจากตัวอย่างเสียงพูด",
+        "what": "เก็บเสียงตัวอย่าง 3-12 วินาที พร้อมข้อความที่พูด ไว้ให้ prod tts ใช้เลียนเสียงนั้น",
+        "keys": {},
+        "apps": [("ไม่มีแอปทำมือ", ["ส่วนนี้เป็นงานของ AI ล้วน ทำมือได้แค่อัดเสียงคนนั้นพูดบทจริง"])],
+        "cli": "",
+        "hard": "การเลียนเสียงคนเป็นงานของ AI",
+        "check": "-",
+    },
+    "talk": {
+        "title": "วิดีโอคนพูดจากรูปหน้าและบท",
+        "what": "สร้างเสียงพากย์จากบทด้วย prod tts แล้วส่งรูปหน้ากับเสียงไปที่ fal.ai เพื่อขยับปากให้ตรงกับเสียง",
+        "keys": {"VOICE": "เสียงที่ใช้", "MODEL": "โมเดลขยับปาก"},
+        "apps": [
+            (
+                "ทำเองบางส่วน",
+                [
+                    "ทำเสียงตามคู่มือ tts",
+                    (
+                        "ใน Final Cut Pro วางรูปหน้าแล้วซูมช้า ๆ (Ken Burns ใน Inspector > Video > Crop) "
+                        "ภาพจะไม่ขยับปาก แต่ใช้แทนได้"
+                    ),
+                    "ถ้าอยากให้ปากขยับจริง ต้องอัดวิดีโอคนพูดจริง หรือทำแอนิเมชัน (Adobe Character Animator)",
+                ],
+            ),
+        ],
+        "cli": "",
+        "hard": "การขยับปากให้ตรงเสียงเป็นงานของ AI",
+        "check": "-",
+    },
+    "lipsync": {
+        "title": "ขยับปากในวิดีโอให้ตรงกับเสียงใหม่",
+        "what": "ส่งวิดีโอหรือรูปหน้า กับไฟล์เสียง ไปที่ fal.ai ให้ AI วาดปากใหม่ให้ตรงกับเสียง",
+        "keys": {"MODEL": "latentsync หรือ sync"},
+        "apps": [
+            (
+                "ไม่มีวิธีทำมือที่ได้ผลเท่ากัน",
+                [
+                    "ทางที่ใกล้ที่สุดคืออัดวิดีโอคนพูดบทใหม่จริง หรือตัดภาพไปที่ภาพอื่นตอนที่เสียงไม่ตรงปาก",
+                ],
+            )
+        ],
+        "cli": "",
+        "hard": "เป็นงานของ AI ทั้งหมด",
+        "check": "-",
+    },
+    "sfx": {
+        "title": "เสียงประกอบจากคำบรรยาย (บน fal.ai)",
+        "what": "สร้างเสียงประกอบจากคำบรรยาย หรือฟังภาพในวิดีโอแล้วสร้างเสียงที่เข้ากัน (เสียเงินต่อวินาที)",
+        "keys": {
+            "SECONDS": "ความยาว",
+            "COUNT": "จำนวนเสียงที่สร้าง",
+            "MIX": "ผสมกับเสียงเดิม",
+            "VOL": "ความดัง",
+        },
+        "apps": [
+            (
+                "ทำเอง",
+                [
+                    (
+                        "หาเสียงจากคลังฟรี เช่น freesound.org หรือ Sound Effects ที่มากับ Final Cut Pro "
+                        "(Photos and Audio browser > Sound Effects)"
+                    ),
+                    "หรืออัดเสียงจริงด้วยมือถือ (Foley) เช่นเคาะประตู ขยำกระดาษ",
+                    "วางเสียงใน Final Cut Pro ให้ตรงกับภาพ แล้วปรับความดัง",
+                ],
+            ),
+        ],
+        "cli": "",
+        "hard": "การสร้างเสียงใหม่จากคำบรรยายเป็นงานของ AI",
+        "check": "-",
+    },
+    "sound": {
+        "title": "เสียงประกอบจากคำบรรยาย (ฟรี บนการ์ดจอ)",
+        "what": "สร้างเสียงประกอบ {COUNT} เสียง ยาว {SECONDS} วินาที จากคำบรรยาย "
+        "LOOP=1 ทำให้วนซ้ำได้แบบไม่มีรอยต่อ",
+        "defaults": {"SECONDS": "5", "COUNT": "2"},
+        "keys": {
+            "SECONDS": "ความยาวต่อเสียง",
+            "COUNT": "จำนวนเสียงที่สร้าง",
+            "LOOP": "1 = วนซ้ำได้ไม่มีรอยต่อ",
+            "SEED": "เลขตั้งต้น ใช้เลขเดิมได้เสียงเดิม",
+            "LUFS": "ความดัง",
+        },
+        "apps": [
+            (
+                "ทำเอง",
+                [
+                    "หาเสียงจาก freesound.org หรือ Sound Effects ใน Final Cut Pro หรืออัดเสียงจริง",
+                    "ทำให้วนได้ (LOOP=1) ใน Audacity: ตัดหัวท้ายให้เสียงต่อกันได้ แล้วใส่ Crossfade Clips ที่รอยต่อ",
+                ],
+            ),
+        ],
+        "cli": "",
+        "hard": "การสร้างเสียงใหม่จากคำบรรยายเป็นงานของ AI",
+        "check": "-",
+    },
+    "compose": {
+        "title": "แต่งเพลงใหม่จากคำบรรยาย",
+        "what": "แต่งเพลงจากคำบรรยาย (เพลงบรรเลง หรือเพลงร้องจากไฟล์เนื้อเพลง) ยาว {SECONDS} วินาที {COUNT} แบบ",
+        "defaults": {"SECONDS": "60", "COUNT": "2"},
+        "keys": {
+            "PROMPT": "คำบรรยายเพลง",
+            "SECONDS": "ความยาว",
+            "COUNT": "จำนวนแบบ",
+            "BPM": "ความเร็วจังหวะ",
+            "KEY": "คีย์เพลง",
+            "LYRICS": "ไฟล์เนื้อเพลง",
+            "SEED": "เลขตั้งต้น ใช้เลขเดิมได้เพลงเดิม",
+        },
+        "apps": [
+            (
+                "GarageBand (ฟรี)",
+                [
+                    "สร้าง project ใหม่ ตั้ง Tempo = BPM และ Key ให้ตรงกับงานนี้ (ดูค่าด้านบน)",
+                    "ใช้ Apple Loops (ปุ่ม Loop Browser) ค้นตามแนวเพลงในคำบรรยาย แล้วลากมาต่อกัน",
+                    "Logic Pro มี Session Players (มือกลอง มือเบส มือคีย์บอร์ด) ช่วยเล่นตามคอร์ดให้",
+                ],
+            ),
+        ],
+        "cli": "",
+        "hard": "การแต่งเพลงทั้งเพลงจากคำบรรยายเป็นงานของ AI (ACE-Step) ทำมือคือแต่งเพลงเองจริง ๆ",
+        "check": "-",
+    },
+    "video": {
+        "title": "คลิปวิดีโอจากคำบรรยาย",
+        "what": "สร้างคลิปสั้นยาว {SECONDS} วินาที สัดส่วน {ASPECT} จากคำบรรยายด้วย AI (Wan2.1) ไม่มีเสียง",
+        "defaults": {"SECONDS": "2", "ASPECT": "16:9"},
+        "keys": {
+            "PROMPT": "คำบรรยาย",
+            "SECONDS": "ความยาว",
+            "ASPECT": "สัดส่วน",
+            "SEED": "เลขตั้งต้น ใช้เลขเดิมได้ภาพเดิม",
+            "STEPS": "จำนวนรอบที่วาด",
+            "CFG": "ทำตามคำบรรยายเคร่งแค่ไหน",
+            "NEG": "สิ่งที่ไม่อยากให้มี",
+        },
+        "apps": [
+            (
+                DRAW_THINGS,
+                [
+                    "เลือกโมเดล Wan 2.1 แบบ text-to-video แล้วใส่คำบรรยายเดียวกัน และ Seed, Steps, CFG ตามค่าด้านบน",
+                ],
+            ),
+            (
+                "ถ่ายหรือทำเอง",
+                [
+                    "ถ่ายจริง หรือใช้ฟุตเทจฟรี (Pexels) หรือทำแอนิเมชันใน Blender หรือ Apple Motion",
+                ],
+            ),
+        ],
+        "cli": "",
+        "hard": "การสร้างวิดีโอจากคำบรรยายเป็นงานของ AI",
+        "check": "-",
+    },
+    "i2v": {
+        "title": "รูปนิ่งเป็นคลิปเคลื่อนไหว (บน fal.ai)",
+        "what": "ส่งรูปไปที่ fal.ai ให้ AI ทำเป็นคลิป {SECONDS} วินาทีตามคำบรรยาย (เสียเงินต่อคลิป)",
+        "defaults": {"SECONDS": "5"},
+        "keys": {
+            "PROMPT": "คำบรรยายการเคลื่อนไหว",
+            "SECONDS": "ความยาว",
+            "MODEL": "โมเดล",
+            "END": "รูปที่ให้จบ",
+        },
+        "apps": [
+            (
+                "Final Cut Pro (ภาพเคลื่อนแบบกล้อง)",
+                [
+                    (
+                        "วางรูปลง timeline แล้วที่ Inspector > Video > Crop เลือก Ken Burns "
+                        "ตั้งกรอบเริ่มและกรอบจบ ภาพจะซูมหรือเลื่อนช้า ๆ"
+                    ),
+                    "ถ้าอยากได้ความลึก ดูคู่มือ motion (แยกรูปเป็นชั้นหน้าและหลัง)",
+                ],
+            ),
+        ],
+        "cli": "",
+        "hard": "การทำให้สิ่งในภาพขยับเอง (คนเดิน น้ำไหล) เป็นงานของ AI",
+        "check": "-",
+    },
+    "rmbg": {
+        "title": "ลบพื้นหลัง",
+        "what": "รูป: ตัดพื้นหลังออก ได้ PNG พื้นใส / วิดีโอ: ตัดคนออกจากพื้นหลังทุกเฟรม "
+        "ได้ไฟล์ ProRes 4444 พื้นใส หรือใส่พื้นใหม่ตาม BG",
+        "keys": {
+            "BG": "พื้นหลังใหม่ (สี เช่น #00B140, blur หรือไฟล์รูป)",
+            "CLOUD": "1 = ทำบน fal.ai (วิดีโอ)",
+            "RMBG_MODEL": "โมเดลที่ใช้ตัด",
+        },
+        "when": {"CLOUD": "งานนี้ตัดพื้นหลังวิดีโอบน fal.ai (CLOUD=1 เสียเงินตามความยาว)"},
+        "apps": [
+            (
+                "Pixelmator Pro (รูป)",
+                [
+                    "เปิดรูป แล้วไปที่ Layer > Remove Background",
+                    "เก็บขอบด้วย Select > Select Subject หรือใช้ยางลบ แล้ว Export เป็น PNG",
+                ],
+            ),
+            (
+                "Final Cut Pro (วิดีโอ)",
+                [
+                    "Final Cut Pro 11: ลาก effect Magnetic Mask (หมวด Masks) ไปใส่คลิป แล้วกด Analyze ให้แอปตามคนทุกเฟรม",
+                    "วางพื้นหลังใหม่ไว้แถวล่าง ถ้าต้องการ",
+                    "Export แบบพื้นใส: Share > Export File > Video codec: Apple ProRes 4444",
+                ],
+            ),
+            (
+                "Keynote หรือ Preview (รูปแบบเร็ว)",
+                ["Keynote: เลือกรูปแล้วกด Remove Background ในแถบ Image"],
+            ),
+        ],
+        "cli": '# ใช้ตัวเดียวกับระบบบนเครื่องตัวเอง\npip install "rembg[cli]" && rembg i in.jpg out.png',
+        "hard": "การหาขอบของคนหรือของเป็นงานของ AI แต่เครื่องมือในแอปก็ใช้ AI เหมือนกัน ผลจึงใกล้กัน",
+        "check": "ซูมดูขอบผมหรือขอบที่โปร่งใสในสองไฟล์",
+    },
+    "edit": {
+        "title": "แก้บางส่วนของรูป ขยายรูป หรือลบของออกจากวิดีโอ",
+        "what": "รูป: EXTEND วาดขอบเพิ่ม / MASK หรือ BOX เลือกส่วนหนึ่ง แล้วลบออกหรือวาดใหม่ตาม PROMPT "
+        "ไฟล์ *_mask.png บอกส่วนที่เปลี่ยน / วิดีโอ: ตามของชิ้นนั้นทุกเฟรมแล้วลบออก เติมพื้นจากเฟรมอื่น",
+        "keys": {
+            "EXTEND": "ขยายเป็นสัดส่วนไหน หรือกี่ %",
+            "MASK": "สิ่งที่จะเลือก (คำบรรยาย)",
+            "BOX": "กรอบที่เลือก (เป็น % ของภาพ)",
+            "PROMPT": "สิ่งที่จะวาดแทน (ไม่มี = ลบออก)",
+            "STRENGTH": "เปลี่ยนจากเดิมมากแค่ไหน",
+            "GROW": "ขยายส่วนที่เลือกออกไปกี่พิกเซล",
+            "WHEN": "วิดีโอ: ช่วงเวลาที่ลบ",
+            "TRACK": "วิดีโอ: 0 = กรอบอยู่กับที่",
+        },
+        "apps": [
+            (
+                "Pixelmator Pro (ลบของ)",
+                [
+                    "ใช้ Repair Tool ระบายทับสิ่งที่จะลบ แอปจะเติมพื้นจากรอบ ๆ ให้ (แบบเดียวกับที่ระบบลบด้วย LaMa)",
+                    "ใช้ *_mask.png ของงานนี้เป็นแนว: วางเป็น layer บนสุด ลด Opacity แล้วระบายตาม",
+                ],
+            ),
+            (
+                DRAW_THINGS + " (วาดใหม่ หรือขยายขอบ)",
+                [
+                    "เปิดรูป ใช้แปรง Inpaint ระบายส่วนที่จะเปลี่ยน แล้วใส่คำบรรยาย {PROMPT}",
+                    "ขยายขอบ (EXTEND): ขยายผืนผ้าใบให้ใหญ่กว่ารูป แล้วให้แอปวาดส่วนที่ว่าง (outpainting)",
+                ],
+            ),
+            (
+                "วิดีโอ",
+                [
+                    "DaVinci Resolve Studio (เสียเงิน): Magic Mask ตามของชิ้นนั้น แล้วใช้ Object Removal",
+                    "Adobe After Effects: Content-Aware Fill",
+                    "ทางฟรีคือครอปหรือซูมให้ของนั้นหลุดกรอบใน Final Cut Pro",
+                ],
+            ),
+        ],
+        "cli": "",
+        "hard": "การวาดส่วนที่หายไปใหม่ใช้ AI (SDXL, LaMa, Wan VACE) Repair Tool ของ Pixelmator Pro "
+        "ทำได้ดีกับพื้นเรียบ ๆ แต่ไม่วาดของใหม่",
+        "check": "เทียบส่วนที่แก้กับ *_mask.png และดูภาพก่อน-หลังใน *_check.jpg (ถ้ามี)",
+    },
+    "product": {
+        "title": "วางรูปสินค้าในฉากใหม่",
+        "what": "ตัดพื้นหลังรูปสินค้า วางสินค้าในกรอบ {ASPECT} ที่ตำแหน่ง POS แล้วให้ AI วาดฉากรอบ ๆ ตาม PROMPT "
+        "พร้อมเงา ตัวสินค้าใช้พิกเซลเดิม ไม่ถูกวาดใหม่",
+        "defaults": {"ASPECT": "1:1", "SIZE": "0.6"},
+        "keys": {
+            "PROMPT": "ฉากที่ต้องการ",
+            "ASPECT": "สัดส่วนรูป",
+            "SIZE": "สินค้ากินพื้นที่กี่ส่วนของภาพ",
+            "POS": "ตำแหน่งสินค้า",
+            "SHADOW": "เงาเข้มแค่ไหน",
+        },
+        "apps": [
+            (
+                "Pixelmator Pro",
+                [
+                    "เปิดรูปสินค้า แล้ว Layer > Remove Background",
+                    "หารูปฉากหลัง (ถ่ายเอง หรือใช้รูปจาก gen) แล้ววางสินค้าเป็น layer ด้านบน ขนาดประมาณ {SIZE} ของภาพ",
+                    (
+                        "ทำเงา: ทำสำเนา layer สินค้า เติมสีดำ (Edit > Fill) เบลอ (Gaussian Blur) "
+                        "ลด Opacity ให้เท่า SHADOW แล้ววางใต้สินค้า"
+                    ),
+                    "ปรับสีสินค้าให้เข้ากับฉาก (แท็บ Adjust > Match Colors)",
+                ],
+            ),
+            (
+                DRAW_THINGS,
+                [
+                    "วางสินค้าบนภาพว่าง แล้ว Inpaint เฉพาะพื้นหลัง (ระบายทุกส่วนยกเว้นสินค้า) ด้วยคำบรรยาย {PROMPT}",
+                ],
+            ),
+        ],
+        "cli": "",
+        "hard": "การวาดฉากให้เข้ากับแสงของสินค้าเป็นงานของ AI ทำมือต้องหาหรือถ่ายฉากที่แสงไปทางเดียวกัน",
+        "check": "เทียบกับ product.jpg ของงานนี้",
+    },
+    "face": {
+        "title": "หน้าคมและสะอาดขึ้น",
+        "what": "หาหน้าในรูป แล้วให้ AI วาดหน้าให้คมขึ้น ผสมกับหน้าเดิม {STRENGTH} ส่วน "
+        "มีภาพก่อน-หลังให้ดู",
+        "defaults": {"STRENGTH": "0.8"},
+        "keys": {
+            "STRENGTH": "ผสมหน้าที่ AI วาดกี่ส่วน (1 = เต็ม)",
+            "SCALE": "ขยายทั้งรูป 2 หรือ 4 เท่า",
+        },
+        "apps": [
+            (
+                "Pixelmator Pro",
+                [
+                    "Image > ML Enhance เพื่อลด noise และเพิ่มความคม",
+                    "ถ้ารูปเล็ก: Image > ML Super Resolution",
+                    "เก็บผิวด้วย Retouch tools (Repair, Clone) แล้วเพิ่มความคมเฉพาะตาด้วย Sharpen",
+                ],
+            ),
+        ],
+        "cli": "",
+        "hard": "การวาดรายละเอียดหน้าที่หายไปเป็นงานของ AI ทำมือได้แค่เพิ่มความคมและเก็บผิว",
+        "check": "เทียบกับภาพก่อน-หลังของงานนี้",
+    },
+    "upscale": {
+        "title": "ขยายรูปให้ใหญ่และคม",
+        "what": "ขยายรูป {SCALE} เท่าด้วย AI (Real-ESRGAN) ที่เติมรายละเอียดให้คม",
+        "defaults": {"SCALE": "4"},
+        "keys": {"SCALE": "ขยายกี่เท่า (2 หรือ 4)"},
+        "apps": [
+            (
+                "Pixelmator Pro",
+                [
+                    "เปิดรูป แล้ว Image > ML Super Resolution (ขยาย 3 เท่า)",
+                    "หรือ Image > Image Size ตั้งขนาดใหม่ แล้วเลือกวิธีขยายเป็น ML Super Resolution",
+                ],
+            ),
+            ("Preview (ขยายธรรมดา)", ["Tools > Adjust Size ภาพจะใหญ่ขึ้นแต่ไม่คมขึ้น"]),
+        ],
+        "cli": "# ขยายธรรมดาไว้เทียบ\nmagick in.png -filter Lanczos -resize {SCALE}00% out.png",
+        "hard": "การเติมรายละเอียดเป็นงานของ AI ซึ่ง ML Super Resolution ของ Pixelmator Pro ก็ทำแบบเดียวกัน",
+        "check": "ซูม 100% ที่ขอบตัวหนังสือหรือลายผ้าในสองไฟล์",
+    },
+    "thumb": {
+        "title": "ภาพปก YouTube",
+        "what": "เลือกเฟรมที่ดีที่สุดในวิดีโอ (หน้าชัด ไม่เบลอ) ทำภาพ 1280x720 ใส่ชื่อเรื่องตัวใหญ่และโลโก้แบรนด์ {COUNT} แบบ",
+        "defaults": {"COUNT": "3"},
+        "keys": {
+            "TITLE": "ข้อความบนปก (| = ขึ้นบรรทัดใหม่)",
+            "COUNT": "จำนวนแบบ",
+            "AT": "ใช้เฟรมที่วินาทีนี้",
+            "SIDE": "ข้อความอยู่ฝั่งไหน",
+        },
+        "apps": [
+            (
+                "Final Cut Pro + Pixelmator Pro",
+                [
+                    "ใน Final Cut Pro เลื่อนไปที่เฟรมที่ต้องการ (เช่นวินาที AT) แล้ว File > Share > Save Current Frame",
+                    "ใน Pixelmator Pro สร้างภาพใหม่ 1280x720 แล้ววางเฟรมนั้นลงไป",
+                    "ใส่ข้อความ {TITLE} ตัวใหญ่ หนา มีขอบหรือเงา ไว้ฝั่ง {SIDE}",
+                    "วางโลโก้ที่มุม แล้ว Export เป็น JPG",
+                ],
+            ),
+        ],
+        "cli": "ffmpeg -ss 12.5 -i in.mp4 -frames:v 1 frame.png",
+        "hard": "การเลือกเฟรมที่หน้าชัดที่สุดใช้ AI ส่วนการจัดหน้าทำมือได้หมด",
+        "check": "วางปกของคุณกับของงานนี้คู่กันในขนาดเล็ก (แบบที่เห็นใน YouTube)",
+    },
+    "social": {
+        "title": "ทำไฟล์หลายสัดส่วนสำหรับโซเชียล พร้อมโลโก้",
+        "what": "ทำแต่ละไฟล์เป็น 9:16, 1:1, 4:5 และ 16:9 วางภาพบนพื้นหลังเบลอ ใส่โลโก้และชื่อเรื่องตามชุดแบรนด์",
+        "keys": {"TITLE": "ข้อความบนภาพ"},
+        "apps": [
+            (
+                "Final Cut Pro (วิดีโอ)",
+                [
+                    "File > Duplicate Project สำหรับแต่ละสัดส่วน แล้ว Modify > Project Properties เปลี่ยนขนาด",
+                    "เลือกคลิปทั้งหมด แล้ว Modify > Smart Conform",
+                    "อยากได้พื้นหลังเบลอ: วางคลิปเดียวกันซ้อนไว้ข้างล่าง ขยายให้เต็มจอ ใส่ Gaussian Blur และลดความสว่าง",
+                    "วางรูปโลโก้ PNG เป็น connected clip ที่มุม แล้วใส่ Title สำหรับชื่อเรื่อง",
+                ],
+            ),
+            (
+                "Pixelmator Pro (รูป)",
+                [
+                    "Image > Canvas Size ตั้งขนาดตามแต่ละสัดส่วน (เช่น 1080x1920 สำหรับ 9:16)",
+                    "วางรูปเดิมซ้อนเป็นพื้นหลัง ขยายให้เต็ม แล้วใส่ Gaussian Blur",
+                    "วางโลโก้และข้อความ แล้ว Export",
+                ],
+            ),
+        ],
+        "cli": "ffmpeg -i in.mp4 -filter_complex "
+        '"[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=20,eq=brightness=-0.08[bg];'
+        '[0:v]scale=1080:-2[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2" -c:a copy out_9x16.mp4',
+        "hard": "ไม่มี ทุกขั้นทำมือได้",
+        "check": "เทียบแต่ละสัดส่วนกับไฟล์ของงานนี้",
+    },
+    "footage": {
+        "title": "ใส่ฟุตเทจเข้าคลัง",
+        "what": "เก็บวิดีโอหรือรูปไว้ในคลังบน WSL แล้วให้ AI ดูทุกช็อตและฟังเสียงพูด เพื่อให้ค้นด้วยคำได้",
+        "keys": {},
+        "apps": [
+            (
+                "Final Cut Pro",
+                [
+                    "เก็บฟุตเทจไว้ใน Library แล้วใส่ Keyword (Cmd-K) ให้แต่ละช่วง ค้นด้วย keyword ได้",
+                ],
+            )
+        ],
+        "cli": "",
+        "hard": "การให้ค้นด้วยสิ่งที่อยู่ในภาพ โดยไม่ต้องใส่ keyword เอง เป็นงานของ AI (SigLIP)",
+        "check": "-",
+    },
+    # ---------------------------------------------------------------- pictures and design
+    "gen": {
+        "title": "สร้างรูปจากคำบรรยาย",
+        "what": "แปลคำบรรยายเป็นภาษาอังกฤษ (ถ้าเป็นไทย) แล้ววาด {COUNT} รูป สัดส่วน {ASPECT} "
+        "ด้วย Stable Diffusion XL บนการ์ดจอ คำบรรยายและ seed ของทุกรูปอยู่ใน gen.txt",
+        "defaults": {"COUNT": "4", "ASPECT": "1:1", "STEPS": "30", "CFG": "6.5"},
+        "keys": {
+            "PROMPT": "คำบรรยาย (|| = หลายคำบรรยาย)",
+            "COUNT": "จำนวนรูป",
+            "ASPECT": "สัดส่วน",
+            "SEED": "เลขตั้งต้น ใช้เลขเดิมกับคำบรรยายเดิมได้รูปเดิม",
+            "STEPS": "จำนวนรอบที่วาด",
+            "CFG": "ทำตามคำบรรยายเคร่งแค่ไหน",
+            "NEG": "สิ่งที่ไม่อยากให้มี",
+            "LORA": "ใช้ LoRA ที่สอนไว้ (บน fal.ai)",
+        },
+        "when": {
+            "LORA": "งานนี้ใช้ LoRA `{LORA}` จึงวาดด้วย FLUX.1 dev บน fal.ai ไม่ใช่ SDXL "
+            "ถ้าทำใน Draw Things ให้เลือกโมเดล FLUX.1 dev แล้วโหลดไฟล์ {LORA}.safetensors จากงาน lora "
+            "และใส่คำเรียกของ LoRA ในคำบรรยาย",
+        },
+        "apps": [
+            (
+                DRAW_THINGS,
+                [
+                    "เลือกโมเดล SDXL Base 1.0 (ตัวเดียวกับระบบ ถ้างานนี้ใช้ LoRA ให้เลือก FLUX.1 dev แทน)",
+                    "เปิด gen.txt ของงานนี้ คัดลอกคำบรรยายภาษาอังกฤษของรูปที่ชอบไปใส่ช่อง Prompt",
+                    (
+                        "ตั้ง Seed ตามที่อยู่ใน gen.txt, Steps = {STEPS}, Text Guidance (CFG) = {CFG} "
+                        "และขนาดภาพให้เป็นสัดส่วน {ASPECT}"
+                    ),
+                    "กด Generate จะได้รูปที่ใกล้กับของระบบมาก (ตัวสุ่มของ Mac กับการ์ดจอต่างกัน จึงอาจไม่ตรงทุกพิกเซล)",
+                    "จากนั้นเปลี่ยนทีละอย่าง เช่นคำในคำบรรยาย เพื่อเรียนรู้ว่าแต่ละคำมีผลอย่างไร",
+                ],
+            ),
+            (
+                "วาดเองใน Pixelmator Pro หรือ Procreate",
+                [
+                    "ใช้รูปของงานนี้เป็นภาพอ้างอิงเรื่ององค์ประกอบ สี และแสง แล้ววาดหรือตัดต่อเอง",
+                ],
+            ),
+        ],
+        "cli": "",
+        "hard": "การวาดรูปจากคำบรรยายเป็นงานของ AI แต่ Draw Things ใช้โมเดลเดียวกันบน Mac ได้",
+        "check": "วางรูปของคุณกับของงานนี้คู่กัน ถ้าใช้ seed เดียวกัน องค์ประกอบควรคล้ายกันมาก",
+    },
+    "lora": {
+        "title": "สอนโมเดลวาดรูปให้รู้จักสินค้า คน หรือสไตล์",
+        "what": "ใช้รูป 6-30 รูป สอนโมเดลให้รู้จัก {NAME} ด้วยคำเรียก {WORD} "
+        "ได้ไฟล์ LoRA (.safetensors) ที่ใช้กับ prod gen LORA={NAME}",
+        "keys": {
+            "NAME": "ชื่อ LoRA",
+            "WORD": "คำที่ใช้เรียกในคำบรรยาย",
+            "STEPS": "จำนวนรอบที่สอน",
+            "STYLE": "1 = สอนสไตล์ ไม่ใช่สิ่งของ",
+            "RES": "ขนาดรูปที่ใช้สอน",
+            "LOCAL": "1 = สอนบนการ์ดจอของ WSL แทน fal.ai",
+        },
+        "when": {"LOCAL": "งานนี้สอนบนการ์ดจอของ WSL เอง (LOCAL=1) ไม่ได้ส่งไป fal.ai"},
+        "apps": [
+            (
+                DRAW_THINGS,
+                [
+                    "ไปที่ส่วน Train LoRA แล้วใส่รูปชุดเดียวกับที่ส่งให้ระบบ",
+                    "ตั้งคำเรียก (trigger word) เป็น {WORD} และจำนวนรอบใกล้กับ STEPS={STEPS}",
+                    "เมื่อเสร็จ ใช้ LoRA นั้นตอนสร้างรูป แล้วใส่ {WORD} ในคำบรรยาย",
+                ],
+            ),
+        ],
+        "cli": "",
+        "hard": "เป็นการสอน AI ทั้งหมด แต่ทำบน Mac ได้ด้วย Draw Things (ช้ากว่าบนการ์ดจอ)",
+        "check": "สร้างรูปด้วยคำบรรยายเดียวกันจาก LoRA ทั้งสองตัว แล้วเทียบกัน",
+    },
+    "sketch": {
+        "title": "เปลี่ยนภาพร่างเป็นรูปเสร็จ โดยเก็บเส้นเดิมไว้",
+        "what": "อ่านเส้นของภาพร่าง แล้วให้ AI (SDXL + T2I-Adapter) วาดรูปเสร็จตามคำบรรยายโดยยึดเส้นนั้น "
+        "FOLLOW={FOLLOW} ความแรงที่ยึดเส้น {STRENGTH}",
+        "defaults": {"FOLLOW": "loose", "STRENGTH": "0.6", "COUNT": "2"},
+        "keys": {
+            "PROMPT": "คำบรรยายของรูปเสร็จ",
+            "FOLLOW": "loose = ยึดเส้นหลวม ๆ / strict = ยึดเส้นเคร่ง",
+            "STRENGTH": "ยึดเส้นแรงแค่ไหน",
+            "COUNT": "จำนวนรูป",
+            "SEED": "เลขตั้งต้น",
+        },
+        "apps": [
+            (
+                DRAW_THINGS,
+                [
+                    "เลือกโมเดล SDXL แล้วเปิด Control เลือกแบบ Lineart หรือ Sketch (T2I-Adapter หรือ ControlNet)",
+                    "ใส่ภาพร่างเป็นภาพควบคุม ตั้งน้ำหนักใกล้ {STRENGTH} แล้วใส่คำบรรยาย",
+                ],
+            ),
+            (
+                "ลงสีเองใน Pixelmator Pro หรือ Procreate",
+                [
+                    "ทำเส้นให้สะอาดก่อน (ดูคู่มือ lineart) วางเส้นเป็น layer บนสุดตั้ง blend เป็น Multiply",
+                    "ลงสีพื้นใน layer ข้างล่าง แล้วเพิ่มแสงเงาทีละ layer โดยดูรูปของงานนี้เป็นตัวอย่าง",
+                ],
+            ),
+        ],
+        "cli": "",
+        "hard": "การวาดรายละเอียดตามคำบรรยายเป็นงานของ AI ทำมือคือลงสีเอง",
+        "check": "วางรูปของคุณกับของงานนี้คู่กัน",
+    },
+    "lineart": {
+        "title": "ทำเส้นขาวดำที่สะอาดจากภาพร่างหรือรูป",
+        "what": "ทำภาพให้เป็นเส้นดำบนพื้นขาว เอาเงาและรอยกระดาษออก (LINES={LINES}) พร้อมสำเนาพื้นใส",
+        "defaults": {"LINES": "fine"},
+        "keys": {
+            "LINES": "fine = เส้นบาง / bold = เส้นหนา",
+            "KIND": "scan = สแกน / photo = รูปถ่าย",
+        },
+        "apps": [
+            (
+                "Pixelmator Pro",
+                [
+                    "เปิดรูปภาพร่าง แท็บ Adjust > Black & White",
+                    "ใช้ Levels ดึงจุดขาวเข้ามาจนกระดาษขาวสนิท และดึงจุดดำจนเส้นดำชัด",
+                    "ถ้าอยากได้เส้นหนา (bold): ทำสำเนา layer เส้น แล้วตั้ง blend เป็น Multiply เส้นจะเข้มและหนาขึ้น",
+                    "ทำพื้นใส: ใช้เครื่องมือ Color Selection คลิกที่สีขาว แล้วกด Delete จากนั้น Export เป็น PNG",
+                ],
+            ),
+        ],
+        "cli": "magick sketch.jpg -colorspace Gray -level 25%,75% -threshold 60% lines.png",
+        "hard": "การแยกเส้นจากรูปถ่ายที่ไม่ใช่ภาพร่าง (KIND=photo) ใช้ AI ส่วนภาพสแกนทำมือได้ใกล้มาก",
+        "check": "ซูมดูเส้นบางและมุมกระดาษในสองไฟล์",
+    },
+    "vector": {
+        "title": "เปลี่ยนโลโก้หรือภาพวาดเป็นไฟล์เวกเตอร์",
+        "what": "ลากเส้นรอบรูป (VTracer) ให้เป็นไฟล์เวกเตอร์ .svg, .pdf และ .eps ที่ขยายได้ไม่แตก "
+        "ใช้ {COLORS} สี มีภาพเทียบ รูป | เวกเตอร์",
+        "defaults": {"COLORS": "auto"},
+        "keys": {
+            "MODE": "color = หลายสี / bw = ขาวดำ",
+            "COLORS": "จำนวนสี",
+            "BG": "เก็บหรือทิ้งพื้นหลัง",
+            "DETAIL": "เก็บรายละเอียดมากแค่ไหน",
+        },
+        "apps": [
+            (
+                "Inkscape (ฟรี)",
+                [
+                    "File > Import รูปเข้ามา แล้วเลือกรูป",
+                    (
+                        "Path > Trace Bitmap เลือก Multiple scans > Colors แล้วตั้ง Scans = {COLORS} "
+                        "(ขาวดำ: เลือก Single scan > Brightness cutoff)"
+                    ),
+                    "กด Apply แล้วลบรูปเดิมออก จากนั้น File > Save As เป็น .svg หรือ .pdf",
+                ],
+            ),
+            (
+                "วาดเองด้วยปากกา",
+                [
+                    (
+                        "ใน Inkscape หรือ Affinity Designer วางรูปเป็นพื้นหลัง แล้ววาดทับด้วย Pen tool "
+                        "ได้เส้นที่สะอาดที่สุด เหมาะกับโลโก้"
+                    ),
+                ],
+            ),
+        ],
+        "cli": "# ตัวเดียวกับระบบ\ncargo install vtracer && vtracer --input logo.png --output logo.svg --colormode color",
+        "hard": "ไม่มี การลากเส้นเป็นวิธีคำนวณธรรมดา ไม่ใช่ AI",
+        "check": "เปิดสองไฟล์ .svg แล้วซูมดูโค้งและมุม",
+    },
+    "mockup": {
+        "title": "ภาพดีไซน์บนเสื้อ แก้ว กรอบรูป หรือจอมือถือ",
+        "what": "วางดีไซน์ลงบนรูปสินค้า (เสื้อ ถุงผ้า แก้ว กรอบ ผ้าใบ จอมือถือ) ให้ตามรูปทรงและแสงของสินค้า "
+        "ตัวดีไซน์ใช้พิกเซลเดิม",
+        "keys": {
+            "ON": "สินค้าที่วาง",
+            "FIT": "cover = เต็มพื้นที่ / contain = ทั้งดีไซน์อยู่ในพื้นที่",
+            "SIZE": "ขนาดดีไซน์",
+            "WHITE": "เก็บหรือทิ้งพื้นขาวของดีไซน์",
+        },
+        "apps": [
+            (
+                "Pixelmator Pro",
+                [
+                    "เปิดรูปสินค้า แล้ววางดีไซน์เป็น layer ด้านบน",
+                    "ใช้โหมด Transform ของ layer แบบ Distort หรือ Perspective ดึงมุมทั้งสี่ให้ตรงกับพื้นที่บนสินค้า",
+                    "ตั้ง blend mode ของดีไซน์เป็น Multiply ให้รอยยับและเงาของผ้าโผล่ผ่านดีไซน์",
+                    "สินค้าโค้ง (แก้ว): ใช้เครื่องมือ Warp ดัดดีไซน์ให้โค้งตาม",
+                    "ถ้าพื้นขาวของดีไซน์ไม่อยากเห็น (WHITE=drop) ลบพื้นขาวออกก่อน",
+                ],
+            ),
+            (
+                "Canva หรือ Photoshop",
+                ["ใช้เทมเพลต mockup แบบ smart object วางดีไซน์แทนได้เลย"],
+            ),
+        ],
+        "cli": "",
+        "hard": "ไม่มี ทุกขั้นทำมือได้",
+        "check": "เทียบกับภาพของงานนี้ ดูว่าเงาผ้าและมุมเอียงใกล้กันไหม",
+    },
+    "layout": {
+        "title": "จัดหน้าโปสเตอร์ โพสต์ แบนเนอร์ หรือ carousel",
+        "what": "จัดรูปกับข้อความไทย (ชื่อ คำรอง ราคา ปุ่ม) ตามชุดแบรนด์ ขนาด {SIZE} แบบ {STYLE}",
+        "defaults": {"SIZE": "post", "STYLE": "overlay"},
+        "keys": {
+            "TITLE": "หัวข้อ",
+            "SUB": "คำรอง",
+            "PRICE": "ราคา",
+            "CTA": "ข้อความปุ่ม",
+            "SIZE": "ขนาด (post, story, A4 ...)",
+            "STYLE": "overlay = ข้อความทับรูป / split = แบ่งครึ่ง / frame = มีกรอบ",
+            "CAROUSEL": "1 = ทำหลายหน้าต่อกัน",
+        },
+        "apps": [
+            (
+                "Pixelmator Pro",
+                [
+                    "File > New เลือกขนาด (โพสต์ 1080x1080, สตอรี่ 1080x1920)",
+                    "วางรูปเต็มพื้น แล้วใส่ข้อความ: หัวข้อตัวใหญ่สุด คำรองเล็กลง ราคาและปุ่มเด่นด้วยสีหลักของแบรนด์",
+                    "แบบ overlay: ใส่แถบสีหรือไล่สีโปร่งใสใต้ข้อความให้อ่านง่าย",
+                    "ใช้ฟอนต์และสีเดียวกับชุดแบรนด์ (prod brand) แล้ว Export",
+                ],
+            ),
+            ("Canva หรือ Keynote", ["เลือกเทมเพลตขนาดเดียวกัน แล้วใส่รูปและข้อความเดียวกัน"]),
+        ],
+        "cli": "",
+        "hard": "ไม่มี ทุกขั้นทำมือได้",
+        "check": "วางคู่กันแล้วดูลำดับความสำคัญ: ตาไปที่หัวข้อก่อนเหมือนกันไหม",
+    },
+    "print": {
+        "title": "ไฟล์ส่งโรงพิมพ์",
+        "what": "ทำ PDF และ TIFF แบบ CMYK ขนาด {SIZE} มีขอบเผื่อตัด (bleed) {BLEED} มม. "
+        "เส้นตัด และภาพ proof ข้อมูลที่ต้องบอกโรงพิมพ์อยู่ใน print.txt",
+        "defaults": {"SIZE": "A4", "BLEED": "3", "DPI": "300", "PAPER": "coated"},
+        "keys": {
+            "SIZE": "ขนาดงานพิมพ์",
+            "BLEED": "ขอบเผื่อตัด (มม.)",
+            "DPI": "ความละเอียด",
+            "PAPER": "coated = กระดาษเคลือบ / uncoated = ไม่เคลือบ",
+            "MARKS": "0 = ไม่ใส่เส้นตัด",
+            "FIT": "วางรูปให้เต็มหรือให้ครบ",
+        },
+        "apps": [
+            (
+                "Pixelmator Pro (เตรียมภาพ)",
+                [
+                    "Image > Image Size ตั้งขนาดเป็น {SIZE} บวกขอบ {BLEED} มม. ทุกด้าน ที่ {DPI} DPI",
+                    "ขยายพื้นหลังให้เต็มถึงขอบที่เผื่อ และเก็บข้อความให้ห่างขอบตัดอย่างน้อย 3-5 มม.",
+                    "Export เป็น TIFF แล้วดูในตัวเลือกสีว่าเลือก CMYK ได้หรือไม่",
+                ],
+            ),
+            (
+                "Scribus (ฟรี ทำ PDF ส่งโรงพิมพ์)",
+                [
+                    "File > New ขนาด {SIZE} ตั้ง Bleeds = {BLEED} มม. ทุกด้าน",
+                    "วางภาพให้ล้นออกไปถึงเส้น bleed",
+                    "File > Export > Save as PDF แท็บ Pre-Press: ติ๊ก Crop Marks และ Use Document Bleeds",
+                    (
+                        "แท็บ Color: Output Intended For = Printer แล้วเลือกโปรไฟล์ CMYK "
+                        "(กระดาษเคลือบใช้ Coated FOGRA39)"
+                    ),
+                ],
+            ),
+        ],
+        "cli": "# เปลี่ยนเป็น CMYK แบบง่าย (ระบบจริงใช้โปรไฟล์สีตามกระดาษ)\n"
+        "magick in.png -profile sRGB.icc -profile CoatedFOGRA39.icc -density {DPI} out_cmyk.tif",
+        "hard": "ไม่มี แต่การแปลงสีให้ตรงกระดาษต้องใช้โปรไฟล์สีที่ถูกตัว",
+        "check": "เปิด *_proof.jpg ของงานนี้ ดูกรอบตัดและพื้นที่ปลอดภัย แล้วเทียบกับไฟล์ของคุณ",
+    },
+    "animate": {
+        "title": "แอนิเมชัน 2D จากภาพวาดที่เรียงเลข",
+        "what": "เรียงภาพวาดตามเลขเป็นวิดีโอ {FPS} fps เติมภาพระหว่างกลางด้วย AI {TWEEN} เท่า "
+        "แล้วทำ MP4, GIF และ sprite sheet (.png + .json) สำหรับเกม",
+        "defaults": {"FPS": "12", "TWEEN": "1"},
+        "keys": {
+            "FPS": "จำนวนภาพต่อวินาที",
+            "TWEEN": "เติมภาพระหว่างกลางกี่เท่า (1 = ไม่เติม)",
+            "LOOP": "1 = วน / 0 = ไม่วน / pingpong = เล่นไปแล้วกลับ",
+            "BG": "สีพื้นหลัง",
+            "WIDTH": "ความกว้างของไฟล์ที่ได้",
+        },
+        "apps": [
+            (
+                "Procreate (iPad)",
+                [
+                    "Canvas > Animation Assist แล้ววาดแต่ละเฟรมเป็น layer ตั้ง Frames per second = {FPS}",
+                    "Share > Animated MP4 หรือ Animated GIF",
+                ],
+            ),
+            (
+                "Krita (ฟรี)",
+                [
+                    "File > Import Animation Frames เลือกภาพที่เรียงเลข",
+                    "ตั้ง Frame rate = {FPS} ในแผง Animation แล้ว File > Render Animation",
+                ],
+            ),
+            (
+                "Final Cut Pro",
+                [
+                    (
+                        "นำเข้าภาพทั้งหมด เลือกแล้วตั้งความยาวต่อภาพเป็น 1 เฟรม (Ctrl-D แล้วพิมพ์ 1) "
+                        "ใน project ที่ {FPS} fps"
+                    ),
+                ],
+            ),
+        ],
+        "cli": 'ffmpeg -framerate {FPS} -pattern_type glob -i "frames/*.png" -pix_fmt yuv420p anim.mp4\n'
+        "# sprite sheet\nmagick montage frames/*.png -tile 8x -geometry +0+0 -background none sprites.png",
+        "hard": "การวาดภาพระหว่างกลาง (TWEEN) ใช้ AI ทำมือคือวาดภาพระหว่างกลางเอง (in-between)",
+        "check": "เล่นสองไฟล์คู่กัน ดูความลื่นและจังหวะ",
+    },
+    "motion": {
+        "title": "ทำให้รูปนิ่งเคลื่อนไหว",
+        "what": "แบบปกติ: AI เดาความลึกของภาพ แล้วกล้องเคลื่อนผ่านภาพแบบ 3D ({MOVE}) ยาว {SECONDS} วินาที "
+        "/ AI=1: ให้ AI ทำให้สิ่งในภาพขยับตามคำบรรยาย",
+        "defaults": {"MOVE": "push", "SECONDS": "6", "FPS": "30"},
+        "keys": {
+            "MOVE": "การเคลื่อนกล้อง (push = ซูมเข้า, left, orbit ...)",
+            "SECONDS": "ความยาว",
+            "STRENGTH": "เคลื่อนแรงแค่ไหน",
+            "ASPECT": "สัดส่วน",
+            "LOOP": "1 = วนกลับจุดเดิม",
+            "AI": "1 = ให้สิ่งในภาพขยับ (Wan VACE)",
+            "PROMPT": "คำบรรยายการเคลื่อนไหว (AI=1)",
+        },
+        "apps": [
+            (
+                "Pixelmator Pro + Final Cut Pro (ภาพลึกแบบ 2.5D)",
+                [
+                    "ใน Pixelmator Pro: Select > Select Subject แล้ว Copy เป็น layer ใหม่ (ชั้นหน้า)",
+                    "ที่ชั้นหลัง ลบตัวแบบออกด้วย Repair Tool ให้พื้นเต็ม แล้ว Export ทั้งสองชั้นเป็น PNG",
+                    "ใน Final Cut Pro วางชั้นหลังไว้ล่าง ชั้นหน้าไว้บน",
+                    (
+                        "ใส่ keyframe ที่ Scale และ Position ให้ชั้นหน้าขยับมากกว่าชั้นหลัง ภาพจะดูลึก (parallax) "
+                        "ยาว {SECONDS} วินาที"
+                    ),
+                ],
+            ),
+            (
+                "Blender",
+                [
+                    "นำรูปเข้าเป็นระนาบ (Import Images as Planes) แล้วใส่ Displace modifier ที่ใช้ภาพความลึก",
+                    "ขยับกล้องช้า ๆ แล้ว Render Animation",
+                ],
+            ),
+        ],
+        "cli": "# ซูมเข้าแบบ 2D ธรรมดา ไว้เทียบกับแบบ 3D ของระบบ\n"
+        "ffmpeg -i pic.jpg -vf \"zoompan=z='min(zoom+0.0015,1.2)':d={SECONDS}*{FPS}:s=1920x1080:fps={FPS}\" "
+        "-pix_fmt yuv420p push.mp4",
+        "hard": "การเดาความลึกและเติมส่วนที่ถูกบังใช้ AI ทำมือได้ใกล้ ๆ ด้วยการแยกชั้นเอง",
+        "check": "เล่นสองไฟล์คู่กัน ดูว่าชั้นหน้าและหลังขยับต่างกันพอ ๆ กันไหม",
+    },
+    "model3d": {
+        "title": "โมเดล 3D จากรูปเดียว",
+        "what": "ตัดพื้นหลัง แล้วให้ AI (TripoSR) เดารูปทรง 3D ของสิ่งของจากรูปเดียว "
+        "ได้ .glb, .usdz, .stl (สำหรับพิมพ์ 3D) และวิดีโอหมุนรอบ ด้านหลังเป็นการเดา",
+        "defaults": {"TEXTURE": "1024", "DETAIL": "256"},
+        "keys": {
+            "TEXTURE": "ขนาดลายผิว",
+            "DETAIL": "ความละเอียดของรูปทรง",
+            "FILL": "สิ่งของกินพื้นที่ภาพกี่ส่วน",
+            "CUTOUT": "1 = ตัดพื้นหลังก่อน",
+        },
+        "apps": [
+            (
+                "Reality Composer บน iPhone (Object Capture)",
+                [
+                    "ถ่ายรอบสิ่งของจริงหลายสิบรูป แอปจะสร้างโมเดล 3D ที่ด้านหลังเป็นของจริง ไม่ใช่การเดา",
+                ],
+            ),
+            (
+                "Blender (ปั้นเอง)",
+                [
+                    "File > Import > glTF เปิด .glb ของงานนี้เป็นจุดเริ่ม",
+                    "แก้รูปทรงใน Sculpt Mode แล้วปรับลายผิวใน Texture Paint",
+                    "หรือปั้นใหม่: วางรูปเป็นภาพอ้างอิง (Add > Image > Reference) แล้วขึ้นรูปตาม",
+                ],
+            ),
+        ],
+        "cli": "",
+        "hard": "การเดารูปทรง 3D จากรูปเดียวเป็นงานของ AI ทำมือคือปั้นเองหรือถ่ายหลายมุม",
+        "check": "เปิด .usdz ด้วย Quick Look (กด Space) หมุนดูเทียบกับวิดีโอหมุนรอบ",
+    },
+    # ---------------------------------------------------------------- raw jobs
+    "blend": {
+        "title": "เรนเดอร์ฉาก Blender",
+        "what": "เปิดฉาก .blend บน WSL แล้วเรนเดอร์ด้วยการ์ดจอตามค่าของฉากเอง "
+        "(FRAMES, SAMPLES, RES ถ้าตั้งไว้) ถ้าหลายเฟรมจะทำเป็นวิดีโอ .mp4 ให้ด้วย",
+        "keys": {
+            "FRAMES": "เฟรมที่เรนเดอร์ (all = ทั้งฉาก)",
+            "SAMPLES": "จำนวน sample ของ Cycles (มาก = เนียน แต่ช้า)",
+            "RES": "ขนาดภาพกี่ % ของขนาดในฉาก",
+        },
+        "apps": [
+            (
+                "Blender",
+                [
+                    "เปิดไฟล์ฉากเดียวกัน",
+                    "Render Properties > Sampling > Render: Max Samples = SAMPLES (ถ้าตั้งไว้)",
+                    "Output Properties > Resolution % = RES และ Frame Start/End = FRAMES",
+                    "ภาพเดียว: F12 / ทั้งเรื่อง: Render > Render Animation",
+                    "ต่อภาพเป็นวิดีโอ: ลากโฟลเดอร์เฟรมเข้า Final Cut Pro หรือใช้คำสั่งด้านล่าง",
+                ],
+            ),
+        ],
+        "cli": "blender -b scene.blend -f 1                       # ภาพเดียว\n"
+        "blender -b scene.blend -a                         # ทั้งเรื่อง\n"
+        'ffmpeg -framerate 24 -pattern_type glob -i "frames/*.png" -pix_fmt yuv420p out.mp4',
+        "hard": "ไม่มี ระบบแค่สั่ง Blender แทนคุณ",
+        "check": "เปิดภาพสองภาพเทียบกัน ถ้าค่าเท่ากันควรได้ภาพเดียวกัน",
+    },
+    "py": {
+        "title": "สร้างฉาก Blender ด้วย Python",
+        "what": "รันโค้ด Python (_script.py ในงานนี้) ใน Blender เพื่อสร้างฉากและเรนเดอร์",
+        "keys": {},
+        "apps": [
+            (
+                "Blender",
+                [
+                    "เปิด Blender ไปที่แท็บ Scripting แล้วเปิดไฟล์ _script.py ของงานนี้",
+                    "กด Run Script แล้วดูฉากที่ถูกสร้าง อ่านโค้ดทีละส่วนเพื่อดูว่าแต่ละบรรทัดสร้างอะไร",
+                    "ลองทำฉากเดียวกันด้วยมือ: Add mesh, ใส่ material, ตั้งกล้องและแสงตามค่าในโค้ด",
+                ],
+            ),
+        ],
+        "cli": "blender -b -P _script.py -- out/",
+        "hard": "ไม่มี",
+        "check": "เทียบภาพที่คุณเรนเดอร์กับภาพของงานนี้",
+    },
+    "sh": {
+        "title": "งานคำสั่ง (.sh)",
+        "what": "รันชุดคำสั่ง (ffmpeg, ImageMagick ฯลฯ) ใน _script.sh ของงานนี้",
+        "keys": {},
+        "apps": [
+            (
+                "อ่านสคริปต์",
+                [
+                    "เปิด _script.sh ของงานนี้ ทุกบรรทัดคือขั้นตอนที่ระบบทำ เรียงจากบนลงล่าง",
+                    "ลองรันทีละบรรทัดใน Terminal แล้วดูผลของแต่ละขั้น",
+                ],
+            ),
+        ],
+        "cli": "bash _script.sh out/",
+        "hard": "ไม่มี",
+        "check": "-",
+    },
+}
+
+# What each kind of side file in a job is good for when you redo the job by hand.
+SIDE_FILES = [
+    (
+        "*.cube",
+        "สีที่ระบบใช้จริง (LUT) ใส่ใน Final Cut Pro (Custom LUT) หรือ Pixelmator Pro (Color Lookup) ได้สีเดียวกัน",
+    ),
+    (
+        "gen.txt",
+        "คำบรรยายภาษาอังกฤษและ seed ของทุกรูป ใส่ใน Draw Things เพื่อได้รูปเดิมหรือใกล้เคียง",
+    ),
+    ("*_cuts.txt", "ทุกจุดที่ตัด พร้อมเวลาในวิดีโอเดิมและเหตุผล ใช้ตัดตามใน Final Cut Pro"),
+    ("*_textcuts.txt", "ทุกช่วงที่ตัด พร้อมเวลาและคำ"),
+    ("*_clips.txt", "เวลาเริ่ม-จบของแต่ละคลิปในวิดีโอเดิม และเหตุผลที่เลือก"),
+    ("*_broll.txt", "ภาพประกอบแต่ละอัน วางตรงวินาทีไหน เพราะคำว่าอะไร"),
+    ("chapters.txt", "เวลาของแต่ละช่วง ใช้วาง Chapter Marker ใน Final Cut Pro"),
+    ("order.txt", "ลำดับคลิป"),
+    ("print.txt", "ค่าที่ใช้ทำไฟล์พิมพ์ และข้อความที่ส่งให้โรงพิมพ์"),
+    ("*.srt", "ซับพร้อมเวลา นำเข้า Final Cut Pro ได้ที่ File > Import > Captions"),
+    ("*.vtt", "ซับพร้อมเวลา (แบบเว็บ)"),
+    ("*_mask.png", "ส่วนที่ระบบเลือกแก้ (สีขาว) ใช้เป็นแนวตอนเลือกหรือระบายเอง"),
+    ("*_check.jpg", "ภาพก่อน | หลัง"),
+    ("*_compare.mp4", "วิดีโอก่อน | หลัง"),
+    ("grade.jpg", "ภาพก่อน | หลังปรับสี"),
+    ("*_proof.jpg", "ภาพ proof: บนจอ | บนกระดาษ | สีที่เพี้ยน พร้อมเส้นตัดและพื้นที่ปลอดภัย"),
+    ("*.json", "ข้อมูลตัวเลขที่ระบบเขียน (เช่นตำแหน่งแต่ละเฟรมใน sprite sheet)"),
+]
+
+
+TOKEN = re.compile(r"\{([A-Z][A-Z0-9_]*)\}")
+
+
+def fill(text, values):
+    """Put this job's values (or the tool's defaults) in place of {KEY}; a key with
+    neither is shown by name."""
+    return TOKEN.sub(lambda m: values.get(m[1], f"`{m[1]}`"), text)
+
+
+def read_env(folder):
+    env = {"script": "", "name": "", "settings": []}
+    path = folder / "_job.env"
+    if not path.is_file():
+        return None
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        key, _, value = line.partition("=")
+        if key == "setting":
+            k, _, v = value.partition("=")
+            env["settings"].append((k, v))
+        elif key in ("script", "name"):
+            env[key] = value
+    return env
+
+
+def tool_of(env):
+    settings = dict(env["settings"])
+    if settings.get("TOOL"):
+        return settings["TOOL"]
+    script = pathlib.Path(env["script"]).name
+    if script == "social.sh":
+        return "social"
+    if script == "footage.sh":
+        return "footage"
+    return pathlib.Path(script).suffix.lstrip(".") or "sh"
+
+
+def files_in(folder, limit=40):
+    out = []
+    for p in sorted(folder.iterdir()):
+        if p.name.startswith("_") or p.name == NAME:
+            continue
+        if p.is_dir():
+            n = sum(1 for _ in p.iterdir())
+            out.append(f"{p.name}/ ({n} ไฟล์)")
+        else:
+            out.append(p.name)
+        if len(out) >= limit:
+            out.append("...")
+            break
+    return out
+
+
+def side_files(folder):
+    """Side files in the job that help redo it, with what each one is for."""
+    seen, rows = set(), []
+    for pattern, why in SIDE_FILES:
+        for p in sorted(folder.glob(pattern)):
+            if p.name in seen or p.name.startswith("_"):
+                continue
+            seen.add(p.name)
+            rows.append((p.name, why))
+    for p in sorted(folder.glob("*.txt")):
+        if p.name not in seen and not p.name.startswith("_") and p.name != NAME:
+            rows.append((p.name, "ข้อความหรือรายการที่ระบบเขียนไว้ (เปิดดูได้)"))
+    return rows[:30]
+
+
+def cell(text):
+    text = str(text).replace("|", "\\|").replace("\n", " ")
+    return text if len(text) <= 160 else text[:157] + "..."
+
+
+def render(tool, folder=None, env=None):
+    guide = GUIDES.get(tool)
+    lines = []
+    settings = [
+        (k, v)
+        for k, v in (env["settings"] if env else [])
+        if k not in ("TOOL", "PROJECT")
+    ]
+    values = dict(guide.get("defaults", {})) if guide else {}
+    values.update(dict(settings))
+    title = guide["title"] if guide else f"งาน {tool}"
+    lines.append(f"# ทำเองโดยไม่ใช้ระบบ: {title}")
+    lines.append("")
+    if env:
+        when = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+        rel = (
+            str(folder.relative_to(ROOT / "renders"))
+            if folder.is_relative_to(ROOT / "renders")
+            else str(folder)
+        )
+        lines.append(f"งาน `{rel}` · เครื่องมือ `{tool}` · เขียนเมื่อ {when}")
+    else:
+        lines.append(f"คู่มือทั่วไปของเครื่องมือ `{tool}` (ยังไม่ได้ผูกกับงานไหน ค่าที่เห็นเป็นค่าเริ่มต้น)")
+    lines.append("")
+    lines.append(
+        ("ไฟล์นี้บอกว่าระบบทำอะไรกับงานนี้" if env else "คู่มือนี้บอกว่าเครื่องมือนี้ทำอะไร")
+        + " และถ้าอยากทำเองในแอป ต้องทำขั้นไหนบ้าง เพื่อให้แกะวิธีทำไปฝึกเองได้"
+    )
+    lines.append("")
+    if not guide:
+        lines += ["ยังไม่มีคู่มือของเครื่องมือนี้ ดูค่าและไฟล์ด้านล่าง กับ `_job.log` ในโฟลเดอร์งาน", ""]
+    else:
+        lines += ["## ระบบทำอะไรไป", "", fill(guide["what"], values), ""]
+        for key, note in guide.get("when", {}).items():
+            if values.get(key) not in (None, "", "0"):
+                lines += [fill(note, values), ""]
+
+    if env:
+        lines += ["## ค่าที่งานนี้ใช้", ""]
+        if settings:
+            lines += ["| ค่า | งานนี้ใช้ | ความหมาย |", "|---|---|---|"]
+            for k, v in settings:
+                lines.append(
+                    f"| `{k}` | {cell(v)} | {cell((guide or {}).get('keys', {}).get(k, ''))} |"
+                )
+            lines.append("")
+            lines.append("ค่าที่ไม่ได้อยู่ในตารางใช้ค่าเริ่มต้นของระบบ")
+        else:
+            lines.append("ไม่ได้ตั้งค่าเพิ่ม ใช้ค่าเริ่มต้นของระบบทั้งหมด")
+        defaults = {
+            k: v
+            for k, v in (guide or {}).get("defaults", {}).items()
+            if k not in dict(settings)
+        }
+        if defaults:
+            lines.append(
+                "ค่าเริ่มต้นที่ใช้: " + ", ".join(f"`{k}={v}`" for k, v in defaults.items())
+            )
+        lines.append("")
+        project = dict(env["settings"]).get("PROJECT")
+        inbox = ROOT / "inbox" / project if project else None
+        if inbox and inbox.is_dir():
+            src = files_in(inbox)
+            if src:
+                lines += [
+                    f"**ไฟล์ในโฟลเดอร์ต้นฉบับ** (`~/art/inbox/{project}/`): "
+                    + ", ".join(f"`{s}`" for s in src),
+                    "",
+                ]
+        out = files_in(folder)
+        if out:
+            lines += ["**ไฟล์ที่ได้:** " + ", ".join(f"`{s}`" for s in out), ""]
+        helpers = side_files(folder)
+        if helpers:
+            lines += ["## ไฟล์ในงานนี้ที่ช่วยให้ทำตามได้ตรง", ""]
+            lines += [f"- `{name}`: {why}" for name, why in helpers]
+            lines.append("")
+    elif guide and guide.get("keys"):
+        lines += ["## ค่าที่ตั้งได้", ""]
+        lines += [f"- `{k}`: {why}" for k, why in guide["keys"].items()]
+        lines.append("")
+
+    if guide:
+        for n, (app, steps) in enumerate(guide["apps"], 1):
+            lines += [f"## วิธีทำเองที่ {n}: {app}", ""]
+            lines += [f"{i}. {fill(step, values)}" for i, step in enumerate(steps, 1)]
+            lines.append("")
+        if guide.get("cli"):
+            lines += [
+                "## คำสั่งแบบเดียวกับระบบ (ไว้แกะดู)",
+                "",
+                (
+                    "ลองรันใน Terminal (ต้องมี ffmpeg หรือ ImageMagick: `brew install ffmpeg imagemagick`) "
+                    "แล้วเปลี่ยนชื่อไฟล์ให้ตรงกับของคุณ"
+                ),
+                "",
+                "```bash",
+                fill(guide["cli"], values),
+                "```",
+                "",
+            ]
+        lines += ["## ส่วนที่ทำมือได้ยาก", "", fill(guide["hard"], values), ""]
+        if guide.get("check") and guide["check"] != "-":
+            lines += ["## เช็กว่าทำได้ใกล้ของระบบไหม", "", fill(guide["check"], values), ""]
+    if env:
+        lines += [
+            "---",
+            "",
+            "สิ่งที่ระบบรันจริงทั้งหมดอยู่ใน `_job.log` (บันทึก) และ `_script.*` (สคริปต์) ในโฟลเดอร์เดียวกัน",
+            "",
+        ]
+    return "\n".join(lines)
+
+
+def write(folder):
+    env = read_env(folder)
+    if env is None:
+        sys.exit(f"no {folder}/_job.env: not a prod job folder")
+    text = render(tool_of(env), folder, env)
+    (folder / NAME).write_text(text, encoding="utf-8")
+    return text
+
+
+def main(argv):
+    if argv[:1] == ["--list"]:
+        print(" ".join(sorted(GUIDES)))
+        return
+    if argv[:1] == ["--tool"] and len(argv) == 2:
+        if argv[1] not in GUIDES:
+            sys.exit(f"no guide for {argv[1]}; tools: {' '.join(sorted(GUIDES))}")
+        print(render(argv[1]))
+        return
+    if len(argv) in (1, 2) and (len(argv) == 1 or argv[1] == "--print"):
+        folder = pathlib.Path(argv[0]).expanduser().resolve()
+        if not folder.is_dir():
+            sys.exit(f"not a folder: {folder}")
+        if len(argv) == 2 and (folder / NAME).is_file():
+            print((folder / NAME).read_text(encoding="utf-8"))
+            return
+        text = write(folder)
+        if len(argv) == 2:
+            print(text)
+        else:
+            print(f"how-to guide: {folder / NAME}")
+        return
+    sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
