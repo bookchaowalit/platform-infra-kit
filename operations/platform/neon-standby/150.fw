@@ -1,0 +1,8 @@
+[OPTIONS]
+enable: 1
+policy_in: DROP
+policy_out: ACCEPT
+
+[RULES]
+IN ACCEPT -source 192.168.152.0/24 -p tcp -dport 5432 -log nolog # PostgreSQL from home LAN
+IN ACCEPT -source 192.168.152.10 -p tcp -dport 22 -log nolog # SSH from host only

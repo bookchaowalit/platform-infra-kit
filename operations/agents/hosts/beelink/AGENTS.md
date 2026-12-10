@@ -19,6 +19,7 @@ Mac mini (`~/.config/agents/OPERATOR.md`) and the homelab inventory in the
 | 110 | `beelink-me-mini-files` (LXC, unprivileged) | Samba share + Mac Time Machine (`/srv/files`, mp0 not in vzdump); guest firewall: SMB from LAN, SSH from this host only | 192.168.152.20 |
 | 130 | `beelink-me-mini-minecraft` (VM) | Minecraft in Docker (`mc-pilot`, world in volume `mc-pilot_data`), published via playit. **Off since 2026-12-10** (owner decision: nobody played for 7 days; frees 6 GiB). To play: `qm set 130 --onboot 1 && qm start 130`, then add `vm:130` back to `EXPECT_GUESTS` in `/etc/host-heartbeat/env` | 192.168.152.57 |
 | 140 | `beelink-me-mini-homeassistant` (VM) | Home Assistant OS, 4 GiB RAM since 2026-12-10 (was 3, always full) | 192.168.152.70 |
+| 150 | `beelink-me-mini-pgstandby` (LXC, unprivileged) | Warm standby PostgreSQL 18 of the Neon databases, refreshed by `neon-standby.timer` 04:00 from `db-backups-mirror` (heartbeat `neon-standby`). Holds the age key and the data in clear: never print `/etc/neon-standby/` (age-identity, passwords). Not in vzdump on purpose. `/etc/neon-standby/promoted` in the CT means apps write there: never remove it or refresh while it exists without the owner | 192.168.152.21 |
 
 ## Storage and backups
 
@@ -71,7 +72,7 @@ still ACCEPT (open item). SSH is key-only.
 
 - Read-only by default. Ask the owner before changing guests, storage, cluster
   or firewall config, and before deleting backups.
-- Never print secrets: `/etc/db-backups-mirror/env`, `/etc/r2-buckets-mirror/env`,
+- Never print secrets: CT 150 `/etc/neon-standby/` (age key, role passwords), `/etc/db-backups-mirror/env`, `/etc/r2-buckets-mirror/env`,
   `/etc/pve/priv/`, notification SMTP passwords.
 - Long jobs: `systemd-run --unit=<name> --collect ...` so an SSH drop cannot kill them.
 - Never run `pvecm` changes, `qm destroy`/`pct destroy` or `vzdump` prune by hand without the owner.
