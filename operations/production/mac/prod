@@ -324,6 +324,17 @@
 #                                          runs the same checks); --safe pulls <name>_safe.jpg
 #                                          to ~/Production/qc/<target>/: tall frames with the
 #                                          parts the apps cover shaded red
+#   prod score [job] [--no-ai] [--fresh]   a 0-100 score for the job's pictures, videos and
+#                                          sound (default: the latest job): sharpness, loudness,
+#                                          qc, and offline AI on the GPU for how good it looks,
+#                                          its framing, whether it follows the prompt, whether
+#                                          a voice says the script; every job is scored by
+#                                          itself when it ends (SCORE=0: not)
+#   prod score report [--days N]           scores of the last N days (default 7) per tool,
+#                                          the weakest jobs, and how far the AI is from yours
+#   prod score rate <job> <1-5> [--file NAME] [--note TEXT]
+#                                          your own score for a job (or one file), kept next
+#                                          to the AI's so its scoring can be checked
 #   prod post <project|social job> [--to ig,tiktok,fb,yt] [--file STEM]
 #             [--caption TEXT|--caption-file FILE] [--title TEXT] [--thumb N]
 #             [--at 'YYYY-MM-DD HH:MM'|--now] [--private] [--ai] [--yes]
@@ -968,6 +979,51 @@ EOF
       exit "$rc"
     fi
     ssh "$HOST" "~/.local/bin/prod-ai qc ~/$where$args" ;;
+  score)
+    case "${1:-}" in
+      report)
+        shift; args=""
+        while [ $# -gt 0 ]; do
+          case "$1" in
+            --days) [[ "${2:-}" =~ ^[0-9]{1,3}$ ]] || { echo "--days needs a number" >&2; exit 2; }
+                    args+=" --days $2"; shift ;;
+            *) echo "unknown: $1 (--days N)" >&2; exit 2 ;;
+          esac
+          shift
+        done
+        ssh "$HOST" "~/.local/bin/prod-ai score report$args" ;;
+      rate)
+        shift
+        [ $# -ge 2 ] || { echo "usage: prod score rate <job> <1-5> [--file NAME] [--note TEXT]" >&2; exit 2; }
+        job="$1" stars="$2"; shift 2
+        check_job "$job"
+        [[ "$stars" =~ ^[1-5]$ ]] || { echo "score: 1 to 5" >&2; exit 2; }
+        args=""
+        while [ $# -gt 0 ]; do
+          case "$1" in
+            --file|--note) [ $# -ge 2 ] || { echo "$1 needs a value" >&2; exit 2; }
+                           args+=" $1 $(printf '%q' "$2")"; shift ;;
+            *) echo "unknown: $1 (--file NAME, --note TEXT)" >&2; exit 2 ;;
+          esac
+          shift
+        done
+        job="$(ssh "$HOST" "~/.local/bin/prod-versions --resolve $job")" || exit 1
+        ssh "$HOST" "~/.local/bin/prod-ai score rate ~/art/renders/$job $stars$args" ;;
+      *)
+        if [ $# -gt 0 ] && [[ "$1" != --* ]]; then job="$1"; shift; else job="$(latest)"; fi
+        check_job "$job"
+        args=""
+        while [ $# -gt 0 ]; do
+          case "$1" in
+            --no-ai|--fresh) args+=" $1" ;;
+            *) echo "unknown: $1 (--no-ai --fresh)" >&2; exit 2 ;;
+          esac
+          shift
+        done
+        job="$(ssh "$HOST" "~/.local/bin/prod-versions --resolve $job")" || exit 1
+        echo "scoring $job"
+        ssh "$HOST" "~/.local/bin/prod-ai score ~/art/renders/$job$args" ;;
+    esac ;;
   post)
     sub="${1:-}"
     case "$sub" in
