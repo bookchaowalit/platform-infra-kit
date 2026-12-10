@@ -17,7 +17,7 @@
 #                                          Job name <project>/<shot>: each run is a new
 #                                          version, <project>/<shot>/v001, v002 ...; a plain
 #                                          <name> goes to <YYYY-MM-DD>/<name>
-#   Queue options for run, ai, print, model3d, sketch, animate, compose, burn, tts, social and resume (see prod-run):
+#   Queue options for run, ai, print, layout, model3d, sketch, animate, compose, burn, tts, social and resume (see prod-run):
 #     --first        jump the queue: starts as soon as the GPU is free
 #     --night        start only at night (01:00-07:00, NIGHT= in
 #                    ~/.config/prod/queue.env on WSL); alerts at night make no sound
@@ -169,6 +169,16 @@
 #                                          and model3d.txt. TEXTURE=1024 (0: vertex colours),
 #                                          DETAIL=256, FILL=0.85, CUTOUT=0 for a ready
 #                                          cut-out PNG, TURN=120 frames (0: no turntable)
+#   prod layout <project> [job-name] [KEY=VALUE...] [--first|--night|--at HH:MM]
+#                                          posters, social posts, banners and carousels from
+#                                          the pushed pictures and Thai text, with the brand
+#                                          kit: TITLE='..|..', SUB, PRICE='199.-', CTA, INFO;
+#                                          SIZE=post|square|story|wide|cover|A5-A2|WxH (list),
+#                                          STYLE=overlay|split|frame, CAROUSEL=1, ACCENT, BG.
+#                                          A pushed pages.txt gives each page its own text.
+#                                          Job <project>/layout: <name>_<size>.jpg (print
+#                                          sizes: PNG with bleed and print/ from prod print),
+#                                          layout_sheet.jpg and layout.txt (warnings)
 #   prod print <project> [job-name] [SIZE=A4] [KEY=VALUE...] [--first|--night|--at HH:MM]
 #                                          print-ready files of the pushed pictures and PDFs
 #                                          for a print shop: <name>_print.pdf (CMYK, bleed,
@@ -392,7 +402,7 @@ HOOK
     name="$(printf '%s' "$project" | tr 'A-Z_' 'a-z-')/compose"
     check_name "$name"
     ssh "$HOST" "~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh $name TOOL=compose PROJECT=$project$args --detach" ;;
-  model3d|animate)
+  model3d|animate|layout)
     project="${1:-}"
     [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "usage: prod $cmd <project> [job-name] [KEY=VALUE...]" >&2; exit 2; }
     shift
