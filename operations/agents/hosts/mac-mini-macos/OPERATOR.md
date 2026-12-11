@@ -176,6 +176,9 @@ and a YouTube title and description with chapters; a pushed `<name>.txt` script 
 `prod ai blur <project> [WHAT=faces,plates] [STYLE=blur|pixel|black] [KEEP=1]` hides faces and
 license plates in videos and pictures, followed from frame to frame (offline); `<name>_check.jpg`
 shows what was found. Watch the result: a face from the side or far away can be missed.
+`prod ai beatcut <project> [EVERY=auto|1|2|4|8] [LENGTH=60] [ASPECT=9:16] [TRACK=..]` cuts the
+project's clips and pictures to the beat of a song pushed with them (beats found offline), the
+liveliest part of each, from bar to bar; an edited `cuts.txt` pushed back changes the cut.
 `prod gen <project> 'prompt' [COUNT=4] [ASPECT=1:1|16:9|9:16|4:5] [SEED=n]` makes new
 pictures from a prompt (Stable Diffusion XL on the GPU; a Thai prompt is put into English
 first), PNGs with the prompt and seed in `gen.txt`.

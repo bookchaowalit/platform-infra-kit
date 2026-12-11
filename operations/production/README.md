@@ -396,6 +396,7 @@ like any other job, and uploads to R2.
 | `eyes` | Eyes turned to the camera in talking video: the iris slid back toward the middle of the eye on the original pixels (side to side well, up and down in part) | `STRENGTH=1`, `MAX=0.25`, `AIM=0,0`, `HEAD=1`, `FACES=4` | `<name>_eyes.mp4`, `<name>_eyes_check.jpg`, `eyes.txt` |
 | `posttext` | The text for posting each video or picture, written for each platform from what is said and shown (offline) | `TEXT_LANG=th`, `BRIEF='...'`, `TONE=friendly`, `HOOKS=3`, `SUB_LANG=auto` | `<name>_tiktok.txt`, `_instagram.txt`, `_facebook.txt`, `_youtube.txt`, `_hooks.txt`, `posttext.txt` |
 | `blur` | Faces and license plates hidden in videos and pictures, followed from frame to frame (offline) | `WHAT=faces,plates`, `STYLE=blur\|pixel\|black`, `PAD=0.25`, `HOLD=0.5`, `KEEP=0`, `FACE_SCORE=0.5`, `PLATE_SCORE=0.35` | `<name>_blur.mp4` or `_blur.jpg`/`.png`, `<name>_check.jpg`, `blur.txt` |
+| `beatcut` | The project's clips and pictures cut to the beat of a song: beats and bars found offline, a cut every few beats, the liveliest part of each clip | `TRACK=`, `EVERY=auto\|1\|2\|4\|8`, `START=auto`, `LENGTH=60`, `BPM=`, `ASPECT=9:16`, `RES=1080`, `FPS=30`, `FIT=crop`, `FADE=1.5`; an edited `cuts.txt` pushed back | `<project>_beatcut.mp4`, `cuts.txt`, `beats.txt` |
 | `upscale` | 4x sharper images, Real-ESRGAN x4plus (fp16, tiled) | `SCALE=2`, `TILE=384` (lower if the GPU runs out of memory) | `<name>_x4.png` |
 | `rmbg` | Transparent cut-out, rembg BiRefNet (onnxruntime on CUDA); videos frame by frame (see "Video without its background") | `RMBG_MODEL=isnet-general-use` (smaller, faster; the default for videos); videos: `BG=#00B140` (or `blur`, or a picture or video in the project), `SMOOTH=0.4` | `<name>_cutout.png`; videos: `<name>_alpha.mov` (ProRes 4444 with alpha), `<name>_matte.mp4`, `<name>_bg.mp4` (with `BG`), `<name>_check.jpg` |
 | `denoise` | Less background noise in speech (ffmpeg: 80 Hz high-pass, `afftdn` that follows the noise floor, a soft gate for the pauses), then even loudness | `NR=12` dB (6 gentle - 30 strong), `LUFS=-14` (`off`: keep the level) | `<name>_clean.wav`, or the video with its sound cleaned |
@@ -760,6 +761,37 @@ prod ai blur street WHAT=plates              # plates only
   turned toward the camera hidden in each frame checked; on the clip about
   110 s (faces on the CPU with all cores, plates on the GPU), so about 9 s of
   work for each second of 1080p video.
+
+### Cutting clips to the beat of a song
+
+```bash
+prod push party ~/Movies/a.mp4 ~/Movies/b.mp4 ~/Pictures/c.jpg ~/Music/song.mp3
+prod ai beatcut party                          # 9:16, up to 60 s, a cut about every second
+prod ai beatcut party EVERY=1 LENGTH=15        # faster: a cut on every beat
+prod ai beatcut party TRACK=<library track> ASPECT=16:9 START=30
+```
+
+- The song: the one audio file in the project, or `TRACK=` (a file in the
+  project or a `prod music` library track). Its beats are found with no model:
+  how sharply the sound changes (spectral flux), the tempo from how that
+  repeats, the beats placed by dynamic programming (Ellis 2007, as librosa).
+  The bar starts on the beat of four with the most kick drum and the biggest
+  change of chord. `BPM=` helps when it takes half or double time.
+- The video starts on a bar, cuts every `EVERY` beats (auto: shots of about a
+  second) and ends on a bar with the song faded out (`FADE`). Each shot comes
+  from the next file in turn (name order, or `order.txt` as `assemble`): from a
+  video its liveliest part not shown yet (motion measured on a small copy), a
+  picture with a slow zoom, in and out by turns.
+- `cuts.txt` lists every shot (when it starts in the song, how long, which
+  file, from which second). Change the files or seconds, push it back into the
+  project and run again: the cut follows it. `beats.txt` has the tempo, bars
+  and beats.
+- Tested on click tracks at 75-140 BPM (every beat found, within 12 ms; the
+  bar found) and on two `prod compose` songs asked for at 120 and 90 BPM (found
+  119.4 and 89.5): in the finished video most cuts sit within 13 ms of a drum
+  hit (under half a frame). 18 s of 9:16 from five clips in 14 s. A song with no
+  steady beat (speech, free time) stops with a message; one with a tempo change
+  is cut on its own beats but the tempo line is an average.
 
 ### Joining clips into one video (intro, outro, lower third)
 
