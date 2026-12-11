@@ -66,6 +66,13 @@ class Arithmetic(unittest.TestCase):
         self.assertEqual(got, ["A red fox in snow", "soft light"])
         self.assertEqual(len(ps.pieces(", ".join(f"thing {i}" for i in range(20)))), 8)
 
+    def test_pieces_drop_camera_words(self):
+        got = ps.pieces(
+            "Two people by the cars; 50mm photo, 35mm, 85 mm lens, f/1.8, ISO 100, "
+            "shot on Leica M6, Canon EOS R5, 35mm film photo, a red camera on a table"
+        )
+        self.assertEqual(got, ["Two people by the cars", "a red camera on a table"])
+
 
 class Files(unittest.TestCase):
     def setUp(self):
