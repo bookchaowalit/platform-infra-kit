@@ -31,6 +31,7 @@ Settings (prod ai beatcut <project> KEY=VALUE):
   FPS=30         frame rate: 24, 25, 30 or 60
   FIT=crop       a clip of another shape: crop (fill), blur or pad
   FADE=1.5       seconds the song fades out at the end (0 - 5)
+  LUFS=-14       sound evened to this loudness, -1 dBTP peaks (off: as recorded)
 """
 
 import itertools
@@ -43,7 +44,7 @@ import time
 
 import numpy as np
 
-from prod_ai import AUDIO, IMAGE, env_int, nvenc_ok, video_info
+from prod_ai import AUDIO, IMAGE, env_int, env_lufs, level_video, nvenc_ok, video_info
 from prod_assemble import SHAPES, fit_chain, pieces, run, venc
 from prod_gen import env_float
 
@@ -315,6 +316,7 @@ def settings():
         "fps": env_int("FPS", 30, {24, 25, 30, 60}),
         "fit": fit,
         "fade": env_float("FADE", 1.5, 0.0, 5.0),
+        "lufs": env_lufs(),
         "name": "",
     }
 
@@ -474,6 +476,7 @@ def beatcut(src, out):
              "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-af", af,
              "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart",
              str(dest)])  # fmt: skip
+    note = level_video(dest, s["lufs"])
     lines = [
         f"# {name}: {len(framed)} shots on {music.name}, {bpm:.1f} BPM"
         + (f", a cut every {every} beat(s)" if every else ", as edited"),
@@ -495,5 +498,5 @@ def beatcut(src, out):
     used = len({x[2].f for x in framed})
     print(
         f"{dest.name}: {length:.1f}s, {len(framed)} shots from {used} file(s), "
-        f"song {begin:.2f}-{end:.2f}s, in {time.time() - t0:.0f}s"
+        f"song {begin:.2f}-{end:.2f}s, in {time.time() - t0:.0f}s{note}"
     )

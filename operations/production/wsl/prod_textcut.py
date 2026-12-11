@@ -23,6 +23,7 @@ Settings (prod ai text <project> KEY=VALUE, prod textcut <project> <file> KEY=VA
   MODEL=large-v3    Whisper model (large-v3-turbo: about 5 times faster, a few
                     more wrong words)
   PAD=0.08          quiet kept next to the words around a cut, seconds (0 - 0.3)
+  LUFS=-14       sound evened to this loudness, -1 dBTP peaks (off: as recorded)
   TEXTFILES=a_text.txt/b_text.txt   the edited files to cut by (prod textcut sets it)
 """
 
@@ -34,7 +35,15 @@ import re
 import sys
 import time
 
-from prod_ai import VIDEO, inputs, stamp, video_info, whisper_model
+from prod_ai import (
+    VIDEO,
+    env_lufs,
+    inputs,
+    level_video,
+    stamp,
+    video_info,
+    whisper_model,
+)
 from prod_gen import env_float
 
 LINE = re.compile(r"^\s*\[(\d{1,5})(?:\s[^\]]*)?\]\s?(.*)$")
@@ -306,6 +315,7 @@ def textcut(src, out):
             "textcut needs the project folder and TEXTFILES= (prod textcut sets it)"
         )
     pad = env_float("PAD", 0.08, 0, 0.3)
+    lufs = env_lufs()
     failed = False
     for name in wanted:
         tf = src / name
@@ -324,12 +334,13 @@ def textcut(src, out):
         kept = sum(b - a for a, b in frames) / float(info["fps"])
         dest = pathlib.Path(out, f"{video.stem}_textcut.mp4")
         render(video, info, frames, dest)
+        note = level_video(dest, lufs)
         report(
             video, cuts, length, kept, pathlib.Path(out, f"{video.stem}_textcuts.txt")
         )
         print(
             f"{video.name}: {length:.1f}s -> {kept:.1f}s ({len(cuts)} cuts) "
-            f"in {time.time() - t0:.0f}s -> {dest.name}",
+            f"in {time.time() - t0:.0f}s -> {dest.name}{note}",
             flush=True,
         )
     if failed:

@@ -34,6 +34,7 @@ Settings (prod ai screen <project> KEY=VALUE):
   RES=1080       short side in pixels: 720, 1080, 1440 or 2160
   HOLD=1.5       seconds the zoom stays after the last click or key
   EASE=0.6       seconds a zoom in or out takes
+  LUFS=-14       sound evened to this loudness, -1 dBTP peaks (off: as recorded)
 """
 
 import itertools
@@ -46,7 +47,16 @@ import time
 import cv2
 import numpy as np
 
-from prod_ai import COPY_AUDIO, IMAGE, VIDEO, inputs, nvenc_ok, video_info
+from prod_ai import (
+    COPY_AUDIO,
+    IMAGE,
+    VIDEO,
+    env_lufs,
+    inputs,
+    level_video,
+    nvenc_ok,
+    video_info,
+)
 from prod_assemble import SHAPES, venc
 from prod_gen import env_float
 
@@ -681,6 +691,7 @@ def settings():
         "res": int(res),
         "hold": env_float("HOLD", 1.5, 0.3, 10.0),
         "ease": env_float("EASE", 0.6, 0.2, 2.0),
+        "lufs": env_lufs(),
     }
 
 
@@ -885,6 +896,7 @@ def polish(f, out, src, s, nv):
     ]
     (out / f"{f.stem}_zooms.txt").write_text("\n".join(lines) + "\n")
     check_image(out / f"{f.stem}_check.jpg", f, info, pos, ev)
+    note = level_video(dest, s["lufs"])
     clicks = sum(e[5] in ("click", "page") for e in ev)
     typing = sum(e[5] == "typing" for e in ev)
     print(
@@ -895,7 +907,7 @@ def polish(f, out, src, s, nv):
             else " (none found: no zoom on clicks, pointer left as is)"
         )
         + f"; {len(ev)} zoom(s) ({clicks} click(s), {typing} typing)"
-        + f"; looked in {look:.0f}s, done in {time.time() - t0:.0f}s",
+        + f"; looked in {look:.0f}s, done in {time.time() - t0:.0f}s{note}",
         flush=True,
     )
 
