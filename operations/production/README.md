@@ -50,7 +50,7 @@ prod howto [job|tool|--list]        # how to do the job by hand in an app (Thai;
 prod cancel <job-name>              # stop a waiting, scheduled or running job
 prod first <job-name>               # move a waiting or scheduled job to the front of the queue
 prod resume [job]                   # continue a stopped .blend frame range (default: latest)
-prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]
+prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]
                                     # AI, audio or video tool over ~/art/inbox/<project> (see below)
 prod tts <project> <script.txt>... [VOICE=name] [SPEED=0.85] [KEY=VALUE...]
                                     # Thai voice-over from text (see below)
@@ -150,7 +150,7 @@ On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
 - `prod-post <job>`, `auth`, `channels`, `list`, `cancel`, `--tick`: posts a
   social job straight to the Instagram, Facebook, YouTube and TikTok APIs (see
   below); `prod-post.timer` runs `--tick` every minute to send scheduled posts.
-- `prod-ai <subs|upscale|rmbg|denoise|loudness|studio|tts|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|gen> <file|folder> <out>`:
+- `prod-ai <subs|upscale|rmbg|denoise|loudness|studio|tts|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|gen> <file|folder> <out>`:
   AI, audio and video tools (see below), `prod-ai voice <sample> <folder>` makes a voice,
   usually started as job `~/.local/share/prod/jobs/ai.sh` (`TOOL=`, `PROJECT=`).
   `ai-setup` installs or updates them; `ai-setup --check` shows versions and GPU.
@@ -380,6 +380,7 @@ like any other job, and uploads to R2.
 | `stems` | Each song or video split into the voice (singing or speech) and the music, Demucs (Meta, MIT; see "Voice and music apart") | `STEMS=2` (or `4`: drums, bass, other; `6`: also guitar, piano), `QUALITY=fast` (or `best`) | `<name>_vocals.wav`, `<name>_music.wav` (and each instrument), for video `<name>_vocals.mp4`, `<name>_music.mp4`; `stems.txt` |
 | `text` | What is said in each video, one numbered phrase per line with its time, to edit; then `prod textcut` cuts the video to match (see "Editing a video by its text") | `SUB_LANG=th`, `MODEL=large-v3` (`large-v3-turbo` faster) | `<name>_text.txt`; `_<name>_words.json` in the project folder |
 | `assemble` | The project's clips (and pictures) joined into one video: brand intro/outro or logo cards, lower thirds, cross-fades, one size and frame rate, even loudness | `order.txt`, `ASPECT=auto`, `RES=1080`, `FIT=blur`, `XFADE=0.3`, `TRANSITION=fade`, `TITLE`, `NAME`, `INTRO=0`, `OUTRO=0`, `STILL=4`, `LUFS=-14`, `BRAND=` | `<project>_edit.mp4`, `chapters.txt`, `edit.txt` |
+| `multicam` | A talk filmed with several cameras cut into one video that shows whoever is talking: cameras lined up by their sound, talking found from each person's mic or from the faces (Light-ASD), wide shot when two talk at once or nobody does | `MIN=2`, `WIDEAFTER=30`, `WIDEFOR=4`, `WIDE=`, `SOUND=`, `LUFS=-14`, `cuts.txt` | `<project>_multicam.mp4`, `cuts.txt`, `multicam.jpg`, `multicam.txt` |
 | `upscale` | 4x sharper images, Real-ESRGAN x4plus (fp16, tiled) | `SCALE=2`, `TILE=384` (lower if the GPU runs out of memory) | `<name>_x4.png` |
 | `rmbg` | Transparent cut-out, rembg BiRefNet (onnxruntime on CUDA); videos frame by frame (see "Video without its background") | `RMBG_MODEL=isnet-general-use` (smaller, faster; the default for videos); videos: `BG=#00B140` (or `blur`, or a picture or video in the project), `SMOOTH=0.4` | `<name>_cutout.png`; videos: `<name>_alpha.mov` (ProRes 4444 with alpha), `<name>_matte.mp4`, `<name>_bg.mp4` (with `BG`), `<name>_check.jpg` |
 | `denoise` | Less background noise in speech (ffmpeg: 80 Hz high-pass, `afftdn` that follows the noise floor, a soft gate for the pauses), then even loudness | `NR=12` dB (6 gentle - 30 strong), `LUFS=-14` (`off`: keep the level) | `<name>_clean.wav`, or the video with its sound cleaned |
@@ -585,6 +586,53 @@ end of a sentence), each starting with its number and time:
   should be right (a 5 min video takes about 6 min; `MODEL=large-v3-turbo`
   about 80 s). Run `jumpcut` afterwards for the pauses and filler words, and
   `captions` or `subs` on the cut video.
+
+### Multicam: show whoever is talking
+
+```bash
+prod push pod1 ~/Movies/cam1.mp4 ~/Movies/cam2.mp4 ~/Movies/wide.mp4 ~/Music/mix.wav
+prod ai multicam pod1                          # lined up, cut to whoever talks
+prod ai multicam pod1 MIN=3 WIDEAFTER=0        # calmer: 3 s shots, no wide breaks
+prod pull pod1/multicam                        # pod1_multicam.mp4, cuts.txt, multicam.jpg
+```
+
+- Push every camera of one recording (two or more) and, if the sound was
+  recorded apart, that file too. The cameras need not start together: each is
+  lined up to the sound by matching what its own microphone heard, to within a
+  few milliseconds, so every camera must have recorded sound.
+- The sound of the result: `SOUND=<file>`, else a file named `mix`, `master`,
+  `main`, `sound`, `audio` or `recorder`, else the people's mics added together,
+  else the wide camera's own sound.
+- Who is talking: with one mic per person named like their camera
+  (`cam1.wav` for `cam1.mp4`), from the mics (the person's own level, held over
+  the gaps between words; the other voice leaking in is ignored). Otherwise from
+  the picture: Light-ASD (MIT, 4 MB, fetched on first use) watches each face's
+  mouth together with the sound.
+- The wide camera: `WIDE=<name>`, a file with `wide` in its name, the one
+  camera without a mic, or the camera that sees two or more faces. The edit
+  goes wide when two people talk at once for more than about 1.3 s, a second
+  into any silence of 3 s or more, and for `WIDEFOR=4` s after `WIDEAFTER=30` s
+  on one person (`WIDEAFTER=0`: never). `WIDE=none`: no wide camera.
+- Every shot lasts at least `MIN=2` s; a shorter one is stretched or given to a
+  neighbour, whichever shows the wrong person for less time. A camera is never
+  shown before it started or after it stopped.
+- To change the edit: open `cuts.txt` (one shot per line: start time and
+  camera), change it, push it back into the project and run again. The cuts
+  are then taken from it as they are, and the cameras are still lined up.
+- `multicam.jpg` shows who was talking on each camera and which camera was
+  shown; `multicam.txt` gives each camera's offset, how sure the match was,
+  how long each was shown, and a warning if a camera's clock drifts by more
+  than a frame over the recording.
+- Tested on a two-person talk made from real interview footage with a known
+  answer: each camera found its true start to the millisecond (+1.370, -0.520
+  and +2.040 s), and the picture matches the sound to the frame. From the faces
+  the right person (or the wide shot for a silence or crosstalk) was shown
+  87-91% of the time; from the mics 86%; most cuts landed within 0.25 s of the
+  turn. The rest is the second before a silence goes wide, and the start, where
+  one camera had not begun recording.
+- Speed: about a minute per minute of recording with three cameras (a
+  4.4 min test took 4 min 11 s on the RTX 3050), so a one-hour podcast takes
+  about an hour: queue it with `--night`.
 
 ### Joining clips into one video (intro, outro, lower third)
 

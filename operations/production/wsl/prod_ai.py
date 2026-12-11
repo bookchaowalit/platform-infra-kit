@@ -132,6 +132,11 @@
                                   the brand intro/outro, a lower third and soft
                                   transitions (prod_assemble.py; order.txt, ASPECT,
                                   XFADE, TITLE, NAME)
+  prod-ai multicam <input> <out>  a talk filmed with several cameras cut into one
+                                  video that shows whoever is talking: cameras lined
+                                  up by their sound, talking found from each mic or
+                                  the faces (Light-ASD, MIT) (prod_multicam.py; MIN,
+                                  WIDEAFTER, WIDE, SOUND, cuts.txt)
   prod-ai musiclib [...]          the music library (prod-music)
   prod-ai footagelib [...]        the footage library (prod-footage): add, find
                                   by words (Thai or English), use in a project
@@ -1393,6 +1398,7 @@ TOOLS = {
     "text": lambda src, out: __import__("prod_textcut").text(src, out),
     "textcut": lambda src, out: __import__("prod_textcut").textcut(src, out),
     "assemble": lambda src, out: __import__("prod_assemble").assemble(src, out),
+    "multicam": lambda src, out: __import__("prod_multicam").multicam(src, out),
 }
 
 
