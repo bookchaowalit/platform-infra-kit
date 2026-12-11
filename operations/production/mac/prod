@@ -46,7 +46,7 @@
 #                                          a tool name (grade, gen ...) gives the general
 #                                          guide for that tool
 #   prod cancel <job-name>                 stop a waiting or running job
-#   prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]
+#   prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]
 #                                          AI tool over ~/art/inbox/<project> (push first;
 #                                          job <project>/<tool> unless named),
 #                                          queued like run: subs = Thai subtitles .srt/.vtt
@@ -113,6 +113,10 @@
 #                                          script beside the lens): the iris slid back toward the middle
 #                                          of the eye on the original pixels; side to side well, up and
 #                                          down in part; a clear look away is left (STRENGTH=1, MAX=0.25)
+#                                          posttext = the text for posting each video or picture, written
+#                                          for TikTok, Instagram, Facebook and YouTube (title, chapters)
+#                                          from what is said and shown, offline; prod post --posttext
+#                                          sends each its own (TEXT_LANG=th, BRIEF=shop, offer, TONE)
 #   prod textcut <project> <name>_text.txt... [PAD=0.08] [--first|--night|--at HH:MM]
 #                                          cut the video to match its edited text from
 #                                          prod ai text: checks the file first, then job
@@ -395,7 +399,7 @@
 #                                          against your earlier posts on that platform
 #                                          (0-100, 50 = usual), with the job's AI score beside it
 #   prod post <project|social job> [--to ig,tiktok,fb,yt] [--file STEM]
-#             [--caption TEXT|--caption-file FILE] [--title TEXT] [--thumb N]
+#             [--caption TEXT|--caption-file FILE|--posttext JOB] [--title TEXT] [--thumb N]
 #             [--at 'YYYY-MM-DD HH:MM'|--now] [--private] [--ai] [--yes]
 #                                          post a prod social job to Instagram, Facebook
 #                                          Page, YouTube, TikTok: shows which file goes
@@ -503,7 +507,7 @@ HOOK
     ssh "$HOST" "~/.local/bin/prod-run ~/art/$dir/$base $name$args --detach" ;;
   ai)
     tool="${1:-}"; project="${2:-}"
-    case "$tool" in subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|lineart) ;; *) echo "usage: prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]" >&2; exit 2 ;; esac
+    case "$tool" in subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|lineart) ;; *) echo "usage: prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]" >&2; exit 2 ;; esac
     [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "project: letters, digits, . _ - only (the folder you pushed)" >&2; exit 2; }
     shift 2
     name="$(printf '%s/%s' "$project" "$tool" | tr 'A-Z_' 'a-z-')"
@@ -1167,10 +1171,10 @@ EOF
             --yes) yes=1 ;;
             --caption-file) capfile="${2:?--caption-file FILE}"; [ -f "$capfile" ] || { echo "not found: $capfile" >&2; exit 2; }; shift ;;
             --at) when=1; args+=" $1 $(printf '%q' "${2:?$1 needs a value}")"; shift ;;
-            --to|--file|--caption|--title|--thumb) args+=" $1 $(printf '%q' "${2:?$1 needs a value}")"; shift ;;
+            --to|--file|--caption|--title|--thumb|--posttext) args+=" $1 $(printf '%q' "${2:?$1 needs a value}")"; shift ;;
             --now) when=1; args+=" $1" ;;
             --private|--ai) args+=" $1" ;;
-            *) echo "unknown: $1 (--to --file --caption --caption-file --title --thumb --at --now --private --ai --yes)" >&2; exit 2 ;;
+            *) echo "unknown: $1 (--to --file --caption --caption-file --posttext --title --thumb --at --now --private --ai --yes)" >&2; exit 2 ;;
           esac
           shift
         done

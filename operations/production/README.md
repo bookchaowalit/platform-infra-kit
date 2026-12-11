@@ -110,7 +110,7 @@ prod storage                        # space used on WSL, in R2 and on the Mac
 prod clean [frames|local|inbox|versions|mac] [--days N] [--keep N] [--yes]
                                     # list what can go; deletes only with --yes (see below)
 prod restore <job>                  # copy a cleaned job (or its frames) back to WSL from R2
-prod post <project|social job> [--to ig,tiktok,fb,yt] [--caption TEXT|--caption-file FILE]
+prod post <project|social job> [--to ig,tiktok,fb,yt] [--caption TEXT|--caption-file FILE|--posttext JOB]
           [--title TEXT] [--thumb N] [--at 'YYYY-MM-DD HH:MM'|--now] [--private] [--ai] [--file STEM] [--yes]
                                     # post a social job; asks first (see below)
 prod qc <project|job> [--to ig,fb,yt,tt] [--safe] [--fresh]
@@ -394,6 +394,7 @@ like any other job, and uploads to R2.
 | `assemble` | The project's clips (and pictures) joined into one video: brand intro/outro or logo cards, lower thirds, cross-fades, one size and frame rate, even loudness | `order.txt`, `ASPECT=auto`, `RES=1080`, `FIT=blur`, `XFADE=0.3`, `TRANSITION=fade`, `TITLE`, `NAME`, `INTRO=0`, `OUTRO=0`, `STILL=4`, `LUFS=-14`, `BRAND=` | `<project>_edit.mp4`, `chapters.txt`, `edit.txt` |
 | `multicam` | A talk filmed with several cameras cut into one video that shows whoever is talking: cameras lined up by their sound, talking found from each person's mic or from the faces (Light-ASD), wide shot when two talk at once or nobody does | `MIN=2`, `WIDEAFTER=30`, `WIDEFOR=4`, `WIDE=`, `SOUND=`, `LUFS=-14`, `cuts.txt` | `<project>_multicam.mp4`, `cuts.txt`, `multicam.jpg`, `multicam.txt` |
 | `eyes` | Eyes turned to the camera in talking video: the iris slid back toward the middle of the eye on the original pixels (side to side well, up and down in part) | `STRENGTH=1`, `MAX=0.25`, `AIM=0,0`, `HEAD=1`, `FACES=4` | `<name>_eyes.mp4`, `<name>_eyes_check.jpg`, `eyes.txt` |
+| `posttext` | The text for posting each video or picture, written for each platform from what is said and shown (offline) | `TEXT_LANG=th`, `BRIEF='...'`, `TONE=friendly`, `HOOKS=3`, `SUB_LANG=auto` | `<name>_tiktok.txt`, `_instagram.txt`, `_facebook.txt`, `_youtube.txt`, `_hooks.txt`, `posttext.txt` |
 | `upscale` | 4x sharper images, Real-ESRGAN x4plus (fp16, tiled) | `SCALE=2`, `TILE=384` (lower if the GPU runs out of memory) | `<name>_x4.png` |
 | `rmbg` | Transparent cut-out, rembg BiRefNet (onnxruntime on CUDA); videos frame by frame (see "Video without its background") | `RMBG_MODEL=isnet-general-use` (smaller, faster; the default for videos); videos: `BG=#00B140` (or `blur`, or a picture or video in the project), `SMOOTH=0.4` | `<name>_cutout.png`; videos: `<name>_alpha.mov` (ProRes 4444 with alpha), `<name>_matte.mp4`, `<name>_bg.mp4` (with `BG`), `<name>_check.jpg` |
 | `denoise` | Less background noise in speech (ffmpeg: 80 Hz high-pass, `afftdn` that follows the noise floor, a soft gate for the pauses), then even loudness | `NR=12` dB (6 gentle - 30 strong), `LUFS=-14` (`off`: keep the level) | `<name>_clean.wav`, or the video with its sound cleaned |
@@ -682,6 +683,46 @@ prod pull talk1/eyes                           # talk_eyes.mp4, talk_eyes_check.
   back), with no added shake from frame to frame (0.9-1.1% of an eye width per
   frame, as in the original) and the colours unchanged. An 8 s clip takes about
   5 s on the CPU.
+
+### Post text for each platform
+
+```bash
+prod push launch ~/Movies/promo.mp4 ~/Desktop/promo.txt   # the script, if there is one
+prod ai posttext launch BRIEF='ร้านกาแฟบ้านสวน เชียงใหม่ เปิด 7:00-18:00' TONE=friendly
+prod social launch                                         # the formats
+prod post launch --posttext launch/posttext                # each platform its own text
+```
+
+- For each video and picture: Whisper writes down what is said, Qwen3-VL-2B
+  says what is shown in three frames (black ones skipped), and Qwen3-4B-Instruct
+  (4-bit) writes the text, in Thai unless `TEXT_LANG=en` (or another). Offline
+  on the GPU with models the other tools already use (Apache-2.0, MIT); nothing
+  is sent anywhere.
+- Per file: `<name>_tiktok.txt` (1-3 lines, 3-5 hashtags), `_instagram.txt`
+  (hook, blank line, short lines, call to action, up to 10 hashtags),
+  `_facebook.txt` (longer, 0-3 hashtags), `_youtube.txt` (first line the title,
+  then the description; a video of 1.5 minutes or more with speech gets
+  chapters, `00:00 ...`) and `_hooks.txt` (other first lines to try).
+  `posttext.txt` lists them all with what was heard and seen.
+- `BRIEF` gives the facts the post must carry (shop, offer, date, link); the
+  writer is told never to invent prices, dates, places or offers. `TONE` is
+  `friendly`, `fun`, `pro`, `calm` or `bold`.
+- Whisper misspells some Thai words, and the small writer copies them. Push the
+  script as `<name>.txt` (or subtitles as `<name>.srt`) with the video and it is
+  used instead: on the test ad, น้ำพึ่งป่า, กาแฟริป and โฮเมด became น้ำผึ้งป่า,
+  กาแฟดริป and โฮมเมด.
+- `prod post ... --posttext <project>/posttext` (latest version, or `/v002`)
+  sends each platform its own file and takes the YouTube title from the first
+  line of `_youtube.txt`; the plan shows every text before anything is sent.
+  The files can be edited and pushed, or one passed with `--caption-file`.
+- Read every text before posting. Tested on a 20 s Thai ad, a 2 min Thai
+  how-to, a picture and a silent 8 s video: the how-to's 5 chapters landed on
+  its topics, the ad kept every fact, and the posts came out in Thai with Thai
+  hashtags. The small model still gets things wrong: across runs it called a
+  golden monkey head a cat, a wolf and a bird, and it may link a picture to the business in `BRIEF` when
+  the picture has nothing to do with it. About 1-2 minutes per file plus model
+  loading; Whisper runs without retries (they doubled the time on Thai for the
+  same words).
 
 ### Joining clips into one video (intro, outro, lower third)
 
@@ -2204,6 +2245,7 @@ Until each platform audits the app (the owner applies on its developer site):
 ```bash
 prod social launch TITLE='ประติมากรรมยามเย็น'          # make the formats first
 prod post launch --caption-file caption.txt             # only shows the plan
+prod post launch --posttext launch/posttext            # each platform its own text (prod ai posttext)
 prod post launch --to ig,fb --caption 'Dusk #art' --at '2026-12-08 19:00'
 prod post launch/social/v002 --to yt,tt --title 'Dusk Sculpture' --private --now
 prod post list                                          # recent and waiting posts
@@ -2229,6 +2271,11 @@ prod post stats                                         # views and likes, last 
   no private posts, so it refuses them. `--ai` sets YouTube's and TikTok's
   AI-generated label. The YouTube title is `--title`, else the caption's first
   line (1-100 characters, no `<` or `>`).
+- `--posttext <project>/posttext` (from `prod ai posttext`) instead of a
+  caption gives each platform its own text: `<name>_instagram.txt`,
+  `_facebook.txt`, `_tiktok.txt` and `_youtube.txt`, whose first line is the
+  YouTube title. The source name must match (`promo` for `promo_9x16.mp4`),
+  unless the posttext job holds only one.
 - Checked before anything is sent: caption length (Instagram and TikTok 2200,
   YouTube 5000, Facebook 60000), at most 30 hashtags on Instagram, the YouTube
   title, a file each platform can use, the time, and each file against its
