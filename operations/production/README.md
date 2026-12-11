@@ -397,6 +397,7 @@ like any other job, and uploads to R2.
 | `posttext` | The text for posting each video or picture, written for each platform from what is said and shown (offline) | `TEXT_LANG=th`, `BRIEF='...'`, `TONE=friendly`, `HOOKS=3`, `SUB_LANG=auto` | `<name>_tiktok.txt`, `_instagram.txt`, `_facebook.txt`, `_youtube.txt`, `_hooks.txt`, `posttext.txt` |
 | `blur` | Faces and license plates hidden in videos and pictures, followed from frame to frame (offline) | `WHAT=faces,plates`, `STYLE=blur\|pixel\|black`, `PAD=0.25`, `HOLD=0.5`, `KEEP=0`, `FACE_SCORE=0.5`, `PLATE_SCORE=0.35` | `<name>_blur.mp4` or `_blur.jpg`/`.png`, `<name>_check.jpg`, `blur.txt` |
 | `beatcut` | The project's clips and pictures cut to the beat of a song: beats and bars found offline, a cut every few beats, the liveliest part of each clip | `TRACK=`, `EVERY=auto\|1\|2\|4\|8`, `START=auto`, `LENGTH=60`, `BPM=`, `ASPECT=9:16`, `RES=1080`, `FPS=30`, `FIT=crop`, `FADE=1.5`; an edited `cuts.txt` pushed back | `<project>_beatcut.mp4`, `cuts.txt`, `beats.txt` |
+| `screen` | A screen recording polished: zoom in where you click and type, the arrow redrawn bigger and steadier, the screen on a background with round corners and a shadow (offline) | `ZOOM=2`, `CURSOR=smooth\|keep`, `SIZE=1.5`, `FRAME=1`, `BG='#1d2b64,#7a4bc2'` (or `blur`, or a picture in the project), `PAD=0.06`, `ASPECT=source`, `RES=1080`, `HOLD=1.5`, `EASE=0.6`; an edited `<name>_zooms.txt` pushed back | `<name>_screen.mp4`, `<name>_zooms.txt`, `<name>_check.jpg` |
 | `upscale` | 4x sharper images, Real-ESRGAN x4plus (fp16, tiled) | `SCALE=2`, `TILE=384` (lower if the GPU runs out of memory) | `<name>_x4.png` |
 | `rmbg` | Transparent cut-out, rembg BiRefNet (onnxruntime on CUDA); videos frame by frame (see "Video without its background") | `RMBG_MODEL=isnet-general-use` (smaller, faster; the default for videos); videos: `BG=#00B140` (or `blur`, or a picture or video in the project), `SMOOTH=0.4` | `<name>_cutout.png`; videos: `<name>_alpha.mov` (ProRes 4444 with alpha), `<name>_matte.mp4`, `<name>_bg.mp4` (with `BG`), `<name>_check.jpg` |
 | `denoise` | Less background noise in speech (ffmpeg: 80 Hz high-pass, `afftdn` that follows the noise floor, a soft gate for the pauses), then even loudness | `NR=12` dB (6 gentle - 30 strong), `LUFS=-14` (`off`: keep the level) | `<name>_clean.wav`, or the video with its sound cleaned |
@@ -792,6 +793,41 @@ prod ai beatcut party TRACK=<library track> ASPECT=16:9 START=30
   hit (under half a frame). 18 s of 9:16 from five clips in 14 s. A song with no
   steady beat (speech, free time) stops with a message; one with a tempo change
   is cut on its own beats but the tempo line is an average.
+
+### Polishing a screen recording
+
+```bash
+prod push demo ~/Movies/demo.mov
+prod ai screen demo                            # zooms, a bigger steadier arrow, on a background
+prod ai screen demo ASPECT=9:16 BG=blur        # tall, following the action
+prod ai screen demo FRAME=0 CURSOR=keep        # only the zooms
+```
+
+- Any recording with the pointer in it (QuickTime, the Screenshot app, OBS);
+  nothing to install on the Mac. The arrow is found in the picture: the macOS
+  arrow and the classic one (older macOS, Windows), at 1x or Retina size,
+  light or dark mode, only where the picture moves or where it last was.
+- A click is the arrow (or a hand on a link) stopping and the screen changing
+  beside it; a new page or a dialog (a big change anywhere) zooms just far
+  enough to show all of it. Typing is small changes in one place while the
+  pointer is still or hidden (macOS hides it while you type).
+- The view eases in to `ZOOM` (a spring, about `EASE` s), follows the pointer
+  while in, and eases out `HOLD` s after the last click or key.
+  `<name>_zooms.txt` lists every zoom (start, end, x, y, zoom): edit, delete or
+  add lines, push it back into the project and run again.
+- `CURSOR=smooth` takes the arrow out of the picture and draws a new one
+  `SIZE` times bigger along a steadied path; a hand or a text bar is left as
+  recorded. `FRAME=1` puts the screen on a background (`BG`: two colours, one
+  colour, `blur` or a picture in the project). A narrow `ASPECT` (9:16) crops
+  and follows the pointer.
+- `<name>_check.jpg` shows the pointer's path, the clicks in red and the
+  typing in yellow. A recording without an arrow (a phone) gets no zooms and
+  no new pointer; push a `<name>_zooms.txt` to zoom it by hand.
+- Tested on recordings made with macOS's own arrow and hand at Retina size
+  (2880x1800) and 1x, light and dark mode, a photo behind the pointer, 30 and
+  60 fps: every arrow frame found (tip within 1-2 px), every click, page change
+  and the typing found, no false ones; a moving test pattern found no pointer.
+  A 24 s Retina recording takes about 40 s (1080p out).
 
 ### Joining clips into one video (intro, outro, lower third)
 

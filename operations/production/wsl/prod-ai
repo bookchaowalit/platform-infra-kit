@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run an AI tool on the WSL GPU (see ~/.local/share/prod/prod_ai.py for settings).
-#   prod-ai subs|upscale|rmbg|burn|denoise|loudness|studio|tts|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|assemble|multicam|eyes|posttext|blur|beatcut|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|print|compose|model3d|layout|motion|mockup|vector|sound|sketch|lineart|animate|gen|video <file|folder> <out-folder>
+#   prod-ai subs|upscale|rmbg|burn|denoise|loudness|studio|tts|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|assemble|multicam|eyes|posttext|blur|beatcut|screen|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|print|compose|model3d|layout|motion|mockup|vector|sound|sketch|lineart|animate|gen|video <file|folder> <out-folder>
 #   prod-ai voice <sample> <voice-folder>               make a voice for tts
 #   prod-ai subcheck <file.srt|.vtt>                   check an edited subtitle file
 #   prod-ai qc <file|folder> [--to ig,fb,yt,tt] [--safe <dir>] [--fresh]
