@@ -156,6 +156,12 @@ answered SSH about 1 min 20 s later, nobody signed in).
 - SSH is key-only on the Proxmox nodes, Fedora, CT 110, and VMs 130 and 201
   (`/etc/ssh/sshd_config.d/10-key-only.conf`: `PasswordAuthentication no`,
   `KbdInteractiveAuthentication no`, `PermitRootLogin prohibit-password`).
+- Tailscale SSH (`RunSSH: true`, checked 2026-12-11) is on for asus-pve, Fedora and WSL, not for
+  beelink. Over the tailnet those three accept an SSH session with no key: the tailnet ACL is the
+  only gate, so the key-only setting above covers only their OpenSSH (LAN) path.
+- WSL: OpenSSH listens on `0.0.0.0:22` with no `sshd_config.d` drop-in (not key-only; reachable only
+  from Windows, as WSL sits behind NAT). The Windows host has RDP `3389` open on its LAN address
+  `192.168.152.13` and on Tailscale.
 - CT 110 has the Proxmox guest firewall on (`policy_in: DROP`): SMB `445`
   from the home LAN, SSH only from beelink.
 - Fedora applies security updates automatically through `dnf5-automatic`
