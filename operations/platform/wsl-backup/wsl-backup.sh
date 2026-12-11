@@ -20,6 +20,17 @@ URL="https://monitor.bookchaowalit.com/heartbeat/${WSL_BACKUP_JOB:-wsl-backup}"
 RETRY_SLEEP="${WSL_BACKUP_RETRY_SLEEP:-60}"
 failed=() warnings=()
 
+# System state that lives outside $HOME (audit WSL-09, 2026-12-11): package lists, readable /etc files and the
+# Windows-side WSL files, written into $HOME so restic carries them to beelink and Google Drive. Best effort.
+sysdir="$HOME/backups/wsl-system"
+mkdir -p "$sysdir"
+apt-mark showmanual >"$sysdir/apt-manual.txt" 2>/dev/null || warnings+=("system:apt-mark")
+dpkg --get-selections >"$sysdir/dpkg-selections.txt" 2>/dev/null || warnings+=("system:dpkg")
+tar -czf "$sysdir/etc.tar.gz" --ignore-failed-read -C / etc 2>/dev/null; [ -s "$sysdir/etc.tar.gz" ] || warnings+=("system:etc")
+for f in /mnt/c/Users/bookchaowalit/.wslconfig /mnt/c/Users/bookchaowalit/wsl-boot-setup.ps1 /mnt/c/Users/bookchaowalit/wol-fix.ps1; do
+  [ -r "$f" ] && cp -p "$f" "$sysdir/" 2>/dev/null
+done
+
 backup_rc=1
 for try in 1 2 3; do
   restic-beelink backup "$HOME" --one-file-system --exclude-caches \

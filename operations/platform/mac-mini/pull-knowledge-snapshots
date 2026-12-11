@@ -1,0 +1,46 @@
+#!/bin/bash
+# Copy the knowledge store snapshots that WSL pulls daily (solo-empire-snapshot.timer, 05:17)
+# onto this Mac. The signing key stays on WSL; this Mac only holds read-only copies.
+# Run by launchd agent com.bookchaowalit.knowledge-snapshots every 2 hours.
+set -uo pipefail
+dest="$HOME/.cache/solo-empire"
+rc=0
+ssh_opts="-o BatchMode=yes -o ConnectTimeout=15"
+# Use alias `wsl` (Tailscale MagicDNS name); fall back to `wsl-ip` (same host by
+# Tailscale IP, see ~/.ssh/config) when the name does not resolve or connect.
+host=wsl
+if ! ssh $ssh_opts wsl true </dev/null 2>/dev/null; then
+  if ssh $ssh_opts wsl-ip true </dev/null 2>/dev/null; then
+    host=wsl-ip
+    echo "$(date '+%F %T') note: alias wsl unreachable, using wsl-ip"
+  fi
+fi
+for space in knowledge-base architecture-docs; do
+  mkdir -p "$dest/$space"
+  # -L copies the files the WSL symlink points to; --delay-updates swaps them in at the end.
+  if rsync -a -L --delete --delay-updates \
+       -e "ssh $ssh_opts" \
+       "$host:.cache/solo-empire/$space/" "$dest/$space/"; then
+    info=$(python3 -c 'import json,sys,time; d=json.load(open(sys.argv[1])); print("%d docs, pulled %.1fh ago" % (d["documents"], (time.time()-d["pulled_at"])/3600))' "$dest/$space/.snapshot.json" 2>/dev/null)
+    # A copy can succeed while WSL's own daily pull is failing (audit DOC-12: 52 h stale while this
+    # log said ok). Ask the hub's checker; stale makes the job fail so host-heartbeat reports it.
+    if python3 "$HOME/code/bookchaowalit-empire/infra/scripts/agent/knowledge_snapshot.py" --space "$space" 2>/dev/null |
+         python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("stale") else 1)'; then
+      echo "$(date '+%F %T') STALE $space $info"; rc=1
+    else
+      echo "$(date '+%F %T') ok $space $info"
+    fi
+  else
+    echo "$(date '+%F %T') FAILED $space (WSL off or unreachable?)"; rc=1
+  fi
+done
+# Keep the hub clone current. A failed pull (offline, local changes, diverged branch)
+# is logged and skipped; it never fails the job. BatchMode stops ssh from waiting for input.
+hub="$HOME/code/bookchaowalit-empire"
+if out=$(GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=15" GIT_TERMINAL_PROMPT=0 \
+           git -C "$hub" pull --ff-only -q 2>&1 </dev/null); then
+  echo "$(date '+%F %T') ok hub $(git -C "$hub" log -1 --format='%h %cr')"
+else
+  echo "$(date '+%F %T') skipped hub pull: $(echo "$out" | tail -1)"
+fi
+exit $rc

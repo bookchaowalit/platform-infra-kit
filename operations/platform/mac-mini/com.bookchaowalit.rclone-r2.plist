@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>KeepAlive</key>
+	<true/>
+	<key>Label</key>
+	<string>com.bookchaowalit.rclone-r2</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/sh</string>
+		<string>-c</string>
+		<string>mkdir -p "$HOME/R2"; /sbin/umount "$HOME/R2" 2&gt;/dev/null; exec /opt/homebrew/bin/rclone nfsmount r2-all: "$HOME/R2" --read-only --vfs-cache-mode full --volname "R2" --dir-cache-time 5m --log-file "$HOME/Library/Logs/rclone-r2.log" --log-level NOTICE</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardErrorPath</key>
+	<string>/Users/bookchaowalit/Library/Logs/rclone-r2.err.log</string>
+	<key>ThrottleInterval</key>
+	<integer>60</integer>
+</dict>
+</plist>
