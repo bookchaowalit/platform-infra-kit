@@ -25,6 +25,7 @@ import bpy
 from mathutils import Euler, Quaternion, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import prod_blend_light as blend_light  # noqa: E402
 import prod_rig_gait as gait  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1 :]
@@ -268,111 +269,10 @@ pivot.rotation_euler = Euler((0, 0, math.radians(end)))
 pivot.keyframe_insert("rotation_euler", frame=frames)
 
 
-KEY = float(os.environ.get("PROD_RIG_KEY", "100"))  # key light, watts at 1 m
-
-
-def real_light():
-    """Cycles on the GPU: a soft key light, a fill, a rim from behind, real
-    shadows on the floor; the lights turn with the camera. False when Cycles
-    finds no GPU (the Workbench look stays)."""
-    prefs = bpy.context.preferences.addons["cycles"].preferences
-    for kind in ("OPTIX", "CUDA"):
-        try:
-            prefs.compute_device_type = kind
-        except TypeError:
-            continue
-        prefs.get_devices()
-        gpus = [d for d in prefs.devices if d.type == kind]
-        if gpus:
-            for d in prefs.devices:
-                d.use = d.type == kind
-            break
-    else:
-        return False
-    scene.render.engine = "CYCLES"
-    cy = scene.cycles
-    cy.device = "GPU"
-    cy.samples = 24
-    cy.adaptive_threshold = 0.03
-    cy.use_adaptive_sampling = True
-    cy.use_denoising = True
-    cy.denoiser = "OPENIMAGEDENOISE"
-    cy.denoising_use_gpu = True
-    cy.max_bounces = 4
-    scene.render.film_transparent = False
-    scene.view_settings.view_transform = "Standard"  # cartoon colours as drawn
-    world = bpy.data.worlds.new("world")
-    world.color = (0.16, 0.16, 0.17)
-    world.use_nodes = True
-    world.node_tree.nodes["Background"].inputs[0].default_value = (
-        0.05,
-        0.055,
-        0.065,
-        1,
-    )
-    world.node_tree.nodes["Background"].inputs[1].default_value = 1.0
-    scene.world = world
-    # the model's own colours: a picture texture stays as imported; vertex
-    # colours (no texture) get a material that reads them
-    for m in meshes:
-        if not m.data.color_attributes:
-            continue
-        mats = [s.material for s in m.material_slots if s.material]
-        if any(
-            n.type == "TEX_IMAGE"
-            for mt in mats
-            if mt.node_tree
-            for n in mt.node_tree.nodes
-        ):
-            continue
-        mt = bpy.data.materials.new("colours")
-        mt.use_nodes = True
-        nodes = mt.node_tree.nodes
-        bsdf = nodes["Principled BSDF"]
-        attr = nodes.new("ShaderNodeVertexColor")
-        attr.layer_name = m.data.color_attributes[0].name
-        colour = attr.outputs["Color"]
-        if trimesh_file:
-            # trimesh (prod model3d) writes the picture's sRGB bytes as glTF
-            # vertex colours, which Blender reads as linear: undo that
-            gamma = nodes.new("ShaderNodeGamma")
-            gamma.inputs["Gamma"].default_value = 2.2
-            mt.node_tree.links.new(colour, gamma.inputs["Color"])
-            colour = gamma.outputs["Color"]
-        mt.node_tree.links.new(colour, bsdf.inputs["Base Color"])
-        bsdf.inputs["Roughness"].default_value = 0.6
-        m.data.materials.clear()
-        m.data.materials.append(mt)
-    fm = bpy.data.materials.new("floor_real")
-    fm.use_nodes = True
-    fb = fm.node_tree.nodes["Principled BSDF"]
-    fb.inputs["Base Color"].default_value = (0.10, 0.10, 0.11, 1)
-    fb.inputs["Roughness"].default_value = 0.8
-    floor.data.materials.clear()
-    floor.data.materials.append(fm)
-    span = max(height, 0.5)
-    for name, energy, size_, at in (
-        ("key", KEY, 1.5, (-1.4, -1.6, 1.8)),
-        ("fill", KEY * 0.3, 2.5, (1.8, -1.2, 0.8)),
-        ("rim", KEY * 0.8, 1.0, (0.6, 2.0, 1.6)),
-    ):
-        lt = bpy.data.lights.new(name, "AREA")
-        lt.energy = energy * span * span
-        lt.size = size_ * span
-        ob = bpy.data.objects.new(name, lt)
-        scene.collection.objects.link(ob)
-        ob.parent = pivot
-        ob.visible_camera = False  # light the model, never show the lamp
-        ob.location = Vector(at) * span
-        aim = ob.constraints.new("TRACK_TO")
-        aim.target = pivot
-        aim.track_axis = "TRACK_NEGATIVE_Z"
-        aim.up_axis = "UP_Y"
-    return True
-
-
 light = os.environ.get("PROD_RIG_LIGHT", "studio")
-if light == "real" and not real_light():
+if light == "real" and not blend_light.real_light(
+    scene, meshes, floor, pivot, max(height, 0.5), trimesh_file
+):
     print("light: no GPU for Cycles, kept the studio look")
 
 scene.render.image_settings.file_format = "PNG"

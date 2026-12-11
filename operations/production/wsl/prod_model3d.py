@@ -19,6 +19,8 @@ Settings:
                    does not allow use in the EU, the UK or South Korea.
   FACES=100000     hunyuan: at most this many faces (20000-300000)
   SEED=12345       hunyuan: another number draws another shape
+  LIGHT=real       real: the turntable and preview drawn with real light and
+                   shadows (Cycles on the GPU); studio: the quick flat look
 
 Output per picture: <name>.glb (Blender, three.js, web viewers), <name>.usdz
 (Quick Look on a Mac or iPhone), <name>.stl (3D printing, longest side 100
@@ -194,6 +196,10 @@ def model3d(src, out):
     turn = env_int("TURN", 120, 0, 600)
     size = env_int("SIZE", 768, 256, 2048)
     engine = os.environ.get("ENGINE", "triposr").strip().lower() or "triposr"
+    light = os.environ.get("LIGHT", "real").strip().lower() or "real"
+    if light not in ("real", "studio"):
+        sys.exit("LIGHT: real or studio")
+    os.environ["PROD_MODEL3D_LIGHT"] = light  # read by prod_model3d_blend.py
     if engine not in ("triposr", "hunyuan"):
         sys.exit("ENGINE: triposr or hunyuan")
     faces = env_int("FACES", 100000, 20000, 300000)

@@ -1680,7 +1680,11 @@ open ~/Production/*/teapot-model3d/*.usdz            # after prod pull: Quick Lo
   engines), `<name>.usdz` (Quick Look and AR on the Mac and iPhone), `<name>.stl`
   (3D printing, longest side 100 mm; scale it in the slicer), `<name>_turntable.mp4`
   (`TURN=120` frames, 0 for none), `<name>_preview.jpg` (the cut-out and three
-  views) and `model3d.txt`. Blender renders the views headless (Workbench).
+  views) and `model3d.txt`. Blender renders the views headless. `LIGHT=real`
+  (default) draws them with real light and shadows (Cycles on the GPU, the same
+  lights as `prod rig`, `prod_blend_light.py`; about 50 s more a model), with the
+  model's true colours; `LIGHT=studio` is the old quick Workbench look. On a
+  Hunyuan dog prod score went from 42 to 48.
 - `ENGINE=hunyuan`: Hunyuan3D-2mini (Tencent) makes the shape instead: smooth,
   with clean ears, legs and backs where TripoSR's is ridged and lumpy. Its
   texture model needs more than the 6 GB card, so the picture's own colours are
@@ -1781,7 +1785,7 @@ prod rig fox MOVE=walk FACE=back                    # when it walks backwards
   just that type instead of turning the safe loader off. The skin step draws
   with Mesa's software OpenGL (WSL has no display). `prod_rig.py` runs in
   `ai-venv`, calls UniRig's scripts, then Blender with `prod_rig_blend.py` (and
-  `prod_rig_gait.py` for walk and run).
+  `prod_rig_gait.py` for walk and run, `prod_blend_light.py` for the light).
 
 ### Footage library
 
