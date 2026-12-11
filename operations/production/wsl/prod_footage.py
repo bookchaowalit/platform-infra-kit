@@ -385,6 +385,7 @@ def speech(path, lang):
         beam_size=5,
         vad_filter=True,
         condition_on_previous_text=False,
+        temperature=0.0,  # one try: retries at higher temperatures doubled the time on Thai, same words
     )
     out = []
     for s in segments:
