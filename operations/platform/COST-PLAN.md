@@ -1,11 +1,13 @@
 ---
 title: Solo Empire Cost Plan
-status: evidence
-tags: [evidence, operations]
+status: historical
+tags: [historical, operations]
 updated: 2026-08-12
 ---
 
 # Solo Empire Cost Plan
+
+> **Historical (retired 2026-12).** This describes the August 2026 K3s / Kubernetes plan (K3s VM 114 is retired). It is kept as a record, not as current state. For the machines, guests, network and backups today, see [HOMELAB-INVENTORY.md](HOMELAB-INVENTORY.md).
 
 **Last updated:** 2026-08-12
 **Currency:** EUR, excluding VAT
