@@ -145,6 +145,14 @@ answered SSH about 1 min 20 s later, nobody signed in).
   only the two node keys and the operator keys of the Mac mini and WSL.
 - Proxmox users: `root@pam`, and `monitor@pve` (role `PVEAuditor` on `/`, read-only), used by the
   EmpireMonitor Mac app to read node and guest status.
+- EmpireMonitor (repo `bookchaowalit/platform-monitor-app`, clone on the Mac at
+  `~/code/platform-monitor-app`): the one-screen status app for the Mac (and iPhone). It reads the
+  monitor's `/status` with `MONITOR_TOKEN` (Infisical `/monitoring`) and Proxmox with the
+  `monitor@pve!empire-monitor` token. It runs as a local Debug build
+  (`build/dd/Build/Products/Debug/EmpireMonitor.app`, README "Build"); it is not a login item and has
+  no notifications, so it shows problems only while open, and alerts still come from the monitor
+  (Telegram). It refreshes every 5 minutes at least (each signed-in `/status` call reads about 95
+  KV records). The iPhone build, signed with a free Apple ID, must be reinstalled every 7 days.
 - SSH is key-only on the Proxmox nodes, Fedora, CT 110, and VMs 130 and 201
   (`/etc/ssh/sshd_config.d/10-key-only.conf`: `PasswordAuthentication no`,
   `KbdInteractiveAuthentication no`, `PermitRootLogin prohibit-password`).
