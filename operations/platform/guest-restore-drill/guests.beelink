@@ -2,3 +2,4 @@
 # The storage is the OFF-HOST copy, so the drill also proves the second copy.
 110 backup-s14 beelink-me-mini-files /etc/samba/smb.conf
 130 backup-s14 beelink-me-mini-minecraft /var/lib/docker/volumes/mc-pilot_data/_data/world/level.dat
+140 backup-s14 homeassistant

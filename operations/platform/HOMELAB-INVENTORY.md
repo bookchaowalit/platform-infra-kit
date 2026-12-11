@@ -179,11 +179,13 @@ each node (first Wednesday 10:00 Asia/Bangkok) restores the newest **off-host**
 archive of each guest to a throwaway ID (`990000 + vmid`, never started),
 replays the journal and runs `e2fsck -fn` on every ext4 filesystem, checks
 `/etc/hostname` and key paths, destroys it, and reports heartbeats
-`restore-drill-beelink` (CT 110, VM 130) and `restore-drill-asus-pve`
-(VM 201). Source: `operations/platform/guest-restore-drill/`.
+`restore-drill-beelink` (CT 110, VMs 130 and 140) and `restore-drill-asus-pve`
+(VMs 201 and 202). Source: `operations/platform/guest-restore-drill/`.
 First run by hand 2026-12-07 (off-host copies of 2026-12-06): CT 110 1 filesystem
 clean in 50 s, VM 130 2 filesystems clean with `level.dat` in 208 s, VM 201 2
 filesystems clean with `/home/dev` in 927 s (10 GB over NFS at 100 Mb/s).
+VMs 140 and 202 added after a manual run on 2026-12-11: VM 140 2 filesystems
+clean (hostname `homeassistant`) in 73 s, VM 202 2 filesystems clean in 68 s.
 Run of the installed timer service the same day: 49 s, 209 s and 855 s, all
 passed, both heartbeats recorded.
 
