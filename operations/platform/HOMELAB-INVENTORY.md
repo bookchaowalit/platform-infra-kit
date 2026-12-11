@@ -455,7 +455,7 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
   `~/.local/share/prod/tts-venv`, and dubbing into 23 other languages
   (Chatterbox Multilingual, with Whisper, Qwen3-4B and Demucs from the AI
   venv) from `~/.local/share/prod/dub-venv` (all installed by `ai-setup`); models in
-  `~/.cache/prod/models` (about 50 GB with the clip picker, SDXL and Wan2.1); voices in
+  `~/.cache/prod/models` (115 GB on 2026-12-11: the clip picker, SDXL, Wan2.1 and the later prod tools' models); voices in
   `~/art/voices/<name>/`, music library in `~/art/music/` (`prod-music`),
   footage/B-roll library in `~/art/footage/` (`prod-footage`: shots
   fingerprinted by SigLIP 2 so400m and speech by Whisper in the queued job
@@ -514,7 +514,7 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
       already there as binding `proxmox-pc` (left from when this PC ran Linux; same network card),
       checked 2026-12-09 on the AIS Fibre ZTE F6107A, Local Network → LAN → DHCP Binding.
       A new address would be blocked by the Proxmox `admin` ipset.
-- [x] Every scheduled job reports to the uptime monitor (2026-12-07: `job-heartbeat` for host-config-backup, offsite-backup, prod-storage and solo-empire-snapshot; see `operations/platform/job-heartbeat/`).
+- [x] Every scheduled job is covered by the uptime monitor: its own heartbeat, or watched through another job such as `workstation-cron` (hub `scheduled-jobs.yaml` check, 2026-12-11: 115 jobs, 81 with a heartbeat, 30 watched, 4 exempt, 0 gaps). Added 2026-12-07: `job-heartbeat` for host-config-backup, offsite-backup, prod-storage and solo-empire-snapshot; see `operations/platform/job-heartbeat/`).
 - [x] Host firewall rules: NFS/rpcbind only from the other node; netdata
       (`19999`) only over Tailscale.
 - [x] Proxmox SSH `22`, web UI `8006` and SPICE proxy `3128` only from the
