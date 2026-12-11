@@ -399,6 +399,7 @@ like any other job, and uploads to R2.
 | `blur` | Faces and license plates hidden in videos and pictures, followed from frame to frame (offline) | `WHAT=faces,plates`, `STYLE=blur\|pixel\|black`, `PAD=0.25`, `HOLD=0.5`, `KEEP=0`, `FACE_SCORE=0.5`, `PLATE_SCORE=0.35` | `<name>_blur.mp4` or `_blur.jpg`/`.png`, `<name>_check.jpg`, `blur.txt` |
 | `beatcut` | The project's clips and pictures cut to the beat of a song: beats and bars found offline, a cut every few beats, the liveliest part of each clip | `TRACK=`, `EVERY=auto\|1\|2\|4\|8`, `START=auto`, `LENGTH=60`, `BPM=`, `ASPECT=9:16`, `RES=1080`, `FPS=30`, `FIT=crop`, `FADE=1.5`, `LUFS=-14`; an edited `cuts.txt` pushed back | `<project>_beatcut.mp4`, `cuts.txt`, `beats.txt` |
 | `screen` | A screen recording polished: zoom in where you click and type, the arrow redrawn bigger and steadier, the screen on a background with round corners and a shadow (offline) | `ZOOM=2`, `CURSOR=smooth\|keep`, `SIZE=1.5`, `FRAME=1`, `BG='#1d2b64,#7a4bc2'` (or `blur`, or a picture in the project), `PAD=0.06`, `ASPECT=source`, `RES=1080`, `HOLD=1.5`, `EASE=0.6`; an edited `<name>_zooms.txt` pushed back, `LUFS=-14` | `<name>_screen.mp4`, `<name>_zooms.txt`, `<name>_check.jpg` |
+| `autoedit` | A talking video ready to post in one job: studio sound, pauses and fillers cut, 9:16 on the faces, captions, post text, music under it, qc (each step is the tool of that name) | `STEPS=studio,jumpcut,reframe,captions,posttext,music,qc`, `SKIP=music`, `<STEP>_<KEY>=` for one step (`CAPTIONS_MODEL=large-v3`), and every setting of those tools (`ASPECT`, `STYLE`, `GAP`, `BRIEF`, `MOOD`, `TRACK` ...); a pushed `<name>.txt` script and audio file are used | `<name>_9x16.mp4`, `.srt`, `<name>_instagram.txt` (and the other platforms), `<name>_cuts.txt`, `<name>_music.txt`, `<name>_ab.mp3`, `qc.txt`, `steps.txt` |
 | `upscale` | 4x sharper images, Real-ESRGAN x4plus (fp16, tiled) | `SCALE=2`, `TILE=384` (lower if the GPU runs out of memory) | `<name>_x4.png` |
 | `rmbg` | Transparent cut-out, rembg BiRefNet (onnxruntime on CUDA); videos frame by frame (see "Video without its background") | `RMBG_MODEL=isnet-general-use` (smaller, faster; the default for videos); videos: `BG=#00B140` (or `blur`, or a picture or video in the project), `SMOOTH=0.4` | `<name>_cutout.png`; videos: `<name>_alpha.mov` (ProRes 4444 with alpha), `<name>_matte.mp4`, `<name>_bg.mp4` (with `BG`), `<name>_check.jpg` |
 | `denoise` | Less background noise in speech (ffmpeg: 80 Hz high-pass, `afftdn` that follows the noise floor, a soft gate for the pauses), then even loudness | `NR=12` dB (6 gentle - 30 strong), `LUFS=-14` (`off`: keep the level) | `<name>_clean.wav`, or the video with its sound cleaned |
@@ -834,6 +835,33 @@ prod ai screen demo FRAME=0 CURSOR=keep        # only the zooms
   60 fps: every arrow frame found (tip within 1-2 px), every click, page change
   and the typing found, no false ones; a moving test pattern found no pointer.
   A 24 s Retina recording takes about 40 s (1080p out).
+
+### A talking video ready to post, in one job
+
+```bash
+prod push talk1 ~/Movies/talk.mov script.txt          # script.txt is optional (spelling of the post text)
+prod ai autoedit talk1                                # studio, jumpcut, reframe, captions, posttext, qc
+prod ai autoedit talk1 MOOD='calm piano' ASPECT=4:5   # with library music, 4:5
+prod ai autoedit talk1 SKIP=studio,reframe STYLE=pop  # keep the sound and the shape
+prod post talk1/autoedit --posttext talk1/autoedit    # shows the plan; --yes --now sends it
+```
+
+- One queued job runs the tools of the same name in turn, each on the video
+  the one before made: `studio`, `jumpcut`, `reframe`, `captions`,
+  `posttext`, `music`, `qc`. Each runs in its own process, so the GPU memory
+  is freed between them. Intermediate videos are not kept.
+- The result is named for its shape (`<name>_9x16.mp4`), so `prod post`
+  takes the job as it takes a social job; `--posttext <project>/autoedit`
+  sends each platform its own text from the same job.
+- Music runs only with a track: `TRACK=`, `MOOD=` (library), or an audio
+  file pushed with the video (used as `TRACK`). Without one the step is
+  skipped and the log says so.
+- Every setting goes to every step; `<STEP>_<KEY>=value` gives it to one step
+  only, e.g. `CAPTIONS_MODEL=large-v3 JUMPCUT_MODEL=large-v3-turbo`.
+- A pushed `<name>.srt` is not used (the cuts change its times); a script
+  `<name>.txt` fixes the post text's spelling, not the captions'.
+- `steps.txt` has the time of each step: a 21 s clip took 108 s (posttext 74 s
+  of it), 9:16 out, -14 LUFS, qc passed for every platform.
 
 ### Joining clips into one video (intro, outro, lower third)
 

@@ -201,6 +201,9 @@ liveliest part of each, from bar to bar; an edited `cuts.txt` pushed back change
 `prod ai screen <project> [ZOOM=2] [CURSOR=smooth|keep] [FRAME=1] [BG=..] [ASPECT=..]` polishes a
 screen recording: zooms in where you click and type (found in the picture), a bigger steadier
 arrow, the screen on a background; an edited `<name>_zooms.txt` pushed back changes the zooms.
+`prod ai autoedit <project> [SKIP=music] [ASPECT=9:16] [MOOD=..] [STYLE=..]` makes a talking video
+ready to post in one job: studio sound, pauses cut, 9:16 on the faces, captions, post text, music
+(with a track), qc; `prod post <project>/autoedit --posttext <project>/autoedit` posts it.
 `prod gen <project> 'prompt' [COUNT=4] [ASPECT=1:1|16:9|9:16|4:5] [SEED=n]` makes new
 pictures from a prompt (Stable Diffusion XL on the GPU; a Thai prompt is put into English
 first), PNGs with the prompt and seed in `gen.txt`.

@@ -23,7 +23,8 @@ Options for a job:
   --caption TEXT         post text; --caption-file FILE (- = stdin) reads it from a file
   --title TEXT           YouTube title (default: first line of the caption)
   --posttext JOB         each platform its own text from a prod ai posttext job
-                         (project/posttext, latest version, or .../v002):
+                         (project/posttext, latest version, or .../v002) or a
+                         prod ai autoedit job (project/autoedit):
                          <name>_instagram.txt, _facebook.txt, _tiktok.txt and
                          _youtube.txt (its first line the YouTube title)
   --thumb N              YouTube thumbnail: <name>_thumbN.jpg from the latest
@@ -1046,8 +1047,10 @@ def job_files(job, stem):
 def posttext_files(job, stem, spec):
     """{platform: (caption, title)} from a prod ai posttext job: the files of the
     same source name, or of its only source."""
-    if not re.match(rf"^{PART}/posttext(?:/v\d{{3,}})?$", spec):
-        die("--posttext: a posttext job, e.g. launch/posttext or launch/posttext/v002")
+    if not re.match(rf"^{PART}/(?:posttext|autoedit)(?:/v\d{{3,}})?$", spec):
+        die(
+            "--posttext: a posttext or autoedit job, e.g. launch/autoedit or launch/posttext/v002"
+        )
     tjob = spec
     if not re.search(r"/v\d{3,}$", tjob):
         base = os.path.join(RENDERS, tjob)
