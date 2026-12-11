@@ -147,7 +147,8 @@ does not allow use in the EU, the UK or South Korea, so keep TripoSR for work go
 move in a loop: `.glb`/`.fbx` with the bones and the motion (game engines, Blender), a video
 and a picture of the skeleton (a guess: `SEED=<n>` draws another). `walk` and `run` find
 the legs (two or four) and step them on the spot, arms and tail swinging; `FACE=back` when
-it walks or faces the wrong way. Acting is not made: pose the `.fbx` in Blender for that.
+it walks or faces the wrong way; the video has real light and shadows (`LIGHT=studio`: quick
+and flat). Acting is not made: pose the `.fbx` in Blender for that.
 About 3 minutes a model, then 2.5 a motion.
 `prod footage add <videos|pictures>... [SOURCE='..']` keeps B-roll in a library on WSL,
 each shot indexed on the GPU (queued job `footage/index`); `prod footage find ชายหาด [--show]`

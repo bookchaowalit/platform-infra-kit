@@ -272,7 +272,8 @@
 #                                          MOVE=idle|wiggle|hop|walk|run (list; walk and
 #                                          run need legs: two or four), SECONDS=4,
 #                                          STRENGTH=1, SEED=<n> for another skeleton,
-#                                          FACE=back|left|right when it faces wrong
+#                                          FACE=back|left|right when it faces wrong,
+#                                          LIGHT=real (shadows, GPU) or studio (quick, flat)
 #   prod motion <project> [job-name] [KEY=VALUE...] [--first|--night|--at HH:MM]
 #                                          each pushed picture made to move: job
 #                                          <project>/motion. Default: the camera moves

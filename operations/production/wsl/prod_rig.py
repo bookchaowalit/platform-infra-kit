@@ -22,6 +22,8 @@ Settings:
   STRENGTH=1       how far the bones swing (0.3-2)
   SEED=12345       another number draws another skeleton when one is wrong
   SIZE=720         preview video size in pixels (256-1080)
+  LIGHT=real       real: the video drawn with real light and shadows (Cycles
+                   on the GPU, about 1 s a frame); studio: the quick flat look
 
 Output per model: <name>_rig.glb (the bones, no motion), <name>_<move>.glb and
 <name>_<move>.fbx (the bones and the motion: game engines, three.js, Blender,
@@ -137,6 +139,10 @@ def rig(src, out):
     strength = env_float("STRENGTH", 1, 0.3, 2)
     seed = int(env_float("SEED", 12345, 0, 2**31 - 1))
     size = int(env_float("SIZE", 720, 256, 1080))
+    light = os.environ.get("LIGHT", "real").strip().lower() or "real"
+    if light not in ("real", "studio"):
+        sys.exit("LIGHT: real or studio")
+    os.environ["PROD_RIG_LIGHT"] = light  # read by prod_rig_blend.py
     if not UNIRIG_PY.exists():
         sys.exit("UniRig is not installed: run ai-setup")
 
