@@ -197,7 +197,7 @@
 #                                          teach SDXL a product, character or look from
 #                                          6-60 pushed pictures, free on the GPU (kohya
 #                                          sd-scripts; captions by Qwen3-VL unless a
-#                                          <picture>.txt is pushed): about 40 min at the
+#                                          <picture>.txt is pushed): about an hour at the
 #                                          default STEPS=1200; kept in ~/art/loras/<NAME>
 #                                          with four test pictures in the job. WORD=BOTO
 #                                          (default NAME in capitals), STYLE=1 (a look),
