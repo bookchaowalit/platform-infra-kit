@@ -688,6 +688,7 @@ def subs(src, out):
             word_timestamps=True,
             vad_filter=True,
             condition_on_previous_text=False,
+            temperature=0.0,  # one try: retries at higher temperatures doubled the time on Thai, same words
         )
         cue_list = cues(segments, maxchars)
         base = pathlib.Path(out, f.stem)
@@ -1354,7 +1355,11 @@ def voice(sample, folder):
     if not text:
         model = whisper_model(os.environ.get("MODEL", "large-v3"))
         segments, _info = model.transcribe(
-            load_audio(wav), language="th", beam_size=5, vad_filter=False
+            load_audio(wav),
+            language="th",
+            beam_size=5,
+            vad_filter=False,
+            temperature=0.0,
         )
         text = " ".join(s.text.strip() for s in segments).strip()
         if not text:

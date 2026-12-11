@@ -848,7 +848,11 @@ def ai_parts(rows, visuals, prompts, tool, settings):
 
             def listened(f=f, row=row, words=words):
                 segs, _info = model.transcribe(
-                    load_audio(f), language=lang or None, beam_size=5, vad_filter=True
+                    load_audio(f),
+                    language=lang or None,
+                    beam_size=5,
+                    vad_filter=True,
+                    temperature=0.0,
                 )
                 rate = cer(words, " ".join(s.text for s in segs))
                 if rate is None:

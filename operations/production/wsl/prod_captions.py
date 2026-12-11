@@ -133,6 +133,7 @@ def whisper_words(model, f, lang):
         word_timestamps=True,
         vad_filter=True,
         condition_on_previous_text=False,
+        temperature=0.0,  # one try: retries at higher temperatures doubled the time on Thai, same words
     )
     words = []
     for seg in segments:
