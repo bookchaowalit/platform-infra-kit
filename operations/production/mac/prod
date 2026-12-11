@@ -347,7 +347,8 @@
 #                                          (job <project>/social unless named)
 #                                          every image/video in the project as 9:16, 1:1,
 #                                          4:5 and 16:9 with the brand logo; TITLE='text',
-#                                          BRAND=name, FORMATS=9x16,1x1, FIT=crop|blur
+#                                          BRAND=name, FORMATS=9x16,1x1, FIT=crop|blur,
+#                                          LOUD=keep (sound as it is; default levels it)
 #   prod music [add <audio>... [TAGS=a,b] [SOURCE='where from'] | find <words> |
 #               tag <name> [TAGS=..] [SOURCE=..] | rm <name> | retag]
 #                                          the music library on WSL (~/art/music): list,
