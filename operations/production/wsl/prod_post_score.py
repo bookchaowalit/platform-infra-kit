@@ -185,13 +185,12 @@ def times(value, usual):
     return "" if value is None or not usual else f" (×{value / usual:.1f} ของปกติ)"
 
 
-def post_report(days=30, posts=None, root=None, now=None):
-    """Thai lines: the posts published in the last `days`, best first."""
+def group(days, posts=None, root=None, now=None):
+    """The posts published in the last `days`: (all rows, rows by post, scored as
+    (score, id, parts), waiting, young). A post's score is the mean of its parts."""
     now = now or dt.datetime.now(dt.UTC)
     rows = post_rows(read_posts() if posts is None else posts, root)
     recent = [r for r in rows if when(r["done"]) >= now - dt.timedelta(days=days)]
-    if not recent:
-        return [f"โพสต์ {days} วันล่าสุด: ยังไม่มีโพสต์ที่ลงแล้ว"]
     by_post = {}
     for r in recent:
         by_post.setdefault(r["id"], []).append(r)
@@ -208,6 +207,28 @@ def post_report(days=30, posts=None, root=None, now=None):
             young.append(parts)
         else:
             waiting.append(parts)
+    return rows, by_post, scored, waiting, young
+
+
+def post_summary(days=7, posts=None, root=None, now=None):
+    """The posts of the last `days` as numbers, for the weekly table of every kind of work."""
+    _rows, by_post, scored, waiting, young = group(days, posts, root, now)
+    best = max(scored, key=lambda x: x[0]) if scored else None
+    return {
+        "posts": len(by_post),
+        "scored": len(scored),
+        "mean": round(sum(x[0] for x in scored) / len(scored)) if scored else None,
+        "best": {"job": best[2][0]["job"], "score": best[0]} if best else None,
+        "waiting": len(waiting),
+        "young": len(young),
+    }
+
+
+def post_report(days=30, posts=None, root=None, now=None):
+    """Thai lines: the posts published in the last `days`, best first."""
+    rows, by_post, scored, waiting, young = group(days, posts, root, now)
+    if not by_post:
+        return [f"โพสต์ {days} วันล่าสุด: ยังไม่มีโพสต์ที่ลงแล้ว"]
     lines = [
         f"โพสต์ {days} วันล่าสุด: {len(by_post)} โพสต์ (เทียบตอนอายุราว 2 วัน กับโพสต์ก่อนหน้าบนช่องเดียวกัน)"
     ]

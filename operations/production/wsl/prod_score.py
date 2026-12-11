@@ -2,7 +2,7 @@
 weak work shows before it goes to a client or a post. Offline, on WSL.
 
   prod-ai score <job folder> [--no-ai] [--fresh] [--auto]
-  prod-ai score report [--days 7] [--notify]
+  prod-ai score report [--days 7] [--notify | --json]
   prod-ai score rate <job folder> <1-5> [--file NAME] [--note TEXT]
 
 Each file gets up to five parts, each 0-5; its score is their weighted mean x 20:
@@ -901,22 +901,64 @@ def stars_to_score(stars):
     return (stars - 1) * 25
 
 
-def report(days=7, notify=False):
+def week(days=7):
+    """The last `days` of scores: (jobs, AI-scored jobs, measured-only job names,
+    (job, file, AI, owner) pairs for the owner's own ratings)."""
     since = time.strftime(
         "%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - days * 86400)
     )
-    jobs = {
-        j: r
-        for j, r in latest_by_job(read_lines(STORE / "scores.jsonl")).items()
-        if r["time"] >= since
-    }
-    ratings = read_lines(STORE / "ratings.jsonl")
-    lines = [f"คะแนนงานสื่อ {days} วันล่าสุด: {len(jobs)} งาน"]
+    every = latest_by_job(read_lines(STORE / "scores.jsonl"))
+    jobs = {j: r for j, r in every.items() if r["time"] >= since}
     # only full scores count: a measured-only one says nothing about the look
     scored = [r for r in jobs.values() if r.get("score") is not None and r.get("ai")]
     waiting = sorted(
         j for j, r in jobs.items() if r.get("score") is not None and not r.get("ai")
     )
+    # owner vs AI: the latest rating per job (whole job or one file)
+    pairs = []
+    rated = {}
+    for rt in read_lines(STORE / "ratings.jsonl"):
+        if rt.get("time", "") >= since:
+            rated[(rt["job"], rt.get("file"))] = rt
+    for (job, file), rt in rated.items():
+        r = every.get(job)
+        if not r or r.get("score") is None or not r.get("ai"):
+            continue
+        ai = r["score"]
+        if file:
+            ai = next((row["score"] for row in r["files"] if row["file"] == file), None)
+        if ai is not None:
+            pairs.append((job, file, ai, stars_to_score(rt["stars"])))
+    return jobs, scored, waiting, pairs
+
+
+def summary(days=7):
+    """The week as numbers, for the one weekly table of every kind of work
+    (ai-stack work-score): media jobs and published posts."""
+    import prod_post_score  # noqa: PLC0415 - only the summary and report need it
+
+    jobs, scored, waiting, pairs = week(days)
+    avg = round(sum(r["score"] for r in scored) / len(scored)) if scored else None
+    low = sorted(scored, key=lambda r: r["score"])[:1]
+    media = {
+        "jobs": len(jobs),
+        "scored": len(scored),
+        "mean": avg,
+        "band": band(avg) if avg is not None else None,
+        "fails": sum(1 for r in scored if r["score"] < 50),
+        "waiting": len(waiting),
+        "lowest": {"job": low[0]["job"], "score": low[0]["score"]} if low else None,
+        "rated": len(pairs),
+        "gap": round(sum(abs(a - o) for _j, _f, a, o in pairs) / len(pairs))
+        if pairs
+        else None,
+    }
+    return {"days": days, "media": media, "posts": prod_post_score.post_summary(days)}
+
+
+def report(days=7, notify=False):
+    jobs, scored, waiting, pairs = week(days)
+    lines = [f"คะแนนงานสื่อ {days} วันล่าสุด: {len(jobs)} งาน"]
     if scored:
         avg = round(sum(r["score"] for r in scored) / len(scored))
         low = [r for r in scored if r["score"] < 50]
@@ -943,22 +985,6 @@ def report(days=7, notify=False):
             f"ยังไม่ได้ให้ AI ดู {len(waiting)} งาน (GPU ไม่ว่างตอนจบงาน): prod score <งาน>"
         )
         lines += [f"  {j}" for j in waiting[:5]]
-    # owner vs AI: the latest rating per job (whole job or one file)
-    pairs = []
-    rated = {}
-    for rt in ratings:
-        if rt.get("time", "") >= since:
-            rated[(rt["job"], rt.get("file"))] = rt
-    every = latest_by_job(read_lines(STORE / "scores.jsonl"))
-    for (job, file), rt in rated.items():
-        r = every.get(job)
-        if not r or r.get("score") is None or not r.get("ai"):
-            continue
-        ai = r["score"]
-        if file:
-            ai = next((row["score"] for row in r["files"] if row["file"] == file), None)
-        if ai is not None:
-            pairs.append((job, file, ai, stars_to_score(rt["stars"])))
     if pairs:
         gap = round(sum(abs(a - o) for _j, _f, a, o in pairs) / len(pairs))
         lines.append(f"คุณให้คะแนนเอง {len(pairs)} ชิ้น: AI ต่างจากคุณเฉลี่ย {gap} คะแนน")
@@ -1030,7 +1056,13 @@ def cli(argv):
         p = argparse.ArgumentParser(prog="prod-ai score report")
         p.add_argument("--days", type=int, default=7)
         p.add_argument("--notify", action="store_true")
+        p.add_argument(
+            "--json", action="store_true", help="the week as numbers (no send)"
+        )
         a = p.parse_args(argv[1:])
+        if a.json:
+            print(json.dumps(summary(a.days), ensure_ascii=False))
+            return
         report(a.days, a.notify)
         return
     if argv and argv[0] == "posts":

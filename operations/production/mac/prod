@@ -380,7 +380,7 @@
 #                                          its framing, whether it follows the prompt, whether
 #                                          a voice says the script; every job is scored by
 #                                          itself when it ends (SCORE=0: not)
-#   prod score report [--days N]           scores of the last N days (default 7) per tool,
+#   prod score report [--days N] [--json]  scores of the last N days (default 7) per tool,
 #                                          the weakest jobs, and how far the AI is from yours
 #   prod score rate <job> <1-5> [--file NAME] [--note TEXT]
 #                                          your own score for a job (or one file), kept next
@@ -1081,7 +1081,8 @@ EOF
           case "$1" in
             --days) [[ "${2:-}" =~ ^[0-9]{1,3}$ ]] || { echo "--days needs a number" >&2; exit 2; }
                     args+=" --days $2"; shift ;;
-            *) echo "unknown: $1 (--days N)" >&2; exit 2 ;;
+            --json) args+=" --json" ;;
+            *) echo "unknown: $1 (--days N, --json)" >&2; exit 2 ;;
           esac
           shift
         done
