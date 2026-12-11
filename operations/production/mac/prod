@@ -1196,8 +1196,9 @@ EOF
     else
       job="${arg:-$(latest)}"
       check_job "$job"
-      job="$(ssh "$HOST" "~/.local/bin/prod-versions --resolve $job")" \
+      resolved="$(ssh "$HOST" "~/.local/bin/prod-versions --resolve $job")" \
         || { echo "$job is not on WSL; prod pull it first (its HOWTO.md comes with it)" >&2; exit 1; }
+      job="$resolved"
       ssh "$HOST" "python3 ~/.local/share/prod/prod_howto.py ~/art/renders/$job --print"
     fi ;;
   log)
