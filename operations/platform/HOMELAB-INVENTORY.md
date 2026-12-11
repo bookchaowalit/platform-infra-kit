@@ -143,12 +143,14 @@ answered SSH about 1 min 20 s later, nobody signed in).
 
 - Cluster-wide root `authorized_keys` (`/etc/pve/priv/authorized_keys`) holds
   only the two node keys and the operator keys of the Mac mini and WSL.
-- Proxmox users: `root@pam`, and `monitor@pve` (role `PVEAuditor` on `/`, read-only), used by the
-  EmpireMonitor Mac app to read node and guest status.
+- Proxmox users: `root@pam` only. `monitor@pve` (read-only `PVEAuditor`, meant for EmpireMonitor) was
+  deleted 2026-12-11: it had no password and no API token, so nothing used it (backup
+  `/root/user.cfg.bak-2026-12-11` on beelink). To give the app its Homelab tab, re-create it with the
+  steps in the platform-monitor-app README "Proxmox".
 - EmpireMonitor (repo `bookchaowalit/platform-monitor-app`, clone on the Mac at
   `~/code/platform-monitor-app`): the one-screen status app for the Mac (and iPhone). It reads the
-  monitor's `/status` with `MONITOR_TOKEN` (Infisical `/monitoring`) and Proxmox with the
-  `monitor@pve!empire-monitor` token. It runs as a local Debug build
+  monitor's `/status` with `MONITOR_TOKEN` (Infisical `/monitoring`). Its Homelab tab (Proxmox) has no
+  token and shows nothing until `monitor@pve` is re-created (see above). It runs as a local Debug build
   (`build/dd/Build/Products/Debug/EmpireMonitor.app`, README "Build"); it is not a login item and has
   no notifications, so it shows problems only while open, and alerts still come from the monitor
   (Telegram). It refreshes every 5 minutes at least (each signed-in `/status` call reads about 95
