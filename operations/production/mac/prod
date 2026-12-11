@@ -46,7 +46,7 @@
 #                                          a tool name (grade, gen ...) gives the general
 #                                          guide for that tool
 #   prod cancel <job-name>                 stop a waiting or running job
-#   prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]
+#   prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|blur|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]
 #                                          AI tool over ~/art/inbox/<project> (push first;
 #                                          job <project>/<tool> unless named),
 #                                          queued like run: subs = Thai subtitles .srt/.vtt
@@ -117,6 +117,10 @@
 #                                          for TikTok, Instagram, Facebook and YouTube (title, chapters)
 #                                          from what is said and shown, offline; prod post --posttext
 #                                          sends each its own (TEXT_LANG=th, BRIEF=shop, offer, TONE)
+#                                          blur = faces and license plates hidden in videos and
+#                                          pictures, followed from frame to frame, offline
+#                                          (WHAT=faces,plates, STYLE=blur|pixel|black, KEEP=1 leaves
+#                                          the speaker sharp, HOLD=0.5)
 #   prod textcut <project> <name>_text.txt... [PAD=0.08] [--first|--night|--at HH:MM]
 #                                          cut the video to match its edited text from
 #                                          prod ai text: checks the file first, then job
@@ -508,7 +512,7 @@ HOOK
     ssh "$HOST" "~/.local/bin/prod-run ~/art/$dir/$base $name$args --detach" ;;
   ai)
     tool="${1:-}"; project="${2:-}"
-    case "$tool" in subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|lineart) ;; *) echo "usage: prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]" >&2; exit 2 ;; esac
+    case "$tool" in subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|blur|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|lineart) ;; *) echo "usage: prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|blur|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]" >&2; exit 2 ;; esac
     [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "project: letters, digits, . _ - only (the folder you pushed)" >&2; exit 2; }
     shift 2
     name="$(printf '%s/%s' "$project" "$tool" | tr 'A-Z_' 'a-z-')"

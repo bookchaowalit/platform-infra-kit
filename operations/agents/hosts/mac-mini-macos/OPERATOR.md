@@ -173,6 +173,9 @@ original pixels; side to side well, up and down in part; `<name>_eyes_check.jpg`
 for each video or picture from what is said and shown (offline): TikTok, Instagram, Facebook,
 and a YouTube title and description with chapters; a pushed `<name>.txt` script fixes the spelling;
 `prod post <project> --posttext <project>/posttext` sends each platform its own text.
+`prod ai blur <project> [WHAT=faces,plates] [STYLE=blur|pixel|black] [KEEP=1]` hides faces and
+license plates in videos and pictures, followed from frame to frame (offline); `<name>_check.jpg`
+shows what was found. Watch the result: a face from the side or far away can be missed.
 `prod gen <project> 'prompt' [COUNT=4] [ASPECT=1:1|16:9|9:16|4:5] [SEED=n]` makes new
 pictures from a prompt (Stable Diffusion XL on the GPU; a Thai prompt is put into English
 first), PNGs with the prompt and seed in `gen.txt`.
