@@ -267,10 +267,7 @@ def finish_tiktok(code, verifier):
     })
     if not out.get("access_token"):
         raise pp.Fail("TikTok gave no token")
-    info = pp.call("GET",
-                   "https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name,username",
-                   headers={"Authorization": f"Bearer {out['access_token']}"})
-    user = (info.get("data") or {}).get("user") or {}
+    user = pp.tiktok_user(out["access_token"])
     name = "@" + pp.clean(user.get("username") or user.get("display_name") or "?", 60)
     pp.save("tiktok-token.json", {
         "access_token": out["access_token"],
