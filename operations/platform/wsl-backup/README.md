@@ -9,12 +9,18 @@ and local state on WSL.
 |---|---|
 | `wsl-backup.sh` | `~/.local/bin/wsl-backup` |
 | `wsl-backup.service`, `wsl-backup.timer` | `~/.config/systemd/user/` |
+| `.wslconfig`, `wsl-boot-setup.ps1`, `wol-fix.ps1` | Windows `C:\Users\bookchaowalit\` (copies; the live files are on Windows) |
 
 `~/.local/bin/restic-beelink` (repository, SSH key and password file) and
 `~/.config/restic/excludes.txt` stay on the host; they are not in this repository.
 
 ## What it does
 
+0. Saves state that lives outside `~` into `~/backups/wsl-system/` (audit WSL-09, 2026-12-11):
+   `apt-mark showmanual`, `dpkg --get-selections`, a tar of the readable `/etc` files, and the
+   Windows-side `.wslconfig`, `wsl-boot-setup.ps1` and `wol-fix.ps1` (copies kept here too). A missing
+   piece is a warning, not a failure. Rebuild: `sudo dpkg --set-selections < dpkg-selections.txt &&
+   sudo apt-get dselect-upgrade`.
 1. `restic backup ~` with three tries (the first Tailscale connection after idle can time out).
    Exit code 3 (snapshot made, some files unreadable) counts as a success with a warning.
 2. `restic forget`: keep 7 daily, 4 weekly, 6 monthly.

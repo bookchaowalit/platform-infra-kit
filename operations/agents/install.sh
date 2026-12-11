@@ -5,7 +5,7 @@
 #
 # Targets: mac beelink asus-pve fedora (default: all). --check (the default)
 # only shows differences; --install copies the repository version over the host
-# copy, keeping a dated backup of any file it replaces.
+# copy, keeping a dated backup of any file it replaces (the newest 3 per file).
 #
 # beelink, asus-pve and fedora are reached over SSH (aliases from ~/.ssh/config),
 # so run this from WSL or the Mac. The Mac has no SSH server: the `mac` target
@@ -53,7 +53,7 @@ remote() {
     diff -u <(printf '%s\n' "$agents") "$src" | tail -n +3 | sed 's/^/    /'
     drift
   else
-    "${ssh[@]}" "set -e; [ -f AGENTS.md ] && cp -p AGENTS.md AGENTS.md.bak-$stamp || true; cat > AGENTS.md.new && mv AGENTS.md.new AGENTS.md" < "$src" \
+    "${ssh[@]}" "set -e; [ -f AGENTS.md ] && cp -p AGENTS.md AGENTS.md.bak-$stamp || true; cat > AGENTS.md.new && mv AGENTS.md.new AGENTS.md; ls -1t AGENTS.md.bak-* 2>/dev/null | tail -n +4 | xargs -r rm -f --" < "$src" \
       && echo "  AGENTS.md installed (old copy: AGENTS.md.bak-$stamp)" || fail "copy AGENTS.md to $host"
   fi
 
@@ -62,9 +62,14 @@ remote() {
   elif [ "$mode" = check ]; then
     echo "  CLAUDE.md is not '$pointer'"; drift
   else
-    "${ssh[@]}" "set -e; [ -f CLAUDE.md ] && cp -p CLAUDE.md CLAUDE.md.bak-$stamp || true; printf '%s\n' '$pointer' > CLAUDE.md" \
+    "${ssh[@]}" "set -e; [ -f CLAUDE.md ] && cp -p CLAUDE.md CLAUDE.md.bak-$stamp || true; printf '%s\n' '$pointer' > CLAUDE.md; ls -1t CLAUDE.md.bak-* 2>/dev/null | tail -n +4 | xargs -r rm -f --" \
       && echo "  CLAUDE.md set to '$pointer'" || fail "write CLAUDE.md on $host"
   fi
+}
+
+# Each install keeps a dated copy of what it replaces; keep only the newest 3 per file (audit DOC-14).
+keep_newest() {
+  ls -1t "$1".bak-* 2>/dev/null | tail -n +4 | while IFS= read -r f; do rm -f -- "$f"; done
 }
 
 # The Mac: OPERATOR.md plus the two links that point Claude Code and Codex at it.
@@ -83,6 +88,7 @@ mac() {
     mkdir -p "$(dirname "$dest")"
     [ -f "$dest" ] && cp -p "$dest" "$dest.bak-$stamp"
     cp "$src" "$dest" && echo "  OPERATOR.md installed" || fail "copy OPERATOR.md"
+    keep_newest "$dest"
   fi
 
   local link
@@ -94,6 +100,7 @@ mac() {
     else
       mkdir -p "$(dirname "$link")"
       if [ -e "$link" ] || [ -L "$link" ]; then mv "$link" "$link.bak-$stamp"; fi
+      keep_newest "$link"
       ln -s "$dest" "$link" && echo "  ${link/#$HOME/~} linked" || fail "link $link"
     fi
   done

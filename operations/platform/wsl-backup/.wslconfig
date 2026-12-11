@@ -1,0 +1,29 @@
+# WSL global settings (Windows side). Takes effect after: wsl --shutdown
+# Machine: i5-14400F (16 threads), 64 GB RAM, RTX 3050. WSL is the main dev box.
+
+[wsl2]
+# Resources: WSL may use up to 48 GB (default was 50% = 32 GB); Windows keeps 16 GB.
+memory=48GB
+processors=16
+swap=16GB
+
+# Networking: keep NAT. Tailscale runs both on Windows and inside WSL,
+# and mirrored mode would make them clash. NAT + Tailscale-in-WSL is how
+# the Mac and other hosts reach this machine today.
+networkingMode=nat
+localhostForwarding=true
+dnsTunneling=true
+firewall=true
+autoProxy=true
+
+# Features
+# WSLg: run Linux GUI apps on the Windows desktop
+guiApplications=true
+# KVM inside WSL (e.g. Android emulator, QEMU)
+nestedVirtualization=true
+
+[experimental]
+# Give unused cache memory back to Windows little by little.
+autoMemoryReclaim=gradual
+# New virtual disks shrink on the Windows drive when files are deleted.
+sparseVhd=true

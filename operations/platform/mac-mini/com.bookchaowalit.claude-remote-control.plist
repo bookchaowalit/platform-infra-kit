@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>HOME</key>
+		<string>/Users/bookchaowalit</string>
+		<key>PATH</key>
+		<string>/opt/homebrew/bin:/Users/bookchaowalit/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+	</dict>
+	<key>KeepAlive</key>
+	<true/>
+	<key>Label</key>
+	<string>com.bookchaowalit.claude-remote-control</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/opt/homebrew/bin/claude</string>
+		<string>remote-control</string>
+		<string>--spawn=same-dir</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardErrorPath</key>
+	<string>/Users/bookchaowalit/Library/Logs/claude-remote-control.log</string>
+	<key>StandardOutPath</key>
+	<string>/Users/bookchaowalit/Library/Logs/claude-remote-control.log</string>
+	<key>ThrottleInterval</key>
+	<integer>30</integer>
+	<key>WorkingDirectory</key>
+	<string>/Users/bookchaowalit/code/bookchaowalit-empire</string>
+</dict>
+</plist>

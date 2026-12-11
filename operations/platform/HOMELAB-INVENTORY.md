@@ -159,8 +159,8 @@ answered SSH about 1 min 20 s later, nobody signed in).
 | Job | Schedule | Guests | Storage | Retention |
 |---|---|---|---|---|
 | `weekly-guests` | Sun 03:30 | 110, 130, 140 | `backup-vzdump` (beelink local disk) | keep-last 4 |
-| `weekly-guests-s14` | Sun 03:30 | 201 | `local` on `proxmox-laptop-asus-vivobooks14` | keep-last 4 |
-| `weekly-s14-to-beelink` | Sun 04:30 | 201 | `backup-beelink` (NFS 4.2 from beelink `/mnt/backup-vzdump/from-s14`) | keep-last 4 |
+| `weekly-guests-s14` | Sun 03:30 | 201, 202 | `local` on `proxmox-laptop-asus-vivobooks14` | keep-last 4 |
+| `weekly-s14-to-beelink` | Sun 04:30 | 201, 202 | `backup-beelink` (NFS 4.2 from beelink `/mnt/backup-vzdump/from-s14`) | keep-last 2 (since 2026-12-11, beelink disk) |
 | `weekly-beelink-to-s14` | Sun 05:00 | 110, 130, 140 | `backup-s14` (NFS 4.2 from S14 thin LV `/mnt/backup-from-beelink`, 60 GiB) | keep-last 4 |
 
 All jobs use snapshot mode and zstd compression. Every guest therefore has one

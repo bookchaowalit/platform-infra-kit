@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Wake the MSI desktop (msi-desktop-win11) with a Wake-on-LAN magic packet,
+# then wait until WSL answers SSH.
+#   wake-msi           wake and wait (up to 5 min)
+#   wake-msi --no-wait wake only
+# Needs the Mac on the home LAN (192.168.152.0/24). WSL starts by itself at
+# boot (Task Scheduler "WSL Boot (Ubuntu)"), no Windows sign-in needed.
+set -euo pipefail
+
+MAC="34:5A:60:A2:B5:2F"        # MSI Ethernet (Realtek 2.5GbE)
+BCAST="192.168.152.255"
+LAN_IP="192.168.152.13"
+WAIT=1
+[[ "${1:-}" == "--no-wait" ]] && WAIT=0
+
+if ssh -o ConnectTimeout=4 -o BatchMode=yes wsl true 2>/dev/null; then
+  echo "WSL is already up."
+  exit 0
+fi
+
+/usr/bin/python3 - "$MAC" "$BCAST" "$LAN_IP" <<'PY'
+import socket, sys
+mac, bcast, ip = sys.argv[1:4]
+payload = b"\xff" * 6 + bytes.fromhex(mac.replace(":", "")) * 16
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+for _ in range(3):
+    for dest in (bcast, ip):
+        for port in (9, 7):
+            s.sendto(payload, (dest, port))
+print(f"Magic packet sent to {mac} from this Mac.")
+PY
+
+# The Mac is on Wi-Fi, and the router may not pass Wi-Fi broadcasts to wired
+# ports, so also send from beelink (wired, same LAN).
+ssh -o ConnectTimeout=5 -o BatchMode=yes beelink "python3 -c '
+import socket
+p = b\"\\xff\" * 6 + bytes.fromhex(\"${MAC//:/}\") * 16
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+for _ in range(3):
+    for port in (9, 7):
+        s.sendto(p, (\"${BCAST}\", port))
+'" && echo "Magic packet sent from beelink." || echo "Could not reach beelink to send from there." >&2
+
+(( WAIT )) || exit 0
+echo -n "Waiting for WSL"
+for _ in $(seq 1 60); do
+  if ssh -o ConnectTimeout=4 -o BatchMode=yes wsl true 2>/dev/null; then
+    echo; echo "WSL is up."
+    exit 0
+  fi
+  echo -n "."
+  sleep 5
+done
+echo; echo "WSL did not answer within 5 min. Is the PC plugged in to Ethernet, and is Wake-on-LAN on in the BIOS?" >&2
+exit 1

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.bookchaowalit.mount-files</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/sh</string>
+		<string>-c</string>
+		<string>for i in 1 2 3 4 5 6 7 8 9 10 11 12; do mount | grep -q ' on /Volumes/files ' &amp;&amp; exit 0; /usr/bin/nc -z -G3 192.168.152.20 445 &gt;/dev/null 2&gt;&amp;1 &amp;&amp; /usr/bin/osascript -e 'mount volume "smb://book@192.168.152.20/files"' &amp;&amp; exit 0; sleep 10; done; exit 1</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardErrorPath</key>
+	<string>/Users/bookchaowalit/Library/Logs/mount-files.log</string>
+	<key>StandardOutPath</key>
+	<string>/Users/bookchaowalit/Library/Logs/mount-files.log</string>
+</dict>
+</plist>
