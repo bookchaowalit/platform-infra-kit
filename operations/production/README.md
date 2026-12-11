@@ -52,7 +52,7 @@ prod howto [job|tool|--list]        # how to do the job by hand in an app (Thai;
 prod cancel <job-name>              # stop a waiting, scheduled or running job
 prod first <job-name>               # move a waiting or scheduled job to the front of the queue
 prod resume [job]                   # continue a stopped .blend frame range (default: latest)
-prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]
+prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]
                                     # AI, audio or video tool over ~/art/inbox/<project> (see below)
 prod tts <project> <script.txt>... [VOICE=name] [SPEED=0.85] [KEY=VALUE...]
                                     # Thai voice-over from text (see below)
@@ -162,7 +162,7 @@ On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
 - `prod-post <job>`, `auth`, `channels`, `list`, `cancel`, `--tick`: posts a
   social job straight to the Instagram, Facebook, YouTube and TikTok APIs (see
   below); `prod-post.timer` runs `--tick` every minute to send scheduled posts.
-- `prod-ai <subs|upscale|rmbg|denoise|loudness|studio|tts|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|gen> <file|folder> <out>`:
+- `prod-ai <subs|upscale|rmbg|denoise|loudness|studio|tts|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|gen> <file|folder> <out>`:
   AI, audio and video tools (see below), `prod-ai voice <sample> <folder>` makes a voice,
   usually started as job `~/.local/share/prod/jobs/ai.sh` (`TOOL=`, `PROJECT=`).
   `ai-setup` installs or updates them; `ai-setup --check` shows versions and GPU.
@@ -393,6 +393,7 @@ like any other job, and uploads to R2.
 | `text` | What is said in each video, one numbered phrase per line with its time, to edit; then `prod textcut` cuts the video to match (see "Editing a video by its text") | `SUB_LANG=th`, `MODEL=large-v3` (`large-v3-turbo` faster) | `<name>_text.txt`; `_<name>_words.json` in the project folder |
 | `assemble` | The project's clips (and pictures) joined into one video: brand intro/outro or logo cards, lower thirds, cross-fades, one size and frame rate, even loudness | `order.txt`, `ASPECT=auto`, `RES=1080`, `FIT=blur`, `XFADE=0.3`, `TRANSITION=fade`, `TITLE`, `NAME`, `INTRO=0`, `OUTRO=0`, `STILL=4`, `LUFS=-14`, `BRAND=` | `<project>_edit.mp4`, `chapters.txt`, `edit.txt` |
 | `multicam` | A talk filmed with several cameras cut into one video that shows whoever is talking: cameras lined up by their sound, talking found from each person's mic or from the faces (Light-ASD), wide shot when two talk at once or nobody does | `MIN=2`, `WIDEAFTER=30`, `WIDEFOR=4`, `WIDE=`, `SOUND=`, `LUFS=-14`, `cuts.txt` | `<project>_multicam.mp4`, `cuts.txt`, `multicam.jpg`, `multicam.txt` |
+| `eyes` | Eyes turned to the camera in talking video: the iris slid back toward the middle of the eye on the original pixels (side to side well, up and down in part) | `STRENGTH=1`, `MAX=0.25`, `AIM=0,0`, `HEAD=1`, `FACES=4` | `<name>_eyes.mp4`, `<name>_eyes_check.jpg`, `eyes.txt` |
 | `upscale` | 4x sharper images, Real-ESRGAN x4plus (fp16, tiled) | `SCALE=2`, `TILE=384` (lower if the GPU runs out of memory) | `<name>_x4.png` |
 | `rmbg` | Transparent cut-out, rembg BiRefNet (onnxruntime on CUDA); videos frame by frame (see "Video without its background") | `RMBG_MODEL=isnet-general-use` (smaller, faster; the default for videos); videos: `BG=#00B140` (or `blur`, or a picture or video in the project), `SMOOTH=0.4` | `<name>_cutout.png`; videos: `<name>_alpha.mov` (ProRes 4444 with alpha), `<name>_matte.mp4`, `<name>_bg.mp4` (with `BG`), `<name>_check.jpg` |
 | `denoise` | Less background noise in speech (ffmpeg: 80 Hz high-pass, `afftdn` that follows the noise floor, a soft gate for the pauses), then even loudness | `NR=12` dB (6 gentle - 30 strong), `LUFS=-14` (`off`: keep the level) | `<name>_clean.wav`, or the video with its sound cleaned |
@@ -645,6 +646,42 @@ prod pull pod1/multicam                        # pod1_multicam.mp4, cuts.txt, mu
 - Speed: about a minute per minute of recording with three cameras (a
   4.4 min test took 4 min 11 s on the RTX 3050), so a one-hour podcast takes
   about an hour: queue it with `--night`.
+
+### Eye contact: eyes turned to the camera
+
+```bash
+prod push talk1 ~/Movies/talk.mp4
+prod ai eyes talk1                             # iris slid back to the middle of the eye
+prod ai eyes talk1 STRENGTH=0.7 MAX=0.15       # gentler; only small turns
+prod pull talk1/eyes                           # talk_eyes.mp4, talk_eyes_check.jpg, eyes.txt
+```
+
+- For someone reading a script or watching a screen just beside the camera. In
+  every frame the iris and pupil of each eye are moved as one piece back toward
+  the middle of the eye opening and the white of the eye stretches to fill; the
+  corners and lids stay, and nothing is drawn anew, so the eyes keep the
+  video's full sharpness and their own reflections.
+- Where the eye looks: Google's face mesh with iris points (MediaPipe,
+  Apache-2.0, 5 MB, fetched on first use, pinned) finds the eye; the iris is
+  then found in the picture itself (the darkest disc in the opening), because
+  the mesh alone reads a turned eye as only a third to two thirds of the turn.
+  A head turned left, right, up or down is allowed for (`HEAD=0`: the iris is
+  simply centred).
+- Only small turns are corrected: a turn over `MAX=0.25` eye widths counts as
+  looking away on purpose, and blinks and eyes narrowed by a smile are left
+  alone, fading in and out over about 0.12 s. `STRENGTH=0.7` takes back 70%.
+  `AIM=0,-0.03` puts "the camera" a little higher.
+- Side to side is corrected well; up and down only in part (the lids hide the
+  top and bottom of the iris, so that is measured less surely). Eyes smaller
+  than about 14 pixels wide are left as they are.
+- `<name>_eyes_check.jpg` shows the eyes before | after at the moments with the
+  biggest change; `eyes.txt` says how often and how far the eyes were moved and
+  why they were left alone.
+- Tested on real interview footage (1080p): an eye turned 9% of its width to
+  the side on purpose came back to within 1.6% (about 80% of the turn taken
+  back), with no added shake from frame to frame (0.9-1.1% of an eye width per
+  frame, as in the original) and the colours unchanged. An 8 s clip takes about
+  5 s on the CPU.
 
 ### Joining clips into one video (intro, outro, lower third)
 

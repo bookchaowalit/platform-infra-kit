@@ -29,7 +29,8 @@
 #                                         Sidon v0.1 for studio: 960 MB, on first use, pinned;
 #                                         UniRig skeleton and skin for prod rig: 5.8 GB, fetched
 #                                         here, pinned; Light-ASD for multicam: 4 MB, on first use,
-#                                         pinned)
+#                                         pinned; MediaPipe face mesh for eyes: 5 MB, on first
+#                                         use, pinned)
 set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH"
 VENV="$HOME/.local/share/prod/ai-venv"
