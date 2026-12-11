@@ -400,6 +400,7 @@ like any other job, and uploads to R2.
 | `beatcut` | The project's clips and pictures cut to the beat of a song: beats and bars found offline, a cut every few beats, the liveliest part of each clip | `TRACK=`, `EVERY=auto\|1\|2\|4\|8`, `START=auto`, `LENGTH=60`, `BPM=`, `ASPECT=9:16`, `RES=1080`, `FPS=30`, `FIT=crop`, `FADE=1.5`, `LUFS=-14`; an edited `cuts.txt` pushed back | `<project>_beatcut.mp4`, `cuts.txt`, `beats.txt` |
 | `screen` | A screen recording polished: zoom in where you click and type, the arrow redrawn bigger and steadier, the screen on a background with round corners and a shadow (offline) | `ZOOM=2`, `CURSOR=smooth\|keep`, `SIZE=1.5`, `FRAME=1`, `BG='#1d2b64,#7a4bc2'` (or `blur`, or a picture in the project), `PAD=0.06`, `ASPECT=source`, `RES=1080`, `HOLD=1.5`, `EASE=0.6`; an edited `<name>_zooms.txt` pushed back, `LUFS=-14` | `<name>_screen.mp4`, `<name>_zooms.txt`, `<name>_check.jpg` |
 | `autoedit` | A talking video ready to post in one job: studio sound, pauses and fillers cut, 9:16 on the faces, captions, post text, music under it, qc (each step is the tool of that name) | `STEPS=studio,jumpcut,reframe,captions,posttext,music,qc`, `SKIP=music`, `<STEP>_<KEY>=` for one step (`CAPTIONS_MODEL=large-v3`), and every setting of those tools (`ASPECT`, `STYLE`, `GAP`, `BRIEF`, `MOOD`, `TRACK` ...); a pushed `<name>.txt` script and audio file are used | `<name>_9x16.mp4`, `.srt`, `<name>_instagram.txt` (and the other platforms), `<name>_cuts.txt`, `<name>_music.txt`, `<name>_ab.mp3`, `qc.txt`, `steps.txt` |
+| `article` | A blog article and a newsletter from what is said in a video or recording (Whisper, then Qwen3-4B, offline); a long talk is summed up part by part first | `TEXT_LANG=th`, `BRIEF='..'`, `TONE=friendly`, `LENGTH=short|medium|long`, `KIND=both|article|newsletter`, `WITH_PICTURES=1`, `SUB_LANG`, `MODEL`; a pushed `<name>.txt` script or `<name>.srt` is used as what is said | `<name>_article.md`, `<name>_article.html`, `<name>_newsletter.txt`, `<name>_meta.txt`, `<name>_1.jpg`..`_3.jpg`, `<name>_said.txt`, `article.txt` |
 | `upscale` | 4x sharper images, Real-ESRGAN x4plus (fp16, tiled) | `SCALE=2`, `TILE=384` (lower if the GPU runs out of memory) | `<name>_x4.png` |
 | `rmbg` | Transparent cut-out, rembg BiRefNet (onnxruntime on CUDA); videos frame by frame (see "Video without its background") | `RMBG_MODEL=isnet-general-use` (smaller, faster; the default for videos); videos: `BG=#00B140` (or `blur`, or a picture or video in the project), `SMOOTH=0.4` | `<name>_cutout.png`; videos: `<name>_alpha.mov` (ProRes 4444 with alpha), `<name>_matte.mp4`, `<name>_bg.mp4` (with `BG`), `<name>_check.jpg` |
 | `denoise` | Less background noise in speech (ffmpeg: 80 Hz high-pass, `afftdn` that follows the noise floor, a soft gate for the pauses), then even loudness | `NR=12` dB (6 gentle - 30 strong), `LUFS=-14` (`off`: keep the level) | `<name>_clean.wav`, or the video with its sound cleaned |
@@ -862,6 +863,34 @@ prod post talk1/autoedit --posttext talk1/autoedit    # shows the plan; --yes --
   `<name>.txt` fixes the post text's spelling, not the captions'.
 - `steps.txt` has the time of each step: a 21 s clip took 108 s (posttext 74 s
   of it), 9:16 out, -14 LUFS, qc passed for every platform.
+
+### An article and a newsletter from a video
+
+```bash
+prod push talk1 ~/Movies/talk.mov script.txt        # script.txt is optional (spelled as written)
+prod ai article talk1                               # Thai article + newsletter + SEO details
+prod ai article talk1 TEXT_LANG=en LENGTH=long BRIEF='Ban Doi Coffee, LINE @bandoi'
+prod ai article talk1 KIND=newsletter               # only the email
+```
+
+- Whisper writes down what is said (or the pushed `<name>.txt` / `<name>.srt`
+  is used); Qwen3-4B (4-bit, the model of `prod ai posttext`) writes a
+  Markdown article: a title, an opening, 3-6 sections with headings and a
+  closing, with the brief's call to action. It is told to use only what is
+  said and the brief, and to keep every number as said.
+- `<name>_article.html` is the same article as a page, to paste into a blog;
+  `<name>_1.jpg`..`_3.jpg` are frames from the video (20/50/80 %), placed in
+  the article (`WITH_PICTURES=0`: none). `<name>_meta.txt` has an SEO title, a
+  URL slug, a meta description and tags. `<name>_newsletter.txt` starts with
+  `Subject:` and `Preview:` lines, then a short email.
+- `article.txt` ends with any number in the article or email that was never
+  said (Thai number words like สิบสอง count as said): check those first.
+- A talk of more than about 6,500 characters is summed up in parts of 5,000
+  first, then written from the notes, so long talks keep their order and
+  details. Audio files (a podcast) work too.
+- Times: a 65 s talk took 171 s (Whisper 21 s, writing 136 s); with a pushed
+  script and `LENGTH=short` 59 s; written from notes in 4 parts, `LENGTH=long`,
+  261 s.
 
 ### Joining clips into one video (intro, outro, lower third)
 
