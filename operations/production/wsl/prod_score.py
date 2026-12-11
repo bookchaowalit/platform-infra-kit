@@ -64,13 +64,16 @@ PREFER = [".png", ".tif", ".tiff", ".jpg", ".jpeg", ".webp", ".bmp",
           ".wav", ".flac", ".m4a", ".mp3", ".aac", ".ogg"]  # fmt: skip
 # Files the tools make for checking, not as the work itself.
 HELPERS = re.compile(
-    r"(_mask|_check|_compare|_proof|_safe|_matte|_alpha_preview)$|^(grade|contact_sheet|sheet|multicam)$"
+    r"(_mask|_check|_compare|_proof|_safe|_matte|_alpha_preview)$|^(grade|contact_sheet|sheet|multicam)$|_bones$"
 )
 LIMIT = {"picture": 24, "video": 6, "sound": 8}
 WEIGHT = {"tech": 1, "quality": 2, "framing": 1, "brief": 2, "speech": 2}
 PART_TH = {"tech": "เทคนิค", "quality": "ความสวย", "framing": "องค์ประกอบ",
            "brief": "ตรงโจทย์", "speech": "พูดตรงสคริปต์"}  # fmt: skip
 SPEECH_TOOLS = {"tts", "dub", "talk"}
+# Their videos are previews for checking a 3D model or its motion, not posts:
+# platform limits (no sound, too short, small for phones) do not count.
+PREVIEW_TOOLS = {"model3d", "rig"}
 QUALITY_Q = "Is this a high-quality, professional-looking picture?"
 FRAMING_Q = "Is the main subject clear and well framed?"
 THAI = re.compile(r"[\u0e00-\u0e7f]")
@@ -387,11 +390,13 @@ def video_frames(path, n=3):
     return frames, info
 
 
-def video_tech(path, frames, info):
+def video_tech(path, frames, info, preview=False):
     sys.path.insert(0, str(pathlib.Path(__file__).parent))
     import prod_qc
 
     fails, warns = prod_qc.check(str(path))
+    if preview:  # platform limits only; an unreadable file gives no frames
+        fails, warns = [], []
     qc = max(0.0, 5 - 2 * len(fails) - 0.75 * len(warns))
     sharp = None
     if frames:
@@ -708,7 +713,7 @@ def score_job(folder, use_ai=True, fresh=False, auto=False):
             elif kind == "video":
                 frames, info = video_frames(f)
                 visuals[f] = frames
-                tech, notes, det = video_tech(f, frames, info)
+                tech, notes, det = video_tech(f, frames, info, tool in PREVIEW_TOOLS)
             else:
                 tech, notes, det = sound_tech(f, settings)
         except Exception as e:  # noqa: BLE001 - one broken file must not stop the rest

@@ -5,7 +5,9 @@ skeleton is split into chains (runs of bones with one child each, from a fork
 to a tip), and the chains read from their shape:
 
   legs   chains whose tip reaches the floor (within 15% of the height)
-  head   the other chain whose tip is highest
+  head   with four or more legs, the other chain that moves the most of the
+         mesh (a tail can stand higher than the head, but it is thin);
+         otherwise the other chain whose tip is highest
   arms   (two legs only) other chains starting in the upper body, off to a side
   tails  other chains starting behind the body
 
@@ -91,8 +93,9 @@ def flat(v):
     return Vector((v.x, v.y, 0))
 
 
-def read(arm, floor, height, front, face=""):
-    """Legs, arms, tails and head of the skeleton, and which way is forward."""
+def read(arm, floor, height, front, face="", mass=None):
+    """Legs, arms, tails and head of the skeleton, and which way is forward.
+    mass(bones) is how much of the mesh those bones move (skin weights)."""
     parts = []
     for c in chains(arm):
         root = world(arm, c[0].head_local)
@@ -104,6 +107,9 @@ def read(arm, floor, height, front, face=""):
     rest = [p for p in parts if p not in legs]
     centre = sum((p["root"] for p in legs), Vector()) / len(legs)
     head = max(rest, key=lambda p: p["tip"].z) if rest else None
+    by_mass = bool(mass and rest and len(legs) >= 4)
+    if by_mass:
+        head = max(rest, key=lambda p: mass(p["bones"]))
 
     forward = None
     if face:
@@ -128,7 +134,7 @@ def read(arm, floor, height, front, face=""):
         axis = Vector((math.cos(ang), math.sin(ang), 0))
         ref = head["tip"] if head else None
         tails = [p for p in rest if p is not head]
-        if tails:
+        if tails and not by_mass:
             back = min(tails, key=lambda p: p["tip"].z)
             ref = centre - (flat(back["root"] - centre))
         if ref is not None and flat(ref - centre).dot(axis) < 0:
@@ -260,8 +266,8 @@ def pose(arm, body, gait, t, cycles, strength, height):
     return g["bob"] * height * strength * (0.5 + 0.5 * math.cos(2 * w))
 
 
-def setup(arm, floor, height, gait, front, face=""):
-    body = read(arm, floor, height, front, face)
+def setup(arm, floor, height, gait, front, face="", mass=None):
+    body = read(arm, floor, height, front, face, mass)
     body["phases"] = phases(body["legs"], gait)
     for p in body["legs"]:
         p["parts"] = leg_parts(arm, p["bones"])
