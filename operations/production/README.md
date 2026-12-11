@@ -1588,6 +1588,7 @@ prod animate walk LOOP=pingpong BG='#fdf6e3' REPEAT=5
 prod push teapot ~/Desktop/teapot.jpg               # one object, seen a little from above
 prod model3d teapot                                  # .glb, .usdz, .stl, turntable, preview
 prod model3d mug TEXTURE=2048 DETAIL=320 TURN=0      # sharper colours, finer mesh, no turntable
+prod model3d dog ENGINE=hunyuan                      # a cleaner shape (Hunyuan3D-2mini; not for EU, UK, KR use)
 open ~/Production/*/teapot-model3d/*.usdz            # after prod pull: Quick Look turns it
 ```
 
@@ -1602,6 +1603,17 @@ open ~/Production/*/teapot-model3d/*.usdz            # after prod pull: Quick Lo
   (3D printing, longest side 100 mm; scale it in the slicer), `<name>_turntable.mp4`
   (`TURN=120` frames, 0 for none), `<name>_preview.jpg` (the cut-out and three
   views) and `model3d.txt`. Blender renders the views headless (Workbench).
+- `ENGINE=hunyuan`: Hunyuan3D-2mini (Tencent) makes the shape instead: smooth,
+  with clean ears, legs and backs where TripoSR's is ridged and lumpy. Its
+  texture model needs more than the 6 GB card, so the picture's own colours are
+  laid on straight through, front to back: the side the picture shows is found
+  by matching the shape's outline to the cut-out (every 15 degrees round), and
+  the back takes the front's colours (vertex colours, so `TEXTURE`, `DETAIL` and
+  `FILL` do not apply; TripoSR is not run). `FACES=100000` (20000-300000) caps the
+  mesh; `SEED=12345` draws another shape. About 35 s more a picture on the GPU.
+  Its licence (Tencent Hunyuan 3D 2.0 Community License) does not allow use in
+  the EU, the UK or South Korea, and model3d.txt carries its notice: keep
+  TripoSR for work going there.
 - The back of the object is the model's guess: check the turntable before you
   use or print it. Clear single objects work best; people, scenes and thin parts
   (handles, straps) come out rough. About 5 minutes a picture, most of it the
@@ -1613,7 +1625,11 @@ open ~/Production/*/teapot-model3d/*.usdz            # after prod pull: Quick Lo
   (1.6 GB, pinned) in `~/.cache/prod/models/triposr`. `prod_model3d.py` runs in
   `ai-venv` and calls `prod_model3d_run.py` in that venv. Its CUDA marching
   cubes is replaced by scikit-image's (no compiler on WSL), and the texture is
-  baked with Mesa's software OpenGL (WSL has no display).
+  baked with Mesa's software OpenGL (WSL has no display). Hunyuan3D-2 has its
+  own `.venv` in `~/.local/share/prod/hunyuan3d` (torch 2.7, transformers 4.48:
+  newer ones rename its image encoder's weights), its source at a pinned commit
+  in `src/`, and the 2mini turbo shape model (1.6 GB, pinned) in
+  `~/.cache/prod/models/hunyuan3d`; `prod_model3d_hy.py` runs there.
 
 ### Bones and motion for a 3D model (rig)
 
@@ -1640,7 +1656,7 @@ prod rig fox MOVE=walk FACE=back                    # when it walks backwards
   skeleton is read from its shape. Chains of bones whose tip reaches the floor
   are legs; on two legs, chains from the upper body off to a side are arms;
   chains behind the body are tails; the head is the highest other chain, or on
-  four legs the one that moves the most of the mesh (a raised tail can stand
+  four legs the one with the thickest end (a raised tail can stand
   higher than the head, but it is thin). Legs
   swing from the hip, the knee bends while the foot is off the floor, and the
   body bobs twice a step. Two legs step left, right with the arms swinging

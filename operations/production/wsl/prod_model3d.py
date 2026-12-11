@@ -12,6 +12,13 @@ Settings:
   CUTOUT=1         remove the background first (BiRefNet, as prod ai rmbg);
                    0 when the picture is already a cut-out PNG
   TURN=120         frames of the turntable (30 fps, 0: none); SIZE=768 px
+  ENGINE=triposr   triposr, or hunyuan: a cleaner shape from Hunyuan3D-2mini
+                   (its own venv ~/.local/share/prod/hunyuan3d), painted with the
+                   picture's own colours, straight through front to back (vertex
+                   colours: TEXTURE, DETAIL and FILL do not apply). Its licence
+                   does not allow use in the EU, the UK or South Korea.
+  FACES=100000     hunyuan: at most this many faces (20000-300000)
+  SEED=12345       hunyuan: another number draws another shape
 
 Output per picture: <name>.glb (Blender, three.js, web viewers), <name>.usdz
 (Quick Look on a Mac or iPhone), <name>.stl (3D printing, longest side 100
@@ -39,11 +46,21 @@ from prod_gen import env_float
 HOME = pathlib.Path.home()
 TSR_DIR = HOME / ".local/share/prod/triposr"
 TSR_PY = HOME / ".local/share/prod/triposr-venv/bin/python"
+HY_DIR = HOME / ".local/share/prod/hunyuan3d"
+HY_PY = HY_DIR / ".venv/bin/python"
 HERE = pathlib.Path(__file__).resolve().parent
 BLENDER = HOME / ".local/bin/blender"
 LICENCE = (
     "Made with TripoSR (Stability AI and Tripo AI, MIT licence). The back of the "
     "object is the model's guess."
+)
+HY_LICENCE = (
+    "Shape by Hunyuan3D-2mini: Tencent Hunyuan 3D 2.0 is licensed under the Tencent "
+    "Hunyuan 3D 2.0 Community License Agreement, Copyright © 2025 Tencent. All Rights "
+    "Reserved. The trademark rights of \u201cTencent Hunyuan\u201d are owned by Tencent or its "
+    "affiliate. The licence does not cover use in the EU, the UK or South Korea. "
+    "Colours from the picture, laid straight through: the back of the object is "
+    "the model's guess and takes the front's colours."
 )
 
 
@@ -94,6 +111,76 @@ def preview(stem, cutout, size):
         os.remove(f"{stem}_view{i}.png")
 
 
+def triposr(tmp, cuts, items, detail, texture, fill):
+    """TripoSR models (in its own venv) of the cut-outs, in tmp."""
+    req = pathlib.Path(tmp, "request.json")
+    req.write_text(
+        json.dumps(
+            {
+                "out": tmp,
+                "model": str(MODELS / "triposr"),
+                "dino": str(MODELS / "dino-vitb16"),
+                "resolution": detail,
+                "texture": texture,
+                "ratio": fill,
+                "items": [{"name": n, "cutout": str(cuts[f])} for f, n in items],
+            }
+        ),
+        encoding="utf-8",
+    )
+    env = {k: v for k, v in os.environ.items() if k != "LD_LIBRARY_PATH"}
+    env.update(
+        PYTHONPATH=str(TSR_DIR),
+        HF_HUB_OFFLINE="1",
+        EGL_PLATFORM="surfaceless",  # texture baking: GL with no display
+        LIBGL_ALWAYS_SOFTWARE="1",
+    )
+    subprocess.run(
+        [str(TSR_PY), str(HERE / "prod_model3d_run.py"), str(req)],
+        check=True,
+        env=env,
+        cwd=TSR_DIR,
+    )
+    done = {
+        d["name"]: d for d in json.loads(pathlib.Path(tmp, "result.json").read_text())
+    }
+    return done
+
+
+def shapes(tmp, cuts, items, faces, seed):
+    """Hunyuan3D-2mini shapes, painted with the pictures' colours, in tmp."""
+    hy = pathlib.Path(tmp, "hunyuan")
+    hy.mkdir()
+    req = pathlib.Path(tmp, "hunyuan.json")
+    req.write_text(
+        json.dumps(
+            {
+                "out": str(hy),
+                "faces": faces,
+                "seed": seed,
+                "items": [{"name": n, "cutout": str(cuts[f])} for f, n in items],
+            }
+        ),
+        encoding="utf-8",
+    )
+    env = {k: v for k, v in os.environ.items() if k != "LD_LIBRARY_PATH"}
+    env.update(
+        PYTHONPATH=str(HY_DIR / "src"),
+        HY3DGEN_MODELS=str(MODELS / "hunyuan3d"),
+        HF_HUB_OFFLINE="1",
+    )
+    subprocess.run(
+        [str(HY_PY), str(HERE / "prod_model3d_hy.py"), str(req)],
+        check=True,
+        env=env,
+        cwd=hy,
+    )
+    done = {d["name"]: d for d in json.loads((hy / "result.json").read_text())}
+    for d in done.values():
+        d["file"] = f"hunyuan/{d['file']}"
+    return done
+
+
 def model3d(src, out):
     src, out = pathlib.Path(src), pathlib.Path(out)
     files = inputs(src, IMAGE)
@@ -106,7 +193,18 @@ def model3d(src, out):
     fill = env_float("FILL", 0.85, 0.5, 0.95)
     turn = env_int("TURN", 120, 0, 600)
     size = env_int("SIZE", 768, 256, 2048)
-    if not TSR_PY.exists() or not (MODELS / "triposr/model.ckpt").exists():
+    engine = os.environ.get("ENGINE", "triposr").strip().lower() or "triposr"
+    if engine not in ("triposr", "hunyuan"):
+        sys.exit("ENGINE: triposr or hunyuan")
+    faces = env_int("FACES", 100000, 20000, 300000)
+    seed = env_int("SEED", 12345, 0, 2**31 - 1)
+    if engine == "hunyuan":
+        texture = 0  # vertex colours from the picture
+        if not HY_PY.exists() or not (MODELS / "hunyuan3d").is_dir():
+            sys.exit("Hunyuan3D is not installed: run ai-setup")
+    if engine == "triposr" and (
+        not TSR_PY.exists() or not (MODELS / "triposr/model.ckpt").exists()
+    ):
         sys.exit("TripoSR is not installed: run ai-setup")
     names, items = set(), []
     for f in files:
@@ -117,42 +215,13 @@ def model3d(src, out):
         items.append((f, name))
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         cuts = cut_out(files, tmp)
-        req = pathlib.Path(tmp, "request.json")
-        req.write_text(
-            json.dumps(
-                {
-                    "out": tmp,
-                    "model": str(MODELS / "triposr"),
-                    "dino": str(MODELS / "dino-vitb16"),
-                    "resolution": detail,
-                    "texture": texture,
-                    "ratio": fill,
-                    "items": [{"name": n, "cutout": str(cuts[f])} for f, n in items],
-                }
-            ),
-            encoding="utf-8",
-        )
-        env = {k: v for k, v in os.environ.items() if k != "LD_LIBRARY_PATH"}
-        env.update(
-            PYTHONPATH=str(TSR_DIR),
-            HF_HUB_OFFLINE="1",
-            EGL_PLATFORM="surfaceless",  # texture baking: GL with no display
-            LIBGL_ALWAYS_SOFTWARE="1",
-        )
-        subprocess.run(
-            [str(TSR_PY), str(HERE / "prod_model3d_run.py"), str(req)],
-            check=True,
-            env=env,
-            cwd=TSR_DIR,
-        )
-        done = {
-            d["name"]: d
-            for d in json.loads(pathlib.Path(tmp, "result.json").read_text())
-        }
-        log = [
-            f"prod model3d: {len(items)} model(s), texture {texture or 'vertex colours'}, grid {detail}",
-            "",
-        ]
+        if engine == "hunyuan":
+            done = shapes(tmp, cuts, items, faces, seed)
+            head = f"Hunyuan3D-2mini shape (at most {faces:,} faces, seed {seed}), the picture's colours"
+        else:
+            done = triposr(tmp, cuts, items, detail, texture, fill)
+            head = f"texture {texture or 'vertex colours'}, grid {detail}"
+        log = [f"prod model3d: {len(items)} model(s), {head}", ""]
         for f, name in items:
             d = done[name]
             glb = out / f"{name}.glb"
@@ -220,6 +289,6 @@ def model3d(src, out):
             "",
             "Open the .usdz with Quick Look (space bar in Finder) or the .glb in Blender.",
             "The back is a guess: check the turntable before you use or print it.",
-            LICENCE,
+            HY_LICENCE if engine == "hunyuan" else LICENCE,
         ]
         (out / "model3d.txt").write_text("\n".join(log) + "\n", encoding="utf-8")

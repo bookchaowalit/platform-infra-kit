@@ -92,23 +92,47 @@ scene.render.fps = FPS
 scene.frame_start, scene.frame_end = 1, frames
 
 
-def skin_mass():
-    """bones -> the sum of their skin weights over the mesh."""
-    per = {}
+def skin_thickness():
+    """bones -> how thick the body is around the last two bones of the chain
+    (median distance of the corners they move from the bones): a head is thick,
+    a tail's end thin, whichever stands higher or moves more of the mesh."""
+    from mathutils.geometry import intersect_point_line
+
+    corners = []
     for m in meshes:
         names = {g.index: g.name for g in m.vertex_groups}
         for v in m.data.vertices:
-            for g in v.groups:
-                n = names.get(g.group)
-                if n:
-                    per[n] = per.get(n, 0.0) + g.weight
-    return lambda chain: sum(per.get(b.name, 0.0) for b in chain)
+            moved = {names.get(g.group) for g in v.groups if g.weight > 0.3}
+            if moved:
+                corners.append((m.matrix_world @ v.co, moved))
+
+    def thickness(chain):
+        end = chain[-2:]
+        ends = {b.name for b in end}
+        segs = [
+            (arm.matrix_world @ b.head_local, arm.matrix_world @ b.tail_local)
+            for b in end
+        ]
+        ds = []
+        for co, moved in corners:
+            if moved & ends:
+                best = None
+                for h, t in segs:
+                    _, f = intersect_point_line(co, h, t)
+                    q = h + (t - h) * min(max(f, 0.0), 1.0)
+                    d = (co - q).length
+                    best = d if best is None else min(best, d)
+                ds.append(best)
+        ds.sort()
+        return ds[len(ds) // 2] if ds else 0.0
+
+    return thickness
 
 
 body = None
 if move in gait.GAITS:
     try:
-        body = gait.setup(arm, lo.z, height, move, front, face, skin_mass())
+        body = gait.setup(arm, lo.z, height, move, front, face, skin_thickness())
     except gait.NoLegs as e:
         print(f"NOLEGS {e}")
         sys.exit(3)
@@ -201,7 +225,7 @@ scene.render.engine = "BLENDER_WORKBENCH"
 sh = scene.display.shading
 sh.light = "STUDIO"
 uv = any(m.data.uv_layers for m in meshes)
-sh.color_type = "TEXTURE" if uv else "ATTRIBUTE"
+sh.color_type = "TEXTURE" if uv else "VERTEX"
 if not uv and not any(m.data.color_attributes for m in meshes):
     sh.color_type = "MATERIAL"
 sh.show_shadows = False  # 25x slower on the CPU renderer
