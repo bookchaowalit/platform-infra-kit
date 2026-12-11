@@ -17,7 +17,7 @@
 #                                          Job name <project>/<shot>: each run is a new
 #                                          version, <project>/<shot>/v001, v002 ...; a plain
 #                                          <name> goes to <YYYY-MM-DD>/<name>
-#   Queue options for run, ai, print, layout, motion, mockup, vector, model3d, sketch, animate, compose, sfx, lora, burn, tts, social and resume (see prod-run):
+#   Queue options for run, ai, print, layout, motion, mockup, vector, model3d, rig, sketch, animate, compose, sfx, lora, burn, tts, social and resume (see prod-run):
 #     --first        jump the queue: starts as soon as the GPU is free
 #     --night        start only at night (01:00-07:00, NIGHT= in
 #                    ~/.config/prod/queue.env on WSL); alerts at night make no sound
@@ -237,6 +237,17 @@
 #                                          and model3d.txt. TEXTURE=1024 (0: vertex colours),
 #                                          DETAIL=256, FILL=0.85, CUTOUT=0 for a ready
 #                                          cut-out PNG, TURN=120 frames (0: no turntable)
+#   prod rig <project> [job-name] [KEY=VALUE...] [--first|--night|--at HH:MM]
+#                                          bones in each pushed 3D model (.glb .gltf .obj
+#                                          .fbx; none pushed: the project's latest prod
+#                                          model3d models) and a looping motion (UniRig on
+#                                          the GPU, MIT licence; free): job <project>/rig
+#                                          gives <name>_rig.glb, <name>_<move>.glb and .fbx
+#                                          (game engines, three.js, Blender, Unity),
+#                                          <name>_<move>.mp4, <name>_bones.jpg and rig.txt.
+#                                          About 3 min a model, then 2.5 min a motion.
+#                                          MOVE=idle|wiggle|hop (list), SECONDS=4,
+#                                          STRENGTH=1, SEED=<n> for another skeleton
 #   prod motion <project> [job-name] [KEY=VALUE...] [--first|--night|--at HH:MM]
 #                                          each pushed picture made to move: job
 #                                          <project>/motion. Default: the camera moves
@@ -555,7 +566,7 @@ HOOK
     name="$(printf '%s' "$project" | tr 'A-Z_' 'a-z-')/compose"
     check_name "$name"
     ssh "$HOST" "~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh $name TOOL=compose PROJECT=$project$args --detach" ;;
-  model3d|animate|layout|motion|mockup|vector)
+  model3d|rig|animate|layout|motion|mockup|vector)
     project="${1:-}"
     [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "usage: prod $cmd <project> [job-name] [KEY=VALUE...]" >&2; exit 2; }
     shift

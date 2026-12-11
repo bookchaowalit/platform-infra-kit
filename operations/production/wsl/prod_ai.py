@@ -107,6 +107,9 @@
   prod-ai model3d <input> <out>   a 3D model from one picture of an object
                                   (TripoSR; prod_model3d.py; TEXTURE=1024,
                                   DETAIL=256, FILL=0.85, CUTOUT=1, TURN=120)
+  prod-ai rig     <input> <out>   bones in a 3D model and a looping motion
+                                  (UniRig; prod_rig.py; MOVE=idle|wiggle|hop,
+                                  SECONDS=4, STRENGTH=1, SEED, SIZE=720)
   prod-ai video   <input> <out>   short video clips from a text prompt
                                   (Wan2.1 1.3B; prod_video.py; PROMPT, SECONDS=2,
                                   ASPECT=16:9, COUNT=1, STEPS, CFG, SEED, NEG)
@@ -1372,6 +1375,7 @@ TOOLS = {
     "compose": lambda src, out: __import__("prod_compose").compose(src, out),
     "print": lambda src, out: __import__("prod_print").print_files(src, out),
     "model3d": lambda src, out: __import__("prod_model3d").model3d(src, out),
+    "rig": lambda src, out: __import__("prod_rig").rig(src, out),
     "layout": lambda src, out: __import__("prod_layout").layout(src, out),
     "motion": lambda src, out: __import__("prod_motion").motion(src, out),
     "mockup": lambda src, out: __import__("prod_mockup").mockup(src, out),

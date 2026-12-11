@@ -14,6 +14,8 @@
 #                                         pinned commit in src/, its .venv; torch 2.9)
 #         ~/.local/share/prod/sd-scripts (kohya-ss sd-scripts for prod lora: its source at
 #                                         a pinned tag and its .venv; torch 2.9)
+#         ~/.local/share/prod/unirig    (UniRig for prod rig: its source at a pinned commit
+#                                         and its .venv; Python 3.11, torch 2.6, bpy 4.2)
 # Models: ~/.cache/prod/models          (Whisper, Real-ESRGAN, rembg, RIFE, F5-TTS-THAI, Vocos,
 #                                         Qwen3-4B-Instruct for clips: about 8 GB, YuNet faces:
 #                                         230 KB; SDXL for gen: about 7 GB; on first use;
@@ -24,7 +26,9 @@
 #                                         here, pinned; Qwen3-VL-2B, SigLIP 2 and CLAP for
 #                                         prod score: about 6 GB, fetched here, pinned; for prod
 #                                         lora: SDXL's fp16 files, fetched here, and that Qwen3-VL-2B;
-#                                         Sidon v0.1 for studio: 960 MB, on first use, pinned)
+#                                         Sidon v0.1 for studio: 960 MB, on first use, pinned;
+#                                         UniRig skeleton and skin for prod rig: 5.8 GB, fetched
+#                                         here, pinned)
 set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH"
 VENV="$HOME/.local/share/prod/ai-venv"
@@ -55,6 +59,10 @@ KOHYA_TAG="v0.13.1"                                         # kohya-ss/sd-script
 KOHYA_COMMIT="88ff6b5391e89822d0463df8769591273d0d28b1"      # what that tag pointed to when pinned
 SDXL_REV="462165984030d82259a11f4367a4eed129e94a7b"          # stabilityai/stable-diffusion-xl-base-1.0
 SDXL_VAE_REV="207b116dae70ace3637169f1ddd2434b91b3a8cd"      # madebyollin/sdxl-vae-fp16-fix
+UNIRIG="$HOME/.local/share/prod/unirig"
+UNIRIG_COMMIT="6793c6640ff01c8fb389f3993434124bb43d2933"     # VAST-AI-Research/UniRig
+UNIRIG_MODEL_REV="36842e2b5947e9e60f89275b83208c8e74071c63"  # VAST-AI/UniRig on Hugging Face
+FLASH_WHEEL="https://github.com/Dao-AILab/flash-attention/releases/download/v2.7.4.post1/flash_attn-2.7.4.post1+cu12torch2.6cxx11abiFALSE-cp311-cp311-linux_x86_64.whl"
 TORCH_INDEX="${TORCH_INDEX:-https://download.pytorch.org/whl/cu129}"
 
 check() {
@@ -100,6 +108,12 @@ EOF
 import importlib.metadata as md
 import torch
 print("sd-scripts      ", "diffusers", md.version("diffusers"), "torch", torch.__version__, "cuda", torch.cuda.is_available())
+EOF
+  "$UNIRIG/.venv/bin/python" - <<'EOF' 2>/dev/null || echo "unirig           MISSING"
+import bpy
+import flash_attn
+import torch
+print("unirig          ", "flash-attn", flash_attn.__version__, "bpy", bpy.app.version_string, "torch", torch.__version__, "cuda", torch.cuda.is_available())
 EOF
   du -sh "$MODELS"/* 2>/dev/null || echo "no models yet in $MODELS"
 }
@@ -233,4 +247,48 @@ snapshot_download("stabilityai/stable-diffusion-xl-base-1.0", revision=sys.argv[
 snapshot_download("madebyollin/sdxl-vae-fp16-fix", revision=sys.argv[2],
                   allow_patterns=["config.json", "diffusion_pytorch_model.safetensors"])
 EOF
+# rig (prod rig): UniRig (MIT) draws a skeleton and skin weights for any 3D model.
+# It wants Python 3.11, bpy 4.2 (Blender as a Python module), flash-attn, spconv and
+# torch_scatter/cluster built for one torch: torch 2.6 + CUDA 12.4 in its own .venv.
+# The skeleton model (350M) and the skin model fit the 6 GB card in bf16.
+[ -d "$UNIRIG/.git" ] || git clone -q https://github.com/VAST-AI-Research/UniRig "$UNIRIG"
+git -C "$UNIRIG" cat-file -e "$UNIRIG_COMMIT^{commit}" 2>/dev/null || git -C "$UNIRIG" fetch -q origin
+git -C "$UNIRIG" checkout -q "$UNIRIG_COMMIT"
+UPY="$UNIRIG/.venv/bin/python"
+[ -x "$UPY" ] || uv venv -q --python 3.11 "$UNIRIG/.venv"
+uv pip install --python "$UPY" --index-url https://download.pytorch.org/whl/cu124 \
+  "torch==2.6.0" "torchvision==0.21.0"
+# its requirements.txt less flash_attn (a wheel below), wandb (training only) and a loose bpy pin
+grep -v -E '^(flash_attn|wandb|bpy==4.2)$' "$UNIRIG/requirements.txt" >"$UNIRIG/.prod-requirements.txt"
+uv pip install --python "$UPY" -r "$UNIRIG/.prod-requirements.txt" \
+  "bpy==4.2.0" "numpy==1.26.4" "spconv-cu124"
+uv pip install --python "$UPY" torch_scatter torch_cluster -f https://data.pyg.org/whl/torch-2.6.0+cu124.html
+uv pip install --python "$UPY" "$FLASH_WHEEL"
+# The checkpoints keep their settings as box.Box: let torch.load(weights_only=True)
+# accept just that type, rather than turning the safe loader off.
+cat >"$("$UPY" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')/sitecustomize.py" <<'EOF'
+"""prod rig: let torch.load(weights_only=True) read UniRig's box.Box settings."""
+try:
+    import box
+    import torch.serialization
+
+    torch.serialization.add_safe_globals([box.Box, box.BoxList])
+except ImportError:
+    pass
+EOF
+# the checkpoints, pinned, linked where UniRig's run.py looks for them
+(cd "$UNIRIG" && HF_HOME="$MODELS/huggingface" "$UPY" - "$UNIRIG_MODEL_REV" <<'EOF'
+import pathlib
+import sys
+from huggingface_hub import hf_hub_download
+for f in ("skeleton/articulation-xl_quantization_256/model.ckpt", "skin/articulation-xl/model.ckpt"):
+    path = hf_hub_download("VAST-AI/UniRig", f, revision=sys.argv[1])
+    link = pathlib.Path("experiments", f)
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.unlink(missing_ok=True)
+    link.symlink_to(path)
+# its skeleton model is built from this config (no weights); loaded through main offline
+hf_hub_download("facebook/opt-350m", "config.json")
+EOF
+)
 check
