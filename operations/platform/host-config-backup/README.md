@@ -59,7 +59,7 @@ The Mac has no SSH server, so it sends its own archive (`~/.ssh` and
 - It connects as `hostcfgpush@192.168.152.10` with
   `~/.ssh/host-config-push_ed25519`. On beelink that unprivileged user (home
   `/var/lib/host-config-push`, password locked) has one key, limited to
-  `command="/usr/local/sbin/host-config-receive mac-mini",from="192.168.152.55,192.168.152.15,100.78.89.68",restrict`.
+  `command="/usr/local/sbin/host-config-receive mac-mini",from="192.168.152.15,100.78.89.68",restrict`.
   The receiver checks the archive (gzip intact, holds `backup-info.txt`,
   at most 2 GiB) and leaves it in `incoming/`.
 - The hosts line `mac-mini push` makes `host-config-backup.sh` move it to

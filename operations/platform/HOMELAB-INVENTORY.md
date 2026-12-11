@@ -55,7 +55,7 @@ Windows Tailscale device `bookchaowalit` was removed.
 | 110 | `beelink-me-mini-files` | `beelink` | LXC | `192.168.152.20` | Samba file share and Time Machine target for the Mac mini |
 | 130 | `beelink-me-mini-minecraft` | `beelink` | VM, 6 GiB RAM, 32 GiB disk | `192.168.152.57` (router DHCP reservation) | Minecraft server (Docker) published through playit. **Off since 2026-12-10** (`onboot 0`; nobody joined in the 7 days before): frees 6 GiB on beelink, which had been swapping. Last world `world-20261210-005301.tar.gz` in `/mnt/backup-vzdump/mc-world-backups`; `mc-backup-pull` reports ok while the VM is off on purpose. To play again: check `free -h` first (VM 130 needs 6 GiB; VM 140 now has 4 GiB and CT 150 2 GiB; stop CT 150 if memory is short), then `qm set 130 --onboot 1 && qm start 130` and put `vm:130` back in `EXPECT_GUESTS` |
 | 140 | `beelink-me-mini-homeassistant` | `beelink` | VM, 2 vCPU, 4 GiB RAM (3 GiB until 2026-12-10, always full), 32 GiB disk | `192.168.152.70` | Home Assistant OS (added 2026-12-09); controls the living-room Hisense VIDAA TV over LAN via the `vidaa_tv` custom integration (mutual-TLS client cert in `/config/certs/`); PS5 linked via the built-in PlayStation Network integration (added 2026-12-10, cloud, read-only: `media_player.living_room_playstation_5` shows power state and current game, plus a PS Plus sensor; no power on/off; the NPSSO token expires about every 2 months and HA asks for a new one); served on port 80 |
-| 150 | `beelink-me-mini-pgstandby` | `beelink` | LXC, 2 cores, 2 GiB RAM, 32 GiB disk | `192.168.152.21` (static) | Warm standby PostgreSQL 18 for every Neon database (added 2026-12-10): restored and row-count checked each morning from `db-backups-mirror` (`neon-standby.timer` 04:00, heartbeat `neon-standby`). PostgreSQL only from the Mac (`.15`, `.55`) and the Windows/WSL PC (`.13`) since 2026-12-11 (ipset `pg_clients` in `150.fw` and `/32` lines in `pg_hba.conf`; add an app host there before a switch-over), TLS + password; holds the data in clear and the age key, so it is left out of vzdump and the off-site copy. Runbook and switch-over: [neon-standby](neon-standby/) |
+| 150 | `beelink-me-mini-pgstandby` | `beelink` | LXC, 2 cores, 2 GiB RAM, 32 GiB disk | `192.168.152.21` (static) | Warm standby PostgreSQL 18 for every Neon database (added 2026-12-10): restored and row-count checked each morning from `db-backups-mirror` (`neon-standby.timer` 04:00, heartbeat `neon-standby`). PostgreSQL only from the Mac (`.15`) and the Windows/WSL PC (`.13`) since 2026-12-11 (ipset `pg_clients` in `150.fw` and `/32` lines in `pg_hba.conf`; add an app host there before a switch-over), TLS + password; holds the data in clear and the age key, so it is left out of vzdump and the off-site copy. Runbook and switch-over: [neon-standby](neon-standby/) |
 | 201 | `vivobook-s14-freelance-dev` | `proxmox-laptop-asus-vivobooks14` | VM, 4 vCPU, 6 GiB RAM (8 GiB until 2026-12-10; used about 1.7), 80 GiB disk | `10.10.10.201` (NAT on `vmbr0`) | Isolated development VM for freelance client work |
 | 202 | `vivobook-s14-erp-lab` | `proxmox-laptop-asus-vivobooks14` | VM, 4 vCPU, 6 GiB RAM (balloon min 3 GiB) + 4 GiB swap, 80 GiB disk | `10.10.10.202` (NAT on `vmbr0`; Mac alias `erp-lab` jumps via the host and forwards 8069) | ERP lab for study and consulting portfolio (added 2026-12-08): Odoo 19 (`:8069`, database `demo` with demo data) in Docker; ERPNext v16 was tried and deleted 2026-12-08 (owner tries ERPNext at work instead) under `~/erp-lab/`; random passwords in each `.env`; firewall group `client-dev`; demo data only; backed up by `weekly-guests-s14` (local) and `weekly-s14-to-beelink` (Sun 03:30 / 04:30, keep 4). **Off when not in use** since 2026-12-10 (`onboot 0`; `qm start 202` to study). The node has 16 GiB: stop VM 210 (CI runners) before `qm start 202`, and start 210 again after (`qm shutdown 202 && qm start 210`) |
 | 210 | `vivobook-s14-ci-runner` | `proxmox-laptop-asus-vivobooks14` | VM, 6 vCPU capped at 3 cores (`cpulimit 3`, `cpuunits 50`, since 2026-12-11: CI builds at 3.4 cores heated the laptop to 87 C CPU / 85 C NVMe; undo with `qm set 210 --delete cpulimit,cpuunits`), 6 GiB RAM (balloon min 5 GiB), 80 GiB disk | `10.10.10.210` (NAT on `vmbr0`; alias `ci-s14` on the Mac and WSL jumps via the host) | GitHub Actions runners instance 2 (`ci-runner-local-2`, `local2-*`), moved from Fedora 2026-12-10 (added 2026-12-10): user `ci`, Docker from apt, firewall group `client-dev`. Not backed up: it can be rebuilt from `platform-ops-cli` `infra/ci-runner` and re-registered |
@@ -519,7 +519,7 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
       (`19999`) only over Tailscale.
 - [x] Proxmox SSH `22`, web UI `8006` and SPICE proxy `3128` only from the
       LAN devices in ipset `admin` (`cluster.fw`: both nodes, the Mac mini
-      `.55` and `.15`, the MSI desktop `.13` Ethernet and `.5` Wi-Fi, and `.4`, `.56`, `.150`) and over Tailscale (`ts-input`
+      `.15`, the MSI desktop `.13` Ethernet and `.5` Wi-Fi, and `.4`, `.56`, `.150`) and over Tailscale (`ts-input`
       accepts `tailscale0` before the Proxmox chains), 2026-12-08. The host
       policy stays `ACCEPT` for NFS helpers and corosync. To allow a new LAN
       device, add it to `[IPSET admin]`. Backup of the old file:
@@ -529,9 +529,13 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
       `/root/cluster.fw.bak-20261209-110233`. `.15` added 2026-12-10: the Mac
       mini now gets `.15` from DHCP instead of `.55`, so LAN SSH and the web UI
       timed out from it (Tailscale still worked) and `wake-msi` could not send
-      from beelink. `.55` stays until a router DHCP binding pins the Mac again;
-      then drop whichever address it no longer uses. Backup
-      `/root/cluster.fw.bak-20261210-002756`.
+      from beelink. Backup `/root/cluster.fw.bak-20261210-002756`. 2026-12-11:
+      router DHCP binding `mac-mini` pins the Mac's Wi-Fi (`bc:74:ea:e7:19:fb`)
+      to `.15`, and `.55` is gone from `cluster.fw`, CT 150 (`150.fw`,
+      `pg_hba.conf`) and the `hostcfgpush` key on beelink (backups
+      `/root/cluster.fw.bak-20261211-193825`, `/root/150.fw.bak-20261211-193908`,
+      `.bak-20261211-193908` beside the other two files). The Mac's Ethernet
+      card has another MAC: plugging it in needs a new binding and allow-list entries.
 - [x] Fedora: Cockpit `9090` only over Tailscale (`tailscale0` in firewalld
       zone `internal` with ssh + cockpit; removed from LAN zone
       `FedoraServer`). Registry `5000` is LAN-bound and requires TLS + login.
