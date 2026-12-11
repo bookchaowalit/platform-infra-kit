@@ -64,7 +64,7 @@ PREFER = [".png", ".tif", ".tiff", ".jpg", ".jpeg", ".webp", ".bmp",
           ".wav", ".flac", ".m4a", ".mp3", ".aac", ".ogg"]  # fmt: skip
 # Files the tools make for checking, not as the work itself.
 HELPERS = re.compile(
-    r"(_mask|_check|_compare|_proof|_safe|_matte|_alpha_preview)$|^(grade|contact_sheet|sheet)$"
+    r"(_mask|_check|_compare|_proof|_safe|_matte|_alpha_preview)$|^(grade|contact_sheet|sheet|multicam)$"
 )
 LIMIT = {"picture": 24, "video": 6, "sound": 8}
 WEIGHT = {"tech": 1, "quality": 2, "framing": 1, "brief": 2, "speech": 2}
