@@ -1,2 +1,3 @@
 # <vmid> <storage of the archive> <hostname inside the guest> [extra paths, comma-separated]
 201 backup-beelink vivobook-s14-freelance-dev /home/dev
+202 backup-beelink vivobook-s14-erp-lab

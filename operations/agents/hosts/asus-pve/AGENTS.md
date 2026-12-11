@@ -30,8 +30,8 @@ Client work stays inside VM 201. Do not copy client data to other hosts.
 
 ## Storage and backups
 
-- Job `weekly-guests-s14` Sun 03:30: VM 201 → `local` (keep 4).
-- Job `weekly-s14-to-beelink` Sun 04:30: VM 201 → `backup-beelink` (NFS on beelink).
+- Job `weekly-guests-s14` Sun 03:30: VMs 201 and 202 → `local` (keep 4).
+- Job `weekly-s14-to-beelink` Sun 04:30: VMs 201 and 202 → `backup-beelink` (keep 2) (NFS on beelink).
 - Thin LV `pve/backup-from-beelink` (60 GiB) at `/mnt/backup-from-beelink`,
   NFS-exported only to 192.168.152.10: holds beelink's off-host guest backups.
 

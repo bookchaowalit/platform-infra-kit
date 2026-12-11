@@ -8,8 +8,8 @@ archives of the homelab guests.
 
 | Node | Guests | Archive taken from | Heartbeat |
 |---|---|---|---|
-| beelink | CT 110 (files), VM 130 (Minecraft) | `backup-s14` (the copy on the other node) | `restore-drill-beelink` |
-| asus-pve | VM 201 (freelance dev) | `backup-beelink` (the copy on the other node) | `restore-drill-asus-pve` |
+| beelink | CT 110 (files), VM 130 (Minecraft), VM 140 (Home Assistant) | `backup-s14` (the copy on the other node) | `restore-drill-beelink` |
+| asus-pve | VM 201 (freelance dev), VM 202 (ERP lab) | `backup-beelink` (the copy on the other node) | `restore-drill-asus-pve` |
 
 The drill reads the **off-host** copy on purpose: it proves the second copy
 and the NFS path to it, not only the local archive.
@@ -21,7 +21,7 @@ For each line of `/etc/guest-restore-drill/guests`
 
 1. Picks the newest archive of the guest on that storage; fails if it is older
    than `MAX_AGE_DAYS` (8: one weekly run may be missed by a day).
-2. Restores it to ID `990000 + vmid` (`990110`, `990130`, `990201`) named
+2. Restores it to ID `990000 + vmid` (`990110`, `990130`, `990140`, `990201`, `990202`) named
    `drill-<vmid>`, with new MAC addresses (`--unique`), `onboot 0`, and
    **never starts it**. CT 110 is restored with its root disk only: the 500 GB
    share (`mp0`, `backup=0`) is not in the archive (it goes to R2 through
@@ -41,7 +41,7 @@ The monitor alerts on `ok:false` at once and when no report arrives within
 node that was off catches up.
 
 Space: a restore needs the guest's disk size as thin space on `local-lvm`
-for a few minutes (32 GB for VM 130, 80 GB for VM 201, 8 GB for CT 110).
+for a few minutes (32 GB for VMs 130 and 140, 80 GB for VMs 201 and 202, 8 GB for CT 110).
 
 ## Install (root, on each node)
 

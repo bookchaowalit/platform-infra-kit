@@ -25,11 +25,11 @@ Mac mini (`~/.config/agents/OPERATOR.md`) and the homelab inventory in the
 
 - `local-lvm` (thin pool `pve/data`): guest disks.
 - `backup-vzdump` = LV mounted at `/mnt/backup-vzdump` (160 GiB):
-  - `dump/` vzdump archives (job `weekly-guests`, Sun 03:30, 110+130, keep 4) — mode 750.
-  - `from-s14/` NFS export for the S14 node's VM 201 backups.
+  - `dump/` vzdump archives (job `weekly-guests`, Sun 03:30, 110+130+140, keep 4) — mode 750.
+  - `from-s14/` NFS export for the S14 node's VM 201 and 202 backups.
   - `wsl-restic/` restic repo of the WSL home (user `wslbackup`, SFTP only).
 - `backup-s14`: NFS from S14 (`/mnt/backup-from-beelink`), job
-  `weekly-beelink-to-s14` Sun 05:00 (110+130 off-host copy).
+  `weekly-beelink-to-s14` Sun 05:00 (110+130+140 off-host copy).
 - `/etc/vzdump.conf`: `tmpdir: /var/tmp` (CT 110 cannot write tmp on NFS).
 - R2 mirrors on the backup disk (since 2026-12-07; were on `pve-root`):
   `db-backups-mirror.timer` 03:30 → `/mnt/backup-vzdump/db-backups-mirror`
