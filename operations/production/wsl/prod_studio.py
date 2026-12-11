@@ -135,7 +135,7 @@ def finish(f, wav, dest, lufs):
         sys.exit(f"{f.name}: nothing left to measure after restoring")
     chain = "anull"
     if lufs is not None:
-        chain = f"volume={lufs - level:.2f}dB,alimiter=limit=0.891:level=false"
+        chain = f"volume={lufs - level:.2f}dB,aresample=192000,alimiter=limit=0.871:level=false,aresample=48000"
     cmd = ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y"]
     if f.suffix.lower() in VIDEO:
         codec = (

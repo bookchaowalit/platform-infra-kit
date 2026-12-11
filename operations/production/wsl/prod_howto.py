@@ -220,7 +220,7 @@ GUIDES = {
             'ffmpeg -i in.wav -af "highpass=f=80,afftdn=nr=12:nf=-40:tn=1,'
             'equalizer=f=4500:t=q:w=1:g=3,loudnorm=I={LUFS}:TP=-1" -ar 48000 out_clean.wav\n'
             "# ที่ระบบทำหลังวาดเสียงใหม่แล้ว: ปรับความดังตามที่วัดได้ และกันเสียงแตก\n"
-            'ffmpeg -i restored.wav -af "volume=<dB ที่ต่างจาก {LUFS} LUFS>dB,alimiter=limit=0.891:level=false" '
+            'ffmpeg -i restored.wav -af "volume=<dB ที่ต่างจาก {LUFS} LUFS>dB,aresample=192000,alimiter=limit=0.871:level=false,aresample=48000" '
             "-ar 48000 -c:a pcm_s24le out_studio.wav"
         ),
         "hard": "การวาดเสียงใหม่ (แก้เสียงก้องห้อง ไมค์มือถือ เสียงแตก และคืนความใส) เป็นงานของ AI "

@@ -122,7 +122,7 @@ def level(src, dest, lufs):
         gain = lufs - now
     # the model often leaves a second or two of silence at the end: cut it, with a short fade
     trim = "areverse,silenceremove=start_periods=1:start_threshold=-60dB:start_silence=0.2,areverse"
-    chain = f"{trim},volume={gain:.2f}dB,alimiter=limit=0.89:level=false,afade=t=out:st=0:d=0"
+    chain = f"{trim},volume={gain:.2f}dB,aresample=192000,alimiter=limit=0.871:level=false,aresample=48000,afade=t=out:st=0:d=0"
     end = seconds_after(src, trim)
     if end > 1:
         chain = chain.replace(

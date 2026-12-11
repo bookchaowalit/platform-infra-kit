@@ -239,7 +239,7 @@ def loudnorm(src, dest, lufs):
         check=True,
     ).stderr
     level = float(re.findall(r"^\s+I:\s+(-?[\d.]+) LUFS", err, re.MULTILINE)[-1])
-    af = f"volume={lufs - level:.2f}dB,alimiter=limit=0.891:level=false"
+    af = f"volume={lufs - level:.2f}dB,aresample=192000,alimiter=limit=0.871:level=false,aresample=48000"
     subprocess.run(
         [
             "ffmpeg",

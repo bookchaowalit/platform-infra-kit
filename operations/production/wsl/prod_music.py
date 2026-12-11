@@ -567,7 +567,7 @@ def music(src, out):
                 "-i",
                 str(wav),
             ]
-            chain = f"volume={gain:.2f}dB,alimiter=limit=0.891:level=false"
+            chain = f"volume={gain:.2f}dB,aresample=192000,alimiter=limit=0.871:level=false,aresample=48000"
             if video:
                 acodec = (
                     ["libopus", "-b:a", "160k"]

@@ -79,7 +79,7 @@ def finish(src, dest, lufs):
         if now is None:
             sys.exit(f"{src.name}: the model made silence")
         gain = lufs - now
-        limit = ",alimiter=limit=0.89:level=false"
+        limit = ",aresample=192000,alimiter=limit=0.871:level=false,aresample=48000"
     chain = f"{trim},volume={gain:.2f}dB{limit}"
     if os.environ.get("LOOP") == "1":
         chain = f"volume={gain:.2f}dB{limit}"  # a loop keeps its length: no trim
