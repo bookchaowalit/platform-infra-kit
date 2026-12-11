@@ -53,7 +53,7 @@ Windows Tailscale device `bookchaowalit` was removed.
 | ID | Name | Node | Type | Address | Purpose |
 |---|---|---|---|---|---|
 | 110 | `beelink-me-mini-files` | `beelink` | LXC | `192.168.152.20` | Samba file share and Time Machine target for the Mac mini |
-| 130 | `beelink-me-mini-minecraft` | `beelink` | VM, 6 GiB RAM, 32 GiB disk | `192.168.152.57` (router DHCP reservation) | Minecraft server (Docker) published through playit. **Off since 2026-12-10** (`onboot 0`; nobody joined in the 7 days before): frees 6 GiB on beelink, which had been swapping. Last world `world-20261210-005301.tar.gz` in `/mnt/backup-vzdump/mc-world-backups`; `mc-backup-pull` reports ok while the VM is off on purpose. To play again: `qm set 130 --onboot 1 && qm start 130` and put `vm:130` back in `EXPECT_GUESTS` |
+| 130 | `beelink-me-mini-minecraft` | `beelink` | VM, 6 GiB RAM, 32 GiB disk | `192.168.152.57` (router DHCP reservation) | Minecraft server (Docker) published through playit. **Off since 2026-12-10** (`onboot 0`; nobody joined in the 7 days before): frees 6 GiB on beelink, which had been swapping. Last world `world-20261210-005301.tar.gz` in `/mnt/backup-vzdump/mc-world-backups`; `mc-backup-pull` reports ok while the VM is off on purpose. To play again: check `free -h` first (VM 130 needs 6 GiB; VM 140 now has 4 GiB and CT 150 2 GiB; stop CT 150 if memory is short), then `qm set 130 --onboot 1 && qm start 130` and put `vm:130` back in `EXPECT_GUESTS` |
 | 140 | `beelink-me-mini-homeassistant` | `beelink` | VM, 2 vCPU, 4 GiB RAM (3 GiB until 2026-12-10, always full), 32 GiB disk | `192.168.152.70` | Home Assistant OS (added 2026-12-09); controls the living-room Hisense VIDAA TV over LAN via the `vidaa_tv` custom integration (mutual-TLS client cert in `/config/certs/`); PS5 linked via the built-in PlayStation Network integration (added 2026-12-10, cloud, read-only: `media_player.living_room_playstation_5` shows power state and current game, plus a PS Plus sensor; no power on/off; the NPSSO token expires about every 2 months and HA asks for a new one); served on port 80 |
 | 150 | `beelink-me-mini-pgstandby` | `beelink` | LXC, 2 cores, 2 GiB RAM, 32 GiB disk | `192.168.152.21` (static) | Warm standby PostgreSQL 18 for every Neon database (added 2026-12-10): restored and row-count checked each morning from `db-backups-mirror` (`neon-standby.timer` 04:00, heartbeat `neon-standby`). PostgreSQL only from the Mac (`.15`, `.55`) and the Windows/WSL PC (`.13`) since 2026-12-11 (ipset `pg_clients` in `150.fw` and `/32` lines in `pg_hba.conf`; add an app host there before a switch-over), TLS + password; holds the data in clear and the age key, so it is left out of vzdump and the off-site copy. Runbook and switch-over: [neon-standby](neon-standby/) |
 | 201 | `vivobook-s14-freelance-dev` | `proxmox-laptop-asus-vivobooks14` | VM, 4 vCPU, 6 GiB RAM (8 GiB until 2026-12-10; used about 1.7), 80 GiB disk | `10.10.10.201` (NAT on `vmbr0`) | Isolated development VM for freelance client work |
@@ -143,7 +143,8 @@ answered SSH about 1 min 20 s later, nobody signed in).
 
 - Cluster-wide root `authorized_keys` (`/etc/pve/priv/authorized_keys`) holds
   only the two node keys and the operator keys of the Mac mini and WSL.
-- Proxmox has a single user, `root@pam`.
+- Proxmox users: `root@pam`, and `monitor@pve` (role `PVEAuditor` on `/`, read-only), used by the
+  EmpireMonitor Mac app to read node and guest status.
 - SSH is key-only on the Proxmox nodes, Fedora, CT 110, and VMs 130 and 201
   (`/etc/ssh/sshd_config.d/10-key-only.conf`: `PasswordAuthentication no`,
   `KbdInteractiveAuthentication no`, `PermitRootLogin prohibit-password`).
@@ -187,7 +188,9 @@ filesystems clean with `/home/dev` in 927 s (10 GB over NFS at 100 Mb/s).
 VMs 140 and 202 added after a manual run on 2026-12-11: VM 140 2 filesystems
 clean (hostname `homeassistant`) in 73 s, VM 202 2 filesystems clean in 68 s.
 Run of the installed timer service the same day: 49 s, 209 s and 855 s, all
-passed, both heartbeats recorded.
+passed. The asus-pve heartbeat was recorded; beelink's was refused (`heartbeat NOT
+recorded`, HTTP 404: the job was not yet in the monitor). `restore-drill-beelink` is
+in the monitor's targets now; the first recorded beelink run is due 2027-01-06.
 
 **Weekly expiry check (from 2026-12-07):** `expiry-check.timer` on beelink
 (Monday 09:00 Asia/Bangkok) looks up domain expiry (RDAP), the live TLS
@@ -235,7 +238,9 @@ Other backups:
   Google Drive. See [platform-config-backup](platform-config-backup/).
 - `msi-desktop-wsl-ubuntu` home directory → restic repository on beelink
   (`/mnt/backup-vzdump/wsl-restic`, SFTP as a dedicated `wslbackup` user that
-  is limited to `internal-sftp` and one restricted key). A systemd user timer
+  is limited to `internal-sftp` and one restricted key, accepted only from WSL's
+  Tailscale address 100.71.56.105 since 2026-12-11; if that address changes, update
+  `from=` in `~wslbackup/.ssh/authorized_keys`). A systemd user timer
   runs `~/.local/bin/wsl-backup` nightly at 02:30 (catch-up if missed); caches,
   `node_modules`, virtualenvs, and build output are excluded. Retention: 7
   daily, 4 weekly, 6 monthly; prune and `restic check` run on Sundays. Each run
