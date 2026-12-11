@@ -1459,6 +1459,9 @@ def main():
     if len(sys.argv) >= 2 and sys.argv[1] == "qc":
         __import__("prod_qc").cli(sys.argv[2:])
         return
+    if len(sys.argv) >= 2 and sys.argv[1] == "selftest":
+        __import__("prod_selftest").cli(sys.argv[2:])
+        return
     if len(sys.argv) >= 2 and sys.argv[1] == "score":
         __import__("prod_score").cli(sys.argv[2:])
         return

@@ -1,0 +1,235 @@
+"""prod-ai selftest: run the quick tools on small made-up files to see that they
+still work, after prod update or a driver or package change.
+
+  prod-ai selftest [ONLY=a,b] [KEEP=1]       (from the Mac: prod selftest)
+
+The files are made in a temporary folder: two 4 s test videos with a tone, one
+with a subtitle file, a logo, a photo, three drawings and a click track. Each
+tool runs as a job would (prod-ai, the same libraries and settings) and passes
+when it ends without an error and writes the files it should. qc then checks
+the levelled videos. The GPU check only asks the libraries whether they see the
+card; no model is loaded, so it does not need the GPU queue.
+
+The tools that load big models (Whisper, SDXL, Wan, ...) are not run: they take
+minutes each. About 2 minutes in all on the CPU.
+
+Settings:
+  ONLY=loudness,grade   only these checks (names as in the table)
+  KEEP=1                keep the folder with the inputs and results
+Exit 1 when a check fails.
+"""
+
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+PROD_AI = pathlib.Path.home() / ".local/bin/prod-ai"
+TIMEOUT = 300  # seconds a tool may take
+
+# name, input folder, settings, files it must write (globs)
+CHECKS = [
+    ("loudness", "vid", {}, ["a_loud.mp4", "b_loud.mp4"]),
+    ("stable", "vid", {}, ["a_stable.mp4", "a_compare.mp4"]),
+    ("grade", "vid", {"LUT": "film"}, ["a_graded.mp4", "a_grade.cube", "grade.jpg"]),
+    ("reframe", "vid", {}, ["a_9x16.mp4"]),
+    ("blur", "vid", {}, ["a_blur.mp4", "a_check.jpg"]),
+    ("thumb", "vid", {"TITLE": "ทดสอบ"}, ["a_thumb1.jpg"]),
+    ("screen", "vid", {}, ["a_screen.mp4", "a_zooms.txt"]),
+    ("assemble", "vid", {"TITLE": "ทดสอบ"}, ["*_edit.mp4", "chapters.txt"]),
+    ("captions", "cap", {}, ["a_captions.mp4"]),
+    ("beatcut", "beat", {"TRACK": "song.wav", "LENGTH": "6"}, ["*_beatcut.mp4"]),
+    ("vector", "img", {}, ["logo.svg", "logo.pdf"]),
+    ("lineart", "img", {}, ["logo_lineart.png"]),
+    ("print", "img", {}, ["logo_print.pdf", "logo_proof.jpg"]),
+    ("layout", "img", {"TITLE": "ทดสอบ"}, ["*_post.jpg"]),
+    ("mockup", "img", {"ON": "mug"}, ["logo_mug.jpg"]),
+    ("animate", "anim", {"FPS": "6"}, ["*.mp4", "*.gif"]),
+]
+EXTRA = ["qc", "gpu"]  # checks that are not a tool run
+
+
+def ff(*args):
+    subprocess.run(
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *args], check=True
+    )
+
+
+def make_inputs(base):
+    for d in ("vid", "cap", "img", "beat", "anim"):
+        (base / d).mkdir()
+    for name, hz in (("a", 440), ("b", 660)):
+        ff("-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=4",
+           "-f", "lavfi", "-i", f"sine=f={hz}:d=4",
+           "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
+           str(base / "vid" / f"{name}.mp4"))  # fmt: skip
+    shutil.copy(base / "vid/a.mp4", base / "cap/a.mp4")
+    (base / "cap/a.srt").write_text(
+        "1\n00:00:00,200 --> 00:00:01,800\nสวัสดีครับ\n\n"
+        "2\n00:00:02,000 --> 00:00:03,800\nthis is a test\n",
+        encoding="utf-8",
+    )
+    for name in ("a", "b"):
+        shutil.copy(base / f"vid/{name}.mp4", base / f"beat/{name}.mp4")
+    ff("-f", "lavfi", "-i", "sine=f=880:d=20",
+       "-af", "volume='if(lt(mod(t,0.5),0.06),1,0.05)':eval=frame",
+       "-ar", "48000", str(base / "beat/song.wav"))  # fmt: skip
+    ff("-f", "lavfi",
+       "-i", "color=white:s=800x800,drawbox=x=200:y=200:w=400:h=400:color=black:t=fill",
+       "-frames:v", "1", str(base / "img/logo.png"))  # fmt: skip
+    ff("-f", "lavfi", "-i", "testsrc=s=1200x900", "-frames:v", "1",
+       str(base / "img/photo.jpg"))  # fmt: skip
+    for k in (1, 2, 3):
+        ff("-f", "lavfi",
+           "-i", f"color=white:s=400x400,drawbox=x={k * 60}:y=150:w=100:h=100:color=black:t=fill",
+           "-frames:v", "1", str(base / f"anim/d{k}.png"))  # fmt: skip
+
+
+def last_line(text):
+    lines = [x for x in text.strip().splitlines() if x.strip()]
+    return lines[-1][:140] if lines else ""
+
+
+def run_tool(base, name, folder, env, want):
+    out = base / f"out_{name}"
+    out.mkdir()
+    log = base / f"{name}.log"
+    t0 = time.time()
+    try:
+        p = subprocess.run(
+            [str(PROD_AI), name, str(base / folder), str(out)],
+            env={**os.environ, **env},
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=TIMEOUT,
+        )
+    except subprocess.TimeoutExpired:
+        return False, time.time() - t0, f"no result after {TIMEOUT}s"
+    log.write_text(p.stdout + p.stderr)
+    took = time.time() - t0
+    if p.returncode:
+        return False, took, f"exit {p.returncode}: {last_line(p.stderr or p.stdout)}"
+    missing = [g for g in want if not any(f.stat().st_size for f in out.glob(g))]
+    if missing:
+        return False, took, f"missing {', '.join(missing)}"
+    files = sum(1 for f in out.iterdir() if f.is_file())
+    return True, took, f"{files} file(s)"
+
+
+def run_qc(base):
+    """The levelled videos must pass qc's loudness and peak checks."""
+    src = base / "out_loudness"
+    if not any(src.glob("*.mp4")):
+        return False, 0.0, "no levelled videos (loudness failed)"
+    t0 = time.time()
+    p = subprocess.run(
+        [str(PROD_AI), "qc", str(src)],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    text = p.stdout + p.stderr
+    (base / "qc.log").write_text(text)
+    bad = [x.strip() for x in text.splitlines() if "FAIL" in x and "LUFS" in x]
+    bad += [x.strip() for x in text.splitlines() if "FAIL" in x and "dBTP" in x]
+    if "file(s):" not in text:
+        return False, time.time() - t0, last_line(text) or f"exit {p.returncode}"
+    if bad:
+        return False, time.time() - t0, bad[0][:140]
+    return True, time.time() - t0, last_line(text)
+
+
+GPU_PROBE = r"""
+import ctranslate2, onnxruntime, torch
+print("torch", torch.cuda.is_available(), torch.cuda.get_device_name(0) if torch.cuda.is_available() else "")
+print("ctranslate2", ctranslate2.get_cuda_device_count())
+print("onnxruntime", "CUDAExecutionProvider" in onnxruntime.get_available_providers())
+"""
+
+
+def run_gpu(base):
+    """The card as Whisper (ctranslate2), rembg (onnxruntime) and torch see it,
+    with the CUDA libraries prod-ai puts on the path."""
+    t0 = time.time()
+    venv = pathlib.Path.home() / ".local/share/prod/ai-venv/bin/python"
+    site = subprocess.run(
+        [str(venv), "-c", "import sysconfig; print(sysconfig.get_paths()['purelib'])"],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()  # fmt: skip
+    libs = ":".join(str(p) for p in pathlib.Path(site, "nvidia").glob("*/lib"))
+    env = {**os.environ, "LD_LIBRARY_PATH": libs}
+    p = subprocess.run(
+        [str(venv), "-c", GPU_PROBE], env=env, check=False, capture_output=True, text=True,
+        timeout=120,
+    )  # fmt: skip
+    text = p.stdout + p.stderr
+    (base / "gpu.log").write_text(text)
+    seen = dict(line.split(" ", 1) for line in p.stdout.splitlines() if " " in line)
+    problems = []
+    if not seen.get("torch", "").startswith("True"):
+        problems.append("torch sees no GPU")
+    if seen.get("ctranslate2", "0").strip() in ("", "0"):
+        problems.append("Whisper (ctranslate2) sees no GPU")
+    if seen.get("onnxruntime", "").strip() != "True":
+        problems.append("onnxruntime has no CUDA")
+    if p.returncode or problems:
+        why = "; ".join(problems) or last_line(text)
+        return False, time.time() - t0, why
+    return True, time.time() - t0, seen["torch"].split(" ", 1)[-1].strip()
+
+
+def cli(argv):
+    for a in argv:
+        if "=" not in a:
+            sys.exit(__doc__)
+        k, v = a.split("=", 1)
+        os.environ[k] = v
+    names = [c[0] for c in CHECKS] + EXTRA
+    only = [x.strip() for x in os.environ.get("ONLY", "").split(",") if x.strip()]
+    unknown = [x for x in only if x not in names]
+    if unknown:
+        sys.exit(f"ONLY: unknown {', '.join(unknown)} (checks: {', '.join(names)})")
+    if "qc" in only and "loudness" not in only:
+        only.append("loudness")  # qc checks loudness's videos
+    keep = os.environ.get("KEEP", "0") == "1"
+    # the tools' own settings must not leak in from the caller
+    for k in ("ONLY", "KEEP", "LUFS", "TITLE", "TRACK", "LENGTH", "LUT", "ON", "FPS"):
+        os.environ.pop(k, None)
+    base = pathlib.Path(tempfile.mkdtemp(prefix="prod-selftest-"))
+    fails = 0
+    t_all = time.time()
+    try:
+        make_inputs(base)
+        steps = [(c[0], lambda c=c: run_tool(base, *c)) for c in CHECKS] + [
+            ("qc", lambda: run_qc(base)),
+            ("gpu", lambda: run_gpu(base)),
+        ]
+        for name, step in steps:
+            if only and name not in only:
+                continue
+            try:
+                ok, took, note = step()
+            except (OSError, ValueError, KeyError, subprocess.SubprocessError) as e:
+                # a broken check is a failed check
+                ok, took, note = False, 0.0, f"{type(e).__name__}: {e}"[:140]
+            fails += not ok
+            print(
+                f"{'ok  ' if ok else 'FAIL'} {name:9} {took:5.0f}s  {note}", flush=True
+            )
+    finally:
+        if keep or fails:
+            print(f"files and logs: {base}")
+        else:
+            shutil.rmtree(base, ignore_errors=True)
+    total = time.time() - t_all
+    if fails:
+        print(
+            f"{fails} check(s) failed in {total:.0f}s; see <name>.log in the folder above"
+        )
+        sys.exit(1)
+    print(f"all checks passed in {total:.0f}s")

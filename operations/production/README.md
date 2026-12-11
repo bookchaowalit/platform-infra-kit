@@ -46,6 +46,7 @@ prod run <job> <job-name> [KEY=VALUE...] [--first|--night|--at HH:MM]
 prod versions [project[/shot]]      # projects, shots and versions on WSL
 prod check                          # do the tools on WSL and this Mac match main? (changes nothing)
 prod update                         # install main's tools on WSL and this Mac where they differ
+prod selftest                       # do the quick tools still work? (made-up files, about 2 min)
 prod status                         # running and uploading jobs (frames, samples), the queue in start order, scheduled jobs
 prod log <job-name>                 # job log so far
 prod howto [job|tool|--list]        # how to do the job by hand in an app (Thai; HOWTO.md)
@@ -2820,7 +2821,15 @@ verified against the vendor's published SHA-256 lists), not apt packages.
 
 After a merge, `prod update` on the Mac installs what changed on WSL and the
 Mac from main (`prod check` first to see it); then `ai-setup` on WSL if it
-says so. The first time, or by hand, from this folder:
+says so. `prod selftest` then runs 16 quick tools (loudness, stable, grade,
+reframe, blur, thumb, screen, assemble, captions with a pushed `.srt`,
+beatcut, vector, lineart, print, layout, mockup, animate) on small made-up
+files in a temporary folder, checks the levelled videos with qc, and asks
+torch, Whisper (ctranslate2) and onnxruntime whether they see the GPU with
+the CUDA libraries `prod-ai` sets. Each check prints ok or FAIL with its
+time; a failure keeps the folder with a `<name>.log` per tool. The tools
+that load big models are left out (minutes each). `ONLY=grade,qc` runs some
+checks, `KEEP=1` keeps the folder. The first time, or by hand, from this folder:
 
 ```bash
 install -m 755 wsl/prod-install wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-music wsl/prod-footage wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/prod-post wsl/prod-gallery wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
