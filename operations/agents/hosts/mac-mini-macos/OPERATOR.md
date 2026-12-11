@@ -204,6 +204,9 @@ arrow, the screen on a background; an edited `<name>_zooms.txt` pushed back chan
 `prod ai autoedit <project> [SKIP=music] [ASPECT=9:16] [MOOD=..] [STYLE=..]` makes a talking video
 ready to post in one job: studio sound, pauses cut, 9:16 on the faces, captions, post text, music
 (with a track), qc; `prod post <project>/autoedit --posttext <project>/autoedit` posts it.
+`prod ai article <project> [TEXT_LANG=th] [LENGTH=short|medium|long] [BRIEF='..']` writes a blog
+article (Markdown and HTML, pictures from the video, SEO details) and a newsletter email from what
+is said in a video or recording (offline); `article.txt` lists numbers that were never said.
 `prod gen <project> 'prompt' [COUNT=4] [ASPECT=1:1|16:9|9:16|4:5] [SEED=n]` makes new
 pictures from a prompt (Stable Diffusion XL on the GPU; a Thai prompt is put into English
 first), PNGs with the prompt and seed in `gen.txt`.

@@ -156,6 +156,10 @@
                                   jumpcut, reframe, captions, posttext, music, qc
                                   (prod_autoedit.py; STEPS, SKIP, <STEP>_<KEY>, and
                                   every setting of those tools)
+  prod-ai article <input> <out>   a blog article (Markdown and HTML, pictures from the
+                                  video, SEO details) and a newsletter from what is said
+                                  (prod_article.py; TEXT_LANG, BRIEF, TONE, LENGTH, KIND,
+                                  WITH_PICTURES, SUB_LANG, MODEL)
   prod-ai musiclib [...]          the music library (prod-music)
   prod-ai footagelib [...]        the footage library (prod-footage): add, find
                                   by words (Thai or English), use in a project
@@ -1448,6 +1452,7 @@ TOOLS = {
     "beatcut": lambda src, out: __import__("prod_beatcut").beatcut(src, out),
     "screen": lambda src, out: __import__("prod_screen").screen(src, out),
     "autoedit": lambda src, out: __import__("prod_autoedit").autoedit(src, out),
+    "article": lambda src, out: __import__("prod_article").article(src, out),
 }
 
 
@@ -1494,6 +1499,7 @@ def main():
         "jumpcut",
         "text",
         "broll",
+        "article",
     ):
         import onnxruntime  # used by rembg and by Whisper's voice detection
 
