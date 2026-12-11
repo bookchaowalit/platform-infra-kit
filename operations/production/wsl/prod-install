@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""prod-install: are the prod tools on this machine the ones on main?
+
+  prod-install            check only: list what differs from origin/main
+  prod-install --yes      install what differs (the old copies are kept)
+  prod-install --mac -    also compare the Mac's prod (on stdin) with mac/prod
+  prod-install --print-mac  print main's mac/prod (prod update installs it)
+
+Reads the files from origin/main of the platform-infra-kit clone (after a
+fetch), not from its working folder, so work in progress there never counts.
+Installs as the README's Install section does:
+
+  wsl/<name> (no extension)   ~/.local/bin/<name>              755
+  wsl/*.py, wsl/gallery.html  ~/.local/share/prod/             644 (not *_test.py)
+  wsl/mockups/*               ~/.local/share/prod/mockups/     644
+  wsl/jobs/*.sh               ~/.local/share/prod/jobs/        755
+  wsl/systemd/*               ~/.config/systemd/user/          644 (then daemon-reload)
+
+Replaced files go to ~/.local/state/prod/install-backup-<time>/ first. It
+does not run ai-setup (long; it installs models): when ai-setup changed it
+says so. Exit 0 when all match, 1 when something differs (check only).
+"""
+
+import datetime
+import os
+import pathlib
+import subprocess
+import sys
+
+HOME = pathlib.Path.home()
+CLONE = pathlib.Path(
+    os.environ.get(
+        "PROD_REPO",
+        HOME / "code/bookchaowalit-empire/repositories/github/bookchaowalit/"
+        "public/book-apps/tools/platform-infra-kit",
+    )
+)
+REF = "origin/main"
+BASE = "operations/production"
+BIN = HOME / ".local/bin"
+SHARE = HOME / ".local/share/prod"
+UNITS = HOME / ".config/systemd/user"
+
+
+def git(*args, binary=False):
+    r = subprocess.run(
+        ["git", "-C", str(CLONE), *args], capture_output=True, check=False
+    )
+    if r.returncode:
+        sys.exit(f"git {' '.join(args)}: {r.stderr.decode(errors='replace').strip()}")
+    return r.stdout if binary else r.stdout.decode()
+
+
+def target(rel):
+    """Where a repository file is installed, and its mode; None: not installed."""
+    p = pathlib.PurePosixPath(rel)
+    parts = p.parts
+    if parts[0] != "wsl" or "__pycache__" in parts:
+        return None
+    if len(parts) == 2:
+        name = parts[1]
+        if name.endswith("_test.py"):
+            return None  # tests stay in the repository
+        if name.endswith(".py") or name == "gallery.html":
+            return SHARE / name, 0o644
+        if "." not in name:
+            return BIN / name, 0o755
+        return None
+    if parts[1] == "mockups" and len(parts) == 3:
+        return SHARE / "mockups" / parts[2], 0o644
+    if parts[1] == "jobs" and len(parts) == 3 and parts[2].endswith(".sh"):
+        return SHARE / "jobs" / parts[2], 0o755
+    if parts[1] == "systemd" and len(parts) == 3:
+        return UNITS / parts[2], 0o644
+    return None
+
+
+def main(argv):
+    install = "--yes" in argv
+    mac = None
+    if "--mac" in argv:
+        i = argv.index("--mac")
+        if i + 1 >= len(argv):
+            sys.exit("--mac needs a file")
+        mac = argv[i + 1]
+    if not (CLONE / ".git").exists():
+        sys.exit(f"no clone at {CLONE} (set PROD_REPO)")
+    subprocess.run(["git", "-C", str(CLONE), "fetch", "-q", "origin"], check=False)
+    if "--print-mac" in argv:
+        sys.stdout.buffer.write(git("show", f"{REF}:{BASE}/mac/prod", binary=True))
+        return 0
+    commit = git("log", "-1", "--format=%h %cs %s", REF).strip()
+    files = [
+        ln.split("\t", 1)[1]
+        for ln in git("ls-tree", "-r", REF, "--", f"{BASE}/wsl").splitlines()
+    ]
+    same, differ, missing = [], [], []
+    plan = []
+    for path in files:
+        rel = path[len(BASE) + 1 :]
+        t = target(rel)
+        if t is None:
+            continue
+        dest, mode = t
+        data = git("show", f"{REF}:{path}", binary=True)
+        if not dest.exists():
+            missing.append(dest)
+            plan.append((dest, mode, data))
+        elif dest.read_bytes() != data:
+            differ.append(dest)
+            plan.append((dest, mode, data))
+        else:
+            same.append(dest)
+    mac_state = None
+    if mac is not None:
+        want = git("show", f"{REF}:{BASE}/mac/prod", binary=True)
+        have = sys.stdin.buffer.read() if mac == "-" else pathlib.Path(mac).read_bytes()
+        mac_state = "same" if have == want else "differs"
+
+    def short(p):
+        return "~/" + str(p.relative_to(HOME))
+
+    print(f"main: {commit}")
+    print(f"{len(same)} file(s) match main")
+    for p in differ:
+        print(f"differs  {short(p)}")
+    for p in missing:
+        print(f"missing  {short(p)}")
+    if mac_state:
+        print(f"Mac prod: {mac_state}")
+    if not plan:
+        return 0 if mac_state != "differs" else 1
+    if not install:
+        print("prod-install --yes installs these (the old copies are kept)")
+        return 1
+
+    stamp = datetime.datetime.now().strftime("%Y%m%d%H%M%S")
+    backup = HOME / f".local/state/prod/install-backup-{stamp}"
+    for dest, mode, data in plan:
+        if dest.exists():
+            keep = backup / dest.relative_to(HOME)
+            keep.parent.mkdir(parents=True, exist_ok=True)
+            keep.write_bytes(dest.read_bytes())
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dest.with_name(dest.name + ".new")
+        tmp.write_bytes(data)
+        tmp.chmod(mode)
+        tmp.replace(dest)
+    link = BIN / "art-render"
+    if not link.exists():
+        link.symlink_to("prod-run")
+    print(f"installed {len(plan)} file(s)")
+    if backup.exists():
+        print(f"old copies: {short(backup)}")
+    if any(dest.parent == UNITS for dest, _, _ in plan):
+        subprocess.run(["systemctl", "--user", "daemon-reload"], check=False)
+        print("systemd units changed: daemon-reload done")
+    if any(dest.name == "ai-setup" for dest, _, _ in plan):
+        print("ai-setup changed: run ai-setup to install new models or venvs")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -29,6 +29,12 @@
 #                                          the frames done, renders the rest, then the video
 #   prod versions [<project>[/<shot>]]     projects, shots and their versions
 # A job is YYYY-MM-DD/name, project/shot/v002, or project/shot (= its latest version).
+#   prod check                             are the prod tools on WSL and this Mac the
+#                                          ones on main? (lists what differs; changes
+#                                          nothing)
+#   prod update                            install main's prod tools on WSL and this
+#                                          Mac where they differ; old copies are kept
+#                                          (~/.local/state/prod/install-backup-<time>/)
 #   prod status                            jobs running or uploading (frames and samples
 #                                          done), the queue in start order, scheduled jobs
 #   prod log <job-name>                    show the job's log so far
@@ -908,6 +914,23 @@ HOOK
     ssh "$HOST" "~/.local/bin/prod-brand $brand$settings" ;;
   status)
     ssh "$HOST" "~/.local/bin/prod-status" ;;
+  check)
+    self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+    ssh "$HOST" "~/.local/bin/prod-install --mac -" < "$self" ;;
+  update)
+    self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+    ssh "$HOST" "~/.local/bin/prod-install --yes" || exit 1
+    new="$(mktemp "${self}.XXXXXX")"
+    ssh "$HOST" "~/.local/bin/prod-install --print-mac" > "$new" && [ -s "$new" ] && bash -n "$new" \
+      || { rm -f "$new"; echo "could not read mac/prod from main" >&2; exit 1; }
+    if cmp -s "$new" "$self"; then
+      rm -f "$new"; echo "Mac prod: same as main"
+    else
+      keep="$HOME/.local/state/prod/install-backup-$(date +%Y%m%d%H%M%S)"
+      mkdir -p "$keep" && cp -p "$self" "$keep/prod"
+      chmod 755 "$new" && mv "$new" "$self"  # a new file: this running copy is not overwritten
+      echo "Mac prod: installed from main (old copy: ${keep/#"$HOME"/~}/prod)"
+    fi ;;
   cancel)
     job="${1:?usage: prod cancel <job-name>}"
     check_name "$job"

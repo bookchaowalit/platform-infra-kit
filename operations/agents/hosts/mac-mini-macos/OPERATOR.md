@@ -212,7 +212,9 @@ v002 ...; `prod versions`); `prod pull acme/poster` takes the latest and
 `prod share acme/poster --compare prev` compares it with the one before.
 `prod resume [job]` continues a stopped `.blend` animation from the last
 finished frame; the failure alert gives the exact command.
-Every job uploads to the private R2 bucket `art-renders`. How-to, tools and
+Every job uploads to the private R2 bucket `art-renders`. After merging a prod change,
+`prod update` installs main's tools on WSL and this Mac where they differ (old copies
+kept); `prod check` only shows what differs. How-to, tools and
 example jobs: `platform-infra-kit` repo, `operations/production/README.md`.
 
 ## Exceptions to the hub rules on this Mac
