@@ -426,6 +426,9 @@
 #   prod post stats [--days N] [<post-id>] views, likes, comments and shares of published
 #                                          posts, with the change since the last check
 #   prod post auth meta|youtube|tiktok     connect an account (the owner types it)
+#   prod connect                           a page in the browser to connect Instagram + a
+#                                          Facebook Page, YouTube and TikTok with buttons
+#                                          (app keys typed into the page; Ctrl-C to stop)
 # Transfers go over SSH (alias wsl); no cloud keys are kept on the Mac.
 set -euo pipefail
 HOST="${PROD_HOST:-wsl}"
@@ -1168,7 +1171,13 @@ EOF
         ssh "$HOST" "~/.local/bin/prod-post cancel $id" ;;
       auth)
         case "${2:-}" in
-          meta) ssh -t "$HOST" "~/.local/bin/prod-post auth meta" ;;
+          meta)
+            page=""
+            if [ "${3:-}" = --page ]; then
+              [[ "${4:-}" =~ ^[0-9]+$ ]] || { echo "--page takes the Page id the error lists" >&2; exit 2; }
+              page=" --page $4"
+            fi
+            ssh -t "$HOST" "~/.local/bin/prod-post auth meta$page" ;;
           youtube) ssh -t -L 8765:127.0.0.1:8765 "$HOST" "~/.local/bin/prod-post auth youtube" ;;
           tiktok) ssh -t -L 8766:127.0.0.1:8766 "$HOST" "~/.local/bin/prod-post auth tiktok" ;;
           *) echo "usage: prod post auth meta|youtube|tiktok" >&2; exit 2 ;;
@@ -1207,6 +1216,26 @@ EOF
           if [ "$ans" = yes ]; then send --yes; else echo "not sent"; fi
         fi ;;
     esac ;;
+  connect)
+    key="$(openssl rand -hex 24)" fwd=()
+    for port in 8767 8765 8766; do
+      if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
+        case "$port" in
+          8767) echo "port 8767 is busy on this Mac (another prod connect?)" >&2; exit 1 ;;
+          8765) echo "note: port 8765 is busy on this Mac, so YouTube cannot connect this time" >&2 ;;
+          8766) echo "note: port 8766 is busy on this Mac, so TikTok cannot connect this time" >&2 ;;
+        esac
+      else
+        fwd+=(-L "$port:127.0.0.1:$port")
+      fi
+    done
+    ( for _ in $(seq 1 30); do
+        sleep 1
+        if curl -s -o /dev/null "http://localhost:8767/x"; then
+          open "http://localhost:8767/?k=$key"; exit 0
+        fi
+      done ) &
+    ssh -t -o ExitOnForwardFailure=yes "${fwd[@]}" "$HOST" "~/.local/bin/prod-connect $key" ;;
   howto)
     arg="${1:-}"
     if [ "$arg" = --list ]; then

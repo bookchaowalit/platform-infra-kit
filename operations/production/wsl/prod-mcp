@@ -1,0 +1,371 @@
+#!/usr/bin/env python3
+"""MCP server for prod's social posting, so any Claude session can plan, send and
+follow posts on Instagram, a Facebook Page, YouTube and TikTok through prod-post.
+
+It speaks MCP over stdio (newline-delimited JSON-RPC 2.0), standard library only.
+Register it on the Mac once:
+
+  claude mcp add --scope user prod -- ssh -T -o BatchMode=yes wsl '~/.local/bin/prod-mcp'
+
+Tools:
+  prod_channels      which accounts are connected
+  prod_jobs          social jobs that can be posted, with their files
+  prod_post_plan     what a post would send where; nothing is sent; returns a plan_id
+  prod_post_send     send exactly a plan made in the last 30 minutes (needs --now or --at)
+  prod_post_list     recent and waiting posts
+  prod_post_stats    views, likes, comments and shares
+  prod_post_cancel   drop the parts of a post that have not gone out
+
+Publishing is the owner's call: a plan must be shown to the owner and sent only after
+their explicit yes. Connecting an account (prod post auth ...) stays in a terminal,
+because the owner types the sign-in. Nothing secret passes through here.
+"""
+
+import hashlib
+import json
+import os
+import re
+import secrets
+import subprocess
+import sys
+import time
+
+HOME = os.path.expanduser("~")
+POST_BIN = os.environ.get("PROD_POST_BIN", f"{HOME}/.local/bin/prod-post")
+VERSIONS_BIN = os.environ.get("PROD_VERSIONS_BIN", f"{HOME}/.local/bin/prod-versions")
+RENDERS = os.path.expanduser(os.environ.get("PROD_ROOT", "~/art") + "/renders")
+PLANS = os.environ.get("PROD_MCP_STATE", f"{HOME}/.local/state/prod/mcp-plans")
+PLAN_TTL = 30 * 60
+TIMEOUT = 15 * 60
+PART = r"[a-z0-9][a-z0-9._-]*"
+SHORT_JOB = re.compile(rf"^{PART}(/{PART}(/v\d{{3,}})?)?$|^\d{{4}}-\d{{2}}-\d{{2}}/{PART}$")
+FILE_RE = re.compile(r"^(?P<stem>.+)_(?P<fmt>9x16|1x1|4x5|16x9)\.(?P<ext>mp4|jpg)$")
+PLATFORMS = {"ig", "instagram", "fb", "facebook", "yt", "youtube", "tt", "tiktok"}
+PROTOCOL = "2025-06-18"
+
+INSTRUCTIONS = (
+    "Posts prod social jobs to Instagram, a Facebook Page, YouTube and TikTok. "
+    "Publishing is the owner's call: call prod_post_plan, show the owner the whole plan "
+    "(files, platforms, time, caption), and call prod_post_send only after the owner "
+    "says yes to that plan. A plan sends nothing. Connecting an account is done by the "
+    "owner in a terminal (prod post auth meta|youtube|tiktok); never ask for keys or tokens."
+)
+
+STR = {"type": "string"}
+BOOL = {"type": "boolean"}
+POST_ARGS = {
+    "job": {
+        "type": "string",
+        "description": "Project (its latest social job), project/social, "
+        "project/social/v002, or YYYY-MM-DD/name",
+    },
+    "to": {
+        "type": "string",
+        "description": "Platforms, comma-separated: ig, fb, yt, tiktok "
+        "(default: every connected one)",
+    },
+    "file": {"type": "string", "description": "Which source when the job holds several (its stem)"},
+    "caption": {"type": "string", "description": "Post text (one caption for all platforms)"},
+    "posttext": {
+        "type": "string",
+        "description": "Instead of caption: each platform its own text from a prod ai "
+        "posttext job (project/posttext)",
+    },
+    "title": {"type": "string", "description": "YouTube title (default: first caption line)"},
+    "thumb": {"type": "string", "description": "YouTube thumbnail number, or JOB:N"},
+    "at": {"type": "string", "description": "Publish at 'YYYY-MM-DD HH:MM', Bangkok time"},
+    "now": {"type": "boolean", "description": "Publish at once when sent"},
+    "private": {"type": "boolean", "description": "YouTube private, TikTok only me"},
+    "ai": {"type": "boolean", "description": "Label as AI-generated / altered content"},
+}
+
+TOOLS = [
+    {
+        "name": "prod_channels",
+        "description": "Which social accounts prod can post to, or what is missing.",
+        "inputSchema": {"type": "object", "properties": {}},
+        "annotations": {"readOnlyHint": True},
+    },
+    {
+        "name": "prod_jobs",
+        "description": "Social jobs on WSL that can be posted (made with prod social), "
+        "newest first, with each version's files.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"project": {"type": "string", "description": "Only this project"}},
+        },
+        "annotations": {"readOnlyHint": True},
+    },
+    {
+        "name": "prod_post_plan",
+        "description": "Show what a post would send where, with the checks of each platform. "
+        "Sends nothing. Returns a plan_id for prod_post_send when 'now' or 'at' is given "
+        "and the plan has no problems.",
+        "inputSchema": {"type": "object", "properties": POST_ARGS, "required": ["job"]},
+        "annotations": {"readOnlyHint": True},
+    },
+    {
+        "name": "prod_post_send",
+        "description": "Send a plan from prod_post_plan (made in the last 30 minutes), "
+        "exactly as planned. Only after the owner said yes to that plan.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"plan_id": {"type": "string"}},
+            "required": ["plan_id"],
+        },
+        "annotations": {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": True},
+    },
+    {
+        "name": "prod_post_list",
+        "description": "Recent and waiting posts with their state and links.",
+        "inputSchema": {"type": "object", "properties": {"days": {"type": "integer"}}},
+        "annotations": {"readOnlyHint": True},
+    },
+    {
+        "name": "prod_post_stats",
+        "description": "Views, likes, comments and shares of published posts, with the "
+        "change since the last check.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"days": {"type": "integer"}, "post_id": STR},
+        },
+        "annotations": {"readOnlyHint": True},
+    },
+    {
+        "name": "prod_post_cancel",
+        "description": "Drop the parts of a post that have not gone out yet.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"post_id": STR},
+            "required": ["post_id"],
+        },
+        "annotations": {"readOnlyHint": False, "destructiveHint": True},
+    },
+]
+
+
+class Refused(Exception):
+    pass
+
+
+def run(cmd, stdin=None):
+    try:
+        p = subprocess.run(
+            cmd, input=stdin, capture_output=True, text=True, timeout=TIMEOUT
+        )
+    except FileNotFoundError:
+        raise Refused(f"{cmd[0]} is not installed (prod update installs it)")
+    except subprocess.TimeoutExpired:
+        raise Refused(f"{os.path.basename(cmd[0])} took longer than {TIMEOUT // 60} min")
+    out = (p.stdout + ("\n" + p.stderr if p.stderr.strip() else "")).strip()
+    return p.returncode, out
+
+
+def resolve(job):
+    if not isinstance(job, str) or not job.strip():
+        raise Refused("job is needed")
+    job = job.strip().lower().replace("_", "-")
+    if "/" not in job:
+        job += "/social"
+    if not SHORT_JOB.match(job):
+        raise Refused(f"job must look like project, project/social or project/social/v002: {job}")
+    code, out = run([VERSIONS_BIN, "--resolve", job])
+    if code != 0 or not out:
+        raise Refused(out or f"no job {job} on WSL")
+    return out.splitlines()[-1].strip()
+
+
+def post_argv(a):
+    """prod-post arguments from tool arguments; caption goes on stdin."""
+    unknown = set(a) - set(POST_ARGS)
+    if unknown:
+        raise Refused(f"unknown arguments: {', '.join(sorted(unknown))}")
+    for k, v in a.items():
+        want = bool if POST_ARGS[k].get("type") == "boolean" else str
+        if not isinstance(v, want):
+            raise Refused(f"{k} must be a {want.__name__}")
+    if a.get("caption") and a.get("posttext"):
+        raise Refused("give caption or posttext, not both")
+    if a.get("at") and a.get("now"):
+        raise Refused("give at or now, not both")
+    if a.get("to"):
+        bad = [p for p in a["to"].replace(" ", "").split(",") if p and p not in PLATFORMS]
+        if bad:
+            raise Refused(f"unknown platforms: {', '.join(bad)} (ig, fb, yt, tiktok)")
+    argv = [resolve(a["job"])]
+    for k in ("to", "file", "title", "thumb", "posttext", "at"):
+        if a.get(k):
+            argv += [f"--{k}", a[k].strip() if k != "title" else a[k]]
+    for k in ("now", "private", "ai"):
+        if a.get(k):
+            argv.append(f"--{k}")
+    caption = a.get("caption")
+    if caption:
+        argv += ["--caption-file", "-"]
+    return argv, caption
+
+
+def plan_path(pid):
+    if not re.fullmatch(r"[0-9a-f]{16}", pid or ""):
+        raise Refused("plan_id: as prod_post_plan returned it")
+    return os.path.join(PLANS, pid + ".json")
+
+
+def tool_plan(a):
+    argv, caption = post_argv(a)
+    code, out = run([POST_BIN, *argv], stdin=caption)
+    if code != 0:
+        return out, True
+    if not (a.get("now") or a.get("at")):
+        return out + "\n\nTo send it, plan again with now or at.", False
+    os.makedirs(PLANS, mode=0o700, exist_ok=True)
+    for name in os.listdir(PLANS):  # drop stale plans
+        f = os.path.join(PLANS, name)
+        if time.time() - os.path.getmtime(f) > PLAN_TTL:
+            os.remove(f)
+    pid = secrets.token_hex(8)
+    plan = {"made": time.time(), "argv": argv, "caption": caption,
+            "digest": hashlib.sha256(out.encode()).hexdigest()}
+    fd = os.open(plan_path(pid), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(plan, f)
+    return (
+        out
+        + f"\n\nplan_id: {pid} (valid 30 min). Show this plan to the owner; "
+        "call prod_post_send with it only after their yes."
+    ), False
+
+
+def tool_send(a):
+    path = plan_path(a.get("plan_id"))
+    try:
+        with open(path) as f:
+            plan = json.load(f)
+    except FileNotFoundError:
+        raise Refused("no such plan (sent already, or older than 30 min): make a new plan")
+    os.remove(path)  # one plan sends once
+    if time.time() - plan["made"] > PLAN_TTL:
+        raise Refused("the plan is older than 30 min: make a new plan and show it again")
+    code, out = run([POST_BIN, *plan["argv"], "--yes"], stdin=plan["caption"])
+    return out, code != 0
+
+
+def tool_jobs(a):
+    want = (a.get("project") or "").strip().lower().replace("_", "-")
+    rows = []
+    if os.path.isdir(RENDERS):
+        for project in os.listdir(RENDERS):
+            if want and project != want:
+                continue
+            social = os.path.join(RENDERS, project, "social")
+            if not os.path.isdir(social):
+                continue
+            for v in os.listdir(social):
+                d = os.path.join(social, v)
+                if not re.fullmatch(r"v\d{3,}", v) or not os.path.isdir(d):
+                    continue
+                files = sorted(f for f in os.listdir(d) if FILE_RE.match(f))
+                if files:
+                    rows.append((os.path.getmtime(d), f"{project}/social/{v}", files))
+    if not rows:
+        return "no social jobs" + (f" for {want}" if want else "") + \
+            " (make one with prod social <project>)", False
+    rows.sort(reverse=True)
+    lines = []
+    for t, job, files in rows[:30]:
+        lines.append(f"{job}  {time.strftime('%Y-%m-%d %H:%M', time.localtime(t))}")
+        lines += [f"  {f}" for f in files]
+    return "\n".join(lines), False
+
+
+def days_arg(a):
+    d = a.get("days", 30)
+    if not isinstance(d, int) or isinstance(d, bool) or not 1 <= d <= 365:
+        raise Refused("days: 1 to 365")
+    return str(d)
+
+
+def post_id(a, required):
+    pid = a.get("post_id")
+    if pid is None and not required:
+        return []
+    if not isinstance(pid, str) or not re.fullmatch(r"[0-9a-f]{8,16}", pid):
+        raise Refused("post_id: as prod_post_list shows it")
+    return [pid]
+
+
+def call_tool(name, a):
+    if not isinstance(a, dict):
+        raise Refused("arguments must be an object")
+    if name == "prod_channels":
+        code, out = run([POST_BIN, "channels"])
+        return out + "\n\nThe owner connects an account in a terminal: " \
+            "prod post auth meta|youtube|tiktok", code != 0
+    if name == "prod_jobs":
+        return tool_jobs(a)
+    if name == "prod_post_plan":
+        return tool_plan(a)
+    if name == "prod_post_send":
+        return tool_send(a)
+    if name == "prod_post_list":
+        code, out = run([POST_BIN, "list", "--days", days_arg(a)])
+        return out, code != 0
+    if name == "prod_post_stats":
+        code, out = run([POST_BIN, "stats", "--days", days_arg(a), *post_id(a, False)])
+        return out, code != 0
+    if name == "prod_post_cancel":
+        code, out = run([POST_BIN, "cancel", *post_id(a, True)])
+        return out, code != 0
+    raise Refused(f"no tool {name}")
+
+
+def handle(msg):
+    """One JSON-RPC message -> the reply, or None for a notification."""
+    mid = msg.get("id")
+    method = msg.get("method")
+    if mid is None:
+        return None
+    if method == "initialize":
+        asked = (msg.get("params") or {}).get("protocolVersion") or PROTOCOL
+        result = {
+            "protocolVersion": asked,
+            "capabilities": {"tools": {"listChanged": False}},
+            "serverInfo": {"name": "prod", "version": "1.0.0"},
+            "instructions": INSTRUCTIONS,
+        }
+    elif method == "ping":
+        result = {}
+    elif method == "tools/list":
+        result = {"tools": TOOLS}
+    elif method == "tools/call":
+        p = msg.get("params") or {}
+        try:
+            text, err = call_tool(p.get("name"), p.get("arguments") or {})
+        except Refused as e:
+            text, err = str(e), True
+        result = {"content": [{"type": "text", "text": text or "(no output)"}], "isError": err}
+    else:
+        return {"jsonrpc": "2.0", "id": mid,
+                "error": {"code": -32601, "message": f"no method {method}"}}
+    return {"jsonrpc": "2.0", "id": mid, "result": result}
+
+
+def main():
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            msg = json.loads(line)
+        except json.JSONDecodeError:
+            reply = {"jsonrpc": "2.0", "id": None,
+                     "error": {"code": -32700, "message": "not JSON"}}
+        else:
+            reply = handle(msg) if isinstance(msg, dict) else None
+        if reply is not None:
+            sys.stdout.write(json.dumps(reply, ensure_ascii=False) + "\n")
+            sys.stdout.flush()
+
+
+if __name__ == "__main__":
+    main()
