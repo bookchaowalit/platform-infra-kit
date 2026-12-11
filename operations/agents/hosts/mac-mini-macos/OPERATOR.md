@@ -318,6 +318,12 @@ decide. The same question asked again is shown, and so is every question after
 6 in one session. Off for a project: `env` `AUTO_DECIDE=off` in its
 `.claude/settings.json`, or a file `.claude/no-auto-decide`. Log:
 `~/.claude/state/ask-autodecide/log.jsonl`.
+Codex does the same with `~/.codex/hooks/ask_autodecide.py --codex` (its
+question tool `request_user_input`; log in `~/.codex/state/ask-autodecide/`;
+off file `.codex/no-auto-decide` too). Its destructive-command guard
+`~/.codex/hooks/infra_destructive_guard.py --codex` blocks such a command and
+has Codex show it to the owner, since a Codex hook cannot ask. Codex runs a
+new hook only after the owner trusts it in its hook review.
 
 Before deciding something for the owner, look up the facts that apply. Read
 only what the decision needs, not everything. Search first with the
