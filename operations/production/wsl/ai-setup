@@ -8,6 +8,8 @@
 #         ~/.local/share/prod/dub-venv  (Chatterbox Multilingual for dub; needs torch 2.6)
 #         ~/.local/share/prod/triposr   (TripoSR for model3d: source at a pinned commit)
 #         ~/.local/share/prod/triposr-venv (its venv: torch 2.6, transformers 4.44)
+#         ~/.local/share/prod/hunyuan3d (Hunyuan3D-2 for model3d ENGINE=hunyuan: its source
+#                                         at a pinned commit in src/, its .venv; torch 2.7)
 #         ~/.local/share/prod/acestep   (ACE-Step 1.5 for compose: its source at a pinned tag
 #                                         and the .venv its uv.lock makes; torch 2.10)
 #         ~/.local/share/prod/moss-sfx  (MOSS-SoundEffect v2.0 for prod sfx: its source at a
@@ -28,7 +30,9 @@
 #                                         lora: SDXL's fp16 files, fetched here, and that Qwen3-VL-2B;
 #                                         Sidon v0.1 for studio: 960 MB, on first use, pinned;
 #                                         UniRig skeleton and skin for prod rig: 5.8 GB, fetched
-#                                         here, pinned; Light-ASD for multicam: 4 MB, on first use,
+#                                         here, pinned; Hunyuan3D-2mini turbo for model3d
+#                                         ENGINE=hunyuan: 1.6 GB, fetched here, pinned;
+#                                         Light-ASD for multicam: 4 MB, on first use,
 #                                         pinned; MediaPipe face mesh for eyes: 5 MB, on first
 #                                         use, pinned)
 set -euo pipefail
@@ -47,6 +51,9 @@ TSR="$HOME/.local/share/prod/triposr"
 TSR_PY="$HOME/.local/share/prod/triposr-venv/bin/python"
 TSR_COMMIT="107cefdc244c39106fa830359024f6a2f1c78871"       # VAST-AI-Research/TripoSR
 TSR_MODEL_REV="5b521936b01fbe1890f6f9baed0254ab6351c04a"    # stabilityai/TripoSR
+HY="$HOME/.local/share/prod/hunyuan3d"
+HY_COMMIT="f8db63096c8282cb27354314d896feba5ba6ff8a"        # Tencent/Hunyuan3D-2
+HY_MODEL_REV="f90a0f7df7d5e6f71109cf333f6a95a0ae3194a6"     # tencent/Hunyuan3D-2mini
 DINO_REV="f205d5d8e640a89a2b8ef0369670dfc37cc07fc2"         # facebook/dino-vitb16 (config only)
 ACE="$HOME/.local/share/prod/acestep"
 ACE_TAG="v0.1.8"                                      # ACE-Step 1.5 source release
@@ -95,6 +102,12 @@ EOF
 import importlib.metadata as md
 import torch
 print("triposr         ", "transformers", md.version("transformers"), "torch", torch.__version__, "cuda", torch.cuda.is_available())
+EOF
+  PYTHONPATH="$HY/src" "$HY/.venv/bin/python" - <<'EOF' 2>/dev/null || echo "hunyuan3d        MISSING"
+import importlib.metadata as md
+import hy3dgen.shapegen  # noqa: F401
+import torch
+print("hunyuan3d       ", "transformers", md.version("transformers"), "torch", torch.__version__, "cuda", torch.cuda.is_available())
 EOF
   "$ACE/.venv/bin/python" - <<'EOF' 2>/dev/null || echo "acestep          MISSING"
 import importlib.metadata as md
@@ -195,6 +208,31 @@ snapshot_download("stabilityai/TripoSR", revision=sys.argv[2], local_dir=sys.arg
                   allow_patterns=["config.yaml", "model.ckpt"])
 snapshot_download("facebook/dino-vitb16", revision=sys.argv[3], local_dir=sys.argv[1] + "/dino-vitb16",
                   allow_patterns=["config.json"])
+EOF
+# model3d ENGINE=hunyuan: Hunyuan3D-2mini (Tencent Hunyuan 3D 2.0 Community License: not
+# for the EU, the UK or South Korea) makes the shape; only its shape model is used (the
+# texture model needs more than 6 GB). Its own .venv: newer transformers rename the image
+# encoder's weights, so 4.48 is pinned. The source is put on PYTHONPATH, not installed.
+[ -d "$HY/src/.git" ] || git clone -q https://github.com/Tencent/Hunyuan3D-2.git "$HY/src"
+git -C "$HY/src" cat-file -e "$HY_COMMIT^{commit}" 2>/dev/null || git -C "$HY/src" fetch -q origin
+git -C "$HY/src" -c advice.detachedHead=false checkout -q "$HY_COMMIT"
+HPY="$HY/.venv/bin/python"
+[ -x "$HPY" ] || uv venv -q --python 3.11 "$HY/.venv"
+uv pip install -q --python "$HPY" --index-url https://download.pytorch.org/whl/cu128 \
+  torch==2.7.1 torchvision==0.22.1
+uv pip install -q --python "$HPY" transformers==4.48.3 diffusers==0.32.2 "huggingface-hub<0.30" \
+  accelerate==1.16.0 einops==0.8.2 omegaconf==2.4.0 trimesh==5.2.4 pymeshlab==2025.7.post1 \
+  scikit-image==0.26.0 scipy==1.17.1 safetensors==0.8.0 opencv-python-headless pillow tqdm pyyaml
+"$HPY" - "$MODELS" "$HY_MODEL_REV" <<'EOF'
+import sys
+from huggingface_hub import snapshot_download
+# where hy3dgen looks first: $HY3DGEN_MODELS/tencent/Hunyuan3D-2mini/<subfolder>
+snapshot_download("tencent/Hunyuan3D-2mini", revision=sys.argv[2],
+                  local_dir=sys.argv[1] + "/hunyuan3d/tencent/Hunyuan3D-2mini",
+                  allow_patterns=["hunyuan3d-dit-v2-mini-turbo/config.yaml",
+                                  "hunyuan3d-dit-v2-mini-turbo/model.fp16.safetensors",
+                                  "hunyuan3d-vae-v2-mini-turbo/config.yaml",
+                                  "hunyuan3d-vae-v2-mini-turbo/model.fp16.safetensors"])
 EOF
 # compose: ACE-Step 1.5 (MIT). Its pins (torch 2.10, transformers < 4.58) clash with the
 # venvs above, so its own uv.lock makes its own .venv. Only the 2B turbo model, the VAE
