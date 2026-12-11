@@ -253,8 +253,10 @@
 #                                          (game engines, three.js, Blender, Unity),
 #                                          <name>_<move>.mp4, <name>_bones.jpg and rig.txt.
 #                                          About 3 min a model, then 2.5 min a motion.
-#                                          MOVE=idle|wiggle|hop (list), SECONDS=4,
-#                                          STRENGTH=1, SEED=<n> for another skeleton
+#                                          MOVE=idle|wiggle|hop|walk|run (list; walk and
+#                                          run need legs: two or four), SECONDS=4,
+#                                          STRENGTH=1, SEED=<n> for another skeleton,
+#                                          FACE=back|left|right when it faces wrong
 #   prod motion <project> [job-name] [KEY=VALUE...] [--first|--night|--at HH:MM]
 #                                          each pushed picture made to move: job
 #                                          <project>/motion. Default: the camera moves
