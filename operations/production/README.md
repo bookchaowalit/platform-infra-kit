@@ -1639,13 +1639,16 @@ prod rig fox MOVE=walk FACE=back                    # when it walks backwards
 - `walk` and `run` (`prod_rig_gait.py`): UniRig's bones have no names, so the
   skeleton is read from its shape. Chains of bones whose tip reaches the floor
   are legs; on two legs, chains from the upper body off to a side are arms;
-  chains behind the body are tails; the highest other chain is the head. Legs
+  chains behind the body are tails; the head is the highest other chain, or on
+  four legs the one that moves the most of the mesh (a raised tail can stand
+  higher than the head, but it is thin). Legs
   swing from the hip, the knee bends while the foot is off the floor, and the
   body bobs twice a step. Two legs step left, right with the arms swinging
   against them; four legs walk in the order a dog does (back left, front left,
   back right, front right) and run as a trot (diagonal pairs). Whole steps only,
   so the clip loops; the model stays on the spot (game engines move it). Forward
-  is the way the feet point, else away from the tail, else towards the head;
+  is the way the feet point, else towards the head (on four legs, along the
+  body);
   `FACE=back` turns it round, `left`/`right` a quarter. A model without legs
   that reach the floor gets no walk (`rig.txt` says so; its other moves are
   made). rig.txt also says what was found, such as "four legs, 1 tail(s)".
@@ -2281,12 +2284,14 @@ What each file is scored on (each part 0-5):
 
 | Part | Pictures | Videos | Sound |
 |---|---|---|---|
-| เทคนิค (tech, x1) | sharpness, blown-out or crushed areas, size | `prod qc` FAIL/WARN, frame sharpness | loudness against `LUFS` (default -14), peak, silence |
+| เทคนิค (tech, x1) | sharpness, blown-out or crushed areas, size | `prod qc` FAIL/WARN (not for `model3d` and `rig` previews: no sound or a short clip is fine there), frame sharpness | loudness against `LUFS` (default -14), peak, silence |
 | ความสวย (quality, x2) | Qwen3-VL-2B: "a high-quality, professional-looking picture?" | the same on 3 frames | - |
 | องค์ประกอบ (framing, x1) | "is the main subject clear and well framed?" | 3 frames | - |
 | ตรงโจทย์ (brief, x2) | each piece of the prompt asked on its own (the subject counts twice), with SigLIP 2 | SigLIP 2 over the frames | CLAP (English prompts) |
 | พูดตรงสคริปต์ (speech, x2) | - | `dub`, `talk`: Whisper vs the `.srt`/`.txt` | `tts`: Whisper vs the script |
 
+- Check images are not scored as the work: masks, before | after, proofs,
+  contact sheets, the multicam timeline and the rig's `_bones.jpg`.
 - A file's score is the weighted mean x 20, but no higher than its weakest
   part allows (40 + 20 x that part): a sharp, pretty picture of the wrong thing
   is not "very good". The job's score is the mean of its files. 85+ ดีมาก,

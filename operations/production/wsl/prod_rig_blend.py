@@ -90,10 +90,25 @@ deepest = max(depth.values()) or 1
 frames = max(24, round(seconds * FPS))
 scene.render.fps = FPS
 scene.frame_start, scene.frame_end = 1, frames
+
+
+def skin_mass():
+    """bones -> the sum of their skin weights over the mesh."""
+    per = {}
+    for m in meshes:
+        names = {g.index: g.name for g in m.vertex_groups}
+        for v in m.data.vertices:
+            for g in v.groups:
+                n = names.get(g.group)
+                if n:
+                    per[n] = per.get(n, 0.0) + g.weight
+    return lambda chain: sum(per.get(b.name, 0.0) for b in chain)
+
+
 body = None
 if move in gait.GAITS:
     try:
-        body = gait.setup(arm, lo.z, height, move, front, face)
+        body = gait.setup(arm, lo.z, height, move, front, face, skin_mass())
     except gait.NoLegs as e:
         print(f"NOLEGS {e}")
         sys.exit(3)
