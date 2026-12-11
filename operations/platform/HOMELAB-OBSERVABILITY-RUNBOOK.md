@@ -1,11 +1,13 @@
 ---
 title: Homelab observability runbook
-status: durable
-tags: [durable, operations, runbook]
+status: historical
+tags: [historical, operations, runbook]
 updated: 2026-08-04
 ---
 
 # Homelab observability runbook
+
+> **Historical (retired 2026-12).** This describes the August 2026 K3s / Kubernetes plan (K3s VM 114 is retired). It is kept as a record, not as current state. For the machines, guests, network and backups today, see [HOMELAB-INVENTORY.md](HOMELAB-INVENTORY.md).
 
 **Scope:** private LAN Homelab K3s (portfolio / demo)  
 **Status:** Read-only baseline available; **not** production monitoring  

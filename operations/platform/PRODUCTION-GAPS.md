@@ -1,11 +1,13 @@
 ---
 title: Production gaps (not yet provisioned)
-status: evidence
-tags: [evidence, operations]
+status: historical
+tags: [historical, operations]
 updated: 2026-08-11
 ---
 
 # Production gaps (not yet provisioned)
+
+> **Historical (retired 2026-12).** This describes the August 2026 K3s / Kubernetes plan (K3s VM 114 is retired). It is kept as a record, not as current state. For the machines, guests, network and backups today, see [HOMELAB-INVENTORY.md](HOMELAB-INVENTORY.md).
 
 This document lists production capabilities that Solo Empire **does not have
 yet**. It is readiness tracking only: no cloud resources, clusters, or secrets

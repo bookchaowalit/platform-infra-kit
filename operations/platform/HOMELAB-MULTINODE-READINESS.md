@@ -1,11 +1,13 @@
 ---
 title: Homelab multi-node readiness (audit only)
-status: evidence
-tags: [evidence, operations]
+status: historical
+tags: [historical, operations]
 updated: 2026-08-20
 ---
 
 # Homelab multi-node readiness (audit only)
+
+> **Historical (retired 2026-12).** This describes the August 2026 K3s / Kubernetes plan (K3s VM 114 is retired). It is kept as a record, not as current state. For the machines, guests, network and backups today, see [HOMELAB-INVENTORY.md](HOMELAB-INVENTORY.md).
 
 **Status:** Option A selected — single-node operation; readiness audit only; **no node has joined**
 **Last updated:** 2026-08-20
