@@ -286,6 +286,24 @@ class ReportAndRate(unittest.TestCase):
         self.assertIn("30  b/tts/v001  - พูดไม่ตรงสคริปต์ 40%", text)
         self.assertIn("AI ต่างจากคุณเฉลี่ย 65 คะแนน", text)  # AI 90, owner 2/5 = 25
         self.assertIn("ต่างกันมาก: a/gen/v001 AI 90 คุณ 25", text)
+        import prod_post_score  # noqa: PLC0415
+
+        real = prod_post_score.post_summary
+        prod_post_score.post_summary = lambda days: {"posts": 0, "days": days}
+        try:
+            got = ps.summary(7)
+            out = io.StringIO()
+            with redirect_stdout(out):
+                ps.cli(["report", "--days", "7", "--json"])
+        finally:
+            prod_post_score.post_summary = real
+        self.assertEqual(got["posts"], {"posts": 0, "days": 7})
+        m = got["media"]
+        self.assertEqual((m["jobs"], m["scored"], m["mean"], m["band"], m["fails"], m["waiting"]),
+                         (3, 2, 60, ps.band(60), 1, 1))  # fmt: skip
+        self.assertEqual(m["lowest"], {"job": "b/tts/v001", "score": 30})
+        self.assertEqual((m["rated"], m["gap"]), (1, 65))
+        self.assertEqual(json.loads(out.getvalue())["media"]["mean"], 60)
 
     def test_rate_checks_input(self):
         folder = self.add_score(

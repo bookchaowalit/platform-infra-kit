@@ -114,7 +114,7 @@ prod post <project|social job> [--to ig,tiktok,fb,yt] [--caption TEXT|--caption-
 prod qc <project|job> [--to ig,fb,yt,tt] [--safe] [--fresh]
                                     # check files against each platform before posting
 prod score [job] [--no-ai] [--fresh] # 0-100 score for a job's work (every job gets one by itself)
-prod score report [--days N]        # scores per tool, weakest jobs, AI vs your own scores
+prod score report [--days N] [--json]  # scores per tool, weakest jobs, AI vs your own scores
 prod score rate <job> <1-5> [--file NAME] [--note TEXT]
 prod score posts [--days N]        # how each post did at 2 days old vs your earlier posts (0-100, 50 = usual)
                                     # your own score, kept next to the AI's
@@ -2265,8 +2265,10 @@ What each file is scored on (each part 0-5):
   `ratings.jsonl`; `prod score report` shows how far the AI is from you and the
   jobs where you differ by 25 or more. That is how the thresholds in
   `prod_score.py` get tuned: rate a few jobs a week.
-- Every Monday at 08:30 the week's summary goes to the phone
-  (`prod-score.timer`), with the week's posts when there are any.
+- Every Monday at 08:30 the week's numbers go to the phone in one table with
+  every other kind of work (code, leads): the ai-stack timer
+  `ai-stack-work-score` reads `prod score report --json` (media jobs and the
+  week's posts). `prod score report --notify` still sends this report alone.
 
 #### How the posts did (prod score posts)
 
@@ -2489,7 +2491,7 @@ install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/p
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
 install -D -m 644 wsl/gallery.html -t ~/.local/share/prod/                                                    # on WSL
 install -D -m 644 wsl/prod_*.py -t ~/.local/share/prod/ && install -D -m 644 wsl/mockups/* -t ~/.local/share/prod/mockups/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh wsl/jobs/footage.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
-install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer prod-post.timer prod-post-stats.timer prod-score.timer   # on WSL
+install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer prod-post.timer prod-post-stats.timer   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```
 

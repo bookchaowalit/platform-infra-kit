@@ -176,6 +176,17 @@ class ReportTest(unittest.TestCase):
         self.assertIn("ยังเทียบไม่ได้ 3 โพสต์", text)
         self.assertIn("ยังไม่ถึง 2 วัน 1 โพสต์", text)
 
+    def test_summary(self):
+        posts = [usual(c, i, 100, 5) for i, c in enumerate("abc", 1)] + [
+            usual("d", 4, 200, 10)
+        ]
+        now = T0 + dt.timedelta(days=6)
+        got = pp.post_summary(30, posts=posts, root="/nonexistent", now=now)
+        self.assertEqual(got, {"posts": 4, "scored": 1, "mean": 65,
+                               "best": {"job": "p/social/v004", "score": 65}, "waiting": 3, "young": 0})  # fmt: skip
+        self.assertEqual(pp.post_summary(7, posts=[], now=now)["posts"], 0)
+        self.assertIsNone(pp.post_summary(7, posts=[], now=now)["mean"])
+
     def test_ai_agreement_counts_posts_not_platforms(self):
         with tempfile.TemporaryDirectory() as d:
             posts = []
