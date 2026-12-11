@@ -89,6 +89,48 @@ print(max([int(r.get("ctime", 0)) for r in rows if int(r.get("vmid", -1)) == vmi
   done
 done
 
+# Host health (audit MON-06, BEE-09, NOD-07, NOD-12). Each check names what is wrong:
+#   mem:avail-<pct>        MemAvailable under MEM_MIN_PCT % of total (default 10)
+#   swap:<pct>pct          swap use over SWAP_MAX_PCT % (default 50)
+#   temp:<sensor>-<C>c     a hwmon reading over TEMP_MAX_C (default 85)
+#   thin:<lv>-<data|meta>-<pct>  THIN_POOLS="pve/data" use at or over THIN_MAX_PCT (default 80)
+#   reboot:pending-<d>d    /var/run/reboot-required older than REBOOT_MAX_DAYS (default 7)
+#   cluster:not-quorate / cluster:no-qdevice   when CHECK_QUORUM=1 (Proxmox nodes)
+# The monitor alerts only after two failed runs in a row, so short blips stay quiet.
+MEMINFO="${HEARTBEAT_MEMINFO:-/proc/meminfo}"
+if [ -r "$MEMINFO" ]; then
+  read -r mem_pct swap_pct < <(awk '/^MemTotal:/{t=$2} /^MemAvailable:/{a=$2} /^SwapTotal:/{st=$2} /^SwapFree:/{sf=$2}
+    END{printf "%d %d\n", (t ? a*100/t : 100), (st ? (st-sf)*100/st : 0)}' "$MEMINFO")
+  [ "$mem_pct" -lt "${MEM_MIN_PCT:-10}" ] && problems+=("mem:avail-${mem_pct}")
+  [ "$swap_pct" -gt "${SWAP_MAX_PCT:-50}" ] && problems+=("swap:${swap_pct}pct")
+fi
+for f in "${HEARTBEAT_HWMON:-/sys/class/hwmon}"/hwmon*/temp*_input; do
+  [ -r "$f" ] || continue
+  milli="$(cat "$f" 2>/dev/null)"; [ -n "${milli//[^0-9]/}" ] || continue
+  c=$(( ${milli//[^0-9-]/} / 1000 ))
+  if [ "$c" -gt "${TEMP_MAX_C:-85}" ]; then
+    sensor="$(cat "$(dirname "$f")/name" 2>/dev/null)"; sensor="${sensor:-hwmon}"
+    problems+=("temp:${sensor//[^a-z0-9-]/-}-${c}c")
+  fi
+done
+for pool in ${THIN_POOLS:-}; do
+  read -r d m < <(timeout 20 lvs --noheadings -o data_percent,metadata_percent "$pool" 2>/dev/null)
+  name="${pool##*/}"; name="${name//[^a-z0-9-]/-}"
+  if [ -z "${d:-}" ]; then problems+=("thin:$name-unreadable"); continue; fi
+  [ "${d%.*}" -ge "${THIN_MAX_PCT:-80}" ] && problems+=("thin:$name-data-${d%.*}")
+  [ "${m%.*}" -ge "${THIN_MAX_PCT:-80}" ] && problems+=("thin:$name-meta-${m%.*}")
+done
+REBOOT_FILE="${HEARTBEAT_REBOOT_FILE:-/var/run/reboot-required}"
+if [ -e "$REBOOT_FILE" ]; then
+  rdays=$(( ($(date +%s) - $(stat -c %Y "$REBOOT_FILE")) / 86400 ))
+  [ "$rdays" -gt "${REBOOT_MAX_DAYS:-7}" ] && problems+=("reboot:pending-${rdays}d")
+fi
+if [ "${CHECK_QUORUM:-0}" = 1 ]; then
+  flags="$(timeout 20 pvecm status 2>/dev/null | awk -F: '/^Flags:/{print $2}')"
+  case " $flags " in *" Quorate "*) ;; *) problems+=("cluster:not-quorate") ;; esac
+  case " $flags " in *" Qdevice "*) ;; *) problems+=("cluster:no-qdevice") ;; esac
+fi
+
 failed_json=""
 for p in "${problems[@]+"${problems[@]}"}"; do failed_json="$failed_json${failed_json:+,}\"$p\""; done
 if [ "${#problems[@]}" -eq 0 ]; then ok=true; else ok=false; fi
