@@ -12,6 +12,9 @@ through each platform's own API (no third-party service), now or at a set time.
   prod-post stats [--days N] [<id>]     views, likes, comments, shares of published posts,
                                         with the change since the last check
   prod-post --tick                      for the timer: send posts that are due
+  prod-post --stats-tick                for its own timer (every 6 hours): read the counts
+                                        of posts from the last 4 days, quietly, so prod
+                                        score posts has a check near 2 days old
 
 <job> is a prod social job (project/social/v002, as prod-versions --resolve gives).
 Options for a job:
@@ -260,10 +263,20 @@ def load(name):
         return None
 
 
+@contextlib.contextmanager
+def token_lock():
+    """One refresh of a sign-in at a time (prod-post-stats and a post being sent can
+    both find it expiring), so a rotated refresh token is never used twice."""
+    os.makedirs(CONF, mode=0o700, exist_ok=True)
+    with open(os.path.join(CONF, ".token-lock"), "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
 def save(name, data):
     os.makedirs(CONF, mode=0o700, exist_ok=True)
     path = conf_path(name)
-    tmp = path + ".tmp"
+    tmp = f"{path}.{os.getpid()}.tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
         json.dump(data, f)
@@ -313,6 +326,11 @@ def google_access():
 
 
 def tiktok_access():
+    with token_lock():  # read again inside: another run may have just refreshed it
+        return _tiktok_access()
+
+
+def _tiktok_access():
     app = read_env("tiktok.env", ["TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET"])
     t = load("tiktok-token.json")
     if not t:
@@ -1468,9 +1486,8 @@ def stats_tiktok(targets, why):
                 body={"filters": {"video_ids": [tiktok_video_id(t) for t in part]}},
                 headers={"Authorization": f"Bearer {tok}"},
             )
-        except Fail as e:
-            why.add(f"TikTok: {e} (needs video.list: prod post auth tiktok again)")
-            return
+        except Fail as e:  # fetch_stats asks each video again alone
+            raise Fail(f"{e} (needs video.list: prod post auth tiktok again)") from e
         by = {str(v.get("id")): v for v in (got.get("data") or {}).get("videos", [])}
         for t in part:
             v = by.get(tiktok_video_id(t))
@@ -1505,44 +1522,25 @@ def show_stats(days, pid):
             if (p["id"] == pid if pid else dt.datetime.fromisoformat(p["at"]) >= since)
             and any(t["state"] == "published" for t in p["targets"])
         ]
-        if not posts:
-            print(
-                f"no post {pid} published"
-                if pid
-                else f"no published posts in the last {days} days"
-            )
-            return
-        why = set()
-        for platform, fetch in STATS.items():
-            targets = [
-                t
-                for p in posts
-                for t in p["targets"]
-                if t["platform"] == platform
-                and t["state"] == "published"
-                and t.get("remote_id")
-            ]
-            if not targets:
-                continue
-            try:
-                fetch(targets, why)
-            except Fail as e:
-                why.add(f"{PLATFORMS[platform][0]}: {e}")
-        stamp = now().isoformat(timespec="seconds")
+    if not posts:
+        print(
+            f"no post {pid} published"
+            if pid
+            else f"no published posts in the last {days} days"
+        )
+        return
+    why = fetch_stats(posts)  # without the lock: a slow platform never holds up a post
+    with lock():
+        posts, read = merge_stats(posts)
         totals = {}
         for p in posts:
             print(f"{p['id']}  {bkk(dt.datetime.fromisoformat(p['at']))}  {p['job']}")
-            for t in p["targets"]:
+            for i, t in enumerate(p["targets"]):
                 if t["state"] != "published":
                     continue
-                s = t.pop("_stats", None)
-                gone = t.pop("_gone", None)
-                hist = t.setdefault("stats", [])
-                prev = hist[-1] if hist else {}
-                if s:
-                    s = {k: v for k, v in s.items() if k in KEYS and v is not None}
-                    hist.append({"at": stamp, **s})
-                    del hist[:-HISTORY]
+                s, prev, gone = read.get((p["id"], i), (None, {}, None))
+                hist = t.get("stats") or []
+                if s is not None:
                     parts = []
                     for k in KEYS:
                         if k not in s:
@@ -1559,7 +1557,6 @@ def show_stats(days, pid):
                 else:
                     line = "not read"
                 print(f"    {t['platform']:<9} {line}")
-            write_post(p)
     if len(posts) > 1 and totals:
         print("total")
         for platform, s in totals.items():
@@ -1567,6 +1564,126 @@ def show_stats(days, pid):
                 f"    {platform:<9} "
                 + "  ".join(f"{k} {s[k]:,}" for k in KEYS if k in s)
             )
+    for w in sorted(why):
+        print(f"note: {w}", file=sys.stderr)
+
+
+def fetch_stats(posts):
+    """Ask each platform for the counts of these posts' published parts (network only:
+    sets t["_stats"] or t["_gone"]). When a platform fails for the batch, each part it
+    did not read is asked again alone, so one deleted post does not hide the others.
+    Returns the reasons some were not read."""
+    why = set()
+    for platform, fetch in STATS.items():
+        targets = [
+            t
+            for p in posts
+            for t in p["targets"]
+            if t["platform"] == platform
+            and t["state"] == "published"
+            and t.get("remote_id")
+        ]
+        if not targets:
+            continue
+        at = now().isoformat(timespec="seconds")
+        try:
+            fetch(targets, why)
+        except Fail as e:
+            why.add(f"{PLATFORMS[platform][0]}: {e}")
+            for t in targets:
+                if "_stats" in t or "_gone" in t:
+                    continue
+                try:
+                    fetch([t], why)
+                except Fail as e1:
+                    why.add(f"{PLATFORMS[platform][0]}: {e1}")
+        for t in targets:
+            t["_at"] = at  # when this platform was asked, not when it was saved
+    return why
+
+
+def keep_stats(posts):
+    """Add the counts fetch_stats left in each part to its history and write the posts
+    (caller holds the lock). Returns per (post id, part index) the new counts (None: not
+    read), the check before them and a note when the post is gone."""
+    read = {}
+    stamp = now().isoformat(timespec="seconds")
+    for p in posts:
+        for i, t in enumerate(p["targets"]):
+            if t["state"] != "published":
+                continue
+            raw = t.pop("_stats", None)
+            gone = t.pop("_gone", None)
+            at = t.pop("_at", stamp)
+            hist = t.setdefault("stats", [])
+            prev = hist[-1] if hist else {}
+            s = None
+            if raw:
+                s = {k: v for k, v in raw.items() if k in KEYS and v is not None}
+                hist.append({"at": at, **s})
+                hist.sort(
+                    key=lambda c: str(c.get("at", ""))
+                )  # a slower run may land later
+                del hist[:-HISTORY]
+            read[(p["id"], i)] = (s, prev, gone)
+        write_post(p)
+    return read
+
+
+def merge_stats(posts):
+    """Caller holds the lock. Put what fetch_stats read (asked without the lock) into
+    the post files as they are on disk now, so nothing written meanwhile is lost; a part
+    whose remote id changed is left alone. Returns the posts as written and keep_stats'
+    per-part result."""
+    out, read = [], {}
+    for p in posts:
+        try:
+            with open(post_path(p["id"]), encoding="utf-8") as f:
+                cur = json.load(f)
+        except (OSError, ValueError):
+            continue  # gone or half-written: the next run reads it
+        for t, old in zip(cur["targets"], p["targets"]):
+            if t.get("remote_id") != old.get("remote_id") or t["state"] != "published":
+                continue
+            for k in ("_stats", "_gone", "_at"):
+                if k in old:
+                    t[k] = old[k]
+        read.update(keep_stats([cur]))
+        out.append(cur)
+    return out, read
+
+
+# long enough to catch the 2-day check prod score posts uses
+STATS_FOR = dt.timedelta(days=4)
+
+
+def stats_tick():
+    """For prod-post-stats.timer (every 6 hours): read the counts of posts published in
+    the last 4 days. The platforms are asked without holding the lock, so a slow API
+    never holds up a post that is due; the counts are then added to the post files as
+    they are on disk by then. Quiet; what failed waits for the next run."""
+    since = now() - STATS_FOR
+
+    def recent(t):
+        try:
+            done = dt.datetime.fromisoformat(str(t.get("done")))
+        except ValueError:
+            return False
+        if not done.tzinfo:
+            done = done.replace(tzinfo=dt.UTC)
+        return done >= since
+
+    with lock():
+        posts = [
+            p
+            for p in all_posts()
+            if any(t["state"] == "published" and recent(t) for t in p["targets"])
+        ]
+    if not posts:
+        return
+    why = fetch_stats(posts)
+    with lock():
+        merge_stats(posts)
     for w in sorted(why):
         print(f"note: {w}", file=sys.stderr)
 
@@ -1582,6 +1699,9 @@ def main():
     try:
         if argv[:1] == ["--tick"]:
             tick()
+            return
+        if argv[:1] == ["--stats-tick"]:
+            stats_tick()
             return
         if argv[:1] in (["channels"], ["list"], ["cancel"], ["auth"], ["stats"]):
             cmd = argv[0]

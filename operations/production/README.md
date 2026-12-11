@@ -113,6 +113,7 @@ prod qc <project|job> [--to ig,fb,yt,tt] [--safe] [--fresh]
 prod score [job] [--no-ai] [--fresh] # 0-100 score for a job's work (every job gets one by itself)
 prod score report [--days N]        # scores per tool, weakest jobs, AI vs your own scores
 prod score rate <job> <1-5> [--file NAME] [--note TEXT]
+prod score posts [--days N]        # how each post did at 2 days old vs your earlier posts (0-100, 50 = usual)
                                     # your own score, kept next to the AI's
 prod post channels|list [--days N]|cancel <post-id>
 prod post stats [--days N] [<post-id>]  # views, likes, comments of published posts
@@ -2110,7 +2111,36 @@ What each file is scored on (each part 0-5):
   jobs where you differ by 25 or more. That is how the thresholds in
   `prod_score.py` get tuned: rate a few jobs a week.
 - Every Monday at 08:30 the week's summary goes to the phone
-  (`prod-score.timer`).
+  (`prod-score.timer`), with the week's posts when there are any.
+
+#### How the posts did (prod score posts)
+
+The score above says whether the work looks right; `prod score posts` says
+how people took it (`prod_post_score.py`, reading the post files only):
+
+```
+prod score posts             # posts of the last 30 days, best first
+prod score posts --days 90
+```
+
+- Each published part (one platform) is read at the same age: the stats check
+  nearest 2 days after it went out (between 36 and 72 hours), skipping checks
+  without views or reach. `prod-post-stats.timer` (`prod-post --stats-tick`)
+  reads the numbers of posts from the last 4 days every 6 hours for this, so
+  nothing needs to be run by hand; it asks the platforms without holding up
+  posts that are due.
+- It is compared with the median of your earlier posts on the same platform
+  (up to the last 20, at the same age): views (reach where there are no views),
+  weight 0.6, and likes + comments + shares + saves per view, weight 0.4. Each
+  is 0-5 on a log scale: a quarter of usual 0, usual 2.5, four times usual 5.
+  A part is 0-100 (50 = your usual; 65+ ดีกว่าปกติ, under 35 ต่ำกว่าปกติ); a post
+  is the mean of its parts. When the usual is 0 (no likes yet on that
+  platform), any likes count as the most. A platform needs 3 earlier posts before anything
+  is compared; until then only the counts are shown.
+- The job's own `prod score` (with the AI) is shown beside it. With 8 or more
+  posts that have both (one per post, not per platform), the report says how far the AI score and the audience
+  go the same way (rank correlation, 1 = same order, 0 = unrelated): the check
+  that the AI's idea of good is what people watch.
 
 ### Views and likes
 
@@ -2129,8 +2159,10 @@ them per post and in total:
   shares); YouTube views, likes, comments; TikTok views, likes, comments,
   shares.
 - Each check is kept in the post's file (the last 60), and `(+n)` is the
-  change since the check before. Nothing runs by itself: run it when you want
-  the numbers.
+  change since the check before. `prod-post-stats.timer` also reads the
+  posts of the last 4 days every 6 hours, quietly, for `prod score posts`. When
+  a platform request fails, each post it did not read is asked again alone, so
+  one deleted post does not hide the others.
 - Permissions: Instagram views and reach need `instagram_manage_insights`,
   Facebook video views `read_insights`, TikTok `video.list`. An account
   connected before these were asked for gets a note saying which; run
@@ -2302,7 +2334,7 @@ install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/p
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
 install -D -m 644 wsl/gallery.html -t ~/.local/share/prod/                                                    # on WSL
 install -D -m 644 wsl/prod_*.py -t ~/.local/share/prod/ && install -D -m 644 wsl/mockups/* -t ~/.local/share/prod/mockups/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh wsl/jobs/footage.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
-install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer prod-post.timer prod-score.timer   # on WSL
+install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer prod-post.timer prod-post-stats.timer prod-score.timer   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```
 

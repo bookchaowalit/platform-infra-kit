@@ -354,6 +354,9 @@
 #   prod score rate <job> <1-5> [--file NAME] [--note TEXT]
 #                                          your own score for a job (or one file), kept next
 #                                          to the AI's so its scoring can be checked
+#   prod score posts [--days N]            how each published post did at about 2 days old
+#                                          against your earlier posts on that platform
+#                                          (0-100, 50 = usual), with the job's AI score beside it
 #   prod post <project|social job> [--to ig,tiktok,fb,yt] [--file STEM]
 #             [--caption TEXT|--caption-file FILE] [--title TEXT] [--thumb N]
 #             [--at 'YYYY-MM-DD HH:MM'|--now] [--private] [--ai] [--yes]
@@ -1035,6 +1038,17 @@ EOF
           shift
         done
         ssh "$HOST" "~/.local/bin/prod-ai score report$args" ;;
+      posts)
+        shift; args=""
+        while [ $# -gt 0 ]; do
+          case "$1" in
+            --days) [[ "${2:-}" =~ ^[0-9]{1,3}$ ]] || { echo "--days needs a number" >&2; exit 2; }
+                    args+=" --days $2"; shift ;;
+            *) echo "unknown: $1 (--days N)" >&2; exit 2 ;;
+          esac
+          shift
+        done
+        ssh "$HOST" "~/.local/bin/prod-ai score posts$args" ;;
       rate)
         shift
         [ $# -ge 2 ] || { echo "usage: prod score rate <job> <1-5> [--file NAME] [--note TEXT]" >&2; exit 2; }
