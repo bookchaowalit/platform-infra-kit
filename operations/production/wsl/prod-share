@@ -463,6 +463,20 @@ def main():
 
     env = rclone_env()
     a.job = resolve(env, a.job)
+    # a job made before prod-run cleaned its files: clean them and upload again
+    local = os.path.expanduser(f"~/art/renders/{a.job}")
+    if os.path.isdir(local):
+        r = subprocess.run(
+            [os.path.expanduser("~/.local/bin/prod-nometa"), local],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        if r.stdout.strip():
+            print(r.stdout.strip(), file=sys.stderr)
+            subprocess.run(
+                [os.path.expanduser("~/.local/bin/art-upload"), local], check=True
+            )
     if a.compare:
         a.compare = resolve(env, a.compare, newer=a.job)
     files = list_job(env, a.job)
