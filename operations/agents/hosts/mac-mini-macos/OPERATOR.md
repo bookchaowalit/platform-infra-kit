@@ -87,6 +87,9 @@ is for the owner to run (it asks for their sign-in).
 Thai subtitles (`BURN=1` burns them in), 4x image upscale, background removal.
 After editing a `.srt`, `prod burn <project> <file.srt>` checks it and burns it in.
 `prod ai denoise|loudness <project>` cleans speech and evens the level (-14 LUFS).
+`prod ai studio <project> [MUSIC=keep] [MIX=0.15]` makes speech sound studio-recorded: the
+voice is drawn again clean (noise, room echo, a phone microphone fixed; Sidon, MIT);
+`<name>_ab.mp3` plays 10 s before, then after; `MUSIC=keep` keeps the music under it.
 `prod ai smooth <project> [FPS=60|SLOW=4]` adds in-between frames (smoother motion or
 slow motion); `prod ai vupscale <project> [SCALE=2]` enlarges short video (up to 4K).
 `prod ai clips <project> [CLIPS=3] [FIT=blur|face|crop]` cuts a long video into short 9:16

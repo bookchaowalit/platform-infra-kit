@@ -49,7 +49,7 @@ prod howto [job|tool|--list]        # how to do the job by hand in an app (Thai;
 prod cancel <job-name>              # stop a waiting, scheduled or running job
 prod first <job-name>               # move a waiting or scheduled job to the front of the queue
 prod resume [job]                   # continue a stopped .blend frame range (default: latest)
-prod ai <subs|upscale|rmbg|denoise|loudness|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]
+prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]
                                     # AI, audio or video tool over ~/art/inbox/<project> (see below)
 prod tts <project> <script.txt>... [VOICE=name] [SPEED=0.85] [KEY=VALUE...]
                                     # Thai voice-over from text (see below)
@@ -146,7 +146,7 @@ On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
 - `prod-post <job>`, `auth`, `channels`, `list`, `cancel`, `--tick`: posts a
   social job straight to the Instagram, Facebook, YouTube and TikTok APIs (see
   below); `prod-post.timer` runs `--tick` every minute to send scheduled posts.
-- `prod-ai <subs|upscale|rmbg|denoise|loudness|tts|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|gen> <file|folder> <out>`:
+- `prod-ai <subs|upscale|rmbg|denoise|loudness|studio|tts|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|gen> <file|folder> <out>`:
   AI, audio and video tools (see below), `prod-ai voice <sample> <folder>` makes a voice,
   usually started as job `~/.local/share/prod/jobs/ai.sh` (`TOOL=`, `PROJECT=`).
   `ai-setup` installs or updates them; `ai-setup --check` shows versions and GPU.
@@ -379,6 +379,7 @@ like any other job, and uploads to R2.
 | `upscale` | 4x sharper images, Real-ESRGAN x4plus (fp16, tiled) | `SCALE=2`, `TILE=384` (lower if the GPU runs out of memory) | `<name>_x4.png` |
 | `rmbg` | Transparent cut-out, rembg BiRefNet (onnxruntime on CUDA); videos frame by frame (see "Video without its background") | `RMBG_MODEL=isnet-general-use` (smaller, faster; the default for videos); videos: `BG=#00B140` (or `blur`, or a picture or video in the project), `SMOOTH=0.4` | `<name>_cutout.png`; videos: `<name>_alpha.mov` (ProRes 4444 with alpha), `<name>_matte.mp4`, `<name>_bg.mp4` (with `BG`), `<name>_check.jpg` |
 | `denoise` | Less background noise in speech (ffmpeg: 80 Hz high-pass, `afftdn` that follows the noise floor, a soft gate for the pauses), then even loudness | `NR=12` dB (6 gentle - 30 strong), `LUFS=-14` (`off`: keep the level) | `<name>_clean.wav`, or the video with its sound cleaned |
+| `studio` | Speech as if recorded in a studio: Sidon v0.1 (MIT) draws the voice again clean at 48 kHz, so noise, room echo, hum, a phone or laptop microphone and clipped peaks go (see "Studio-quality speech") | `MUSIC=keep` (Demucs keeps the music under the voice), `MIX=0` (0-0.5 of the original voice back), `LUFS=-14` | `<name>_studio.wav`, or the video with the new sound; `<name>_ab.mp3`, `studio.txt` |
 | `loudness` | Even loudness only: one gain to the target and a -1 dBTP limiter (no compression) | `LUFS=-14` (`-16` podcasts, `-23` broadcast) | `<name>_loud.wav`, or the video |
 | `smooth` | Smoother motion: new in-between frames, RIFE v4.26 (fp16); no blend across scene cuts | `FPS=60` (up to 240; `59.94` works), `SLOW=2` (4, 8) slow motion instead, `SCENE=0.12` (`0`: never treat as a cut) | `<name>_60fps.mp4`, `<name>_slow2x.mp4` |
 | `vupscale` | Sharper, larger video, Real-ESRGAN models made for video (fp16) | `SCALE=2` (or `4`), `MODEL=anime` for drawn or cartoon video | `<name>_x2.mp4` |
@@ -1620,6 +1621,47 @@ videos keep their picture untouched (copied) and get the cleaned sound as AAC
 - Loudness is measured (EBU R128) after the cleaning and reached with one
   fixed gain, so quiet passages are not pushed up the way `loudnorm`'s dynamic
   mode would. A limiter keeps peaks at -1 dBTP.
+
+### Studio-quality speech
+
+`prod push talk1 interview.mp4` and `prod ai studio talk1`. Where `denoise`
+filters the noise out, `studio` listens to the voice and draws it again clean
+(Sidon v0.1 from the University of Tokyo, MIT, on Meta's w2v-BERT 2.0, MIT;
+960 MB, fetched on first use, pinned). It fixes what a filter cannot: room
+echo, a phone or laptop microphone, a dull voice, clipped peaks, loud street
+noise. It works in Thai and the other languages w2v-BERT knows.
+
+```bash
+prod ai studio talk1                 # only the voice is kept, -14 LUFS
+prod ai studio talk1 MUSIC=keep      # a vlog with music: the music stays under the voice
+prod ai studio talk1 MIX=0.15        # a little of the original room back if it sounds too dry
+prod ai studio talk1 LUFS=-16        # podcast level
+```
+
+- Every audio and video file in the project is done. Audio comes back as
+  `<name>_studio.wav` (48 kHz, 24-bit, mono); a video keeps its picture
+  (copied) with the new sound. `<name>_ab.mp3` plays the first 10 s before, a
+  short beep, then the same 10 s after: listen to it first.
+- Without `MUSIC=keep` everything that is not the voice goes, music too. With
+  it, Demucs takes the voice out of the music first, only the voice is
+  restored, and the music is laid back under it at its old level.
+- The voice is read a minute at a time with 2 s overlaps that are cross-faded,
+  so long recordings have no seams. About a minute of sound takes a few
+  seconds; the job needs 1.5 GB of the GPU.
+- The voice is drawn again, not filtered: one person speaking at a time works
+  best. Two people talking over each other, singing, or noise louder than the
+  voice can come out blurred or with a changed word.
+- Tests (20 s of Thai speech, made worse three ways and compared with the
+  clean original): the noise in the pauses went from 27, 22 and 6 dB below
+  the speech (room echo, phone, street noise at 5 dB) to 41-46 dB below, and
+  the sound came much closer to the clean original (log-spectral distance
+  2.8 / 3.7 / 4.4 down to 1.6 / 1.5 / 1.7). Whisper's character error rate
+  against the script: phone 3.4 % -> 2.7 %, street 19.1 % -> 10.9 %, but room
+  5.8 % -> 6.5 %: with heavy echo a few syllables were drawn as different ones
+  ("ง่าย" came out like "หน้าไอ"). The clean original scores 5.5 %. The
+  output lines up with the input within 4 ms (no lip-sync shift), the joins of
+  a 3-minute file are no rougher than the rest of it, a video with music under
+  the voice kept its music with `MUSIC=keep`, and 192 s of sound took 18 s.
 
 ### Thai voice-over
 

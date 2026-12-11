@@ -11,6 +11,9 @@
                                   loudness: <name>_clean.wav (or the video with
                                   its sound cleaned, picture untouched)
   prod-ai loudness <input> <out>  even loudness only: <name>_loud.wav (or video)
+  prod-ai studio  <input> <out>   speech made to sound studio-recorded: noise, room
+                                  echo and a bad microphone fixed (Sidon v0.1, MIT;
+                                  prod_studio.py; MUSIC=keep, MIX, LUFS)
   prod-ai tts     <input> <out>   Thai voice-over from each <name>.txt (prod_tts.py,
                                   its own venv; settings there)
   prod-ai voice <sample> <folder> make a voice for tts from a 3-12 s recording:
@@ -1374,6 +1377,7 @@ TOOLS = {
     "mockup": lambda src, out: __import__("prod_mockup").mockup(src, out),
     "vector": lambda src, out: __import__("prod_vector").vector(src, out),
     "sound": lambda src, out: __import__("prod_sound").sound(src, out),
+    "studio": lambda src, out: __import__("prod_studio").studio(src, out),
     "sketch": lambda src, out: __import__("prod_sketch").sketch(src, out),
     "lineart": lambda src, out: __import__("prod_sketch").lineart(src, out),
     "animate": lambda src, out: __import__("prod_animate").animate(src, out),
