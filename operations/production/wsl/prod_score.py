@@ -84,6 +84,14 @@ GENERIC = re.compile(
     r"trending on artstation|award[- ]winning|cinematic|beautiful|detailed)$",
     re.IGNORECASE,
 )
+# Camera words (a lens, an f-number, a camera): they set the look, but no one can
+# see in the picture whether it was "a 50mm photo", so they are not checked.
+CAMERA = re.compile(
+    r"^((shot|taken) (on|with) .+|((\d{2,3} ?mm|f ?/ ?\d+(\.\d+)?|iso ?\d+|dslr|mirrorless|"
+    r"(canon|nikon|sony|leica|fujifilm|hasselblad|kodak)( [\w-]+)*)"
+    r"( (film|photo|photograph|lens|shot|camera|still|portra \d+))*))$",
+    re.IGNORECASE,
+)
 
 
 # ---------------------------------------------------------------- small helpers
@@ -145,7 +153,7 @@ def pieces(prompt, most=8):
     out = []
     for p in re.split(r"[,;.\n]+", prompt):
         p = p.strip(" -\"'")
-        if len(p) >= 3 and not GENERIC.match(p):
+        if len(p) >= 3 and not GENERIC.match(p) and not CAMERA.match(p):
             out.append(p)
     return out[:most]
 
