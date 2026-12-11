@@ -14,8 +14,13 @@ mk qm  'f="$FAKE/vm.$2"; [ -f "$f" ] && echo "status: $(cat "$f")" || { echo "Co
 mk pct 'f="$FAKE/ct.$2"; [ -f "$f" ] && echo "status: $(cat "$f")" || { echo "Configuration file does not exist" >&2; exit 2; }'
 mk pvesh 's="${2#*/storage/}"; s="${s%%/*}"; [ -f "$FAKE/store.$s" ] && cat "$FAKE/store.$s" || exit 1'
 mk hostname 'echo testnode'
+mk lvs 'cat "$FAKE/lvs.out" 2>/dev/null'
+mk pvecm 'cat "$FAKE/pvecm.out"'
 mk curl 'for a; do case "$a" in {*) echo "$a" >"$FAKE/body" ;; esac; done'
 export FAKE=$T PATH="$T:$PATH" HOST_HEARTBEAT_ENV="$T/env"
+# Host-health inputs are fakes too, so the real machine running the tests cannot change the result.
+export HEARTBEAT_MEMINFO="$T/meminfo" HEARTBEAT_HWMON="$T/hw" HEARTBEAT_REBOOT_FILE="$T/reboot"
+printf "MemTotal: 1000 kB\nMemAvailable: 500 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n" >"$T/meminfo"
 run() { printf 'HEARTBEAT_TOKEN=t\nHEARTBEAT_JOB=host-test\nEXPECT_GUESTS="%s"\n' "$1" >"$T/env"; rm -f "$T/body"; bash "$SCRIPT" >/dev/null 2>&1; cat "$T/body"; }
 
 echo running >"$T/vm.130"; echo running >"$T/ct.110"
@@ -37,5 +42,28 @@ printf '[{"vmid":110,"ctime":%s},{"vmid":110,"ctime":%s},{"vmid":130,"ctime":%s}
 [ "$(runb 'bk:130')" = '{"ok":false,"failed":["backup:bk-130-10d"]}' ] && ok "stale backup reported" || fail "stale ($(runb 'bk:130'))"
 [ "$(runb 'bk:110,140')" = '{"ok":false,"failed":["backup:bk-140-missing"]}' ] && ok "missing backup reported" || fail "missing ($(runb 'bk:110,140'))"
 [ "$(runb 'gone:110')" = '{"ok":false,"failed":["backup:gone-unreadable"]}' ] && ok "unreadable storage reported" || fail "unreadable ($(runb 'gone:110'))"
+
+# Host health: memory, swap, temperature, thin pool, pending reboot, quorum.
+runh() { printf 'HEARTBEAT_TOKEN=t\nHEARTBEAT_JOB=host-test\nHEARTBEAT_MEMINFO=%s\nHEARTBEAT_HWMON=%s\nHEARTBEAT_REBOOT_FILE=%s\n%s\n' \
+  "$T/meminfo" "$T/hw" "$T/reboot" "$1" >"$T/env"; rm -f "$T/body"; bash "$SCRIPT" >/dev/null 2>&1; cat "$T/body"; }
+mkdir -p "$T/hw/hwmon0"; echo k10temp >"$T/hw/hwmon0/name"; echo 60000 >"$T/hw/hwmon0/temp1_input"
+printf 'MemTotal: 1000 kB\nMemAvailable: 500 kB\nSwapTotal: 100 kB\nSwapFree: 90 kB\n' >"$T/meminfo"
+[ "$(runh '')" = '{"ok":true,"failed":[]}' ] && ok "healthy host is ok" || fail "healthy ($(runh ''))"
+printf 'MemTotal: 1000 kB\nMemAvailable: 50 kB\nSwapTotal: 100 kB\nSwapFree: 20 kB\n' >"$T/meminfo"; echo 91000 >"$T/hw/hwmon0/temp1_input"
+[ "$(runh '')" = '{"ok":false,"failed":["mem:avail-5","swap:80pct","temp:k10temp-91c"]}' ] && ok "low memory, swap and heat reported" || fail "mem/swap/temp ($(runh ''))"
+printf 'MemTotal: 1000 kB\nMemAvailable: 500 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n' >"$T/meminfo"; echo 60000 >"$T/hw/hwmon0/temp1_input"
+echo "  85.10  12.00" >"$T/lvs.out"
+[ "$(runh 'THIN_POOLS=pve/data')" = '{"ok":false,"failed":["thin:data-data-85"]}' ] && ok "full thin pool reported" || fail "thin ($(runh 'THIN_POOLS=pve/data'))"
+rm -f "$T/lvs.out"
+[ "$(runh 'THIN_POOLS=pve/data')" = '{"ok":false,"failed":["thin:data-unreadable"]}' ] && ok "unreadable thin pool reported" || fail "thin unreadable ($(runh 'THIN_POOLS=pve/data'))"
+touch -d '10 days ago' "$T/reboot"
+[ "$(runh '')" = '{"ok":false,"failed":["reboot:pending-10d"]}' ] && ok "old pending reboot reported" || fail "reboot ($(runh ''))"
+touch "$T/reboot"
+[ "$(runh '')" = '{"ok":true,"failed":[]}' ] && ok "fresh pending reboot is ok" || fail "fresh reboot ($(runh ''))"
+rm -f "$T/reboot"
+printf 'Flags:            Quorate Qdevice \n' >"$T/pvecm.out"
+[ "$(runh 'CHECK_QUORUM=1')" = '{"ok":true,"failed":[]}' ] && ok "quorate with qdevice is ok" || fail "quorum ok ($(runh 'CHECK_QUORUM=1'))"
+printf 'Flags:            Quorate \n' >"$T/pvecm.out"
+[ "$(runh 'CHECK_QUORUM=1')" = '{"ok":false,"failed":["cluster:no-qdevice"]}' ] && ok "lost qdevice reported" || fail "qdevice ($(runh 'CHECK_QUORUM=1'))"
 
 [ "$fails" = 0 ] && echo && echo "all passed" || { echo; echo "$fails failed"; exit 1; }
