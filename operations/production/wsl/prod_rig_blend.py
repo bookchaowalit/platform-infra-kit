@@ -1,10 +1,15 @@
 """Blender script for prod rig: a rigged .glb in, a moving model and a video out.
 
-  blender -b --factory-startup -P prod_rig_blend.py -- <rigged.glb> <out-stem> <move> <seconds> <strength> <size> <bones 0|1>
+  blender -b --factory-startup -P prod_rig_blend.py -- <rigged.glb> <out-stem> <move> <seconds> <strength> <size> <bones 0|1> <front +Y|-Y> [face]
 
-<move> is idle, wiggle or hop. The motion is made from the bones themselves, so
-it works on any skeleton (animal, toy, plant, object): bones further from the
-root swing more, each a little later than its parent, and the clip loops.
+<move> is idle, wiggle, hop, walk or run. idle, wiggle and hop are made from the
+bones themselves, so they work on any skeleton (animal, toy, plant, object):
+bones further from the root swing more, each a little later than its parent.
+walk and run need legs (prod_rig_gait.py finds them; exit 3 when there are
+none). <front> is the file's own front in Blender (prod_rig.py reads it from
+the file); [face] (front, back, left, right) turns it when the guess is wrong.
+The camera starts on the side the model faces (walk and run: its right side).
+Every clip loops.
 Writes <out-stem>.glb (the rig and the motion; game engines, three.js, Quick
 Look), <out-stem>.fbx (Blender, Unity, Unreal), frames <out-stem>_frames/
 (the motion, turning slowly; prod_rig.py makes the .mp4) and, with bones 1,
@@ -12,15 +17,21 @@ Look), <out-stem>.fbx (Blender, Unity, Unreal), frames <out-stem>_frames/
 """
 
 import math
+import os
 import sys
 
 import bpy
-from mathutils import Euler, Vector
+from mathutils import Euler, Quaternion, Vector
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import prod_rig_gait as gait  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1 :]
 src, stem, move = argv[0], argv[1], argv[2]
 seconds, strength, size = float(argv[3]), float(argv[4]), int(argv[5])
 show_bones = argv[6] == "1"
+front = Vector((0, 1 if argv[7] == "+Y" else -1, 0))
+face = argv[8] if len(argv) > 8 else ""
 FPS = 24
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -79,15 +90,25 @@ deepest = max(depth.values()) or 1
 frames = max(24, round(seconds * FPS))
 scene.render.fps = FPS
 scene.frame_start, scene.frame_end = 1, frames
-cycles = {"idle": 1, "wiggle": 2, "hop": 2}[move]
-amp = {"idle": 6.0, "wiggle": 16.0, "hop": 8.0}[move] * strength
-root_names = [b.name for b in bones if b.parent is None]
+body = None
+if move in gait.GAITS:
+    try:
+        body = gait.setup(arm, lo.z, height, move, front, face)
+    except gait.NoLegs as e:
+        print(f"NOLEGS {e}")
+        sys.exit(3)
+    print("body", gait.describe(body))
+    # whole steps only, so the clip loops
+    cycles = max(1, round(seconds * gait.GAITS[move]["rate"]))
+else:
+    cycles = {"idle": 1, "wiggle": 2, "hop": 2}[move]
+    amp = {"idle": 6.0, "wiggle": 16.0, "hop": 8.0}[move] * strength
 
 arm.animation_data_create()
 action = bpy.data.actions.new(f"{move}")
 arm.animation_data.action = action
 for b in bones:
-    b.rotation_mode = "XYZ"
+    b.rotation_mode = "QUATERNION" if body else "XYZ"
 
 
 def up_in(pb, metres):
@@ -99,6 +120,17 @@ def up_in(pb, metres):
 STEP = 2  # a key every 2 frames, smooth enough and small files
 for f in range(1, frames + 1, STEP):
     t = (f - 1) / frames  # 0..1, the clip loops
+    if body:
+        for b in bones:
+            b.rotation_quaternion = Quaternion()
+            b.location = Vector((0, 0, 0))
+        lift = gait.pose(arm, body, move, t, cycles, strength, height)
+        for b in bones:
+            if b.parent is None:
+                b.location = up_in(b, lift)
+                b.keyframe_insert("location", frame=f)
+            b.keyframe_insert("rotation_quaternion", frame=f)
+        continue
     for b in bones:
         d = depth[b.name] / deepest  # 0 at the root, 1 at the tips
         if b.parent is None:
@@ -181,9 +213,17 @@ dist = 1.9  # the model fills about two thirds of the frame
 cam.location = Vector((0, -dist, 0.35 * dist))
 cam.rotation_euler = Euler((math.radians(71), 0, 0))
 scene.camera = cam
-pivot.rotation_euler = Euler((0, 0, math.radians(-35)))
+# a slow turn of 70 degrees around the model's front; walking from its side
+look = gait.facing(front, face) if face else front
+base = math.degrees(math.atan2(look.x, -look.y))
+start, end = base - 35, base + 35
+if body:  # from the right side round to three-quarter front
+    right = body["side"]
+    start = math.degrees(math.atan2(right.x, -right.y))
+    end = start + 60
+pivot.rotation_euler = Euler((0, 0, math.radians(start)))
 pivot.keyframe_insert("rotation_euler", frame=1)
-pivot.rotation_euler = Euler((0, 0, math.radians(35)))
+pivot.rotation_euler = Euler((0, 0, math.radians(end)))
 pivot.keyframe_insert("rotation_euler", frame=frames)
 
 scene.render.image_settings.file_format = "PNG"
@@ -196,7 +236,7 @@ if not show_bones:
 # skeleton picture: each bone drawn as an orange stick, on its own
 scene.frame_set(1)
 pivot.animation_data_clear()
-pivot.rotation_euler = Euler((0, 0, math.radians(-35)))
+pivot.rotation_euler = Euler((0, 0, math.radians(start)))
 mat = bpy.data.materials.new("bone")
 mat.diffuse_color = (1.0, 0.45, 0.1, 1)
 r = 0.006 * max(1.0, height)

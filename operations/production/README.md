@@ -1574,6 +1574,8 @@ prod push fox ~/Desktop/fox.glb                     # ... push your own .glb .gl
 prod rig fox                                        # bones, a looping idle motion, a video
 prod rig fox MOVE=idle,wiggle,hop SECONDS=6         # three motions, 6 s each
 prod rig fox SEED=7                                 # another skeleton when one looks wrong
+prod rig fox MOVE=walk,run                          # walking and running on the spot
+prod rig fox MOVE=walk FACE=back                    # when it walks backwards
 ```
 
 - UniRig (VAST AI Research and Tsinghua University, MIT licence) on the GPU,
@@ -1582,8 +1584,26 @@ prod rig fox SEED=7                                 # another skeleton when one 
   weights). Blender then moves the bones by themselves, so it works on any shape:
   bones further from the body swing more and a little later than their parent,
   and every clip loops. `MOVE=idle` (breathing, a slow sway), `wiggle` (lively:
-  tails, ears and legs swing) or `hop` (jumps on the spot); a list makes one clip
-  each. `SECONDS=4` (2-12), `STRENGTH=1` (0.3-2), `SIZE=720` for the video.
+  tails, ears and legs swing), `hop` (jumps on the spot), `walk` or `run`; a list
+  makes one clip each. `SECONDS=4` (2-12), `STRENGTH=1` (0.3-2), `SIZE=720` for
+  the video.
+- `walk` and `run` (`prod_rig_gait.py`): UniRig's bones have no names, so the
+  skeleton is read from its shape. Chains of bones whose tip reaches the floor
+  are legs; on two legs, chains from the upper body off to a side are arms;
+  chains behind the body are tails; the highest other chain is the head. Legs
+  swing from the hip, the knee bends while the foot is off the floor, and the
+  body bobs twice a step. Two legs step left, right with the arms swinging
+  against them; four legs walk in the order a dog does (back left, front left,
+  back right, front right) and run as a trot (diagonal pairs). Whole steps only,
+  so the clip loops; the model stays on the spot (game engines move it). Forward
+  is the way the feet point, else away from the tail, else towards the head;
+  `FACE=back` turns it round, `left`/`right` a quarter. A model without legs
+  that reach the floor gets no walk (`rig.txt` says so; its other moves are
+  made). rig.txt also says what was found, such as "four legs, 1 tail(s)".
+- The video's camera starts on the side the model faces (walk and run: its
+  right side, to see the legs). `prod model3d` files face +Y in Blender
+  (trimesh writes them that way); other glTF files face -Y, glTF's own rule.
+  `FACE=` also turns the camera when a pushed model shows its back.
 - Job `<project>/rig`, per model: `<name>_rig.glb` (the bones, no motion),
   `<name>_<move>.glb` and `.fbx` (the bones and the motion: three.js, game
   engines, Blender, Unity, Unreal), `<name>_<move>.mp4` (the motion, the camera
@@ -1592,8 +1612,8 @@ prod rig fox SEED=7                                 # another skeleton when one 
   project's latest `prod model3d` run.
 - The skeleton is the model's guess: check `<name>_bones.jpg`; `SEED=<n>` draws
   another. One whole object works best (a scene gets one skeleton across it
-  all). The motion is a generic swing, not walking or acting: for that, open the
-  `.fbx` in Blender and pose the bones. A `prod model3d` fox (110,000 faces) got
+  all). These are generic motions, not acting: for that, open the `.fbx` in
+  Blender and pose the bones. A `prod model3d` fox (110,000 faces) got
   19 bones (back, head, four legs, tail) in under 3 minutes; each motion then
   takes about 2.5 minutes (Blender draws the video on the CPU, without shadows:
   with them it is 25 times slower). At most 10 models a job.
@@ -1605,7 +1625,8 @@ prod rig fox SEED=7                                 # another skeleton when one 
   `sitecustomize.py` in that venv lets `torch.load(weights_only=True)` accept
   just that type instead of turning the safe loader off. The skin step draws
   with Mesa's software OpenGL (WSL has no display). `prod_rig.py` runs in
-  `ai-venv`, calls UniRig's scripts, then Blender with `prod_rig_blend.py`.
+  `ai-venv`, calls UniRig's scripts, then Blender with `prod_rig_blend.py` (and
+  `prod_rig_gait.py` for walk and run).
 
 ### Footage library
 
