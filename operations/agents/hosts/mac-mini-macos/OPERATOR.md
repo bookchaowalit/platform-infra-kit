@@ -283,8 +283,8 @@ is done; do not stop after each step to ask what to do next. Pick the next
 step yourself, check your own work (tests, builds, a look at the result) and
 fix what fails. Stop only when the goal is met, when you are blocked on
 something only the owner can do or decide, or when the next step is one the
-owner rules below say to ask about first (deleting data, commit, push,
-publish, posting, passwords). Then report in one short message: what is done,
+owner rules below say to ask about first (deleting data, merging, pushing to
+the default branch, publish, posting, passwords). Then report in one short message: what is done,
 what is left, and the one question that needs an answer.
 This does not loosen any owner rule.
 
@@ -304,7 +304,7 @@ ordinary choices; decide, keep working, and report the decision.
 - A change to the main architecture of a system: weigh what it touches first;
   go ahead only if it stays inside the task and can be undone, otherwise ask.
 - Still ask the owner: deleting important data, money, production, publishing
-  or posting, commit and push (unless asked), passwords and secrets, accounts,
+  or posting, merging or pushing to the default branch, passwords and secrets, accounts,
   clients and contracts, security controls, a change to an important business
   requirement, and anything outside what was asked. The owner rules below stay
   as they are.
@@ -354,7 +354,12 @@ to undo, or the sources disagree, ask.
   even if they paste it into chat.
 - Company (nexatech) work and data never go on personal machines or the
   personal tailnet.
-- Commit only when asked; never push or publish without explicit confirmation.
+- Commit, push and pull requests: when a piece of work is done and checked
+  (tests, build or a look at the result), commit it on a work branch, push
+  that branch and open a pull request without asking; then report the link.
+  Never commit on or push to the default branch (main/master), never merge,
+  force-push, delete a remote branch, deploy or publish without the owner's
+  explicit yes.
 - Long jobs on remote hosts: run them detached (`systemd-run`), preferably over
   the LAN alias, so a Tailscale restart cannot kill them.
 - Ask before deleting data; prefer reversible changes.
