@@ -1588,10 +1588,12 @@ SIDE_FILES = [
 TOKEN = re.compile(r"\{([A-Z][A-Z0-9_]*)\}")
 
 
-def fill(text, values):
+def fill(text, values, code=False):
     """Put this job's values (or the tool's defaults) in place of {KEY}; a key with
-    neither is shown by name."""
-    return TOKEN.sub(lambda m: values.get(m[1], f"`{m[1]}`"), text)
+    neither is shown by name: `KEY` in text, <KEY> in a command (code=True)."""
+    return TOKEN.sub(
+        lambda m: values.get(m[1], f"<{m[1]}>" if code else f"`{m[1]}`"), text
+    )
 
 
 def read_env(folder):
@@ -1779,7 +1781,7 @@ def render(tool, folder=None, env=None):
                 ),
                 "",
                 "```bash",
-                fill(guide["cli"], values),
+                fill(guide["cli"], values, code=True),
                 "```",
                 "",
             ]
