@@ -23,6 +23,7 @@ import torch
 import trimesh
 from PIL import Image
 from scipy import ndimage
+from scipy.spatial import cKDTree
 
 MODEL = "tencent/Hunyuan3D-2mini"
 UP = np.array([0.0, 1.0, 0.0])
@@ -64,19 +65,22 @@ def paint(verts, toward, rgba, box):
     """Each corner takes the picture's colour where it falls (bilinear); off
     the cut-out, the nearest colour on it."""
     alpha = rgba[..., 3] > 127
-    # the outline's edge pixels are half background, and drawn outlines are thin
-    # dark lines: shave the edge, take thin lines out (median), then fill the
-    # rest with the nearest object colour, so edges never go grey
-    edge = max(2, round(0.006 * max(alpha.shape)))
-    inner = ndimage.binary_erosion(alpha, iterations=edge)
-    if inner.sum() < 0.5 * alpha.sum():
-        inner = alpha
     rgb = rgba[..., :3].astype(np.float64)
-    size = 2 * edge + 1
-    rgb = np.stack(
-        [ndimage.median_filter(rgb[..., c], size=size) for c in range(3)], -1
-    )
-    _, (iy, ix) = ndimage.distance_transform_edt(~inner, return_indices=True)
+    # drawn outlines are thin dark lines: on the model they would smear into
+    # dark patches. A dark area thinner than about 2% of the picture is a line
+    # (eyes and a nose are thicker and stay); lines, and the half-background
+    # pixels on the cut-out's edge, take the nearest other colour of the object
+    big = max(alpha.shape)
+    lum = rgb @ [0.299, 0.587, 0.114]
+    dark = alpha & (lum < 70)
+    r = max(2, round(0.01 * big))
+    disk = np.hypot(*np.mgrid[-r : r + 1, -r : r + 1]) <= r
+    line = dark & ~ndimage.binary_opening(dark, structure=disk)
+    keep = ndimage.binary_erosion(alpha, iterations=max(2, round(0.004 * big)))
+    keep &= ~line
+    if keep.sum() < 0.3 * alpha.sum():
+        keep = alpha
+    _, (iy, ix) = ndimage.distance_transform_edt(~keep, return_indices=True)
     rgb = rgb[iy, ix]
     col, row = project(verts, toward, box, alpha.shape)
     out = np.stack(
@@ -84,6 +88,46 @@ def paint(verts, toward, rgba, box):
         axis=1,
     )
     return np.clip(out, 0, 255).astype(np.uint8)
+
+
+def seen(verts, normals, toward, grid=160):
+    """Corners the picture shows well: facing the camera (or straight away from
+    it: the back takes the front's colours) and not hidden behind another part
+    of the model from that side. Edges seen at a slant and hidden insides
+    (between the legs) would only pick up outlines and wrong colours."""
+    right = np.cross(UP, toward)
+    u, v, d = verts @ right, verts @ UP, verts @ toward
+    span = max(np.ptp(u), np.ptp(v), 1e-9)
+    iu = ((u - u.min()) / span * (grid - 1)).astype(int)
+    iv = ((v - v.min()) / span * (grid - 1)).astype(int)
+    near = np.full((grid, grid), -np.inf)
+    far = np.full((grid, grid), np.inf)
+    np.maximum.at(near, (iv, iu), d)
+    np.minimum.at(far, (iv, iu), d)
+    # a cell's neighbours too: corners sit between cells
+    near = ndimage.maximum_filter(near, size=3)
+    far = ndimage.minimum_filter(far, size=3)
+    eps = 0.03 * max(np.ptp(d), 1e-9)
+    facing = normals @ toward
+    front = (d >= near[iv, iu] - eps) & (facing > 0.35)
+    back = (d <= far[iv, iu] + eps) & (facing < -0.35)
+    return front | back
+
+
+def fill_unseen(verts, colours, good, k=8):
+    """Corners the picture does not show well take the colours of the nearest
+    ones it does (weighted by distance)."""
+    if good.all() or good.sum() < k:
+        return colours
+    tree = cKDTree(verts[good])
+    dist, idx = tree.query(verts[~good], k=k)
+    w = 1.0 / np.maximum(dist, 1e-6)
+    src = colours[good].astype(np.float64)
+    out = colours.copy()
+    out[~good] = np.clip(
+        (src[idx] * w[..., None]).sum(1) / w.sum(1, keepdims=True), 0, 255
+    ).astype(np.uint8)
+    return out
 
 
 def turn_to_front(toward):
@@ -144,6 +188,8 @@ def main():
         side = max(scores, key=scores.get)
         toward = np.array(SIDES[side], float)
         colours = paint(verts, toward, rgba, box)
+        good = seen(verts, np.asarray(mesh.vertex_normals, dtype=np.float64), toward)
+        colours = fill_unseen(verts, colours, good)
 
         verts = verts @ turn_to_front(toward).T
         shaped = trimesh.Trimesh(
@@ -170,7 +216,8 @@ def main():
         print(
             f"{dest.name}: {len(shaped.faces)} faces in {done[-1]['took']:.0f}s; picture"
             f" taken from {side} degrees (outline match {scores[side]:.2f};"
-            f" opposite {scores[(side + 180) % 360]:.2f})",
+            f" opposite {scores[(side + 180) % 360]:.2f}); {good.mean():.0%} of the"
+            " corners coloured from the picture, the rest from their neighbours",
             flush=True,
         )
         torch.cuda.empty_cache()

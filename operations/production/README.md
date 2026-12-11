@@ -1687,7 +1687,11 @@ open ~/Production/*/teapot-model3d/*.usdz            # after prod pull: Quick Lo
   laid on straight through, front to back: the side the picture shows is found
   by matching the shape's outline to the cut-out (every 15 degrees round), and
   the back takes the front's colours (vertex colours, so `TEXTURE`, `DETAIL` and
-  `FILL` do not apply; TripoSR is not run). `FACES=100000` (20000-300000) caps the
+  `FILL` do not apply; TripoSR is not run). A drawing's outlines (dark lines
+  thinner than about 2% of the picture) are taken out first, so they do not
+  smear into dark patches; eyes and a nose stay. Parts the picture shows only at
+  a slant or not at all (edges, the insides of legs) take their neighbours'
+  colours. `FACES=100000` (20000-300000) caps the
   mesh; `SEED=12345` draws another shape. About 35 s more a picture on the GPU.
   Its licence (Tencent Hunyuan 3D 2.0 Community License) does not allow use in
   the EU, the UK or South Korea, and model3d.txt carries its notice: keep
