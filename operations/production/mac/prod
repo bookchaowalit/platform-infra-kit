@@ -267,7 +267,8 @@
 #                                          DETAIL=256, FILL=0.85, CUTOUT=0 for a ready
 #                                          cut-out PNG, TURN=120 frames (0: no turntable),
 #                                          ENGINE=hunyuan for a cleaner shape (Hunyuan3D-2mini,
-#                                          the picture's colours; not for EU, UK or South Korea use)
+#                                          the picture's colours; not for EU, UK or South Korea use),
+#                                          LIGHT=real (shadows, GPU) or studio (quick, flat)
 #   prod rig <project> [job-name] [KEY=VALUE...] [--first|--night|--at HH:MM]
 #                                          bones in each pushed 3D model (.glb .gltf .obj
 #                                          .fbx; none pushed: the project's latest prod

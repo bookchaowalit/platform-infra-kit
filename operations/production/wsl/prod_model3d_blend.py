@@ -5,15 +5,20 @@
 Writes <out-stem>_turntable.mp4 (one turn), <out-stem>_preview.png (front, 3/4
 and side), <out-stem>.usdz (opens in Quick Look on a Mac or iPhone) and
 <out-stem>.stl (for a 3D printer, in millimetres, longest side 100 mm). The model is
-centred, and put on a grey floor with soft studio light. Workbench
-render: no GPU needed and quick.
+centred, and put on a floor. PROD_MODEL3D_LIGHT=real (prod_model3d.py sets it
+from LIGHT): real light and shadows, Cycles on the GPU (prod_blend_light.py);
+studio, or no GPU: Workbench, quick.
 """
 
 import math
+import os
 import sys
 
 import bpy
 from mathutils import Vector
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import prod_blend_light as blend_light  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1 :]
 src, stem, frames, size = argv[0], argv[1], int(argv[2]), int(argv[3])
@@ -86,6 +91,14 @@ track.target = pivot
 track.track_axis = "TRACK_NEGATIVE_Z"
 track.up_axis = "UP_Y"
 scene.camera = cam
+
+if os.environ.get("PROD_MODEL3D_LIGHT", "studio") == "real":
+    if blend_light.real_light(
+        scene, [obj], floor, pivot, 1.0, blend_light.from_trimesh(src)
+    ):
+        scene.view_settings.exposure = 0.0
+    else:
+        print("light: no GPU for Cycles, kept the studio look")
 
 # preview: front (the side the picture showed: glTF +Z, Blender -Y, so the
 # camera starts opposite), three-quarter, side
