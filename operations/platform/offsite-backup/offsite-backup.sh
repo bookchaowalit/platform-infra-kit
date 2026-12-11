@@ -14,10 +14,16 @@ REMOTE="${OFFSITE_REMOTE:-gdrive-crypt:}"
 STATE="${OFFSITE_STATE_DIR:-/var/lib/offsite-backup}"
 VERSION_KEEP_DAYS="${VERSION_KEEP_DAYS:-35}"
 BWLIMIT="${OFFSITE_BWLIMIT:-6M}"
+# Alert (fail the run) when Google Drive is this full, or when a run takes longer than this.
+DRIVE_MAX_PCT="${OFFSITE_DRIVE_MAX_PCT:-80}"
+MAX_RUN_HOURS="${OFFSITE_MAX_RUN_HOURS:-12}"
+# The plain (not crypt) remote whose quota is checked: the crypt remote has no quota of its own.
+QUOTA_REMOTE="${OFFSITE_QUOTA_REMOTE:-gdrive:}"
 # Full content check (rclone cryptcheck re-reads every local file): Sundays, or FULL_CHECK=1.
 FULL_CHECK="${FULL_CHECK:-$([ "$(date +%u)" = 7 ] && echo 1 || echo 0)}"
 
 run_id="$(date -u +%Y-%m-%dT%H%M%SZ)"
+started=$(date +%s)
 log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 rc() { rclone --config "$CONF" "$@"; }
 problems=()
@@ -66,10 +72,18 @@ for line in "${lines[@]}"; do
 
   dest="$REMOTE$name/current"
   # *.dat / *.tmp: vzdump writes an archive under a temporary name and renames it when done.
-  if ! rc sync "$path" "$dest" --backup-dir "$REMOTE$name/versions/$run_id" \
+  # --stats 24h: no progress lines, but one final "<sent> / <total>" line for the log.
+  out="$STATE/sync-$name.log"
+  rc sync "$path" "$dest" --backup-dir "$REMOTE$name/versions/$run_id" \
     --exclude '*.dat' --exclude '*.tmp' --exclude '*.tmp/**' \
     --bwlimit "$BWLIMIT" --transfers 4 --checkers 8 --drive-chunk-size 64M \
-    --retries 3 --low-level-retries 10 --log-level NOTICE; then
+    --retries 3 --low-level-retries 10 --log-level NOTICE \
+    --stats 24h --stats-one-line --stats-log-level NOTICE 2>&1 | tee "$out"
+  sync_rc=${PIPESTATUS[0]}
+  sent="$(sed -n 's/^.*NOTICE: *\([0-9.]* [KMGT]*i*B\) \/ .*$/\1/p' "$out" | tail -1)"
+  rm -f "$out"
+  log "$name: sent ${sent:-unknown}"
+  if [ "$sync_rc" != 0 ]; then
     problems+=("sync:$name")
     continue
   fi
@@ -97,8 +111,22 @@ if [ "${#problems[@]}" -eq 0 ]; then
   done
 fi
 
+# Google Drive fill level (used of total), and how long the run took.
+drive_pct=unknown
+if about="$(rc about "$QUOTA_REMOTE" --json 2>/dev/null)"; then
+  used="$(sed -n 's/^[[:space:]]*"used":[[:space:]]*\([0-9]*\).*/\1/p' <<<"$about")"
+  total="$(sed -n 's/^[[:space:]]*"total":[[:space:]]*\([0-9]*\).*/\1/p' <<<"$about")"
+  if [ -n "$used" ] && [ -n "$total" ] && [ "$total" -gt 0 ]; then
+    drive_pct=$(( used * 100 / total ))
+    [ "$drive_pct" -ge "$DRIVE_MAX_PCT" ] && problems+=("drive:${drive_pct}%-full")
+  fi
+fi
+[ "$drive_pct" = unknown ] && log "could not read the Drive quota of $QUOTA_REMOTE"
+minutes=$(( ($(date +%s) - started) / 60 ))
+[ "$minutes" -gt $(( MAX_RUN_HOURS * 60 )) ] && problems+=("slow:${minutes}min")
+
 if [ "${#problems[@]}" -eq 0 ]; then ok=true; else ok=false; fi
-summary="ok=$ok run=$run_id sources=${#names[@]} full_check=$FULL_CHECK failed=[${problems[*]+"${problems[*]}"}]"
+summary="ok=$ok run=$run_id sources=${#names[@]} full_check=$FULL_CHECK minutes=$minutes drive_used=${drive_pct}% failed=[${problems[*]+"${problems[*]}"}]"
 log "$summary"
 printf '%s\n' "$summary" >"$STATE/last-run"
 [ "$ok" = true ] && date -u +%Y-%m-%dT%H:%M:%SZ >"$STATE/last-success"
