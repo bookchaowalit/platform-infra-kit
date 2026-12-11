@@ -2498,6 +2498,32 @@ prod qc launch/social --safe          # also ~/Production/qc/launch_social/<name
   short files (it decodes the whole file once for loudness and black).
 - Fix quiet or loud sound with `prod ai loudness <project>` (push the file
   first), then `prod social` again.
+- A file that still holds the GPS position of where it was made fails; one
+  that names the device (make, model, serial number) warns. See "Location in
+  files" below.
+
+### Location in files
+
+Phones and cameras write where a photo or video was made (GPS) and the device
+(make, model, serial number) into the file, and ffmpeg copies the position into
+every video made from it: a review link, a pulled file or a post would carry it.
+`prod-run` therefore runs `prod-nometa` on each job's folder before it uploads
+it, so nothing that leaves WSL holds it.
+
+```bash
+prod-nometa ~/art/renders/talk1/social/v002          # on WSL: clean a folder (or files)
+prod-nometa --check ~/art/renders                    # only list files that still hold it
+```
+
+- Removed: every location tag (EXIF GPS, XMP, QuickTime GPSCoordinates,
+  Location, ©xyz) and Make, Model, SerialNumber, LensSerialNumber, OwnerName.
+  Kept: picture and sound (no re-encode), orientation, colour profile, dates.
+  MKV and WebM are copied again by ffmpeg without metadata. `frames/` is
+  skipped.
+- The files pushed into `~/art/inbox` keep it (they stay on WSL).
+- `prod share` cleans a job made before this and uploads it again before it
+  makes the link. A job whose local copy was removed by `prod clean` is only
+  in R2: `prod restore <job>`, then share it.
 
 ### Scoring the work (prod score)
 
@@ -2650,6 +2676,8 @@ it needs no account.
   revoked early, short of rotating the `wsl-art-renders-rw` token, so share
   only what the client may keep.
 - `frames/` is counted on the page, not linked (send frames separately).
+- The files hold no GPS position or device (see "Location in files"); a job
+  made before that is cleaned and uploaded again first.
 
 ### Comments on the review page
 

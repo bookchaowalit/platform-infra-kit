@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Take where a picture or video was made, and on what, out of a job's files.
+
+  prod-nometa <folder|file>...           clean in place; prints what it cleaned
+  prod-nometa --check <folder|file>...   only list files that still hold any (exit 1 if so)
+
+Phones and cameras write GPS position (and the device's make, model and serial
+number) into photos and videos, and ffmpeg copies it into every video made from
+them. prod-run cleans each job's folder before uploading it, so review links
+(prod share), the gallery, prod pull and prod post never carry it; prod qc fails a
+file that still has it.
+
+Removed: every location tag (exiftool's Location group: EXIF GPS, XMP, QuickTime
+GPSCoordinates/Location/©xyz ...) and Make, Model, SerialNumber, LensSerialNumber,
+OwnerName. Kept: the picture and sound (no re-encode), orientation, colour profile,
+dates. MKV and WebM, which exiftool cannot write, are copied again with ffmpeg
+without metadata. frames/ (render frames) is skipped.
+"""
+
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+
+IMAGE = {
+    ".jpg",
+    ".jpeg",
+    ".png",
+    ".webp",
+    ".tif",
+    ".tiff",
+    ".heic",
+    ".heif",
+    ".avif",
+    ".dng",
+}
+VIDEO = {".mp4", ".mov", ".m4v", ".3gp", ".mkv", ".webm"}
+REWRAP = {".mkv", ".webm"}  # exiftool cannot write these: ffmpeg copies them again
+DEVICE = ["Location", "Make", "Model", "SerialNumber", "LensSerialNumber", "OwnerName"]
+FOUND = ["-Location:all", *(f"-{t}" for t in DEVICE)]
+
+
+def media(paths):
+    out = []
+    for p in map(pathlib.Path, paths):
+        if p.is_dir():
+            for root, dirs, files in os.walk(p):
+                dirs[:] = [d for d in dirs if d != "frames" and not d.startswith(".")]
+                out += [pathlib.Path(root, f) for f in sorted(files)]
+        elif p.is_file():
+            out.append(p)
+    return [
+        f
+        for f in out
+        if f.suffix.lower() in IMAGE | VIDEO and not f.name.startswith(".")
+    ]
+
+
+def located(files):
+    """{file: [tag names]} of location and device tags still in the files."""
+    found = {}
+    for i in range(0, len(files), 200):
+        part = files[i : i + 200]
+        r = subprocess.run(
+            ["exiftool", "-q", "-q", "-m", "-json", "-a", "-G1", *FOUND, *map(str, part)],
+            check=False, capture_output=True, text=True,
+        )  # fmt: skip
+        for item in json.loads(r.stdout or "[]"):
+            have = sorted({k.split(":")[-1] for k in item if k != "SourceFile"})
+            if have:
+                found[pathlib.Path(item["SourceFile"])] = have
+    return found
+
+
+def rewrap(f):
+    """Copy f again with ffmpeg, without metadata (streams copied, chapters kept)."""
+    with tempfile.NamedTemporaryFile(suffix=f.suffix, dir=f.parent, delete=False) as t:
+        tmp = pathlib.Path(t.name)
+    try:
+        subprocess.run(
+            ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-i", str(f),
+             "-map", "0", "-c", "copy", "-map_metadata", "-1", str(tmp)],
+            check=True,
+        )  # fmt: skip
+        os.replace(tmp, f)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def clean(files):
+    """Take the tags out of files in place; returns {file: tags} that could not be."""
+    found = located(files)
+    plain = [f for f in found if f.suffix.lower() not in REWRAP]
+    for i in range(0, len(plain), 200):
+        subprocess.run(
+            ["exiftool", "-q", "-q", "-m", "-overwrite_original", "-Location:all=",
+             *(f"-{t}=" for t in DEVICE), *map(str, plain[i : i + 200])],
+            check=False,
+        )  # fmt: skip
+    left = located(list(found))
+    for f in list(left):
+        if f.suffix.lower() in VIDEO:  # exiftool left something (or cannot write it)
+            try:
+                rewrap(f)
+            except subprocess.CalledProcessError:
+                continue
+    return found, located(list(left))
+
+
+def main():
+    args = sys.argv[1:]
+    check = "--check" in args
+    args = [a for a in args if a != "--check"]
+    if not args or args[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        sys.exit(0 if args else 2)
+    files = media(args)
+    if check:
+        found = located(files)
+        for f, t in found.items():
+            print(f"{f}: {', '.join(t)}")
+        sys.exit(1 if found else 0)
+    found, left = clean(files)
+    for f, t in left.items():
+        print(f"{f}: could not remove {', '.join(t)}", file=sys.stderr)
+    done = len(found) - len(left)
+    if found:
+        print(f"location/device data removed from {done} of {len(files)} file(s)")
+    sys.exit(1 if left else 0)
+
+
+if __name__ == "__main__":
+    main()

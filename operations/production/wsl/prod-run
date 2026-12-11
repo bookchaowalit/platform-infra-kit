@@ -377,5 +377,9 @@ if [ "${SCORE:-1}" != 0 ]; then
   fi
 fi
 flock -u 9
+# GPS position and phone model ride along from the source into every video: out
+# before anything leaves this machine (R2, review links, pull, post)
+"$HOME/.local/bin/prod-nometa" "$out" ||
+  echo "location data: some files could not be cleaned (prod-nometa --check $out)"
 set_state uploading
 "$HOME/.local/bin/art-upload" "$out" || echo "kept locally at $out (upload failed or skipped)"

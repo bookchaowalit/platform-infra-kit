@@ -89,7 +89,8 @@ posts, `prod post cancel <id>` drops a scheduled one, `prod post stats
 [--days N]` shows views, likes and comments with the change since the last
 check. `prod qc <project|job> [--to ig,tt] [--safe]` checks files against each
 platform's limits (codec, length, size, loudness, black start, shape) before posting;
-`prod post` runs the same checks and stops on a FAIL. `prod post auth ...`
+`prod post` runs the same checks and stops on a FAIL (a file holding the GPS position of
+where it was made fails; every job's files are cleaned of it before upload, `prod-nometa` on WSL). `prod post auth ...`
 is for the owner to run (it asks for their sign-in).
 `prod connect` opens a page in the browser to connect Instagram, a Facebook Page, YouTube
 and TikTok with buttons; the owner types the app keys into it.

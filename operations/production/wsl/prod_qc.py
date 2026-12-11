@@ -248,6 +248,23 @@ def mmss(t):
     return f"{t // 60}:{t % 60:02}"
 
 
+DEVICE = ("Make", "Model", "SerialNumber", "LensSerialNumber", "OwnerName")
+
+
+def located(path):
+    """Names of location and device tags in the file (exiftool; [] when it is missing)."""
+    try:
+        r = subprocess.run(
+            ["exiftool", "-q", "-q", "-m", "-json", "-a", "-Location:all", "-Location",
+             *(f"-{t}" for t in DEVICE), str(path)],
+            check=False, capture_output=True, text=True, timeout=60,
+        )  # fmt: skip
+        items = json.loads(r.stdout or "[]")
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return []
+    return sorted({k for item in items for k in item if k != "SourceFile"})
+
+
 def judge(path, info, to):
     """[(level, platforms or (), text)]: level FAIL or WARN; () means every one."""
     name = pathlib.Path(path).name
@@ -260,6 +277,21 @@ def judge(path, info, to):
             out.append((level, where if set(where) != set(to) else (), text))
 
     every = tuple(to)
+    found = located(path)
+    if found:
+        where = [t for t in found if t not in DEVICE]
+        if where:
+            add(
+                "FAIL",
+                every,
+                f"GPS position of where it was made is in the file: prod-nometa {name} takes it out",
+            )
+        else:
+            add(
+                "WARN",
+                every,
+                f"the device (make, model) is in the file: prod-nometa {name} takes it out",
+            )
     if not info.get("vcodec"):
         add("FAIL", every, "no picture in this file")
         return out
