@@ -189,7 +189,20 @@ def group(days, posts=None, root=None, now=None):
     """The posts published in the last `days`: (all rows, rows by post, scored as
     (score, id, parts), waiting, young). A post's score is the mean of its parts."""
     now = now or dt.datetime.now(dt.UTC)
-    rows = post_rows(read_posts() if posts is None else posts, root)
+    posts = read_posts() if posts is None else posts
+    # a post of a trial job (prod score test, TEST=1) tested posting: not counted
+    store = pathlib.Path(root) / "scores" if root else ps.STORE
+    marks = ps.test_marks(store)
+    records = ps.latest_by_job(
+        ps.read_lines(store / "scores.jsonl")
+    )  # TEST=1 kept there
+    posts = [
+        p
+        for p in posts
+        if not p.get("job")
+        or not ps.is_test(str(p["job"]), marks, records.get(str(p["job"])), root)
+    ]
+    rows = post_rows(posts, root)
     recent = [r for r in rows if when(r["done"]) >= now - dt.timedelta(days=days)]
     by_post = {}
     for r in recent:

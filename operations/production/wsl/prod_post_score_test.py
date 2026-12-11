@@ -187,6 +187,24 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(pp.post_summary(7, posts=[], now=now)["posts"], 0)
         self.assertIsNone(pp.post_summary(7, posts=[], now=now)["mean"])
 
+    def test_trial_job_posts_are_left_out(self):
+        posts = [usual(c, i, 100, 5) for i, c in enumerate("abc", 1)] + [
+            usual("d", 4, 200, 10)
+        ]
+        now = T0 + dt.timedelta(days=6)
+        with tempfile.TemporaryDirectory() as d:
+            pathlib.Path(d, "scores").mkdir()
+            pathlib.Path(d, "scores", "tests.txt").write_text("p/social/v004\n")
+            got = pp.post_summary(30, posts=posts, root=d, now=now)
+        self.assertEqual((got["posts"], got["scored"], got["best"]), (3, 0, None))
+        with tempfile.TemporaryDirectory() as d:  # TEST=1, render folder cleaned up
+            pathlib.Path(d, "scores").mkdir()
+            pathlib.Path(d, "scores", "scores.jsonl").write_text(
+                json.dumps({"job": "p/social/v004", "test": True}) + "\n"
+            )
+            got = pp.post_summary(30, posts=posts, root=d, now=now)
+        self.assertEqual((got["posts"], got["best"]), (3, None))
+
     def test_ai_agreement_counts_posts_not_platforms(self):
         with tempfile.TemporaryDirectory() as d:
             posts = []
