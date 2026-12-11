@@ -24,10 +24,15 @@ if command -v brew >/dev/null || [ -x /opt/homebrew/bin/brew ]; then
   /opt/homebrew/bin/brew list --versions >"$tmp/brew-packages.txt" 2>/dev/null || true
 fi
 
-# Sockets, caches and things that are downloaded again (plugins) are left out.
+# Sockets, caches and things that are downloaded again (plugins) are left out. So are the session
+# transcripts (~/.claude/projects/*.jsonl, tool-results, subagents): they grew the daily archive to
+# 0.5 GB and filled beelink's backup disk (audit BEE-01/MAC-06, 2026-12-11), and Time Machine already
+# keeps them hourly. Memory files under ~/.claude/projects/*/memory stay in.
 tar --no-xattrs --no-mac-metadata -czf "$tmp/archive.tar.gz" \
   --exclude '.ssh/agent' --exclude '.claude/cache' --exclude '.claude/plugins' \
   --exclude '.claude/shell-snapshots' --exclude '.claude/telemetry' \
+  --exclude '.claude/projects/*.jsonl' --exclude '.claude/projects/*/tool-results' \
+  --exclude '.claude/projects/*/subagents' \
   -C "$HOME" .ssh .claude -C "$tmp" backup-info.txt $( [ -f "$tmp/brew-packages.txt" ] && echo brew-packages.txt )
 
 log "sending $(du -h "$tmp/archive.tar.gz" | cut -f1)"

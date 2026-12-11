@@ -3,7 +3,8 @@
 # Run every 30 min by host-heartbeat.timer. Reports heartbeat $HEARTBEAT_JOB (host-beelink,
 # host-asus-pve). ok:false names what is wrong in `failed` ([a-z0-9:-] only, same contract as the
 # backup jobs): failed systemd units (unit:<name>), full disks (disk:<mount>) and guests that are
-# not running (guest:<vm|ct><id>-<state>). The monitor alerts
+# not running (guest:<vm|ct><id>-<state>) and guest backups older than BACKUP_MAX_AGE_DAYS
+# (backup:<storage>-<id>-<age>d, or -missing / -unreadable). The monitor alerts
 # after two failed runs in a row, and when no report arrives for 2-4 h (node down, network down).
 # Source of truth: platform-infra-kit operations/platform/host-heartbeat/.
 set -uo pipefail
@@ -53,6 +54,39 @@ for g in ${EXPECT_GUESTS:-}; do
     *) problems+=("guest:bad-config"); continue ;;
   esac
   [ "$st" = running ] || problems+=("guest:$kind${id//[^0-9]/}-${st:-missing}")
+done
+
+# Weekly vzdump archives must be fresh (BACKUP_FRESH="backup-vzdump:110,130,140 backup-s14:110").
+# A skipped or failed Sunday run then shows up on Monday instead of weeks later. The storage is
+# read through pvesh on this node; an unreadable storage (NFS down, disabled) is a problem too.
+BACKUP_MAX_AGE_DAYS="${BACKUP_MAX_AGE_DAYS:-8}"
+NODE="${HEARTBEAT_NODE:-$(hostname)}"
+now="$(date +%s)"
+for spec in ${BACKUP_FRESH:-}; do
+  store="${spec%%:*}" ids="${spec#*:}"
+  slabel="${store//[^a-z0-9-]/-}"
+  if ! content="$(timeout 60 pvesh get "/nodes/$NODE/storage/$store/content" --content backup \
+      --output-format json 2>/dev/null)"; then
+    problems+=("backup:$slabel-unreadable"); continue
+  fi
+  for id in ${ids//,/ }; do
+    id="${id//[^0-9]/}"; [ -z "$id" ] && continue
+    newest="$(printf '%s' "$content" | python3 -c '
+import json, sys
+vmid = int(sys.argv[1])
+try:
+    rows = json.load(sys.stdin)
+except ValueError:
+    rows = []
+print(max([int(r.get("ctime", 0)) for r in rows if int(r.get("vmid", -1)) == vmid] or [0]))
+' "$id" 2>/dev/null)"
+    if [ -z "$newest" ] || [ "$newest" = 0 ]; then
+      problems+=("backup:$slabel-$id-missing")
+    else
+      age=$(( (now - newest) / 86400 ))
+      [ "$age" -gt "$BACKUP_MAX_AGE_DAYS" ] && problems+=("backup:$slabel-$id-${age}d")
+    fi
+  done
 done
 
 failed_json=""
