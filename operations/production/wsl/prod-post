@@ -522,6 +522,22 @@ def auth_youtube():
     print(f"connected YouTube channel {name}")
 
 
+def tiktok_user(access):
+    """The signed-in TikTok user: display name with user.info.basic; the username
+    needs user.info.profile, which an app may lack, so it is asked for apart."""
+    auth = {"Authorization": f"Bearer {access}"}
+    base = "https://open.tiktokapis.com/v2/user/info/?fields="
+    user = (call("GET", base + "open_id,display_name", headers=auth).get("data") or {}).get(
+        "user"
+    ) or {}
+    try:
+        more = (call("GET", base + "username", headers=auth).get("data") or {}).get("user")
+        user.update(more or {})
+    except Fail:
+        pass  # no user.info.profile: post links then lack the @name
+    return user
+
+
 def auth_tiktok():
     app = read_env("tiktok.env", ["TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET"])
     verifier = secrets.token_urlsafe(64)[:100]
@@ -558,12 +574,7 @@ def auth_tiktok():
     )
     if not out.get("access_token"):
         raise Fail(f"TikTok gave no token: {platform_error(json.dumps(out))}")
-    info = call(
-        "GET",
-        "https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name,username",
-        headers={"Authorization": f"Bearer {out['access_token']}"},
-    )
-    user = (info.get("data") or {}).get("user") or {}
+    user = tiktok_user(out["access_token"])
     name = "@" + clean(user.get("username") or user.get("display_name") or "?", 60)
     save(
         "tiktok-token.json",

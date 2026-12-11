@@ -188,6 +188,25 @@ class SignIn(Base):
         self.req(f"/callback/meta?state={state}&code=abc", cookie=False)
         self.assertEqual(sum("/me/accounts" in c for c in self.calls), 1)
 
+    def test_tiktok_without_profile_scope_still_connects(self):
+        self.form(action="keys", p="tiktok", id="sbawabc123", secret="s3cr3t")
+
+        def fake_call(method, url, form=None, headers=None, **k):
+            if "fields=username" in url:
+                raise self.m.pp.Fail("HTTP 401: scope_not_authorized")
+            if "/user/info/" in url:
+                return {"data": {"user": {"open_id": "o", "display_name": "Book"}}}
+            return {"access_token": "a", "refresh_token": "r", "expires_in": 86400}
+
+        self.m.pp.call = fake_call
+        self.m.TIKTOK_PORT = self.port  # the return comes to this test server
+        _, _, h = self.form(action="start", p="tiktok")
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(h["Location"]).query)
+        body = self.req(f"/callback/?state={q['state'][0]}&code=c", cookie=False)[1]
+        self.assertIn("เชื่อมต่อแล้ว", body)
+        saved = self.m.pp.load("tiktok-token.json")
+        self.assertEqual((saved["name"], saved["username"]), ("@Book", ""))
+
     def test_disconnect_keeps_the_old_file(self):
         self.m.pp.save(
             "meta-token.json", {"page_name": "Shop", "page_id": "1", "page_token": "t"}
