@@ -16,6 +16,7 @@ file names in the job and its inbox; it never changes the job's own files.
 """
 
 import datetime
+import json
 import pathlib
 import re
 import sys
@@ -1049,10 +1050,16 @@ GUIDES = {
             "STEPS": "จำนวนรอบที่วาด",
             "CFG": "ทำตามคำบรรยายเคร่งแค่ไหน",
             "NEG": "สิ่งที่ไม่อยากให้มี",
-            "LORA": "ใช้ LoRA ที่สอนไว้ (บน fal.ai)",
+            "LORA": "ใช้ LoRA ที่สอนไว้ (จาก prod lora ที่บ้าน หรือ prod ai lora บน fal.ai)",
+            "STRENGTH": "LoRA แรงแค่ไหน (0.3-1.5, ค่าเริ่มต้น 1)",
         },
         "when": {
-            "LORA": "งานนี้ใช้ LoRA `{LORA}` จึงวาดด้วย FLUX.1 dev บน fal.ai ไม่ใช่ SDXL "
+            "LORA_SDXL": "งานนี้ใช้ LoRA `{LORA}` ที่สอนที่บ้าน (SDXL) จึงวาดด้วย SDXL บนการ์ดจอเหมือนเดิม ไม่เสียเงิน "
+            "ถ้าทำใน Draw Things ให้นำเข้าไฟล์ LoRA (จากงาน lora หรือ ~/art/loras/{LORA}/lora.safetensors) "
+            "ตั้งน้ำหนักตาม STRENGTH (ค่าเริ่มต้น 1) และใส่คำเรียกของ LoRA ในคำบรรยาย",
+            "LORA_OTHER": "งานนี้ใช้ LoRA `{LORA}` ดูใน ~/art/loras/{LORA}/info.json ว่าสอนบนโมเดลไหน "
+            "แล้วเลือกโมเดลนั้นใน Draw Things (SDXL Base 1.0 หรือ FLUX.1 dev) ก่อนโหลดไฟล์ LoRA",
+            "LORA_FLUX": "งานนี้ใช้ LoRA `{LORA}` ที่สอนบน fal.ai จึงวาดด้วย FLUX.1 dev บน fal.ai ไม่ใช่ SDXL "
             "ถ้าทำใน Draw Things ให้เลือกโมเดล FLUX.1 dev แล้วโหลดไฟล์ {LORA}.safetensors จากงาน lora "
             "และใส่คำเรียกของ LoRA ในคำบรรยาย",
         },
@@ -1060,7 +1067,7 @@ GUIDES = {
             (
                 DRAW_THINGS,
                 [
-                    "เลือกโมเดล SDXL Base 1.0 (ตัวเดียวกับระบบ ถ้างานนี้ใช้ LoRA ให้เลือก FLUX.1 dev แทน)",
+                    "เลือกโมเดล SDXL Base 1.0 (ตัวเดียวกับระบบ ถ้างานนี้ใช้ LoRA ที่สอนบน fal.ai ให้เลือก FLUX.1 dev แทน)",
                     "เปิด gen.txt ของงานนี้ คัดลอกคำบรรยายภาษาอังกฤษของรูปที่ชอบไปใส่ช่อง Prompt",
                     (
                         "ตั้ง Seed ตามที่อยู่ใน gen.txt, Steps = {STEPS}, Text Guidance (CFG) = {CFG} "
@@ -1083,30 +1090,92 @@ GUIDES = {
     },
     "lora": {
         "title": "สอนโมเดลวาดรูปให้รู้จักสินค้า คน หรือสไตล์",
-        "what": "ใช้รูป 6-30 รูป สอนโมเดลให้รู้จัก {NAME} ด้วยคำเรียก {WORD} "
-        "ได้ไฟล์ LoRA (.safetensors) ที่ใช้กับ prod gen LORA={NAME}",
+        "what": "ใช้รูปที่ส่งขึ้นไป (สอนที่บ้าน 6-60 รูป หรือบน fal.ai 4-60 รูป) สอนโมเดลให้รู้จัก {NAME} "
+        "ด้วยคำเรียก {WORD} ได้ไฟล์ LoRA (.safetensors) ที่ใช้กับ prod gen และ prod sketch โดยใส่ LORA={NAME}",
         "keys": {
-            "NAME": "ชื่อ LoRA",
-            "WORD": "คำที่ใช้เรียกในคำบรรยาย",
-            "STEPS": "จำนวนรอบที่สอน",
-            "STYLE": "1 = สอนสไตล์ ไม่ใช่สิ่งของ",
-            "RES": "ขนาดรูปที่ใช้สอน",
-            "LOCAL": "1 = สอนบนการ์ดจอของ WSL แทน fal.ai",
+            "NAME": "ชื่อ LoRA (ตัวอักษรเล็ก ตัวเลข และ -)",
+            "WORD": "คำที่ใช้เรียกในคำบรรยาย (ค่าเริ่มต้น: NAME เป็นตัวพิมพ์ใหญ่)",
+            "STYLE": "1 = สอนสไตล์ภาพ ไม่ใช่สิ่งของ",
+            "STEPS": "จำนวนรอบที่สอน (ที่บ้าน 1200, fal.ai 1000) มากไปจะลอกรูปต้นฉบับ รวมทั้งพื้นหลัง",
+            "RANK": "ขนาดของ LoRA (4-64, ค่าเริ่มต้น 16) ใหญ่ขึ้นจำรายละเอียดได้มากขึ้น ไฟล์ก็ใหญ่ขึ้น",
+            "LR": "ความเร็วในการเรียน (ค่าเริ่มต้น 0.0002) ต่ำลงเรียนช้าแต่นุ่มนวลกว่า",
+            "RES": "ขนาดรูปที่ใช้สอน (768 หรือ 1024 ซึ่งช้ากว่าราว 8 เท่า)",
+            "CAPTION": "0 = ไม่เขียนคำบรรยายรูป ใช้แค่คำเรียก",
+            "REPLACE": "1 = สอนทับ LoRA ชื่อเดิม",
+            "SEED": "เลขตั้งต้น ใช้เลขเดิมได้ผลใกล้เดิม",
+            "LOCAL": "1 = สอนบนการ์ดจอของ WSL (SDXL ฟรี) แทน fal.ai (FLUX.1 dev เสียเงิน)",
+            "CLOUD_MAX": "งบสูงสุดเป็นดอลลาร์ (fal.ai)",
         },
-        "when": {"LOCAL": "งานนี้สอนบนการ์ดจอของ WSL เอง (LOCAL=1) ไม่ได้ส่งไป fal.ai"},
+        "when": {
+            "LOCAL": "งานนี้สอนบนการ์ดจอของ WSL เอง (LOCAL=1) ไม่เสียเงิน: โมเดลฐาน SDXL 1.0 "
+            "ตัวสอน kohya-ss sd-scripts (ค่าเริ่มต้น rank 16, ขนาด 768 px, 1200 รอบ ราว 1 ชั่วโมง) "
+            "คำบรรยายของแต่ละรูปเขียนโดย Qwen3-VL-2B และอยู่ใน lora.txt "
+            "เสร็จแล้ววาดรูปทดสอบ 4 รูปไว้ใน test.jpg",
+        },
         "apps": [
             (
                 DRAW_THINGS,
                 [
-                    "ไปที่ส่วน Train LoRA แล้วใส่รูปชุดเดียวกับที่ส่งให้ระบบ",
-                    "ตั้งคำเรียก (trigger word) เป็น {WORD} และจำนวนรอบใกล้กับ STEPS={STEPS}",
-                    "เมื่อเสร็จ ใช้ LoRA นั้นตอนสร้างรูป แล้วใส่ {WORD} ในคำบรรยาย",
+                    (
+                        "เปิดส่วนสอน LoRA (ชื่อเมนูอาจต่างกันตามเวอร์ชัน) เลือกโมเดลฐาน SDXL Base 1.0 "
+                        "ถ้างานนี้สอนที่บ้าน (LOCAL=1) หรือ FLUX.1 dev ถ้าสอนบน fal.ai"
+                    ),
+                    "ใส่รูปชุดเดียวกับที่ส่งให้ระบบ (ดูรายชื่อในโฟลเดอร์ต้นฉบับด้านบน)",
+                    (
+                        "ใส่คำบรรยายของแต่ละรูปตามใน lora.txt ขึ้นต้นด้วย {WORD} "
+                        "คำบรรยายบอกแค่ฉากรอบ ๆ ไม่บอกตัวสิ่งของ คำเรียกจึงจำตัวสิ่งของไป"
+                    ),
+                    (
+                        "ตั้งคำเรียก (trigger word) เป็น {WORD} แล้วตั้งค่าตามตารางด้านบน "
+                        "(ค่าเริ่มต้นที่บ้าน: 1200 รอบ, rank 16, learning rate 0.0002, ขนาด 768)"
+                    ),
+                    (
+                        "เมื่อเสร็จ วาดด้วยคำบรรยายแบบเดียวกับ test.jpg เช่น "
+                        "'{WORD} on a sandy beach at sunset' แล้วเทียบกับ test.jpg"
+                    ),
+                ],
+            ),
+            (
+                "kohya_ss (โปรแกรมสอน LoRA แบบมีหน้าจอ ฟรี ใช้การ์ดจอ NVIDIA บน Windows หรือ Linux)",
+                [
+                    (
+                        "ทำโฟลเดอร์รูปชื่อ 1_{WORD} วางรูปทุกรูป และไฟล์ .txt ชื่อเดียวกับรูปที่มีคำบรรยาย "
+                        "(คัดลอกจาก lora.txt)"
+                    ),
+                    "แท็บ LoRA: เลือกโมเดล stabilityai/stable-diffusion-xl-base-1.0 และติ๊ก SDXL",
+                    (
+                        "ตั้ง Network Rank และ Network Alpha = 16, Optimizer = AdamW8bit, "
+                        "Learning rate = 0.0002, LR scheduler = cosine, Max train steps = 1200, "
+                        "Resolution = 768,768 และเปิด Enable buckets (หรือใช้ค่าตามตารางด้านบน)"
+                    ),
+                    (
+                        "การ์ดจอ 6-8 GB: เปิด Cache latents, Cache text encoder outputs, "
+                        "Gradient checkpointing และ fp8 base และสอนเฉพาะ UNet"
+                    ),
+                    "กด Start training แล้วเอาไฟล์ .safetensors ที่ได้ไปใช้ใน Draw Things หรือ ComfyUI",
                 ],
             ),
         ],
-        "cli": "",
-        "hard": "เป็นการสอน AI ทั้งหมด แต่ทำบน Mac ได้ด้วย Draw Things (ช้ากว่าบนการ์ดจอ)",
-        "check": "สร้างรูปด้วยคำบรรยายเดียวกันจาก LoRA ทั้งสองตัว แล้วเทียบกัน",
+        "cli": (
+            "# ที่ระบบใช้ (kohya-ss sd-scripts, งานที่สอนที่บ้าน): data/1_{WORD}/ มีรูปและ .txt\n"
+            "accelerate launch sdxl_train_network.py \\\n"
+            "  --pretrained_model_name_or_path stabilityai/stable-diffusion-xl-base-1.0 \\\n"
+            "  --train_data_dir data --caption_extension .txt \\\n"
+            "  --resolution 768,768 --enable_bucket --min_bucket_reso 512 --max_bucket_reso 1280 \\\n"
+            "  --network_module networks.lora --network_dim 16 --network_alpha 16 --network_train_unet_only \\\n"
+            "  --cache_latents --cache_text_encoder_outputs --fp8_base --gradient_checkpointing --sdpa \\\n"
+            "  --mixed_precision fp16 --save_precision fp16 --no_half_vae \\\n"
+            "  --optimizer_type AdamW8bit --learning_rate 2e-4 --lr_scheduler cosine \\\n"
+            "  --max_train_steps 1200 --train_batch_size 1 \\\n"
+            "  --output_dir out --output_name {NAME} --save_model_as safetensors"
+        ),
+        "hard": "การสอนเป็นงานของ AI ทั้งหมด ทำมือไม่ได้ แต่ทำเองได้ครบด้วย Draw Things บน Mac (ช้ากว่า) "
+        "หรือ kohya_ss บนเครื่องที่มีการ์ดจอ NVIDIA ส่วนที่ต้องใช้ฝีมือคือเลือกรูป: "
+        "หลายมุม หลายแสง หลายพื้นหลัง 10-20 รูป",
+        "check": "วาดจาก LoRA ของคุณกับของงานนี้ด้วยคำบรรยายและ seed เดียวกัน แล้วเทียบกับ test.jpg: "
+        "ถ้าตัวสิ่งของไม่เหมือน ให้เพิ่มรอบหรือเพิ่มรูป ถ้าพื้นหลังของรูปต้นฉบับติดมาด้วย "
+        "ให้ลดรอบหรือใช้รูปที่หลากหลายขึ้น ถ้าบางฉากไม่มีตัวสิ่งของเลย (มักเป็นฉากกว้าง) "
+        "ลองตั้ง STRENGTH ตอนวาดให้สูงขึ้น หรือเปลี่ยน seed",
     },
     "sketch": {
         "title": "เปลี่ยนภาพร่างเป็นรูปเสร็จ โดยเก็บเส้นเดิมไว้",
@@ -1119,6 +1188,13 @@ GUIDES = {
             "STRENGTH": "ยึดเส้นแรงแค่ไหน",
             "COUNT": "จำนวนรูป",
             "SEED": "เลขตั้งต้น",
+            "LORA": "ใช้ LoRA ที่สอนที่บ้านด้วย prod lora",
+            "LORA_STRENGTH": "LoRA แรงแค่ไหน (0.3-1.5, ค่าเริ่มต้น 1)",
+        },
+        "when": {
+            "LORA": "งานนี้ใช้ LoRA `{LORA}` (SDXL) ด้วย ถ้าทำใน Draw Things ให้นำเข้าไฟล์ "
+            "~/art/loras/{LORA}/lora.safetensors ตั้งน้ำหนักตาม LORA_STRENGTH (ค่าเริ่มต้น 1) "
+            "และใส่คำเรียกของ LoRA ในคำบรรยาย",
         },
         "apps": [
             (
@@ -1502,6 +1578,9 @@ SIDE_FILES = [
     ("*_compare.mp4", "วิดีโอก่อน | หลัง"),
     ("grade.jpg", "ภาพก่อน | หลังปรับสี"),
     ("*_proof.jpg", "ภาพ proof: บนจอ | บนกระดาษ | สีที่เพี้ยน พร้อมเส้นตัดและพื้นที่ปลอดภัย"),
+    ("test.jpg", "รูปทดสอบ 4 รูปที่วาดด้วย LoRA นี้ ใช้เทียบกับ LoRA ที่คุณสอนเอง"),
+    ("lora.txt", "ค่าที่ใช้สอนและคำบรรยายของทุกรูป ใช้เป็นคำบรรยายตอนสอนเองได้เลย"),
+    ("*.safetensors", "ไฟล์ LoRA นำเข้า Draw Things หรือโปรแกรมวาดรูปอื่นที่รองรับ LoRA ได้"),
     ("*.json", "ข้อมูลตัวเลขที่ระบบเขียน (เช่นตำแหน่งแต่ละเฟรมใน sprite sheet)"),
 ]
 
@@ -1578,6 +1657,26 @@ def cell(text):
     return text if len(text) <= 160 else text[:157] + "..."
 
 
+def lora_kind(name):
+    """SDXL (prod lora, drawn at home), FLUX (prod ai lora, drawn on fal.ai) or OTHER:
+    the base in ~/art/loras/<name>/info.json."""
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,39}", name or ""):
+        return "OTHER"
+    try:
+        base = json.loads((ROOT / "loras" / name / "info.json").read_text()).get(
+            "base", ""
+        )
+    except (OSError, ValueError):
+        return "OTHER"
+    return (
+        "SDXL"
+        if base.startswith("SDXL")
+        else "FLUX"
+        if base.startswith("FLUX")
+        else "OTHER"
+    )
+
+
 def render(tool, folder=None, env=None):
     guide = GUIDES.get(tool)
     lines = []
@@ -1588,6 +1687,8 @@ def render(tool, folder=None, env=None):
     ]
     values = dict(guide.get("defaults", {})) if guide else {}
     values.update(dict(settings))
+    if tool == "gen" and values.get("LORA"):  # which note applies: the LoRA's own model
+        values["LORA_" + lora_kind(values["LORA"])] = "1"
     title = guide["title"] if guide else f"งาน {tool}"
     lines.append(f"# ทำเองโดยไม่ใช้ระบบ: {title}")
     lines.append("")
@@ -1672,6 +1773,9 @@ def render(tool, folder=None, env=None):
                 (
                     "ลองรันใน Terminal (ต้องมี ffmpeg หรือ ImageMagick: `brew install ffmpeg imagemagick`) "
                     "แล้วเปลี่ยนชื่อไฟล์ให้ตรงกับของคุณ"
+                    if re.search(r"\b(ffmpeg|magick|ffprobe)\b", guide["cli"])
+                    else "คำสั่งที่ระบบใช้ ไว้ดูว่าตั้งค่าอะไรบ้าง "
+                    "(ต้องติดตั้งเครื่องมือในคำสั่งก่อน และเปลี่ยนชื่อไฟล์ให้ตรงกับของคุณ)"
                 ),
                 "",
                 "```bash",
