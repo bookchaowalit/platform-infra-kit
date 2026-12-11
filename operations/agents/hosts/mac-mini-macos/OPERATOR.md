@@ -180,6 +180,9 @@ shows what was found. Watch the result: a face from the side or far away can be 
 `prod ai beatcut <project> [EVERY=auto|1|2|4|8] [LENGTH=60] [ASPECT=9:16] [TRACK=..]` cuts the
 project's clips and pictures to the beat of a song pushed with them (beats found offline), the
 liveliest part of each, from bar to bar; an edited `cuts.txt` pushed back changes the cut.
+`prod ai screen <project> [ZOOM=2] [CURSOR=smooth|keep] [FRAME=1] [BG=..] [ASPECT=..]` polishes a
+screen recording: zooms in where you click and type (found in the picture), a bigger steadier
+arrow, the screen on a background; an edited `<name>_zooms.txt` pushed back changes the zooms.
 `prod gen <project> 'prompt' [COUNT=4] [ASPECT=1:1|16:9|9:16|4:5] [SEED=n]` makes new
 pictures from a prompt (Stable Diffusion XL on the GPU; a Thai prompt is put into English
 first), PNGs with the prompt and seed in `gen.txt`.
