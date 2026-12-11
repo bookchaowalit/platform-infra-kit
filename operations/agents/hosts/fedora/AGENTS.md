@@ -18,13 +18,14 @@ Mac mini (`~/.config/agents/OPERATOR.md`) and the homelab inventory in the
 | `ci-runner-local` (Docker) | GitHub Actions self-hosted runners (labels `self-hosted,linux,x64,railway,local`) for the repos/orgs in the container's `RUNNERS` env. The second set (`ci-runner-local-2`, runners `local2-*`) moved to VM 210 on asus-pve (`ssh ci-s14`) on 2026-12-10 to take load off this machine; never start it here as well (same registrations) |
 | `corosync-qnetd` | Proxmox QDevice (third quorum vote); TCP 5403 only from 192.168.152.10/31 |
 | Cockpit 9090 | only over Tailscale (firewalld zone `internal` = `tailscale0`) |
+| `zitadel` (Docker Compose, `~/zitadel`) | central login (OIDC), test install since 2026-12-11: Zitadel on `127.0.0.1:8080` + Postgres; reached only over the tailnet at `https://vivobook-flip14-fedora.tailcb0ac1.ts.net` through `tailscale serve` (HTTPS 443). Never print `~/zitadel/.env` or `~/zitadel/secrets/`; losing `.env` (the master key) loses the data. Details: homelab inventory, "Zitadel on Fedora" |
 
 Docker build cache: user timer `docker-cache-prune.timer` (Sunday 04:00) deletes
 build cache not used for 7 days; images, volumes and the registry are not touched.
 Source: `platform-infra-kit` `operations/platform/docker-cache-prune/`.
 
 There are no other containers or volumes on purpose (old projects were removed
-on 2026-12-06; their source is under `~/book_dev`).
+on 2026-12-06; their source is under `~/book_dev`), apart from the `zitadel` project.
 
 ## Rules here
 

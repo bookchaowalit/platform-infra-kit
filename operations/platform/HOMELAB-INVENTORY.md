@@ -39,7 +39,7 @@ hostname alias on Tailscale is `vivobook-s14-pve`.
 |---|---|---:|---:|---:|---|
 | `beelink-me-mini-pve` (`192.168.152.10`) | Proxmox VE 9.3.1 / kernel 7.0.14-32-pve | Intel N150, 4 vCPU | 15 GiB | 931.5 GB NVMe | Proxmox node `beelink`; hosts CT 110, VM 130, and VM 140; backup target |
 | `vivobook-s14-pve` (`192.168.152.11`) | Proxmox VE 9.3.1 / kernel 7.0.14-33-pve | AMD Ryzen 5 7535HS, 12 vCPU, boost off (max 3.3 GHz) | 14 GiB | 476.9 GB NVMe | Proxmox node `proxmox-laptop-asus-vivobooks14`; hosts VM 201; off-host backup target for beelink; battery charge capped at 80% (`battery-charge-limit.service`); CPU boost off since 2026-12-11 (`cpu-boost-off.service`; CI load at 3 cores still reached 86 C with boost, 65 C without; undo with `systemctl disable --now cpu-boost-off`) |
-| `vivobook-flip14-fedora` (`192.168.152.12`) | Fedora Linux 43 | AMD Ryzen 7 4700U, 8 vCPU | 15 GiB | 476.9 GB NVMe | Private container registry, local CI runners, encrypted backup target, Proxmox QDevice (`corosync-qnetd`) |
+| `vivobook-flip14-fedora` (`192.168.152.12`) | Fedora Linux 43 | AMD Ryzen 7 4700U, 8 vCPU | 15 GiB | 476.9 GB NVMe | Private container registry, local CI runners, encrypted backup target, Proxmox QDevice (`corosync-qnetd`), Zitadel test login server (see [Zitadel on Fedora](#zitadel-on-fedora)) |
 | `msi-desktop-win11` (`192.168.152.13` Ethernet, DHCP) | Windows 11 Pro 26H2 (build 26300) with AtlasOS | Intel Core i5-14400F, 16 logical CPU | 61 GiB | 931.5 GB NVMe | Operator/development workstation; NVIDIA GeForce RTX 3050 6 GB (used from WSL for rendering); wired at 1 Gb/s since 2026-12-09 (Wi-Fi was `192.168.152.5`); Wake-on-LAN on in Windows (MAC `34:5A:60:A2:B5:2F`) |
 | `msi-desktop-wsl-ubuntu` | Ubuntu 26.04.1 LTS on WSL2 (on `msi-desktop-win11`) | shared | shared | shared | Main development shell; repositories live here |
 | `mac-mini-macos` | macOS | Apple M6 | 16 GiB | — | Operator workstation; Time Machine client; never sleeps, restarts after power loss |
@@ -138,6 +138,39 @@ answered SSH about 1 min 20 s later, nobody signed in).
   on; in Device Manager the card may turn off and may wake the computer
   (set 2026-12-09 with `C:\Users\bookchaowalit\wol-fix.ps1`, log
   `wol-fix.log`). Fast Startup is off.
+
+### Zitadel on Fedora
+
+Central login (OIDC) for the shared app SDK, added 2026-12-11 as a test
+install. Docker Compose project `zitadel` in `~/zitadel` on
+`vivobook-flip14-fedora`: Zitadel `v4.22.0` (`mem_limit 1g`) and
+`postgres:17-alpine` (`mem_limit 512m`, named volume `zitadel_data`); about
+160 MiB in use.
+
+- Reachable **only over the tailnet**:
+  `https://vivobook-flip14-fedora.tailcb0ac1.ts.net` (console at `/ui/console`).
+  Zitadel listens on `127.0.0.1:8080`; `tailscale serve --bg --https=443
+  http://127.0.0.1:8080` (set with sudo by the owner) adds HTTPS with the
+  tailnet certificate. Off: `sudo tailscale serve --https=443 off`.
+  No firewalld or Docker daemon change. Cloud apps (Vercel, Railway) cannot
+  reach it until it is published (open item below).
+- External domain is the tailnet name. Changing the domain later means
+  re-running setup with the new `ZITADEL_EXTERNALDOMAIN` and new app redirect URIs.
+- Login V1 (built in); Login V2 is not required
+  (`ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_REQUIRED=false`), so no login container.
+- Secrets, mode 600, never print: `~/zitadel/.env` (master key, database
+  passwords, first password of console user `admin`, which must be changed at
+  first login) and `~/zitadel/secrets/` (`setup-bot.pat`: IAM owner token of
+  machine user `setup-bot`, expires 2027-03-11, in the expiry check;
+  `sdk-test.json`: test app and bot). The master key cannot be recovered: lose
+  `.env` and the encrypted data is lost.
+- Test data: organization `Empire`, project `empire-sdk-test` (roles `admin`,
+  `staff`), web app `sdk-test-web` (PKCE, JWT access tokens, redirect
+  `http://localhost:5173/auth/callback`), machine user `sdk-test-bot`
+  (role `admin`). `setup-test.py` created them.
+- Not backed up yet (open item below).
+- Remove: `cd ~/zitadel && docker compose down -v` (deletes the data), then
+  turn the serve off.
 
 ## Access and hardening
 
@@ -550,5 +583,11 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
       (no lifecycle rule on `archive/`), then deleted from Neon (recoverable
       there until 2026-12-15). productivity-tracking-api (`tracking`) joined
       the nightly backup on 2026-12-06.
+
+- [ ] Zitadel on Fedora: nightly encrypted `pg_dump` of database `zitadel` plus
+      `~/zitadel/.env` (the master key) off the host, before real users sign up.
+- [ ] Zitadel on Fedora: decide whether and how to publish it for cloud apps
+      (Cloudflare Tunnel and a domain such as `login.bookchaowalit.com`);
+      the external domain must change with it.
 
 See [Homelab Plan](HOMELAB-PLAN.md).
