@@ -15,6 +15,8 @@ The job log lists every shot and how it was framed.
 
 Settings (prod ai reframe <project> KEY=VALUE):
   ASPECT=9:16    shape of the result: 9:16, 4:5 or 1:1
+  LUFS=-14       loudness of the result, peaks under -1 dBTP (off: the sound as it
+                 is), as prod ai loudness
 Faces are found with YuNet (OpenCV, MIT licence, 230 KB, on the CPU) on a small
 copy of every third frame; prod ai clips uses the same framing with FIT=face.
 """
@@ -26,6 +28,8 @@ import sys
 
 from prod_ai import (
     COPY_AUDIO,
+    env_lufs,
+    level_video,
     MODELS,
     VIDEO,
     fetch_model,
@@ -306,6 +310,7 @@ def reframe(src, out):
     if shape not in SHAPES:
         sys.exit(f"ASPECT must be 9:16, 4:5 or 1:1: {shape}")
     ow, oh = SHAPES[shape][2:]
+    lufs = env_lufs()
     made = same = 0
     for f in inputs(src, VIDEO):
         p = plan(f, shape=shape)
@@ -351,7 +356,7 @@ def reframe(src, out):
             if subprocess.run(cmd, check=False).returncode != 0:
                 dest.unlink(missing_ok=True)
                 sys.exit(f"{f.name}: ffmpeg could not write the video")
-        print(f"wrote {dest.name}", flush=True)
+        print(f"wrote {dest.name}{level_video(dest, lufs)}", flush=True)
         made += 1
     if not made and not same:
         sys.exit("no video to reframe")

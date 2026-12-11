@@ -1287,6 +1287,22 @@ def has_audio(f):
     return bool(out.strip())
 
 
+def level_video(path, lufs):
+    """Even out the sound of a finished video in place (clean_audio: one gain to
+    `lufs`, a -1 dBTP limiter, the picture copied). Returns a note for the log;
+    nothing when `lufs` is None (LUFS=off) or the video has no sound."""
+    path = pathlib.Path(path)
+    if lufs is None or not has_audio(path) or measure(path, None) is None:
+        return ""
+    tmp = path.with_name(f"{path.stem}.level{path.suffix}")
+    try:
+        note = clean_audio(path, tmp, None, lufs)
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return note
+
+
 def audio_tool(src, out, tag, pre, gate=False):
     lufs = env_lufs()
     if lufs is None and not pre:

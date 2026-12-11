@@ -24,6 +24,8 @@ Settings (prod ai captions <project> KEY=VALUE):
   SIZE=1           text size, 0.5 - 2
   BRAND=<name>     brand kit for the font (as prod ai thumb)
   SUB_LANG=th, MODEL=large-v3   as prod ai subs
+  LUFS=-14         loudness of the result, peaks under -1 dBTP (off: the sound as
+                   it is), as prod ai loudness
 """
 
 import os
@@ -39,6 +41,8 @@ from types import SimpleNamespace
 from prod_ai import (
     VIDEO,
     env_int,
+    env_lufs,
+    level_video,
     inputs,
     load_audio,
     nvenc_ok,
@@ -89,6 +93,7 @@ def settings():
         "size": size,
         "maxchars": maxchars,
         "words": words,
+        "lufs": env_lufs(),
     }
 
 
@@ -430,9 +435,11 @@ def captions(src, out):
                 body + "\n".join(events(lines, spans, s["style"], hl)) + "\n",
                 encoding="utf-8",
             )
-            burn(f, ass, pathlib.Path(out, f"{f.stem}_captions.mp4"), bdir)
+            dest = pathlib.Path(out, f"{f.stem}_captions.mp4")
+            burn(f, ass, dest, bdir)
+        note = level_video(dest, s["lufs"])
         print(
             f"{f.name}: {len(lines)} lines, {len(words)} words ({source}), "
-            f"{s['style']}, size {size}px, in {time.time() - t0:.0f}s -> {f.stem}_captions.mp4",
+            f"{s['style']}, size {size}px, in {time.time() - t0:.0f}s -> {f.stem}_captions.mp4{note}",
             flush=True,
         )
