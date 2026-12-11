@@ -395,6 +395,7 @@ like any other job, and uploads to R2.
 | `multicam` | A talk filmed with several cameras cut into one video that shows whoever is talking: cameras lined up by their sound, talking found from each person's mic or from the faces (Light-ASD), wide shot when two talk at once or nobody does | `MIN=2`, `WIDEAFTER=30`, `WIDEFOR=4`, `WIDE=`, `SOUND=`, `LUFS=-14`, `cuts.txt` | `<project>_multicam.mp4`, `cuts.txt`, `multicam.jpg`, `multicam.txt` |
 | `eyes` | Eyes turned to the camera in talking video: the iris slid back toward the middle of the eye on the original pixels (side to side well, up and down in part) | `STRENGTH=1`, `MAX=0.25`, `AIM=0,0`, `HEAD=1`, `FACES=4` | `<name>_eyes.mp4`, `<name>_eyes_check.jpg`, `eyes.txt` |
 | `posttext` | The text for posting each video or picture, written for each platform from what is said and shown (offline) | `TEXT_LANG=th`, `BRIEF='...'`, `TONE=friendly`, `HOOKS=3`, `SUB_LANG=auto` | `<name>_tiktok.txt`, `_instagram.txt`, `_facebook.txt`, `_youtube.txt`, `_hooks.txt`, `posttext.txt` |
+| `blur` | Faces and license plates hidden in videos and pictures, followed from frame to frame (offline) | `WHAT=faces,plates`, `STYLE=blur\|pixel\|black`, `PAD=0.25`, `HOLD=0.5`, `KEEP=0`, `FACE_SCORE=0.5`, `PLATE_SCORE=0.35` | `<name>_blur.mp4` or `_blur.jpg`/`.png`, `<name>_check.jpg`, `blur.txt` |
 | `upscale` | 4x sharper images, Real-ESRGAN x4plus (fp16, tiled) | `SCALE=2`, `TILE=384` (lower if the GPU runs out of memory) | `<name>_x4.png` |
 | `rmbg` | Transparent cut-out, rembg BiRefNet (onnxruntime on CUDA); videos frame by frame (see "Video without its background") | `RMBG_MODEL=isnet-general-use` (smaller, faster; the default for videos); videos: `BG=#00B140` (or `blur`, or a picture or video in the project), `SMOOTH=0.4` | `<name>_cutout.png`; videos: `<name>_alpha.mov` (ProRes 4444 with alpha), `<name>_matte.mp4`, `<name>_bg.mp4` (with `BG`), `<name>_check.jpg` |
 | `denoise` | Less background noise in speech (ffmpeg: 80 Hz high-pass, `afftdn` that follows the noise floor, a soft gate for the pauses), then even loudness | `NR=12` dB (6 gentle - 30 strong), `LUFS=-14` (`off`: keep the level) | `<name>_clean.wav`, or the video with its sound cleaned |
@@ -723,6 +724,42 @@ prod post launch --posttext launch/posttext                # each platform its o
   the picture has nothing to do with it. About 1-2 minutes per file plus model
   loading; Whisper runs without retries (they doubled the time on Thai for the
   same words).
+
+### Hiding faces and license plates
+
+```bash
+prod push street ~/Movies/walk.mp4 ~/Pictures/parking.jpg
+prod ai blur street                          # faces and plates, blurred
+prod ai blur street STYLE=pixel KEEP=1       # squares; the speaker left sharp
+prod ai blur street WHAT=plates              # plates only
+```
+
+- Faces: YuNet (OpenCV, MIT), the finder the other face tools use, on the
+  frame and on a copy twice as big for faces under about 20 pixels (only small
+  finds are taken from the big copy: there it also sees faces in walls and
+  sky). Plates: a YOLOv9 plate finder from open-image-models (ankandrew, MIT,
+  28.6 MB, fetched on first use), on the whole frame and, in a big frame, on
+  four overlapping quarters. Offline.
+- In a video each face and plate is followed from frame to frame: frames where
+  it was lost for a moment are filled from the frames around it, and the blur
+  starts `HOLD` seconds before it is first seen and stays `HOLD` after. A find
+  seen in fewer than 3 frames is taken for a flicker and left alone, unless the
+  finder was very sure of it (0.8).
+- `STYLE`: `blur` (strong, no detail comes back), `pixel` (big squares,
+  about 10 across) or `black`. `PAD` makes each area bigger (hair, ears, the
+  plate's frame). `KEEP=1` leaves the biggest face sharp (in a video, the one on
+  screen the most): the speaker in a street interview.
+- `<name>_check.jpg` shows the frame with the most found: before, each find
+  outlined (red a face, yellow a plate) | after. `blur.txt` gives the counts.
+- Watch the whole result before posting. A face seen from the side or far away,
+  or a plate at a sharp angle or in the dark, can be missed; lower `FACE_SCORE`
+  or `PLATE_SCORE` to find more (and blur more that is not one). A face from
+  behind is sometimes blurred too.
+- Tested on street and parking pictures with people and Thai-style plates, and
+  a 12 s 1080p clip that zooms and pans across them: every plate and every face
+  turned toward the camera hidden in each frame checked; on the clip about
+  110 s (faces on the CPU with all cores, plates on the GPU), so about 9 s of
+  work for each second of 1080p video.
 
 ### Joining clips into one video (intro, outro, lower third)
 

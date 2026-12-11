@@ -143,6 +143,9 @@
   prod-ai posttext <input> <out>  the post text for each video or picture, per
                                   platform, from what is said and shown
                                   (prod_posttext.py; TEXT_LANG, BRIEF, TONE, HOOKS)
+  prod-ai blur <input> <out>      faces and license plates hidden in videos and
+                                  pictures (prod_blur.py; WHAT, STYLE, PAD, HOLD,
+                                  KEEP, FACE_SCORE, PLATE_SCORE)
   prod-ai musiclib [...]          the music library (prod-music)
   prod-ai footagelib [...]        the footage library (prod-footage): add, find
                                   by words (Thai or English), use in a project
@@ -1407,6 +1410,7 @@ TOOLS = {
     "multicam": lambda src, out: __import__("prod_multicam").multicam(src, out),
     "eyes": lambda src, out: __import__("prod_eyes").eyes(src, out),
     "posttext": lambda src, out: __import__("prod_posttext").posttext(src, out),
+    "blur": lambda src, out: __import__("prod_blur").blur(src, out),
 }
 
 

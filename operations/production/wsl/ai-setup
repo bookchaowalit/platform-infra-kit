@@ -20,7 +20,8 @@
 #                                         and its .venv; Python 3.11, torch 2.6, bpy 4.2)
 # Models: ~/.cache/prod/models          (Whisper, Real-ESRGAN, rembg, RIFE, F5-TTS-THAI, Vocos,
 #                                         Qwen3-4B-Instruct for clips: about 8 GB, YuNet faces:
-#                                         230 KB; SDXL for gen: about 7 GB; on first use;
+#                                         230 KB; YOLOv9 plate finder for blur: 28.6 MB;
+#                                         SDXL for gen: about 7 GB; on first use;
 #                                         T2I-Adapters for sketch: 316 MB, fetched here;
 #                                         ACE-Step turbo, VAE and text encoder for compose:
 #                                         about 7.3 GB, fetched here, pinned;
@@ -145,6 +146,8 @@ uv pip install --python "$PY" faster-whisper "rembg[gpu]" "onnxruntime-gpu==1.26
 # lines from breaking inside a Thai word (subs and burn use it too).
 uv pip install --python "$PY" transformers accelerate bitsandbytes pythainlp
 # reframe and clips FIT=face: OpenCV's YuNet face detector (runs on the CPU).
+# blur: YuNet too, and a license plate finder (YOLOv9, open-image-models, MIT) run
+# by onnxruntime; its 28.6 MB .onnx is fetched on first use and checked by SHA-256.
 uv pip install --python "$PY" opencv-python-headless
 # gen: Stable Diffusion XL through diffusers (prompts in Thai go through the clips model first).
 uv pip install --python "$PY" diffusers peft   # peft: LoRAs in prod gen and sketch
