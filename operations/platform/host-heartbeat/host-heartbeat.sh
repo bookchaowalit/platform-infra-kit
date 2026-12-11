@@ -131,6 +131,18 @@ if [ "${CHECK_QUORUM:-0}" = 1 ]; then
   case " $flags " in *" Qdevice "*) ;; *) problems+=("cluster:no-qdevice") ;; esac
 fi
 
+# Network link speed (2026-12-11): beelink's cable renegotiates down to 100 or 10 Mb/s on its own.
+# LINK_MIN="nic0:1000" reports link:<if>-<speed>mbps below the minimum, link:<if>-down when there is
+# no carrier, link:<if>-missing when the interface does not exist.
+for spec in ${LINK_MIN:-}; do
+  ifc="${spec%%:*}"; min="${spec#*:}"; dir="${HEARTBEAT_SYSNET:-/sys/class/net}/$ifc"
+  name="${ifc//[^a-z0-9-]/-}"
+  if [ ! -d "$dir" ]; then problems+=("link:$name-missing"); continue; fi
+  if [ "$(cat "$dir/carrier" 2>/dev/null)" != 1 ]; then problems+=("link:$name-down"); continue; fi
+  speed="$(cat "$dir/speed" 2>/dev/null)"; speed="${speed//[^0-9]/}"
+  [ -n "$speed" ] && [ "$speed" -lt "$min" ] && problems+=("link:$name-${speed}mbps")
+done
+
 failed_json=""
 for p in "${problems[@]+"${problems[@]}"}"; do failed_json="$failed_json${failed_json:+,}\"$p\""; done
 if [ "${#problems[@]}" -eq 0 ]; then ok=true; else ok=false; fi

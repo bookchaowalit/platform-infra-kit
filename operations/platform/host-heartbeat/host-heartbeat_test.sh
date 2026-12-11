@@ -66,4 +66,15 @@ printf 'Flags:            Quorate Qdevice \n' >"$T/pvecm.out"
 printf 'Flags:            Quorate \n' >"$T/pvecm.out"
 [ "$(runh 'CHECK_QUORUM=1')" = '{"ok":false,"failed":["cluster:no-qdevice"]}' ] && ok "lost qdevice reported" || fail "qdevice ($(runh 'CHECK_QUORUM=1'))"
 
+# Link speed.
+mkdir -p "$T/net/nic0"; echo 1 >"$T/net/nic0/carrier"; echo 1000 >"$T/net/nic0/speed"
+runl() { runh "HEARTBEAT_SYSNET=$T/net
+LINK_MIN=\"$1\""; }
+[ "$(runl nic0:1000)" = '{"ok":true,"failed":[]}' ] && ok "gigabit link is ok" || fail "link ok ($(runl nic0:1000))"
+echo 100 >"$T/net/nic0/speed"
+[ "$(runl nic0:1000)" = '{"ok":false,"failed":["link:nic0-100mbps"]}' ] && ok "slow link reported" || fail "slow link ($(runl nic0:1000))"
+echo 0 >"$T/net/nic0/carrier"
+[ "$(runl nic0:1000)" = '{"ok":false,"failed":["link:nic0-down"]}' ] && ok "link down reported" || fail "link down ($(runl nic0:1000))"
+[ "$(runl eth9:1000)" = '{"ok":false,"failed":["link:eth9-missing"]}' ] && ok "missing interface reported" || fail "missing if ($(runl eth9:1000))"
+
 [ "$fails" = 0 ] && echo && echo "all passed" || { echo; echo "$fails failed"; exit 1; }
