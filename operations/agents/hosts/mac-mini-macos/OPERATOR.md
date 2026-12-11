@@ -1,6 +1,6 @@
 # Operator context: Mac mini (main entry point)
 
-This Mac mini (`mac-mini-macos`, LAN 192.168.152.55) is the owner's main entry
+This Mac mini (`mac-mini-macos`, LAN 192.168.152.15 from DHCP; was .55) is the owner's main entry
 point for questions about **all** personal systems. Answer cross-system
 questions from here; for work on one system, connect to that system and use
 its own manual (`AGENTS.md` on that host).
