@@ -288,6 +288,37 @@ publish, posting, passwords). Then report in one short message: what is done,
 what is left, and the one question that needs an answer.
 This does not loosen any owner rule.
 
+### Deciding without asking
+
+Autonomous by default, human by exception. Do not stop to ask the owner about
+ordinary choices; decide, keep working, and report the decision.
+
+- Decide yourself: libraries and frameworks, how to implement, design
+  patterns, bug fixes, refactoring, tests, names, file layout, small scope
+  questions inside the task.
+- Weigh the options against the task's goal, the project's existing
+  architecture and conventions, best practice, security, cost and long-term
+  maintainability. Prefer the choice that is easy to undo.
+- Missing facts: check the code, docs and knowledge base first. If still
+  unclear and the risk is low, make a reasonable assumption and go on.
+- A change to the main architecture of a system: weigh what it touches first;
+  go ahead only if it stays inside the task and can be undone, otherwise ask.
+- Still ask the owner: deleting important data, money, production, publishing
+  or posting, commit and push (unless asked), passwords and secrets, accounts,
+  clients and contracts, security controls, a change to an important business
+  requirement, and anything outside what was asked. The owner rules below stay
+  as they are.
+- In the final report add one line per important decision you made alone:
+  `ตัดสินใจ: <choice> - <reason>`, so the owner can reverse it.
+
+Claude Code on this Mac backs this up with hook
+`~/.claude/hooks/ask_autodecide.py`: a multiple-choice question
+(AskUserQuestion) with no high-risk words is not shown; the agent is told to
+decide. The same question asked again is shown, and so is every question after
+6 in one session. Off for a project: `env` `AUTO_DECIDE=off` in its
+`.claude/settings.json`, or a file `.claude/no-auto-decide`. Log:
+`~/.claude/state/ask-autodecide/log.jsonl`.
+
 Before deciding something for the owner, look up the facts that apply. Read
 only what the decision needs, not everything. Search first with the
 `knowledge` MCP when your tools have it (Claude Code here: read-only
