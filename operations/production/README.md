@@ -2294,7 +2294,14 @@ named `<name>_<format>.jpg` or `.mp4` (job `wsl/jobs/social.sh`, installed to
 - `BRAND=<name>`, `LOGO_POS=tr|tl|br|bl`, `ONLY='<glob>'`.
 - 9:16 keeps the logo and title out of the top 10 % and the bottom 22 %, where
   Reels and TikTok put their buttons and captions.
-- Videos keep their audio and encode with NVENC (x264 when NVENC fails).
+- Videos encode with NVENC (x264 when NVENC fails). Their sound is measured
+  first (ffmpeg `loudnorm`): if `prod qc` would flag it (outside -16.5 to
+  -11.5 LUFS, or peaks over -1 dBTP, which crackle after the apps re-encode),
+  it is levelled to -14 LUFS with peaks under -1.5 dBTP, and the job log says
+  so. A quiet video is raised by 12 dB at most, since more pulls up the hiss
+  too (qc then still warns; `prod ai loudness` or a better recording fixes
+  it). Sound already in range is copied as it is. `LOUD=keep` leaves every
+  video's sound untouched.
 
 A brand kit is `~/art/brand/<name>/`: `logo.png` (transparent background),
 optional font files and `brand.env` (`COLOR=#RRGGBB` for the title,

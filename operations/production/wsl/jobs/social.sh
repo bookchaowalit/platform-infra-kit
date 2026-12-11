@@ -13,6 +13,10 @@
 #                               exists, else no logo); see prod brand
 #   LOGO_POS=tr|tl|br|bl        override the brand's logo corner
 #   ONLY='<glob>'               only matching file names
+#   LOUD=auto|keep              auto: a video whose sound prod qc would flag (outside
+#                               -16.5..-11.5 LUFS, or peaks over -1 dBTP) is levelled to
+#                               -14 LUFS with peaks under -1.5, raised by at most 12 dB
+#                               (more would pull up hiss); keep: sound as it is
 # 9:16 keeps the logo and title out of the top 10 % and bottom 22 % (app buttons and captions).
 set -euo pipefail
 OUT="$1"
@@ -43,6 +47,8 @@ LOGO_POS="${LOGO_POS:-$BRAND_LOGO_POS}"
 [[ "$LOGO_SIZE" =~ ^0?\.[0-9]+$ ]] || { echo "LOGO_SIZE must be a share of the width, e.g. 0.16" >&2; exit 2; }
 ASS_COLOR="&H00${COLOR:5:2}${COLOR:3:2}${COLOR:1:2}"   # ASS colours are &HAABBGGRR
 FIT="${FIT:-auto}"
+LOUD="${LOUD:-auto}"
+[[ "$LOUD" =~ ^(auto|keep)$ ]] || { echo "LOUD must be auto or keep" >&2; exit 2; }
 [[ "$FIT" =~ ^(auto|crop|blur)$ ]] || { echo "FIT must be auto, crop or blur" >&2; exit 2; }
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 
@@ -89,12 +95,37 @@ Dialogue: 0,0:00:00.00,9:59:59.00,T,,0,0,0,,$text
 EOF
 }
 
+# Sound for the apps: measure once per video (loudnorm pass 1); if prod qc would flag it,
+# level it to -14 LUFS, peaks under -1.5 dBTP (pass 2, linear when it can be). A quiet
+# one is raised 12 dB at most: past that the hiss comes up with it.
+loud_filter() {  # <file>: prints the audio filter, or nothing to keep the sound as it is
+  local m
+  ffprobe -v error -select_streams a:0 -show_entries stream=index -of csv=p=0 "$1" | grep -q . || return 0
+  m=$(ffmpeg -hide_banner -nostats -i "$1" -vn -af loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json -f null - 2>&1 |
+    python3 -c 'import json, sys
+t = sys.stdin.read(); d = json.loads(t[t.rindex("{"):t.rindex("}") + 1])
+i, tp = float(d["input_i"]), float(d["input_tp"])
+if i > -70 and (i < -16.5 or i > -11.5 or tp > -1.0):
+    keys = (("measured_I", "input_i"), ("measured_TP", "input_tp"), ("measured_LRA", "input_lra"),
+            ("measured_thresh", "input_thresh"), ("offset", "target_offset"))
+    to = min(-14.0, i + 12)  # louder ones come down to -14
+    print("%.1f %+.1f %.1f I=%.1f:" % (i, tp, to, to) + ":".join(k + "=" + d[v] for k, v in keys))') || return 0
+  [ -n "$m" ] || return 0
+  read -r li lp to args <<<"$m"
+  echo "sound: $li LUFS, peak $lp dBTP -> $to LUFS, peak under -1.5 (LOUD=keep to leave it)" >&2
+  echo "loudnorm=TP=-1.5:LRA=11:$args:linear=true,aresample=48000"
+}
+
 IFS=',' read -r -a formats <<<"${FORMATS:-9x16,1x1,4x5,16x9}"
 n=0
 for f in "${files[@]}"; do
   stem="$(basename "${f%.*}")"
   IFS=x read -r iw ih < <(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0:s=x "$f")
   case "${f,,}" in *.mp4|*.mov|*.mkv|*.webm|*.m4v) video=1 ;; *) video=0 ;; esac
+  AF=()
+  if [ "$video" = 1 ] && [ "$LOUD" = auto ]; then
+    af="$(loud_filter "$f")"; [ -z "$af" ] || AF=(-filter:a "$af")
+  fi
   for fmt in "${formats[@]}"; do
     case "$fmt" in
       9x16) W=1080 H=1920 top=$((1920 / 10)) bottom=$((1920 * 22 / 100)) ;;
@@ -137,7 +168,7 @@ for f in "${files[@]}"; do
     if [ "$video" = 1 ]; then
       dest="$OUT/${stem}_$fmt.mp4"
       ffmpeg -hide_banner -loglevel error -y "${inputs[@]}" -filter_complex "$graph;[$last]format=yuv420p[vo]" \
-        -map "[vo]" -map '0:a?' "${VENC[@]}" -c:a aac -b:a 192k -movflags +faststart "$dest"
+        -map "[vo]" -map '0:a?' "${VENC[@]}" "${AF[@]}" -c:a aac -b:a 192k -movflags +faststart "$dest"
     else
       dest="$OUT/${stem}_$fmt.jpg"
       ffmpeg -hide_banner -loglevel error -y "${inputs[@]}" -filter_complex "$graph" -map "[$last]" -frames:v 1 -q:v 2 "$dest"
