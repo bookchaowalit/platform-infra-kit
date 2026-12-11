@@ -262,8 +262,9 @@ how good it looks and whether it follows the prompt or script; `SCORE=0` skips i
 posts did against earlier ones.
 Every job uploads to the private R2 bucket `art-renders`. After merging a prod change,
 `prod update` installs main's tools on WSL and this Mac where they differ (old copies
-kept); `prod check` only shows what differs. How-to, tools and
-example jobs: `platform-infra-kit` repo, `operations/production/README.md`.
+kept); `prod check` only shows what differs; `prod selftest` runs the quick tools
+on small made-up files and checks the GPU libraries (about 2 min, ok or FAIL each).
+How-to, tools and example jobs: `platform-infra-kit` repo, `operations/production/README.md`.
 
 ## Exceptions to the hub rules on this Mac
 

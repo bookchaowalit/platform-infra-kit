@@ -35,6 +35,9 @@
 #   prod update                            install main's prod tools on WSL and this
 #                                          Mac where they differ; old copies are kept
 #                                          (~/.local/state/prod/install-backup-<time>/)
+#   prod selftest [ONLY=a,b] [KEEP=1]      run the quick tools on small made-up files on
+#                                          WSL and check the GPU libraries (about 2 min,
+#                                          no GPU queue); lists each check, ok or FAIL
 #   prod status                            jobs running or uploading (frames and samples
 #                                          done), the queue in start order, scheduled jobs
 #   prod log <job-name>                    show the job's log so far
@@ -944,6 +947,11 @@ HOOK
       esac
     done
     ssh "$HOST" "~/.local/bin/prod-brand $brand$settings" ;;
+  selftest)
+    for a in "$@"; do
+      [[ "$a" =~ ^(ONLY=[a-z0-9,]+|KEEP=[01])$ ]] || { echo "usage: prod selftest [ONLY=a,b] [KEEP=1]" >&2; exit 2; }
+    done
+    ssh "$HOST" "~/.local/bin/prod-ai selftest $*" ;;
   status)
     ssh "$HOST" "~/.local/bin/prod-status" ;;
   check)
