@@ -201,7 +201,12 @@ def light_asd():
     from model.Model import ASD_Model  # noqa: E402  (Light-ASD's own code, pinned)
 
     dev = "cuda" if torch.cuda.is_available() else "cpu"
-    state = torch.load(root / "weight/finetuning_TalkSet.model", map_location="cpu")
+    # weights_only=True: tensors only, no code from the pickle; the file is also
+    # pinned by SHA-256 in LASD_FILES before it gets here.
+    # nosemgrep: trailofbits.python.pickles-in-pytorch.pickles-in-pytorch
+    state = torch.load(
+        root / "weight/finetuning_TalkSet.model", map_location="cpu", weights_only=True
+    )
     net = ASD_Model()
     net.load_state_dict({k[6:]: v for k, v in state.items() if k.startswith("model.")})
     head = torch.nn.Linear(128, 2)
