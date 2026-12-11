@@ -77,6 +77,10 @@ shows them with the approval status and each new one reaches the phone within
 every job and version (previews, search; R2 links 72 h). `prod storage` shows the space used on WSL,
 in R2 and here; `prod clean` lists what can go and deletes only with `--yes`
 (ask the owner first); `prod restore <job>` brings a cleaned job back from R2.
+`prod tether <project>` pushes every shot from a USB camera on this Mac (Canon R50 etc.,
+gphoto2) to WSL as you press the shutter; Ctrl-C stops it. `prod howto [job|tool]` tells in
+Thai how to do a job by hand in Final Cut Pro, Pixelmator Pro, Blender or a free app (every
+finished job also has it as `HOWTO.md`).
 `prod post <project> [--to ig,fb,yt,tt] [--caption ...] [--at 'YYYY-MM-DD HH:MM'|--now]`
 posts a `prod social` job straight to Instagram, a Facebook Page, YouTube and
 TikTok; it only shows the plan until `--yes`. Publishing is the owner's call:
@@ -87,6 +91,8 @@ check. `prod qc <project|job> [--to ig,tt] [--safe]` checks files against each
 platform's limits (codec, length, size, loudness, black start, shape) before posting;
 `prod post` runs the same checks and stops on a FAIL. `prod post auth ...`
 is for the owner to run (it asks for their sign-in).
+`prod connect` opens a page in the browser to connect Instagram, a Facebook Page, YouTube
+and TikTok with buttons; the owner types the app keys into it.
 `prod ai <subs|upscale|rmbg> <project>` runs an AI tool on the pushed files:
 Thai subtitles (`BURN=1` burns them in), 4x image upscale, background removal.
 After editing a `.srt`, `prod burn <project> <file.srt>` checks it and burns it in.
@@ -164,6 +170,13 @@ captions in, the spoken word in colour; a fixed `<name>.srt` pushed into the pro
 instead of Whisper.
 `prod ai jumpcut <project> [GAP=0.4] [PAD=0.12] [FILLERS=0] [WORDS=..]` cuts the pauses and
 filler words (เอ่อ, อ่า, อืม; um, uh) out of talking video, with a list of every cut.
+`prod ai text <project>` writes what is said as one numbered phrase per line
+(`<name>_text.txt`); delete the lines that should go, then `prod textcut <project>
+<name>_text.txt` cuts the video to match (`<name>_textcut.mp4` and a list of every cut).
+`prod ai broll <project>` lays footage from the library (`prod footage`) over a talking video
+where the words fit, with a list of the inserts (`MINSCORE=0.1`, `MAXLEN=4`, `GAP=6`).
+`prod ai stems <project> [STEMS=2|4|6] [QUALITY=best]` takes voice and music apart
+(`<name>_vocals.wav`, `<name>_music.wav`; 4 or 6 also split drums, bass, guitar, piano).
 `prod ai assemble <project> [TITLE='..'] [NAME='name|role'] [ASPECT=9:16] [XFADE=0]` joins
 the project's clips (name order or `order.txt`) with the brand intro/outro, lower thirds
 and cross-fades into `<project>_edit.mp4`, plus YouTube `chapters.txt`.
@@ -197,6 +210,11 @@ It also takes videos: MASK/BOX (followed as it moves; `TRACK=0` keeps a box in p
 `WHEN=0-4` only in that time) takes the thing out of every frame, filled from other frames
 or drawn by Wan VACE (slow: `--night`; `FAST=1` quick but smeared; `CLOUD=1` VOID on fal.ai,
 $0.05 for every 6.5 s); `<name>_erase.mp4` and a before | after `<name>_check.jpg`.
+`prod ai face <project> [STRENGTH=0.8] [SCALE=2|4]` makes faces in pictures sharper and
+cleaner (`<name>_face.png` and a before | after sheet; `SCALE` also enlarges the picture).
+`prod ai product <project> PROMPT='on a marble counter' [ASPECT=1:1] [SIZE=0.6]` puts each
+pushed product photo into a new scene drawn around it (SDXL; the product's own pixels kept;
+`POS`, `SHADOW`, `COUNT`; `product.jpg` to compare).
 `prod video <project> 'prompt' [SECONDS=2] [ASPECT=16:9|9:16|1:1] [SEED=n]` makes a short clip
 from a prompt (Wan2.1 1.3B on the GPU, no sound); slow (about 10 min for 2 s, 26 min for 5 s),
 so queue long ones with `--night`.
@@ -236,6 +254,11 @@ v002 ...; `prod versions`); `prod pull acme/poster` takes the latest and
 `prod share acme/poster --compare prev` compares it with the one before.
 `prod resume [job]` continues a stopped `.blend` animation from the last
 finished frame; the failure alert gives the exact command.
+Every job is scored by itself when it ends (0-100: sharpness, loudness, qc, and offline AI for
+how good it looks and whether it follows the prompt or script; `SCORE=0` skips it).
+`prod score [job]` shows it, `prod score report [--days N]` per tool, `prod score rate <job>
+<1-5>` keeps the owner's own score beside the AI's, `prod score posts` shows how published
+posts did against earlier ones.
 Every job uploads to the private R2 bucket `art-renders`. After merging a prod change,
 `prod update` installs main's tools on WSL and this Mac where they differ (old copies
 kept); `prod check` only shows what differs. How-to, tools and
