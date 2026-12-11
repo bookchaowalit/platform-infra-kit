@@ -42,7 +42,14 @@ have=$(pct exec "$CT" -- sh -c 'for f in /var/lib/neon-standby/state/*.json; do 
 stage=$(mktemp -d /var/tmp/neon-standby-stage.XXXXXX)
 trap 'rm -rf -- "$stage"' EXIT
 for t in $targets; do
-  manifest=$(find "$MIRROR/daily/$t" -name '*.manifest.tsv.age' 2>/dev/null | sort | tail -n 1)
+  # Light dumps (<stamp>.light.*) leave big tables out, e.g. knowledge store_versions: restore the
+  # newest full dump instead, as the restore drill does (audit NEW-cloud-data-01). Only when no full
+  # dump exists is the newest light one used, and the log says so.
+  manifest=$(find "$MIRROR/daily/$t" -name '*.manifest.tsv.age' ! -name '*.light.*' 2>/dev/null | sort | tail -n 1)
+  if [ -z "$manifest" ]; then
+    manifest=$(find "$MIRROR/daily/$t" -name '*.manifest.tsv.age' 2>/dev/null | sort | tail -n 1)
+    [ -n "$manifest" ] && log "WARN $t: only light dumps in the mirror, restoring $(basename "$manifest")"
+  fi
   dump="${manifest%.manifest.tsv.age}.age"
   if [ -z "$manifest" ] || [ ! -s "$dump" ]; then
     log "FAIL $t: no daily dump with a manifest in the mirror"
