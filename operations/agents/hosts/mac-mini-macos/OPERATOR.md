@@ -17,17 +17,21 @@ leave out detail the owner did not ask for. Offer more only if it matters.
 | Homelab inventory (machines, guests, network, backups, open items) | `platform-infra-kit` repo, `operations/platform/HOMELAB-INVENTORY.md` (clone on WSL, branch `main`: `~/code/bookchaowalit-empire/repositories/github/bookchaowalit/public/book-apps/tools/platform-infra-kit/`) |
 | AI agent manuals (this file and each host's `AGENTS.md`) | source of truth: `platform-infra-kit` repo, `operations/agents/`; edit there, then `install.sh` (see its README). Do not edit the installed copies by hand |
 | Knowledge store snapshots (roles, plans, diary; architecture docs) | `~/.cache/solo-empire/{knowledge-base,architecture-docs}`: read-only copies that launchd job `com.bookchaowalit.knowledge-snapshots` copies from WSL every 2 h (WSL pulls them daily 05:17; the signing key stays on WSL). Log: `~/Library/Logs/knowledge-snapshots.log`. Age: `python3 ~/code/bookchaowalit-empire/infra/scripts/agent/knowledge_snapshot.py` |
-| Clones of all 358 repositories, day-to-day coding | WSL only (`ssh wsl`, `~/code/bookchaowalit-empire/repositories/`) |
+| Clones of the repositories (the hub's clone plan lists which; not every GitHub repo is cloned), day-to-day coding | WSL only (`ssh wsl`, `~/code/bookchaowalit-empire/repositories/`) |
 
-## Machines (SSH aliases from `~/.ssh/config`; plain name = Tailscale, `-lan` = LAN)
+## Machines (SSH aliases from `~/.ssh/config`)
+
+Short names `beelink`, `asus-pve` and `fedora` go over the LAN; `*-ts` and the long host names go
+over Tailscale. `wsl` is Tailscale only. Guests on a NAT network are reached by a jump through their node.
 
 | Alias | Machine | Role | Its manual |
 |---|---|---|---|
 | `wsl`, `wsl-ip` | `msi-desktop-wsl-ubuntu` (WSL2 on Windows 11) | development, all repo clones. `wsl-ip` reaches the same host by Tailscale IP when MagicDNS does not resolve `wsl`; there is no `-lan` alias (WSL sits behind Windows NAT) | hub `AGENTS.md` |
-| `beelink` / `beelink-me-mini-pve` | Proxmox node `beelink` 192.168.152.10 | CT 110 files/Time Machine, VM 130 Minecraft, backup target, R2 mirrors | `/root/AGENTS.md` |
-| `asus-pve` / `vivobook-s14-pve` | Proxmox node `proxmox-laptop-asus-vivobooks14` 192.168.152.11 | VM 201 freelance dev, backups of beelink | `/root/AGENTS.md` |
-| `fedora` / `fedora-ts` | `vivobook-flip14-fedora` 192.168.152.12 | container registry, CI runners, QDevice | `~/AGENTS.md` |
-| `minecraft`, `files`, `freelance` | guests VM 130, CT 110, VM 201 | see the node's manual | — |
+| `beelink` (LAN) / `beelink-ts` | Proxmox node `beelink` 192.168.152.10 | CT 110 files/Time Machine, VM 130 Minecraft, VM 140 Home Assistant, CT 150 Postgres standby, backup target, R2 mirrors | `/root/AGENTS.md` |
+| `asus-pve` (LAN) / `asus-pve-ts` | Proxmox node `proxmox-laptop-asus-vivobooks14` 192.168.152.11 | VM 201 freelance dev, VM 202 ERP lab, VM 210 CI runners, backups of beelink | `/root/AGENTS.md` |
+| `fedora` (LAN) / `fedora-ts` | `vivobook-flip14-fedora` 192.168.152.12 | container registry, CI runners, QDevice | `~/AGENTS.md` |
+| `minecraft`, `freelance`, `erp-lab`, `ci-s14` | guests VM 130, VM 201, VM 202, VM 210 (the last two jump through `asus-pve`) | see the node's manual | — |
+| `files` | CT 110 | interactive only: it opens `pct enter 110` on beelink. For a command use `ssh beelink pct exec 110 -- <cmd>` | — |
 
 To read a host's manual from here: `ssh <alias> cat /root/AGENTS.md` (Proxmox
 nodes) or `ssh fedora cat AGENTS.md`. The Proxmox nodes have no AI tools on
