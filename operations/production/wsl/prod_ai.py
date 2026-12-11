@@ -152,6 +152,10 @@
   prod-ai screen <input> <out>    a screen recording polished: zooms, pointer, frame
                                   (prod_screen.py; ZOOM, CURSOR, SIZE, FRAME, BG, PAD,
                                   ASPECT, RES, HOLD, EASE; <name>_zooms.txt)
+  prod-ai autoedit <input> <out>  a talking video ready to post in one job: studio,
+                                  jumpcut, reframe, captions, posttext, music, qc
+                                  (prod_autoedit.py; STEPS, SKIP, <STEP>_<KEY>, and
+                                  every setting of those tools)
   prod-ai musiclib [...]          the music library (prod-music)
   prod-ai footagelib [...]        the footage library (prod-footage): add, find
                                   by words (Thai or English), use in a project
@@ -1443,6 +1447,7 @@ TOOLS = {
     "blur": lambda src, out: __import__("prod_blur").blur(src, out),
     "beatcut": lambda src, out: __import__("prod_beatcut").beatcut(src, out),
     "screen": lambda src, out: __import__("prod_screen").screen(src, out),
+    "autoedit": lambda src, out: __import__("prod_autoedit").autoedit(src, out),
 }
 
 
