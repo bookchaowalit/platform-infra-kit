@@ -18,6 +18,7 @@ Settings (prod ai jumpcut <project> KEY=VALUE):
   PAD=0.12       quiet kept before and after speech, in seconds (0 - 0.5)
   FILLERS=1      cut filler words and short wordless sounds (0: pauses only)
   WORDS='a|b'    more words to cut, | between them, e.g. WORDS='แบบว่า|คือแบบ'
+  LUFS=-14       sound evened to this loudness, -1 dBTP peaks (off: as recorded)
   SUB_LANG=th     language, as prod ai subs
   MODEL=large-v3-turbo   Whisper model; large-v3 hears a little more but is
                  about 5 times slower (a 5 min video: 6 min against 80 s)
@@ -35,7 +36,9 @@ import unicodedata
 
 from prod_ai import (
     VIDEO,
+    env_lufs,
     inputs,
+    level_video,
     load_audio,
     nvenc_ok,
     stamp,
@@ -67,6 +70,7 @@ def settings():
         "pad": env_float("PAD", 0.12, 0, 0.5),
         "fillers": fillers == "1",
         "words": {norm(w) for w in extra},
+        "lufs": env_lufs(),
     }
 
 
@@ -273,9 +277,10 @@ def jumpcut(src, out):
             continue
         dest = pathlib.Path(out, f"{f.stem}_cut.mp4")
         render(f, info, frames, dest)
+        note = level_video(dest, s["lufs"])
         report(f, cuts, length, kept, pathlib.Path(out, f"{f.stem}_cuts.txt"))
         print(
             f"{f.name}: {length:.1f}s -> {kept:.1f}s ({len(cuts)} cuts, "
-            f"{length - kept:.1f}s out) in {time.time() - t0:.0f}s -> {dest.name}",
+            f"{length - kept:.1f}s out) in {time.time() - t0:.0f}s -> {dest.name}{note}",
             flush=True,
         )

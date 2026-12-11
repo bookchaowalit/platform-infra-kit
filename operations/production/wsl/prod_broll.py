@@ -26,6 +26,7 @@ Settings (prod ai broll <project> KEY=VALUE):
   START=2        no insert in the first seconds
   SHARE=0.4      at most this share of the video under footage (0.1 - 0.9)
   FADE=0.2       fade in and out of each insert, seconds (0 - 1)
+  LUFS=-14       sound evened to this loudness, -1 dBTP peaks (off: as recorded)
   SUB_LANG=th    language, as prod ai subs
   MODEL=large-v3 Whisper model (turbo hears Thai worse: "ชายหาดไซลขาว")
   TRANSLATE=0    look for the Thai words themselves (no language model)
@@ -39,7 +40,16 @@ import time
 
 import numpy as np
 
-from prod_ai import VIDEO, inputs, nvenc_ok, stamp, video_info, whisper_model
+from prod_ai import (
+    VIDEO,
+    env_lufs,
+    inputs,
+    level_video,
+    nvenc_ok,
+    stamp,
+    video_info,
+    whisper_model,
+)
 from prod_gen import env_float
 
 
@@ -52,6 +62,7 @@ def settings():
         "start": env_float("START", 2, 0, 60),
         "share": env_float("SHARE", 0.4, 0.1, 0.9),
         "fade": env_float("FADE", 0.2, 0, 1),
+        "lufs": env_lufs(),
     }
     if s["minlen"] > s["maxlen"]:
         sys.exit("MINLEN must not be more than MAXLEN")
@@ -351,9 +362,10 @@ def broll(src, out):
             continue
         dest = pathlib.Path(out, f"{f.stem}_broll.mp4")
         render(f, info, inserts, s["fade"], dest)
+        note = level_video(dest, s["lufs"])
         print(
             f"{f.name}: {len(inserts)} insert(s) from {len(said)} phrases "
-            f"in {time.time() - t0:.0f}s -> {dest.name}",
+            f"in {time.time() - t0:.0f}s -> {dest.name}{note}",
             flush=True,
         )
         for a, e, text, nm, ca, cb, score, i in inserts:
