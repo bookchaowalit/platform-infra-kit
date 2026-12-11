@@ -163,6 +163,9 @@ and cross-fades into `<project>_edit.mp4`, plus YouTube `chapters.txt`.
 (push them all, and the recorder's sound) into one video that shows whoever is talking:
 lined up by sound, talking found from each person's mic (cam1.wav for cam1.mp4) or the faces;
 edit `cuts.txt` and push it back to change a cut.
+`prod ai eyes <project> [STRENGTH=1] [MAX=0.25]` turns the eyes to the camera in talking video
+(reading a script beside the lens): the iris is slid back to the middle of the eye on the
+original pixels; side to side well, up and down in part; `<name>_eyes_check.jpg` shows before | after.
 `prod gen <project> 'prompt' [COUNT=4] [ASPECT=1:1|16:9|9:16|4:5] [SEED=n]` makes new
 pictures from a prompt (Stable Diffusion XL on the GPU; a Thai prompt is put into English
 first), PNGs with the prompt and seed in `gen.txt`.
