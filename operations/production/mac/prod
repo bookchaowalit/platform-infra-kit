@@ -70,13 +70,15 @@
 #                                          BRIEF='tips only', LUFS=-14|off); each has a caption .txt,
 #                                          reframe = video cropped to 9:16 (ASPECT=4:5|1:1)
 #                                          keeping the faces in and following them; a
-#                                          vertical video made 1:1 or 4:5 loses top and bottom
+#                                          vertical video made 1:1 or 4:5 loses top and bottom;
+#                                          sound evened to -14 LUFS (LUFS=off keeps it)
 #                                          thumb = YouTube thumbnails 1280x720 from the best
 #                                          frames (TITLE='..' COUNT=3 AT=12.5 SIDE=left|right|bottom)
 #                                          captions = animated captions burned in, the spoken
 #                                          word in colour (STYLE=karaoke|pop|word, POS=bottom|
 #                                          middle|top, COLOR=#FFD400, SIZE=1); an edited <name>.srt
-#                                          in the project is used instead of Whisper
+#                                          in the project is used instead of Whisper;
+#                                          sound evened to -14 LUFS (LUFS=off keeps it)
 #                                          music = background music under each video, lower
 #                                          while someone speaks (TRACK=name or MOOD='calm piano',
 #                                          LEVEL=-8, DUCK=10, START=0|end); credits in a .txt
