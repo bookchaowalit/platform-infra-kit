@@ -10,6 +10,9 @@ Mac mini (`~/.config/agents/OPERATOR.md`) and the homelab inventory in the
   purpose) in cluster `homelab` with `beelink`; QDevice on fedora. ASUS
   Vivobook S14, Ryzen 5 7535HS, 14 GiB RAM, 477 GB NVMe. A laptop: battery
   charge is capped at 80% (`battery-charge-limit.service`).
+- CPU boost is off (`cpu-boost-off.service`, max 3.3 GHz) since 2026-12-11:
+  with boost, CI load in VM 210 heated the CPU to 86 C; without it, 65 C.
+  Undo with `systemctl disable --now cpu-boost-off`.
 - Wi-Fi LAN 192.168.152.11; Tailscale `vivobook-s14-pve`. `vmbr0` is an
   isolated NAT network 10.10.10.0/24 for guests.
 - No AI tools are installed here on purpose; agents connect from the Mac.
