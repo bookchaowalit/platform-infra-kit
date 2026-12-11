@@ -2318,6 +2318,25 @@ the files on WSL, and run `prod post auth ...` in a terminal on the Mac.
 `~/.config/prod/social/` holds them (mode 700); `prod-post` refuses a key file
 others can read and never prints a key or token.
 
+`ssh -t wsl '~/.local/bin/prod-social-keys meta|youtube|tiktok'` writes each `.env` below for
+you: it asks for the id and the secret (hidden), checks their shape and saves
+the file with mode 600; nothing is shown or logged.
+
+**Connecting with buttons (`prod connect`).** On the Mac, `prod connect` opens a
+page (served by `wsl/prod-connect` on WSL, reached through SSH on ports
+8765-8767) that lists Instagram + Facebook Page, YouTube and TikTok with their
+state, a field for each app's id and secret, and a Connect button that goes to
+the platform's consent page and comes back by itself: no token is copied.
+With several Facebook Pages it lists them to pick one. Disconnect keeps the old
+sign-in as `<name>.removed`. The page opens only with the key the Mac command
+makes, and stops after 30 minutes unused. Each app needs the page's return
+address: Meta allows `http://localhost:8767/callback/meta` by itself while the
+app is in development mode (a Live app lists it under Facebook Login for
+Business > Settings > Valid OAuth Redirect URIs); Google and TikTok use the
+same addresses as `prod post auth` (below). A business-type Meta app that
+refuses `scope` takes a Login configuration: add `META_CONFIG_ID=<id>` to
+`meta.env`.
+
 1. **Meta (Instagram + Facebook Page).** The Instagram account must be a
    professional (business or creator) account linked to the Facebook Page.
    At developers.facebook.com create an app (Business), note App ID and App
@@ -2328,7 +2347,7 @@ others can read and never prints a key or token.
    `read_insights`, `instagram_basic`, `instagram_content_publish`,
    `instagram_manage_insights`, `business_management`,
    Generate Access Token and paste it (input is hidden). It is exchanged for a
-   Page token that does not expire; `--page <id>` picks one of several Pages.
+   Page token that does not expire; `prod post auth meta --page <id>` picks one of several Pages.
    While the app is in Development mode the posts may be seen only by the app's
    own users: check the first real post and switch the app to Live if needed.
 2. **YouTube.** At console.cloud.google.com: a project, enable *YouTube Data
@@ -2407,6 +2426,25 @@ prod post stats                                         # views and likes, last 
   (every minute) sends what is due and alerts the phone (`📣` with the link,
   `⚠️` with the error). `prod post cancel <id>` drops the parts not sent yet;
   a published post is deleted in the app.
+
+### Posting from any Claude session (prod-mcp)
+
+`wsl/prod-mcp` is an MCP server (stdio, standard library only) over `prod-post`,
+so a Claude session can plan, send and follow posts without the command line.
+Register it on the Mac once (it runs on WSL over SSH):
+
+```bash
+claude mcp add --scope user prod -- ssh -T -o BatchMode=yes wsl ~/.local/bin/prod-mcp
+```
+
+Tools: `prod_channels`, `prod_jobs` (social jobs and their files),
+`prod_post_plan`, `prod_post_send`, `prod_post_list`, `prod_post_stats`,
+`prod_post_cancel`. `prod_post_plan` runs `prod-post` without `--yes` and
+sends nothing; with `now` or `at` and no problems it returns a `plan_id`.
+`prod_post_send` takes only that id and sends exactly that plan, once, within
+30 minutes (`~/.local/state/prod/mcp-plans/`, mode 600). Show the owner the
+plan and send only after their yes. Connecting accounts stays in a terminal
+(`prod post auth ...`): the server never sees keys or sign-ins.
 
 ### Checking files before posting (QC)
 

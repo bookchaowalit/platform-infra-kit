@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Save one platform app's id and secret for prod-post, typed by the owner, the secret
+# hidden; written to ~/.config/prod/social/<platform>.env, readable only by the owner.
+#   prod-social-keys meta      META_APP_ID, META_APP_SECRET           (developers.facebook.com)
+#   prod-social-keys youtube   YT_CLIENT_ID, YT_CLIENT_SECRET         (console.cloud.google.com)
+#   prod-social-keys tiktok    TIKTOK_CLIENT_KEY, TIKTOK_CLIENT_SECRET (developers.tiktok.com)
+# Then: prod post auth <platform> (on the Mac).
+set -euo pipefail
+case "${1:-}" in
+  meta) id_key=META_APP_ID; secret_key=META_APP_SECRET; id_label="App ID"; id_re='^[0-9]+$' ;;
+  youtube) id_key=YT_CLIENT_ID; secret_key=YT_CLIENT_SECRET; id_label="Client ID"
+           id_re='^[0-9A-Za-z._-]+\.apps\.googleusercontent\.com$' ;;
+  tiktok) id_key=TIKTOK_CLIENT_KEY; secret_key=TIKTOK_CLIENT_SECRET; id_label="Client key"; id_re='^[0-9A-Za-z]+$' ;;
+  *) echo "usage: prod-social-keys meta|youtube|tiktok" >&2; exit 2 ;;
+esac
+umask 077
+dir="$HOME/.config/prod/social"
+mkdir -p "$dir"; chmod 700 "$dir"
+read -r -p "$id_label: " id_value
+read -r -s -p "Secret (hidden): " secret_value; echo
+[[ "$id_value" =~ $id_re ]] || { echo "$id_label does not look right; nothing saved" >&2; exit 2; }
+[[ -n "$secret_value" && ! "$secret_value" =~ [[:space:]=] ]] || { echo "Secret looks wrong; nothing saved" >&2; exit 2; }
+tmp="$(mktemp "$dir/.$1.XXXXXX")"
+printf '%s=%s\n%s=%s\n' "$id_key" "$id_value" "$secret_key" "$secret_value" > "$tmp"
+chmod 600 "$tmp"; mv -f "$tmp" "$dir/$1.env"
+echo "Saved $dir/$1.env (only you can read it). Next, on the Mac: prod post auth $1"
