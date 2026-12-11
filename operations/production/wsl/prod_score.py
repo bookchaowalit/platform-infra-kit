@@ -970,6 +970,12 @@ def report(days=7, notify=False):
                 )
     elif jobs:
         lines.append("ยังไม่มีคะแนนจากคุณ: prod score rate <งาน> <1-5> เพื่อเทียบกับ AI")
+    # how the posts did with people (prod_post_score.py); nothing when none went out
+    import prod_post_score  # noqa: PLC0415 - only the report needs it
+
+    posted = prod_post_score.post_report(days)
+    if len(posted) > 1:
+        lines += posted
     text = "\n".join(lines)
     print(text)
     if notify:
@@ -977,6 +983,11 @@ def report(days=7, notify=False):
         if "งานที่คะแนนต่ำสุด:" in lines:
             keep.append("ต่ำสุด:" + lines[lines.index("งานที่คะแนนต่ำสุด:") + 1])
         keep += [ln for ln in lines if ln.startswith("คุณให้")]
+        if len(posted) > 1:
+            keep.append(posted[0])
+            best = next((ln for ln in posted[1:] if ln[:5].strip().isdigit()), None)
+            if best:
+                keep.append("โพสต์ดีสุด:" + best)
         short = "\n".join(keep)
         subprocess.run(
             [str(pathlib.Path.home() / ".local/bin/prod-notify"), short], check=False
@@ -1021,6 +1032,14 @@ def cli(argv):
         p.add_argument("--notify", action="store_true")
         a = p.parse_args(argv[1:])
         report(a.days, a.notify)
+        return
+    if argv and argv[0] == "posts":
+        p = argparse.ArgumentParser(prog="prod-ai score posts")
+        p.add_argument("--days", type=int, default=30)
+        a = p.parse_args(argv[1:])
+        import prod_post_score  # noqa: PLC0415
+
+        print("\n".join(prod_post_score.post_report(a.days)))
         return
     if argv and argv[0] == "rate":
         p = argparse.ArgumentParser(prog="prod-ai score rate")

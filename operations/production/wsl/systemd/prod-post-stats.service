@@ -1,0 +1,6 @@
+[Unit]
+Description=Read the views and likes of recent posts (prod-post --stats-tick)
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/prod-post --stats-tick

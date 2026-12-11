@@ -23,7 +23,7 @@ jobs:
       install-command: uv pip install "pyyaml==6.0.3"
       # The README's Python suites. platform-validate.yml keeps running them together with the
       # Helm, kubeconform, OpenTofu and supply-chain checks, which stay as they are.
-      test-command: python infra/tests/platform/platform_validation_test.py --strict-platform && python infra/tests/platform/git_file_mode_test.py && python infra/tests/platform/onboarding_scripts_test.py && python infra/tests/platform/plan_staging_test.py && python operations/production/wsl/prod_score_test.py
+      test-command: python infra/tests/platform/platform_validation_test.py --strict-platform && python infra/tests/platform/git_file_mode_test.py && python infra/tests/platform/onboarding_scripts_test.py && python infra/tests/platform/plan_staging_test.py && python operations/production/wsl/prod_score_test.py && python operations/production/wsl/prod_post_score_test.py
 
   security:
     uses: bookchaowalit/platform-ci-workflows/.github/workflows/security.yml@493a7f5c322219e61245cf17f1fa34de2c35a22b # v1.6.6
