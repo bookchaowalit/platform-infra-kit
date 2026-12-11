@@ -2,7 +2,7 @@
 title: Homelab inventory
 status: evidence
 tags: [evidence, operations]
-updated: 2026-12-10
+updated: 2026-12-11
 ---
 
 # Homelab inventory
@@ -58,7 +58,7 @@ Windows Tailscale device `bookchaowalit` was removed.
 | 150 | `beelink-me-mini-pgstandby` | `beelink` | LXC, 2 cores, 2 GiB RAM, 32 GiB disk | `192.168.152.21` (static) | Warm standby PostgreSQL 18 for every Neon database (added 2026-12-10): restored and row-count checked each morning from `db-backups-mirror` (`neon-standby.timer` 04:00, heartbeat `neon-standby`). PostgreSQL only from the Mac (`.15`, `.55`) and the Windows/WSL PC (`.13`) since 2026-12-11 (ipset `pg_clients` in `150.fw` and `/32` lines in `pg_hba.conf`; add an app host there before a switch-over), TLS + password; holds the data in clear and the age key, so it is left out of vzdump and the off-site copy. Runbook and switch-over: [neon-standby](neon-standby/) |
 | 201 | `vivobook-s14-freelance-dev` | `proxmox-laptop-asus-vivobooks14` | VM, 4 vCPU, 6 GiB RAM (8 GiB until 2026-12-10; used about 1.7), 80 GiB disk | `10.10.10.201` (NAT on `vmbr0`) | Isolated development VM for freelance client work |
 | 202 | `vivobook-s14-erp-lab` | `proxmox-laptop-asus-vivobooks14` | VM, 4 vCPU, 6 GiB RAM (balloon min 3 GiB) + 4 GiB swap, 80 GiB disk | `10.10.10.202` (NAT on `vmbr0`; Mac alias `erp-lab` jumps via the host and forwards 8069) | ERP lab for study and consulting portfolio (added 2026-12-08): Odoo 19 (`:8069`, database `demo` with demo data) in Docker; ERPNext v16 was tried and deleted 2026-12-08 (owner tries ERPNext at work instead) under `~/erp-lab/`; random passwords in each `.env`; firewall group `client-dev`; demo data only; backed up by `weekly-guests-s14` (local) and `weekly-s14-to-beelink` (Sun 03:30 / 04:30, keep 4). **Off when not in use** since 2026-12-10 (`onboot 0`; `qm start 202` to study). The node has 16 GiB: stop VM 210 (CI runners) before `qm start 202`, and start 210 again after (`qm shutdown 202 && qm start 210`) |
-| 210 | `vivobook-s14-ci-runner` | `proxmox-laptop-asus-vivobooks14` | VM, 6 vCPU, 6 GiB RAM (balloon min 5 GiB), 80 GiB disk | `10.10.10.210` (NAT on `vmbr0`; alias `ci-s14` on the Mac and WSL jumps via the host) | GitHub Actions runners instance 2 (`ci-runner-local-2`, `local2-*`), moved from Fedora 2026-12-10 (added 2026-12-10): user `ci`, Docker from apt, firewall group `client-dev`. Not backed up: it can be rebuilt from `platform-ops-cli` `infra/ci-runner` and re-registered |
+| 210 | `vivobook-s14-ci-runner` | `proxmox-laptop-asus-vivobooks14` | VM, 6 vCPU capped at 3 cores (`cpulimit 3`, `cpuunits 50`, since 2026-12-11: CI builds at 3.4 cores heated the laptop to 87 C CPU / 85 C NVMe; undo with `qm set 210 --delete cpulimit,cpuunits`), 6 GiB RAM (balloon min 5 GiB), 80 GiB disk | `10.10.10.210` (NAT on `vmbr0`; alias `ci-s14` on the Mac and WSL jumps via the host) | GitHub Actions runners instance 2 (`ci-runner-local-2`, `local2-*`), moved from Fedora 2026-12-10 (added 2026-12-10): user `ci`, Docker from apt, firewall group `client-dev`. Not backed up: it can be rebuilt from `platform-ops-cli` `infra/ci-runner` and re-registered |
 | 9000 | `tpl-ubuntu-2404-dev` | `proxmox-laptop-asus-vivobooks14` | VM template | — | Ubuntu 24.04 cloud-image template |
 
 All running guests have `onboot=1`. Cloud-init is disabled inside VMs 130 and
