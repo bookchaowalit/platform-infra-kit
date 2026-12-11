@@ -26,6 +26,15 @@ while read -r unit _; do
   name="${unit%.service}"
   problems+=("unit:${name//[^a-z0-9-]/-}")
 done < <(systemctl --failed --no-legend --plain 2>/dev/null)
+# USER_UNITS=1 (fedora, run as a user): failed user units too (audit MON-11), e.g. docker-cache-prune.
+if [ "${USER_UNITS:-0}" = 1 ]; then
+  while read -r unit _; do
+    [ -z "$unit" ] && continue
+    [ "$unit" = host-heartbeat.service ] && continue
+    name="${unit%.service}"
+    problems+=("unit:user-${name//[^a-z0-9-]/-}")
+  done < <(systemctl --user --failed --no-legend --plain 2>/dev/null)
+fi
 
 # Root plus any extra mounts (EXTRA_MOUNTS="/mnt/backup-vzdump" ...). A listed mount that is not
 # mounted is a problem too: the backups would land on the root disk.
@@ -142,6 +151,31 @@ for spec in ${LINK_MIN:-}; do
   speed="$(cat "$dir/speed" 2>/dev/null)"; speed="${speed//[^0-9]/}"
   [ -n "$speed" ] && [ "$speed" -lt "$min" ] && problems+=("link:$name-${speed}mbps")
 done
+
+# Home-network services (audit MON-10, MON-04), all off unless set in the env file:
+#   EXPECT_CONTAINERS="ci-runner-local solo-empire-registry"  container:<name>-<state>
+#   HTTP_CHECKS="registry=https://192.168.152.12:5000/v2/=401" (HTTP_INSECURE=1 for self-signed)  http:<name>-<code> (000 = no answer)
+#   QUORUM_VOTES=3        cluster:votes-<n> when fewer votes than that (a node or the QDevice gone)
+#   NOTIFY_CHECK=1        notify:send-failed when Proxmox logged a failed mail/notify in 35 min
+for c in ${EXPECT_CONTAINERS:-}; do
+  st="$(timeout 20 docker inspect -f '{{.State.Status}}' "$c" 2>/dev/null)"
+  [ "$st" = running ] || problems+=("container:${c//[^a-z0-9-]/-}-${st:-missing}")
+done
+for spec in ${HTTP_CHECKS:-}; do
+  name="${spec%%=*}"; rest="${spec#*=}"; want="${rest##*=}"; url="${rest%=*}"
+  # HTTP_INSECURE=1: LAN services with a self-signed certificate (the fedora registry).
+  code="$(curl -s ${HTTP_INSECURE:+-k} -o /dev/null -w '%{http_code}' --max-time 15 "$url" 2>/dev/null)"
+  [ "$code" = "$want" ] || problems+=("http:${name//[^a-z0-9-]/-}-${code:-000}")
+done
+if [ -n "${QUORUM_VOTES:-}" ]; then
+  votes="$(${COROSYNC_QUORUMTOOL:-corosync-quorumtool} -s 2>/dev/null | awk -F: '/Total votes/{gsub(/ /,"",$2);print $2}')"
+  if [ -z "$votes" ]; then problems+=("cluster:votes-unreadable")
+  elif [ "$votes" -lt "$QUORUM_VOTES" ]; then problems+=("cluster:votes-$votes"); fi
+fi
+if [ "${NOTIFY_CHECK:-0}" = 1 ]; then
+  n="$(${JOURNALCTL:-journalctl} --since -35min --no-pager -o cat 2>/dev/null | grep -c 'could not notify via target')"
+  [ "${n:-0}" -gt 0 ] && problems+=("notify:send-failed")
+fi
 
 failed_json=""
 for p in "${problems[@]+"${problems[@]}"}"; do failed_json="$failed_json${failed_json:+,}\"$p\""; done

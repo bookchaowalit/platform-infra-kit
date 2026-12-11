@@ -77,4 +77,19 @@ echo 0 >"$T/net/nic0/carrier"
 [ "$(runl nic0:1000)" = '{"ok":false,"failed":["link:nic0-down"]}' ] && ok "link down reported" || fail "link down ($(runl nic0:1000))"
 [ "$(runl eth9:1000)" = '{"ok":false,"failed":["link:eth9-missing"]}' ] && ok "missing interface reported" || fail "missing if ($(runl eth9:1000))"
 
+# Votes and notify failures (fake tools).
+printf '#!/bin/sh\necho "Total votes:      2"\n' >"$T/qt"; chmod +x "$T/qt"
+printf '#!/bin/sh\necho "notification: could not notify via target gmail"\n' >"$T/jc"; chmod +x "$T/jc"
+out="$(runh "COROSYNC_QUORUMTOOL=$T/qt
+QUORUM_VOTES=3
+JOURNALCTL=$T/jc
+NOTIFY_CHECK=1")"
+[ "$out" = '{"ok":false,"failed":["cluster:votes-2","notify:send-failed"]}' ] && ok "votes and notify reported" || fail "votes/notify ($out)"
+printf '#!/bin/sh\necho "Total votes:      3"\n' >"$T/qt"; printf '#!/bin/sh\necho fine\n' >"$T/jc"
+out="$(runh "COROSYNC_QUORUMTOOL=$T/qt
+QUORUM_VOTES=3
+JOURNALCTL=$T/jc
+NOTIFY_CHECK=1")"
+[ "$out" = '{"ok":true,"failed":[]}' ] && ok "full votes and clean journal are ok" || fail "votes ok ($out)"
+
 [ "$fails" = 0 ] && echo && echo "all passed" || { echo; echo "$fails failed"; exit 1; }

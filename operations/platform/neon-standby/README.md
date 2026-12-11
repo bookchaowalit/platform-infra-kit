@@ -135,3 +135,10 @@ When `platform-db-backup` changes `scripts/lib.sh`, push the new copy into the C
 
 The CT is not in the vzdump jobs: it is rebuilt from the backups every day and holds the same data
 as the mirror, in clear. Do not add it to the off-site copy.
+
+## Light dumps
+
+For targets backed up as light dumps on weekdays (`<stamp>.light.dump.age`, e.g. knowledge
+without `store_versions`), the refresh restores the newest *full* dump in the mirror, so the
+standby can be a week behind for those tables. Only when no full dump exists does it restore a
+light one, and the log line starts with `WARN`.
