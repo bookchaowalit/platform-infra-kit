@@ -27,7 +27,14 @@ below to Google Drive every night at 06:00 Asia/Bangkok, encrypted with rclone
 - Upload limit `OFFSITE_BWLIMIT` (default `6M` = 6 MiB/s) so playit/Minecraft
   and the home upstream stay usable.
 - Result: journal of `offsite-backup.service`, `/var/lib/offsite-backup/last-run`
-  and `last-success` (UTC time of the last fully good run).
+  and `last-success` (UTC time of the last fully good run). Each source logs
+  `<name>: sent <size>` (what this run uploaded), and the summary line adds
+  `minutes=` (run time) and `drive_used=` (Google Drive used of total, from
+  `rclone about gdrive:`).
+- Also fails the run (so the failure mail goes out) when Drive is at least
+  `OFFSITE_DRIVE_MAX_PCT` full (default 80: `drive:<n>%-full`) or the run took
+  longer than `OFFSITE_MAX_RUN_HOURS` (default 12: `slow:<n>min`). The data of
+  such a run is still uploaded; the failure is the warning.
 - Google Drive deletes go to the Drive trash (emptied by Google after 30 days).
 
 ## Keys: kept in Infisical
