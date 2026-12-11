@@ -23,7 +23,8 @@
 #                                         MOSS-SoundEffect v2.0 for prod sfx: 11 GB, fetched
 #                                         here, pinned; Qwen3-VL-2B, SigLIP 2 and CLAP for
 #                                         prod score: about 6 GB, fetched here, pinned; for prod
-#                                         lora: SDXL's fp16 files, fetched here, and that Qwen3-VL-2B)
+#                                         lora: SDXL's fp16 files, fetched here, and that Qwen3-VL-2B;
+#                                         Sidon v0.1 for studio: 960 MB, on first use, pinned)
 set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH"
 VENV="$HOME/.local/share/prod/ai-venv"
