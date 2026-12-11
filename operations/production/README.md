@@ -2515,13 +2515,24 @@ prod score report                # the last 7 days: per tool, weakest jobs, AI v
 prod score rate acme/poster 4 --note 'สีดี แต่ตัวหนังสือเล็ก'   # your own 1-5
 prod score rate acme/poster 2 --file poster_2.png              # one file
 prod run job.sh name SCORE=0     # a job that is not scored
+prod run job.sh name TEST=1      # a trial run: scored, but left out of the report
+prod score test rigq walk-dog/rig/v001   # mark jobs or whole projects as trial runs (--undo)
 ```
+
+Trial runs (a tool being built or checked) are left out of `prod score report`
+and the Monday table, so the numbers are about real work: a job run with
+`TEST=1`, a job, shot or project marked with `prod score test` (kept in
+`~/art/scores/tests.txt`, so a job already cleaned up can be marked too), or a
+folder outside `~/art/renders`. They are still scored, and the report says how
+many it left out. A `TEST=1` job that was never scored (`SCORE=0`) and is then
+cleaned up leaves nothing behind that says it was a trial: mark it with
+`prod score test` if it was posted.
 
 What each file is scored on (each part 0-5):
 
 | Part | Pictures | Videos | Sound |
 |---|---|---|---|
-| เทคนิค (tech, x1) | sharpness, blown-out or crushed areas, size | `prod qc` FAIL/WARN (not for `model3d` and `rig` previews: no sound or a short clip is fine there), frame sharpness | loudness against `LUFS` (default -14), peak, silence |
+| เทคนิค (tech, x1) | sharpness, blown-out or crushed areas (not for designs from `layout`, `mockup`, `vector`, `lineart`, `print`, or a job run with `DESIGN=1` such as `prod social` of a designed graphic: a white card or black frame is meant), size | `prod qc` FAIL/WARN (not for `model3d` and `rig` previews: no sound or a short clip is fine there), frame sharpness | loudness against `LUFS` (default -14), peak, silence |
 | ความสวย (quality, x2) | Qwen3-VL-2B: "a high-quality, professional-looking picture?" | the same on 3 frames | - |
 | องค์ประกอบ (framing, x1) | "is the main subject clear and well framed?" | 3 frames | - |
 | ตรงโจทย์ (brief, x2) | each piece of the prompt asked on its own (the subject counts twice), with SigLIP 2 | SigLIP 2 over the frames | CLAP (English prompts) |

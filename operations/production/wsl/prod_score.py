@@ -4,6 +4,7 @@ weak work shows before it goes to a client or a post. Offline, on WSL.
   prod-ai score <job folder> [--no-ai] [--fresh] [--auto]
   prod-ai score report [--days 7] [--notify | --json]
   prod-ai score rate <job folder> <1-5> [--file NAME] [--note TEXT]
+  prod-ai score test <job or project>... [--undo]
 
 Each file gets up to five parts, each 0-5; its score is their weighted mean x 20:
 
@@ -24,7 +25,10 @@ weakest part allows (40 + 20 x it). The job's score is the mean of its files. 85
 Results: <job>/_score.json and _score.txt, and one line per run in
 ~/art/scores/scores.jsonl. `rate` keeps the owner's own 1-5 in ratings.jsonl;
 `report` puts both side by side, so the thresholds below can be tuned when the
-AI and the owner disagree. --no-ai measures only (no GPU). prod-run scores
+AI and the owner disagree. Test runs (a job run with TEST=1, a job or project
+listed by `test` (scores/tests.txt), or a folder outside ~/art/renders) are scored as usual but
+left out of `report`, so the weekly numbers are about real work. --no-ai
+measures only (no GPU). prod-run scores
 every job by itself (--auto) while it still holds the GPU (SCORE=0: not).
 """
 
@@ -40,7 +44,7 @@ import sys
 import time
 import unicodedata
 
-VERSION = 1  # bump when the scoring changes, so old results are measured again
+VERSION = 2  # bump when the scoring changes, so old results are measured again
 ROOT = pathlib.Path(os.environ.get("PROD_ROOT", pathlib.Path.home() / "art"))
 STORE = ROOT / "scores"
 LOCK = pathlib.Path.home() / ".cache/prod/gpu.lock"
@@ -74,6 +78,11 @@ SPEECH_TOOLS = {"tts", "dub", "talk"}
 # Their videos are previews for checking a 3D model or its motion, not posts:
 # platform limits (no sound, too short, small for phones) do not count.
 PREVIEW_TOOLS = {"model3d", "rig"}
+# Their pictures are designs: pure white or black areas are meant (a white card,
+# a black frame), not lost detail, so clipping is measured but not marked down.
+# Any other job (a `social` job of a designed graphic) can say so with DESIGN=1;
+# `social` of a photo keeps the check.
+DESIGN_TOOLS = {"layout", "mockup", "vector", "lineart", "print"}
 QUALITY_Q = "Is this a high-quality, professional-looking picture?"
 FRAMING_Q = "Is the main subject clear and well framed?"
 THAI = re.compile(r"[\u0e00-\u0e7f]")
@@ -174,6 +183,62 @@ def job_name(folder):
         return str(folder.resolve().relative_to((ROOT / "renders").resolve()))
     except ValueError:
         return str(folder)
+
+
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*){0,2}")
+
+
+def test_marks(store=None):
+    """Jobs and projects marked as test runs (`prod score test`), one per line in
+    ~/art/scores/tests.txt: a job folder may be gone by the time it is marked."""
+    try:
+        text = (pathlib.Path(store or STORE) / "tests.txt").read_text(encoding="utf-8")
+    except OSError:
+        return set()
+    return {ln.strip() for ln in text.splitlines() if ln.strip()}
+
+
+def is_test(job, marks=None, record=None, root=None):
+    """A trial run, not real work: a folder outside ~/art/renders, a job run with
+    TEST=1 (kept in its score record, so it holds after `prod clean`), or a job,
+    shot or project marked with `prod score test`."""
+    if pathlib.PurePath(job).is_absolute() or (record or {}).get("test"):
+        return True
+    marks = test_marks() if marks is None else marks
+    parts = job.split("/")
+    if any("/".join(parts[:n]) in marks for n in range(1, len(parts) + 1)):
+        return True
+    folder = pathlib.Path(root or ROOT) / "renders" / job
+    try:
+        return folder.is_dir() and job_meta(folder)[1].get("TEST") == "1"
+    except OSError:  # cleaned up while we read it
+        return False
+
+
+def mark_test(names, undo=False):
+    """Mark (or unmark) jobs, shots or whole projects as test runs."""
+    for name in names:
+        if not NAME.fullmatch(name):
+            sys.exit(f"not a project, project/shot or project/shot/v001: {name}")
+    STORE.mkdir(parents=True, exist_ok=True)
+    with open(STORE / "tests.lock", "w") as lock:  # one change at a time
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        marks = test_marks()
+        marks = marks - set(names) if undo else marks | set(names)
+        tmp = STORE / f"tests.txt.{os.getpid()}"
+        tmp.write_text("".join(m + "\n" for m in sorted(marks)), encoding="utf-8")
+        os.replace(tmp, STORE / "tests.txt")  # readers see the old or the new list
+    for name in names:
+        if not undo:
+            print(f"งานทดสอบ (ไม่นับในรายงาน): {name}")
+        elif is_test(
+            name, marks, latest_by_job(read_lines(STORE / "scores.jsonl")).get(name)
+        ):
+            print(
+                f"เอาเครื่องหมายออกแล้ว แต่ {name} ยังเป็นงานทดสอบ (โปรเจกต์ถูกทำเครื่องหมาย หรือรันด้วย TEST=1)"
+            )
+        else:
+            print(f"นับเป็นงานจริง: {name}")
 
 
 # ---------------------------------------------------------------- what the job was
@@ -341,14 +406,14 @@ def open_picture(path):
     return img.convert("RGB")
 
 
-def picture_tech(img):
+def picture_tech(img, design=False):
     import numpy as np
 
     var, g = gray_sharpness(img)
     clipped = float(np.mean((g <= 3) | (g >= 252)))
     short = min(img.size)
     sharp = lin(math.log10(var + 1), math.log10(20), math.log10(400))
-    expo = lin(clipped, 0.4, 0.05)
+    expo = 5.0 if design else lin(clipped, 0.4, 0.05)
     size = lin(short, 384, 1024)
     notes = []
     if sharp < 2.5:
@@ -678,6 +743,7 @@ def score_job(folder, use_ai=True, fresh=False, auto=False):
     if not folder.is_dir():
         sys.exit(f"not a job folder: {folder}")
     tool, settings = job_meta(folder)
+    design = tool in DESIGN_TOOLS or settings.get("DESIGN") == "1"
     files = pick_files(folder)
     old = folder / "_score.json"
     if not fresh and old.is_file():
@@ -687,6 +753,8 @@ def score_job(folder, use_ai=True, fresh=False, auto=False):
                 prev.get("version") == VERSION
                 and prev.get("fingerprint") == fingerprint(files)
                 and (prev.get("ai") or not use_ai)
+                and prev.get("test", False) == (settings.get("TEST") == "1")
+                and prev.get("design", False) == design
             ):
                 print(render_text(prev))
                 return prev
@@ -717,7 +785,7 @@ def score_job(folder, use_ai=True, fresh=False, auto=False):
             if kind == "picture":
                 img = open_picture(f)
                 visuals[f] = [img]
-                tech, notes, det = picture_tech(img)
+                tech, notes, det = picture_tech(img, design)
             elif kind == "video":
                 frames, info = video_frames(f)
                 visuals[f] = frames
@@ -749,6 +817,8 @@ def score_job(folder, use_ai=True, fresh=False, auto=False):
         "tool": tool,
         "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "ai": use_ai,
+        "test": settings.get("TEST") == "1",
+        "design": design,
         "score": round(sum(scores) / len(scores)) if scores else None,
         "seconds": round(time.time() - t0, 1),
         "files": [row for _f, _k, row in rows],
@@ -919,13 +989,17 @@ def stars_to_score(stars):
 
 
 def week(days=7):
-    """The last `days` of scores: (jobs, AI-scored jobs, measured-only job names,
-    (job, file, AI, owner) pairs for the owner's own ratings)."""
+    """The last `days` of scores, test runs left out: (jobs, AI-scored jobs,
+    measured-only job names, (job, file, AI, owner) pairs for the owner's own
+    ratings, how many test runs were left out)."""
     since = time.strftime(
         "%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - days * 86400)
     )
     every = latest_by_job(read_lines(STORE / "scores.jsonl"))
     jobs = {j: r for j, r in every.items() if r["time"] >= since}
+    marks = test_marks()
+    tests = sum(1 for j, r in jobs.items() if is_test(j, marks, r))
+    jobs = {j: r for j, r in jobs.items() if not is_test(j, marks, r)}
     # only full scores count: a measured-only one says nothing about the look
     scored = [r for r in jobs.values() if r.get("score") is not None and r.get("ai")]
     waiting = sorted(
@@ -939,14 +1013,14 @@ def week(days=7):
             rated[(rt["job"], rt.get("file"))] = rt
     for (job, file), rt in rated.items():
         r = every.get(job)
-        if not r or r.get("score") is None or not r.get("ai"):
+        if not r or r.get("score") is None or not r.get("ai") or is_test(job, marks, r):
             continue
         ai = r["score"]
         if file:
             ai = next((row["score"] for row in r["files"] if row["file"] == file), None)
         if ai is not None:
             pairs.append((job, file, ai, stars_to_score(rt["stars"])))
-    return jobs, scored, waiting, pairs
+    return jobs, scored, waiting, pairs, tests
 
 
 def summary(days=7):
@@ -954,7 +1028,7 @@ def summary(days=7):
     (ai-stack work-score): media jobs and published posts."""
     import prod_post_score  # noqa: PLC0415 - only the summary and report need it
 
-    jobs, scored, waiting, pairs = week(days)
+    jobs, scored, waiting, pairs, tests = week(days)
     avg = round(sum(r["score"] for r in scored) / len(scored)) if scored else None
     low = sorted(scored, key=lambda r: r["score"])[:1]
     media = {
@@ -964,6 +1038,7 @@ def summary(days=7):
         "band": band(avg) if avg is not None else None,
         "fails": sum(1 for r in scored if r["score"] < 50),
         "waiting": len(waiting),
+        "tests": tests,
         "lowest": {"job": low[0]["job"], "score": low[0]["score"]} if low else None,
         "rated": len(pairs),
         "gap": round(sum(abs(a - o) for _j, _f, a, o in pairs) / len(pairs))
@@ -974,8 +1049,10 @@ def summary(days=7):
 
 
 def report(days=7, notify=False):
-    jobs, scored, waiting, pairs = week(days)
+    jobs, scored, waiting, pairs, tests = week(days)
     lines = [f"คะแนนงานสื่อ {days} วันล่าสุด: {len(jobs)} งาน"]
+    if tests:
+        lines[0] += f" (ไม่นับงานทดสอบ {tests} งาน)"
     if scored:
         avg = round(sum(r["score"] for r in scored) / len(scored))
         low = [r for r in scored if r["score"] < 50]
@@ -1098,6 +1175,19 @@ def cli(argv):
         p.add_argument("--note", default="")
         a = p.parse_args(argv[1:])
         rate(a.job, a.stars, a.file, a.note)
+        return
+    if argv and argv[0] == "test":
+        p = argparse.ArgumentParser(prog="prod-ai score test")
+        p.add_argument(
+            "names",
+            nargs="+",
+            help="jobs, shots or projects (acme, acme/poster, acme/poster/v002)",
+        )
+        p.add_argument(
+            "--undo", action="store_true", help="count them as real work again"
+        )
+        a = p.parse_args(argv[1:])
+        mark_test(a.names, a.undo)
         return
     p = argparse.ArgumentParser(
         prog="prod-ai score", description=__doc__.split("\n\n")[0]

@@ -74,6 +74,28 @@ class Arithmetic(unittest.TestCase):
         self.assertEqual(got, ["Two people by the cars", "a red camera on a table"])
 
 
+class Exposure(unittest.TestCase):
+    def test_design_pictures_keep_their_white_and_black(self):
+        try:
+            import cv2  # noqa: F401 - picture_tech needs it
+            import numpy  # noqa: F401
+            from PIL import Image, ImageDraw
+        except ImportError:
+            self.skipTest("needs Pillow, NumPy and OpenCV")
+        img = Image.new("RGB", (1080, 1080), "white")
+        d = ImageDraw.Draw(img)
+        for x in range(0, 1080, 40):  # detail, so only clipping differs
+            d.line([(x, 0), (1080 - x, 1080)], fill=(90, 120, 150), width=3)
+        d.rectangle([100, 100, 500, 500], fill="black")
+        photo, notes, det = ps.picture_tech(img)
+        design, dnotes, ddet = ps.picture_tech(img, design=True)
+        self.assertGreater(det["clipped"], 0.4)
+        self.assertEqual(det["clipped"], ddet["clipped"])  # still measured
+        self.assertTrue(any("มืดหรือสว่าง" in n for n in notes))
+        self.assertFalse(any("มืดหรือสว่าง" in n for n in dnotes))
+        self.assertGreater(design, photo)
+
+
 class Files(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -306,11 +328,62 @@ class ReportAndRate(unittest.TestCase):
             prod_post_score.post_summary = real
         self.assertEqual(got["posts"], {"posts": 0, "days": 7})
         m = got["media"]
-        self.assertEqual((m["jobs"], m["scored"], m["mean"], m["band"], m["fails"], m["waiting"]),
-                         (3, 2, 60, ps.band(60), 1, 1))  # fmt: skip
+        self.assertEqual((m["jobs"], m["scored"], m["mean"], m["band"], m["fails"], m["waiting"], m["tests"]),
+                         (3, 2, 60, ps.band(60), 1, 1, 0))  # fmt: skip
         self.assertEqual(m["lowest"], {"job": "b/tts/v001", "score": 30})
         self.assertEqual((m["rated"], m["gap"]), (1, 65))
         self.assertEqual(json.loads(out.getvalue())["media"]["mean"], 60)
+
+    def test_report_leaves_test_runs_out(self):
+        self.add_score(
+            "real/gen/v001", "gen", 80, [{"file": "a.png", "score": 80, "notes": []}]
+        )
+        flagged = self.add_score(
+            "flag/gen/v001", "gen", 10, [{"file": "b.png", "score": 10, "notes": []}]
+        )
+        touch(flagged / "_job.env", "script=x\nsetting=TOOL=gen\nsetting=TEST=1\n")
+        undone = self.add_score(
+            "undone/gen/v001", "gen", 70, [{"file": "u.png", "score": 70, "notes": []}]
+        )
+        touch(
+            undone / "_job.env", "script=x\nsetting=TEST=1\nsetting=TEST=0\n"
+        )  # the last wins
+        self.add_score(
+            "proj/gen/v001", "gen", 20, [{"file": "c.png", "score": 20, "notes": []}]
+        )
+        self.add_score(
+            "proj/rig/v002", "rig", 25, [{"file": "d.png", "score": 25, "notes": []}]
+        )
+        outside = f"{self.tmp.name}/outside/rig/v001"  # not under ~/art/renders
+        self.add_score(outside, "rig", 5, [{"file": "e.png", "score": 5, "notes": []}])
+        with redirect_stdout(io.StringIO()):
+            ps.cli(["test", "proj"])  # a whole project
+            ps.rate(flagged, 1)  # a rating of a test run is left out too
+        self.assertTrue(ps.is_test("proj/rig/v002"))
+        self.assertTrue(ps.is_test(outside))
+        self.assertFalse(ps.is_test("real/gen/v001"))
+        jobs, scored, _waiting, pairs, tests = ps.week(7)
+        self.assertEqual(
+            (sorted(jobs), len(scored), pairs, tests),
+            (["real/gen/v001", "undone/gen/v001"], 2, [], 4),
+        )
+        with redirect_stdout(io.StringIO()):
+            text = ps.report(days=7)
+        self.assertIn("2 งาน (ไม่นับงานทดสอบ 4 งาน)", text)
+        self.assertIn("เฉลี่ย 75/100", text)
+        with redirect_stdout(io.StringIO()):
+            ps.cli(["test", "proj", "--undo"])
+        self.assertEqual(ps.week(7)[4], 2)
+        self.assertTrue(
+            ps.is_test("cleaned/gen/v001", record={"test": True})
+        )  # TEST=1, folder gone
+        with redirect_stdout(io.StringIO()):
+            ps.cli(["test", "gone/rig/v003"])  # a job whose folder was cleaned up
+        self.assertTrue(ps.is_test("gone/rig/v003"))
+        self.assertFalse(ps.is_test("gone/rig/v004"))
+        for bad in ("/tmp", "../x", "a/b/c/d", "a b"):
+            with self.assertRaises(SystemExit), redirect_stdout(io.StringIO()):
+                ps.cli(["test", bad])
 
     def test_rate_checks_input(self):
         folder = self.add_score(

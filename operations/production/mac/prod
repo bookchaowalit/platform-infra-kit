@@ -412,6 +412,8 @@
 #   prod score rate <job> <1-5> [--file NAME] [--note TEXT]
 #                                          your own score for a job (or one file), kept next
 #                                          to the AI's so its scoring can be checked
+#   prod score test <job|project>... [--undo]  a trial run: still scored, left out of the
+#                                          report (or run the job with TEST=1)
 #   prod score posts [--days N]            how each published post did at about 2 days old
 #                                          against your earlier posts on that platform
 #                                          (0-100, 50 = usual), with the job's AI score beside it
@@ -1145,6 +1147,15 @@ EOF
         done
         job="$(ssh "$HOST" "~/.local/bin/prod-versions --resolve $job")" || exit 1
         ssh "$HOST" "~/.local/bin/prod-ai score rate ~/art/renders/$job $stars$args" ;;
+      test)
+        shift; args=""
+        [ $# -ge 1 ] || { echo "usage: prod score test <job|project>... [--undo]" >&2; exit 2; }
+        for a in "$@"; do
+          if [ "$a" = --undo ]; then args+=" --undo"
+          elif [[ ! "$a" =~ ^$part(/$part(/v[0-9]{3,})?)?$ ]]; then echo "not a project, project/shot or project/shot/v001: $a" >&2; exit 2
+          else args+=" $(printf '%q' "$a")"; fi
+        done
+        ssh "$HOST" "~/.local/bin/prod-ai score test$args" ;;
       *)
         if [ $# -gt 0 ] && [[ "$1" != --* ]]; then job="$1"; shift; else job="$(latest)"; fi
         check_job "$job"
