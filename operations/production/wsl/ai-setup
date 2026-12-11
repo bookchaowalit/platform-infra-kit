@@ -28,7 +28,8 @@
 #                                         lora: SDXL's fp16 files, fetched here, and that Qwen3-VL-2B;
 #                                         Sidon v0.1 for studio: 960 MB, on first use, pinned;
 #                                         UniRig skeleton and skin for prod rig: 5.8 GB, fetched
-#                                         here, pinned)
+#                                         here, pinned; Light-ASD for multicam: 4 MB, on first use,
+#                                         pinned)
 set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH"
 VENV="$HOME/.local/share/prod/ai-venv"
@@ -138,6 +139,7 @@ uv pip install --python "$PY" diffusers peft   # peft: LoRAs in prod gen and ske
 uv pip install --python "$PY" "vtracer==1.0.0" "cairosvg==2.9.1"
 # dub: Demucs splits the voice from the music and other sounds.
 uv pip install --python "$PY" "demucs==4.1.0"
+uv pip install --python "$PY" "python_speech_features==0.6"   # multicam: Light-ASD's sound features
 
 # Thai voice-over: F5-TTS without its web UI and training extras (gradio, bitsandbytes,
 # torchcodec: its wheels need CUDA 13; prod_tts.py reads audio with soundfile instead).

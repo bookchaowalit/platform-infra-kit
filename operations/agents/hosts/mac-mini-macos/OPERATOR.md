@@ -157,6 +157,10 @@ filler words (เอ่อ, อ่า, อืม; um, uh) out of talking video, 
 `prod ai assemble <project> [TITLE='..'] [NAME='name|role'] [ASPECT=9:16] [XFADE=0]` joins
 the project's clips (name order or `order.txt`) with the brand intro/outro, lower thirds
 and cross-fades into `<project>_edit.mp4`, plus YouTube `chapters.txt`.
+`prod ai multicam <project> [MIN=2] [WIDEAFTER=30]` cuts a talk filmed with several cameras
+(push them all, and the recorder's sound) into one video that shows whoever is talking:
+lined up by sound, talking found from each person's mic (cam1.wav for cam1.mp4) or the faces;
+edit `cuts.txt` and push it back to change a cut.
 `prod gen <project> 'prompt' [COUNT=4] [ASPECT=1:1|16:9|9:16|4:5] [SEED=n]` makes new
 pictures from a prompt (Stable Diffusion XL on the GPU; a Thai prompt is put into English
 first), PNGs with the prompt and seed in `gen.txt`.
