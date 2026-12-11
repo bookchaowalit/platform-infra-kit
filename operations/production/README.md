@@ -1692,7 +1692,12 @@ prod rig fox MOVE=walk FACE=back                    # when it walks backwards
   and every clip loops. `MOVE=idle` (breathing, a slow sway), `wiggle` (lively:
   tails, ears and legs swing), `hop` (jumps on the spot), `walk` or `run`; a list
   makes one clip each. `SECONDS=4` (2-12), `STRENGTH=1` (0.3-2), `SIZE=720` for
-  the video.
+  the video. `LIGHT=real` (default) draws the video with real light: Cycles on
+  the GPU, a key, fill and rim light that turn with the camera, soft shadows on
+  the floor, about 1.3 s a frame (a 4 s walk took 260 s in all, 244 s with studio). The model's own colours are
+  kept (`prod model3d`'s vertex colours are sRGB). `LIGHT=studio` is the old
+  quick flat look (Workbench, no shadows). On the same dog prod score went from
+  30 (studio) to 48 (real).
 - `walk` and `run` (`prod_rig_gait.py`): UniRig's bones have no names, so the
   skeleton is read from its shape. Chains of bones whose tip reaches the floor
   are legs; on two legs, chains from the upper body off to a side are arms;
