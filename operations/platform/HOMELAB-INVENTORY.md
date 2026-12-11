@@ -533,7 +533,8 @@ SSH; nothing renders on the Mac. Full how-to and scripts:
       (`19999`) only over Tailscale.
 - [x] Proxmox SSH `22`, web UI `8006` and SPICE proxy `3128` only from the
       LAN devices in ipset `admin` (`cluster.fw`: both nodes, the Mac mini
-      `.15`, the MSI desktop `.13` Ethernet and `.5` Wi-Fi, and `.4`, `.56`, `.150`) and over Tailscale (`ts-input`
+      `.15`, the MSI desktop `.13` Ethernet and `.5` Wi-Fi; unused `.4`, `.56` and `.150` removed 2026-12-11, backup
+      `/root/cluster.fw.bak-2026-12-11` on beelink) and over Tailscale (`ts-input`
       accepts `tailscale0` before the Proxmox chains), 2026-12-08. The host
       policy stays `ACCEPT` for NFS helpers and corosync. To allow a new LAN
       device, add it to `[IPSET admin]`. Backup of the old file:
