@@ -26,6 +26,8 @@ Settings (prod ai clips <project> KEY=VALUE):
   SUB_LANG=th    language spoken (en, ja, auto ...); MODEL=large-v3 Whisper model
   LLM=<id>       Hugging Face model that picks the clips (default pinned below)
   BRIEF='...'    extra wish for the picker, e.g. 'funny moments' or 'tips only'
+  LUFS=-14       loudness of each clip, peaks under -1 dBTP (off: the sound as it
+                 is); the same fixed gain and limiter as prod ai loudness
 """
 
 import gc
@@ -40,10 +42,14 @@ import time
 
 from prod_ai import (
     VIDEO,
+    clean_audio,
     cues,
     env_int,
+    env_lufs,
+    has_audio,
     inputs,
     load_audio,
+    measure,
     nvenc_ok,
     stamp,
     write_subs,
@@ -65,6 +71,7 @@ def settings():
         "subs": os.environ.get("SUBS", "1"),
         "maxchars": env_int("MAXCHARS", 22, range(8, 61)),
         "brief": os.environ.get("BRIEF", "").strip()[:300],
+        "lufs": env_lufs(),
     }
     if s["maxlen"] <= s["minlen"]:
         sys.exit(f"MAXLEN ({s['maxlen']}) must be more than MINLEN ({s['minlen']})")
@@ -364,6 +371,9 @@ def cut(f, t0, t1, srt, dest, s, venc):
             style = f"FontName=Noto Sans Thai,Bold=1,FontSize={size:.1f},Outline=1.8,Shadow=0,MarginV=70"
             graph += f",subtitles={plain}:charenc=UTF-8:force_style='{style}'"
         graph += ",format=yuv420p[v]"
+        # cut to a work file first when the sound is to be levelled afterwards
+        level = s["lufs"] is not None
+        cut_to = pathlib.Path(tmp, "cut.mp4") if level else dest
         cmd = [
             "ffmpeg",
             "-hide_banner",
@@ -385,9 +395,14 @@ def cut(f, t0, t1, srt, dest, s, venc):
             "192k",
             "-movflags",
             "+faststart",
-            str(dest),
+            str(cut_to),
         ]
         subprocess.run(cmd, check=True)
+        if level:  # one gain to LUFS and a -1 dBTP limiter, as prod ai loudness
+            if not has_audio(cut_to) or measure(cut_to, None) is None:  # no sound
+                cut_to.replace(dest)
+            else:
+                clean_audio(cut_to, dest, None, s["lufs"])
 
 
 def clips(src, out):

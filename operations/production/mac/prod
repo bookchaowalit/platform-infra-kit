@@ -67,7 +67,7 @@
 #                                          clips = short 9:16 clips of the best moments of
 #                                          a long video, subtitles burned in, best first
 #                                          (CLIPS=3, MINLEN=15, MAXLEN=60, FIT=blur|face|crop,
-#                                          BRIEF='tips only'); each has a caption .txt,
+#                                          BRIEF='tips only', LUFS=-14|off); each has a caption .txt,
 #                                          reframe = video cropped to 9:16 (ASPECT=4:5|1:1)
 #                                          keeping the faces in and following them; a
 #                                          vertical video made 1:1 or 4:5 loses top and bottom

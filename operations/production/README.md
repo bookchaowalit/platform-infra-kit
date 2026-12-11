@@ -405,7 +405,7 @@ like any other job, and uploads to R2.
 | `loudness` | Even loudness only: one gain to the target and a -1 dBTP limiter (no compression) | `LUFS=-14` (`-16` podcasts, `-23` broadcast) | `<name>_loud.wav`, or the video |
 | `smooth` | Smoother motion: new in-between frames, RIFE v4.26 (fp16); no blend across scene cuts | `FPS=60` (up to 240; `59.94` works), `SLOW=2` (4, 8) slow motion instead, `SCENE=0.12` (`0`: never treat as a cut) | `<name>_60fps.mp4`, `<name>_slow2x.mp4` |
 | `vupscale` | Sharper, larger video, Real-ESRGAN models made for video (fp16) | `SCALE=2` (or `4`), `MODEL=anime` for drawn or cartoon video | `<name>_x2.mp4` |
-| `clips` | Short 9:16 clips of the best moments of a long video: Whisper, then Qwen3-4B-Instruct (4-bit) picks them, subtitles burned in | `CLIPS=3`, `MINLEN=15`, `MAXLEN=60`, `FIT=blur` (or `face`, `crop`), `BRIEF='...'`, `SUBS=0` | `<name>_clip01.mp4`, `.srt`, `.txt` (caption), `<name>_clips.txt` |
+| `clips` | Short 9:16 clips of the best moments of a long video: Whisper, then Qwen3-4B-Instruct (4-bit) picks them, subtitles burned in | `CLIPS=3`, `MINLEN=15`, `MAXLEN=60`, `FIT=blur` (or `face`, `crop`), `BRIEF='...'`, `SUBS=0`, `LUFS=-14` (or `off`) | `<name>_clip01.mp4`, `.srt`, `.txt` (caption), `<name>_clips.txt` |
 | `reframe` | Video cropped to 9:16, 4:5 or 1:1 keeping the faces in the picture (wide made tall, or a vertical video made square for a feed) (YuNet face detector, OpenCV, on the CPU) | `ASPECT=9:16` (or `4:5`, `1:1`) | `<name>_9x16.mp4` (1080x1920; `_4x5`, `_1x1`) |
 | `thumb` | YouTube thumbnails from the best frames of a video (or from an image), with a big title and the brand logo | `TITLE='...'`, `COUNT=3`, `AT=12.5,40`, `SIDE=auto`, `BRAND=` | `<name>_thumb1.jpg` ... (1280x720), `<name>_thumbs.txt` |
 | `music` | Background music under each video or voice-over, lower while someone speaks; the track is named or picked from the library by description (CLAP) | `TRACK=`, `MOOD='calm piano'`, `LEVEL=-8`, `DUCK=10`, `START=0` (or `end`), `FADE=3`, `LUFS=-14` | `<name>_music.mp4` (or `.wav`), `<name>_music.txt` (track and source) |
@@ -938,7 +938,13 @@ prod ai clips talk1 FIT=face                         # crop that keeps the faces
 prod ai clips talk1 CLIPS=5 MAXLEN=30 FIT=crop       # 5 shorter clips, middle of the picture only
 prod ai clips talk1 "BRIEF=tips only, no jokes"      # a wish for the picker
 prod ai clips talk1 --night                          # long videos: run it at night
+prod ai clips talk1 LUFS=off                         # keep the sound as it is
 ```
+
+- Each clip's sound is evened out to -14 LUFS with peaks under -1 dBTP (one
+  fixed gain and a limiter, as `prod ai loudness` and `assemble`), so a clip
+  from a quiet or loud recording is ready to post. `LUFS=-16` picks another
+  level; `LUFS=off` keeps the sound as it is.
 
 - Steps: Whisper `large-v3` writes down what is said; Qwen3-4B-Instruct-2507
   (Apache-2.0, 4-bit on the GPU, offline once downloaded) reads the transcript
