@@ -74,8 +74,14 @@ class Base(unittest.TestCase):
         self.tmp.cleanup()
 
     def call(self, name, **args):
-        r = self.m.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                           "params": {"name": name, "arguments": args}})
+        r = self.m.handle(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": name, "arguments": args},
+            }
+        )
         res = r["result"]
         return res["content"][0]["text"], res["isError"]
 
@@ -85,29 +91,60 @@ class Base(unittest.TestCase):
 
 class Protocol(Base):
     def test_initialize_echoes_version_and_gives_instructions(self):
-        r = self.m.handle({"jsonrpc": "2.0", "id": 0, "method": "initialize",
-                           "params": {"protocolVersion": "2025-03-26"}})
+        r = self.m.handle(
+            {
+                "jsonrpc": "2.0",
+                "id": 0,
+                "method": "initialize",
+                "params": {"protocolVersion": "2025-03-26"},
+            }
+        )
         self.assertEqual(r["result"]["protocolVersion"], "2025-03-26")
         self.assertIn("owner", r["result"]["instructions"])
 
     def test_notification_gets_no_reply_and_unknown_method_an_error(self):
-        self.assertIsNone(self.m.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}))
+        self.assertIsNone(
+            self.m.handle({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        )
         r = self.m.handle({"jsonrpc": "2.0", "id": 3, "method": "nope"})
         self.assertEqual(r["error"]["code"], -32601)
 
     def test_tool_list_names(self):
         r = self.m.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         names = {t["name"] for t in r["result"]["tools"]}
-        self.assertEqual(names, {"prod_channels", "prod_jobs", "prod_post_plan", "prod_post_send",
-                                 "prod_post_list", "prod_post_stats", "prod_post_cancel"})
+        self.assertEqual(
+            names,
+            {
+                "prod_channels",
+                "prod_jobs",
+                "prod_post_plan",
+                "prod_post_send",
+                "prod_post_list",
+                "prod_post_stats",
+                "prod_post_cancel",
+            },
+        )
 
     def test_stdio_round_trip(self):
-        msgs = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
-                {"jsonrpc": "2.0", "method": "notifications/initialized"},
-                {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
-                 "params": {"name": "prod_channels", "arguments": {}}}]
-        p = subprocess.run([sys.executable, str(SERVER)], input="\n".join(map(json.dumps, msgs)) + "\n",
-                           capture_output=True, text=True, env={**os.environ, **self.env}, timeout=30)
+        msgs = [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {"name": "prod_channels", "arguments": {}},
+            },
+        ]
+        p = subprocess.run(
+            [sys.executable, str(SERVER)],
+            input="\n".join(map(json.dumps, msgs)) + "\n",
+            capture_output=True,
+            text=True,
+            env={**os.environ, **self.env},
+            timeout=30,
+            check=False,
+        )
         replies = [json.loads(line) for line in p.stdout.splitlines()]
         self.assertEqual([r["id"] for r in replies], [1, 2])
         self.assertIn("Instagram", replies[1]["result"]["content"][0]["text"])
@@ -123,15 +160,22 @@ class Posting(Base):
         self.assertNotIn("--yes", self.logged())
 
     def test_plan_then_send_sends_the_same_post_once(self):
-        text, err = self.call("prod_post_plan", job="etsy-launch", to="ig,fb", caption="Shop open",
-                              now=True)
+        text, err = self.call(
+            "prod_post_plan",
+            job="etsy-launch",
+            to="ig,fb",
+            caption="Shop open",
+            now=True,
+        )
         self.assertFalse(err)
         pid = text.split("plan_id: ")[1].split()[0]
         text, err = self.call("prod_post_send", plan_id=pid)
         self.assertFalse(err, text)
         self.assertIn("sent", text)
         sent = [l for l in self.logged().splitlines() if "--yes" in l]
-        self.assertEqual(sent, ["etsy-launch/social/v002 --to ig,fb --now --caption-file - --yes"])
+        self.assertEqual(
+            sent, ["etsy-launch/social/v002 --to ig,fb --now --caption-file - --yes"]
+        )
         self.assertEqual(self.logged().count("caption=Shop open"), 2)
         text, err = self.call("prod_post_send", plan_id=pid)
         self.assertTrue(err)
@@ -154,11 +198,15 @@ class Posting(Base):
         self.assertNotIn("plan_id", text)
 
     def test_bad_input_is_refused_before_prod_post_runs(self):
-        for args in ({"job": "x;rm -rf ~"}, {"job": "a", "to": "myspace"},
-                     {"job": "a", "now": True, "at": "2026-12-12 10:00"},
-                     {"job": "a", "caption": "x", "posttext": "a/posttext"},
-                     {"job": "a", "now": "yes"}, {"job": "a", "token": "x"}):
-            text, err = self.call("prod_post_plan", **args)
+        for args in (
+            {"job": "x;rm -rf ~"},
+            {"job": "a", "to": "myspace"},
+            {"job": "a", "now": True, "at": "2026-12-12 10:00"},
+            {"job": "a", "caption": "x", "posttext": "a/posttext"},
+            {"job": "a", "now": "yes"},
+            {"job": "a", "token": "x"},
+        ):
+            _text, err = self.call("prod_post_plan", **args)
             self.assertTrue(err, args)
         self.assertEqual(self.logged(), "")
         for pid in ("../../etc/passwd", "zz"):

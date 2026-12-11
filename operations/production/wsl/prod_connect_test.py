@@ -24,7 +24,9 @@ KEY = "ab" * 16
 def load(home):
     os.environ["HOME"] = home
     os.environ["PROD_POST_BIN"] = str(HERE / "prod-post")
-    loader = importlib.machinery.SourceFileLoader("prod_connect", str(HERE / "prod-connect"))
+    loader = importlib.machinery.SourceFileLoader(
+        "prod_connect", str(HERE / "prod-connect")
+    )
     spec = importlib.util.spec_from_loader("prod_connect", loader)
     mod = importlib.util.module_from_spec(spec)
     loader.exec_module(mod)
@@ -56,8 +58,10 @@ class Base(unittest.TestCase):
         self.tmp.cleanup()
 
     def req(self, path, data=None, cookie=True, host=None):
-        r = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}",
-                                   data=urllib.parse.urlencode(data).encode() if data else None)
+        r = urllib.request.Request(
+            f"http://127.0.0.1:{self.port}{path}",
+            data=urllib.parse.urlencode(data).encode() if data else None,
+        )
         if cookie:
             r.add_header("Cookie", f"prodconnect={KEY}")
         if host:
@@ -86,15 +90,21 @@ class Access(Base):
         self.assertIn("Instagram + Facebook Page", body)
 
     def test_forms_need_the_page_token(self):
-        code, _, _ = self.req("/keys", {"t": "wrong", "p": "meta", "id": "1", "secret": "s"})
+        code, _, _ = self.req(
+            "/keys", {"t": "wrong", "p": "meta", "id": "1", "secret": "s"}
+        )
         self.assertEqual(code, 403)
         self.assertFalse((self.conf / "meta.env").exists())
-        self.assertEqual(self.req("/keys", {"t": self.m.S.form, "p": "meta"}, cookie=False)[0], 403)
+        self.assertEqual(
+            self.req("/keys", {"t": self.m.S.form, "p": "meta"}, cookie=False)[0], 403
+        )
 
 
 class Keys(Base):
     def test_saved_with_mode_600_and_shape_checked(self):
-        self.assertEqual(self.form(action="keys", p="meta", id="12345", secret="s3cr3t")[0], 303)
+        self.assertEqual(
+            self.form(action="keys", p="meta", id="12345", secret="s3cr3t")[0], 303
+        )
         f = self.conf / "meta.env"
         self.assertEqual(oct(f.stat().st_mode & 0o777), "0o600")
         self.assertEqual(f.read_text(), "META_APP_ID=12345\nMETA_APP_SECRET=s3cr3t\n")
@@ -108,7 +118,9 @@ class Keys(Base):
         self.assertFalse((self.conf / "tiktok.env").exists())
 
     def test_names_are_escaped(self):
-        self.m.pp.save("youtube-token.json", {"refresh_token": "r", "name": "<script>x</script>"})
+        self.m.pp.save(
+            "youtube-token.json", {"refresh_token": "r", "name": "<script>x</script>"}
+        )
         body = self.req("/")[1]
         self.assertNotIn("<script>x", body)
         self.assertIn("&lt;script&gt;", body)
@@ -123,11 +135,22 @@ class SignIn(Base):
         def fake_call(method, url, form=None, headers=None, **k):
             self.calls.append(url)
             if "/me/accounts" in url:
-                return {"data": [
-                    {"id": "1", "name": "Shop", "access_token": "PT1",
-                     "instagram_business_account": {"id": "9", "username": "shop_ig"}},
-                    {"id": "2", "name": "Other", "access_token": "PT2"}]}
+                return {
+                    "data": [
+                        {
+                            "id": "1",
+                            "name": "Shop",
+                            "access_token": "PT1",
+                            "instagram_business_account": {
+                                "id": "9",
+                                "username": "shop_ig",
+                            },
+                        },
+                        {"id": "2", "name": "Other", "access_token": "PT2"},
+                    ]
+                }
             return {"access_token": "tok"}
+
         self.m.pp.call = fake_call
 
     def start_meta(self):
@@ -136,7 +159,9 @@ class SignIn(Base):
         q = urllib.parse.parse_qs(urllib.parse.urlparse(h["Location"]).query)
         self.assertTrue(h["Location"].startswith("https://www.facebook.com/"))
         self.assertIn("instagram_content_publish", q["scope"][0])
-        self.assertEqual(q["redirect_uri"][0], f"http://localhost:{self.port}/callback/meta")
+        self.assertEqual(
+            q["redirect_uri"][0], f"http://localhost:{self.port}/callback/meta"
+        )
         return q["state"][0]
 
     def test_answer_for_unknown_state_is_refused(self):
@@ -154,15 +179,19 @@ class SignIn(Base):
         self.assertIn("Instagram @shop_ig", page)
         self.form(action="page", i="0")
         saved = self.m.pp.load("meta-token.json")
-        self.assertEqual((saved["page_name"], saved["ig_username"], saved["page_token"]),
-                         ("Shop", "shop_ig", "PT1"))
+        self.assertEqual(
+            (saved["page_name"], saved["ig_username"], saved["page_token"]),
+            ("Shop", "shop_ig", "PT1"),
+        )
         self.assertIn("เชื่อมแล้ว", self.req("/")[1])
         # the same answer cannot be used twice
         self.req(f"/callback/meta?state={state}&code=abc", cookie=False)
         self.assertEqual(sum("/me/accounts" in c for c in self.calls), 1)
 
     def test_disconnect_keeps_the_old_file(self):
-        self.m.pp.save("meta-token.json", {"page_name": "Shop", "page_id": "1", "page_token": "t"})
+        self.m.pp.save(
+            "meta-token.json", {"page_name": "Shop", "page_id": "1", "page_token": "t"}
+        )
         self.form(action="disconnect", p="meta")
         self.assertFalse((self.conf / "meta-token.json").exists())
         self.assertTrue((self.conf / "meta-token.json.removed").exists())
