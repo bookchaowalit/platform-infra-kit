@@ -29,6 +29,7 @@ on WSL.
 | `~/.local/share/prod/moss-sfx/` | MOSS-SoundEffect source (`src/`) and its own venv (`prod sfx`) |
 | `~/art/scores/` | `scores.jsonl` (every score run) and `ratings.jsonl` (the owner's own scores) (`prod score`) |
 | `~/.local/share/prod/sd-scripts/` | kohya-ss sd-scripts and its own venv (`prod lora`) |
+| `~/.local/share/prod/unirig/` | UniRig and its own venv (`prod rig`) |
 | `~/art/loras/<name>/` | LoRAs: `lora.safetensors` and `info.json`, from `prod lora` (SDXL) or `prod ai lora` (FLUX) |
 | `~/art/footage/` | footage/B-roll library: clips, `library.json`, `_index/` (fingerprints), `_thumbs/` (`prod footage`) |
 
@@ -63,6 +64,8 @@ prod animate <project> [job-name] [KEY=VALUE...]
                                     # MP4, GIF and sprite sheet from numbered drawings (see below)
 prod model3d <project> [job-name] [KEY=VALUE...]
                                     # a 3D model from a picture of an object (see below)
+prod rig <project> [job-name] [KEY=VALUE...]
+                                    # bones in a 3D model and a looping motion (see below)
 prod layout <project> [job-name] [KEY=VALUE...]
                                     # posters, posts, banners, carousels with Thai text (see below)
 prod motion <project> [job-name] [KEY=VALUE...]
@@ -1514,6 +1517,47 @@ open ~/Production/*/teapot-model3d/*.usdz            # after prod pull: Quick Lo
   `ai-venv` and calls `prod_model3d_run.py` in that venv. Its CUDA marching
   cubes is replaced by scikit-image's (no compiler on WSL), and the texture is
   baked with Mesa's software OpenGL (WSL has no display).
+
+### Bones and motion for a 3D model (rig)
+
+```bash
+prod model3d fox                                    # a 3D model from a picture first, or ...
+prod push fox ~/Desktop/fox.glb                     # ... push your own .glb .gltf .obj .fbx
+prod rig fox                                        # bones, a looping idle motion, a video
+prod rig fox MOVE=idle,wiggle,hop SECONDS=6         # three motions, 6 s each
+prod rig fox SEED=7                                 # another skeleton when one looks wrong
+```
+
+- UniRig (VAST AI Research and Tsinghua University, MIT licence) on the GPU,
+  free: it draws a skeleton that fits the shape (animal, toy, character, plant,
+  object) and works out how much each bone moves each part of the surface (skin
+  weights). Blender then moves the bones by themselves, so it works on any shape:
+  bones further from the body swing more and a little later than their parent,
+  and every clip loops. `MOVE=idle` (breathing, a slow sway), `wiggle` (lively:
+  tails, ears and legs swing) or `hop` (jumps on the spot); a list makes one clip
+  each. `SECONDS=4` (2-12), `STRENGTH=1` (0.3-2), `SIZE=720` for the video.
+- Job `<project>/rig`, per model: `<name>_rig.glb` (the bones, no motion),
+  `<name>_<move>.glb` and `.fbx` (the bones and the motion: three.js, game
+  engines, Blender, Unity, Unreal), `<name>_<move>.mp4` (the motion, the camera
+  turning slowly), `<name>_bones.jpg` (the model, and the skeleton over it) and
+  `rig.txt`. With no model in the project folder it rigs the `.glb` files of the
+  project's latest `prod model3d` run.
+- The skeleton is the model's guess: check `<name>_bones.jpg`; `SEED=<n>` draws
+  another. One whole object works best (a scene gets one skeleton across it
+  all). The motion is a generic swing, not walking or acting: for that, open the
+  `.fbx` in Blender and pose the bones. A `prod model3d` fox (110,000 faces) got
+  19 bones (back, head, four legs, tail) in under 3 minutes; each motion then
+  takes about 2.5 minutes (Blender draws the video on the CPU, without shadows:
+  with them it is 25 times slower). At most 10 models a job.
+- Installed by `ai-setup`: UniRig at a pinned commit in
+  `~/.local/share/prod/unirig` with its own `.venv` (Python 3.11, torch 2.6 +
+  CUDA 12.4, bpy 4.2, flash-attn, spconv), and its skeleton and skin
+  checkpoints (5.8 GB, pinned) in the Hugging Face cache, linked into
+  `experiments/`. The checkpoints keep their settings as `box.Box`: a
+  `sitecustomize.py` in that venv lets `torch.load(weights_only=True)` accept
+  just that type instead of turning the safe loader off. The skin step draws
+  with Mesa's software OpenGL (WSL has no display). `prod_rig.py` runs in
+  `ai-venv`, calls UniRig's scripts, then Blender with `prod_rig_blend.py`.
 
 ### Footage library
 

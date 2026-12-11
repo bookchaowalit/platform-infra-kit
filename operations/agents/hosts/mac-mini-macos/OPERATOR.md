@@ -140,6 +140,11 @@ own text); print sizes also get the print-shop files.
 `prod model3d <project> [TEXTURE=1024] [DETAIL=256]` makes a 3D model from each pushed
 picture of an object (TripoSR, MIT): `.glb`, `.usdz` (Quick Look), `.stl` (print,
 100 mm), a turntable video and a preview; the back is a guess, check the turntable.
+`prod rig <project> [MOVE=idle|wiggle|hop] [SECONDS=4]` puts bones in each pushed 3D model
+(or the project's latest `prod model3d` models; UniRig, MIT, free on the GPU) and makes it
+move in a loop: `.glb`/`.fbx` with the bones and the motion (game engines, Blender), a video
+and a picture of the skeleton (a guess: `SEED=<n>` draws another). A generic swing, not
+walking: pose the `.fbx` in Blender for that. About 3 minutes a model, then 2.5 a motion.
 `prod footage add <videos|pictures>... [SOURCE='..']` keeps B-roll in a library on WSL,
 each shot indexed on the GPU (queued job `footage/index`); `prod footage find ชายหาด [--show]`
 finds moments by what they show or what is said, in Thai or English (`--show` opens a contact
