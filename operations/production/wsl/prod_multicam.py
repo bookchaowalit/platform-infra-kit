@@ -586,7 +586,7 @@ def render(shots, cams_info, sound, offsets, size, fps, total_s, dest, lufs, tmp
     if lufs is not None:
         level = measure(sound["path"], sound["pre"])
         if level is not None:
-            chain = f"volume={lufs - level:.2f}dB,alimiter=limit=0.891:level=false"
+            chain = f"volume={lufs - level:.2f}dB,aresample=192000,alimiter=limit=0.871:level=false,aresample=48000"
             note = f"sound {level:.0f} -> {lufs:.0f} LUFS"
     pre = sound["pre"] + "," if sound["pre"] else ""
     run(

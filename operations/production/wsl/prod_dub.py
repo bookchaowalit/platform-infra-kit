@@ -479,7 +479,7 @@ def dub(src, out):
             write_wav(mixed_path, under + stereo)
             level = lufs(mixed_path)
             final = pathlib.Path(tmp, "final.wav")
-            ffmpeg("-i", mixed_path, "-af", f"volume={-14 - level:.2f}dB,alimiter=limit=0.891:level=false",
+            ffmpeg("-i", mixed_path, "-af", f"volume={-14 - level:.2f}dB,aresample=192000,alimiter=limit=0.871:level=false,aresample=48000",
                    "-ar", SR, final)  # fmt: skip
             write_wav(out / f"{base}_voice.wav", track)
             if f.suffix.lower() in VIDEO:

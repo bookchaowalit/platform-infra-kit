@@ -1220,7 +1220,10 @@ def clean_audio(f, dest, pre, lufs, gate=False):
             f"agate=threshold={thr:.6f}:ratio=3:range=0.1:attack=10:release=250"
         )
     if lufs is not None:
-        chain += [f"volume={lufs - level:.2f}dB", "alimiter=limit=0.891:level=false"]
+        chain += [
+            f"volume={lufs - level:.2f}dB",
+            "aresample=192000,alimiter=limit=0.871:level=false,aresample=48000",
+        ]
         note = f", {level:.0f} -> {lufs:.0f} LUFS"
     chain = ",".join(chain)
     cmd = [
