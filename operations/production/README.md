@@ -44,6 +44,8 @@ prod tether <project> [KEY=VALUE...] # tether a USB camera on the Mac, auto-push
 prod run <job> <job-name> [KEY=VALUE...] [--first|--night|--at HH:MM]
                                     # copy a .blend, .py or .sh job to WSL and run it detached
 prod versions [project[/shot]]      # projects, shots and versions on WSL
+prod check                          # do the tools on WSL and this Mac match main? (changes nothing)
+prod update                         # install main's tools on WSL and this Mac where they differ
 prod status                         # running and uploading jobs (frames, samples), the queue in start order, scheduled jobs
 prod log <job-name>                 # job log so far
 prod howto [job|tool|--list]        # how to do the job by hand in an app (Thai; HOWTO.md)
@@ -135,6 +137,16 @@ On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
   systemd user unit `prod-<job-name>` with log identifier `prod-<job-name>`
   (`journalctl --user -t prod-<job-name>`; the unit name misses lines from
   short-lived commands). Afterwards it calls `art-upload`.
+- `prod-install [--yes] [--mac -] [--print-mac]`: compares the installed
+  tools with `origin/main` of the platform-infra-kit clone (fetched first;
+  work in progress in the clone never counts) and lists what differs or is
+  missing; `--yes` installs those files as the Install section below does,
+  keeping the old copies in `~/.local/state/prod/install-backup-<time>/`, runs
+  `systemctl --user daemon-reload` when a unit changed, and says when
+  `ai-setup` changed (it does not run it: that installs models). `--mac -`
+  also compares the Mac's `prod` read on stdin; `--print-mac` prints main's
+  `mac/prod`. `prod check` and `prod update` on the Mac call it. Tests
+  (`*_test.py`) stay in the repository. Exit 1 when something differs.
 - `blend_render.py`, installed to `~/.local/share/prod/`: the Blender side of
   `.blend` jobs; logs a `PROGRESS` line (frame, samples, time left) every 5 s.
 - `prod-share <YYYY-MM-DD/job> [--hours N] [--compare <older job>] [--title T]`:
@@ -2482,10 +2494,13 @@ sudo apt-get install -y ffmpeg melt imagemagick libvips-tools darktable inkscape
 
 Blender and rclone are official builds in the home directory (checksums
 verified against the vendor's published SHA-256 lists), not apt packages.
-Scripts, from this folder:
+
+After a merge, `prod update` on the Mac installs what changed on WSL and the
+Mac from main (`prod check` first to see it); then `ai-setup` on WSL if it
+says so. The first time, or by hand, from this folder:
 
 ```bash
-install -m 755 wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-music wsl/prod-footage wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/prod-post wsl/prod-gallery wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
+install -m 755 wsl/prod-install wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-music wsl/prod-footage wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/prod-post wsl/prod-gallery wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
 install -D -m 644 wsl/gallery.html -t ~/.local/share/prod/                                                    # on WSL
 install -D -m 644 wsl/prod_*.py -t ~/.local/share/prod/ && install -D -m 644 wsl/mockups/* -t ~/.local/share/prod/mockups/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh wsl/jobs/footage.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
