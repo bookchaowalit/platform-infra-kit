@@ -333,8 +333,10 @@ Claude Code here also runs hook `~/.claude/hooks/session_hooks.py` (hub `infra/s
   is sent with the costliest sessions.
 - A WSL timer (`agent-followup.timer`, daily 09:00) sends one alert for pull requests that agent
   sessions opened and left open for more than a day (failing checks named), each at most once a week.
+- When a session ends with files not committed or commits not pushed in a repository on this Mac
+  that it worked in, one alert names them.
 
-Fails open. Off: `SESSION_HOOKS=off`, `PR_TEST_GATE=off`, `BUDGET_ALERT=off`.
+Fails open. Off: `SESSION_HOOKS=off`, `PR_TEST_GATE=off`, `BUDGET_ALERT=off`, `LEFTOVER_ALERT=off`.
 
 Hook `~/.claude/hooks/agent_guards.py` keeps these owner rules:
 
@@ -350,7 +352,8 @@ Hook `~/.claude/hooks/agent_guards.py` keeps these owner rules:
   once with the `systemd-run` command to use; the same command again runs.
 
 Off: `AGENT_GUARDS=off` (all), `SPEND_GUARD=off`, `NEXATECH_GUARD=off`, `SEND_GUARD=off`,
-`LONGJOB_GUARD=off`, `MAIN_GUARD=off`, `KEY_GUARD=off`, `HOST_MANUAL_GUARD=off`, `MIGRATION_GUARD=off`.
+`LONGJOB_GUARD=off`, `MAIN_GUARD=off`, `KEY_GUARD=off`, `HOST_MANUAL_GUARD=off`, `MIGRATION_GUARD=off`,
+`PACKAGE_GUARD=off`, `BIGFILE_GUARD=off`, `OUTPUT_KEY_GUARD=off`.
 
 The same hook also stops once (the same command again goes through):
 
@@ -358,14 +361,20 @@ The same hook also stops once (the same command again goes through):
 - a commit whose changes look like they hold a key or password (it names file:line, never the
   value), and a command that writes files and commits them in one go; commits on WSL are checked
   there over ssh;
-- the first ssh to beelink, asus-pve or fedora (or a guest) in a session, until its AGENTS.md is read.
+- the first ssh to beelink, asus-pve or fedora (or a guest) in a session, until its AGENTS.md is read;
+- a commit that adds files over 5 MB, `node_modules`, `.venv`, build caches or env files.
 
-It asks the owner before production database migrations whose new files drop or rewrite data.
+It asks the owner before production database migrations whose new files drop or rewrite data, and
+before installing or running a package from npm or PyPI whose name is one letter from a popular
+one, that does not exist, that is under 30 days old, or (npm) that has under 500 downloads a week.
+When what a tool returned holds a key, the agent is told once not to repeat it and to tell the owner
+which key to rotate (`--post`, a PostToolUse hook).
 
 Hook `~/.claude/hooks/infra_destructive_guard.py` asks before a step that deletes for good
 (`rm -rf` of a whole home or code folder, `DROP`/`TRUNCATE`/`DELETE` without `WHERE`, docker
 volumes, `terraform destroy`, `kubectl delete`, `git clean`, `git stash clear`, Proxmox destroys
-and the like).
+and the like). For a Proxmox guest or a database it also says how old the newest backup on beelink
+is (`BACKUP_NOTE=off`).
 
 ## Exceptions to the hub rules on this Mac
 
@@ -437,7 +446,8 @@ ordinary choices; decide, keep working, and report the decision.
 Claude Code on this Mac backs this up with hook
 `~/.claude/hooks/ask_autodecide.py`: a multiple-choice question
 (AskUserQuestion) with no high-risk words is not shown; the agent is told to
-decide. The same question asked again is shown, and so is every question after
+decide, with the top goals and the parts of the knowledge snapshot that match the question
+(`AUTO_DECIDE_CONTEXT=off`). The same question asked again is shown, and so is every question after
 6 in one session. Off for a project: `env` `AUTO_DECIDE=off` in its
 `.claude/settings.json`, or a file `.claude/no-auto-decide`. Log:
 `~/.claude/state/ask-autodecide/log.jsonl`.
