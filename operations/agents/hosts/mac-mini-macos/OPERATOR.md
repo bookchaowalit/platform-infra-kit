@@ -297,11 +297,14 @@ Claude keeps going on its own until it is met (desktop app and Remote Control to
 `/goal` alone shows the status; `/goal clear` stops it.
 
 - Write the condition so the transcript can prove it: "tests pass and PR merged",
-  not "make it good". Add a limit if needed: "or stop after 30 turns".
+  not "make it good". "or stop after 30 turns" is judged by the checker from the
+  conversation, so it is a rough limit, not a hard cap on cost.
 - When the goal is set, show proof in the transcript (test output, the PR link,
   a check of the live site). The checker reads only the conversation.
-- It stops by itself after several turns without a tool call, or on an error that
-  needs a fix. The checker does not know the owner rules, so end the condition with
+- While a background job runs, the check waits for it. The checker can also
+  decide the goal is impossible and clear it: set a new goal if work should go on.
+- After several turns without a tool call it pauses with the goal kept; the next
+  message resumes it. An error that needs a fix (login, credits) clears the goal. The checker does not know the owner rules, so end the condition with
   "or the next step is one the owner rules keep for the owner" (money, posting,
   passwords and the like). Then say in one line what the owner must do.
 - It does not change the permission mode. For a run with nobody watching, use
