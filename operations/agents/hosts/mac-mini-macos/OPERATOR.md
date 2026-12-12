@@ -350,11 +350,23 @@ Claude Code here also runs hook `~/.claude/hooks/session_hooks.py` (hub `infra/s
   or changed and not yet approved in Codex `/hooks`. It runs from session start, a launchd job here
   (`com.bookchaowalit.hook-selftest`, every 6 h, log `~/Library/Logs/hook-selftest.log`; install with
   `hook_selftest.py --install-schedule`) and the WSL `agent-weekly.timer`, at most once in 20 hours.
+  It also checks that every Claude guard is registered and linked to the hub, and that the merge and
+  deploy checks are not switched off. A Claude guard that went missing is put back by itself
+  (`install_claude_hooks.py`: only adds, keeps a backup; run it by hand on a new machine).
   A failure sends one alert a day. Run it by hand: `python3 infra/scripts/agent/hook_selftest.py`.
   Off: `HOOK_SELFTEST=off`.
 - Done check: when a session edited code in a repo (with an edit tool or a shell command) and no
   test, lint, type check or build ran on the files as they are now, the session is stopped once before
   it ends and told to check its work. Off: `DONE_CHECK=off`.
+- Merge check: `gh pr merge` goes through only when every check on the pull request's latest commit
+  passed, and only pinned to that commit (`--match-head-commit <sha>`; the stop names it) and without
+  `--auto`. Failing, running or unreadable checks stop it every time; Actions workflows that have not
+  started are waited for (a repo whose workflows never run on pull requests passes after a few
+  minutes). Also inside ssh and `bash -lc`. Off: `MERGE_GATE=off`.
+- Deploy check: a production deploy (`railway up/deploy/redeploy`, `vercel --prod`, `wrangler deploy`)
+  from a repo whose files as they are now had no test, lint, type check or build in this session is
+  stopped once; the same command again goes through. A deploy over ssh is not checked here.
+  Off: `DEPLOY_GATE=off`.
 - Checks that only shape how work is done (long job, PR check, done check) soften themselves: when
   60% or more of at least 5 stops in 14 days were sent again anyway, that check is off for 28 days and
   one alert names it. The money, sending, key, company, delete and commit checks never soften.
