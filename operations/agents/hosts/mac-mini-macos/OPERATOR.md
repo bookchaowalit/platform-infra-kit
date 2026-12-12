@@ -272,6 +272,36 @@ kept); `prod check` only shows what differs; `prod selftest` runs the quick tool
 on small made-up files and checks the GPU libraries (about 2 min, ok or FAIL each).
 How-to, tools and example jobs: `platform-infra-kit` repo, `operations/production/README.md`.
 
+## Keys and passwords
+
+Keys live in Infisical (the WSL login reads them). Use the hub's `secret` tool
+(`~/.local/bin/secret` here and on WSL; on this Mac it runs on WSL over ssh) and
+never ask the owner for a key Infisical already holds:
+
+- `secret list /<folder>` shows names only; `secret has /<folder> NAME`.
+- `secret run --from /<folder>[:NAME,...] -- <command>` gives the command the
+  values. The command runs on the machine you call it from (here: this Mac).
+  Values in its output are replaced by `<secret:NAME>` in the common forms; that
+  is a safety net, so still never print a value, cut it up, or write it to a file.
+- A random key our own systems use (a service token, a database password):
+  `secret ensure /<folder> NAME --why ...` makes it when the name is missing. A
+  key a script made (a new key pair after a rotation): write it to a file on WSL
+  and run `secret put /<folder> NAME --file <path>` there; the file is deleted.
+  The WSL login may not write to Infisical, so these wait in an owner-only store
+  on WSL (`~/.local/state/agent-secrets/pending/`); `run` uses them at once.
+  `secret sync` moves them into Infisical when a login that may write is there.
+- A key only the owner can get (a key from an outside service, a login): run
+  `secret need /<folder> NAME --why ...` and give the owner its one line.
+  Passwords and sudo passwords stay the owner's to type.
+
+Claude Code here runs hook `~/.claude/hooks/secret_guard.py`: it blocks commands
+that would print key values (`infisical export`, `railway variables`, cat of a
+`.env` or key file) unless the output goes into a filter that keeps names (or a
+file: it does not check that file, so only an owner-only one in a folder that is
+not synced), and stops a question or reply that asks the owner for a key once, with a
+pointer to `secret`. It stops accidents, not a determined agent.
+Off: `SECRET_GUARD=off`.
+
 ## Exceptions to the hub rules on this Mac
 
 - **Conversation diary:** the hub's "Conversation diary requirement" does not
