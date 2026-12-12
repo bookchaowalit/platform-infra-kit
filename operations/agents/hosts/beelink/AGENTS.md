@@ -49,6 +49,9 @@ Mac mini (`~/.config/agents/OPERATOR.md`) and the homelab inventory in the
   `/etc/host-config-backup/hosts`). The
   archives hold secrets (shadow, host keys, `/etc/pve/priv`): never extract or
   print them outside a restore. Source: `operations/platform/host-config-backup/`.
+- Infisical exports: `/var/lib/secrets-export/` (age ciphertext, owner `secretsexport`), pushed
+  weekly by WSL through `/usr/local/sbin/secrets-export-receive`. Source:
+  `operations/platform/secrets-export/`.
 - Minecraft world: VM 130 backs up its world every 6 h (container `mc-pilot-backup`,
   keeps 7 days); `mc-backup-pull.timer` 05:00 copies those files to
   `/mnt/backup-vzdump/mc-world-backups` (kept 30 days, off-site as `mc-world`) and

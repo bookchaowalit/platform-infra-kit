@@ -295,6 +295,10 @@ Other backups:
   the restricted user `hostcfgpush` on beelink; no push in 36 h fails the job.
   Failures mail the owner.
   Source: `operations/platform/host-config-backup/`.
+- Infisical secrets: WSL `ai-stack-secrets-export` (Sunday 03:10) sends an age-encrypted
+  export to beelink `/var/lib/secrets-export/` as the restricted user `secretsexport`
+  (forced-command key, since 2026-12-12; was root). Keeps at least 26; deletes none
+  younger than 183 days. Source: `operations/platform/secrets-export/`.
 - Not a live backup: Fedora still holds an archive of encrypted copies of the
   retired local SQLite database under `~bookchaowalit/solo-empire-backups/`
   (ciphertext only, 2026-08-20 to 2026-09-09). The job that wrote them
