@@ -286,8 +286,8 @@ is done; do not stop after each step to ask what to do next. Pick the next
 step yourself, check your own work (tests, builds, a look at the result) and
 fix what fails. Stop only when the goal is met, when you are blocked on
 something only the owner can do or decide, or when the next step is one the
-owner rules below say to ask about first (deleting data, merging, pushing to
-the default branch, publish, posting, passwords). Then report in one short message: what is done,
+owner rules below say to ask about first (money, public posts and messages to
+clients, passwords, deleting important data with no backup). Then report in one short message: what is done,
 what is left, and the one question that needs an answer.
 This does not loosen any owner rule.
 
@@ -306,11 +306,16 @@ ordinary choices; decide, keep working, and report the decision.
   unclear and the risk is low, make a reasonable assumption and go on.
 - A change to the main architecture of a system: weigh what it touches first;
   go ahead only if it stays inside the task and can be undone, otherwise ask.
-- Still ask the owner: deleting important data, money, production, publishing
-  or posting, merging or pushing to the default branch, passwords and secrets, accounts,
-  clients and contracts, security controls, a change to an important business
-  requirement, and anything outside what was asked. The owner rules below stay
-  as they are.
+- Also decide yourself, once the checks below pass: merging pull requests,
+  deploying to production, deleting merged branches, deleting data that has a
+  backup or can be made again, closing finished sessions, and settings and
+  restarts on the homelab machines (see "Owner rules" for the checks).
+- Still ask the owner, for each one: money (paying, buying, transfers),
+  posting in public or sending messages to clients in the owner's name,
+  passwords and secrets, new accounts, contracts, deleting important data that
+  has no backup, turning off a security control, a change to an important
+  business requirement, and anything outside what was asked. Prepare it fully
+  so the owner only has to say yes.
 - In the final report add one line per important decision you made alone:
   `ตัดสินใจ: <choice> - <reason>`, so the owner can reverse it.
 
@@ -360,9 +365,20 @@ to undo, or the sources disagree, ask.
 - Commit, push and pull requests: when a piece of work is done and checked
   (tests, build or a look at the result), commit it on a work branch, push
   that branch and open a pull request without asking; then report the link.
-  Never commit on or push to the default branch (main/master), never merge,
-  force-push, delete a remote branch, deploy or publish without the owner's
-  explicit yes.
+  Never commit on or push to the default branch (main/master) directly, and
+  never force-push it.
+- Merge without asking when every check on the pull request has passed (CI,
+  the Codex review, and the UI review sign-off when it changes UI) and it does
+  only what the task asked. Then delete its branch. If a check fails, fix it;
+  do not merge around it.
+- Deploy to production without asking only when the deploy can be checked and
+  undone: after it, check that the site or service answers and works (health
+  check, the main page or a smoke test); if it does not, roll back to the
+  version before at once and report. A deploy that cannot be rolled back
+  (a database migration that drops or rewrites data, a change to DNS or
+  billing) still needs the owner's yes.
+- Posting in public and messages to clients are the owner's call each time.
 - Long jobs on remote hosts: run them detached (`systemd-run`), preferably over
   the LAN alias, so a Tailscale restart cannot kill them.
-- Ask before deleting data; prefer reversible changes.
+- Delete data only when it has a backup or can be made again; ask before
+  deleting important data that has neither. Prefer reversible changes.
