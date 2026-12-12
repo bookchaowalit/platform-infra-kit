@@ -291,6 +291,21 @@ clients, passwords, deleting important data with no backup). Then report in one 
 what is left, and the one question that needs an answer.
 This does not loosen any owner rule.
 
+Claude Code has this built in: `/goal <condition>` sets a goal for the session.
+After every turn a small model checks the condition against the conversation, and
+Claude keeps going on its own until it is met (desktop app and Remote Control too).
+`/goal` alone shows the status; `/goal clear` stops it.
+
+- Write the condition so the transcript can prove it: "tests pass and PR merged",
+  not "make it good". Add a limit if needed: "or stop after 30 turns".
+- When the goal is set, show proof in the transcript (test output, the PR link,
+  a check of the live site). The checker reads only the conversation.
+- It stops by itself after several turns without a tool call, or on an error that
+  needs a fix. When the next step is the owner's (see "Owner rules"), say so in
+  one line and stop; the goal stays set for when the owner answers.
+- It does not change the permission mode. For a run with nobody watching, use
+  auto or bypass permissions mode, or it stops at the first permission prompt.
+
 ### Deciding without asking
 
 Autonomous by default, human by exception. Do not stop to ask the owner about
