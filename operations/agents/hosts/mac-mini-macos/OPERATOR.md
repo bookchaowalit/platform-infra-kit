@@ -304,7 +304,8 @@ Claude keeps going on its own until it is met (desktop app and Remote Control to
 - While a background job runs, the check waits for it. The checker can also
   decide the goal is impossible and clear it: set a new goal if work should go on.
 - After several turns without a tool call it pauses with the goal kept; the next
-  message resumes it. An error that needs a fix (login, credits) clears the goal. The checker does not know the owner rules, so end the condition with
+  message resumes it. An error that needs a fix (login, credits) clears the goal.
+- The checker does not know the owner rules, so end the condition with
   "or the next step is one the owner rules keep for the owner" (money, posting,
   passwords and the like). Then say in one line what the owner must do.
 - It does not change the permission mode. For a run with nobody watching, use
