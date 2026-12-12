@@ -6,7 +6,7 @@ Mac mini (`~/.config/agents/OPERATOR.md`) and the homelab inventory in the
 
 ## What this host is
 
-- Fedora 43 on an ASUS Vivobook Flip 14 (Ryzen 7 4700U, 15 GiB RAM, 477 GB NVMe).
+- Fedora 45 (upgraded from 43 on 2026-12-12) on an ASUS Vivobook Flip 14 (Ryzen 7 4700U, 15 GiB RAM, 477 GB NVMe).
 - LAN 192.168.152.12 (Wi-Fi `wlp1s0`), Tailscale `vivobook-flip14-fedora`.
 - Security updates install automatically (`dnf5-automatic`, no auto reboot).
 
@@ -36,3 +36,8 @@ on 2026-12-06; their source is under `~/book_dev`).
 - `sudo` needs the owner's password: hand them the command instead of running it.
 - Long jobs (`dnf upgrade` etc.): `sudo systemd-run --unit=<name> --collect ...`
   over the LAN alias `fedora`; a Tailscale package update restarts tailscaled.
+- Release upgrades (`dnf system-upgrade download --releasever=N`): add
+  `--allowerasing` (orphan packages such as `openhpi` block it) and
+  `--disablerepo=packages-microsoft-com-prod` (its .NET 8 packages have no
+  digest and fail the offline test). Under `systemd-run` the final `reboot`
+  step gets no answer and stops; run `sudo dnf offline reboot -y` afterwards.
