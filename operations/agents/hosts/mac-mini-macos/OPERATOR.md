@@ -302,6 +302,23 @@ not synced), and stops a question or reply that asks the owner for a key once, w
 pointer to `secret`. It stops accidents, not a determined agent.
 Off: `SECRET_GUARD=off`.
 
+## Session alerts, start brief and deploy check
+
+Claude Code here also runs hook `~/.claude/hooks/session_hooks.py` (hub `infra/scripts/agent/`):
+
+- When a session waits for the owner (a question, a permission prompt, idle), it queues an
+  `agent_session` alert in our notifications system; its dispatcher sends it to Telegram on the
+  next run (every 30 min, not 22:00-07:00). One per session and kind per hour; when the owner
+  answers in the session first, the alert is closed and never sent.
+- At session start the agent gets a short brief: the system the folder deploys (hub registry),
+  the top goals and blocked areas (knowledge snapshot).
+- After a deploy (`railway up/redeploy`, `vercel --prod`, `wrangler deploy`, `gh pr merge`) the
+  agent is told the health URL to check. Before it stops, the hook calls that URL itself and
+  blocks once if it does not answer 200: roll back if the deploy broke it; if it was already down
+  before, a rollback will not help, so tell the owner.
+
+Fails open. Off: `SESSION_HOOKS=off`.
+
 ## Exceptions to the hub rules on this Mac
 
 - **Conversation diary:** the hub's "Conversation diary requirement" does not
