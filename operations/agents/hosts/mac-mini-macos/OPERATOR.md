@@ -317,7 +317,22 @@ Claude Code here also runs hook `~/.claude/hooks/session_hooks.py` (hub `infra/s
   blocks once if it does not answer 200: roll back if the deploy broke it; if it was already down
   before, a rollback will not help, so tell the owner.
 
+- After every turn the session writes its diary entry to the knowledge store
+  (`diary/entries/<date>/agent-sessions/<name>.md`): status, the `ตัดสินใจ:` lines, PRs and the
+  plan; text that looks like a key is hidden. Before a long chat is compacted, the owner's last
+  messages, the plan, decisions and PRs are saved and given back to the agent after it.
+
 Fails open. Off: `SESSION_HOOKS=off`.
+
+Hook `~/.claude/hooks/agent_guards.py` keeps two owner rules:
+
+- A step that costs money (`prod ai i2v|lipsync|lora|talk|sfx`, `CLOUD=1`, buying a domain,
+  Stripe writes, new paid hosting) shows the owner a permission prompt first.
+- NexaTech (company) work and data are blocked: cloning or copying its repositories, hosts or
+  files (booknexatech, hamuesoh, nexatech-empire, CuteERP and similar names), writing into a
+  company folder, and the Microsoft 365 and Leantime connectors.
+
+Off: `AGENT_GUARDS=off` (both), `SPEND_GUARD=off`, `NEXATECH_GUARD=off`.
 
 ## Exceptions to the hub rules on this Mac
 
