@@ -319,20 +319,38 @@ Claude Code here also runs hook `~/.claude/hooks/session_hooks.py` (hub `infra/s
 
 - After every turn the session writes its diary entry to the knowledge store
   (`diary/entries/<date>/agent-sessions/<name>.md`): status, the `ตัดสินใจ:` lines, PRs and the
-  plan; text that looks like a key is hidden. Before a long chat is compacted, the owner's last
-  messages, the plan, decisions and PRs are saved and given back to the agent after it.
+  plan, and the model use with its cost at API prices (an estimate); text that looks like a key is
+  hidden. Before a long chat is compacted, the owner's last messages, the plan, decisions and PRs
+  are saved and given back to the agent after it.
+- `gh pr create` is stopped once until a test, lint, type check or build ran on the repo's files
+  as they are now (edits by any tool count). The same command again goes through (docs only).
+- A WSL timer (`agent-weekly.timer`, daily 07:30) writes last week's report once,
+  `diary/weekly/<year>-w<week>-agent-sessions.md`: sessions per goal, top goals nobody touched,
+  decisions, PRs and the costliest sessions, plus one alert. Look ahead:
+  `python3 infra/scripts/agent/agent_weekly.py --dry-run` on WSL.
 
-Fails open. Off: `SESSION_HOOKS=off`.
+Fails open. Off: `SESSION_HOOKS=off`, `PR_TEST_GATE=off`.
 
-Hook `~/.claude/hooks/agent_guards.py` keeps two owner rules:
+Hook `~/.claude/hooks/agent_guards.py` keeps these owner rules:
 
 - A step that costs money (`prod ai i2v|lipsync|lora|talk|sfx`, `CLOUD=1`, buying a domain,
   Stripe writes, new paid hosting) shows the owner a permission prompt first.
 - NexaTech (company) work and data are blocked: cloning or copying its repositories, hosts or
   files (booknexatech, hamuesoh, nexatech-empire, CuteERP and similar names), writing into a
   company folder, and the Microsoft 365 and Leantime connectors.
+- Posting or sending in the owner's name (`prod post --yes`, a messaging, email or social API
+  call that sends, a connector that sends, replies, forwards, shares or publishes, an invite with
+  guests) shows the owner a permission prompt first.
+- A long job over ssh (upgrade, restic, vzdump, rsync, build ...) that is not detached is stopped
+  once with the `systemd-run` command to use; the same command again runs.
 
-Off: `AGENT_GUARDS=off` (both), `SPEND_GUARD=off`, `NEXATECH_GUARD=off`.
+Off: `AGENT_GUARDS=off` (all), `SPEND_GUARD=off`, `NEXATECH_GUARD=off`, `SEND_GUARD=off`,
+`LONGJOB_GUARD=off`.
+
+Hook `~/.claude/hooks/infra_destructive_guard.py` asks before a step that deletes for good
+(`rm -rf` of a whole home or code folder, `DROP`/`TRUNCATE`/`DELETE` without `WHERE`, docker
+volumes, `terraform destroy`, `kubectl delete`, `git clean`, `git stash clear`, Proxmox destroys
+and the like).
 
 ## Exceptions to the hub rules on this Mac
 
