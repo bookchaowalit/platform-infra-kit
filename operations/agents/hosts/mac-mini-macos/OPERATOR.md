@@ -329,7 +329,12 @@ Claude Code here also runs hook `~/.claude/hooks/session_hooks.py` (hub `infra/s
   decisions, PRs and the costliest sessions, plus one alert. Look ahead:
   `python3 infra/scripts/agent/agent_weekly.py --dry-run` on WSL.
 
-Fails open. Off: `SESSION_HOOKS=off`, `PR_TEST_GATE=off`.
+- When a day's model use reaches `AGENT_DAILY_BUDGET` dollars (default 100, API prices) one alert
+  is sent with the costliest sessions.
+- A WSL timer (`agent-followup.timer`, daily 09:00) sends one alert for pull requests that agent
+  sessions opened and left open for more than a day (failing checks named), each at most once a week.
+
+Fails open. Off: `SESSION_HOOKS=off`, `PR_TEST_GATE=off`, `BUDGET_ALERT=off`.
 
 Hook `~/.claude/hooks/agent_guards.py` keeps these owner rules:
 
@@ -345,7 +350,17 @@ Hook `~/.claude/hooks/agent_guards.py` keeps these owner rules:
   once with the `systemd-run` command to use; the same command again runs.
 
 Off: `AGENT_GUARDS=off` (all), `SPEND_GUARD=off`, `NEXATECH_GUARD=off`, `SEND_GUARD=off`,
-`LONGJOB_GUARD=off`.
+`LONGJOB_GUARD=off`, `MAIN_GUARD=off`, `KEY_GUARD=off`, `HOST_MANUAL_GUARD=off`, `MIGRATION_GUARD=off`.
+
+The same hook also stops once (the same command again goes through):
+
+- a `git commit` on main/master (make a work branch first);
+- a commit whose changes look like they hold a key or password (it names file:line, never the
+  value), and a command that writes files and commits them in one go; commits on WSL are checked
+  there over ssh;
+- the first ssh to beelink, asus-pve or fedora (or a guest) in a session, until its AGENTS.md is read.
+
+It asks the owner before production database migrations whose new files drop or rewrite data.
 
 Hook `~/.claude/hooks/infra_destructive_guard.py` asks before a step that deletes for good
 (`rm -rf` of a whole home or code folder, `DROP`/`TRUNCATE`/`DELETE` without `WHERE`, docker
