@@ -333,8 +333,10 @@ Claude Code here also runs hook `~/.claude/hooks/session_hooks.py` (hub `infra/s
   is sent with the costliest sessions.
 - A WSL timer (`agent-followup.timer`, daily 09:00) sends one alert for pull requests that agent
   sessions opened and left open for more than a day (failing checks named), each at most once a week.
-- When a session ends with files not committed or commits not pushed in a repository on this Mac
-  that it worked in, one alert names them.
+- When a session ends with files not committed or commits not pushed in one of the owner's
+  repositories that it worked in (on this Mac, or on WSL over `ssh wsl`), one alert names them.
+- When one session's model use passes `AGENT_SESSION_BUDGET` dollars (default 30, API prices), one
+  alert names it.
 
 Fails open. Off: `SESSION_HOOKS=off`, `PR_TEST_GATE=off`, `BUDGET_ALERT=off`, `LEFTOVER_ALERT=off`.
 
@@ -353,7 +355,8 @@ Hook `~/.claude/hooks/agent_guards.py` keeps these owner rules:
 
 Off: `AGENT_GUARDS=off` (all), `SPEND_GUARD=off`, `NEXATECH_GUARD=off`, `SEND_GUARD=off`,
 `LONGJOB_GUARD=off`, `MAIN_GUARD=off`, `KEY_GUARD=off`, `HOST_MANUAL_GUARD=off`, `MIGRATION_GUARD=off`,
-`PACKAGE_GUARD=off`, `BIGFILE_GUARD=off`, `OUTPUT_KEY_GUARD=off`.
+`PACKAGE_GUARD=off`, `BIGFILE_GUARD=off`, `OUTPUT_KEY_GUARD=off`, `KEY_ROTATE_ALERT=off`, `EDIT_CHECK=off`,
+`LOOP_GUARD=off`, `INJECTION_GUARD=off`.
 
 The same hook also stops once (the same command again goes through):
 
@@ -367,8 +370,16 @@ The same hook also stops once (the same command again goes through):
 It asks the owner before production database migrations whose new files drop or rewrite data, and
 before installing or running a package from npm or PyPI whose name is one letter from a popular
 one, that does not exist, that is under 30 days old, or (npm) that has under 500 downloads a week.
-When what a tool returned holds a key, the agent is told once not to repeat it and to tell the owner
-which key to rotate (`--post`, a PostToolUse hook).
+After each step (`--post`, a PostToolUse hook):
+
+- an edited file is checked at once (Python, JSON, TOML, shell and JavaScript syntax; ruff on Python
+  when it is installed) and the agent is told what to fix;
+- a key in what a tool returned: the agent is told once not to repeat it, and the owner gets one alert
+  per key to rotate it (the kind of key and the folder, never the value);
+- the same command with the same result a third time: the agent is told to change course; a sixth
+  time, the owner is alerted;
+- text from the web, mail or other connectors that tries to instruct the agent is flagged to it as
+  data, not the owner's word.
 
 Hook `~/.claude/hooks/infra_destructive_guard.py` asks before a step that deletes for good
 (`rm -rf` of a whole home or code folder, `DROP`/`TRUNCATE`/`DELETE` without `WHERE`, docker
