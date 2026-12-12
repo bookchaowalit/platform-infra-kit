@@ -337,6 +337,12 @@ Claude Code here also runs hook `~/.claude/hooks/session_hooks.py` (hub `infra/s
   repositories that it worked in (on this Mac, or on WSL over `ssh wsl`), one alert names them.
 - When one session's model use passes `AGENT_SESSION_BUDGET` dollars (default 30, API prices), one
   alert names it.
+- Every hook writes what it did to one log (hub `hook_log.py`; here `~/.claude/state/hook-log/`, sent
+  to WSL `~/.local/state/session-hooks/hook-events.jsonl` after each session): each stop, question
+  and warning, each command sent again to get past a stop-once, and each time a hook itself breaks.
+  The weekly report has a Hooks table per check and names checks that are sent again most of the
+  time (noise, or too strict). The first time in a day that a hook breaks, one alert names the hook
+  and the place in the code. A broken hook lets the work through, so look at it. Off: `HOOK_LOG=off`.
 
 Fails open. Off: `SESSION_HOOKS=off`, `PR_TEST_GATE=off`, `BUDGET_ALERT=off`, `LEFTOVER_ALERT=off`.
 
@@ -466,8 +472,15 @@ Codex does the same with `~/.codex/hooks/ask_autodecide.py --codex` (its
 question tool `request_user_input`; log in `~/.codex/state/ask-autodecide/`;
 off file `.codex/no-auto-decide` too). Its destructive-command guard
 `~/.codex/hooks/infra_destructive_guard.py --codex` blocks such a command and
-has Codex show it to the owner, since a Codex hook cannot ask. Codex runs a
-new hook only after the owner trusts it in its hook review.
+has Codex show it to the owner, since a Codex hook cannot ask. Codex also
+runs the key guard and `agent_guards.py --codex` (cost, sending, NexaTech,
+commits, packages, migrations, warnings after each step). A check that would
+ask the owner stops the command every time under Codex, because a command sent
+again cannot be told apart from the owner's yes: Codex tells the owner the
+command and the owner runs it. Install or update on this Mac or WSL:
+`python3 ~/code/bookchaowalit-empire/infra/scripts/agent/install_codex_hooks.py`
+(the owner's own hooks are kept). Codex runs a new hook only after the owner
+trusts it in its hook review (`/hooks`).
 
 Before deciding something for the owner, look up the facts that apply. Read
 only what the decision needs, not everything. Search first with the
