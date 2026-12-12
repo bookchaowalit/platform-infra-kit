@@ -343,6 +343,22 @@ Claude Code here also runs hook `~/.claude/hooks/session_hooks.py` (hub `infra/s
   The weekly report has a Hooks table per check and names checks that are sent again most of the
   time (noise, or too strict). The first time in a day that a hook breaks, one alert names the hook
   and the place in the code. A broken hook lets the work through, so look at it. Off: `HOOK_LOG=off`.
+- A self-test checks every day that the guards still work: it runs each registered hook (Claude
+  and Codex, here and on WSL) on made-up commands (print a key, delete a code folder, a paid step,
+  sending in the owner's name, a company repo, a question, a reply asking for a key) and checks the
+  answer. It also fails when hooks are turned off, the Codex hooks are missing, or a Codex hook is new
+  or changed and not yet approved in Codex `/hooks`. It runs from session start, a launchd job here
+  (`com.bookchaowalit.hook-selftest`, every 6 h, log `~/Library/Logs/hook-selftest.log`; install with
+  `hook_selftest.py --install-schedule`) and the WSL `agent-weekly.timer`, at most once in 20 hours.
+  A failure sends one alert a day. Run it by hand: `python3 infra/scripts/agent/hook_selftest.py`.
+  Off: `HOOK_SELFTEST=off`.
+- Done check: when a session edited code in a repo (with an edit tool or a shell command) and no
+  test, lint, type check or build ran on the files as they are now, the session is stopped once before
+  it ends and told to check its work. Off: `DONE_CHECK=off`.
+- Checks that only shape how work is done (long job, PR check, done check) soften themselves: when
+  60% or more of at least 5 stops in 14 days were sent again anyway, that check is off for 28 days and
+  one alert names it. The money, sending, key, company, delete and commit checks never soften.
+  Off: `HOOK_TUNING=off`.
 
 Fails open. Off: `SESSION_HOOKS=off`, `PR_TEST_GATE=off`, `BUDGET_ALERT=off`, `LEFTOVER_ALERT=off`.
 
