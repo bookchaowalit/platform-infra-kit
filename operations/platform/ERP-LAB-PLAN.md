@@ -2,7 +2,7 @@
 title: ERP and Enterprise Systems Lab Plan
 status: durable
 tags: [durable, operations, plan, portfolio]
-updated: 2026-12-08
+updated: 2026-12-13
 ---
 
 # ERP and Enterprise Systems Lab Plan
@@ -15,7 +15,7 @@ portfolio of demo cases. Lab only: demo data, no customer data, no company
 
 | System | Where | Status |
 |---|---|---|
-| Odoo 19 | VM 202 `vivobook-s14-erp-lab` (asus-pve), Docker, `:8069`, database `demo` | running |
+| Odoo 19 | VM 202 `vivobook-s14-erp-lab` (asus-pve), Docker, `:8069`, database `demo` | installed; VM off when not in use (`qm start 202`) |
 | ERPNext v16 | — | tried on VM 202, deleted 2026-12-08; the owner tries ERPNext at work |
 | Dynamics 365 Business Central | Microsoft cloud trial | planned, see below |
 | SAP | SAP BTP trial (cloud); ABAP Platform Trial on `msi-desktop` only if needed | planned |
@@ -78,4 +78,4 @@ after VM 201 shrinks; or move the light tools to the K3s cluster on beelink.
 - [ ] Optional: Tailscale on VM 202 (owner runs the install and `tailscale up`).
 - [ ] Later, if wanted: pick self-hosted additions from the list above (not now).
 - [x] ERPNext deleted from VM 202 (2026-12-08).
-- [ ] Add VM 202 to the asus-pve host manual (`operations/agents/`).
+- [x] VM 202 added to the asus-pve host manual (`operations/agents/hosts/asus-pve/AGENTS.md`).
