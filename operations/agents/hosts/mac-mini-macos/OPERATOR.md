@@ -380,14 +380,15 @@ Claude Code here also runs hook `~/.claude/hooks/session_hooks.py` (hub `infra/s
   request, and a Codex review of the diff with no findings; it looks again just before merging. A change to
   UI files also needs an AI look at its design-floor screenshots (every page at phone and desktop width,
   before and after; a headless Claude Code that may only read): it merges only on `UI OK`, and the
-  alert says the AI looked so you can look afterwards. A repo with no website (GitHub topic `library`, not
-  in the hub registry, never deployed, no pages) gets an AI read of the code instead.
+  alert says the AI looked so you can look afterwards. A repo with no website gets an AI read of the code instead: it needs the
+  GitHub topic `library`, no design-floor check, no entry in the hub registry and no deployment, and must be
+  a JavaScript package with no page, server, Storybook or nested package, both before and after the PR.
   A branch behind its base is brought up to date; failed CI runs of the pull request are run once more; a
   Vercel build stopped by the account's build limit is built again later (an empty commit); a check that
   fails on the base branch too is named as broken setup. A pull request whose own checks still fail, or
   whose Codex review found something, or that has a merge conflict, gets a fix job (headless Claude Code,
   at most 2 per PR, 3 a run and 20 a day: `AUTOFIX_PER_RUN`, `AUTOFIX_PER_DAY`). For a conflict it merges
-  the base in. For a change beyond the title it undoes that part, or describes a small, harmless one at the
+  the base in. For a change that the title and description do not cover, it undoes that part, or describes a small, harmless one at the
   top of the description, which the next review judges and the alert names. Otherwise it commits a fix in a fresh clone and the job pushes it to that PR's branch only (never main, a
   protected branch, `.github/` or `.env` files), then the next run checks and reviews it again. It never
   merges around a failing check: what the fix job cannot fix and the rest come to you in one
