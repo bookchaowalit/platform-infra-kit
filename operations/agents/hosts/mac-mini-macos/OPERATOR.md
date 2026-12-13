@@ -568,7 +568,13 @@ to undo, or the sources disagree, ask.
 - Merge without asking when every check on the pull request has passed (CI,
   the Codex review, and the UI review sign-off when it changes UI) and it does
   only what the task asked. Then delete its branch. If a check fails, fix it;
-  do not merge around it.
+  do not merge around it. The UI review is done by AI (owner decision
+  2026-12-13): it looks at the screenshots of the changed pages (phone and
+  desktop, before and after) and passes only a change that matches what the
+  pull request says and does not break the layout or the design floor; what it
+  fails goes to a fix job, and each day the owner gets one list of the UI
+  changes merged, with links, to look at afterwards. A label `hold` keeps a
+  pull request for the owner.
 - Deploy to production without asking only when the deploy can be checked and
   undone: after it, check that the site or service answers and works (health
   check, the main page or a smoke test); if it does not, roll back to the
