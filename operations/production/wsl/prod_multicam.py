@@ -835,7 +835,9 @@ def multicam(src, out):
         snd_note = render(
             shots, cams, sound, offsets, size, fps, total_s, dest, s["lufs"], tmp
         )
-    safely(multicam_timeline, proj, shots, cams, sound, offsets, size, fps, total_s, out)
+    safely(
+        multicam_timeline, proj, shots, cams, sound, offsets, size, fps, total_s, out
+    )
     mix = pathlib.Path(out, ".mix.wav")
     if mix.exists():
         mix.unlink()

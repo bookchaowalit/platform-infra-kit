@@ -517,7 +517,21 @@ def beatcut(src, out):
         f"beats (s): {' '.join(f'{t:.3f}' for t in times)}\n"
         "Beats found offline (spectral flux, autocorrelation, dynamic programming).\n"
     )
-    safely(beat_timeline, name, framed, music, begin, length, times, phase, fps, w, h, s, out)
+    safely(
+        beat_timeline,
+        name,
+        framed,
+        music,
+        begin,
+        length,
+        times,
+        phase,
+        fps,
+        w,
+        h,
+        s,
+        out,
+    )
     used = len({x[2].f for x in framed})
     print(
         f"{dest.name}: {length:.1f}s, {len(framed)} shots from {used} file(s), "

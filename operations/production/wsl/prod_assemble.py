@@ -504,7 +504,11 @@ def edit_timeline(proj, srcs, lengths, names, w, h, fps, s, bdir, tmp, out):
             continue
         at = Fraction(c.at) / tl.fps
         if kind == "clip":
-            tl.marker(at, pathlib.Path(name).stem.replace("_", " ").replace("-", " "), chapter=True)
+            tl.marker(
+                at,
+                pathlib.Path(name).stem.replace("_", " ").replace("-", " "),
+                chapter=True,
+            )
         if ass is not None:
             span = min(ln, s["lower_at"] + s["lower_for"] + 0.5)
             lt = pathlib.Path(tmp, f"lower_third_{i:02}.mov")

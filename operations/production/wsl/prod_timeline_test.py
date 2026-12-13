@@ -117,6 +117,8 @@ def main():
         assert max(alpha) > 200, f"lower third not drawn (alpha max {max(alpha)})"
         assert alpha[0] == 0, "lower third background not clear"
         for f in ("test_cut.fcpxml", "test_cut.xml"):
+            # files this test just wrote, not outside input
+            # nosemgrep: python.lang.security.use-defused-xml-parse.use-defused-xml-parse
             ET.parse(tdir / f)
         fx = (tdir / "test_cut.fcpxml").read_text()
         assert 'start="18018/5s"' in fx, (
@@ -229,6 +231,8 @@ def unit():
             tdir = d / "out" / "timeline"
             fx = (tdir / "u.fcpxml").read_text()
             for f in ("u.fcpxml", "u.xml"):
+                # files this test just wrote, not outside input
+                # nosemgrep: python.lang.security.use-defused-xml-parse.use-defused-xml-parse
                 ET.parse(tdir / f)
             import json
 
