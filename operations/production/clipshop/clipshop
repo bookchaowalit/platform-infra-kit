@@ -1,0 +1,174 @@
+#!/usr/bin/env bash
+# clipshop: sales clips for one online shop, made with the prod pipeline on WSL.
+#
+#   clipshop photos <shop> <product-folder>...   pictures + script.txt -> a 9:16 clip with
+#                                                 Thai voice-over and captions, per folder
+#   clipshop videos <shop> <video>...             talking videos -> ready-to-post 9:16 clips
+#                                                 (prod ai autoedit: sound, cuts, captions, text)
+#   clipshop live   <shop> <live.mp4> [CLIPS=8]   one long live recording -> short clips of its
+#                                                 best moments (prod ai clips)
+#   clipshop deliver <shop> [hours]               gather every finished clip of the shop into
+#                                                 one folder and make a review link (prod share)
+#
+# A product folder holds 1-6 pictures (.jpg .jpeg .png) of one product and script.txt: the
+# voice-over, a sentence per line, Thai. The folder name becomes the clip name (letters,
+# digits, - and _ only). BRIEF='shop, offer' is passed to the post text.
+# Everything runs on the GPU queue on WSL; nothing is posted or sent. The shop posts.
+set -euo pipefail
+trap 'echo "clipshop: stopped (line $LINENO); see: prod status, prod log <job>" >&2' ERR
+
+HOST="${PROD_HOST:-wsl}"
+PROD="${PROD_BIN:-prod}"
+POLL="${CLIPSHOP_POLL:-15}"
+HERE="$(cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")" && pwd)"   # srtfix.py sits beside the real file
+
+die() { echo "clipshop: $*" >&2; exit 2; }
+say() { echo "[clipshop] $*"; }
+safe() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] || die "name '$1': letters, digits, - and _ only"; }
+
+# wait until no job of this project is waiting or running
+wait_project() {
+  local p="$1" n=0
+  sleep 5
+  while "$PROD" status 2>/dev/null | grep -q -- "$p/"; do
+    sleep "$POLL"; n=$((n + 1))
+    [ $n -lt 480 ] || die "waited 2 h for $p; see: prod status"
+  done
+}
+
+# newest version folder of <project>/<tool> on WSL, or fail with the job log
+latest_out() {
+  local p="$1" t="$2" d
+  d="$(ssh "$HOST" "ls -d ~/art/renders/$p/$t/v* 2>/dev/null | sort | tail -1")"
+  [ -n "$d" ] || die "no output for $p/$t"
+  if ! ssh "$HOST" "ls $d | grep -qv '^_'"; then
+    "$PROD" log "$p/$t" | tail -8 >&2 || true
+    die "$p/$t failed"
+  fi
+  echo "$d"
+}
+
+# BRIEF may hold spaces: pass it as one argument (set after the KEY=VALUE arguments)
+brief=()
+
+photos() {
+  local shop="$1"; shift
+  [ $# -gt 0 ] || die "give one or more product folders"
+  for dir in "$@"; do
+    [ -d "$dir" ] || die "not a folder: $dir"
+    local name; name="$(basename "$dir")"; safe "$name"
+    [ -f "$dir/script.txt" ] || die "$dir: script.txt missing (the voice-over, Thai)"
+    local pics=()
+    while IFS= read -r f; do pics+=("$f"); done < <(find "$dir" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' \) | sort)
+    [ ${#pics[@]} -ge 1 ] && [ ${#pics[@]} -le 6 ] || die "$dir: needs 1-6 pictures, has ${#pics[@]}"
+
+    local p="${shop}-${name}"
+    say "$name: ${#pics[@]} pictures -> project $p"
+    ssh "$HOST" "rm -rf ~/art/inbox/$p ~/art/inbox/$p-cut; mkdir -p ~/art/inbox/$p"
+    local i=0
+    for f in "${pics[@]}"; do
+      i=$((i + 1)); local ext="${f##*.}"
+      scp -q "$f" "$HOST:art/inbox/$p/shot$i.$(echo "$ext" | tr 'A-Z' 'a-z')"
+    done
+    local tmp; tmp="$(mktemp -d)"; cp "$dir/script.txt" "$tmp/$name.txt"
+
+    say "$name: voice-over"
+    "$PROD" tts "$p" "$tmp/$name.txt" ${VOICE:+VOICE=$VOICE} >/dev/null
+    rm -rf "$tmp"; wait_project "$p"
+    local tts; tts="$(latest_out "$p" tts)"
+    ssh "$HOST" "rm -f ~/art/inbox/$p/$name.txt"   # motion takes every picture in the inbox only
+
+    # each picture gets an equal share of the voice, 2-20 s, rounded up
+    local secs
+    secs="$(ssh "$HOST" "ffprobe -v error -show_entries format=duration -of csv=p=0 $tts/$name.wav")"
+    secs="$(python3 -c "import math,sys; print(min(20,max(2,math.ceil(float(sys.argv[1])/int(sys.argv[2])))))" "$secs" "$i")"
+    say "$name: pictures moving, ${secs} s each"
+    "$PROD" motion "$p" MOVE="${MOVE:-push}" ASPECT=9:16 SECONDS="$secs" >/dev/null
+    wait_project "$p"
+    local mo; mo="$(latest_out "$p" motion)"
+
+    say "$name: joining pictures and voice"
+    ssh "$HOST" "set -e; mkdir -p ~/art/inbox/$p-cut; cd $mo
+      ins=''; n=0; for c in \$(ls shot*_*.mp4 | sort -V); do ins=\"\$ins -i \$c\"; n=\$((n+1)); done
+      chain=''; for k in \$(seq 0 \$((n-1))); do chain=\"\$chain[\$k:v]\"; done
+      ffmpeg -loglevel error -y \$ins -i $tts/$name.wav \
+        -filter_complex \"\${chain}concat=n=\$n:v=1:a=0,fps=30,format=yuv420p[v];[\$n:a]apad[a]\" \
+        -map '[v]' -map '[a]' -shortest -c:v libx264 -crf 18 -c:a aac -b:a 192k ~/art/inbox/$p-cut/$name.mp4"
+
+    # Whisper hears the times; the script gives the right words (Whisper misspells Thai)
+    say "$name: subtitle times, words from the script"
+    "$PROD" ai subs "$p-cut" >/dev/null
+    wait_project "$p-cut"
+    local sub; sub="$(latest_out "$p-cut" subs)"
+    tmp="$(mktemp -d)"
+    scp -q "$HOST:$sub/$name.srt" "$tmp/heard.srt"
+    python3 "$HERE/srtfix.py" "$tmp/heard.srt" "$dir/script.txt" > "$tmp/$name.srt"
+    scp -q "$tmp/$name.srt" "$HOST:art/inbox/$p-cut/$name.srt"
+    rm -rf "$tmp"
+
+    say "$name: captions and post text"
+    "$PROD" ai captions "$p-cut" STYLE="${STYLE:-karaoke}" >/dev/null
+    wait_project "$p-cut"
+    "$PROD" ai posttext "$p-cut" TEXT_LANG=th "${brief[@]+"${brief[@]}"}" >/dev/null
+    wait_project "$p-cut"
+    local cap pt; cap="$(latest_out "$p-cut" captions)"; pt="$(latest_out "$p-cut" posttext)"
+    ssh "$HOST" "set -e; d=~/art/clipshop/$shop/ready; mkdir -p \$d
+      cp $cap/${name}_captions.mp4 \$d/$name.mp4
+      for f in $pt/${name}_*.txt; do [ -e \"\$f\" ] && cp \"\$f\" \$d/; done; true"
+    say "$name: done"
+  done
+}
+
+videos() {
+  local shop="$1"; shift
+  [ $# -gt 0 ] || die "give one or more videos"
+  local p="${shop}-videos"
+  ssh "$HOST" "rm -rf ~/art/inbox/$p"
+  "$PROD" push "$p" "$@" >/dev/null
+  say "${#@} videos -> autoedit (studio sound, cuts, 9:16, captions, post text, qc)"
+  "$PROD" ai autoedit "$p" SKIP="${SKIP:-music}" TEXT_LANG=th "${brief[@]+"${brief[@]}"}" >/dev/null
+  wait_project "$p"
+  local o; o="$(latest_out "$p" autoedit)"
+  ssh "$HOST" "set -e; d=~/art/clipshop/$shop/ready; mkdir -p \$d
+    for f in $o/*_9x16.mp4 $o/*_tiktok.txt $o/*_instagram.txt $o/*_facebook.txt; do [ -e \"\$f\" ] && cp \"\$f\" \$d/; done; true"
+  say "videos: done"
+}
+
+live() {
+  local shop="$1" file="${2:-}"; shift 2 || true
+  [ -f "$file" ] || die "give the live recording file"
+  local p="${shop}-live"
+  ssh "$HOST" "rm -rf ~/art/inbox/$p"
+  "$PROD" push "$p" "$file" >/dev/null
+  say "live -> ${CLIPS:-8} short clips"
+  "$PROD" ai clips "$p" CLIPS="${CLIPS:-8}" FIT="${FIT:-face}" "${brief[@]+"${brief[@]}"}" "$@" >/dev/null
+  wait_project "$p"
+  local o; o="$(latest_out "$p" clips)"
+  ssh "$HOST" "set -e; d=~/art/clipshop/$shop/ready; mkdir -p \$d
+    for f in $o/*_clip*.mp4 $o/*_clip*.txt; do [ -e \"\$f\" ] && cp \"\$f\" \$d/; done; true"
+  say "live: done"
+}
+
+deliver() {
+  local shop="$1" hours="${2:-168}"
+  local n; n="$(ssh "$HOST" "ls ~/art/clipshop/$shop/ready/*.mp4 2>/dev/null | wc -l")"
+  [ "$n" -gt 0 ] || die "no finished clips for $shop yet"
+  say "$n clips; checking them against TikTok, Instagram and Facebook limits"
+  # a job folder for prod share: <shop>/delivery/vNNN
+  local v; v="$(ssh "$HOST" "ls -d ~/art/renders/$shop/delivery/v* 2>/dev/null | wc -l")"
+  v="$(printf 'v%03d' $((v + 1)))"
+  ssh "$HOST" "set -e; d=~/art/renders/$shop/delivery/$v; mkdir -p \$d; cp ~/art/clipshop/$shop/ready/* \$d/"
+  "$PROD" qc "$shop/delivery/$v" --to tt,ig,fb || say "qc found problems: fix before the shop posts"
+  ssh "$HOST" "~/.local/bin/art-upload ~/art/renders/$shop/delivery/$v" >/dev/null   # prod share links to R2
+  "$PROD" share "$shop/delivery/$v" "$hours"
+}
+
+cmd="${1:-}"; shift || true
+for a in "$@"; do case "$a" in *=*) export "${a?}";; esac; done
+args=(); for a in "$@"; do case "$a" in *=*) ;; *) args+=("$a");; esac; done
+set -- "${args[@]+"${args[@]}"}"
+[ -z "${BRIEF:-}" ] || brief=("BRIEF=$BRIEF")
+case "$cmd" in
+  photos|videos|live|deliver) [ $# -ge 1 ] || die "usage: clipshop $cmd <shop> ..."; safe "$1"; "$cmd" "$@" ;;
+  *) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac
