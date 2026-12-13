@@ -389,6 +389,14 @@ Claude Code here also runs hook `~/.claude/hooks/session_hooks.py` (hub `infra/s
   alert says the AI looked so you can look afterwards. A repo with no website gets an AI read of the code instead: it needs the
   GitHub topic `library`, no design-floor check, no entry in the hub registry and no deployment, and must be
   a JavaScript package with no page, server, Storybook or nested package, both before and after the PR.
+  A website with no design-floor check at all is built here instead (one a run; npm projects with a
+  `package-lock.json`): the base and the PR are each installed (`npm ci --ignore-scripts`), built and served
+  in a macOS sandbox (writes only in its own folder, cannot read keys or the home folder, no network but
+  this Mac), then Chrome takes the whole page at 390 and 1440 px of the home page, the pages the PR adds,
+  changes or removes, and links of the home page (Chrome reaches only the local site). The same AI looks at
+  before and after. A build that fails here, or a PR that changes more than 6 pages, is held. Known limit:
+  the build may reach services on this Mac's localhost, which is acceptable only because these PRs come from
+  the owner's own agents.
   A branch behind its base is brought up to date; failed CI runs of the pull request are run once more; a
   Vercel build stopped by the account's build limit is built again later (an empty commit); a check that
   fails on the base branch too is named as broken setup. A pull request whose own checks still fail, or
