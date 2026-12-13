@@ -73,6 +73,9 @@ LICENCE = (
 )
 
 
+from prod_timeline import safely  # noqa: E402
+
+
 def run(cmd, **kw):
     return subprocess.run(cmd, check=True, **kw)
 
@@ -599,6 +602,22 @@ def render(shots, cams_info, sound, offsets, size, fps, total_s, dest, lufs, tmp
     return note
 
 
+def multicam_timeline(proj, shots, cams, sound, offsets, size, fps, total_s, out):
+    """The cut as an editable timeline: each shot from its camera on V1 (picture
+    only, lined up as in the video), the sound on A1 under all of it."""
+    from fractions import Fraction
+
+    from prod_timeline import Timeline
+
+    tl = Timeline(f"{proj}_multicam", fps, size[0], size[1], out)
+    for a, b, cam in shots:
+        t0, t1 = Fraction(a, FPS), Fraction(b, FPS)
+        lag = Fraction(offsets[cam]).limit_denominator(48000)
+        tl.clip(cams[cam]["path"], t0 - lag, t1 - t0, at=t0, kind="video")
+    tl.clip(sound["path"], 0, total_s, at=0, track="A1", kind="audio")
+    return tl.write()
+
+
 def timeline_image(dest, names, score, shots, total, wide):
     import cv2
 
@@ -816,6 +835,7 @@ def multicam(src, out):
         snd_note = render(
             shots, cams, sound, offsets, size, fps, total_s, dest, s["lufs"], tmp
         )
+    safely(multicam_timeline, proj, shots, cams, sound, offsets, size, fps, total_s, out)
     mix = pathlib.Path(out, ".mix.wav")
     if mix.exists():
         mix.unlink()

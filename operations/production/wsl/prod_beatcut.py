@@ -60,6 +60,9 @@ LAG = 0.067
 # ---------------------------------------------------------------- the beat
 
 
+from prod_timeline import safely  # noqa: E402
+
+
 def decode_mono(path, start=0.0, length=None, rate=SR):
     cmd = ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error"]
     if start:
@@ -418,6 +421,25 @@ def render_shot(shot, dest, w, h, fps, s, nv, k):
          "-frames:v", str(frames), "-r", str(fps), *venc(nv), "-an", str(dest)])  # fmt: skip
 
 
+def beat_timeline(name, framed, music, begin, length, times, phase, fps, w, h, s, out):
+    """The cut as an editable timeline: the shots on V1, the song on A1 and a
+    marker on every bar, so a shot can be moved and still land on the beat."""
+    from fractions import Fraction
+
+    from prod_timeline import Timeline
+
+    conform = "fill" if s["fit"] == "crop" else "fit"
+    tl = Timeline(f"{name}_beatcut", fps, w, h, out, conform)
+    for _a, _d, so, frm, n in framed:
+        kind = "still" if so.picture else "video"
+        tl.clip(so.f, frm, Fraction(n, fps), kind=kind)
+    tl.clip(music, begin, length, at=0, track="A1", kind="audio")
+    for k, t in enumerate(times[phase::4], 1):
+        if begin <= t < begin + length:
+            tl.marker(t - begin, f"bar {k}")
+    return tl.write()
+
+
 def beatcut(src, out):
     src, out = pathlib.Path(src), pathlib.Path(out)
     s = settings()
@@ -495,6 +517,7 @@ def beatcut(src, out):
         f"beats (s): {' '.join(f'{t:.3f}' for t in times)}\n"
         "Beats found offline (spectral flux, autocorrelation, dynamic programming).\n"
     )
+    safely(beat_timeline, name, framed, music, begin, length, times, phase, fps, w, h, s, out)
     used = len({x[2].f for x in framed})
     print(
         f"{dest.name}: {length:.1f}s, {len(framed)} shots from {used} file(s), "

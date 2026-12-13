@@ -16,7 +16,8 @@ stays when at least half of its letters do. Every run of deleted words is cut
 out, with the pause before it up to PAD of quiet next to the words kept.
 Lines keep their original order; words typed in are not in the recording and
 are ignored (the check says so). Output per video: <name>_textcut.mp4 and
-<name>_textcuts.txt, every cut with its time in the original and its words.
+<name>_textcuts.txt, every cut with its time in the original and its words,
+and timeline/<name>_textcut.fcpxml (.xml, .edl, .otio) to go on in an editor.
 
 Settings (prod ai text <project> KEY=VALUE, prod textcut <project> <file> KEY=VALUE):
   SUB_LANG=th       language, as prod ai subs
@@ -307,6 +308,7 @@ def report(video, cuts, length, kept, dest):
 
 def textcut(src, out):
     from prod_jumpcut import on_frames, render
+    from prod_timeline import cut_list
 
     src = pathlib.Path(src)
     wanted = [n for n in os.environ.get("TEXTFILES", "").split("/") if n]
@@ -338,6 +340,8 @@ def textcut(src, out):
         report(
             video, cuts, length, kept, pathlib.Path(out, f"{video.stem}_textcuts.txt")
         )
+        cut_list(video, info["fps"], info["w"], info["h"], frames, out,
+                 f"{video.stem}_textcut")  # fmt: skip
         print(
             f"{video.name}: {length:.1f}s -> {kept:.1f}s ({len(cuts)} cuts) "
             f"in {time.time() - t0:.0f}s -> {dest.name}{note}",

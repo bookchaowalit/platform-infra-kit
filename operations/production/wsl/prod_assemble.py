@@ -77,6 +77,9 @@ TRANSITIONS = (
 AUDIO_FMT = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
 
 
+from prod_timeline import safely  # noqa: E402
+
+
 def settings():
     aspect = os.environ.get("ASPECT", "auto")
     if aspect != "auto" and aspect not in SHAPES:
@@ -487,6 +490,29 @@ def youtube_chapters(chapters, total):
     return kept
 
 
+def edit_timeline(proj, srcs, lengths, names, w, h, fps, s, bdir, tmp, out):
+    """The edit as a timeline: every piece whole on V1 (the original files;
+    logo cards as made), each lower third as a transparent clip on V2 so its
+    text can be changed, a chapter marker at every clip. Cuts, no cross-fades."""
+    from prod_timeline import Timeline, alpha_overlay
+
+    conform = "fill" if s["fit"] == "crop" else "fit"
+    tl = Timeline(f"{proj}_edit", fps, w, h, out, conform)
+    for i, ((f, ass), ln, (kind, name)) in enumerate(zip(srcs, lengths, names)):
+        c = tl.clip(f, 0, ln)
+        if c is None:
+            continue
+        at = Fraction(c.at) / tl.fps
+        if kind == "clip":
+            tl.marker(at, pathlib.Path(name).stem.replace("_", " ").replace("-", " "), chapter=True)
+        if ass is not None:
+            span = min(ln, s["lower_at"] + s["lower_for"] + 0.5)
+            lt = pathlib.Path(tmp, f"lower_third_{i:02}.mov")
+            alpha_overlay(ass, lt, w, h, fps, span, bdir)
+            tl.clip(lt, 0, span, at=at, track="V2", kind="video")
+    return tl.write()
+
+
 def assemble(src, out):
     from prod_thumb import brand
 
@@ -508,7 +534,7 @@ def assemble(src, out):
     )
     proj = pathlib.Path(src).name
     with tempfile.TemporaryDirectory() as tmp:
-        parts, names = [], []
+        parts, names, srcs = [], [], []
 
         def add_end(kind, wanted, title):
             if not wanted:
@@ -520,9 +546,11 @@ def assemble(src, out):
             if f is not None:
                 normalise(f, dest, w, h, fps, s, nv, None, fonts)
                 names.append((kind, f.name))
+                srcs.append((f, None))
             elif logo or title:
                 card(dest, w, h, fps, s["card"], logo, title, font, fonts, nv, tmp)
                 names.append((kind, "logo card" if logo else "title card"))
+                srcs.append((dest, None))
             else:
                 return
             parts.append(dest)
@@ -542,12 +570,14 @@ def assemble(src, out):
             normalise(f, dest, w, h, fps, s, nv, ass, fonts)
             parts.append(dest)
             names.append(("clip", f.name))
+            srcs.append((f, ass))
             print(
                 f"  {f.name}" + (f"  (lower third: {lower})" if lower else ""),
                 flush=True,
             )
         add_end("outro", s["outro"], "")
         lengths = [length_of(p) for p in parts]
+        safely(edit_timeline, proj, srcs, lengths, names, w, h, fps, s, bdir, tmp, out)
         joined = pathlib.Path(tmp, "joined.mov")
         starts, total = join(parts, lengths, joined, s, nv)
         dest = pathlib.Path(out, f"{proj}_edit.mp4")
