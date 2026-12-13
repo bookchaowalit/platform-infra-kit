@@ -9,6 +9,12 @@ The owner writes in Thai: reply in Thai, in plain words. Keep replies short:
 lead with the answer, use everyday words instead of technical terms, and
 leave out detail the owner did not ask for. Offer more only if it matters.
 
+Short never means incomplete. When the owner asks several things or sends a
+list, answer every point, in the owner's order (number them to match); if a
+point cannot be answered yet, say so in one line instead of skipping it. When
+summarizing something the owner sent, cover every part of it, not only the
+main one. Before replying, check that nothing the owner asked was left out.
+
 ## Where the knowledge is
 
 | What | Where |
