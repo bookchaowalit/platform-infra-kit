@@ -366,7 +366,17 @@ Claude Code here also runs hook `~/.claude/hooks/session_hooks.py` (hub `infra/s
 - Deploy check: a production deploy (`railway up/deploy/redeploy`, `vercel --prod`, `wrangler deploy`)
   from a repo whose files as they are now had no test, lint, type check or build in this session is
   stopped once; the same command again goes through. A deploy over ssh is not checked here.
-  Off: `DEPLOY_GATE=off`.
+  Off: `DEPLOY_GATE=off`. The health check after a deploy finds the same systems (also inside
+  `bash -lc` and with `--cwd`) and names how to roll each one back.
+- Pull requests an agent left open are merged by a launchd job here (`agent_automerge.py`,
+  `com.bookchaowalit.agent-automerge`, hourly; log `~/Library/Logs/agent-automerge.log`; install with
+  `agent_automerge.py --install-schedule`): only personal repos, idle 2 h, every check passed, no change
+  request, no UI files, and a Codex review of the diff with no findings; it looks again just before merging.
+  A branch behind its base is brought up to date; failed CI runs of the pull request are run once more; a
+  check that fails on the base branch too is named as broken setup. It never merges around a failing
+  check: those, UI changes and review findings come to you in one alert (each once a week). A label
+  `hold`, `wip` or `do-not-merge`, or WIP / DO NOT MERGE in the title, keeps one open.
+  Look first: `agent_automerge.py --dry-run`. Off: `AUTOMERGE=off`.
 - Checks that only shape how work is done (long job, PR check, done check) soften themselves: when
   60% or more of at least 5 stops in 14 days were sent again anyway, that check is off for 28 days and
   one alert names it. The money, sending, key, company, delete and commit checks never soften.
@@ -402,7 +412,7 @@ The same hook also stops once (the same command again goes through):
 - a commit that adds files over 5 MB, `node_modules`, `.venv`, build caches or env files.
 
 It asks the owner before production database migrations whose new files drop or rewrite data, and
-before installing or running a package from npm or PyPI whose name is one letter from a popular
+before installing or running (or adding to package.json, a requirements file or pyproject.toml) a package from npm or PyPI whose name is one letter from a popular
 one, that does not exist, that is under 30 days old, or (npm) that has under 500 downloads a week.
 After each step (`--post`, a PostToolUse hook):
 
