@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Tests for srtfix.py: Whisper's times kept, the script's spelling used."""
 import os
 import subprocess
@@ -31,8 +30,10 @@ SCRIPT = "เหนอะหนะ\nผิวดูชุ่มชื้นข�
 def run(heard, script):
     with tempfile.TemporaryDirectory() as d:
         h, s = os.path.join(d, "h.srt"), os.path.join(d, "s.txt")
-        open(h, "w", encoding="utf-8").write(heard)
-        open(s, "w", encoding="utf-8").write(script)
+        with open(h, "w", encoding="utf-8") as f:
+            f.write(heard)
+        with open(s, "w", encoding="utf-8") as f:
+            f.write(script)
         return subprocess.run([sys.executable, os.path.join(HERE, "srtfix.py"), h, s],
                               check=True, capture_output=True, text=True).stdout
 

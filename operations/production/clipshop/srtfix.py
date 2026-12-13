@@ -13,7 +13,9 @@ import sys
 
 def read_srt(path):
     cues = []
-    for block in re.split(r"\n\s*\n", open(path, encoding="utf-8").read().strip()):
+    with open(path, encoding="utf-8") as f:
+        text = f.read().strip()
+    for block in re.split(r"\n\s*\n", text):
         lines = block.strip().splitlines()
         if len(lines) >= 3 and "-->" in lines[1]:
             cues.append([lines[1], "".join(lines[2:])])
@@ -22,7 +24,8 @@ def read_srt(path):
 
 def main():
     cues = read_srt(sys.argv[1])
-    script = re.sub(r"\s+", "", open(sys.argv[2], encoding="utf-8").read())
+    with open(sys.argv[2], encoding="utf-8") as f:
+        script = re.sub(r"\s+", "", f.read())
     heard = [re.sub(r"\s+", "", c[1]) for c in cues]
     whole = "".join(heard)
     # where each heard letter lands in the script
