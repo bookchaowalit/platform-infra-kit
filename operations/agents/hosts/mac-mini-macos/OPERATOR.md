@@ -377,14 +377,17 @@ Claude Code here also runs hook `~/.claude/hooks/session_hooks.py` (hub `infra/s
 - Pull requests an agent left open are merged by a launchd job here (`agent_automerge.py`,
   `com.bookchaowalit.agent-automerge`, hourly; log `~/Library/Logs/agent-automerge.log`; install with
   `agent_automerge.py --install-schedule`): only personal repos, idle 2 h, every check passed, no change
-  request, no UI files, and a Codex review of the diff with no findings; it looks again just before merging.
+  request, and a Codex review of the diff with no findings; it looks again just before merging. A change to
+  UI files also needs an AI look at its design-floor screenshots (every page at phone and desktop width,
+  before and after; a headless Claude Code that may only read): it merges only on `UI OK`, and the
+  alert says the AI looked so you can look afterwards.
   A branch behind its base is brought up to date; failed CI runs of the pull request are run once more; a
   Vercel build stopped by the account's build limit is built again later (an empty commit); a check that
   fails on the base branch too is named as broken setup. A pull request whose own checks still fail, or
   whose Codex review found something, gets a fix job (headless Claude Code, at most 2 per PR and 6 a
   day): it commits a fix in a fresh clone and the job pushes it to that PR's branch only (never main, a
   protected branch, `.github/` or `.env` files), then the next run checks and reviews it again. It never
-  merges around a failing check: what the fix job cannot fix, UI changes and the rest come to you in one
+  merges around a failing check: what the fix job cannot fix and the rest come to you in one
   alert (each once a week). A label
   `hold`, `wip` or `do-not-merge`, or WIP / DO NOT MERGE in the title, keeps one open.
   Look first: `agent_automerge.py --dry-run`. Off: `AUTOMERGE=off`.
