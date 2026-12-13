@@ -390,7 +390,16 @@ Claude Code here also runs hook `~/.claude/hooks/session_hooks.py` (hub `infra/s
   merges around a failing check: what the fix job cannot fix and the rest come to you in one
   alert (each once a week). A label
   `hold`, `wip` or `do-not-merge`, or WIP / DO NOT MERGE in the title, keeps one open.
-  Look first: `agent_automerge.py --dry-run`. Off: `AUTOMERGE=off`.
+  Look first: `agent_automerge.py --dry-run`. Off: `AUTOMERGE=off`. A check that fails on main too gets an agent pull request that fixes it on main (once a week per check),
+  and once a day a duplicate Vercel project (same repo, its last 2 production deploys failed, no domain of its
+  own, while the real one works) has its Git link removed: reversible, the project is never deleted.
+- Planned roadmap tasks start by themselves: a launchd job (`agent_tasks.py`, `com.bookchaowalit.agent-tasks`,
+  every 2 h; log `~/Library/Logs/agent-tasks.log`; install with `agent_tasks.py --install-schedule`) takes one
+  planned task of `repository-catalog/roadmaps/*.yaml` a run (at most 4 a day), has a headless Claude Code do it
+  on `agents/task-<id>` and opens an agent pull request that the job above merges once it passes. It leaves
+  company repos, tasks that decide for you (classify, archive, pricing, publish, deploy, domains, keys, legal,
+  outreach) and repos with 3 agent pull requests open. Look first: `agent_tasks.py --dry-run`. Off:
+  `AGENT_TASKS=off`.
 - Checks that only shape how work is done (long job, PR check, done check) soften themselves: when
   60% or more of at least 5 stops in 14 days were sent again anyway, that check is off for 28 days and
   one alert names it. The money, sending, key, company, delete and commit checks never soften.
