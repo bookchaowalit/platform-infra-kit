@@ -80,7 +80,10 @@ def probe(path):
     if a is not None:
         info["channels"] = int(a.get("channels") or 2)
         info["rate"] = int(a.get("sample_rate") or 48000)
-    dur = fmt.get("duration") or (v or a or {}).get("duration") or 0
+    # a video file lasts as long as its picture (its sound may run on)
+    dur = (v.get("duration") if v is not None and not still else None) or (
+        fmt.get("duration") or (v or a or {}).get("duration") or 0
+    )
     info["duration"] = Fraction(str(dur)).limit_denominator(1_000_000)
     tc = (fmt.get("tags") or {}).get("timecode")
     for s in streams:

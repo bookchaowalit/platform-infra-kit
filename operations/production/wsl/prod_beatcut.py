@@ -431,18 +431,30 @@ def beat_timeline(name, framed, music, begin, length, times, phase, fps, w, h, s
     conform = "fill" if s["fit"] == "crop" else "fit"
     tl = Timeline(f"{name}_beatcut", fps, w, h, out, conform)
     at = 0
+    holds = {}  # (source, from) -> its last frame as a still
     for _a, _d, so, frm, n in framed:
         kind = "still" if so.picture else "video"
+        frm = max(0, frm)  # as the render: a negative from starts at 0
         # placed by the song clock, so later shots stay on the beat
         c = tl.clip(so.f, frm, Fraction(n, fps), at=Fraction(at, fps), kind=kind)
-        if c is not None and c.dur < n:
-            # the source ends early: hold its last frame, as the MP4 does
-            hold = tl.out / "timeline" / "media" / f"{so.f.stem}_hold.png"
-            if not hold.exists():
-                run(["-sseof", "-1", "-i", str(so.f), "-map", "0:v:0",
-                     "-update", "1", str(hold)])  # fmt: skip
-            tl.clip(hold, 0, Fraction(n - c.dur, fps), at=Fraction(c.end, fps),
-                    kind="still")  # fmt: skip
+        end = c.end if c is not None else at
+        if tl.on and kind == "video" and end < at + n:
+            # the source ends early: hold its last frame to the shot's end,
+            # as the MP4 does (decoded from the shot's start to the end of
+            # the picture, so audio running longer never leaves it empty)
+            key = (so.f.resolve(), frm)
+            if key not in holds:
+                hold = tl.out / "timeline" / "media" / f"hold_{len(holds) + 1}.png"
+                hold.unlink(missing_ok=True)
+                try:
+                    run(["-ss", f"{frm:.3f}", "-i", str(so.f), "-map", "0:v:0",
+                         "-update", "1", str(hold)])  # fmt: skip
+                except subprocess.CalledProcessError:
+                    pass
+                holds[key] = hold if hold.is_file() else None
+            if holds[key] is not None:
+                tl.clip(holds[key], 0, Fraction(at + n - end, fps),
+                        at=Fraction(end, fps), kind="still")  # fmt: skip
         at += n
     tl.clip(music, begin, length, at=0, track="A1", kind="audio")
     for k, t in enumerate(times[phase::4], 1):
