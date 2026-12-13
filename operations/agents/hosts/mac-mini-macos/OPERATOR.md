@@ -393,11 +393,11 @@ Claude Code here also runs hook `~/.claude/hooks/session_hooks.py` (hub `infra/s
   `package-lock.json`): the base and the PR are each installed (`npm ci --ignore-scripts`, which may download),
   then built and served in a macOS sandbox (writes only in its own folder, cannot read keys or the home folder,
   no network out but this Mac's localhost and local sockets). Chrome takes the whole page at 390 and 1440 px of
-  the home page, the pages the PR adds, changes or removes as Next.js `app/`/`pages/` routes (dynamic routes
-  are skipped), and links of the home page, up to 8 in all; it reaches nothing but this Mac. The same AI looks
-  at before and after. A build that fails here, or a PR that changes more than 6 such pages, is held. Known
-  limits: a page found another way (another framework, a dynamic route) is seen only if the home page links
-  to it, and the build and Chrome may reach other services on this Mac's localhost; that is acceptable only
+  the home page, the pages the PR adds, changes or removes as Next.js `app/`/`pages/` routes, and links of the
+  home page, up to 8 in all; it reaches nothing but this Mac. The same AI looks
+  at before and after. A build that fails here, a PR that changes more than 6 such pages, or one that changes a page
+  that cannot be pictured (an address with `[id]`, a loading or error screen) is held. Known limits: a page of
+  another framework is seen only if the home page links to it, and the build and Chrome may reach other services on this Mac's localhost; that is acceptable only
   because these PRs come from the owner's own agents.
   A branch behind its base is brought up to date; failed CI runs of the pull request are run once more; a
   Vercel build stopped by the account's build limit is built again later (an empty commit); a check that
