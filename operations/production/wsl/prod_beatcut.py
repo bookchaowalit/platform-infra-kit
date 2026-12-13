@@ -433,9 +433,16 @@ def beat_timeline(name, framed, music, begin, length, times, phase, fps, w, h, s
     at = 0
     for _a, _d, so, frm, n in framed:
         kind = "still" if so.picture else "video"
-        # placed by the song clock: a shot cut short at the end of its source
-        # leaves a gap instead of pulling the later shots off the beat
-        tl.clip(so.f, frm, Fraction(n, fps), at=Fraction(at, fps), kind=kind)
+        # placed by the song clock, so later shots stay on the beat
+        c = tl.clip(so.f, frm, Fraction(n, fps), at=Fraction(at, fps), kind=kind)
+        if c is not None and c.dur < n:
+            # the source ends early: hold its last frame, as the MP4 does
+            hold = tl.out / "timeline" / "media" / f"{so.f.stem}_hold.png"
+            if not hold.exists():
+                run(["-sseof", "-1", "-i", str(so.f), "-map", "0:v:0",
+                     "-update", "1", str(hold)])  # fmt: skip
+            tl.clip(hold, 0, Fraction(n - c.dur, fps), at=Fraction(c.end, fps),
+                    kind="still")  # fmt: skip
         at += n
     tl.clip(music, begin, length, at=0, track="A1", kind="audio")
     for k, t in enumerate(times[phase::4], 1):
