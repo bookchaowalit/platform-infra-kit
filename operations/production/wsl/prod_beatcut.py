@@ -430,9 +430,13 @@ def beat_timeline(name, framed, music, begin, length, times, phase, fps, w, h, s
 
     conform = "fill" if s["fit"] == "crop" else "fit"
     tl = Timeline(f"{name}_beatcut", fps, w, h, out, conform)
+    at = 0
     for _a, _d, so, frm, n in framed:
         kind = "still" if so.picture else "video"
-        tl.clip(so.f, frm, Fraction(n, fps), kind=kind)
+        # placed by the song clock: a shot cut short at the end of its source
+        # leaves a gap instead of pulling the later shots off the beat
+        tl.clip(so.f, frm, Fraction(n, fps), at=Fraction(at, fps), kind=kind)
+        at += n
     tl.clip(music, begin, length, at=0, track="A1", kind="audio")
     for k, t in enumerate(times[phase::4], 1):
         if begin <= t < begin + length:

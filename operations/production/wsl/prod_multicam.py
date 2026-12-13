@@ -613,7 +613,9 @@ def multicam_timeline(proj, shots, cams, sound, offsets, size, fps, total_s, out
     for a, b, cam in shots:
         t0, t1 = Fraction(a, FPS), Fraction(b, FPS)
         lag = Fraction(offsets[cam]).limit_denominator(48000)
-        tl.clip(cams[cam]["path"], t0 - lag, t1 - t0, at=t0, kind="video")
+        # length from the rounded ends, so shots butt with no gap or overlap
+        n = tl.frames(t1) - tl.frames(t0)
+        tl.clip(cams[cam]["path"], t0 - lag, n / tl.fps, at=t0, kind="video")
     tl.clip(sound["path"], 0, total_s, at=0, track="A1", kind="audio")
     return tl.write()
 

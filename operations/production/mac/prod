@@ -481,7 +481,7 @@ relink() {  # timelines under $1: media paths -> <their folder>/media/ (URL-enco
       BEGIN { use Cwd "abs_path"; use File::Basename "dirname";
         my $d = abs_path(dirname($ARGV[0])) . "/media/";
         ($u = $d) =~ s/([^A-Za-z0-9\/._~-])/sprintf("%%%02X", ord($1))/ge; }
-      s{(file://(?:localhost)?)/[^"<>\s]*?/media/}{$1$u}g;' "$f"
+      s{(file://(?:localhost)?)/[^"<>\s]*/media/}{$1$u}g;' "$f"  # the last /media/: a folder named media above stays
     n=$((n + 1))
   done < <(find "$1" -path '*/timeline/*' -not -path '*/media/*' \
              \( -name '*.fcpxml' -o -name '*.xml' -o -name '*.otio' \) -print0 2>/dev/null)

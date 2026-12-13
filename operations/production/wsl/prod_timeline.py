@@ -86,6 +86,11 @@ def probe(path):
     for s in streams:
         tc = tc or (s.get("tags") or {}).get("timecode")
     info["tc"] = tc_seconds(tc, info.get("fps")) if tc else Fraction(0)
+    # drop-frame source timecode (29.97/59.94 with ;) stays drop frame
+    fps = info.get("fps")
+    info["df"] = bool(
+        tc and ";" in tc and fps and fps.denominator == 1001 and round(fps) in (30, 60)
+    )
     return info
 
 
@@ -504,12 +509,14 @@ def xmeml(tl, stem):
                 f"<channelcount>{i['channels']}</channelcount></audio>"
             )
         tcf = round(i["tc"] * ffps)
+        df = bool(i.get("df"))
         return (
             f'<file id="{fid}"><name>{escape(m.path.name)}</name>'
             f"<pathurl>{escape(file_url(m.path, localhost=True))}</pathurl>"
             f"{frate}<duration>{dur}</duration>"
-            f"<timecode>{frate}<string>{tc_string(tcf, ffps)}</string>"
-            f"<frame>{tcf}</frame><displayformat>NDF</displayformat></timecode>"
+            f"<timecode>{frate}<string>{tc_string(tcf, ffps, df)}</string>"
+            f"<frame>{tcf}</frame><displayformat>{'DF' if df else 'NDF'}</displayformat>"
+            "</timecode>"
             f"<media>{media}</media></file>"
         )
 
@@ -590,13 +597,22 @@ def xmeml(tl, stem):
 # -------------------------------------------------------------- EDL (CMX 3600)
 
 
-def tc_string(frames, fps):
-    """Non-drop-frame timecode, counted at the rounded rate (as editors do)."""
+def tc_string(frames, fps, drop=False):
+    """Timecode counted at the rounded rate (as editors do); drop=True gives
+    drop-frame (HH:MM:SS;FF) for 29.97 and 59.94."""
     base = round(Fraction(fps)) or 25
     frames = int(frames)
+    sep = ":"
+    if drop and base in (30, 60):
+        d = 2 if base == 30 else 4
+        per10 = base * 600 - d * 9  # frames in ten minutes
+        per1 = base * 60 - d  # frames in a minute after the first of ten
+        tens, rest = divmod(frames, per10)
+        frames += d * 9 * tens + (d * ((rest - d) // per1) if rest > d else 0)
+        sep = ";"
     ff = frames % base
     s = frames // base
-    return f"{s // 3600:02}:{s // 60 % 60:02}:{s % 60:02}:{ff:02}"
+    return f"{s // 3600:02}:{s // 60 % 60:02}:{s % 60:02}{sep}{ff:02}"
 
 
 def edls(tl, stem):
@@ -853,7 +869,7 @@ def relink_text(text, folder, localhost_ok=True):
 
     url = urllib.parse.quote(str(pathlib.Path(folder).resolve() / "media")) + "/"
     text = re.sub(
-        r"(file://(?:localhost)?)/[^\"<>\s]*?/media/",
+        r"(file://(?:localhost)?)/[^\"<>\s]*/media/",  # the last /media/
         lambda m: m.group(1) + url,
         text,
     )
