@@ -17,7 +17,7 @@ portfolio of demo cases. Lab only: demo data, no customer data, no company
 |---|---|---|
 | Odoo 19 | VM 202 `vivobook-s14-erp-lab` (asus-pve), Docker, `:8069`, database `demo` | installed; VM off when not in use (`qm start 202`) |
 | ERPNext v16 | — | tried on VM 202, deleted 2026-12-08; the owner tries ERPNext at work |
-| Dynamics 365 Business Central | Microsoft cloud trial | planned, see below |
+| Dynamics 365 Business Central | Microsoft cloud trial | trial since 2026-12-13 |
 | SAP | SAP BTP trial (cloud); ABAP Platform Trial on `msi-desktop` only if needed | planned |
 | ServiceNow | Personal Developer Instance (cloud, free) | idea |
 | Salesforce | Developer Edition (cloud, free) | idea |
@@ -73,7 +73,7 @@ after VM 201 shrinks; or move the light tools to the K3s cluster on beelink.
 
 ## Open items
 
-- [ ] Owner: sign up for the Business Central trial (steps above).
+- [x] Owner: signed up for the Business Central trial (2026-12-13; 30 days, extend once by about 2027-01-12 with Extend Trial).
 - [ ] Owner: SAP BTP trial account.
 - [ ] Optional: Tailscale on VM 202 (owner runs the install and `tailscale up`).
 - [ ] Later, if wanted: pick self-hosted additions from the list above (not now).
