@@ -333,6 +333,12 @@ Claude Code here also runs hook `~/.claude/hooks/session_hooks.py` (hub `infra/s
   is sent with the costliest sessions.
 - A WSL timer (`agent-followup.timer`, daily 09:00) sends one alert for pull requests that agent
   sessions opened and left open for more than a day (failing checks named), each at most once a week.
+- Auto-repair (`job_autorepair.py`; WSL timer `job-autorepair.timer` every 30 min for wsl, fedora,
+  beelink and asus-pve, launchd `com.bookchaowalit.job-autorepair` for this Mac): each failed scheduled
+  job (systemd unit or `com.bookchaowalit.*` launchd job) goes once a day to a headless `claude -p` run
+  with its logs; repo fixes go through a PR, host fixes only if they can be undone. What it cannot fix
+  reaches the owner in one alert. Outcomes: `~/.local/state/session-hooks/autorepair-log.jsonl`; look
+  first with `--dry-run`. Off: `AUTOREPAIR=off`; leave a unit alone: `AUTOREPAIR_SKIP=<unit>,...`.
 - When a session ends with files not committed or commits not pushed in one of the owner's
   repositories that it worked in (on this Mac, or on WSL over `ssh wsl`), one alert names them.
 - When one session's model use passes `AGENT_SESSION_BUDGET` dollars (default 30, API prices), one
