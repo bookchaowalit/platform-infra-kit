@@ -5,8 +5,10 @@
 #                                                 Thai voice-over and captions, per folder
 #   clipshop videos <shop> <video>...             talking videos -> ready-to-post 9:16 clips
 #                                                 (prod ai autoedit: sound, cuts, captions, text)
-#   clipshop live   <shop> <live.mp4> [CLIPS=8]   one long live recording -> short clips of its
-#                                                 best moments (prod ai clips)
+#   clipshop live   <shop> <live.mp4> [CLIPS=8]   one long live recording -> short clips, one
+#                                                 whole product pitch each (prod ai clips);
+#                                                 FIX='heard=right,...' mends misheard names
+#                                                 and is kept for the shop's next live
 #   clipshop deliver <shop> [hours]               gather every finished clip of the shop into
 #                                                 one folder and make a review link (prod share)
 #
@@ -137,16 +139,42 @@ videos() {
 live() {
   local shop="$1" file="${2:-}"; shift 2 || true
   [ -f "$file" ] || die "give the live recording file"
-  local p="${shop}-live"
-  ssh "$HOST" "rm -rf ~/art/inbox/$p"
+  local p="${shop}-live" fixes="art/clipshop/$shop/fixes.txt"
+  ssh "$HOST" "rm -rf ~/art/inbox/$p ~/art/inbox/$p-cut; mkdir -p ~/art/clipshop/$shop; touch ~/$fixes"
   "$PROD" push "$p" "$file" >/dev/null
-  say "live -> ${CLIPS:-8} short clips"
-  "$PROD" ai clips "$p" CLIPS="${CLIPS:-8}" FIT="${FIT:-face}" "${brief[@]+"${brief[@]}"}" "$@" >/dev/null
+  # one clip = one whole pitch: a sales live pitches a product for 25-60 s and ends on the cart
+  local want="live sale: each clip is one whole product pitch, from naming the product to its price, offer and the call to add it to the cart; one product per clip; skip greetings, chat replies, breaks and goodbyes"
+  [ -z "${BRIEF:-}" ] || want="$want; $BRIEF"
+  say "live -> ${CLIPS:-8} short clips, one product pitch each"
+  "$PROD" ai clips "$p" CLIPS="${CLIPS:-8}" FIT="${FIT:-face}" MINLEN="${MINLEN:-25}" MAXLEN="${MAXLEN:-60}" \
+    SUBS=0 "BRIEF=$want" >/dev/null
   wait_project "$p"
   local o; o="$(latest_out "$p" clips)"
+
+  # speech recognition misspells product names the same way every live: the shop's fix list
+  # (FIX='wrong=right,...' adds to it and is kept for the next live) mends subtitles and text
+  local tmp; tmp="$(mktemp -d)"
+  scp -q "$HOST:$fixes" "$tmp/fixes.txt"
+  if [ -n "${FIX:-}" ]; then
+    echo "$FIX" | tr ',' '\n' | grep '=' >> "$tmp/fixes.txt" || true
+    sort -u -o "$tmp/fixes.txt" "$tmp/fixes.txt"
+    scp -q "$tmp/fixes.txt" "$HOST:$fixes"
+  fi
+  mkdir "$tmp/c"; scp -q "$HOST:$o/*_clip*.srt" "$HOST:$o/*_clip*.txt" "$tmp/c/"
+  python3 "$HERE/wordfix.py" "$tmp/fixes.txt" "$tmp"/c/*
+  ssh "$HOST" "mkdir -p ~/art/inbox/$p-cut && cp $o/*_clip*.mp4 ~/art/inbox/$p-cut/"
+  scp -q "$tmp"/c/*.srt "$HOST:art/inbox/$p-cut/"
+
+  say "live: captions"
+  "$PROD" ai captions "$p-cut" STYLE="${STYLE:-karaoke}" >/dev/null
+  wait_project "$p-cut"
+  local cap; cap="$(latest_out "$p-cut" captions)"
   ssh "$HOST" "set -e; d=~/art/clipshop/$shop/ready; mkdir -p \$d
-    for f in $o/*_clip*.mp4 $o/*_clip*.txt; do [ -e \"\$f\" ] && cp \"\$f\" \$d/; done; true"
-  say "live: done"
+    for f in $cap/*_clip*_captions.mp4; do b=\$(basename \$f _captions.mp4); cp \$f \$d/\$b.mp4; done"
+  scp -q "$tmp"/c/*.txt "$HOST:art/clipshop/$shop/ready/"
+  local nfix; nfix="$(grep -c '=' "$tmp/fixes.txt" || true)"
+  rm -rf "$tmp"
+  say "live: done (${nfix:-0} word fixes kept for $shop)"
 }
 
 deliver() {
