@@ -6,6 +6,7 @@ usage: srtfix.py whisper.srt script.txt > fixed.srt
 Thai has no spaces between words, so the texts are compared letter by letter (spaces
 dropped); each subtitle gets the script letters that line up with its own letters.
 """
+
 import difflib
 import re
 import sys

@@ -1,4 +1,5 @@
 """Tests for srtfix.py: Whisper's times kept, the script's spelling used."""
+
 import os
 import subprocess
 import sys
@@ -34,17 +35,27 @@ def run(heard, script):
             f.write(heard)
         with open(s, "w", encoding="utf-8") as f:
             f.write(script)
-        return subprocess.run([sys.executable, os.path.join(HERE, "srtfix.py"), h, s],
-                              check=True, capture_output=True, text=True).stdout
+        return subprocess.run(
+            [sys.executable, os.path.join(HERE, "srtfix.py"), h, s],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
 
 
 class SrtFix(unittest.TestCase):
     def test_spelling_from_script_times_kept(self):
         out = run(HEARD, SCRIPT)
         blocks = [b.splitlines() for b in out.strip().split("\n\n")]
-        self.assertEqual([b[1] for b in blocks], [
-            "00:00:04,980 --> 00:00:05,510", "00:00:07,580 --> 00:00:09,220",
-            "00:00:09,220 --> 00:00:10,200", "00:00:10,200 --> 00:00:11,100"])
+        self.assertEqual(
+            [b[1] for b in blocks],
+            [
+                "00:00:04,980 --> 00:00:05,510",
+                "00:00:07,580 --> 00:00:09,220",
+                "00:00:09,220 --> 00:00:10,200",
+                "00:00:10,200 --> 00:00:11,100",
+            ],
+        )
         text = [b[2] for b in blocks]
         self.assertEqual(text[0], "เหนอะหนะ")
         self.assertIn("ขึ้นทันที", text[1])
