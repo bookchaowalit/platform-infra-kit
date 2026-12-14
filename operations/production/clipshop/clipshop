@@ -13,7 +13,11 @@
 #                                                 one folder and make a review link (prod share)
 #
 # A product folder holds 1-6 pictures (.jpg .jpeg .png) of one product and script.txt: the
-# voice-over, a sentence per line, Thai. The folder name becomes the clip name (letters,
+# voice-over, Thai, spoken style; spaces mark where a caption may break (one caption per
+# phrase). Optional hook.txt: the big line on top for the first 2.5 s; cta.txt: the order
+# line at the end (default กดตะกร้าเลย). MUSIC=<file in ~/art/music>|off, SPEED=0.9, VOICE=, TAKES=3.
+# Each line of script.txt shows the next picture (folder order): put the pictures in the
+# order the lines talk about them. The folder name becomes the clip name (letters,
 # digits, - and _ only). BRIEF='shop, offer' is passed to the post text.
 # Everything runs on the GPU queue on WSL; nothing is posted or sent. The shop posts.
 set -euo pipefail
@@ -22,7 +26,7 @@ trap 'echo "clipshop: stopped (line $LINENO); see: prod status, prod log <job>" 
 HOST="${PROD_HOST:-wsl}"
 PROD="${PROD_BIN:-prod}"
 POLL="${CLIPSHOP_POLL:-15}"
-HERE="$(cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")" && pwd)"   # srtfix.py sits beside the real file
+HERE="$(cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")" && pwd)"   # the helper scripts sit beside the real file
 
 die() { echo "clipshop: $*" >&2; exit 2; }
 say() { echo "[clipshop] $*"; }
@@ -30,7 +34,7 @@ safe() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] || die "name '$1': letters, d
 
 # wait until no job of this project is waiting or running
 wait_project() {
-  local p="$1" n=0
+  local p="${1//_/-}" n=0   # prod names jobs and render folders with - for _
   sleep 5
   while "$PROD" status 2>/dev/null | grep -q -- "$p/"; do
     sleep "$POLL"; n=$((n + 1))
@@ -40,7 +44,7 @@ wait_project() {
 
 # newest version folder of <project>/<tool> on WSL, or fail with the job log
 latest_out() {
-  local p="$1" t="$2" d
+  local p="${1//_/-}" t="$2" d
   d="$(ssh "$HOST" "ls -d ~/art/renders/$p/$t/v* 2>/dev/null | sort | tail -1")"
   [ -n "$d" ] || die "no output for $p/$t"
   if ! ssh "$HOST" "ls $d | grep -qv '^_'"; then
@@ -72,50 +76,67 @@ photos() {
       i=$((i + 1)); local ext="${f##*.}"
       scp -q "$f" "$HOST:art/inbox/$p/shot$i.$(echo "$ext" | tr 'A-Z' 'a-z')"
     done
+    # small shop photos go soft when the edit zooms in: enlarge them 4x first (Real-ESRGAN, free)
+    local shots="~/art/inbox/$p/shot*"
+    if ssh "$HOST" "python3 -c 'import sys,struct,subprocess
+small=[f for f in sys.argv[1:] if max(map(int,subprocess.check_output([\"ffprobe\",\"-v\",\"error\",\"-show_entries\",\"stream=width,height\",\"-of\",\"csv=p=0\",f]).decode().split(\",\")[:2]))<1600]
+sys.exit(0 if small else 1)' ~/art/inbox/$p/shot*"; then
+      say "$name: enlarging small pictures"
+      "$PROD" ai upscale "$p" >/dev/null
+      wait_project "$p"
+      shots="$(latest_out "$p" upscale)/shot*_x4.png"
+    fi
+
+    # the voice: TAKES readings (more or less guided by the text), the best kept by voicepick.py
+    say "$name: voice-over, ${TAKES:-3} takes"
     local tmp; tmp="$(mktemp -d)"; cp "$dir/script.txt" "$tmp/$name.txt"
+    local takes=() take
+    for take in 2.0:32 3.0:48 2.5:48 2.0:48 3.5:32; do
+      [ ${#takes[@]} -lt "${TAKES:-3}" ] || break
+      "$PROD" tts "$p" "$tmp/$name.txt" SPEED="${SPEED:-0.9}" CFG="${take%:*}" STEPS="${take#*:}" ${VOICE:+VOICE=$VOICE} >/dev/null
+      wait_project "$p"
+      takes+=("$(latest_out "$p" tts)/$name.wav")
+    done
+    rm -rf "$tmp"
+    local work="clipshop-work/$p"
+    ssh "$HOST" "rm -rf ~/$work; mkdir -p ~/$work"
+    scp -q "$dir/script.txt" "$HERE/clipscore.py" "$HERE/clipscore.sh" "$HERE/voicepick.py" "$HOST:$work/"
+    local voice
+    voice="$(ssh "$HOST" "cd ~/$work; bash clipscore.sh voicepick.py script.txt ${takes[*]} 2>voicepick.log")"
+    [ -n "$voice" ] || die "$name: no voice take picked (see ~/$work/voicepick.log on $HOST)"
+    ssh "$HOST" "rm -f ~/art/inbox/$p/$name.txt; rm -rf ~/art/inbox/$p-cut; mkdir -p ~/art/inbox/$p-cut; cp $voice ~/art/inbox/$p-cut/$name.wav"
 
-    say "$name: voice-over"
-    "$PROD" tts "$p" "$tmp/$name.txt" ${VOICE:+VOICE=$VOICE} >/dev/null
-    rm -rf "$tmp"; wait_project "$p"
-    local tts; tts="$(latest_out "$p" tts)"
-    ssh "$HOST" "rm -f ~/art/inbox/$p/$name.txt"   # motion takes every picture in the inbox only
-
-    # each picture gets an equal share of the voice, 2-20 s, rounded up
-    local secs
-    secs="$(ssh "$HOST" "ffprobe -v error -show_entries format=duration -of csv=p=0 $tts/$name.wav")"
-    secs="$(python3 -c "import math,sys; print(min(20,max(2,math.ceil(float(sys.argv[1])/int(sys.argv[2])))))" "$secs" "$i")"
-    say "$name: pictures moving, ${secs} s each"
-    "$PROD" motion "$p" MOVE="${MOVE:-push}" ASPECT=9:16 SECONDS="$secs" >/dev/null
-    wait_project "$p"
-    local mo; mo="$(latest_out "$p" motion)"
-
-    say "$name: joining pictures and voice"
-    ssh "$HOST" "set -e; mkdir -p ~/art/inbox/$p-cut; cd $mo
-      ins=''; n=0; for c in \$(ls shot*_*.mp4 | sort -V); do ins=\"\$ins -i \$c\"; n=\$((n+1)); done
-      chain=''; for k in \$(seq 0 \$((n-1))); do chain=\"\$chain[\$k:v]\"; done
-      ffmpeg -loglevel error -y \$ins -i $tts/$name.wav \
-        -filter_complex \"\${chain}concat=n=\$n:v=1:a=0,fps=30,format=yuv420p[v];[\$n:a]apad[a]\" \
-        -map '[v]' -map '[a]' -shortest -c:v libx264 -crf 18 -c:a aac -b:a 192k ~/art/inbox/$p-cut/$name.mp4"
-
-    # Whisper hears the times; the script gives the right words (Whisper misspells Thai)
-    say "$name: subtitle times, words from the script"
+    # Whisper hears the times; the script's own phrases (split by spaces) become the captions
+    say "$name: caption times"
     "$PROD" ai subs "$p-cut" >/dev/null
     wait_project "$p-cut"
     local sub; sub="$(latest_out "$p-cut" subs)"
     tmp="$(mktemp -d)"
     scp -q "$HOST:$sub/$name.srt" "$tmp/heard.srt"
-    python3 "$HERE/srtfix.py" "$tmp/heard.srt" "$dir/script.txt" > "$tmp/$name.srt"
-    scp -q "$tmp/$name.srt" "$HOST:art/inbox/$p-cut/$name.srt"
+    python3 "$HERE/srtphrase.py" "$tmp/heard.srt" "$dir/script.txt" > "$tmp/phrases.srt"
+    scp -q "$tmp/phrases.srt" "$HERE/photoedit.py" "$HOST:$work/"
+    local hook="" cta="กดตะกร้าเลย"
+    [ -f "$dir/hook.txt" ] && hook="$(tr -d '\n' < "$dir/hook.txt")"
+    [ -f "$dir/cta.txt" ] && cta="$(tr -d '\n' < "$dir/cta.txt")"
     rm -rf "$tmp"
 
-    say "$name: captions and post text"
-    "$PROD" ai captions "$p-cut" STYLE="${STYLE:-karaoke}" >/dev/null
-    wait_project "$p-cut"
+    # music: MUSIC=<file name in ~/art/music> or a random track of the library; MUSIC=off for none
+    say "$name: fast cuts, text, music"
+    local qhook qcta; qhook="$(printf %q "$hook")"; qcta="$(printf %q "$cta")"
+    ssh "$HOST" "set -e; cd ~/$work
+      m='${MUSIC:-}'
+      if [ \"\$m\" = off ]; then marg=''
+      elif [ -n \"\$m\" ]; then marg=\"--music \$HOME/art/music/\$m\"
+      else f=\$(ls ~/art/music/*.wav ~/art/music/*.mp3 2>/dev/null | shuf -n1 || true); marg=\${f:+--music \$f}; fi
+      python3 photoedit.py ~/art/inbox/$p-cut/$name.mp4 $voice phrases.srt --script script.txt \$(ls $shots | sort -V) \$marg --hook $qhook --cta $qcta >/dev/null
+      rm -f ~/art/inbox/$p-cut/$name.wav ~/art/inbox/$p-cut/$name.srt"
+
+    say "$name: post text"
     "$PROD" ai posttext "$p-cut" TEXT_LANG=th "${brief[@]+"${brief[@]}"}" >/dev/null
     wait_project "$p-cut"
-    local cap pt; cap="$(latest_out "$p-cut" captions)"; pt="$(latest_out "$p-cut" posttext)"
+    local pt; pt="$(latest_out "$p-cut" posttext)"
     ssh "$HOST" "set -e; d=~/art/clipshop/$shop/ready; mkdir -p \$d
-      cp $cap/${name}_captions.mp4 \$d/$name.mp4
+      cp ~/art/inbox/$p-cut/$name.mp4 \$d/$name.mp4
       for f in $pt/${name}_*.txt; do [ -e \"\$f\" ] && cp \"\$f\" \$d/; done; true"
     say "$name: done"
   done
