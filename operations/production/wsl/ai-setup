@@ -157,6 +157,7 @@ uv pip install --python "$PY" "vtracer==1.0.0" "cairosvg==2.9.1"
 # dub: Demucs splits the voice from the music and other sounds.
 uv pip install --python "$PY" "demucs==4.1.0"
 uv pip install --python "$PY" "python_speech_features==0.6"   # multicam: Light-ASD's sound features
+uv pip install --python "$PY" "praat-parselmouth==0.4.7"   # clipshop voicelift.py: livelier voice-over
 
 # Thai voice-over: F5-TTS without its web UI and training extras (gradio, bitsandbytes,
 # torchcodec: its wheels need CUDA 13; prod_tts.py reads audio with soundfile instead).
