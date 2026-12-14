@@ -570,7 +570,7 @@ HOOK
     job="$(ssh "$HOST" "~/.local/bin/prod-versions --resolve $job" 2>/dev/null || printf '%s' "$job")"
     [ -d "$LOCAL/$job" ] || "$0" pull "$job" </dev/null >/dev/null
     [ -d "$LOCAL/$job" ] || { echo "could not pull $job" >&2; exit 1; }
-    name="$(printf '%s' "$job" | tr '/' '_')"
+    name="$(printf '%s' "$job" | tr '/' '+')"   # + is never in a job name: two jobs never share a package
     dest="$LOCAL/handoff/$name"
     [ ! -e "$dest" ] || mv "$dest" "$dest.old-$(date +%Y%m%d%H%M%S)"   # an earlier package is kept
     mkdir -p "$dest"
@@ -593,7 +593,14 @@ HOOK
       v="$(list cube)"; [ -z "$v" ] || printf 'Colour look (LUT, .cube: Final Cut Pro, Premiere, Resolve) / โทนสี\n%s\n\n' "$v"
       v="$(list glb usdz stl fbx obj)"; [ -z "$v" ] || printf '3D\n%s\n\n' "$v"
       v="$(list txt md json)"; [ -z "$v" ] || printf 'Notes / บันทึก\n%s\n\n' "$v"
-      if [ -d "$dest/timeline" ]; then
+      if [ -d "$dest/timeline" ] && [ -z "$(ls -A "$dest/timeline/media" 2>/dev/null)" ]; then
+        echo "Editable timeline / ไทม์ไลน์ที่แก้ต่อได้: timeline/ (the footage is not in this package)"
+        echo "  The job was restored from R2, which keeps no footage. Point the editor at the"
+        echo "  original clips (Relink / Locate)."
+        echo "  งานนี้ดึงกลับมาจาก R2 ซึ่งไม่เก็บไฟล์ฟุตเทจ ให้ชี้โปรแกรมไปที่ไฟล์ต้นฉบับเอง"
+        echo
+        echo "prod handoff: timeline/media is empty (restored from R2): the editor must relink to the original clips" >&2
+      elif [ -d "$dest/timeline" ]; then
         echo "Editable timeline / ไทม์ไลน์ที่แก้ต่อได้: timeline/"
         echo "  Final Cut Pro     File > Import > XML: timeline/*.fcpxml"
         echo "  Premiere Pro      File > Import: timeline/*.xml"

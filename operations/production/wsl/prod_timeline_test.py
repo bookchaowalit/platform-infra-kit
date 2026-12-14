@@ -276,6 +276,17 @@ def unit():
             assert '"value": 0.5' in json.dumps(om), (
                 "OTIO in-point between timeline frames"
             )
+            # the end of the source counts from the exact in-point: 1/60 s in, a
+            # 10 s file has 299 whole 30 fps frames left, not 300
+            end = T.Timeline("end", 30, 1920, 1080, d / "end")
+            assert end.clip(d / "fast.mp4", Fraction(1, 60), 20).dur == 299
+            # a camera whose sound runs 2 s past its picture: A1 keeps the sound
+            fake["cam.mp4"] = dict(fake["talk.mp4"], duration=Fraction(10),
+                                   audio_duration=Fraction(12))  # fmt: skip
+            (d / "cam.mp4").write_bytes(b"x")
+            tail = T.Timeline("tail", 25, 1920, 1080, d / "tail")
+            assert tail.clip(d / "cam.mp4", 9, 3, kind="audio", track="A1").dur == 75
+            assert tail.clip(d / "cam.mp4", 9, 3, kind="video", track="V1").dur == 25
             # OTIO: a clip one frame over the one before keeps the rest of it
             ov = T.Timeline("ov", 25, 1920, 1080, d / "ov")
             ov.clip(d / "talk.mp4", 0, 2, at=0, track="V2", kind="video")

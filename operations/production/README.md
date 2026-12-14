@@ -956,8 +956,8 @@ the MP4: `jumpcut`, `textcut`, `multicam`, `broll`, `clips`, `beatcut` and
 
 ```bash
 prod ai jumpcut talk1 && prod pull talk1/jumpcut   # pull points the timelines at ~/Production/.../timeline/media
-prod handoff talk1/jumpcut --zip                   # ~/Production/handoff/talk1_jumpcut(.zip) for a client or editor
-prod relink ~/Desktop/talk1_jumpcut                # after moving a pulled folder elsewhere
+prod handoff talk1/jumpcut --zip                   # ~/Production/handoff/talk1+jumpcut(.zip) for a client or editor
+prod relink ~/Desktop/talk1+jumpcut                # after moving a pulled folder elsewhere
 ```
 
 - What is in it: the cuts at the source's own frames and timecode, the

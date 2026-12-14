@@ -30,6 +30,7 @@ TIMELINE=0 turns it off for a job.
 """
 
 import json
+import math
 import os
 import pathlib
 import shutil
@@ -85,6 +86,11 @@ def probe(path):
         fmt.get("duration") or (v or a or {}).get("duration") or 0
     )
     info["duration"] = Fraction(str(dur)).limit_denominator(1_000_000)
+    # its sound on its own (a camera's sound can run past its last frame)
+    adur = (a.get("duration") if a is not None else None) or fmt.get("duration") or dur
+    info["audio_duration"] = max(
+        info["duration"], Fraction(str(adur)).limit_denominator(1_000_000)
+    )
     tc = (fmt.get("tags") or {}).get("timecode")
     for s in streams:
         tc = tc or (s.get("tags") or {}).get("timecode")
@@ -223,8 +229,9 @@ class Timeline:
             at_f = self.frames(at)
         if start < 0:  # the source starts later than the cut: the gap stays empty
             at_f, n, start, exact = at_f - start, n + start, 0, Fraction(0)
-        if kind != "still":  # not past the end of the source
-            room = self.frames(m.info["duration"]) - start
+        if kind != "still":  # not past the end of the source, from the exact in-point
+            end = m.info.get("audio_duration", m.info["duration"]) if kind == "audio" else m.info["duration"]
+            room = math.floor((end - exact) * self.fps)
             n = min(n, room)
         if n <= 0:
             return None
