@@ -654,10 +654,14 @@ def edls(tl, stem):
             else:
                 chan = "V"
             src0 = round(c.media.info["tc"] * fps) + c.src_in
+            sfps = c.media.info.get("fps")
+            # a drop-frame camera (29.97 / 59.94 with ;) at the cut's rate: its
+            # own drop-frame numbers, so a conform finds the same frame
+            df = bool(c.media.info.get("df") and sfps and Fraction(sfps) == fps)
             reel = "AX"
             lines.append(
                 f"{n:03}  {reel:<8} {chan:<5} C        "
-                f"{tc_string(src0, fps)} {tc_string(src0 + c.dur, fps)} "
+                f"{tc_string(src0, fps, df)} {tc_string(src0 + c.dur, fps, df)} "
                 f"{tc_string(c.at, fps)} {tc_string(c.end, fps)}"
             )
             lines.append(f"* FROM CLIP NAME: {c.media.path.name}")
@@ -721,20 +725,23 @@ def otio(tl, stem):
     def track(name, kind, clips):
         kids, at = [], 0
         for c in sorted(clips, key=lambda c: c.at):
-            if c.at < at:
-                continue  # one clip at a time on a track
+            # one clip at a time on a track: one that starts before the last
+            # ends loses its overlapping start (as on the FCPXML main line)
+            cut = max(0, at - c.at)
+            if cut >= c.dur:
+                continue
             if c.at > at:
                 kids.append(_item("Gap.1", "", _range(0, c.at - at, fps)))
             start = (
                 0
                 if c.kind == "still"
-                else float((src_seconds(c, tl.fps) + c.media.info["tc"]) * tl.fps)
+                else float((src_seconds(c, tl.fps) + c.media.info["tc"]) * tl.fps) + cut
             )  # in timeline frames, a fraction when the source frame falls between
             kids.append(
                 _item(
                     "Clip.2",
                     c.name,
-                    _range(start, c.dur, fps),
+                    _range(start, c.dur - cut, fps),
                     media_references={"DEFAULT_MEDIA": ref(c.media)},
                     active_media_reference_key="DEFAULT_MEDIA",
                 )

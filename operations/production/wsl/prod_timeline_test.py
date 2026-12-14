@@ -276,6 +276,30 @@ def unit():
             assert '"value": 0.5' in json.dumps(om), (
                 "OTIO in-point between timeline frames"
             )
+            # OTIO: a clip one frame over the one before keeps the rest of it
+            ov = T.Timeline("ov", 25, 1920, 1080, d / "ov")
+            ov.clip(d / "talk.mp4", 0, 2, at=0, track="V2", kind="video")
+            ov.clip(d / "talk.mp4", 5, 2, at=Fraction(49, 25), track="V2", kind="video")
+            ov.write("o")
+            ot = json.loads((d / "ov" / "timeline" / "o.otio").read_text())
+            v2 = next(x for x in ot["tracks"]["children"] if x["name"] == "V2")[
+                "children"
+            ]
+            assert [round(x["source_range"]["duration"]["value"]) for x in v2] == [
+                50,
+                49,
+            ], v2
+            # EDL: a drop-frame camera keeps drop-frame source timecode
+            fake["df.mov"] = {**fake["talk.mp4"], "fps": Fraction(30000, 1001), "df": True,
+                              "tc": T.tc_seconds("01:00:00;00", Fraction(30000, 1001))}  # fmt: skip
+            (d / "df.mov").write_bytes(b"z")
+            dft = T.Timeline("df", Fraction(30000, 1001), 1920, 1080, d / "dfo")
+            dft.clip(d / "df.mov", 0, 1)
+            dft.write("d")
+            assert (
+                "01:00:00;00 01:00:01;00"
+                in (d / "dfo" / "timeline" / "d.edl").read_text()
+            )
             # a second file of the same name never replaces the first in media/
             (d / "other").mkdir()
             (d / "other" / "hold_1.png").write_bytes(b"y")

@@ -972,6 +972,13 @@ prod relink ~/Desktop/talk1_jumpcut                # after moving a pulled folde
 - `prod handoff` copies the job (APFS clones: instant, no extra space), leaves
   out the job's own working files, writes a README for the receiver and points
   the timelines at the copy. Sending it is still the owner's call.
+- A source of another frame rate (a 60 fps camera in a 30 fps cut) keeps its own
+  in-frame in the FCPXML and the OTIO file. Final Cut 7 XML and EDL count in
+  the cut's frames, so there the in-point is rounded to the nearest one.
+- `timeline/media` (the whole, uncut source files) is never uploaded to R2, so
+  it is not in `prod gallery` or a share link: it stays on WSL and comes to
+  the Mac with `prod pull`. A job brought back with `prod restore` after
+  `prod clean` has its timelines but not that folder.
 - `TIMELINE=0` on a job skips the timeline.
 
 ### Smoother motion and larger video

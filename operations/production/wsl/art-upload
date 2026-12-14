@@ -4,7 +4,8 @@
 #   RCLONE_CONFIG_R2ART_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com
 #   RCLONE_CONFIG_R2ART_ACCESS_KEY_ID=...
 #   RCLONE_CONFIG_R2ART_SECRET_ACCESS_KEY=...
-# Copy only: never deletes anything in R2.
+# Copy only: never deletes anything in R2. A job's timeline/media (links to the whole, uncut source files
+# an editable timeline points at) is never uploaded: it stays on WSL and goes to the Mac with prod pull.
 #   art-upload --list-dirs <folder under ~/art/renders>   folder names in R2 at that path
 #                                                         (prod-run uses it to pick versions)
 set -euo pipefail
@@ -28,6 +29,6 @@ if [ "$list" = 1 ]; then
   "$RCLONE" lsf --dirs-only "r2art:$BUCKET/$rel" 2>/dev/null | sed 's:/$::'
   exit 0
 fi
-"$RCLONE" copy "$dir" "r2art:$BUCKET/$rel" --transfers 8 --stats-one-line --stats 0
+"$RCLONE" copy "$dir" "r2art:$BUCKET/$rel" --exclude "timeline/media/**" --transfers 8 --stats-one-line --stats 0
 echo "uploaded: r2://$BUCKET/$rel"
 "$RCLONE" ls "r2art:$BUCKET/$rel" | sed 's/^/  /'
