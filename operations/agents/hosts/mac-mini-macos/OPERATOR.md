@@ -9,6 +9,12 @@ The owner writes in Thai: reply in Thai, in plain words. Keep replies short:
 lead with the answer, use everyday words instead of technical terms, and
 leave out detail the owner did not ask for. Offer more only if it matters.
 
+Short never means incomplete. When the owner asks several things or sends a
+list, answer every point, in the owner's order (number them to match); if a
+point cannot be answered yet, say so in one line instead of skipping it. When
+summarizing something the owner sent, cover every part of it, not only the
+main one. Before replying, check that nothing the owner asked was left out.
+
 ## Where the knowledge is
 
 | What | Where |
@@ -380,17 +386,40 @@ Claude Code here also runs hook `~/.claude/hooks/session_hooks.py` (hub `infra/s
   request, and a Codex review of the diff with no findings; it looks again just before merging. A change to
   UI files also needs an AI look at its design-floor screenshots (every page at phone and desktop width,
   before and after; a headless Claude Code that may only read): it merges only on `UI OK`, and the
-  alert says the AI looked so you can look afterwards.
+  alert says the AI looked so you can look afterwards. A repo with no website gets an AI read of the code instead: it needs the
+  GitHub topic `library`, no design-floor check, no entry in the hub registry and no deployment, and must be
+  a JavaScript package with no page, server, Storybook or nested package, both before and after the PR.
+  A website with no design-floor check at all is built here instead (one a run; npm projects with a
+  `package-lock.json`): the base and the PR are each installed (`npm ci --ignore-scripts`, which may download),
+  then built and served in a macOS sandbox (writes only in its own folder, cannot read keys or the home folder,
+  no network out but this Mac's localhost and local sockets). Chrome takes the whole page at 390 and 1440 px of
+  the home page, the pages the PR adds, changes or removes as Next.js `app/`/`pages/` routes, and links of the
+  home page, up to 8 in all; it reaches nothing but this Mac. The same AI looks
+  at before and after. A build that fails here, a PR that changes more than 6 such pages, or one that changes a page
+  that cannot be pictured (an address with `[id]`, a loading or error screen) is held. Known limits: a page of
+  another framework is seen only if the home page links to it, and the build and Chrome may reach other services on this Mac's localhost; that is acceptable only
+  because these PRs come from the owner's own agents.
   A branch behind its base is brought up to date; failed CI runs of the pull request are run once more; a
   Vercel build stopped by the account's build limit is built again later (an empty commit); a check that
   fails on the base branch too is named as broken setup. A pull request whose own checks still fail, or
-  whose Codex review found something, gets a fix job (headless Claude Code, at most 2 per PR and 6 a
-  day): it commits a fix in a fresh clone and the job pushes it to that PR's branch only (never main, a
+  whose Codex review found something, or that has a merge conflict, gets a fix job (headless Claude Code,
+  at most 2 per PR, 3 a run and 20 a day: `AUTOFIX_PER_RUN`, `AUTOFIX_PER_DAY`). For a conflict it merges
+  the base in. For a change that the title and description do not cover, it undoes that part, or describes a small, harmless one at the
+  top of the description, which the next review judges and the alert names. Otherwise it commits a fix in a fresh clone and the job pushes it to that PR's branch only (never main, a
   protected branch, `.github/` or `.env` files), then the next run checks and reviews it again. It never
   merges around a failing check: what the fix job cannot fix and the rest come to you in one
   alert (each once a week). A label
   `hold`, `wip` or `do-not-merge`, or WIP / DO NOT MERGE in the title, keeps one open.
-  Look first: `agent_automerge.py --dry-run`. Off: `AUTOMERGE=off`.
+  Look first: `agent_automerge.py --dry-run`. Off: `AUTOMERGE=off`. A check that fails on main too gets an agent pull request that fixes it on main (once a week per check),
+  and once a day a duplicate Vercel project (same repo, its last 2 production deploys failed, no domain of its
+  own, while the real one works) has its Git link removed: reversible, the project is never deleted.
+- Planned roadmap tasks start by themselves: a launchd job (`agent_tasks.py`, `com.bookchaowalit.agent-tasks`,
+  every 2 h; log `~/Library/Logs/agent-tasks.log`; install with `agent_tasks.py --install-schedule`) takes one
+  planned task of `repository-catalog/roadmaps/*.yaml` a run (at most 4 a day), has a headless Claude Code do it
+  on `agents/task-<id>` and opens an agent pull request that the job above merges once it passes. It leaves
+  company repos, tasks that decide for you (classify, archive, pricing, publish, deploy, domains, keys, legal,
+  outreach) and repos with 3 agent pull requests open. Look first: `agent_tasks.py --dry-run`. Off:
+  `AGENT_TASKS=off`.
 - Checks that only shape how work is done (long job, PR check, done check) soften themselves: when
   60% or more of at least 5 stops in 14 days were sent again anyway, that check is off for 28 days and
   one alert names it. The money, sending, key, company, delete and commit checks never soften.

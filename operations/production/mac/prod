@@ -155,7 +155,8 @@
 #                                          video, SEO details) and a newsletter from what is said in a
 #                                          video or recording; a pushed <name>.txt script is used as
 #                                          said (TEXT_LANG=th, BRIEF, TONE, LENGTH=short|medium|long,
-#                                          KIND=both|article|newsletter, WITH_PICTURES=1)
+#                                          KIND=both|article|newsletter, WITH_PICTURES=1,
+#                                          SHOP=<clipshop shop> or FIX='heard=right,..' fix misheard words)
 #   prod textcut <project> <name>_text.txt... [PAD=0.08] [--first|--night|--at HH:MM]
 #                                          cut the video to match its edited text from
 #                                          prod ai text: checks the file first, then job

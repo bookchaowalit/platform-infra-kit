@@ -27,6 +27,11 @@ Settings (prod ai article <project> KEY=VALUE):
   KIND=both       article, newsletter or both
   WITH_PICTURES=1 pictures from the video in the article (0: none)
   SUB_LANG=auto   language spoken; MODEL=large-v3 (Whisper)
+  SHOP=<name>     fix misheard words with the shop's word list
+                  ~/art/clipshop/<name>/fixes.txt (the one clipshop live keeps)
+  FIX='a=b,...'   more fixes, heard=right; a pushed fixes.txt is used too
+Word fixes are lines heard=right, the longest tried first. They are made in what
+was heard before the model writes, and again in what it wrote.
 """
 
 import gc
@@ -113,6 +118,42 @@ def settings():
         "pictures": env_int("WITH_PICTURES", 1, range(2)),
         "spoken": os.environ.get("SUB_LANG", "auto"),
     }
+
+
+def word_fixes(src):
+    """{heard: right} from SHOP's word list, a pushed fixes.txt and FIX=."""
+    lists = []
+    shop = os.environ.get("SHOP", "").strip()
+    if shop:
+        if not re.fullmatch(r"[A-Za-z0-9._-]+", shop) or shop.startswith("."):
+            sys.exit(f"SHOP: letters, digits, . _ - only: {shop}")
+        p = pathlib.Path.home() / "art" / "clipshop" / shop / "fixes.txt"
+        if not p.is_file():
+            sys.exit(f"SHOP={shop}: no word list at {p}")
+        lists.append(p)
+    src = pathlib.Path(src)
+    pushed = (src if src.is_dir() else src.parent) / "fixes.txt"
+    if pushed.is_file():
+        lists.append(pushed)
+    lines = [ln for p in lists for ln in p.read_text(encoding="utf-8").splitlines()]
+    lines += os.environ.get("FIX", "").split(",")
+    fixes = {}
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        heard, right = (x.strip() for x in line.split("=", 1))
+        if heard and heard != right:
+            fixes[heard] = right
+    return fixes
+
+
+def fix_words(text, fixes):
+    """Each heard word as the right one, longest first, in one pass."""
+    if not fixes or not text:
+        return text
+    pattern = "|".join(re.escape(w) for w in sorted(fixes, key=len, reverse=True))
+    return re.sub(pattern, lambda m: fixes[m.group(0)], text)
 
 
 def listen(files, s, durs):
@@ -271,6 +312,12 @@ def article(src, out):
     files = inputs(src, VIDEO | AUDIO)
     durs = {f: duration(f) for f in files}
     heard = listen(files, s, durs)
+    fixes = word_fixes(src)
+    if fixes:
+        heard = {
+            f: [(a, b, fix_words(t, fixes)) for a, b, t in v] for f, v in heard.items()
+        }
+        print(f"word fixes: {len(fixes)}", flush=True)
     if not any(heard.get(f) for f in files):
         sys.exit(
             "nothing said in any file: push a video with speech, or its script as <name>.txt"
@@ -287,7 +334,8 @@ def article(src, out):
     report = [
         "prod ai article: a blog article and a newsletter from what is said",
         f"settings: TEXT_LANG={s['lang']} TONE={s['tone']} LENGTH={s['words']} words KIND={s['kind']}"
-        + (f" BRIEF='{s['brief']}'" if s["brief"] else ""),
+        + (f" BRIEF='{s['brief']}'" if s["brief"] else "")
+        + (f" word fixes: {len(fixes)}" if fixes else ""),
         "",
     ]
     done = 0
@@ -328,6 +376,7 @@ def article(src, out):
         )  # fmt: skip
         # always written: the newsletter is made from it too
         md = tidy_md(ask(tok, model, prompt, int(s["words"] * 2.5) + 300))
+        md = fix_words(md, fixes)
         mail = ""
         title = md.splitlines()[0].lstrip("# ").strip()
         if s["kind"] in ("article", "both"):
@@ -372,6 +421,7 @@ def article(src, out):
                 700,
             ).strip()
             mail = re.sub(r"^```\w*\s*\n|\n```\s*$", "", mail).strip()
+            mail = fix_words(mail, fixes)
             (out / f"{f.stem}_newsletter.txt").write_text(mail + "\n", encoding="utf-8")
             report += ["-- newsletter", mail]
         odd = numbers_not_said(md + "\n" + mail, said + " " + s["brief"])
