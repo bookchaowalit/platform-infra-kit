@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import itertools
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -60,7 +61,10 @@ def photoedit_sec(v):
 class SrtPhrase(unittest.TestCase):
     def test_one_caption_per_phrase_spelled_from_script(self):
         cues = parse(run(HEARD, SCRIPT))
-        self.assertEqual([c[2] for c in cues], ["ผิวหมอง", "แต่งหน้าไม่ติด", "เซรั่มตัวนี้", "ช่วยได้", "กดตะกร้าเลย"])
+        self.assertEqual(
+            [c[2] for c in cues],
+            ["ผิวหมอง", "แต่งหน้าไม่ติด", "เซรั่มตัวนี้", "ช่วยได้", "กดตะกร้าเลย"],
+        )
 
     def test_times_follow_whisper_in_order(self):
         cues = parse(run(HEARD, SCRIPT))
@@ -68,7 +72,7 @@ class SrtPhrase(unittest.TestCase):
         self.assertAlmostEqual(cues[2][0], 2.0, delta=0.15)
         self.assertAlmostEqual(cues[4][0], 4.0, delta=0.15)
         self.assertAlmostEqual(cues[-1][1], 5.0, places=2)
-        for prev, cur in zip(cues, cues[1:]):
+        for prev, cur in itertools.pairwise(cues):
             self.assertLessEqual(prev[0], cur[0])
         for a, b, _ in cues:
             self.assertGreaterEqual(b - a, 0.35 - 1e-6)
@@ -77,7 +81,9 @@ class SrtPhrase(unittest.TestCase):
 class PhotoEditPlan(unittest.TestCase):
     def test_line_starts_from_first_phrase_of_each_line(self):
         cues = parse(run(HEARD, SCRIPT))
-        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as f:
+        with tempfile.NamedTemporaryFile(
+            "w", suffix=".txt", delete=False, encoding="utf-8"
+        ) as f:
             f.write(SCRIPT)
         try:
             starts = photoedit.line_starts(f.name, cues, 0.25)

@@ -21,12 +21,12 @@ follows them, not that it sells: compare with views once clips are posted.
 """
 
 import json
-import math
 import os
 import re
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -39,8 +39,20 @@ OUR_BANDS = [(180, 440), (1180, 1640)]
 
 
 def ffprobe_dur(p):
-    return float(subprocess.check_output(
-        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", p]))
+    return float(
+        subprocess.check_output(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "csv=p=0",
+                p,
+            ]
+        )
+    )
 
 
 def step(v, table):
@@ -66,15 +78,37 @@ def hook_score(hook):
 
 def clarity(clip, script):
     from faster_whisper import WhisperModel
+
     tmp = tempfile.mktemp(suffix=".wav")
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", clip, "-ac", "1", "-ar", "16000", tmp], check=True)
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-loglevel",
+            "error",
+            "-y",
+            "-i",
+            clip,
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            tmp,
+        ],
+        check=True,
+    )
     root = f"{HOME}/.cache/prod/models/whisper"
     try:
-        model = WhisperModel("large-v3", device="cuda", compute_type="float16", download_root=root)
-    except Exception:  # GPU busy with a render: slower on the CPU
-        model = WhisperModel("large-v3", device="cpu", compute_type="int8", download_root=root)
+        model = WhisperModel(
+            "large-v3", device="cuda", compute_type="float16", download_root=root
+        )
+    except Exception:  # noqa: BLE001  GPU busy with a render (any CUDA error): slower on the CPU
+        model = WhisperModel(
+            "large-v3", device="cpu", compute_type="int8", download_root=root
+        )
     _, pcm = wavfile.read(tmp)  # give Whisper the samples (its own decoder fails here)
-    segs, _ = model.transcribe(pcm.astype(np.float32) / 32768, language="th", beam_size=5)
+    segs, _ = model.transcribe(
+        pcm.astype(np.float32) / 32768, language="th", beam_size=5
+    )
     heard = "".join(s.text for s in segs)
     os.remove(tmp)
     a = re.sub(r"[\s!?.,]", "", script)
@@ -87,7 +121,11 @@ def clarity(clip, script):
             cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
         prev = cur
     cer = prev[-1] / max(1, len(a))
-    return step(cer, [(0.06, 5), (0.12, 4), (0.2, 3), (0.35, 2), (9, 1)]), round(cer, 3), heard
+    return (
+        step(cer, [(0.06, 5), (0.12, 4), (0.2, 3), (0.35, 2), (9, 1)]),
+        round(cer, 3),
+        heard,
+    )
 
 
 def pitch_semitones(wav):
@@ -95,15 +133,15 @@ def pitch_semitones(wav):
     x = x.astype(np.float32)
     if x.ndim > 1:
         x = x.mean(axis=1)
-    x /= (np.abs(x).max() + 1e-9)
+    x /= np.abs(x).max() + 1e-9
     win, hop = int(0.04 * sr), int(0.01 * sr)
     lo, hi = int(sr / 400), int(sr / 70)
     f0 = []
     for s in range(0, len(x) - win, hop):
-        fr = x[s:s + win] - x[s:s + win].mean()
-        if np.sqrt((fr ** 2).mean()) < 0.03:
+        fr = x[s : s + win] - x[s : s + win].mean()
+        if np.sqrt((fr**2).mean()) < 0.03:
             continue
-        ac = np.correlate(fr, fr, "full")[win - 1:]
+        ac = np.correlate(fr, fr, "full")[win - 1 :]
         if ac[0] <= 0:
             continue
         lag = lo + int(np.argmax(ac[lo:hi]))
@@ -122,6 +160,7 @@ def liveliness_score(st):
 
 def pace(wav, script):
     from pythainlp.tokenize import syllable_tokenize
+
     words = re.sub(r"[^\u0E00-\u0E7Fa-zA-Z0-9]", "", script)
     syl = len(syllable_tokenize(words, engine="dict"))
     sr, x = wavfile.read(wav)
@@ -129,7 +168,7 @@ def pace(wav, script):
     if x.ndim > 1:
         x = x.mean(axis=1)
     hop = int(0.02 * sr)
-    env = np.array([x[i:i + hop].mean() for i in range(0, len(x) - hop, hop)])
+    env = np.array([x[i : i + hop].mean() for i in range(0, len(x) - hop, hop)])
     speech = (env > env.max() * 0.05).sum() * 0.02  # seconds with sound
     rate = syl / max(0.5, speech)
     s = 5 if 5 <= rate <= 7 else 4 if 4.2 <= rate <= 7.8 else 3 if rate <= 8.5 else 2
@@ -152,11 +191,25 @@ def frames(clip, fps=4):
 
 def cuts(clip, dur):
     out = subprocess.run(
-        ["ffmpeg", "-i", clip, "-vf", "select='gt(scene,0.25)',showinfo", "-f", "null", "-"],
-        capture_output=True, text=True).stderr
+        [
+            "ffmpeg",
+            "-i",
+            clip,
+            "-vf",
+            "select='gt(scene,0.25)',showinfo",
+            "-f",
+            "null",
+            "-",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stderr
     n = out.count("pts_time:")
     rate = n / dur
-    return step(rate, [(0.15, 1), (0.3, 2), (0.5, 3), (0.6, 4), (1.3, 5), (1.8, 4), (99, 3)]), round(rate, 2)
+    return step(
+        rate, [(0.15, 1), (0.3, 2), (0.5, 3), (0.6, 4), (1.3, 5), (1.8, 4), (99, 3)]
+    ), round(rate, 2)
 
 
 def sharpness(fs):
@@ -188,26 +241,45 @@ def clean(fs):
             hits += 1
             break  # count frames, not boxes
     share = hits / max(1, len(fs[::2]))
-    return step(share, [(0.05, 5), (0.15, 4), (0.3, 3), (0.5, 2), (9, 1)]), round(share, 2)
+    return step(share, [(0.05, 5), (0.15, 4), (0.3, 3), (0.5, 2), (9, 1)]), round(
+        share, 2
+    )
 
 
 def loudness(clip):
-    out = subprocess.run(["ffmpeg", "-i", clip, "-af", "ebur128", "-f", "null", "-"],
-                         capture_output=True, text=True).stderr
+    out = subprocess.run(
+        ["ffmpeg", "-i", clip, "-af", "ebur128", "-f", "null", "-"],
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stderr
     m = re.findall(r"I:\s+(-?[\d.]+) LUFS", out)
     lufs = float(m[-1]) if m else -99
     return step(abs(lufs + 14), [(1, 5), (2, 4), (3, 3), (5, 2), (99, 1)]), lufs
 
 
-WEIGHTS = {"length": 1, "hook": 1, "clarity": 2, "liveliness": 2, "pace": 1,
-           "cuts": 1, "sharpness": 1, "clean": 1, "loudness": 1}
+WEIGHTS = {
+    "length": 1,
+    "hook": 1,
+    "clarity": 2,
+    "liveliness": 2,
+    "pace": 1,
+    "cuts": 1,
+    "sharpness": 1,
+    "clean": 1,
+    "loudness": 1,
+}
 
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     clip, voice, script_p = args[:3]
-    hook = open(args[3], encoding="utf-8").read().strip() if len(args) > 3 and os.path.exists(args[3]) else ""
-    script = open(script_p, encoding="utf-8").read()
+    hook = (
+        Path(args[3]).read_text(encoding="utf-8").strip()
+        if len(args) > 3 and os.path.exists(args[3])
+        else ""
+    )
+    script = Path(script_p).read_text(encoding="utf-8")
     dur = ffprobe_dur(clip)
     fs = frames(clip)
     r = {}
@@ -225,7 +297,12 @@ def main():
     total = sum(WEIGHTS[k] * r[k][0] for k in r) / sum(WEIGHTS.values()) * 20
     weakest = min(r[k][0] for k in r if k != "clean")
     total = min(total, 40 + 20 * weakest)  # one broken part caps the clip
-    res = {"clip": os.path.basename(clip), "score": round(total), "parts": r, "heard": heard}
+    res = {
+        "clip": os.path.basename(clip),
+        "score": round(total),
+        "parts": r,
+        "heard": heard,
+    }
     if "--json" in sys.argv:
         print(json.dumps(res, ensure_ascii=False))
     else:

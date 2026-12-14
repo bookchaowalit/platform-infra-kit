@@ -14,6 +14,7 @@ import argparse
 import os
 import subprocess
 import tempfile
+from pathlib import Path
 
 W, H, FPS = 1080, 1920, 30
 FONT = "Noto Sans Thai"
@@ -25,7 +26,16 @@ def run(cmd):
 
 def duration(path):
     out = subprocess.check_output(
-        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path]
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "csv=p=0",
+            path,
+        ]
     )
     return float(out)
 
@@ -42,8 +52,27 @@ def shot(pic, out, secs, zoom, fx, fy, drift):
         f"zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s={W}x{H}:fps={FPS},"
         "eq=contrast=1.06:saturation=1.12,format=yuv420p"
     )
-    run(["ffmpeg", "-loglevel", "error", "-y", "-i", pic, "-vf", vf, "-frames:v", str(frames),
-         "-c:v", "libx264", "-crf", "16", "-preset", "veryfast", out])
+    run(
+        [
+            "ffmpeg",
+            "-loglevel",
+            "error",
+            "-y",
+            "-i",
+            pic,
+            "-vf",
+            vf,
+            "-frames:v",
+            str(frames),
+            "-c:v",
+            "libx264",
+            "-crf",
+            "16",
+            "-preset",
+            "veryfast",
+            out,
+        ]
+    )
 
 
 def plan(pics, total, starts):
@@ -57,7 +86,16 @@ def plan(pics, total, starts):
         n = max(1, round((b - a) / 1.2))
         for i in range(n):
             zoom, fx, fy = views[(i + k // len(pics)) % len(views)]
-            shots.append((pics[k % len(pics)], (b - a) / n, zoom, fx, fy, 0.0025 if i % 2 else 0.0015))
+            shots.append(
+                (
+                    pics[k % len(pics)],
+                    (b - a) / n,
+                    zoom,
+                    fx,
+                    fy,
+                    0.0025 if i % 2 else 0.0015,
+                )
+            )
     return shots
 
 
@@ -80,14 +118,17 @@ def ass_time(s):
 
 def read_srt(path):
     import re
+
     cues = []
-    for block in re.split(r"\n\s*\n", open(path, encoding="utf-8").read().strip()):
+    for block in re.split(r"\n\s*\n", Path(path).read_text(encoding="utf-8").strip()):
         lines = block.strip().splitlines()
         if len(lines) >= 3 and "-->" in lines[1]:
             a, b = [x.strip().replace(",", ".") for x in lines[1].split("-->")]
+
             def sec(v):
                 h, m, s = v.split(":")
                 return int(h) * 3600 + int(m) * 60 + float(s)
+
             cues.append((sec(a), sec(b), " ".join(lines[2:])))
     return cues
 
@@ -95,31 +136,49 @@ def read_srt(path):
 def ass_file(path, total, hook, cta, cues, offset):
     # colours are &HAABBGGRR
     lines = [
-        "[Script Info]", "ScriptType: v4.00+", f"PlayResX: {W}", f"PlayResY: {H}", "",
+        "[Script Info]",
+        "ScriptType: v4.00+",
+        f"PlayResX: {W}",
+        f"PlayResY: {H}",
+        "",
         "[V4+ Styles]",
-        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, "
-        "BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, "
-        "BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+        (
+            "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, "
+            "BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, "
+            "BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding"
+        ),
         f"Style: Hook,{FONT},96,&H00FFFFFF,&H00FFFFFF,&H001E1EE6,&H001E1EE6,1,0,0,0,100,100,0,0,3,18,0,8,70,70,260,0",
         f"Style: Cap,{FONT},108,&H00FFFFFF,&H0000E6FF,&H00000000,&H90000000,1,0,0,0,100,100,0,0,1,9,3,2,70,70,560,0",
         f"Style: Cta,{FONT},92,&H00101010,&H00101010,&H0000D7FF,&H0000D7FF,1,0,0,0,100,100,0,0,3,20,0,2,70,70,330,0",
-        "", "[Events]",
+        "",
+        "[Events]",
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ]
     pop = r"{\fscx70\fscy70\t(0,120,\fscx104\fscy104)\t(120,200,\fscx100\fscy100)}"
     if hook:
-        lines.append(f"Dialogue: 1,{ass_time(0)},{ass_time(2.6)},Hook,,0,0,0,,{pop}{hook}")
+        lines.append(
+            f"Dialogue: 1,{ass_time(0)},{ass_time(2.6)},Hook,,0,0,0,,{pop}{hook}"
+        )
     cta_start = max(0.0, total - 2.2)
     for a, b, text in cues:
         a, b = a + offset, min(b + offset, cta_start if cta else total)
         if b - a > 0.1:
             # first word of each phrase in yellow, like hand-made TikTok captions
             head, _, rest = text.partition(" ")
-            styled = r"{\c&H0000E6FF&}" + head + r"{\c&H00FFFFFF&}" + (" " + rest if rest else "")
-            lines.append(f"Dialogue: 0,{ass_time(a)},{ass_time(b)},Cap,,0,0,0,,{pop}{styled}")
+            styled = (
+                r"{\c&H0000E6FF&}"
+                + head
+                + r"{\c&H00FFFFFF&}"
+                + (" " + rest if rest else "")
+            )
+            lines.append(
+                f"Dialogue: 0,{ass_time(a)},{ass_time(b)},Cap,,0,0,0,,{pop}{styled}"
+            )
     if cta:
-        lines.append(f"Dialogue: 1,{ass_time(cta_start)},{ass_time(total)},Cta,,0,0,0,,{pop}{cta}")
-    open(path, "w", encoding="utf-8").write("\n".join(lines) + "\n")
+        lines.append(
+            f"Dialogue: 1,{ass_time(cta_start)},{ass_time(total)},Cta,,0,0,0,,{pop}{cta}"
+        )
+    Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def main():
@@ -147,8 +206,23 @@ def main():
     with open(os.path.join(tmp, "list.txt"), "w") as f:
         f.writelines(f"file '{p}'\n" for p in parts)
     video = os.path.join(tmp, "video.mp4")
-    run(["ffmpeg", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0",
-         "-i", os.path.join(tmp, "list.txt"), "-c", "copy", video])
+    run(
+        [
+            "ffmpeg",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+            os.path.join(tmp, "list.txt"),
+            "-c",
+            "copy",
+            video,
+        ]
+    )
 
     ass = os.path.join(tmp, "text.ass")
     ass_file(ass, total, a.hook, a.cta, cues, lead)
@@ -166,10 +240,36 @@ def main():
     else:
         audio = f"[1:a]adelay={ms}|{ms},apad,loudnorm=I=-14:TP=-1.5[a]"
     ass_esc = ass.replace(":", r"\:")
-    run(["ffmpeg", "-loglevel", "error", "-y", *inputs, "-filter_complex",
-         f"[0:v]ass='{ass_esc}'[vo];{audio}", "-map", "[vo]", "-map", "[a]",
-         "-t", str(total), "-c:v", "libx264", "-crf", "19", "-preset", "medium",
-         "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", a.out])
+    run(
+        [
+            "ffmpeg",
+            "-loglevel",
+            "error",
+            "-y",
+            *inputs,
+            "-filter_complex",
+            f"[0:v]ass='{ass_esc}'[vo];{audio}",
+            "-map",
+            "[vo]",
+            "-map",
+            "[a]",
+            "-t",
+            str(total),
+            "-c:v",
+            "libx264",
+            "-crf",
+            "19",
+            "-preset",
+            "medium",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-movflags",
+            "+faststart",
+            a.out,
+        ]
+    )
     print(a.out)
 
 

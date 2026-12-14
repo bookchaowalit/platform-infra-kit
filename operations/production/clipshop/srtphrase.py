@@ -12,6 +12,7 @@ spreading each Whisper cue evenly over its letters.
 import difflib
 import re
 import sys
+from pathlib import Path
 
 
 def sec(v):
@@ -26,7 +27,9 @@ def stamp(t):
 
 def main():
     cues = []
-    for block in re.split(r"\n\s*\n", open(sys.argv[1], encoding="utf-8").read().strip()):
+    for block in re.split(
+        r"\n\s*\n", Path(sys.argv[1]).read_text(encoding="utf-8").strip()
+    ):
         lines = block.strip().splitlines()
         if len(lines) >= 3 and "-->" in lines[1]:
             a, b = lines[1].split("-->")
@@ -38,7 +41,9 @@ def main():
         heard += text
     times.append(cues[-1][1] if cues else 0.0)
 
-    phrases = [p for p in re.split(r"\s+", open(sys.argv[2], encoding="utf-8").read()) if p]
+    phrases = [
+        p for p in re.split(r"\s+", Path(sys.argv[2]).read_text(encoding="utf-8")) if p
+    ]
     script = "".join(phrases)
     # time of each script letter, from the heard letter it lines up with
     at = [None] * (len(script) + 1)
