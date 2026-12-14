@@ -551,7 +551,10 @@ HOOK
     fi
     job="$job2"
     mkdir -p "$LOCAL/$job"
-    rsync -ah --progress "$HOST:art/renders/$job/" "$LOCAL/$job/"
+    rm -f "$LOCAL/$job/.pulled"
+    rsync -ah --progress "$HOST:art/renders/$job/" "$LOCAL/$job/" \
+      || { echo "the pull of $job stopped: run prod pull $job again" >&2; exit 1; }
+    touch "$LOCAL/$job/.pulled"   # whole: handoff uses it as it is
     relink "$LOCAL/$job"
     echo "pulled to $LOCAL/$job"
     ls -lh "$LOCAL/$job"
@@ -568,8 +571,8 @@ HOOK
     [ -n "$job" ] || job="$(latest)"
     check_job "$job"
     job="$(ssh "$HOST" "~/.local/bin/prod-versions --resolve $job" 2>/dev/null || printf '%s' "$job")"
-    [ -d "$LOCAL/$job" ] || "$0" pull "$job" </dev/null >/dev/null
-    [ -d "$LOCAL/$job" ] || { echo "could not pull $job" >&2; exit 1; }
+    [ -f "$LOCAL/$job/.pulled" ] || "$0" pull "$job" </dev/null >/dev/null
+    [ -f "$LOCAL/$job/.pulled" ] || { echo "could not pull $job" >&2; exit 1; }
     name="$(printf '%s' "$job" | tr '/' '+')"   # + is never in a job name: two jobs never share a package
     dest="$LOCAL/handoff/$name"
     [ ! -e "$dest" ] || mv "$dest" "$dest.old-$(date +%Y%m%d%H%M%S)"   # an earlier package is kept

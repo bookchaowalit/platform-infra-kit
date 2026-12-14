@@ -287,6 +287,17 @@ def unit():
             tail = T.Timeline("tail", 25, 1920, 1080, d / "tail")
             assert tail.clip(d / "cam.mp4", 9, 3, kind="audio", track="A1").dur == 75
             assert tail.clip(d / "cam.mp4", 9, 3, kind="video", track="V1").dur == 25
+            # two 29.97 fps frames, as ffprobe rounds them, are still two frames
+            fake["ntsc.mp4"] = dict(fake["fast.mp4"], fps=Fraction(30000, 1001),
+                                    duration=Fraction("0.066733"))  # fmt: skip
+            (d / "ntsc.mp4").write_bytes(b"x")
+            nt = T.Timeline("nt", Fraction(30000, 1001), 1920, 1080, d / "nt")
+            assert nt.clip(d / "ntsc.mp4", 0, 1).dur == 2
+            # the source is declared as long as its sound
+            tail.write("t")
+            assert (
+                'duration="12s"' in (d / "tail" / "timeline" / "t.fcpxml").read_text()
+            )
             # OTIO: a clip one frame over the one before keeps the rest of it
             ov = T.Timeline("ov", 25, 1920, 1080, d / "ov")
             ov.clip(d / "talk.mp4", 0, 2, at=0, track="V2", kind="video")

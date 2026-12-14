@@ -103,6 +103,11 @@ def probe(path):
     return info
 
 
+def span(info):
+    """How long a source lasts, its sound included (it may run past the picture)."""
+    return max(info["duration"], info.get("audio_duration", info["duration"]))
+
+
 def tc_seconds(tc, fps):
     """A file's start timecode (HH:MM:SS:FF, ; for drop frame) in seconds."""
     try:
@@ -230,8 +235,13 @@ class Timeline:
         if start < 0:  # the source starts later than the cut: the gap stays empty
             at_f, n, start, exact = at_f - start, n + start, 0, Fraction(0)
         if kind != "still":  # not past the end of the source, from the exact in-point
-            end = m.info.get("audio_duration", m.info["duration"]) if kind == "audio" else m.info["duration"]
-            room = math.floor((end - exact) * self.fps)
+            end = (
+                m.info.get("audio_duration", m.info["duration"])
+                if kind == "audio"
+                else m.info["duration"]
+            )
+            # (a probe's length is rounded to microseconds: a thousandth of a frame of slack)
+            room = math.floor((end - exact) * self.fps + Fraction(1, 1000))
             n = min(n, room)
         if n <= 0:
             return None
@@ -358,7 +368,7 @@ def fcpxml(tl, stem):
             attrs.append(f'format="{fid}"')
         n += 1
         ids[m.key] = f"r{n}"
-        dur = "0s" if i["still"] else rts(i["duration"])
+        dur = "0s" if i["still"] else rts(span(i))
         attrs += [f'start="{rts(i["tc"])}"', f'duration="{dur}"']
         attrs.append(f'hasVideo="{1 if i["video"] else 0}"')
         if i["video"]:
@@ -521,7 +531,7 @@ def xmeml(tl, stem):
         i = m.info
         frate = _rate(i["fps"]) if i.get("fps") else seq_rate
         ffps = i.get("fps") or fps
-        dur = 1 if i["still"] else max(1, round(i["duration"] * ffps))
+        dur = 1 if i["still"] else max(1, round(span(i) * ffps))
         media = ""
         if i["video"]:
             media += (
@@ -555,7 +565,7 @@ def xmeml(tl, stem):
         if c.kind == "still":
             src_dur, cin = max(c.dur, 1), 0
         else:
-            src_dur = max(1, round(c.media.info["duration"] * fps))
+            src_dur = max(1, round(span(c.media.info) * fps))
             cin = c.src_in
         return (
             f'<clipitem id="clipitem-{n}"><name>{escape(c.name)}</name>'
@@ -719,7 +729,7 @@ def otio(tl, stem):
         avail = None
         if not i["still"]:
             tcf = float(i["tc"] * tl.fps)
-            avail = _range(tcf, float(i["duration"] * tl.fps), fps)
+            avail = _range(tcf, float(span(i) * tl.fps), fps)
         return {
             "OTIO_SCHEMA": "ExternalReference.1",
             "metadata": {},
