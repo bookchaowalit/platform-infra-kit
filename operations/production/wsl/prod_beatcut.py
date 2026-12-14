@@ -37,6 +37,7 @@ Settings (prod ai beatcut <project> KEY=VALUE):
 import itertools
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -432,6 +433,9 @@ def beat_timeline(name, framed, music, begin, length, times, phase, fps, w, h, s
     tl = Timeline(f"{name}_beatcut", fps, w, h, out, conform)
     at = 0
     holds = {}  # (source, from) -> its last frame as a still
+    # made outside timeline/media: the timeline links each one in under a name
+    # no source uses (a source may itself be called hold_1.png)
+    hold_dir = pathlib.Path(tempfile.mkdtemp(prefix="beatcut-hold-"))
     for _a, _d, so, frm, n in framed:
         kind = "still" if so.picture else "video"
         frm = max(0, frm)  # as the render: a negative from starts at 0
@@ -444,8 +448,7 @@ def beat_timeline(name, framed, music, begin, length, times, phase, fps, w, h, s
             # the picture, so audio running longer never leaves it empty)
             key = (so.f.resolve(), frm)
             if key not in holds:
-                hold = tl.out / "timeline" / "media" / f"hold_{len(holds) + 1}.png"
-                hold.unlink(missing_ok=True)
+                hold = hold_dir / f"hold_{len(holds) + 1}.png"
                 try:
                     run(["-ss", f"{frm:.3f}", "-i", str(so.f), "-map", "0:v:0",
                          "-update", "1", str(hold)])  # fmt: skip
@@ -460,7 +463,10 @@ def beat_timeline(name, framed, music, begin, length, times, phase, fps, w, h, s
     for k, t in enumerate(times[phase::4], 1):
         if begin <= t < begin + length:
             tl.marker(t - begin, f"bar {k}")
-    return tl.write()
+    try:
+        return tl.write()
+    finally:
+        shutil.rmtree(hold_dir, ignore_errors=True)  # the timeline has its own links
 
 
 def beatcut(src, out):

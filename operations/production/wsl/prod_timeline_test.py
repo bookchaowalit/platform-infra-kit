@@ -9,6 +9,7 @@ KEEP=<dir>                                keep the files there
 
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -204,9 +205,21 @@ def unit():
                      "rate": 48000, "duration": Fraction(30), "tc": Fraction(0)},
         "logo.png": {"still": True, "video": True, "audio": False, "w": 500, "h": 500,
                      "fps": None, "duration": Fraction(0), "tc": Fraction(0)},
+        "fast.mp4": {"still": False, "video": True, "audio": False, "w": 1920, "h": 1080,
+                     "fps": Fraction(60), "duration": Fraction(10), "tc": Fraction(0)},
+        "hold_1.png": {"still": True, "video": True, "audio": False, "w": 500, "h": 500,
+                       "fps": None, "duration": Fraction(0), "tc": Fraction(0)},
     }  # fmt: skip
     real_probe = T.probe
-    T.probe = lambda p: dict(fake[pathlib.Path(p).name])
+
+    # (a copy linked in under a new name, hold_1_2.png, has its source facts)
+    def fake_probe(path):
+        name = pathlib.Path(path).name
+        return dict(
+            fake.get(name) or fake[re.sub(r"_[0-9]+(\.[a-z0-9]+)$", r"\1", name)]
+        )
+
+    T.probe = fake_probe
     try:
         with tempfile.TemporaryDirectory() as tmp:
             d = pathlib.Path(tmp)
@@ -253,6 +266,26 @@ def unit():
                 107892 * 1001, 30000
             )
             assert T.rt(3, Fraction(30000, 1001)) == "1001/10000s"
+            # a 60 fps source in a 30 fps cut keeps its own in-frame (the 2nd)
+            mix = T.Timeline("mix", 30, 1920, 1080, d / "mix")
+            mix.clip(d / "fast.mp4", Fraction(1, 60), 1)
+            mix.write("m")
+            mdir = d / "mix" / "timeline"
+            assert 'start="1/60s"' in (mdir / "m.fcpxml").read_text(), "exact in-point"
+            om = json.loads((mdir / "m.otio").read_text())
+            assert '"value": 0.5' in json.dumps(om), (
+                "OTIO in-point between timeline frames"
+            )
+            # a second file of the same name never replaces the first in media/
+            (d / "other").mkdir()
+            (d / "other" / "hold_1.png").write_bytes(b"y")
+            two = T.Timeline("two", 25, 1920, 1080, d / "two")
+            a = two.clip(d / "hold_1.png", 0, 1)
+            b = two.clip(d / "other" / "hold_1.png", 0, 1, at=1)
+            assert a.media.path != b.media.path and a.media.path.read_bytes() == b"x", (
+                a.media.path,
+                b.media.path,
+            )
             os.environ["TIMELINE"] = "0"
             assert (
                 T.Timeline("off", 25, 1, 1, d / "off").clip(d / "talk.mp4", 0, 1)

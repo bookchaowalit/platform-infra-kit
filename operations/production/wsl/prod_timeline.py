@@ -127,10 +127,15 @@ class Media:
 
 
 class Clip:
-    def __init__(self, media, track, at, src_in, dur, kind, name):
+    def __init__(self, media, track, at, src_in, dur, kind, name, src_s=None):
         self.media, self.track = media, track
         self.at, self.src_in, self.dur = at, src_in, dur  # timeline frames
         self.kind, self.name = kind, name
+        # the in-point in seconds on the source's own frame grid: a source of
+        # another rate (60 fps in a 30 fps cut) can start between timeline
+        # frames. FCPXML and OTIO keep it; Final Cut 7 XML and EDL count in
+        # timeline frames, so they round it (a limit of those formats).
+        self.src_s = src_s
 
     @property
     def end(self):
@@ -204,20 +209,26 @@ class Timeline:
         if kind in ("av", "video", "still") and not m.info["video"]:
             kind = "audio"
         n = self.frames(dur)
-        start = 0 if kind == "still" else self.frames(src_in)
+        exact = Fraction(0)
+        if kind != "still":
+            exact = Fraction(src_in).limit_denominator(10_000_000)
+            sfps = m.info.get("fps") if kind != "audio" else None
+            if sfps:  # on one of the source's own frames
+                exact = Fraction(round(exact * sfps)) / sfps
+        start = self.frames(exact)
         if at is None:
             on = [c.end for c in self.clips if c.track == track]
             at_f = max(on, default=0)
         else:
             at_f = self.frames(at)
         if start < 0:  # the source starts later than the cut: the gap stays empty
-            at_f, n, start = at_f - start, n + start, 0
+            at_f, n, start, exact = at_f - start, n + start, 0, Fraction(0)
         if kind != "still":  # not past the end of the source
             room = self.frames(m.info["duration"]) - start
             n = min(n, room)
         if n <= 0:
             return None
-        c = Clip(m, track, at_f, start, n, kind, name or m.path.stem)
+        c = Clip(m, track, at_f, start, n, kind, name or m.path.stem, exact)
         self.clips.append(c)
         return c
 
@@ -292,6 +303,11 @@ def rt(frames, fps):
     )
 
 
+def src_seconds(c, fps):
+    """A clip's in-point in seconds: exact when known, else its timeline frame."""
+    return Fraction(c.src_in) / fps if c.src_s is None else Fraction(c.src_s)
+
+
 def rts(seconds):
     t = Fraction(seconds).limit_denominator(1_000_000)
     if t == 0:
@@ -355,7 +371,7 @@ def fcpxml(tl, stem):
 
     def src_start(c):
         """Where the clip starts in its asset's own time (the timecode + in)."""
-        return Fraction(c.src_in) / fps + c.media.info["tc"]
+        return src_seconds(c, fps) + c.media.info["tc"]
 
     def attrs_of(c, offset):
         """offset: a FCPXML time already formatted."""
@@ -394,6 +410,8 @@ def fcpxml(tl, stem):
     for c in tl.on_track("V1"):
         if c.at < at:  # overlap on V1: the later clip starts where the other ends
             cut = at - c.at
+            if c.kind != "still":
+                c.src_s = src_seconds(c, fps) + Fraction(cut) / fps
             c.at, c.src_in, c.dur = (
                 at,
                 c.src_in + (0 if c.kind == "still" else cut),
@@ -707,9 +725,11 @@ def otio(tl, stem):
                 continue  # one clip at a time on a track
             if c.at > at:
                 kids.append(_item("Gap.1", "", _range(0, c.at - at, fps)))
-            start = c.src_in + (
-                0 if c.kind == "still" else float(c.media.info["tc"] * tl.fps)
-            )
+            start = (
+                0
+                if c.kind == "still"
+                else float((src_seconds(c, tl.fps) + c.media.info["tc"]) * tl.fps)
+            )  # in timeline frames, a fraction when the source frame falls between
             kids.append(
                 _item(
                     "Clip.2",
