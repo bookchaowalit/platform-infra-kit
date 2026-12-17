@@ -24,7 +24,8 @@ Settings:
   ACCENT=#0A84FF  the colour of buttons, the selection and the app tile
   SCALE=1       card size (0.6-1.6)
   BRAND=name    the brand kit's font (prod brand); Kanit when none
-Output per video: <name>_ui.mp4 with the original sound, and <name>_check.jpg:
+A card of ui.txt that a shorter clip cannot hold is left out for that clip.
+Output per video: <name>_ui.mp4 with its first sound track, and <name>_check.jpg:
 the frame in the middle of each card (up to 6), to check the timing.
 """
 
@@ -64,9 +65,10 @@ def seconds(raw):
     return value
 
 
-def parse_cues(text, duration):
+def parse_cues(text, duration, shared=False):
     """Cue lines as dicts (start, end, kind, parts, where), checked and kept
-    inside the video. Errors name the line."""
+    inside the video. Errors name the line. shared (ui.txt, for clips of any
+    length): a card that does not fit this clip is left out with a note."""
     cues = []
     for n, raw in enumerate(text.splitlines(), 1):
         line = raw.split("#", 1)[0].strip()
@@ -89,6 +91,11 @@ def parse_cues(text, duration):
         except ValueError:
             fail(f"line {n}: times are seconds or m:ss: {m['a']}-{m['b']}")
         end = min(end, duration)
+        if end - start < 0.5 - 1e-6 and shared:
+            print(
+                f"ui.txt line {n}: left out, the clip is {duration:.1f} s", flush=True
+            )
+            continue
         if end - start < 0.5 - 1e-6:  # 0.9-1.4 is 0.4999.. in floats
             fail(
                 f"line {n}: a card needs at least 0.5 s inside the video ({duration:.1f} s)"
@@ -105,9 +112,11 @@ def cues_for(f, duration):
     own, shared = f.with_name(f"{f.stem}_ui.txt"), f.with_name("ui.txt")
     for path in (own, shared):
         if path.is_file():
-            cues = parse_cues(path.read_text(encoding="utf-8"), duration)
+            cues = parse_cues(
+                path.read_text(encoding="utf-8"), duration, shared=path == shared
+            )
             if not cues:
-                fail(f"{path.name} has no cue lines")
+                fail(f"{path.name} has no card for {f.name} ({duration:.1f} s)")
             print(f"{f.name}: {len(cues)} card(s) from {path.name}", flush=True)
             return cues
     text = os.environ.get("TEXT", "").strip()
@@ -527,9 +536,13 @@ def uipop(src, out):
         # a folder: leave out results of an earlier run (day_ui.mp4 beside day.mp4); a
         # source that is only named like one (login_ui.mp4) is kept
         stems = {f.stem for f in files}
-        files = [
-            f for f in files if not (f.stem.endswith("_ui") and f.stem[:-3] in stems)
-        ]
+        done = [f for f in files if f.stem.endswith("_ui") and f.stem[:-3] in stems]
+        for f in done:
+            print(
+                f"{f.name}: left out (a result beside its source; run it by name to use it)",
+                flush=True,
+            )
+        files = [f for f in files if f not in done]
     stems = {}
     for f in files:  # day.mov and day.mp4 would both write day_ui.mp4
         stems.setdefault(f.stem, []).append(f.name)

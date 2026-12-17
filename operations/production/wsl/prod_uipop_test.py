@@ -97,6 +97,14 @@ class CueTest(unittest.TestCase):
                 u.uipop(d, d)
         self.assertEqual(seen, ["day.mp4", "login_ui.mp4"])
 
+    def test_shared_file_leaves_out_cards_a_short_clip_cannot_hold(self):
+        text = "0.5-3 notify a\n9-12 folder b\n"
+        self.assertEqual(
+            [c["kind"] for c in u.parse_cues(text, 7.0, shared=True)], ["notify"]
+        )
+        with self.assertRaises(SystemExit):
+            u.parse_cues(text, 7.0)  # the clip's own file must fit it
+
     def test_exactly_half_a_second(self):
         cue = u.parse_cues("0.9-1.4 notify hi", 5.0)[0]
         self.assertAlmostEqual(cue["end"] - cue["start"], 0.5)
