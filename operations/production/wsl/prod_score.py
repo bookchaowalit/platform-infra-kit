@@ -68,13 +68,19 @@ PREFER = [".png", ".tif", ".tiff", ".jpg", ".jpeg", ".webp", ".bmp",
           ".wav", ".flac", ".m4a", ".mp3", ".aac", ".ogg"]  # fmt: skip
 # Files the tools make for checking, not as the work itself.
 HELPERS = re.compile(
-    r"(_mask|_check|_compare|_proof|_safe|_matte|_alpha_preview|_depth|_ab|_sheet)$"
-    r"|^(grade|contact_sheet|sheet|multicam)$|_bones$"
+    r"(_mask|_check|_compare|_proof|_safe|_matte|_alpha_preview)$|^(grade|contact_sheet|sheet|multicam)$|_bones$"
 )
-# _depth: prod motion's depth map; _ab: prod ai studio's before | after take;
-# _sheet: contact and sprite sheets (layout, mockup, footage, animate);
-# Helper files known by their whole name, per tool: a stem alone would catch real
-# work (a .blend job named product renders product.mp4; a picture may be product.jpg).
+# Helpers that only some tools make, by name ending (or whole name): a .blend job or
+# a picture may well be called demo_sheet.mp4 or product.jpg and be the work itself.
+TOOL_HELPERS = {
+    "motion": ("_depth",),  # depth map
+    "studio": ("_ab",),  # before | after take
+    "autoedit": ("_ab",),
+    "layout": ("_sheet",),  # contact sheets
+    "mockup": ("_sheet",),
+    "footage": ("_sheet",),
+    "animate": ("_sheet",),  # sprite sheet
+}
 HELPER_FILES = {"product": {"product.jpg"}}  # prod ai product's compare sheet
 LIMIT = {"picture": 24, "video": 6, "sound": 8}
 WEIGHT = {"tech": 1, "quality": 2, "framing": 1, "brief": 2, "speech": 2}
@@ -278,7 +284,8 @@ def pick_files(folder):
     """The job's own pictures, videos and sound: one file per name, no helpers,
     at most LIMIT of each kind (spread over the list when there are more)."""
     best = {}
-    sheets = HELPER_FILES.get(job_meta(folder)[0], set()) if folder.is_dir() else set()
+    tool = job_meta(folder)[0] if folder.is_dir() else None
+    endings, sheets = TOOL_HELPERS.get(tool, ()), HELPER_FILES.get(tool, set())
     for f in sorted(folder.rglob("*")):
         rel = f.relative_to(folder)
         if (
@@ -289,6 +296,7 @@ def pick_files(folder):
             or kind_of(f) is None
             or HELPERS.search(f.stem)
             or f.name in sheets
+            or (endings and f.stem.endswith(endings))
         ):
             continue
         key = (kind_of(f), f.stem)  # jpg/ and webp/ copies of one picture: one
