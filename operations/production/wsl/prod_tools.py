@@ -325,8 +325,10 @@ CAPS = {
     ),
     "edit": (
         "prod ai edit <project> MASK='the car' [PROMPT='..']",
-        "erases or redraws part of a picture (MASK= or BOX=), erases a thing from video; "
-        "instead of MASK, EXTEND=9:16 draws new sides (prod ai edit <project> EXTEND=9:16)",
+        (
+            "erases or redraws part of a picture (MASK= or BOX=), erases a thing from video; "
+            "instead of MASK, EXTEND=9:16 draws new sides (prod ai edit <project> EXTEND=9:16)"
+        ),
         "image",
         [P, V],
         [
