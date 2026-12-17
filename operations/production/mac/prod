@@ -215,7 +215,7 @@
 #                                          shaky video made steady (free, on the CPU,
 #                                          no GPU wait): <name>_stable.mp4 and
 #                                          <name>_compare.mp4 (before | after)
-#   prod ai uipop <project> [THEME=light|dark] [ACCENT=#0A84FF] [TEXT='..']
+#   prod ai uipop <project> [THEME=light|dark] [MOTION=lively|soft] [TEXT='..']
 #                                          phone-screen pop-ups (notification, AirDrop
 #                                          style pop-up, copy menu, folder) over each
 #                                          video at the times in <name>_ui.txt or ui.txt
