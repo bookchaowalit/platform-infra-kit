@@ -291,3 +291,81 @@ def post_report(days=30, posts=None, root=None, now=None):
     elif pairs:
         lines.append(f"เทียบคะแนน AI กับคนดู: มี {len(pairs)} โพสต์ ต้องมีอย่างน้อย {MIN_PAIRS}")
     return lines
+
+
+# ---------------------------------------------------------------- posting gap
+
+# Tools whose result is made to be posted as it is.
+POSTABLE = {"social", "autoedit", "clips", "captions", "assemble", "reframe",
+            "beatcut", "multicam", "dub", "talk", "layout", "screen", "broll",
+            "jumpcut", "textcut"}  # fmt: skip
+GAP_DAYS = 7  # no post for this long: the report says so
+READY_MIN = 75  # AI score a finished job needs to be offered as ready to post
+READY_DAYS = 30  # only jobs made in this many days
+READY_MOST = 3
+
+
+def shot_of(job):
+    """project/shot of project/shot/v001: a post of any version uses the shot."""
+    return "/".join(str(job).split("/")[:2])
+
+
+def posting_state(posts=None, root=None, now=None):
+    """None while posting is regular. When nothing went out for GAP_DAYS or more
+    (or ever): {"last": date or None, "idle_days": days or None, "ready": the best
+    finished jobs no post has used yet (AI READY_MIN+, made in the last
+    READY_DAYS, one per shot, test runs left out) as [{"job", "score", "tool"}]}."""
+    now = now or dt.datetime.now(dt.UTC)
+    posts = read_posts() if posts is None else posts
+    store = pathlib.Path(root) / "scores" if root else ps.STORE
+    marks = ps.test_marks(store)
+    records = ps.latest_by_job(ps.read_lines(store / "scores.jsonl"))
+
+    def real(job):
+        return not ps.is_test(str(job), marks, records.get(str(job)), root)
+
+    done = [when(t.get("done")) for p in posts if not p.get("job") or real(p["job"])
+            for t in p.get("targets") or [] if t.get("state") == "published"]  # fmt: skip
+    done = [d for d in done if d]
+    last = max(done) if done else None
+    if last and now - last < dt.timedelta(days=GAP_DAYS):
+        return None
+    used = {shot_of(p["job"]) for p in posts if p.get("job")}  # planned ones too
+    since = (now - dt.timedelta(days=READY_DAYS)).astimezone().strftime("%Y-%m-%dT%H:%M:%S")
+    best = {}
+    for job, r in records.items():
+        if (
+            r.get("tool") in POSTABLE
+            and r.get("ai")
+            and (r.get("score") or 0) >= READY_MIN
+            and r.get("time", "") >= since
+            and shot_of(job) not in used
+            and real(job)
+        ):
+            shot = shot_of(job)
+            if shot not in best or r["score"] > best[shot]["score"]:
+                best[shot] = r  # one per shot: its best version
+    ready = sorted(best.values(), key=lambda r: -r["score"])[:READY_MOST]
+    return {
+        "last": str(last.date()) if last else None,
+        "idle_days": (now - last).days if last else None,
+        "ready": [{"job": r["job"], "score": r["score"], "tool": r["tool"]} for r in ready],
+    }
+
+
+def posting_gap(posts=None, root=None, now=None):
+    """posting_state as Thai lines (none while posting is regular)."""
+    st = posting_state(posts, root, now)
+    if not st:
+        return []
+    lines = [
+        f"ไม่ได้โพสต์มา {st['idle_days']} วัน (ล่าสุด {st['last']})"
+        if st["last"]
+        else "ยังไม่เคยโพสต์งานผ่าน prod post"
+    ]
+    if st["ready"]:
+        lines.append(f"งานที่พร้อมโพสต์ (AI ให้ {READY_MIN}+ ยังไม่เคยโพสต์):")
+        lines += [f"  {r['score']:>3}  {r['job']}  ->  prod post {shot_of(r['job'])}"
+                  for r in st["ready"]]  # fmt: skip
+        lines.append("  prod post แสดงแผนเท่านั้น จะส่งจริงเมื่อใส่ --yes")
+    return lines

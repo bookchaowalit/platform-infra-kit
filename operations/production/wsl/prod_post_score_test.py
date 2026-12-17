@@ -235,5 +235,59 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(pp.read_posts("/nonexistent"), [])
 
 
+class GapTest(unittest.TestCase):
+    def scores(self, d, rows):
+        pathlib.Path(d, "scores").mkdir()
+        pathlib.Path(d, "scores", "scores.jsonl").write_text(
+            "".join(json.dumps(r) + "\n" for r in rows)
+        )
+
+    def test_regular_posting_says_nothing(self):
+        now = T0 + dt.timedelta(days=5)
+        self.assertEqual(pp.posting_gap([usual("a", 1, 10, 1)], "/nonexistent", now), [])
+
+    def test_gap_and_ready_jobs(self):
+        now = T0 + dt.timedelta(days=20)
+        day = (now - dt.timedelta(days=2)).astimezone().strftime("%Y-%m-%dT%H:%M:%S")
+        old = (now - dt.timedelta(days=60)).astimezone().strftime("%Y-%m-%dT%H:%M:%S")
+        rows = [
+            {"job": "shop/social/v001", "tool": "social", "score": 80, "ai": True, "time": day},
+            {"job": "shop/social/v002", "tool": "social", "score": 90, "ai": True, "time": day},
+            {"job": "cafe/clips/v001", "tool": "clips", "score": 78, "ai": True, "time": day},
+            {"job": "p/social/v001", "tool": "social", "score": 99, "ai": True, "time": day},
+            {"job": "low/social/v001", "tool": "social", "score": 60, "ai": True, "time": day},
+            {"job": "gpu/upscale/v001", "tool": "upscale", "score": 95, "ai": True, "time": day},
+            {"job": "old/social/v001", "tool": "social", "score": 95, "ai": True, "time": old},
+            {"job": "trial/social/v001", "tool": "social", "score": 95, "ai": True,
+             "time": day, "test": True},
+            {"job": "tts/social/v001", "tool": "social", "score": 95, "time": day},
+        ]  # fmt: skip
+        with tempfile.TemporaryDirectory() as d:
+            self.scores(d, rows)
+            lines = pp.posting_gap([usual("a", 1, 10, 1)], d, now)
+        self.assertEqual(lines[0], "ไม่ได้โพสต์มา 19 วัน (ล่าสุด 2026-11-02)")
+        text = "\n".join(lines)
+        # best version per shot, best first; p/social was posted (another version)
+        self.assertIn("   90  shop/social/v002  ->  prod post shop/social", text)
+        self.assertIn("   78  cafe/clips/v001", text)
+        self.assertLess(text.index("shop/social/v002"), text.index("cafe/clips"))
+        for gone in ("shop/social/v001", "  p/social", "low/", "gpu/", "old/", "trial/", "tts/"):
+            self.assertNotIn(gone, text)
+
+    def test_state(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.scores(d, [])
+            self.assertEqual(pp.posting_state([], d, T0),
+                             {"last": None, "idle_days": None, "ready": []})  # fmt: skip
+            now = T0 + dt.timedelta(days=9)
+            got = pp.posting_state([usual("a", 1, 10, 1)], d, now)
+        self.assertEqual((got["last"], got["idle_days"]), ("2026-11-02", 8))
+
+    def test_never_posted(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.scores(d, [])
+            self.assertEqual(pp.posting_gap([], d, T0), ["ยังไม่เคยโพสต์งานผ่าน prod post"])
+
+
 if __name__ == "__main__":
     unittest.main()

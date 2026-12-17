@@ -1049,7 +1049,8 @@ def summary(days=7):
         if pairs
         else None,
     }
-    return {"days": days, "media": media, "posts": prod_post_score.post_summary(days)}
+    return {"days": days, "media": media, "posts": prod_post_score.post_summary(days),
+            "posting": prod_post_score.posting_state()}  # fmt: skip
 
 
 def report(days=7, notify=False):
@@ -1100,6 +1101,8 @@ def report(days=7, notify=False):
     posted = prod_post_score.post_report(days)
     if len(posted) > 1:
         lines += posted
+    gap = prod_post_score.posting_gap()  # nothing went out for a week or more
+    lines += gap
     text = "\n".join(lines)
     print(text)
     if notify:
@@ -1112,6 +1115,7 @@ def report(days=7, notify=False):
             best = next((ln for ln in posted[1:] if ln[:5].strip().isdigit()), None)
             if best:
                 keep.append("โพสต์ดีสุด:" + best)
+        keep += gap[:3]  # how long, and the best job ready to post
         short = "\n".join(keep)
         subprocess.run(
             [str(pathlib.Path.home() / ".local/bin/prod-notify"), short], check=False
