@@ -71,7 +71,7 @@ class CueTest(unittest.TestCase):
 
     def test_hdr_is_made_sdr_under_the_cards(self):
         cue = {"start": 0.5, "end": 3, "kind": "notify", "where": "top"}
-        hdr = u.overlay_filter([(cue, 54, 130, 200)], hdr=True)
+        hdr = u.overlay_filter([cue], hdr=True)
         self.assertTrue(
             hdr.startswith("[0:v]zscale=t=linear") and "tonemap=hable" in hdr
         )
@@ -79,7 +79,7 @@ class CueTest(unittest.TestCase):
         self.assertIn(
             "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709[out]", hdr
         )
-        self.assertNotIn("zscale", u.overlay_filter([(cue, 54, 130, 200)]))
+        self.assertNotIn("zscale", u.overlay_filter([cue]))
 
     def test_results_of_an_earlier_run_are_left_out(self):
         seen = []
@@ -118,7 +118,7 @@ class CueTest(unittest.TestCase):
 
     def test_constant_frame_rate_first(self):
         cue = {"start": 0.5, "end": 3, "kind": "notify", "where": "top"}
-        f = u.overlay_filter([(cue, 1, 2, 3)], fps="29.97")
+        f = u.overlay_filter([cue], fps="29.97")
         self.assertTrue(f.startswith("[0:v]fps=29.97[base];"), f)
         self.assertEqual(u.rate({"fps": 30000 / 1001}), "29.97")
         self.assertEqual(u.rate({"fps": 120}), "60")
@@ -170,23 +170,119 @@ class CueTest(unittest.TestCase):
         ):
             u.cues_for(pathlib.Path(d, "b.mp4"), 6.0)
 
-    def test_filter_slides_and_fades_each_card(self):
+    def test_filter_lays_each_card_from_its_start(self):
         cues = [{"start": 0.5, "end": 3, "kind": "notify", "where": "top"},
                 {"start": 3, "end": 6, "kind": "popup", "where": "middle"}]  # fmt: skip
-        f = u.overlay_filter([(cues[0], 54, 130, 200), (cues[1], 100, 800, 300)])
+        f = u.overlay_filter(cues)
+        self.assertIn("[1:v]format=rgba,setpts=PTS-STARTPTS+0.500/TB[c1]", f)
         self.assertIn(
-            "[1:v]format=rgba,fade=in:st=0.500:d=0.18:alpha=1,fade=out:st=2.850", f
+            "[0:v][c1]overlay=x=0:y=0:eof_action=pass:enable='between(t\\,0.500\\,3.000)'[v1]",
+            f,
         )
-        self.assertIn(
-            "[0:v][c1]overlay=x=54:y='130+-24.0*max(0\\,1-(t-0.500)/0.22)'", f
-        )  # top: down
-        self.assertIn(
-            "[v1][c2]overlay=x=100:y='800+36.0*max(0\\,1-(t-3.000)/0.22)'", f
-        )  # up
-        self.assertIn("enable='between(t\\,3.000\\,6.000)'[v2]", f)
+        self.assertIn("[v1][c2]overlay=x=0:y=0:eof_action=pass", f)
         self.assertTrue(
             f.endswith("[v2]crop=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p[out]")
         )
+
+
+class MotionTest(unittest.TestCase):
+    W, H, FPS = 1080, 1920, 30
+
+    def poses(
+        self,
+        kind,
+        length,
+        rest=(100, 130),
+        size=(880, 200),
+        target=None,
+        style="lively",
+    ):
+        cue = {"start": 1.0, "end": 1.0 + length, "kind": kind, "where": "top"}
+        return u.timeline(cue, size, rest, (self.W, self.H), self.FPS, style, target)
+
+    def test_the_whole_card_time_is_covered(self):
+        for kind in ("notify", "popup", "select", "folder"):
+            for length in (0.6, 2.5, 6.0):
+                steps = self.poses(kind, length)
+                self.assertAlmostEqual(
+                    sum(d for _q, d in steps),
+                    round(length * self.FPS) / self.FPS,
+                    places=6,
+                )
+
+    def test_still_time_is_one_long_step(self):
+        steps = self.poses("notify", 6.0)
+        self.assertLess(
+            len(steps), 40
+        )  # in and out move frame by frame, the hold is one entry
+        self.assertGreater(max(d for _q, d in steps), 4.0)
+
+    def test_notification_drops_from_above_the_screen_and_settles(self):
+        steps = self.poses("notify", 3.0)
+        first, _ = steps[0]
+        self.assertLessEqual(
+            130 + first["dy"] + 200, 1
+        )  # starts wholly above the top edge
+        held = max(steps, key=lambda s: s[1])[0]
+        self.assertEqual((round(held["dy"]), held["alpha"]), (0, 1.0))
+        overshoot = max(q["dy"] for q, _d in steps)
+        self.assertGreater(overshoot, 1)  # the spring goes past rest a little
+        self.assertLess(overshoot, 40)
+
+    def test_popup_pointer_clicks_the_button(self):
+        target = (660.0, 150.0)
+        steps = self.poses(
+            "popup", 3.0, rest=(100, 800), size=(880, 220), target=target
+        )
+        pressed = [q for q, _d in steps if q["pressed"]]
+        self.assertTrue(pressed)
+        ptr = pressed[0]["pointer"]
+        self.assertAlmostEqual(ptr["x"], 100 + 660, delta=1)
+        self.assertAlmostEqual(ptr["y"], 800 + 150, delta=1)
+        self.assertEqual(ptr["scale"], 0.85)  # the press
+        self.assertTrue(
+            any(q["scale"] < 0.8 for q, _d in steps[:3])
+        )  # it springs up from small
+        self.assertFalse(
+            any(q["pointer"] for q, _d in self.poses("popup", 1.0))
+        )  # too short to click
+
+    def test_select_highlight_sweeps(self):
+        sweeps = [q["sweep"] for q, _d in self.poses("select", 3.0)]
+        self.assertEqual(sweeps[0], 0.0)
+        self.assertEqual(sweeps[-1], 1.0)
+        self.assertEqual(sweeps, sorted(sweeps))
+
+    def test_folder_drops_with_a_bounce(self):
+        screen = (self.W, self.H)
+        dys = [
+            u.pose("folder", i / 30, 3.0, (60, 1500), (360, 380), screen)["dy"]
+            for i in range(40)
+        ]
+        self.assertLess(dys[0], -300)
+        self.assertEqual(round(dys[30]), 0)
+        rising = [i for i in range(1, 25) if dys[i] < dys[i - 1]]
+        self.assertTrue(rising)  # it goes back up after touching down
+
+    def test_soft_style_only_fades_and_slides(self):
+        for kind in ("notify", "popup", "select", "folder"):
+            steps = self.poses(kind, 3.0, style="soft")
+            self.assertTrue(
+                all(
+                    q["scale"] == 1 and not q["pointer"] and not q["pressed"]
+                    for q, _d in steps
+                )
+            )
+            self.assertEqual(steps[0][0]["alpha"], 0.0)
+
+    def test_motion_setting(self):
+        with (
+            mock.patch.dict(os.environ, {"MOTION": "wild"}),
+            self.assertRaises(SystemExit),
+        ):
+            u.motion()
+        with mock.patch.dict(os.environ, {"MOTION": "soft"}):
+            self.assertEqual(u.motion(), "soft")
 
 
 def _have_pil():
@@ -236,7 +332,8 @@ class DrawTest(unittest.TestCase):
                                 ("select", [long]), ("folder", ["งาน วัน นี้"])):  # fmt: skip
                 for where in ("top", "middle", "bottom"):
                     cue = {"kind": kind, "parts": parts, "where": where}
-                    img, x, y = u.card_image(cue, W, H, FakeFonts(), pal)
+                    card, x, y = u.card_image(cue, W, H, FakeFonts(), pal)
+                    img = card["img"]
                     self.assertTrue(
                         0 <= x and x + img.width <= W, (W, H, kind, x, img.width)
                     )

@@ -1011,8 +1011,16 @@ times in `day_ui.txt` (or `ui.txt` for every video of the project), and
 - `THEME=dark` for dark cards, `ACCENT=#FF2D55` for the buttons, selection
   and app tile, `SCALE=1.2` for bigger cards. Text is in the brand font
   (`BRAND=`), Thai in Kanit.
+- Each kind moves its own way (`MOTION=lively`, the default): a notification
+  drops in from above the top edge on a spring and goes back up; a pop-up
+  springs up from small, a pointer comes in from the corner and clicks its
+  right button (the button darkens), then the pop-up shrinks away (the pointer
+  needs a card of 1.6 s or more); the copy menu rises in and the highlight
+  sweeps across the text; a folder drops in and bounces. The moves shrink to
+  fit a short card. `MOTION=soft` is a short fade and small slide for every card.
 - The cards are drawn here (no real app icons or Apple artwork). Free, on
-  the CPU, a few seconds a video; it does not wait for the GPU.
+  the CPU, a few seconds a video (frames are drawn only while something
+  moves); it does not wait for the GPU.
 
 ### Short clips from a long video
 
