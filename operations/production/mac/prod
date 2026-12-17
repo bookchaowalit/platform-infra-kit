@@ -49,7 +49,7 @@
 #                                          a tool name (grade, gen ...) gives the general
 #                                          guide for that tool
 #   prod cancel <job-name>                 stop a waiting or running job
-#   prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|blur|beatcut|screen|autoedit|article|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]
+#   prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|blur|beatcut|screen|autoedit|article|edit|product|i2v|lipsync|lora|talk|sfx|stable|uipop|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]
 #                                          AI tool over ~/art/inbox/<project> (push first;
 #                                          job <project>/<tool> unless named),
 #                                          queued like run: subs = Thai subtitles .srt/.vtt
@@ -215,6 +215,11 @@
 #                                          shaky video made steady (free, on the CPU,
 #                                          no GPU wait): <name>_stable.mp4 and
 #                                          <name>_compare.mp4 (before | after)
+#   prod ai uipop <project> [THEME=light|dark] [ACCENT=#0A84FF] [TEXT='..']
+#                                          phone-screen pop-ups (notification, AirDrop
+#                                          style pop-up, copy menu, folder) over each
+#                                          video at the times in <name>_ui.txt or ui.txt
+#                                          (free, CPU): <name>_ui.mp4, <name>_check.jpg
 #   prod ai dub <project> [TO=en] [FROM=auto] [VOICE=name] [MIX=replace|over]
 #                                          the speech of each pushed video in another
 #                                          language, in the speaker's own voice, over the
@@ -543,7 +548,7 @@ HOOK
     ssh "$HOST" "~/.local/bin/prod-run ~/art/$dir/$base $name$args --detach" ;;
   ai)
     tool="${1:-}"; project="${2:-}"
-    case "$tool" in subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|blur|beatcut|screen|autoedit|article|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|lineart) ;; *) echo "usage: prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|blur|beatcut|screen|autoedit|article|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]" >&2; exit 2 ;; esac
+    case "$tool" in subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|blur|beatcut|screen|autoedit|article|edit|product|i2v|lipsync|lora|talk|sfx|stable|uipop|dub|grade|lineart) ;; *) echo "usage: prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|blur|beatcut|screen|autoedit|article|edit|product|i2v|lipsync|lora|talk|sfx|stable|uipop|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]" >&2; exit 2 ;; esac
     [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "project: letters, digits, . _ - only (the folder you pushed)" >&2; exit 2; }
     shift 2
     name="$(printf '%s/%s' "$project" "$tool" | tr 'A-Z_' 'a-z-')"
@@ -553,7 +558,7 @@ HOOK
     for kv in "$@"; do args+=" $(printf '%q' "$kv")"; done
     case "$tool:$args" in   # cloud models: no turn on the GPU needed
       lora:*LOCAL=1*) ;;   # trained here, as prod lora
-      i2v:*|lipsync:*|lora:*|sfx:*|stable:*|rmbg:*CLOUD=1*) args+=" GPU=0" ;;
+      i2v:*|lipsync:*|lora:*|sfx:*|stable:*|uipop:*|rmbg:*CLOUD=1*) args+=" GPU=0" ;;
     esac
     ssh "$HOST" "[ -d ~/art/inbox/$project ] || { echo 'no folder ~/art/inbox/$project on WSL; first: prod push $project <files>' >&2; exit 2; }
       ~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh $name TOOL=$tool PROJECT=$project$args --detach" ;;
