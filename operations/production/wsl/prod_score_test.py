@@ -109,6 +109,7 @@ class Files(unittest.TestCase):
             "a.png", "a_mask.png", "b.wav", "b.mp3", "c.mp4", "c_compare.mp4", "grade.jpg",
             "_job.log", "notes.txt", "frames/0001.png", "jpg/d.jpg", "webp/d.webp",
             ".hidden.png", "deep/er/e.png", "model.glb",
+            "shot_depth.png", "talk_ab.mp3", "layout_sheet.jpg", "product.jpg",
         ]:  # fmt: skip
             touch(self.job / name)
         got = {str(f.relative_to(self.job)): k for f, k in ps.pick_files(self.job)}

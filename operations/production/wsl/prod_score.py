@@ -68,8 +68,12 @@ PREFER = [".png", ".tif", ".tiff", ".jpg", ".jpeg", ".webp", ".bmp",
           ".wav", ".flac", ".m4a", ".mp3", ".aac", ".ogg"]  # fmt: skip
 # Files the tools make for checking, not as the work itself.
 HELPERS = re.compile(
-    r"(_mask|_check|_compare|_proof|_safe|_matte|_alpha_preview)$|^(grade|contact_sheet|sheet|multicam)$|_bones$"
+    r"(_mask|_check|_compare|_proof|_safe|_matte|_alpha_preview|_depth|_ab|_sheet)$"
+    r"|^(grade|contact_sheet|sheet|multicam|product)$|_bones$"
 )
+# _depth: prod motion's depth map; _ab: prod ai studio's before | after take;
+# _sheet: contact and sprite sheets (layout, mockup, footage, animate);
+# product: prod ai product's compare sheet (product.jpg).
 LIMIT = {"picture": 24, "video": 6, "sound": 8}
 WEIGHT = {"tech": 1, "quality": 2, "framing": 1, "brief": 2, "speech": 2}
 PART_TH = {"tech": "เทคนิค", "quality": "ความสวย", "framing": "องค์ประกอบ",
