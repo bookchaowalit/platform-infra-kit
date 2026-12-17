@@ -430,7 +430,7 @@ def overlay_filter(cards):
             f":enable='between(t\\,{s:.3f}\\,{e:.3f})'[v{i}]"
         )
         last = f"v{i}"
-    chain.append(f"[{last}]format=yuv420p[out]")
+    chain.append(f"[{last}]crop=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p[out]")
     return ";".join(chain)
 
 
@@ -464,7 +464,7 @@ def uipop_one(f, out, fonts, pal, tmp):
     dest = out / f"{f.stem}_ui.mp4"
     ffmpeg("-i", f, *args, "-filter_complex", overlay_filter(cards),
            "-map", "[out]", "-map", "0:a?", "-c:v", "libx264", "-crf", "18",
-           "-preset", "medium", "-c:a", "copy", "-shortest", "-movflags", "+faststart",
+           "-preset", "medium", "-c:a", "copy", "-movflags", "+faststart",
            dest)  # fmt: skip
     check_sheet(dest, cues, out / f"{f.stem}_check.jpg")
     print(f"{f.name}: {len(cues)} card(s), {duration:.1f}s in {time.time() - t0:.0f}s -> {dest.name}",

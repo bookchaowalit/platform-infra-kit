@@ -376,7 +376,7 @@ GUIDES = {
         "cli": "# ระบบวาดการ์ดเป็น PNG แล้วซ้อนด้วย ffmpeg (เลื่อนเข้า จางเข้า จางออก)\n"
         "ffmpeg -i in.mp4 -loop 1 -i card.png -filter_complex "
         '"[1]format=rgba,fade=in:st=0.5:d=0.18:alpha=1[c];[0][c]overlay=x=54:y=130:'
-        "enable='between(t,0.5,3)'\" -c:a copy out_ui.mp4",
+        "enable='between(t,0.5,3)':shortest=1\" -c:a copy out_ui.mp4",
         "hard": "ไม่มี แต่การวาดการ์ดให้เนียนทีละอันใช้เวลา",
         "check": "ดู <ชื่อ>_check.jpg (ภาพกลางของการ์ดแต่ละใบ) ว่าการ์ดไม่บังหน้าคนหรือของสำคัญ",
     },

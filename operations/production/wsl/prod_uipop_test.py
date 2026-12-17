@@ -93,7 +93,9 @@ class CueTest(unittest.TestCase):
             "[v1][c2]overlay=x=100:y='800+36.0*max(0\\,1-(t-3.000)/0.22)'", f
         )  # up
         self.assertIn("enable='between(t\\,3.000\\,6.000)'[v2]", f)
-        self.assertTrue(f.endswith("[v2]format=yuv420p[out]"))
+        self.assertTrue(
+            f.endswith("[v2]crop=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p[out]")
+        )
 
 
 def _have_pil():
