@@ -615,8 +615,9 @@ def pose(kind, t, length, rest, size, screen, style="lively", target=None):
         start = min(0.4, length * 0.15)
         p["sweep"] = in_out((u - start) / min(0.8, length * 0.3))
     elif kind == "folder":
-        fall = min(H * 0.25, y + h)
-        p["dy"] = -fall * (1 - bounce(u / 0.7)) if not leaving else 0.0
+        fall = min(H * 0.25, y + h) * min(1.0, length / 1.4)  # a short card drops less
+        # the drop keeps going while it leaves, so a short card never jumps
+        p["dy"] = -fall * (1 - bounce(u / min(0.7, length * 0.5)))
         p["alpha"] = clamp(u / 0.1) * (1 - in_cubic(v) if leaving else 1)
         if leaving:
             p["scale"] = 1 - 0.4 * in_cubic(v)
@@ -697,20 +698,24 @@ def _paste(frame, img, x, y):
 
 
 def write_frames(cue, card, rest, screen, fps, folder, pointer, style):
-    """The card's frames as PNG files and an ffconcat list (timed); returns its path."""
+    """The card's frames as a numbered PNG sequence at the video's frame rate:
+    a frame where something moves is drawn, a still one is a hard link to the
+    frame before (no drawing, no disk). Returns the ffmpeg pattern and the count."""
+    import os
+
     folder.mkdir(parents=True, exist_ok=True)
     steps = timeline(
         cue, card["img"].size, rest, screen, fps, style, card.get("target")
     )
-    lines = ["ffconcat version 1.0"]
-    for i, (q, seconds) in enumerate(steps):
-        path = folder / f"f{i:05d}.png"
-        render_pose(q, card, rest, screen, pointer).save(path, compress_level=1)
-        lines += [f"file '{path.name}'", f"duration {seconds:.5f}"]
-    lines.append(f"file '{path.name}'")  # the last entry's duration needs it repeated
-    listing = folder / "frames.ffconcat"
-    listing.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return listing, len(steps)
+    n = 0
+    for q, seconds in steps:
+        first = folder / f"f{n:05d}.png"
+        render_pose(q, card, rest, screen, pointer).save(first, compress_level=1)
+        n += 1
+        for _ in range(round(seconds * fps) - 1):
+            os.link(first, folder / f"f{n:05d}.png")
+            n += 1
+    return folder / "f%05d.png", n
 
 
 def overlay_filter(cues, hdr=False, fps=None):
@@ -802,7 +807,7 @@ def uipop_one(f, out, fonts, pal, tmp):
         listing, _frames = write_frames(
             cue, card, (x, y), (W, H), float(fps), folder, pointer, style
         )
-        args += ["-f", "concat", "-safe", "0", "-i", listing]
+        args += ["-framerate", fps, "-i", listing]
     dest = out / f"{f.stem}_ui.mp4"
     # sound that fits an .mp4 as it is is copied; any other (a camera's PCM or mu-law) becomes AAC
     audio = (

@@ -3,6 +3,7 @@
 Cue parsing and the ffmpeg filter need only the standard library; drawing the
 cards needs Pillow and the prod fonts (skipped without them)."""
 
+import itertools
 import os
 import pathlib
 import subprocess
@@ -263,6 +264,37 @@ class MotionTest(unittest.TestCase):
         self.assertEqual(round(dys[30]), 0)
         rising = [i for i in range(1, 25) if dys[i] < dys[i - 1]]
         self.assertTrue(rising)  # it goes back up after touching down
+
+    def test_short_folder_never_jumps(self):
+        screen = (self.W, self.H)
+        dys = [
+            u.pose("folder", i / 30, 0.5, (60, 1500), (360, 380), screen)["dy"]
+            for i in range(15)
+        ]
+        self.assertTrue(all(abs(b - a) < 120 for a, b in itertools.pairwise(dys)), dys)
+
+    def test_frames_are_numbered_at_the_video_rate(self):
+        class Img:
+            size = (100, 50)
+
+        calls = []
+
+        class Frame:
+            def save(self, path, compress_level):
+                pathlib.Path(path).write_bytes(b"png")
+                calls.append(path)
+
+        cue = {"start": 0, "end": 3.0, "kind": "notify", "where": "top"}
+        with (
+            tempfile.TemporaryDirectory() as d,
+            mock.patch.object(u, "render_pose", lambda *a: Frame()),
+        ):
+            pattern, n = u.write_frames(cue, {"img": Img()}, (10, 10), (1080, 1920), 30.0,
+                                        pathlib.Path(d), None, "lively")  # fmt: skip
+            self.assertEqual(n, 90)  # every frame of the card's 3 s at 30 fps
+            self.assertEqual(len(list(pathlib.Path(d).glob("f*.png"))), 90)
+            self.assertLess(len(calls), 40)  # still frames are links, not drawn again
+            self.assertEqual(pattern.name, "f%05d.png")
 
     def test_soft_style_only_fades_and_slides(self):
         for kind in ("notify", "popup", "select", "folder"):
