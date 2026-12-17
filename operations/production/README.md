@@ -2657,12 +2657,13 @@ What each file is scored on (each part 0-5):
   `ai-stack-work-score` reads `prod score report --json` (media jobs and the
   week's posts). `prod score report --notify` still sends this report alone.
 - When nothing went out through `prod post` for 7 days or more (or ever), the
-  report says how long, and names up to 3 finished jobs no post has used yet:
-  AI score 75 or more, made in the last 30 days, by a tool whose result is
-  made to be posted (social, autoedit, clips, captions, assemble ...), the
-  best version of each shot, test runs left out. Each comes with its
-  `prod post <project/shot>` (a plan only until `--yes`). The same data is
-  `posting` in `prod score report --json` (null while posting is regular).
+  report says how long, and names up to 3 jobs no post has used yet that
+  `prod post` can send as they are (`name_9x16.mp4`, `name_4x5.jpg` ... on
+  WSL: prod social and autoedit jobs): AI score 75 or more, files made in the
+  last 30 days, the best version of each shot, test runs left out. A post
+  cancelled or failed everywhere does not count as used. Each comes with its
+  `prod post <project/shot/vNNN>` (a plan only until `--yes`). The same data
+  is `posting` in `prod score report --json` (null while posting is regular).
   A machine set up before 2026-12-11 still has the old separate send: stop it
   once with `systemctl --user disable --now prod-score.timer && rm
   ~/.config/systemd/user/prod-score.{service,timer}`.

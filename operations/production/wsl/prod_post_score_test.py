@@ -2,6 +2,7 @@
 
 import datetime as dt
 import json
+import os
 import pathlib
 import sys
 import tempfile
@@ -242,6 +243,12 @@ class GapTest(unittest.TestCase):
             "".join(json.dumps(r) + "\n" for r in rows)
         )
 
+    def job(self, d, job, made, name="a_9x16.mp4"):
+        f = pathlib.Path(d, "renders", job, name)
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("x")
+        os.utime(f, (made.timestamp(), made.timestamp()))
+
     def test_regular_posting_says_nothing(self):
         now = T0 + dt.timedelta(days=5)
         self.assertEqual(
@@ -250,45 +257,58 @@ class GapTest(unittest.TestCase):
 
     def test_gap_and_ready_jobs(self):
         now = T0 + dt.timedelta(days=20)
-        day = (now - dt.timedelta(days=2)).astimezone().strftime("%Y-%m-%dT%H:%M:%S")
-        old = (now - dt.timedelta(days=60)).astimezone().strftime("%Y-%m-%dT%H:%M:%S")
-        rows = [
-            {"job": "shop/social/v001", "tool": "social", "score": 80, "ai": True, "time": day},
-            {"job": "shop/social/v002", "tool": "social", "score": 90, "ai": True, "time": day},
-            {"job": "cafe/clips/v001", "tool": "clips", "score": 78, "ai": True, "time": day},
-            {"job": "p/social/v001", "tool": "social", "score": 99, "ai": True, "time": day},
-            {"job": "low/social/v001", "tool": "social", "score": 60, "ai": True, "time": day},
-            {"job": "gpu/upscale/v001", "tool": "upscale", "score": 95, "ai": True, "time": day},
-            {"job": "old/social/v001", "tool": "social", "score": 95, "ai": True, "time": old},
-            {"job": "trial/social/v001", "tool": "social", "score": 95, "ai": True,
-             "time": day, "test": True},
-            {"job": "tts/social/v001", "tool": "social", "score": 95, "time": day},
+        new, old = now - dt.timedelta(days=2), now - dt.timedelta(days=60)
+        jobs = [  # job, score, made, file name
+            ("shop/social/v001", 80, new, "a_9x16.mp4"),
+            ("shop/social/v002", 90, new, "a_9x16.mp4"),
+            ("cafe/autoedit/v001", 78, new, "talk_4x5.jpg"),
+            ("p/social/v001", 99, new, "a_9x16.mp4"),  # posted (another version)
+            ("gone/social/v001", 99, new, "a_9x16.mp4"),  # its post was cancelled
+            ("low/social/v001", 60, new, "a_9x16.mp4"),
+            ("cap/captions/v001", 95, new, "talk_captions.mp4"),  # not postable as is
+            ("old/social/v001", 95, old, "a_9x16.mp4"),  # rescored later, made long ago
+        ]
+        rows = [{"job": j, "tool": j.split("/")[1], "score": s, "ai": True,
+                 "time": now.astimezone().strftime("%Y-%m-%dT%H:%M:%S")}
+                for j, s, _m, _n in jobs]  # fmt: skip
+        rows += [
+            {"job": "trial/social/v001", "tool": "social", "score": 95, "ai": True, "test": True},
+            {"job": "measured/social/v001", "tool": "social", "score": 95},
+            {"job": "cleaned/social/v001", "tool": "social", "score": 95, "ai": True},
         ]  # fmt: skip
+        cancelled = usual("c", 1, 10, 1)
+        cancelled["job"] = "gone/social/v001"
+        cancelled["targets"][0]["state"] = "cancelled"
+        posts = [usual("a", 1, 10, 1), cancelled]
+        posts[0]["job"] = "p/social/v009"
         with tempfile.TemporaryDirectory() as d:
             self.scores(d, rows)
-            lines = pp.posting_gap([usual("a", 1, 10, 1)], d, now)
+            for j, _s, made, name in jobs:
+                self.job(d, j, made, name)
+            for j in ("trial/social/v001", "measured/social/v001"):
+                self.job(d, j, new)
+            lines = pp.posting_gap(posts, d, now)
         self.assertEqual(lines[0], "ไม่ได้โพสต์มา 19 วัน (ล่าสุด 2026-11-02)")
+        self.assertEqual(
+            lines[2:5],
+            [
+                "   99  prod post gone/social/v001",
+                "   90  prod post shop/social/v002",
+                "   78  prod post cafe/autoedit/v001",
+            ],
+        )
         text = "\n".join(lines)
-        # best version per shot, best first; p/social was posted (another version)
-        self.assertIn("   90  shop/social/v002  ->  prod post shop/social", text)
-        self.assertIn("   78  cafe/clips/v001", text)
-        self.assertLess(text.index("shop/social/v002"), text.index("cafe/clips"))
-        for gone in (
-            "shop/social/v001",
-            "  p/social",
-            "low/",
-            "gpu/",
-            "old/",
-            "trial/",
-            "tts/",
-        ):
-            self.assertNotIn(gone, text)
+        for left_out in ("shop/social/v001", " p/social", "low/", "cap/", "old/",
+                         "trial/", "measured/", "cleaned/"):  # fmt: skip
+            self.assertNotIn(left_out, text)
 
     def test_state(self):
         with tempfile.TemporaryDirectory() as d:
             self.scores(d, [])
-            self.assertEqual(pp.posting_state([], d, T0),
-                             {"last": None, "idle_days": None, "ready": []})  # fmt: skip
+            self.assertEqual(
+                pp.posting_state([], d, T0),
+                {"last": None, "idle_days": None, "ready": []},
+            )
             now = T0 + dt.timedelta(days=9)
             got = pp.posting_state([usual("a", 1, 10, 1)], d, now)
         self.assertEqual((got["last"], got["idle_days"]), ("2026-11-02", 8))

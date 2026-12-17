@@ -25,6 +25,7 @@ import json
 import math
 import os
 import pathlib
+import re
 import statistics
 
 import prod_score as ps
@@ -295,13 +296,12 @@ def post_report(days=30, posts=None, root=None, now=None):
 
 # ---------------------------------------------------------------- posting gap
 
-# Tools whose result is made to be posted as it is.
-POSTABLE = {"social", "autoedit", "clips", "captions", "assemble", "reframe",
-            "beatcut", "multicam", "dub", "talk", "layout", "screen", "broll",
-            "jumpcut", "textcut"}  # fmt: skip
+# The files prod post sends (prod-post FILE_RE): a job without them cannot be posted.
+POST_FILE = re.compile(r"^.+_(9x16|1x1|4x5|16x9)\.(mp4|jpg)$")
+LIVE = {"queued", "sending", "published"}  # a post that went out or will
 GAP_DAYS = 7  # no post for this long: the report says so
 READY_MIN = 75  # AI score a finished job needs to be offered as ready to post
-READY_DAYS = 30  # only jobs made in this many days
+READY_DAYS = 30  # only jobs whose files were made in this many days
 READY_MOST = 3
 
 
@@ -310,11 +310,22 @@ def shot_of(job):
     return "/".join(str(job).split("/")[:2])
 
 
+def made_at(folder):
+    """When the job's postable files were made (the oldest), or None when it has
+    none on disk (not a social job, or cleaned off WSL by prod clean)."""
+    try:
+        times = [f.stat().st_mtime for f in folder.iterdir() if POST_FILE.match(f.name)]
+    except OSError:
+        return None
+    return min(times) if times else None
+
+
 def posting_state(posts=None, root=None, now=None):
     """None while posting is regular. When nothing went out for GAP_DAYS or more
     (or ever): {"last": date or None, "idle_days": days or None, "ready": the best
-    finished jobs no post has used yet (AI READY_MIN+, made in the last
-    READY_DAYS, one per shot, test runs left out) as [{"job", "score", "tool"}]}."""
+    jobs no post has used yet that prod post can send as they are (AI READY_MIN+,
+    files made in the last READY_DAYS, one per shot, test runs left out) as
+    [{"job", "score", "tool"}]}."""
     now = now or dt.datetime.now(dt.UTC)
     posts = read_posts() if posts is None else posts
     store = pathlib.Path(root) / "scores" if root else ps.STORE
@@ -324,35 +335,43 @@ def posting_state(posts=None, root=None, now=None):
     def real(job):
         return not ps.is_test(str(job), marks, records.get(str(job)), root)
 
-    done = [when(t.get("done")) for p in posts if not p.get("job") or real(p["job"])
-            for t in p.get("targets") or [] if t.get("state") == "published"]  # fmt: skip
+    done = [
+        when(t.get("done"))
+        for p in posts
+        if not p.get("job") or real(p["job"])
+        for t in p.get("targets") or []
+        if t.get("state") == "published"
+    ]
     done = [d for d in done if d]
     last = max(done) if done else None
     if last and now - last < dt.timedelta(days=GAP_DAYS):
         return None
-    used = {shot_of(p["job"]) for p in posts if p.get("job")}  # planned ones too
-    since = (
-        (now - dt.timedelta(days=READY_DAYS)).astimezone().strftime("%Y-%m-%dT%H:%M:%S")
-    )
+    # planned or sent; a post cancelled or failed everywhere leaves the job free
+    used = {
+        shot_of(p["job"])
+        for p in posts
+        if p.get("job") and any(t.get("state") in LIVE for t in p.get("targets") or [])
+    }
+    renders = pathlib.Path(root or ps.ROOT) / "renders"
+    since = (now - dt.timedelta(days=READY_DAYS)).timestamp()
     best = {}
     for job, r in records.items():
-        if (
-            r.get("tool") in POSTABLE
-            and r.get("ai")
-            and (r.get("score") or 0) >= READY_MIN
-            and r.get("time", "") >= since
-            and shot_of(job) not in used
-            and real(job)
-        ):
-            shot = shot_of(job)
-            if shot not in best or r["score"] > best[shot]["score"]:
-                best[shot] = r  # one per shot: its best version
+        if not (r.get("ai") and (r.get("score") or 0) >= READY_MIN):
+            continue
+        shot = shot_of(job)
+        if shot in used or not real(job):
+            continue
+        made = made_at(renders / job)
+        if made is None or made < since:
+            continue
+        if shot not in best or r["score"] > best[shot]["score"]:
+            best[shot] = r  # one per shot: its best version
     ready = sorted(best.values(), key=lambda r: -r["score"])[:READY_MOST]
     return {
         "last": str(last.date()) if last else None,
         "idle_days": (now - last).days if last else None,
         "ready": [
-            {"job": r["job"], "score": r["score"], "tool": r["tool"]} for r in ready
+            {"job": r["job"], "score": r["score"], "tool": r.get("tool")} for r in ready
         ],
     }
 
@@ -369,7 +388,6 @@ def posting_gap(posts=None, root=None, now=None):
     ]
     if st["ready"]:
         lines.append(f"งานที่พร้อมโพสต์ (AI ให้ {READY_MIN}+ ยังไม่เคยโพสต์):")
-        lines += [f"  {r['score']:>3}  {r['job']}  ->  prod post {shot_of(r['job'])}"
-                  for r in st["ready"]]  # fmt: skip
+        lines += [f"  {r['score']:>3}  prod post {r['job']}" for r in st["ready"]]
         lines.append("  prod post แสดงแผนเท่านั้น จะส่งจริงเมื่อใส่ --yes")
     return lines
