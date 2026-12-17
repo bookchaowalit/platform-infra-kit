@@ -570,10 +570,11 @@ trusts it in its hook review (`/hooks`).
 
 Before deciding something for the owner, look up the facts that apply. Read
 only what the decision needs, not everything. Search first with the
-`knowledge` MCP when your tools have it (Claude Code here: read-only
-`knowledge.search`, `knowledge.store.get`, `.list`, `.history`, space
-`knowledge-base`; it runs on WSL over `ssh wsl`, registered with
-`claude mcp add --scope user knowledge`). If it is missing or fails, use the
+`knowledge` MCP when your tools have it (Claude Code and Codex/ChatGPT here:
+`knowledge.search`, `knowledge.store.get`, `.list`, `.history`, and the writes
+`knowledge.store.put`, `.delete`, space `knowledge-base`; it runs on WSL over
+`ssh wsl` with `KNOWLEDGE_MCP_WRITE=1`, registered with `claude mcp add --scope user
+knowledge` and in `~/.codex/config.toml`). If it is missing or fails, use the
 read-only snapshot `~/.cache/solo-empire/knowledge-base` (check its age with
 `knowledge_snapshot.py`, see above; say so when it is stale). The paths below
 are the same in both:
@@ -585,6 +586,15 @@ are the same in both:
 - `decisions/README.md`: approval gates; `roles/<role>/`: how that kind of
   work is done (money, clients, support, content).
 - For systems: the hub `AGENTS.md` and the homelab inventory.
+
+Save what a conversation taught, decided or planned back into the store, without
+asking: one short note per topic, not the chat itself. Search first and update the
+document that already covers it (`knowledge.store.get`, then `.put` with its
+`if_version`); else create one (`if_version: 0`) under the folder that fits:
+`decisions/`, `learning/`, `plans/`, `opportunities/` (ideas), `roles/<role>/`, else `knowledge/`.
+Write in Thai, start with the date and where it came from, and never store keys,
+passwords, client data or NexaTech (company) material. Skip chit-chat and answers
+that add nothing new. Delete only when the owner asks.
 
 If the sources leave a choice open and it is easy to undo, pick what fits the
 guide, say in one line what you picked and why, and keep going. If it is hard
