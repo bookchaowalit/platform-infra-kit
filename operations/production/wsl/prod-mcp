@@ -48,8 +48,12 @@ INSTRUCTIONS = (
     "Publishing is the owner's call: call prod_post_plan, show the owner the whole plan "
     "(files, platforms, time, caption), and call prod_post_send only after the owner "
     "says yes to that plan. A plan sends nothing. Connecting an account is done by the "
-    "owner in a terminal (prod post auth meta|youtube|tiktok); never ask for keys or tokens."
+    "owner in a terminal (prod post auth meta|youtube|tiktok); never ask for keys or tokens. "
+    "prod_tools lists every production tool (what it does, how to run it from the Mac, what it "
+    "takes and makes, GPU, CPU or paid cloud): read it before planning a job; a cloud tool "
+    "costs money and runs only when the owner asked for that work."
 )
+TOOLS_PY = os.environ.get("PROD_TOOLS_PY", os.path.expanduser("~/.local/share/prod/prod_tools.py"))
 
 STR = {"type": "string"}
 BOOL = {"type": "boolean"}
@@ -80,6 +84,16 @@ POST_ARGS = {
 }
 
 TOOLS = [
+    {
+        "name": "prod_tools",
+        "description": "Every prod production tool as JSON: name, cmd (run from the Mac), does, "
+        "area, takes, makes, runs (gpu/cpu/cloud), cost, Thai title and settings. Words narrow it.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"words": {"type": "string", "description": "e.g. 'subtitles thai' or 'cloud'"}},
+        },
+        "annotations": {"readOnlyHint": True},
+    },
     {
         "name": "prod_channels",
         "description": "Which social accounts prod can post to, or what is missing.",
@@ -297,6 +311,12 @@ def post_id(a, required):
 def call_tool(name, a):
     if not isinstance(a, dict):
         raise Refused("arguments must be an object")
+    if name == "prod_tools":
+        words = str(a.get("words") or "").split()
+        if not all(w.replace(".", "").replace("-", "").replace(":", "").isalnum() for w in words):
+            raise Refused("words: letters, digits, '.', '-' and ':' only")
+        code, out = run(["python3", TOOLS_PY, "--json", *words])
+        return out, code not in (0, 1)
     if name == "prod_channels":
         code, out = run([POST_BIN, "channels"])
         return out + "\n\nThe owner connects an account in a terminal: " \

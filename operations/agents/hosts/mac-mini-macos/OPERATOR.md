@@ -279,6 +279,8 @@ Every job uploads to the private R2 bucket `art-renders`. After merging a prod c
 `prod update` installs main's tools on WSL and this Mac where they differ (old copies
 kept); `prod check` only shows what differs; `prod selftest` runs the quick tools
 on small made-up files and checks the GPU libraries (about 2 min, ok or FAIL each).
+`prod tools [--json] [words]` lists every tool: what it does, its command, what it takes and makes,
+GPU, CPU or paid cloud (MCP `prod_tools`); read it before planning a production job.
 How-to, tools and example jobs: `platform-infra-kit` repo, `operations/production/README.md`.
 
 ## Keys and passwords
