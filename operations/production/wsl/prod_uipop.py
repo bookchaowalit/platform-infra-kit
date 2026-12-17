@@ -464,7 +464,11 @@ def overlay_filter(cards, hdr=False):
             f":enable='between(t\\,{s:.3f}\\,{e:.3f})'[v{i}]"
         )
         last = f"v{i}"
-    sdr = ",setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709" if hdr else ""
+    sdr = (
+        ",setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709"
+        if hdr
+        else ""
+    )
     chain.append(f"[{last}]crop=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p{sdr}[out]")
     return ";".join(chain)
 
@@ -519,8 +523,13 @@ def uipop_one(f, out, fonts, pal, tmp):
 def uipop(src, out):
     out = pathlib.Path(out)
     files = inputs(src, VIDEO)
-    if not pathlib.Path(src).is_file():  # a folder: leave out results of an earlier run
-        files = [f for f in files if not f.stem.endswith("_ui")] or files
+    if not pathlib.Path(src).is_file():
+        # a folder: leave out results of an earlier run (day_ui.mp4 beside day.mp4); a
+        # source that is only named like one (login_ui.mp4) is kept
+        stems = {f.stem for f in files}
+        files = [
+            f for f in files if not (f.stem.endswith("_ui") and f.stem[:-3] in stems)
+        ]
     stems = {}
     for f in files:  # day.mov and day.mp4 would both write day_ui.mp4
         stems.setdefault(f.stem, []).append(f.name)

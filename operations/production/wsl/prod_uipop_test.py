@@ -81,6 +81,22 @@ class CueTest(unittest.TestCase):
         )
         self.assertNotIn("zscale", u.overlay_filter([(cue, 54, 130, 200)]))
 
+    def test_results_of_an_earlier_run_are_left_out(self):
+        seen = []
+        with tempfile.TemporaryDirectory() as d:
+            for name in ("day.mp4", "day_ui.mp4", "login_ui.mp4"):
+                pathlib.Path(d, name).write_bytes(b"")
+            with (
+                mock.patch.object(
+                    u, "inputs", lambda src, kinds: sorted(pathlib.Path(src).iterdir())
+                ),
+                mock.patch.object(u, "Fonts", lambda: None),
+                mock.patch.object(u, "palette", lambda: None),
+                mock.patch.object(u, "uipop_one", lambda f, *a: seen.append(f.name)),
+            ):
+                u.uipop(d, d)
+        self.assertEqual(seen, ["day.mp4", "login_ui.mp4"])
+
     def test_exactly_half_a_second(self):
         cue = u.parse_cues("0.9-1.4 notify hi", 5.0)[0]
         self.assertAlmostEqual(cue["end"] - cue["start"], 0.5)
