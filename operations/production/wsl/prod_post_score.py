@@ -26,6 +26,7 @@ import math
 import os
 import pathlib
 import re
+import shlex
 import statistics
 
 import prod_score as ps
@@ -312,8 +313,8 @@ def shot_of(job):
 
 def postable(folder):
     """(when the job's postable files were made (the oldest), their sources
-    (talk for talk_9x16.mp4)), or None when it has none on disk (not a social
-    job, or cleaned off WSL by prod clean)."""
+    (talk for talk_9x16.mp4), whether any is a video), or None when it has none
+    on disk (not a social job, or cleaned off WSL by prod clean)."""
     try:
         found = [f for f in folder.iterdir() if POST_FILE.match(f.name)]
         times = [f.stat().st_mtime for f in found]
@@ -321,7 +322,8 @@ def postable(folder):
         return None
     if not found:
         return None
-    return min(times), sorted({POST_FILE.match(f.name)["stem"] for f in found})
+    stems = sorted({POST_FILE.match(f.name)["stem"] for f in found})
+    return min(times), stems, any(f.suffix == ".mp4" for f in found)
 
 
 def posting_state(posts=None, root=None, now=None):
@@ -369,7 +371,7 @@ def posting_state(posts=None, root=None, now=None):
         if found is None or found[0] < since:
             continue
         if shot not in best or r["score"] > best[shot][0]["score"]:
-            best[shot] = (r, found[1])  # one per shot: its best version
+            best[shot] = (r, found[1], found[2])  # one per shot: its best version
     ready = sorted(best.values(), key=lambda x: -x[0]["score"])[:READY_MOST]
     return {
         "last": str(last.date()) if last else None,
@@ -380,8 +382,9 @@ def posting_state(posts=None, root=None, now=None):
                 "score": r["score"],
                 "tool": r.get("tool"),
                 "sources": stems,
+                "video": video,
             }
-            for r, stems in ready
+            for r, stems, video in ready
         ],
     }
 
@@ -399,9 +402,16 @@ def posting_gap(posts=None, root=None, now=None):
     if st["ready"]:
         lines.append(f"งานที่พร้อมโพสต์ (AI ให้ {READY_MIN}+ ยังไม่เคยโพสต์):")
         for r in st["ready"]:
-            pick = f" --file {r['sources'][0]}" if len(r["sources"]) > 1 else ""
+            pick = (
+                f" --file {shlex.quote(r['sources'][0])}"
+                if len(r["sources"]) > 1
+                else ""
+            )
+            to = (
+                "" if r.get("video", True) else " --to ig,fb"
+            )  # pictures: no YouTube or TikTok
             lines.append(
-                f"  {r['score']:>3}  prod post {r['job']}{pick} --caption '...'"
+                f"  {r['score']:>3}  prod post {shlex.quote(r['job'])}{pick}{to} --caption '...'"
             )
             if pick:
                 lines.append(
