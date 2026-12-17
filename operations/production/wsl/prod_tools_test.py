@@ -81,6 +81,9 @@ class RegistryTest(unittest.TestCase):
             if e["runs"] == "cloud":  # paid tools say their price
                 self.assertTrue(e["cost"], e["name"])
             self.assertTrue(e["cmd"].startswith("prod "), e["name"])
+            self.assertNotIn(
+                " | ", e["cmd"], e["name"]
+            )  # a command to copy, not a choice
             self.assertTrue(e["takes"] and e["makes"], e["name"])
             self.assertTrue(
                 set(e["takes"])
