@@ -331,7 +331,9 @@ def posting_state(posts=None, root=None, now=None):
     if last and now - last < dt.timedelta(days=GAP_DAYS):
         return None
     used = {shot_of(p["job"]) for p in posts if p.get("job")}  # planned ones too
-    since = (now - dt.timedelta(days=READY_DAYS)).astimezone().strftime("%Y-%m-%dT%H:%M:%S")
+    since = (
+        (now - dt.timedelta(days=READY_DAYS)).astimezone().strftime("%Y-%m-%dT%H:%M:%S")
+    )
     best = {}
     for job, r in records.items():
         if (
@@ -349,7 +351,9 @@ def posting_state(posts=None, root=None, now=None):
     return {
         "last": str(last.date()) if last else None,
         "idle_days": (now - last).days if last else None,
-        "ready": [{"job": r["job"], "score": r["score"], "tool": r["tool"]} for r in ready],
+        "ready": [
+            {"job": r["job"], "score": r["score"], "tool": r["tool"]} for r in ready
+        ],
     }
 
 

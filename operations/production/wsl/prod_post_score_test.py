@@ -244,7 +244,9 @@ class GapTest(unittest.TestCase):
 
     def test_regular_posting_says_nothing(self):
         now = T0 + dt.timedelta(days=5)
-        self.assertEqual(pp.posting_gap([usual("a", 1, 10, 1)], "/nonexistent", now), [])
+        self.assertEqual(
+            pp.posting_gap([usual("a", 1, 10, 1)], "/nonexistent", now), []
+        )
 
     def test_gap_and_ready_jobs(self):
         now = T0 + dt.timedelta(days=20)
@@ -271,7 +273,15 @@ class GapTest(unittest.TestCase):
         self.assertIn("   90  shop/social/v002  ->  prod post shop/social", text)
         self.assertIn("   78  cafe/clips/v001", text)
         self.assertLess(text.index("shop/social/v002"), text.index("cafe/clips"))
-        for gone in ("shop/social/v001", "  p/social", "low/", "gpu/", "old/", "trial/", "tts/"):
+        for gone in (
+            "shop/social/v001",
+            "  p/social",
+            "low/",
+            "gpu/",
+            "old/",
+            "trial/",
+            "tts/",
+        ):
             self.assertNotIn(gone, text)
 
     def test_state(self):
