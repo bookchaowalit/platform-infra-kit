@@ -1,0 +1,162 @@
+"""Tests for prod_uipop.py: python3 -m unittest prod_uipop_test
+
+Cue parsing and the ffmpeg filter need only the standard library; drawing the
+cards needs Pillow and the prod fonts (skipped without them)."""
+
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+for name in (
+    "prod_ai",
+    "prod_gen",
+    "prod_sfx",
+):  # heavy modules: only their names are used
+    sys.modules.setdefault(name, mock.MagicMock())
+import prod_uipop as u  # noqa: E402
+
+
+class CueTest(unittest.TestCase):
+    def test_lines(self):
+        cues = u.parse_cues(
+            "# a day\n"
+            "0.5-3 notify ปฏิทิน | ประชุม 10:30\n"
+            "3-6   popup AirDrop | อยากรับไหม | ไม่ | รับ\n"
+            "\n"
+            "1:02-1:04.5 select ข้อความ @bottom  # moved\n"
+            "9-90 folder งานวันนี้\n",
+            70.0,
+        )
+        self.assertEqual(
+            [c["kind"] for c in cues], ["notify", "popup", "select", "folder"]
+        )
+        self.assertEqual(cues[0]["parts"], ["ปฏิทิน", "ประชุม 10:30"])
+        self.assertEqual(
+            (cues[0]["where"], cues[1]["where"], cues[2]["where"]),
+            ("top", "middle", "bottom"),
+        )
+        self.assertEqual((cues[2]["start"], cues[2]["end"]), (62.0, 64.5))
+        self.assertEqual(cues[3]["end"], 70.0)  # kept inside the video
+
+    def test_bad_lines_name_the_line(self):
+        for text, words in [
+            ("0.5-3 banner hi", "line 1: banner"),
+            ("hello", "line 1: write it"),
+            ("1-1.2 notify hi", "line 1: a card needs"),
+            ("0.5-3 notify  |  x", "line 1: no text"),
+            ("\n1:2:3-4 notify hi", "line 2"),
+            ("30-40 notify hi", "line 1: a card needs"),
+        ]:
+            with self.assertRaises(SystemExit) as e:
+                u.parse_cues(text, 20.0)
+            self.assertIn(words, str(e.exception), text)
+
+    def test_text_setting_without_a_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = pathlib.Path(d, "a.mp4")
+            with mock.patch.dict(os.environ, {"TEXT": "ทดสอบ"}, clear=False):
+                os.environ.pop("TITLE", None)
+                cues = u.cues_for(f, 6.0)
+            self.assertEqual(cues, [{"start": 0.5, "end": 5.7, "kind": "notify",
+                                     "parts": ["ข้อความใหม่", "ทดสอบ"], "where": "top"}])  # fmt: skip
+            pathlib.Path(d, "ui.txt").write_text("1-2 folder x\n", encoding="utf-8")
+            self.assertEqual(
+                u.cues_for(f, 6.0)[0]["kind"], "folder"
+            )  # the project's ui.txt
+            pathlib.Path(d, "a_ui.txt").write_text("1-2 select y\n", encoding="utf-8")
+            self.assertEqual(
+                u.cues_for(f, 6.0)[0]["kind"], "select"
+            )  # the video's own wins
+        with (  # no cue file and no TEXT
+            tempfile.TemporaryDirectory() as d,
+            mock.patch.dict(os.environ, {"TEXT": ""}),
+            self.assertRaises(SystemExit),
+        ):
+            u.cues_for(pathlib.Path(d, "b.mp4"), 6.0)
+
+    def test_filter_slides_and_fades_each_card(self):
+        cues = [{"start": 0.5, "end": 3, "kind": "notify", "where": "top"},
+                {"start": 3, "end": 6, "kind": "popup", "where": "middle"}]  # fmt: skip
+        f = u.overlay_filter([(cues[0], 54, 130, 200), (cues[1], 100, 800, 300)])
+        self.assertIn(
+            "[1:v]format=rgba,fade=in:st=0.500:d=0.18:alpha=1,fade=out:st=2.850", f
+        )
+        self.assertIn(
+            "[0:v][c1]overlay=x=54:y='130+-24.0*max(0\\,1-(t-0.500)/0.22)'", f
+        )  # top: down
+        self.assertIn(
+            "[v1][c2]overlay=x=100:y='800+36.0*max(0\\,1-(t-3.000)/0.22)'", f
+        )  # up
+        self.assertIn("enable='between(t\\,3.000\\,6.000)'[v2]", f)
+        self.assertTrue(f.endswith("[v2]format=yuv420p[out]"))
+
+
+def _have_pil():
+    try:
+        import PIL  # noqa: F401
+
+        return True
+    except ImportError:
+        return False
+
+
+@unittest.skipUnless(_have_pil() and subprocess.run(["which", "ffmpeg"], capture_output=True, check=False).returncode == 0,
+                     "needs Pillow and ffmpeg (the prod venv)")  # fmt: skip
+class DrawTest(unittest.TestCase):
+    def test_every_card_fits_the_video(self):
+        class FakeFace:
+            def __init__(self, size):
+                self.size = size
+
+            def width(self, text):
+                return len(text) * self.size * 0.55
+
+            def draw(self, d, x, y, text, fill):
+                pass
+
+        class FakeFonts:
+            def face(self, size, bold=False):
+                return FakeFace(size)
+
+            def lines(self, text, face, width, most):
+                words, lines = text.split(), [""]
+                for w in words:
+                    if face.width((lines[-1] + " " + w).strip()) > width and lines[-1]:
+                        lines.append(w)
+                    else:
+                        lines[-1] = (lines[-1] + " " + w).strip()
+                return lines[:most]
+
+        with mock.patch.dict(
+            os.environ, {"THEME": "light", "ACCENT": "#0A84FF", "SCALE": "1"}
+        ):
+            pal = u.palette()
+        u.env_float = lambda name, default, low, high: default
+        long = "ข้อความยาว " * 30
+        for W, H in ((1080, 1920), (1920, 1080), (720, 720)):
+            for kind, parts in (("notify", ["App", long]), ("popup", ["AirDrop", long, "", ""]),
+                                ("select", [long]), ("folder", ["งาน วัน นี้"])):  # fmt: skip
+                for where in ("top", "middle", "bottom"):
+                    cue = {"kind": kind, "parts": parts, "where": where}
+                    img, x, y = u.card_image(cue, W, H, FakeFonts(), pal)
+                    self.assertTrue(
+                        0 <= x and x + img.width <= W, (W, H, kind, x, img.width)
+                    )
+                    self.assertTrue(
+                        0 <= y and y + img.height <= H,
+                        (W, H, kind, where, y, img.height),
+                    )
+
+    def test_bad_theme_and_accent(self):
+        for env in ({"THEME": "neon"}, {"ACCENT": "blue"}):
+            with mock.patch.dict(os.environ, env), self.assertRaises(SystemExit):
+                u.palette()
+
+
+if __name__ == "__main__":
+    unittest.main()

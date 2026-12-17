@@ -987,6 +987,33 @@ wait for the GPU.
   from 14.3 px to 3.9 px, and what is left is the slow drift, kept as camera
   movement; a soft, low-detail render went only from 16 px to 9 px.
 
+### Phone-screen pop-ups over video (digital / iOS core)
+
+`prod push day day.mp4 day_ui.txt`, then `prod ai uipop day`: `day_ui.mp4` with
+cards that look like a phone's own screen sliding in over the video at the
+times in `day_ui.txt` (or `ui.txt` for every video of the project), and
+`day_check.jpg`, the frame in the middle of each card (up to 6):
+
+```
+0.5-3   notify   ปฏิทิน | ประชุมทีม 10:30 น.
+3-6     popup    AirDrop | ELLA อยากแชร์ "a day in the life" | ปฏิเสธ | ยอมรับ
+6-9     select   วันนี้ทำคอนเทนต์ครบ 3 ชิ้นแล้ว
+9-12    folder   งานวันนี้
+```
+
+- One card a line: `START-END KIND text`, times in seconds or m:ss, parts
+  split by `|`. `notify` (title | message) comes in at the top, `popup`
+  (title | message | left | right button) and `select` (the copy menu over
+  highlighted text on a note card) in the middle, `folder` (name) at the
+  bottom left; `@top`, `@middle` or `@bottom` at the end of a line moves it.
+  `#` starts a comment.
+- Without a file, `TEXT='..'` (and `TITLE='..'`) shows one notification.
+- `THEME=dark` for dark cards, `ACCENT=#FF2D55` for the buttons, selection
+  and app tile, `SCALE=1.2` for bigger cards. Text is in the brand font
+  (`BRAND=`), Thai in Kanit.
+- The cards are drawn here (no real app icons or Apple artwork). Free, on
+  the CPU, a few seconds a video; it does not wait for the GPU.
+
 ### Short clips from a long video
 
 `prod push talk1 interview.mp4`, then `prod ai clips talk1`: job
