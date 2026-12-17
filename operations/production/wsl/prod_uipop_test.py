@@ -75,7 +75,7 @@ class CueTest(unittest.TestCase):
         self.assertTrue(
             hdr.startswith("[0:v]zscale=t=linear") and "tonemap=hable" in hdr
         )
-        self.assertIn("[sdr][c1]overlay", hdr)
+        self.assertIn("[base][c1]overlay", hdr)
         self.assertIn(
             "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709[out]", hdr
         )
@@ -92,6 +92,7 @@ class CueTest(unittest.TestCase):
                 ),
                 mock.patch.object(u, "Fonts", lambda: None),
                 mock.patch.object(u, "palette", lambda: None),
+                mock.patch.object(u, "VIDEO", {".mp4", ".mov"}),
                 mock.patch.object(u, "uipop_one", lambda f, *a: seen.append(f.name)),
             ):
                 u.uipop(d, d)
@@ -114,6 +115,14 @@ class CueTest(unittest.TestCase):
             )
             with self.assertRaises(SystemExit):  # its own file must fit it
                 u.cues_for(pathlib.Path(d, "short.mp4"), 2.0)
+
+    def test_constant_frame_rate_first(self):
+        cue = {"start": 0.5, "end": 3, "kind": "notify", "where": "top"}
+        f = u.overlay_filter([(cue, 1, 2, 3)], fps="29.97")
+        self.assertTrue(f.startswith("[0:v]fps=29.97[base];"), f)
+        self.assertEqual(u.rate({"fps": 30000 / 1001}), "29.97")
+        self.assertEqual(u.rate({"fps": 120}), "60")
+        self.assertEqual(u.rate({"fps": 0}), "30")
 
     def test_exactly_half_a_second(self):
         cue = u.parse_cues("0.9-1.4 notify hi", 5.0)[0]

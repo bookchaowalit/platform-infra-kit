@@ -459,13 +459,24 @@ def transfer(f):
     return out.strip().split(",")[0]
 
 
-def overlay_filter(cards, hdr=False):
+def rate(info):
+    """The frame rate to keep: the clip's own average (30 when unknown), at most 60."""
+    fps = float(info.get("fps") or 0)
+    return f"{min(fps, 60):.3f}".rstrip("0").rstrip(".") if fps > 0 else "30"
+
+
+def overlay_filter(cards, hdr=False, fps=None):
     """ffmpeg filter: each card fades in while it slides a little (down from the
     top, up elsewhere), stays, then fades out. hdr: the video is made SDR first."""
     chain, last = [], "0:v"
+    # a constant frame rate first: a screen recording that holds one frame for seconds
+    # would otherwise give the cards no frame to be drawn on
+    steps = [f"fps={fps}"] if fps else []
     if hdr:
-        chain.append(f"[0:v]{TO_SDR}[sdr]")
-        last = "sdr"
+        steps.append(TO_SDR)
+    if steps:
+        chain.append(f"[0:v]{','.join(steps)}[base]")
+        last = "base"
     for i, (cue, x, y, h) in enumerate(cards, 1):
         s, e = cue["start"], cue["end"]
         move = -1 if cue["where"] == "top" else 1
@@ -528,7 +539,7 @@ def uipop_one(f, out, fonts, pal, tmp):
     if hdr:
         print(f"{f.name}: HDR video, made SDR (bt709) under the cards", flush=True)
     # the first sound track only: the copy-or-AAC choice above is for that one
-    ffmpeg("-i", f, *args, "-filter_complex", overlay_filter(cards, hdr),
+    ffmpeg("-i", f, *args, "-filter_complex", overlay_filter(cards, hdr, rate(info)),
            "-map", "[out]", "-map", "0:a:0?", "-c:v", "libx264", "-crf", "18",
            "-preset", "medium", *audio, "-movflags", "+faststart",
            dest)  # fmt: skip
@@ -543,7 +554,10 @@ def uipop(src, out):
     if not pathlib.Path(src).is_file():
         # a folder: leave out results of an earlier run (day_ui.mp4 beside day.mp4); a
         # source that is only named like one (login_ui.mp4) is kept
-        stems = {f.stem for f in files}
+        # every video of the folder, so ONLY cannot hide a result's source
+        stems = {
+            p.stem for p in pathlib.Path(src).iterdir() if p.suffix.lower() in VIDEO
+        }
         done = [f for f in files if f.stem.endswith("_ui") and f.stem[:-3] in stems]
         for f in done:
             print(
