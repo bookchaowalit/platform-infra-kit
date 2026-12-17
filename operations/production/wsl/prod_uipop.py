@@ -89,7 +89,7 @@ def parse_cues(text, duration):
         except ValueError:
             fail(f"line {n}: times are seconds or m:ss: {m['a']}-{m['b']}")
         end = min(end, duration)
-        if end - start < 0.5:
+        if end - start < 0.5 - 1e-6:  # 0.9-1.4 is 0.4999.. in floats
             fail(
                 f"line {n}: a card needs at least 0.5 s inside the video ({duration:.1f} s)"
             )

@@ -43,6 +43,10 @@ class CueTest(unittest.TestCase):
         self.assertEqual((cues[2]["start"], cues[2]["end"]), (62.0, 64.5))
         self.assertEqual(cues[3]["end"], 70.0)  # kept inside the video
 
+    def test_exactly_half_a_second(self):
+        cue = u.parse_cues("0.9-1.4 notify hi", 5.0)[0]
+        self.assertAlmostEqual(cue["end"] - cue["start"], 0.5)
+
     def test_bad_lines_name_the_line(self):
         for text, words in [
             ("0.5-3 banner hi", "line 1: banner"),
