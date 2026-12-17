@@ -427,10 +427,30 @@ def card_image(cue, W, H, fonts, pal):
 # ---------- video ----------
 
 
-def overlay_filter(cards):
+# HDR video (a phone's HLG or PQ) is turned into SDR first: the cards are SDR,
+# and posts are watched in SDR almost everywhere
+HDR = {"arib-std-b67", "smpte2084"}
+TO_SDR = ("zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,"
+          "tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv")  # fmt: skip
+
+
+def transfer(f):
+    """The video's colour transfer (bt709, arib-std-b67 for HLG, smpte2084 for PQ ...)."""
+    import subprocess
+
+    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                          "stream=color_transfer", "-of", "csv=p=0", str(f)],
+                         capture_output=True, text=True, check=False).stdout  # fmt: skip
+    return out.strip().split(",")[0]
+
+
+def overlay_filter(cards, hdr=False):
     """ffmpeg filter: each card fades in while it slides a little (down from the
-    top, up elsewhere), stays, then fades out."""
+    top, up elsewhere), stays, then fades out. hdr: the video is made SDR first."""
     chain, last = [], "0:v"
+    if hdr:
+        chain.append(f"[0:v]{TO_SDR}[sdr]")
+        last = "sdr"
     for i, (cue, x, y, h) in enumerate(cards, 1):
         s, e = cue["start"], cue["end"]
         move = -1 if cue["where"] == "top" else 1
@@ -444,7 +464,8 @@ def overlay_filter(cards):
             f":enable='between(t\\,{s:.3f}\\,{e:.3f})'[v{i}]"
         )
         last = f"v{i}"
-    chain.append(f"[{last}]crop=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p[out]")
+    sdr = ",setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709" if hdr else ""
+    chain.append(f"[{last}]crop=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p{sdr}[out]")
     return ";".join(chain)
 
 
@@ -482,8 +503,12 @@ def uipop_one(f, out, fonts, pal, tmp):
         if info.get("audio") in COPY_AUDIO
         else ["-c:a", "aac", "-b:a", "192k"]
     )
-    ffmpeg("-i", f, *args, "-filter_complex", overlay_filter(cards),
-           "-map", "[out]", "-map", "0:a?", "-c:v", "libx264", "-crf", "18",
+    hdr = transfer(f) in HDR
+    if hdr:
+        print(f"{f.name}: HDR video, made SDR (bt709) under the cards", flush=True)
+    # the first sound track only: the copy-or-AAC choice above is for that one
+    ffmpeg("-i", f, *args, "-filter_complex", overlay_filter(cards, hdr),
+           "-map", "[out]", "-map", "0:a:0?", "-c:v", "libx264", "-crf", "18",
            "-preset", "medium", *audio, "-movflags", "+faststart",
            dest)  # fmt: skip
     check_sheet(dest, cues, out / f"{f.stem}_check.jpg")
@@ -493,7 +518,9 @@ def uipop_one(f, out, fonts, pal, tmp):
 
 def uipop(src, out):
     out = pathlib.Path(out)
-    files = [f for f in inputs(src, VIDEO) if not f.stem.endswith("_ui")]
+    files = inputs(src, VIDEO)
+    if not pathlib.Path(src).is_file():  # a folder: leave out results of an earlier run
+        files = [f for f in files if not f.stem.endswith("_ui")] or files
     stems = {}
     for f in files:  # day.mov and day.mp4 would both write day_ui.mp4
         stems.setdefault(f.stem, []).append(f.name)

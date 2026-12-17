@@ -69,6 +69,18 @@ class CueTest(unittest.TestCase):
                 u.uipop(d, d)
             self.assertIn("day.mov, day.mp4", str(e.exception))
 
+    def test_hdr_is_made_sdr_under_the_cards(self):
+        cue = {"start": 0.5, "end": 3, "kind": "notify", "where": "top"}
+        hdr = u.overlay_filter([(cue, 54, 130, 200)], hdr=True)
+        self.assertTrue(
+            hdr.startswith("[0:v]zscale=t=linear") and "tonemap=hable" in hdr
+        )
+        self.assertIn("[sdr][c1]overlay", hdr)
+        self.assertIn(
+            "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709[out]", hdr
+        )
+        self.assertNotIn("zscale", u.overlay_filter([(cue, 54, 130, 200)]))
+
     def test_exactly_half_a_second(self):
         cue = u.parse_cues("0.9-1.4 notify hi", 5.0)[0]
         self.assertAlmostEqual(cue["end"] - cue["start"], 0.5)
