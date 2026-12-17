@@ -43,6 +43,32 @@ class CueTest(unittest.TestCase):
         self.assertEqual((cues[2]["start"], cues[2]["end"]), (62.0, 64.5))
         self.assertEqual(cues[3]["end"], 70.0)  # kept inside the video
 
+    def test_long_words_are_cut_to_the_width(self):
+        class Face:
+            def width(self, text):
+                return len(text)
+
+        got = u.clip_lines(
+            ["https://example.com/" + "x" * 40, "short", "third"], Face(), 20, 2
+        )
+        self.assertEqual(len(got), 2)
+        self.assertTrue(all(len(x) <= 20 for x in got), got)
+        self.assertTrue(got[0].endswith("…") and got[1] == "short…")
+        self.assertEqual(u.clip_lines(["a b"], Face(), 20, 2), ["a b"])
+
+    def test_two_videos_with_one_name(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name in ("day.mov", "day.mp4"):
+                pathlib.Path(d, name).write_bytes(b"")
+            with (
+                mock.patch.object(
+                    u, "inputs", lambda src, kinds: sorted(pathlib.Path(src).iterdir())
+                ),
+                self.assertRaises(SystemExit) as e,
+            ):
+                u.uipop(d, d)
+            self.assertIn("day.mov, day.mp4", str(e.exception))
+
     def test_exactly_half_a_second(self):
         cue = u.parse_cues("0.9-1.4 notify hi", 5.0)[0]
         self.assertAlmostEqual(cue["end"] - cue["start"], 0.5)

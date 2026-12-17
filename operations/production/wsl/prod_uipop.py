@@ -154,6 +154,23 @@ def palette():
     return {**out, "card": (*card, 244), "ink": ink, "accent": accent, "select": select}
 
 
+def clip_lines(lines, face, width, most):
+    """At most `most` lines, each within `width`: a word too long to break (a link)
+    or the last line kept is cut with an ellipsis."""
+
+    def cut(line):
+        while line and face.width(line + "…") > width:
+            line = line[:-1]
+        return line + "…"
+
+    over = len(lines) > most
+    lines = lines[:most]
+    lines = [cut(x) if face.width(x) > width else x for x in lines]
+    if over and not lines[-1].endswith("…"):
+        lines[-1] = cut(lines[-1])
+    return lines
+
+
 class Fonts:
     def __init__(self):
         import prod_layout as pl
@@ -168,13 +185,7 @@ class Fonts:
         return self.pl.Face(self.bold if bold else self.regular, size, self.fallback)
 
     def lines(self, text, face, width, most):
-        lines = self.pl.wrap(text, face, width) or [""]
-        if len(lines) > most:
-            lines = lines[:most]
-            while lines[-1] and face.width(lines[-1] + "…") > width:
-                lines[-1] = lines[-1][:-1]
-            lines[-1] += "…"
-        return lines
+        return clip_lines(self.pl.wrap(text, face, width) or [""], face, width, most)
 
 
 def shadowed(card, radius, unit):
@@ -483,6 +494,15 @@ def uipop_one(f, out, fonts, pal, tmp):
 def uipop(src, out):
     out = pathlib.Path(out)
     files = [f for f in inputs(src, VIDEO) if not f.stem.endswith("_ui")]
+    stems = {}
+    for f in files:  # day.mov and day.mp4 would both write day_ui.mp4
+        stems.setdefault(f.stem, []).append(f.name)
+    same = [names for names in stems.values() if len(names) > 1]
+    if same:
+        fail(
+            "two videos share a name, rename one: "
+            + "; ".join(", ".join(n) for n in same)
+        )
     fonts, pal = Fonts(), palette()
     with tempfile.TemporaryDirectory() as tmp:
         for f in files:
