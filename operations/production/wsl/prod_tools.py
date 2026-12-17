@@ -1,0 +1,715 @@
+"""prod tools: what every prod tool does, in one list an AI (or a person) can read.
+
+Each entry says how to call the tool from the Mac, what it does, what it takes
+and makes, where it runs and what it costs, so a planner can pick and chain
+tools without reading their code. The Thai title, the settings and their
+defaults come from prod howto's guides (prod_howto.GUIDES) where a guide exists.
+
+  prod tools                     one line per tool
+  prod tools subtitles video     only tools matching every word
+  prod tools --json [words]      the same as JSON (for AI agents; MCP prod_tools)
+
+Fields:
+  cmd      how to run it from the Mac (<project> is a folder pushed with prod push)
+  does     what it does, in plain English
+  area     video, image, audio, 3d, text, delivery
+  takes    the kinds of file it reads from the project (video, picture, sound,
+           text, 3d, prompt = only words)
+  makes    the files it writes (<name> = each input's name)
+  runs     gpu (a job that waits its turn for the RTX 3050), cpu (no queue: a job that starts
+           at once, or a command that is done when it returns), cloud (fal.ai, paid)
+  cost     money per use: every cloud tool, and a GPU tool with a paid cloud step
+  title    the Thai name (prod howto), settings: KEY -> meaning, defaults
+"""
+
+import json
+import sys
+
+V, P, S, T, M3, W = "video", "picture", "sound", "text", "3d", "prompt"
+
+# name: (cmd, does, area, takes, makes, runs, cost)
+CAPS = {
+    # ---- video
+    "subs": (
+        "prod ai subs <project>",
+        "Thai subtitles from speech (Whisper); BURN=1 burns them in",
+        "video",
+        [V, S],
+        ["<name>.srt", "<name>_subs.mp4 (BURN=1)"],
+        "gpu",
+        None,
+    ),
+    "burn": (
+        "prod burn <project> <file.srt>",
+        "checks an edited .srt and burns it into the video",
+        "video",
+        [V, T],
+        ["<name>_subs.mp4"],
+        "gpu",
+        None,
+    ),
+    "captions": (
+        "prod ai captions <project> [STYLE=karaoke|pop|word]",
+        "animated captions burned in, the spoken word in colour",
+        "video",
+        [V],
+        ["<name>_captions.mp4", "<name>.srt", "<name>.vtt"],
+        "gpu",
+        None,
+    ),
+    "uipop": (
+        "prod ai uipop <project> [THEME=light|dark] [MOTION=lively|soft]",
+        "phone-screen cards (notification, AirDrop-style pop-up with a pointer click, copy menu with a highlight sweep, folder) animated over video at the times in <name>_ui.txt",
+        "video",
+        [V, T],
+        ["<name>_ui.mp4", "<name>_check.jpg"],
+        "cpu",
+        None,
+    ),
+    "smooth": (
+        "prod ai smooth <project> [FPS=60|SLOW=4]",
+        "in-between frames: smoother or slow motion",
+        "video",
+        [V],
+        ["<name>_<FPS>fps.mp4 (FPS=60)", "<name>_slow<N>x.mp4 (SLOW=N)"],
+        "gpu",
+        None,
+    ),
+    "vupscale": (
+        "prod ai vupscale <project> [SCALE=2]",
+        "enlarges short video, up to 4K",
+        "video",
+        [V],
+        ["<name>_x2.mp4"],
+        "gpu",
+        None,
+    ),
+    "stable": (
+        "prod ai stable <project> [SMOOTH=30]",
+        "steadies shaky handheld video",
+        "video",
+        [V],
+        ["<name>_stable.mp4", "<name>_compare.mp4"],
+        "cpu",
+        None,
+    ),
+    "grade": (
+        "prod ai grade <project> [LUT=film|..] [MATCH=ref.jpg]",
+        "one colour look over clips and pictures, or matches them to a reference",
+        "video",
+        [V, P],
+        ["<name>_graded.*", "<name>_grade.cube", "grade.jpg"],
+        "gpu",
+        None,
+    ),
+    "reframe": (
+        "prod ai reframe <project> [ASPECT=9:16|4:5|1:1]",
+        "wide video made tall, the crop following the faces",
+        "video",
+        [V],
+        ["<name>_9x16.mp4 (or _4x5, _1x1)"],
+        "gpu",
+        None,
+    ),
+    "clips": (
+        "prod ai clips <project> [CLIPS=3] [FIT=blur|face|crop]",
+        "the best moments of a long video as short 9:16 clips with subtitles",
+        "video",
+        [V],
+        ["<name>_clip01.mp4", "<name>_clip01.srt", "<name>_clips.txt"],
+        "gpu",
+        None,
+    ),
+    "jumpcut": (
+        "prod ai jumpcut <project> [GAP=0.4] [FILLERS=0]",
+        "cuts pauses and filler words out of talking video",
+        "video",
+        [V],
+        ["<name>_cut.mp4", "<name>_cuts.txt"],
+        "gpu",
+        None,
+    ),
+    "text": (
+        "prod ai text <project>",
+        "what is said as numbered lines, to cut by deleting lines",
+        "video",
+        [V],
+        ["<name>_text.txt"],
+        "gpu",
+        None,
+    ),
+    "textcut": (
+        "prod textcut <project> <name>_text.txt",
+        "cuts the video to the edited text",
+        "video",
+        [V, T],
+        ["<name>_textcut.mp4", "<name>_textcuts.txt"],
+        "gpu",
+        None,
+    ),
+    "broll": (
+        "prod ai broll <project>",
+        "lays library footage over a talking video where the words fit",
+        "video",
+        [V],
+        ["<name>_broll.mp4", "<name>_broll.txt"],
+        "gpu",
+        None,
+    ),
+    "assemble": (
+        "prod ai assemble <project> [TITLE='..'] [ASPECT=9:16]",
+        "joins the clips with brand intro/outro, lower thirds and cross-fades, plus chapters",
+        "video",
+        [V],
+        ["<project>_edit.mp4", "chapters.txt", "edit.txt"],
+        "gpu",
+        None,
+    ),
+    "multicam": (
+        "prod ai multicam <project>",
+        "cuts a multi-camera talk to whoever is speaking",
+        "video",
+        [V, S],
+        ["<project>_multicam.mp4", "cuts.txt", "multicam.jpg"],
+        "gpu",
+        None,
+    ),
+    "beatcut": (
+        "prod ai beatcut <project> [LENGTH=60] [TRACK=..]",
+        "cuts clips and pictures to the beat of a pushed song",
+        "video",
+        [V, P, S],
+        ["<project>_beatcut.mp4", "cuts.txt"],
+        "gpu",
+        None,
+    ),
+    "screen": (
+        "prod ai screen <project> [ZOOM=2]",
+        "polishes a screen recording: zooms where you click and type, steadier pointer, background",
+        "video",
+        [V],
+        ["<name>_screen.mp4", "<name>_zooms.txt", "<name>_check.jpg"],
+        "gpu",
+        None,
+    ),
+    "eyes": (
+        "prod ai eyes <project>",
+        "turns the eyes to the camera in talking video",
+        "video",
+        [V],
+        ["<name>_eyes.mp4", "<name>_eyes_check.jpg", "eyes.txt"],
+        "gpu",
+        None,
+    ),
+    "blur": (
+        "prod ai blur <project> [WHAT=faces,plates]",
+        "hides faces and licence plates, followed over time",
+        "video",
+        [V, P],
+        ["<name>_blur.mp4 (or .jpg/.png)", "<name>_check.jpg", "blur.txt"],
+        "gpu",
+        None,
+    ),
+    "autoedit": (
+        "prod ai autoedit <project> [ASPECT=9:16]",
+        "talking video ready to post in one job: studio sound, cuts, 9:16, captions, post text, music, qc",
+        "video",
+        [V],
+        [
+            "<name>_9x16.mp4",
+            "<name>_9x16.srt",
+            "<name>_instagram.txt",
+            "<name>_tiktok.txt",
+            "<name>_facebook.txt",
+            "<name>_youtube.txt",
+            "<name>_cuts.txt",
+        ],
+        "gpu",
+        None,
+    ),
+    "motion": (
+        "prod motion <project> [MOVE=push,left,orbit] [AI=1]",
+        "makes a still picture move (3D camera move; AI=1 moves the scene, slow)",
+        "video",
+        [P],
+        ["<name>_<move>.mp4", "<name>_ai_<seed>.mp4 (AI=1)", "<name>_depth.png"],
+        "gpu",
+        None,
+    ),
+    "video": (
+        "prod video <project> 'prompt' [SECONDS=2] [ASPECT=9:16]",
+        "a short clip from words (Wan2.1, no sound; about 10 min for 2 s)",
+        "video",
+        [W],
+        ["*.mp4"],
+        "gpu",
+        None,
+    ),
+    "i2v": (
+        "prod ai i2v <project> PROMPT='..'",
+        "each picture as a 5-10 s clip (fal.ai)",
+        "video",
+        [P],
+        ["<name>_i2v.mp4", "i2v.txt"],
+        "cloud",
+        "$0.35 per 5 s",
+    ),
+    "talk": (
+        "prod ai talk <project>",
+        "a talking video from a face picture and a Thai script <name>.txt",
+        "video",
+        [P, V, T],
+        ["<script>_talk.mp4", "<script>.wav", "<script>.srt"],
+        "gpu",
+        "voice free on the GPU, mouth on fal.ai $0.20 up to 40 s",
+    ),
+    "lipsync": (
+        "prod ai lipsync <project>",
+        "moves the mouth of a face (video or picture) to a pushed voice (fal.ai)",
+        "video",
+        [V, P, S],
+        ["<name>_lipsync.mp4", "lipsync.txt"],
+        "cloud",
+        "$0.20 up to 40 s",
+    ),
+    "dub": (
+        "prod ai dub <project> [TO=en]",
+        "dubs the video into another language in the speaker's own voice",
+        "video",
+        [V],
+        [
+            "<name>_<TO>.mp4 (or .wav)",
+            "<name>_<TO>.srt",
+            "<name>_<TO>_voice.wav",
+            "<name>_<TO>.txt",
+        ],
+        "gpu",
+        None,
+    ),
+    # ---- image
+    "thumb": (
+        "prod ai thumb <project> [TITLE='..|..']",
+        "1280x720 YouTube thumbnails from the best frames",
+        "image",
+        [V],
+        ["<name>_thumb1.jpg", "<name>_thumbs.txt"],
+        "gpu",
+        None,
+    ),
+    "gen": (
+        "prod gen <project> 'prompt' [COUNT=4] [ASPECT=1:1] [LORA=name]",
+        "new pictures from words (SDXL; Thai prompt works)",
+        "image",
+        [W],
+        ["*.png", "gen.txt"],
+        "gpu",
+        "free; LORA= of one trained on fal.ai (prod ai lora) draws there, about $0.04 a picture",
+    ),
+    "sketch": (
+        "prod sketch <project> 'prompt' [FOLLOW=loose|strict]",
+        "a drawing (even a phone photo of paper) made into a finished picture that keeps its lines",
+        "image",
+        [P],
+        ["<name>_N.png"],
+        "gpu",
+        None,
+    ),
+    "lineart": (
+        "prod ai lineart <project>",
+        "clean black line art from drawings or pictures",
+        "image",
+        [P],
+        ["<name>_lineart.png"],
+        "gpu",
+        None,
+    ),
+    "edit": (
+        "prod ai edit <project> MASK='the car' [PROMPT='..']",
+        (
+            "erases or redraws part of a picture (MASK= or BOX=), erases a thing from video; "
+            "instead of MASK, EXTEND=9:16 draws new sides (prod ai edit <project> EXTEND=9:16)"
+        ),
+        "image",
+        [P, V],
+        [
+            "<name>_extend_<seed>.png",
+            "<name>_edit_<seed>.png",
+            "<name>_erase.png",
+            "<name>_mask.png",
+            "<name>_erase.mp4 (video)",
+            "edit.txt",
+        ],
+        "gpu",
+        "free; CLOUD=1 (erasing from video with VOID on fal.ai) $0.05 for every 6.5 s",
+    ),
+    "product": (
+        "prod ai product <project> PROMPT='on a marble counter'",
+        "puts each product photo into a new scene, the product's own pixels kept",
+        "image",
+        [P],
+        ["<name>_scene_<seed>.png", "<name>_cutout.png", "product.jpg", "product.txt"],
+        "gpu",
+        None,
+    ),
+    "face": (
+        "prod ai face <project> [SCALE=2]",
+        "sharper, cleaner faces in pictures",
+        "image",
+        [P],
+        ["<name>_face.png", "<name>_face_compare.jpg", "face.txt"],
+        "gpu",
+        None,
+    ),
+    "upscale": (
+        "prod ai upscale <project>",
+        "pictures enlarged 4x",
+        "image",
+        [P],
+        ["<name>_x4.png (SCALE)"],
+        "gpu",
+        None,
+    ),
+    "rmbg": (
+        "prod ai rmbg <project> [BG=..] [CLOUD=1]",
+        "removes the background of pictures or video (ProRes 4444 with transparency)",
+        "image",
+        [P, V],
+        ["<name>_cutout.png", "<name>_alpha.mov (video)"],
+        "gpu",
+        "free; CLOUD=1 (video cut-out on fal.ai) is paid: the job prints its estimate",
+    ),
+    "vector": (
+        "prod vector <project> [COLORS=3]",
+        "logos and drawings as SVG, PDF and EPS",
+        "image",
+        [P],
+        ["<name>.svg", "<name>.pdf", "<name>.eps", "<name>_check.png", "vector.txt"],
+        "gpu",
+        None,
+    ),
+    "mockup": (
+        "prod mockup <project> [ON=shirt,mug,frame,phone]",
+        "each design on a t-shirt, tote, mug, framed poster, canvas or phone",
+        "image",
+        [P],
+        ["<design>_<scene>.jpg", "mockup_sheet.jpg", "mockup.txt"],
+        "gpu",
+        None,
+    ),
+    "layout": (
+        "prod layout <project> [TITLE='..|..'] [SIZE=post,story,A4] [STYLE=overlay|split|frame]",
+        "posters, posts, banners or a carousel from pictures with Thai text and the brand kit",
+        "image",
+        [P, T],
+        ["<name>_<size>.jpg", "layout_sheet.jpg", "layout.txt"],
+        "gpu",
+        None,
+    ),
+    "print": (
+        "prod print <project> [SIZE=A3] [PAPER=coated]",
+        "print-shop files: CMYK PDF with bleed and crop marks, proof, notes",
+        "image",
+        [P],
+        ["<name>_print.pdf", "<name>_print.tif", "<name>_proof.jpg", "print.txt"],
+        "gpu",
+        None,
+    ),
+    "animate": (
+        "prod animate <project> [FPS=12] [TWEEN=2]",
+        "MP4, GIF and a sprite sheet from numbered drawings",
+        "image",
+        [P],
+        [
+            "<project>.mp4",
+            "<project>.gif",
+            "<project>_sheet.png",
+            "<project>_sheet.json",
+            "<project>_frames/",
+        ],
+        "gpu",
+        None,
+    ),
+    "lora-cloud": (
+        "prod ai lora <project> NAME=<name>",
+        "teaches the picture model from 10-20 photos on fal.ai (free on the GPU: prod lora)",
+        "image",
+        [P],
+        ["LoRA in the library"],
+        "cloud",
+        "$2 a LoRA",
+    ),
+    "lora": (
+        "prod lora <project> NAME=<name> [STYLE=1]",
+        "teaches the picture model a product, person or look from 6-60 pictures (about an hour)",
+        "image",
+        [P],
+        ["<name>.safetensors", "test.jpg"],
+        "gpu",
+        "free; LOCAL=0 trains it on fal.ai instead ($2, same as prod ai lora)",
+    ),
+    # ---- audio
+    "denoise": (
+        "prod ai denoise <project>",
+        "cleans speech and evens its level",
+        "audio",
+        [S, V],
+        ["<name>_clean.wav", "<name>_clean.mp4 (video)"],
+        "gpu",
+        None,
+    ),
+    "studio": (
+        "prod ai studio <project> [MUSIC=keep]",
+        "speech made to sound studio-recorded",
+        "audio",
+        [S, V],
+        ["<name>_studio.wav", "<name>_ab.mp3"],
+        "gpu",
+        None,
+    ),
+    "loudness": (
+        "prod ai loudness <project>",
+        "evens loudness to -14 LUFS",
+        "audio",
+        [S, V],
+        ["<name>_loud.wav", "<name>_loud.mp4 (video)"],
+        "gpu",
+        None,
+    ),
+    "music": (
+        "prod ai music <project> [MOOD='calm piano']",
+        "a library track under each video, lower while someone speaks",
+        "audio",
+        [V],
+        ["<name>_music.mp4", "<name>_music.txt (credits)"],
+        "gpu",
+        None,
+    ),
+    "stems": (
+        "prod ai stems <project> [STEMS=2|4|6]",
+        "voice and music taken apart",
+        "audio",
+        [S, V],
+        ["<name>_vocals.wav", "<name>_music.wav", "<name>_vocals.mp4"],
+        "gpu",
+        None,
+    ),
+    "tts": (
+        "prod tts <project> <script.txt> [VOICE=name]",
+        "a Thai voice-over from a script",
+        "audio",
+        [T],
+        ["<script>.wav", "<script>.mp3", "<script>.srt"],
+        "gpu",
+        None,
+    ),
+    "voice": (
+        "prod voice <name> <sample> 'exact words'",
+        "copies a voice from 3-12 s of speech into the library at once (no job, no queue)",
+        "audio",
+        [S],
+        ["~/art/voices/<name>/"],
+        "cpu",
+        None,
+    ),
+    "compose": (
+        "prod compose <project> 'prompt' [lyrics.txt] [SECONDS=60]",
+        "new music from words, instrumental or sung (Thai works)",
+        "audio",
+        [W, T],
+        ["<name>_<seed>.wav", "<name>_<seed>.mp3", "compose.txt"],
+        "gpu",
+        None,
+    ),
+    "sound": (
+        "prod sfx <project> 'prompt' [SECONDS=5] [LOOP=1]",
+        "sound effects from words, free",
+        "audio",
+        [W],
+        ["<words>_<seed>.wav", "<words>_<seed>.mp3", "sfx.txt"],
+        "gpu",
+        None,
+    ),
+    "sfx": (
+        "prod ai sfx <project> PROMPT='..'",
+        "sound effects from words, or made to fit each video (fal.ai)",
+        "audio",
+        [W, V],
+        [
+            "<words>_<n>.wav",
+            "<words>_<n>.mp3",
+            "<name>_sfx.mp4 (video)",
+            "<name>_sfx.wav",
+            "sfx.txt",
+        ],
+        "cloud",
+        "$0.002 a second; $0.001 a second to fit video",
+    ),
+    # ---- 3d
+    "model3d": (
+        "prod model3d <project> [ENGINE=hunyuan]",
+        "a 3D model from one picture of an object: .glb, .usdz, .stl, turntable video",
+        "3d",
+        [P],
+        [
+            "<name>.glb",
+            "<name>.usdz",
+            "<name>.stl",
+            "<name>_turntable.mp4",
+            "<name>_preview.jpg",
+        ],
+        "gpu",
+        None,
+    ),
+    "rig": (
+        "prod rig <project> [MOVE=idle|walk|run]",
+        "bones in a 3D model and a looping motion",
+        "3d",
+        [M3],
+        [
+            "<name>_rig.glb",
+            "<name>_<move>.glb",
+            "<name>_<move>.fbx",
+            "<name>_<move>.mp4",
+            "<name>_bones.jpg",
+            "rig.txt",
+        ],
+        "gpu",
+        None,
+    ),
+    "blend": (
+        "prod run <scene.blend> <job> [FRAMES=all] [SAMPLES=n]",
+        "renders a Blender scene",
+        "3d",
+        [M3],
+        ["frames/", "*.mp4"],
+        "gpu",
+        None,
+    ),
+    "py": (
+        "prod run <job.py> <job>",
+        "builds and renders a Blender scene from Python",
+        "3d",
+        [T],
+        ["frames/", "*.mp4"],
+        "gpu",
+        None,
+    ),
+    "sh": (
+        "prod run <job.sh> <job>",
+        "runs a shell job in the queue",
+        "3d",
+        [T],
+        ["*"],
+        "gpu",
+        None,
+    ),
+    # ---- text
+    "posttext": (
+        "prod ai posttext <project> [BRIEF='..'] [TONE=friendly]",
+        "post text per platform (TikTok, Instagram, Facebook, YouTube title and chapters)",
+        "text",
+        [V, P],
+        [
+            "<name>_tiktok.txt",
+            "<name>_instagram.txt",
+            "<name>_facebook.txt",
+            "<name>_youtube.txt",
+        ],
+        "gpu",
+        None,
+    ),
+    "article": (
+        "prod ai article <project> [LENGTH=short|medium|long]",
+        "a blog article and a newsletter email from what a video says",
+        "text",
+        [V, S],
+        [
+            "<name>_article.md",
+            "<name>_article.html",
+            "<name>_newsletter.txt",
+            "article.txt",
+        ],
+        "gpu",
+        None,
+    ),
+    # ---- delivery
+    "social": (
+        "prod social <project> [TITLE='..']",
+        "9:16, 1:1, 4:5 and 16:9 versions with the brand logo, ready for prod post",
+        "delivery",
+        [V, P],
+        ["<name>_9x16.mp4|jpg", "<name>_1x1.*", "<name>_4x5.*", "<name>_16x9.*"],
+        "gpu",
+        None,
+    ),
+    "footage": (
+        "prod footage add <videos|pictures>",
+        "adds B-roll to the library, indexed to search by what it shows",
+        "delivery",
+        [V, P],
+        ["library index"],
+        "gpu",
+        None,
+    ),
+}
+
+FIELDS = ("cmd", "does", "area", "takes", "makes", "runs", "cost")
+
+
+def guides():
+    try:
+        import prod_howto  # noqa: PLC0415 - optional: only for the Thai titles and settings
+
+        return prod_howto.GUIDES
+    except Exception:  # noqa: BLE001 - the list works without the guides
+        return {}
+
+
+def registry():
+    """Every tool as a dict, sorted by area then name."""
+    g = guides()
+    out = []
+    for name, row in CAPS.items():
+        entry = {"name": name, **dict(zip(FIELDS, row, strict=True))}
+        guide = g.get(name) or {}
+        if guide:
+            entry["title"] = guide.get("title")
+            entry["settings"] = guide.get("keys") or {}
+            entry["defaults"] = guide.get("defaults") or {}
+        out.append(entry)
+    order = ["video", "image", "audio", "3d", "text", "delivery"]
+    return sorted(out, key=lambda e: (order.index(e["area"]), e["name"]))
+
+
+def matches(entry, words):
+    hay = " ".join(str(v) for v in entry.values()).lower()
+    return all(w.lower() in hay for w in words)
+
+
+def main(argv):
+    as_json = "--json" in argv
+    words = [a for a in argv if a != "--json"]
+    rows = [e for e in registry() if matches(e, words)]
+    if as_json:
+        print(json.dumps(rows, ensure_ascii=False, indent=1))
+        return 0
+    if not rows:
+        print("no tool matches " + " ".join(words))
+        return 1
+    area = None
+    for e in rows:
+        if e["area"] != area:
+            area = e["area"]
+            print(f"\n{area}")
+        runs = e["runs"] + (f", {e['cost']}" if e["cost"] else "")
+        print(f"  {e['name']:<10} {e['does']}  [{runs}]")
+        print(f"  {'':<10} {e['cmd']}")
+    print(
+        f"\n{len(rows)} tool(s); --json for everything. A tool with a Thai title in --json has"
+        " prod howto <tool>: the steps by hand"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

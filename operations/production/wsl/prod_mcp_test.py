@@ -60,6 +60,7 @@ class Base(unittest.TestCase):
             "PROD_MCP_STATE": str(t / "plans"),
             "PROD_ROOT": str(t / "art"),
             "LOG": str(self.log),
+            "PROD_TOOLS_PY": str(SERVER.parent / "prod_tools.py"),
         }
         self.old = {k: os.environ.get(k) for k in self.env}
         os.environ.update(self.env)
@@ -115,6 +116,7 @@ class Protocol(Base):
         self.assertEqual(
             names,
             {
+                "prod_tools",
                 "prod_channels",
                 "prod_jobs",
                 "prod_post_plan",
@@ -213,6 +215,24 @@ class Posting(Base):
             self.assertTrue(self.call("prod_post_send", plan_id=pid)[1])
         self.assertTrue(self.call("prod_post_cancel", post_id="--yes")[1])
         self.assertTrue(self.call("prod_post_list", days=0)[1])
+
+
+class Tools(Base):
+    def test_tool_list_as_json(self):
+        import json
+
+        text, err = self.call("prod_tools", words="uipop")
+        self.assertFalse(err, text)
+        rows = json.loads(text)
+        self.assertEqual([r["name"] for r in rows], ["uipop"])
+        self.assertTrue(rows[0]["cmd"].startswith("prod ai uipop"))
+        self.assertEqual(
+            json.loads(self.call("prod_tools", words="no-such-thing-xyz")[0]), []
+        )
+
+    def test_bad_words_are_refused(self):
+        for words in ("x;rm", r"\$(id)", "a b|c"):
+            self.assertTrue(self.call("prod_tools", words=words)[1], words)
 
 
 class Jobs(Base):

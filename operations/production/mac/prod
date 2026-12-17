@@ -41,6 +41,9 @@
 #   prod status                            jobs running or uploading (frames and samples
 #                                          done), the queue in start order, scheduled jobs
 #   prod log <job-name>                    show the job's log so far
+#   prod tools [--json] [words...]         every tool: what it does, how to call it, what it
+#                                          takes and makes, GPU, CPU or cloud and its price
+#                                          (words narrow the list; --json for AI agents)
 #   prod howto [job|tool|--list]           how to do a job by hand in an app (Thai): what
 #                                          the job did, its settings, the steps in Final
 #                                          Cut Pro, Pixelmator Pro, Blender or a free app,
@@ -1273,6 +1276,13 @@ EOF
         fi
       done ) &
     ssh -t -o ExitOnForwardFailure=yes "${fwd[@]}" "$HOST" "~/.local/bin/prod-connect $key" ;;
+  tools)
+    words=""
+    for w in "$@"; do
+      [[ "$w" =~ ^(--json|[A-Za-z0-9._:-]+)$ ]] || { echo "usage: prod tools [--json] [words...]" >&2; exit 2; }
+      words+=" $w"
+    done
+    ssh "$HOST" "cd ~/.local/share/prod && python3 prod_tools.py$words" ;;
   howto)
     arg="${1:-}"
     if [ "$arg" = --list ]; then

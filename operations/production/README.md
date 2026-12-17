@@ -267,6 +267,21 @@ prod tether shoot1          # shoot; each frame lands in inbox/shoot1 (RAW/JPEG 
 | Delivery | cwebp, optipng, pngquant, jpegoptim, exiftool, mediainfo |
 | Fonts | Noto (incl. Noto Sans Thai, CJK), TLWG. ffmpeg `drawtext` takes one font file without fallback: use a font with Thai and Latin (for example `Waree`) for mixed titles |
 
+## Which tool does what (prod tools)
+
+`prod tools` lists every production tool in one place: what it does, the
+command to run from the Mac, what it takes and makes, whether it waits for the
+GPU, runs on the CPU or is a paid cloud step (with the price), and, from the
+howto guides, its Thai name and settings. Words narrow it (`prod tools
+subtitles`, `prod tools cloud`); `--json` gives the same for AI agents, and the
+`prod` MCP server has it as `prod_tools`, so an agent can plan a job from it
+instead of reading the code.
+
+The list is `wsl/prod_tools.py` (`CAPS`). `prod_tools_test.py` fails when a
+`prod ai` tool, a top-level tool command or a howto guide has no entry, or when
+an entry says CPU or cloud for a tool the Mac script sends to the GPU queue:
+add the line when you add a tool.
+
 ## Doing a job by hand (HOWTO.md)
 
 Every job that finishes gets `HOWTO.md` in its folder (`wsl/prod_howto.py`, run
