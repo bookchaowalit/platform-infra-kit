@@ -115,6 +115,12 @@ def cues_for(f, duration):
             cues = parse_cues(
                 path.read_text(encoding="utf-8"), duration, shared=path == shared
             )
+            if not cues and path == shared:  # a short clip among longer ones: skip it
+                print(
+                    f"{f.name}: no card of ui.txt fits its {duration:.1f} s, skipped",
+                    flush=True,
+                )
+                return []
             if not cues:
                 fail(f"{path.name} has no card for {f.name} ({duration:.1f} s)")
             print(f"{f.name}: {len(cues)} card(s) from {path.name}", flush=True)
@@ -501,6 +507,8 @@ def uipop_one(f, out, fonts, pal, tmp):
         fail(f"{f.name}: no video stream")
     W, H, duration = info["w"], info["h"], info["duration"]
     cues = cues_for(f, duration)
+    if not cues:
+        return
     t0 = time.time()
     cards, args = [], []
     for i, cue in enumerate(cues, 1):

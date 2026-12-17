@@ -105,6 +105,16 @@ class CueTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             u.parse_cues(text, 7.0)  # the clip's own file must fit it
 
+    def test_a_clip_with_no_shared_card_is_skipped(self):
+        with tempfile.TemporaryDirectory() as d:
+            pathlib.Path(d, "ui.txt").write_text("3-6 notify a\n", encoding="utf-8")
+            self.assertEqual(u.cues_for(pathlib.Path(d, "short.mp4"), 2.0), [])
+            pathlib.Path(d, "short_ui.txt").write_text(
+                "3-6 notify a\n", encoding="utf-8"
+            )
+            with self.assertRaises(SystemExit):  # its own file must fit it
+                u.cues_for(pathlib.Path(d, "short.mp4"), 2.0)
+
     def test_exactly_half_a_second(self):
         cue = u.parse_cues("0.9-1.4 notify hi", 5.0)[0]
         self.assertAlmostEqual(cue["end"] - cue["start"], 0.5)
