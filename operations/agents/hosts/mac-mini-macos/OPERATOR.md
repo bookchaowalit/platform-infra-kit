@@ -58,10 +58,15 @@ comes from Homebrew (`brew upgrade codex`) and shares the Codex app's login.
 
 ## Browser on this Mac
 
-Whenever a task needs a browser (opening a site, docs, a dashboard, a dev
-server), use the owner's real Chrome on this Mac: in Claude Code, the Claude in
-Chrome tools (`mcp__claude-in-chrome__*`), not the app's built-in browser pane.
-If Chrome is not connected, say so and ask before using another browser.
+Whenever a task needs a browser, use Safari on this Mac first: in Claude Code,
+the Safari tools (`mcp__safari-mcp__*`, Apple's `safaridriver --mcp`, user
+scope), not the app's built-in browser pane. Safari opens its own automation
+window without the owner's logins, so it fits public sites, docs, local dev
+servers and page checks. For a page that needs the owner's login (dashboards,
+mail, admin pages), use the owner's real Chrome: the Claude in Chrome tools
+(`mcp__claude-in-chrome__*`). If the browser a task needs is not connected,
+say so and ask before using another one. Safari needs Develop > Allow Remote
+Automation turned on.
 
 ## Media production (render on WSL, review on this Mac)
 
