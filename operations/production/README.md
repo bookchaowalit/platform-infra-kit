@@ -2662,7 +2662,7 @@ What each file is scored on (each part 0-5):
   WSL: prod social and autoedit jobs): AI score 75 or more, files made in the
   last 30 days, the best version of each shot, test runs left out. A post
   cancelled or failed everywhere does not count as used. Each comes with its
-  `prod post <project/shot/vNNN>` (a plan only until `--yes`). The same data
+  `prod post <project/shot/vNNN> --caption ...` (`--file` named when the job holds several sources; a plan only until `--yes`). The same data
   is `posting` in `prod score report --json` (null while posting is regular).
   A machine set up before 2026-12-11 still has the old separate send: stop it
   once with `systemctl --user disable --now prod-score.timer && rm

@@ -285,16 +285,18 @@ class GapTest(unittest.TestCase):
             self.scores(d, rows)
             for j, _s, made, name in jobs:
                 self.job(d, j, made, name)
+            self.job(d, "shop/social/v002", new, "b_1x1.jpg")  # two sources
             for j in ("trial/social/v001", "measured/social/v001"):
                 self.job(d, j, new)
             lines = pp.posting_gap(posts, d, now)
         self.assertEqual(lines[0], "ไม่ได้โพสต์มา 19 วัน (ล่าสุด 2026-11-02)")
         self.assertEqual(
-            lines[2:5],
+            lines[2:6],
             [
-                "   99  prod post gone/social/v001",
-                "   90  prod post shop/social/v002",
-                "   78  prod post cafe/autoedit/v001",
+                "   99  prod post gone/social/v001 --caption '...'",
+                "   90  prod post shop/social/v002 --file a --caption '...'",
+                "       (มีหลายไฟล์ เลือกด้วย --file: a, b)",
+                "   78  prod post cafe/autoedit/v001 --caption '...'",
             ],
         )
         text = "\n".join(lines)

@@ -69,11 +69,13 @@ PREFER = [".png", ".tif", ".tiff", ".jpg", ".jpeg", ".webp", ".bmp",
 # Files the tools make for checking, not as the work itself.
 HELPERS = re.compile(
     r"(_mask|_check|_compare|_proof|_safe|_matte|_alpha_preview|_depth|_ab|_sheet)$"
-    r"|^(grade|contact_sheet|sheet|multicam|product)$|_bones$"
+    r"|^(grade|contact_sheet|sheet|multicam)$|_bones$"
 )
 # _depth: prod motion's depth map; _ab: prod ai studio's before | after take;
 # _sheet: contact and sprite sheets (layout, mockup, footage, animate);
-# product: prod ai product's compare sheet (product.jpg).
+# Helper files known by their whole name (a stem alone would catch real work too:
+# a .blend job named product renders product.mp4).
+HELPER_FILES = {"product.jpg"}  # prod ai product's compare sheet
 LIMIT = {"picture": 24, "video": 6, "sound": 8}
 WEIGHT = {"tech": 1, "quality": 2, "framing": 1, "brief": 2, "speech": 2}
 PART_TH = {"tech": "เทคนิค", "quality": "ความสวย", "framing": "องค์ประกอบ",
@@ -285,6 +287,7 @@ def pick_files(folder):
             or len(rel.parts) > 2
             or kind_of(f) is None
             or HELPERS.search(f.stem)
+            or f.name in HELPER_FILES
         ):
             continue
         key = (kind_of(f), f.stem)  # jpg/ and webp/ copies of one picture: one

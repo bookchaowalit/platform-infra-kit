@@ -297,7 +297,7 @@ def post_report(days=30, posts=None, root=None, now=None):
 # ---------------------------------------------------------------- posting gap
 
 # The files prod post sends (prod-post FILE_RE): a job without them cannot be posted.
-POST_FILE = re.compile(r"^.+_(9x16|1x1|4x5|16x9)\.(mp4|jpg)$")
+POST_FILE = re.compile(r"^(?P<stem>.+)_(9x16|1x1|4x5|16x9)\.(mp4|jpg)$")
 LIVE = {"queued", "sending", "published"}  # a post that went out or will
 GAP_DAYS = 7  # no post for this long: the report says so
 READY_MIN = 75  # AI score a finished job needs to be offered as ready to post
@@ -310,14 +310,18 @@ def shot_of(job):
     return "/".join(str(job).split("/")[:2])
 
 
-def made_at(folder):
-    """When the job's postable files were made (the oldest), or None when it has
-    none on disk (not a social job, or cleaned off WSL by prod clean)."""
+def postable(folder):
+    """(when the job's postable files were made (the oldest), their sources
+    (talk for talk_9x16.mp4)), or None when it has none on disk (not a social
+    job, or cleaned off WSL by prod clean)."""
     try:
-        times = [f.stat().st_mtime for f in folder.iterdir() if POST_FILE.match(f.name)]
+        found = [f for f in folder.iterdir() if POST_FILE.match(f.name)]
+        times = [f.stat().st_mtime for f in found]
     except OSError:
         return None
-    return min(times) if times else None
+    if not found:
+        return None
+    return min(times), sorted({POST_FILE.match(f.name)["stem"] for f in found})
 
 
 def posting_state(posts=None, root=None, now=None):
@@ -361,17 +365,23 @@ def posting_state(posts=None, root=None, now=None):
         shot = shot_of(job)
         if shot in used or not real(job):
             continue
-        made = made_at(renders / job)
-        if made is None or made < since:
+        found = postable(renders / job)
+        if found is None or found[0] < since:
             continue
-        if shot not in best or r["score"] > best[shot]["score"]:
-            best[shot] = r  # one per shot: its best version
-    ready = sorted(best.values(), key=lambda r: -r["score"])[:READY_MOST]
+        if shot not in best or r["score"] > best[shot][0]["score"]:
+            best[shot] = (r, found[1])  # one per shot: its best version
+    ready = sorted(best.values(), key=lambda x: -x[0]["score"])[:READY_MOST]
     return {
         "last": str(last.date()) if last else None,
         "idle_days": (now - last).days if last else None,
         "ready": [
-            {"job": r["job"], "score": r["score"], "tool": r.get("tool")} for r in ready
+            {
+                "job": r["job"],
+                "score": r["score"],
+                "tool": r.get("tool"),
+                "sources": stems,
+            }
+            for r, stems in ready
         ],
     }
 
@@ -388,6 +398,17 @@ def posting_gap(posts=None, root=None, now=None):
     ]
     if st["ready"]:
         lines.append(f"งานที่พร้อมโพสต์ (AI ให้ {READY_MIN}+ ยังไม่เคยโพสต์):")
-        lines += [f"  {r['score']:>3}  prod post {r['job']}" for r in st["ready"]]
-        lines.append("  prod post แสดงแผนเท่านั้น จะส่งจริงเมื่อใส่ --yes")
+        for r in st["ready"]:
+            pick = f" --file {r['sources'][0]}" if len(r["sources"]) > 1 else ""
+            lines.append(
+                f"  {r['score']:>3}  prod post {r['job']}{pick} --caption '...'"
+            )
+            if pick:
+                lines.append(
+                    f"       (มีหลายไฟล์ เลือกด้วย --file: {', '.join(r['sources'])})"
+                )
+        lines.append(
+            "  ใส่ข้อความโพสต์ใน --caption (บรรทัดแรกเป็นชื่อคลิป YouTube) หรือ"
+            " --posttext; prod post แสดงแผนเท่านั้น จะส่งจริงเมื่อใส่ --yes"
+        )
     return lines
