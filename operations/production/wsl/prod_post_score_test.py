@@ -299,13 +299,14 @@ class GapTest(unittest.TestCase):
             lines = pp.posting_gap(posts, d, now)
         self.assertEqual(lines[0], "ไม่ได้โพสต์มา 19 วัน (ล่าสุด 2026-11-02)")
         self.assertEqual(
-            lines[2:7],
+            lines[2:8],
             [
                 "   99  prod post gone/social/v001 --file 'My Clip' --caption '...'",
                 "       (มีหลายไฟล์ เลือกด้วย --file: My Clip, a)",
                 "   90  prod post shop/social/v002 --file a --caption '...'",
                 "       (มีหลายไฟล์ เลือกด้วย --file: a, b)",
-                "   78  prod post cafe/autoedit/v001 --to ig,fb --caption '...'",
+                "   78  prod post cafe/autoedit/v001 --caption '...'",
+                "       (เป็นรูป: YouTube และ TikTok รับแต่วิดีโอ เลือกช่องด้วย --to เช่น ig,fb)",
             ],
         )
         text = "\n".join(lines)

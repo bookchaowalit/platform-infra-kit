@@ -316,8 +316,9 @@ def shot_of(job):
 
 def postable(folder):
     """(when the job's postable files were made (the oldest), their sources
-    (talk for talk_9x16.mp4), whether any is a video), or None when it has none
-    on disk (not a social job, or cleaned off WSL by prod clean)."""
+    (talk for talk_9x16.mp4) with those that have a video first, whether the
+    first one has a video), or None when it has none on disk (not a social job,
+    or cleaned off WSL by prod clean)."""
     try:
         found = [f for f in folder.iterdir() if POST_FILE.match(f.name)]
         times = [f.stat().st_mtime for f in found]
@@ -325,8 +326,12 @@ def postable(folder):
         return None
     if not found:
         return None
-    stems = sorted({POST_FILE.match(f.name)["stem"] for f in found})
-    return min(times), stems, any(f.suffix == ".mp4" for f in found)
+    video = {POST_FILE.match(f.name)["stem"] for f in found if f.suffix == ".mp4"}
+    stems = sorted(
+        {POST_FILE.match(f.name)["stem"] for f in found},
+        key=lambda s: (s not in video, s),
+    )
+    return min(times), stems, stems[0] in video
 
 
 def posting_state(posts=None, root=None, now=None):
@@ -410,12 +415,13 @@ def posting_gap(posts=None, root=None, now=None):
                 if len(r["sources"]) > 1
                 else ""
             )
-            to = (
-                "" if r.get("video", True) else " --to ig,fb"
-            )  # pictures: no YouTube or TikTok
             lines.append(
-                f"  {r['score']:>3}  prod post {shlex.quote(r['job'])}{pick}{to} --caption '...'"
+                f"  {r['score']:>3}  prod post {shlex.quote(r['job'])}{pick} --caption '...'"
             )
+            if not r.get("video", True):
+                lines.append(
+                    "       (เป็นรูป: YouTube และ TikTok รับแต่วิดีโอ เลือกช่องด้วย --to เช่น ig,fb)"
+                )
             if pick:
                 lines.append(
                     f"       (มีหลายไฟล์ เลือกด้วย --file: {', '.join(r['sources'])})"
