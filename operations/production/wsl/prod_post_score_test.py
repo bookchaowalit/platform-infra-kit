@@ -267,6 +267,12 @@ class GapTest(unittest.TestCase):
             ("low/social/v001", 60, new, "a_9x16.mp4"),
             ("cap/captions/v001", 95, new, "talk_captions.mp4"),  # not postable as is
             ("old/social/v001", 95, old, "a_9x16.mp4"),  # rescored later, made long ago
+            (
+                "tall/social/v001",
+                95,
+                new,
+                "a_9x16.jpg",
+            ),  # no platform takes a tall picture
         ]
         rows = [{"job": j, "tool": j.split("/")[1], "score": s, "ai": True,
                  "time": now.astimezone().strftime("%Y-%m-%dT%H:%M:%S")}
@@ -303,7 +309,7 @@ class GapTest(unittest.TestCase):
             ],
         )
         text = "\n".join(lines)
-        for left_out in ("shop/social/v001", " p/social", "low/", "cap/", "old/",
+        for left_out in ("shop/social/v001", " p/social", "low/", "cap/", "old/", "tall/",
                          "trial/", "measured/", "cleaned/"):  # fmt: skip
             self.assertNotIn(left_out, text)
 

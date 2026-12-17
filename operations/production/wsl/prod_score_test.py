@@ -124,6 +124,10 @@ class Files(unittest.TestCase):
             },
         )
 
+    def test_product_jpg_alone_is_the_work(self):
+        touch(self.job / "product.jpg")
+        self.assertEqual([f.name for f, _k in ps.pick_files(self.job)], ["product.jpg"])
+
     def test_same_name_other_kind_and_frames(self):
         for name in ["clip.jpg", "clip.mp4", "clip.wav"]:
             touch(self.job / name)

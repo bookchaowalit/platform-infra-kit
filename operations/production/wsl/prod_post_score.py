@@ -298,7 +298,10 @@ def post_report(days=30, posts=None, root=None, now=None):
 # ---------------------------------------------------------------- posting gap
 
 # The files prod post sends (prod-post FILE_RE): a job without them cannot be posted.
-POST_FILE = re.compile(r"^(?P<stem>.+)_(9x16|1x1|4x5|16x9)\.(mp4|jpg)$")
+# (no platform takes a 9x16 picture: prod-post PLATFORMS)
+POST_FILE = re.compile(
+    r"^(?P<stem>.+)_(?:(9x16|1x1|4x5|16x9)\.mp4|(1x1|4x5|16x9)\.jpg)$"
+)
 LIVE = {"queued", "sending", "published"}  # a post that went out or will
 GAP_DAYS = 7  # no post for this long: the report says so
 READY_MIN = 75  # AI score a finished job needs to be offered as ready to post
