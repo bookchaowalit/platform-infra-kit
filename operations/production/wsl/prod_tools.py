@@ -71,7 +71,7 @@ CAPS = {
         "in-between frames: smoother or slow motion",
         "video",
         [V],
-        ["<name>_60fps.mp4", "<name>_slow2x.mp4"],
+        ["<name>_<FPS>fps.mp4 (FPS=60)", "<name>_slow<N>x.mp4 (SLOW=N)"],
         "gpu",
         None,
     ),
@@ -442,7 +442,7 @@ CAPS = {
         [P],
         ["<name>.safetensors", "test.jpg"],
         "gpu",
-        None,
+        "free; LOCAL=0 trains it on fal.ai instead ($2, same as prod ai lora)",
     ),
     # ---- audio
     "denoise": (

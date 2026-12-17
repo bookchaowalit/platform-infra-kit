@@ -95,6 +95,7 @@ class RegistryTest(unittest.TestCase):
         self.assertIn("fal.ai", caps["talk"][6])
         self.assertIn("fal.ai", caps["gen"][6])  # LORA= of a cloud LoRA
         self.assertIn("CLOUD=1", caps["edit"][6])
+        self.assertIn("LOCAL=0", caps["lora"][6])
 
     def test_guides_add_thai_titles_and_settings(self):
         uipop = next(e for e in pt.registry() if e["name"] == "uipop")
