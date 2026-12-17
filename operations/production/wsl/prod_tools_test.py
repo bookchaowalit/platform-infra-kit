@@ -89,6 +89,11 @@ class RegistryTest(unittest.TestCase):
             )
             self.assertLess(len(e["does"]), 200, e["name"])
 
+    def test_paid_steps_say_so(self):
+        caps = pt.CAPS
+        self.assertIn("paid", caps["rmbg"][6])  # CLOUD=1
+        self.assertIn("fal.ai", caps["talk"][6])
+
     def test_guides_add_thai_titles_and_settings(self):
         uipop = next(e for e in pt.registry() if e["name"] == "uipop")
         self.assertIn("MOTION", uipop["settings"])

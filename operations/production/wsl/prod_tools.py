@@ -16,7 +16,8 @@ Fields:
   takes    the kinds of file it reads from the project (video, picture, sound,
            text, 3d, prompt = only words)
   makes    the files it writes (<name> = each input's name)
-  runs     gpu (waits its turn for the RTX 3050), cpu (no wait), cloud (fal.ai, paid)
+  runs     gpu (a job that waits its turn for the RTX 3050), cpu (no queue: a job that starts
+           at once, or a command that is done when it returns), cloud (fal.ai, paid)
   cost     money per use: every cloud tool, and a GPU tool with a paid cloud step
   title    the Thai name (prod howto), settings: KEY -> meaning, defaults
 """
@@ -121,7 +122,8 @@ CAPS = {
     "upscale": ("prod ai upscale <project>", "pictures enlarged 4x", "image", [P], ["<name>_x4.png (SCALE)"], "gpu", None),
     "rmbg": ("prod ai rmbg <project> [BG=..] [CLOUD=1]",
              "removes the background of pictures or video (ProRes 4444 with transparency)",
-             "image", [P, V], ["<name>_cutout.png", "<name>_alpha.mov"], "gpu", None),
+             "image", [P, V], ["<name>_cutout.png", "<name>_alpha.mov"], "gpu",
+             "free; CLOUD=1 (video cut-out on fal.ai) is paid: the job prints its estimate"),
     "vector": ("prod vector <project> [COLORS=3]", "logos and drawings as SVG, PDF and EPS",
                "image", [P], ["<name>.svg", "<name>.pdf", "<name>.eps"], "gpu", None),
     "mockup": ("prod mockup <project> [ON=shirt,mug,frame,phone]",
@@ -156,8 +158,9 @@ CAPS = {
               ["<name>_vocals.wav", "<name>_music.wav", "<name>_vocals.mp4"], "gpu", None),
     "tts": ("prod tts <project> <script.txt> [VOICE=name]", "a Thai voice-over from a script",
             "audio", [T], ["<script>.wav", "<script>.mp3", "<script>.srt"], "gpu", None),
-    "voice": ("prod voice <name> <sample> 'exact words'", "copies a voice from 3-12 s of speech",
-              "audio", [S], ["voice in the library"], "gpu", None),
+    "voice": ("prod voice <name> <sample> 'exact words'",
+              "copies a voice from 3-12 s of speech into the library at once (no job, no queue)",
+              "audio", [S], ["~/art/voices/<name>/"], "cpu", None),
     "compose": ("prod compose <project> 'prompt' [lyrics.txt] [SECONDS=60]",
                 "new music from words, instrumental or sung (Thai works)", "audio", [W, T],
                 ["*.wav", "*.mp3"], "gpu", None),

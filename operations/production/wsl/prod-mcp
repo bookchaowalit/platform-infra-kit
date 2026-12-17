@@ -316,7 +316,7 @@ def call_tool(name, a):
         if not all(w.replace(".", "").replace("-", "").replace(":", "").isalnum() for w in words):
             raise Refused("words: letters, digits, '.', '-' and ':' only")
         code, out = run(["python3", TOOLS_PY, "--json", *words])
-        return out, code not in (0, 1)
+        return out, code != 0  # --json exits 0 with [] when nothing matches
     if name == "prod_channels":
         code, out = run([POST_BIN, "channels"])
         return out + "\n\nThe owner connects an account in a terminal: " \
