@@ -59,9 +59,13 @@ comes from Homebrew (`brew upgrade codex`) and shares the Codex app's login.
 ## Browser on this Mac
 
 Whenever a task needs a browser (opening a site, docs, a dashboard, a dev
-server), use the owner's real Chrome on this Mac: in Claude Code, the Claude in
-Chrome tools (`mcp__claude-in-chrome__*`), not the app's built-in browser pane.
-If Chrome is not connected, say so and ask before using another browser.
+server), use the owner's real Safari on this Mac (owner decision 2026-12-17): in
+Claude Code, the Safari MCP tools (`mcp__safari-mcp__*`: tabs, page text,
+clicks and typing, screenshots), not the app's built-in browser pane. Read a page
+with its text extraction before taking a screenshot. If Safari MCP is not
+connected, use the Claude in Chrome tools (`mcp__claude-in-chrome__*`); if
+neither is connected, say so and ask before using another browser. These tools
+drive the browser only, not other apps on the screen.
 
 ## Media production (render on WSL, review on this Mac)
 
