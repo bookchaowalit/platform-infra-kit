@@ -121,12 +121,19 @@ class Files(unittest.TestCase):
                 "c.mp4": "video",
                 "jpg/d.jpg": "picture",
                 "product.mp4": "video",  # a .blend job's render, not the compare sheet
+                "product.jpg": "picture",  # only prod ai product's own is a sheet
             },
         )
 
-    def test_product_jpg_alone_is_the_work(self):
-        touch(self.job / "product.jpg")
-        self.assertEqual([f.name for f, _k in ps.pick_files(self.job)], ["product.jpg"])
+    def test_product_sheet_only_in_prod_ai_product(self):
+        for name in ["product.jpg", "mug.png"]:
+            touch(self.job / name)
+        self.assertEqual(
+            sorted(f.name for f, _k in ps.pick_files(self.job)),
+            ["mug.png", "product.jpg"],
+        )
+        (self.job / "_job.env").write_text("setting=TOOL=product\n")
+        self.assertEqual([f.name for f, _k in ps.pick_files(self.job)], ["mug.png"])
 
     def test_same_name_other_kind_and_frames(self):
         for name in ["clip.jpg", "clip.mp4", "clip.wav"]:

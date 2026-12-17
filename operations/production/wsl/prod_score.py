@@ -73,10 +73,9 @@ HELPERS = re.compile(
 )
 # _depth: prod motion's depth map; _ab: prod ai studio's before | after take;
 # _sheet: contact and sprite sheets (layout, mockup, footage, animate);
-# Helper files known by their whole name, skipped only when the job made other pictures
-# beside them (a stem alone would catch real work: a .blend job named product renders
-# product.mp4, and a picture job may be named product).
-HELPER_FILES = {"product.jpg"}  # prod ai product's compare sheet
+# Helper files known by their whole name, per tool: a stem alone would catch real
+# work (a .blend job named product renders product.mp4; a picture may be product.jpg).
+HELPER_FILES = {"product": {"product.jpg"}}  # prod ai product's compare sheet
 LIMIT = {"picture": 24, "video": 6, "sound": 8}
 WEIGHT = {"tech": 1, "quality": 2, "framing": 1, "brief": 2, "speech": 2}
 PART_TH = {"tech": "เทคนิค", "quality": "ความสวย", "framing": "องค์ประกอบ",
@@ -279,14 +278,7 @@ def pick_files(folder):
     """The job's own pictures, videos and sound: one file per name, no helpers,
     at most LIMIT of each kind (spread over the list when there are more)."""
     best = {}
-    others = (
-        any(
-            f.is_file() and kind_of(f) == "picture" and f.name not in HELPER_FILES
-            for f in folder.iterdir()
-        )
-        if folder.is_dir()
-        else False
-    )
+    sheets = HELPER_FILES.get(job_meta(folder)[0], set()) if folder.is_dir() else set()
     for f in sorted(folder.rglob("*")):
         rel = f.relative_to(folder)
         if (
@@ -296,7 +288,7 @@ def pick_files(folder):
             or len(rel.parts) > 2
             or kind_of(f) is None
             or HELPERS.search(f.stem)
-            or (f.name in HELPER_FILES and others)
+            or f.name in sheets
         ):
             continue
         key = (kind_of(f), f.stem)  # jpg/ and webp/ copies of one picture: one
