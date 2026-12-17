@@ -70,6 +70,18 @@ PREFER = [".png", ".tif", ".tiff", ".jpg", ".jpeg", ".webp", ".bmp",
 HELPERS = re.compile(
     r"(_mask|_check|_compare|_proof|_safe|_matte|_alpha_preview)$|^(grade|contact_sheet|sheet|multicam)$|_bones$"
 )
+# Helpers that only some tools make, by name ending (or whole name): a .blend job or
+# a picture may well be called demo_sheet.mp4 or product.jpg and be the work itself.
+TOOL_HELPERS = {
+    "motion": ("_depth",),  # depth map
+    "studio": ("_ab",),  # before | after take
+    "autoedit": ("_ab",),
+    "layout": ("_sheet",),  # contact sheets
+    "mockup": ("_sheet",),
+    "footage": ("_sheet",),
+    "animate": ("_sheet",),  # sprite sheet
+}
+HELPER_FILES = {"product": {"product.jpg"}}  # prod ai product's compare sheet
 LIMIT = {"picture": 24, "video": 6, "sound": 8}
 WEIGHT = {"tech": 1, "quality": 2, "framing": 1, "brief": 2, "speech": 2}
 PART_TH = {"tech": "เทคนิค", "quality": "ความสวย", "framing": "องค์ประกอบ",
@@ -272,6 +284,8 @@ def pick_files(folder):
     """The job's own pictures, videos and sound: one file per name, no helpers,
     at most LIMIT of each kind (spread over the list when there are more)."""
     best = {}
+    tool = job_meta(folder)[0] if folder.is_dir() else None
+    endings, sheets = TOOL_HELPERS.get(tool, ()), HELPER_FILES.get(tool, set())
     for f in sorted(folder.rglob("*")):
         rel = f.relative_to(folder)
         if (
@@ -281,6 +295,8 @@ def pick_files(folder):
             or len(rel.parts) > 2
             or kind_of(f) is None
             or HELPERS.search(f.stem)
+            or f.name in sheets
+            or (endings and f.stem.endswith(endings))
         ):
             continue
         key = (kind_of(f), f.stem)  # jpg/ and webp/ copies of one picture: one
@@ -1045,7 +1061,8 @@ def summary(days=7):
         if pairs
         else None,
     }
-    return {"days": days, "media": media, "posts": prod_post_score.post_summary(days)}
+    return {"days": days, "media": media, "posts": prod_post_score.post_summary(days),
+            "posting": prod_post_score.posting_state()}  # fmt: skip
 
 
 def report(days=7, notify=False):
@@ -1096,6 +1113,8 @@ def report(days=7, notify=False):
     posted = prod_post_score.post_report(days)
     if len(posted) > 1:
         lines += posted
+    gap = prod_post_score.posting_gap()  # nothing went out for a week or more
+    lines += gap
     text = "\n".join(lines)
     print(text)
     if notify:
@@ -1108,6 +1127,7 @@ def report(days=7, notify=False):
             best = next((ln for ln in posted[1:] if ln[:5].strip().isdigit()), None)
             if best:
                 keep.append("โพสต์ดีสุด:" + best)
+        keep += gap[:3]  # how long, and the best job ready to post
         short = "\n".join(keep)
         subprocess.run(
             [str(pathlib.Path.home() / ".local/bin/prod-notify"), short], check=False

@@ -25,6 +25,8 @@ import json
 import math
 import os
 import pathlib
+import re
+import shlex
 import statistics
 
 import prod_score as ps
@@ -290,4 +292,129 @@ def post_report(days=30, posts=None, root=None, now=None):
         )
     elif pairs:
         lines.append(f"เทียบคะแนน AI กับคนดู: มี {len(pairs)} โพสต์ ต้องมีอย่างน้อย {MIN_PAIRS}")
+    return lines
+
+
+# ---------------------------------------------------------------- posting gap
+
+# The files prod post sends (prod-post FILE_RE): a job without them cannot be posted.
+# (no platform takes a 9x16 picture: prod-post PLATFORMS)
+POST_FILE = re.compile(
+    r"^(?P<stem>.+)_(?:(9x16|1x1|4x5|16x9)\.mp4|(1x1|4x5|16x9)\.jpg)$"
+)
+LIVE = {"queued", "sending", "published"}  # a post that went out or will
+GAP_DAYS = 7  # no post for this long: the report says so
+READY_MIN = 75  # AI score a finished job needs to be offered as ready to post
+READY_DAYS = 30  # only jobs whose files were made in this many days
+READY_MOST = 3
+
+
+def shot_of(job):
+    """project/shot of project/shot/v001: a post of any version uses the shot."""
+    return "/".join(str(job).split("/")[:2])
+
+
+def postable(folder):
+    """(when the job's postable files were made (the oldest), their sources
+    (talk for talk_9x16.mp4) with those that have a video first, whether the
+    first one has a video), or None when it has none on disk (not a social job,
+    or cleaned off WSL by prod clean)."""
+    try:
+        found = [f for f in folder.iterdir() if POST_FILE.match(f.name)]
+        times = [f.stat().st_mtime for f in found]
+    except OSError:
+        return None
+    if not found:
+        return None
+    video = {POST_FILE.match(f.name)["stem"] for f in found if f.suffix == ".mp4"}
+    stems = sorted(
+        {POST_FILE.match(f.name)["stem"] for f in found},
+        key=lambda s: (s not in video, s),
+    )
+    return min(times), stems, stems[0] in video
+
+
+def posting_state(posts=None, root=None, now=None):
+    """None while posting is regular. When nothing went out for GAP_DAYS or more
+    (or ever): {"last": date or None, "idle_days": days or None, "ready": the best
+    jobs no post has used yet that prod post can send as they are (AI READY_MIN+,
+    files made in the last READY_DAYS, one per shot, test runs left out) as
+    [{"job", "score", "tool"}]}."""
+    now = now or dt.datetime.now(dt.UTC)
+    posts = read_posts() if posts is None else posts
+    store = pathlib.Path(root) / "scores" if root else ps.STORE
+    marks = ps.test_marks(store)
+    records = ps.latest_by_job(ps.read_lines(store / "scores.jsonl"))
+
+    def real(job):
+        return not ps.is_test(str(job), marks, records.get(str(job)), root)
+
+    done = [
+        when(t.get("done"))
+        for p in posts
+        if not p.get("job") or real(p["job"])
+        for t in p.get("targets") or []
+        if t.get("state") == "published"
+    ]
+    done = [d for d in done if d]
+    last = max(done) if done else None
+    if last and now - last < dt.timedelta(days=GAP_DAYS):
+        return None
+    # planned or sent; a post cancelled or failed everywhere leaves the job free
+    used = {
+        shot_of(p["job"])
+        for p in posts
+        if p.get("job") and any(t.get("state") in LIVE for t in p.get("targets") or [])
+    }
+    renders = pathlib.Path(root or ps.ROOT) / "renders"
+    since = (now - dt.timedelta(days=READY_DAYS)).timestamp()
+    best = {}
+    for job, r in records.items():
+        if not (r.get("ai") and (r.get("score") or 0) >= READY_MIN):
+            continue
+        shot = shot_of(job)
+        if shot in used or not real(job):
+            continue
+        found = postable(renders / job)
+        if found is None or found[0] < since:
+            continue
+        if shot not in best or r["score"] > best[shot][0]["score"]:
+            best[shot] = (r, found[1], found[2])  # one per shot: its best version
+    ready = sorted(best.values(), key=lambda x: -x[0]["score"])[:READY_MOST]
+    return {
+        "last": str(last.date()) if last else None,
+        "idle_days": (now - last).days if last else None,
+        "ready": [
+            {
+                "job": r["job"],
+                "score": r["score"],
+                "tool": r.get("tool"),
+                "sources": stems,
+                "video": video,
+            }
+            for r, stems, video in ready
+        ],
+    }
+
+
+def posting_gap(posts=None, root=None, now=None):
+    """posting_state as Thai lines (none while posting is regular)."""
+    st = posting_state(posts, root, now)
+    if not st:
+        return []
+    lines = [
+        f"ไม่ได้โพสต์มา {st['idle_days']} วัน (ล่าสุด {st['last']})"
+        if st["last"]
+        else "ยังไม่เคยโพสต์งานผ่าน prod post"
+    ]
+    if st["ready"]:
+        lines.append(f"งานที่พร้อมโพสต์ (AI ให้ {READY_MIN}+ ยังไม่เคยโพสต์):")
+        lines += [
+            f"  {r['score']:>3}  prod post {shlex.quote(r['job'])} --caption '...'"
+            for r in st["ready"]
+        ]
+        lines.append(
+            "  prod post แสดงแผนก่อนเสมอ และบอกถ้าต้องเลือกไฟล์ (--file) หรือช่อง (--to);"
+            " บรรทัดแรกของ --caption เป็นชื่อคลิป YouTube; ส่งจริงเมื่อใส่ --yes"
+        )
     return lines
