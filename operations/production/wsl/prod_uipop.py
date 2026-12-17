@@ -35,7 +35,7 @@ import sys
 import tempfile
 import time
 
-from prod_ai import VIDEO, inputs, video_info
+from prod_ai import COPY_AUDIO, VIDEO, inputs, video_info
 from prod_gen import env_float
 from prod_sfx import ffmpeg
 
@@ -116,8 +116,11 @@ def cues_for(f, duration):
             f"no {own.name} or ui.txt for {f.name}, and no TEXT='..' (see prod howto uipop)"
         )
     title = os.environ.get("TITLE", "").strip() or "ข้อความใหม่"
-    end = max(1.0, duration - 0.3)
-    return [{"start": min(0.5, end - 0.5), "end": end, "kind": "notify",
+    if duration < 0.8:
+        fail(f"{f.name} is too short for a card ({duration:.1f} s, needs 0.8 s)")
+    start = min(0.5, duration * 0.15)
+    end = max(start + 0.5, duration - 0.3)
+    return [{"start": start, "end": end, "kind": "notify",
              "parts": [title, text], "where": "top"}]  # fmt: skip
 
 
@@ -462,9 +465,15 @@ def uipop_one(f, out, fonts, pal, tmp):
         cards.append((cue, x, y, img.height))
         args += ["-loop", "1", "-t", f"{duration:.3f}", "-i", path]
     dest = out / f"{f.stem}_ui.mp4"
+    # sound that fits an .mp4 as it is is copied; any other (a camera's PCM or mu-law) becomes AAC
+    audio = (
+        ["-c:a", "copy"]
+        if info.get("audio") in COPY_AUDIO
+        else ["-c:a", "aac", "-b:a", "192k"]
+    )
     ffmpeg("-i", f, *args, "-filter_complex", overlay_filter(cards),
            "-map", "[out]", "-map", "0:a?", "-c:v", "libx264", "-crf", "18",
-           "-preset", "medium", "-c:a", "copy", "-movflags", "+faststart",
+           "-preset", "medium", *audio, "-movflags", "+faststart",
            dest)  # fmt: skip
     check_sheet(dest, cues, out / f"{f.stem}_check.jpg")
     print(f"{f.name}: {len(cues)} card(s), {duration:.1f}s in {time.time() - t0:.0f}s -> {dest.name}",

@@ -64,6 +64,12 @@ class CueTest(unittest.TestCase):
                 cues = u.cues_for(f, 6.0)
             self.assertEqual(cues, [{"start": 0.5, "end": 5.7, "kind": "notify",
                                      "parts": ["ข้อความใหม่", "ทดสอบ"], "where": "top"}])  # fmt: skip
+            with mock.patch.dict(os.environ, {"TEXT": "x"}):
+                short = u.cues_for(f, 1.0)[0]
+                self.assertTrue(0 <= short["start"] and short["end"] <= 1.0, short)
+                self.assertGreaterEqual(short["end"] - short["start"], 0.5)
+                with self.assertRaises(SystemExit):
+                    u.cues_for(f, 0.5)
             pathlib.Path(d, "ui.txt").write_text("1-2 folder x\n", encoding="utf-8")
             self.assertEqual(
                 u.cues_for(f, 6.0)[0]["kind"], "folder"
