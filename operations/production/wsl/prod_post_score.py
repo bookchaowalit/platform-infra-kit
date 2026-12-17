@@ -409,25 +409,12 @@ def posting_gap(posts=None, root=None, now=None):
     ]
     if st["ready"]:
         lines.append(f"งานที่พร้อมโพสต์ (AI ให้ {READY_MIN}+ ยังไม่เคยโพสต์):")
-        for r in st["ready"]:
-            pick = (
-                f" --file {shlex.quote(r['sources'][0])}"
-                if len(r["sources"]) > 1
-                else ""
-            )
-            lines.append(
-                f"  {r['score']:>3}  prod post {shlex.quote(r['job'])}{pick} --caption '...'"
-            )
-            if not r.get("video", True):
-                lines.append(
-                    "       (เป็นรูป: YouTube และ TikTok รับแต่วิดีโอ เลือกช่องด้วย --to เช่น ig,fb)"
-                )
-            if pick:
-                lines.append(
-                    f"       (มีหลายไฟล์ เลือกด้วย --file: {', '.join(r['sources'])})"
-                )
+        lines += [
+            f"  {r['score']:>3}  prod post {shlex.quote(r['job'])} --caption '...'"
+            for r in st["ready"]
+        ]
         lines.append(
-            "  ใส่ข้อความโพสต์ใน --caption (บรรทัดแรกเป็นชื่อคลิป YouTube) หรือ"
-            " --posttext; prod post แสดงแผนเท่านั้น จะส่งจริงเมื่อใส่ --yes"
+            "  prod post แสดงแผนก่อนเสมอ และบอกถ้าต้องเลือกไฟล์ (--file) หรือช่อง (--to);"
+            " บรรทัดแรกของ --caption เป็นชื่อคลิป YouTube; ส่งจริงเมื่อใส่ --yes"
         )
     return lines
