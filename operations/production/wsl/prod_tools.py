@@ -6,7 +6,7 @@ tools without reading their code. The Thai title, the settings and their
 defaults come from prod howto's guides (prod_howto.GUIDES) where a guide exists.
 
   prod tools                     one line per tool
-  prod tools captions thai       only tools matching every word
+  prod tools subtitles video     only tools matching every word
   prod tools --json [words]      the same as JSON (for AI agents; MCP prod_tools)
 
 Fields:
@@ -324,7 +324,7 @@ CAPS = {
         None,
     ),
     "edit": (
-        "prod ai edit <project> [EXTEND=9:16] [MASK='the car'] [PROMPT='..']",
+        "prod ai edit <project> EXTEND=9:16 | MASK='the car' [PROMPT='..'] (one or the other)",
         "extends, erases or redraws part of a picture; erases a thing from video",
         "image",
         [P, V],
@@ -702,7 +702,8 @@ def main(argv):
         print(f"  {e['name']:<10} {e['does']}  [{runs}]")
         print(f"  {'':<10} {e['cmd']}")
     print(
-        f"\n{len(rows)} tool(s); prod howto <tool> for the steps by hand, --json for everything"
+        f"\n{len(rows)} tool(s); --json for everything. A tool with a Thai title in --json has"
+        " prod howto <tool>: the steps by hand"
     )
     return 0
 

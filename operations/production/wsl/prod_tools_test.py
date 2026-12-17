@@ -118,6 +118,9 @@ class CliTest(unittest.TestCase):
         self.assertNotIn("model3d", out)
         self.assertEqual(self.run_cli("no-such-thing-xyz")[0], 1)
 
+    def test_the_docstring_example_finds_tools(self):
+        self.assertEqual(self.run_cli("subtitles", "video")[0], 0)
+
     def test_json(self):
         code, out = self.run_cli("--json", "cloud")
         rows = json.loads(out)
