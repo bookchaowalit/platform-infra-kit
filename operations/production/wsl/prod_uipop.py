@@ -632,7 +632,9 @@ def timeline(cue, size, rest, screen, fps, style="lively", target=None):
     out = []
     last = None
     for i in range(n):
-        q = pose(cue["kind"], i / fps, length, rest, size, screen, style, target)
+        # first frame at the card start, last at its end: the card is wholly gone by then
+        t = i * length / (n - 1) if n > 1 else 0.0
+        q = pose(cue["kind"], t, length, rest, size, screen, style, target)
         key =(round(q["dx"]), round(q["dy"]), round(q["scale"], 3), round(q["alpha"], 2), q["pressed"],
                None if not q["pointer"] else (round(q["pointer"]["x"]), round(q["pointer"]["y"]),
                                               q["pointer"]["scale"], round(q["pointer"]["alpha"], 2)),

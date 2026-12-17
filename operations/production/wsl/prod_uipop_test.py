@@ -265,6 +265,19 @@ class MotionTest(unittest.TestCase):
         rising = [i for i in range(1, 25) if dys[i] < dys[i - 1]]
         self.assertTrue(rising)  # it goes back up after touching down
 
+    def test_every_card_is_gone_by_its_last_frame(self):
+        for kind in ("notify", "popup", "select", "folder"):
+            for fps in (24, 30, 60):
+                cue = {"start": 0, "end": 0.5, "kind": kind, "where": "top"}
+                last = u.timeline(cue, (880, 200), (100, 130), (1080, 1920), fps)[-1][0]
+                self.assertAlmostEqual(
+                    last["alpha"] if kind != "notify" else 0.0,
+                    0.0,
+                    msg=(kind, fps, last),
+                )
+                if kind == "notify":  # it leaves upward, wholly off the screen
+                    self.assertLessEqual(130 + last["dy"] + 200, 1, (fps, last))
+
     def test_short_folder_never_jumps(self):
         screen = (self.W, self.H)
         dys = [
