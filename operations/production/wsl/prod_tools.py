@@ -213,7 +213,7 @@ CAPS = {
     "factory": (
         "prod factory short <project>",
         (
-            "finished work by chaining tools in a recipe: short, repurpose, podcast, ad, demo "
+            "finished work by chaining tools in a recipe: short, repurpose, podcast, ad, demo, graphic "
             "(prod factory list shows each recipe and its steps)"
         ),
         "video",

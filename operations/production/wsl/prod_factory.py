@@ -58,6 +58,7 @@ def step(
     note="",
     needs=None,
     follows=(),
+    least=1,
 ):
     """One step of a recipe. makes: the file names it makes for an input <s>
     (a glob; several matches = several files go on). side: its results are
@@ -72,7 +73,7 @@ def step(
     it is still the whole recording."""
     return {"tool": tool, "makes": makes, "side": side, "on": on, "keep": list(keep),
             "env": dict(env or {}), "optional": optional or bool(needs), "note": note,
-            "needs": needs, "follows": tuple(follows)}  # fmt: skip
+            "needs": needs, "follows": tuple(follows), "least": least}  # fmt: skip
 
 
 ARTICLE = (
@@ -153,6 +154,30 @@ FACTORIES = {
                  note="post text for each design, told the headline, price and button"),
         ],
     },
+    "graphic": {
+        "media": "image",
+        "does": "a set of pictures into social posts that look like one series: every picture's "
+        "colours matched to the first, a 4:5 post and a 9:16 story of each with the headline, price "
+        "and button in the brand kit, post text for each platform",
+        "takes": "pictures for a campaign or a feed; TITLE, SUB, PRICE, CTA as prod layout (one text "
+        "for every picture). GRADE_LUT=film adds a look; SKIP=grade leaves the colours alone. A "
+        "carousel: run prod layout CAROUSEL=1 on the graded pictures",
+        "refuse": {
+            "pages.txt": "every picture gets TITLE, SUB, PRICE and CTA (prod layout takes a pages.txt)",
+            "CAROUSEL": "one post and one story per picture (prod layout CAROUSEL=1 makes carousels)",
+            "LAYOUT_CAROUSEL": "one post and one story per picture (prod layout CAROUSEL=1 makes carousels)",
+        },
+        "most": ("grade", None, 1, {"layout": 30}),
+        "steps": [
+            step("grade", makes="{s}_graded.*", optional=True, least=2, env={"MATCH": "first", "STRENGTH": "0.7"},
+                 note="colours matched to the first picture, so the set looks like one series"),
+            step("layout", makes="{s}_*.*", env={"SIZE": "post,story", "ACCENT": "first"}, keep=("print/{s}_*",),
+                 note="a 4:5 post and a 9:16 story with the text, one price and button colour"),
+            step("posttext", side=True, keep=POSTTEXT,
+                 env={"BRIEF": "{LAYOUT_TITLE|TITLE}. {LAYOUT_SUB|SUB}. {LAYOUT_PRICE|PRICE}. {LAYOUT_CTA|CTA}"},
+                 note="post text for each design, told the headline, price and button"),
+        ],
+    },
     "demo": {
         "media": "video",
         "does": "a screen recording of software into a finished demo: zooms where you click and "
@@ -188,7 +213,13 @@ FACTORIES = {
 }  # fmt: skip
 
 
-LEAVES_OUT_OWN = {"screen"}  # tools that skip an input named like their result
+LEAVES_OUT_OWN = {"screen", "grade"}  # tools that skip an input named like their result
+SHEET_TOOLS = {
+    "layout",
+    "grade",
+    "product",
+    "mockup",
+}  # they write <tool>_sheet.jpg or <tool>.jpg
 
 
 def fail(msg):
@@ -322,11 +353,12 @@ def factory(src, out):
     ):  # it runs, and so does a step with a limit
         tool, key, default, limit = *most[:3], min(takers)
         n = len(pushed) * int(
-            os.environ.get(f"{tool.upper()}_{key}") or os.environ.get(key) or default
+            (key and (os.environ.get(f"{tool.upper()}_{key}") or os.environ.get(key)))
+            or default
         )
         if n > limit:
             fail(f"{len(pushed)} files make {n} pictures, the most this factory takes is {limit}: "
-                 f"push fewer, or set {tool.upper()}_{key} lower")  # fmt: skip
+                 f"push fewer" + (f", or set {tool.upper()}_{key} lower" if key else ""))  # fmt: skip
     for refused, why in FACTORIES[name].get("refuse", {}).items():
         if (src.is_dir() and (src / refused).exists()) or os.environ.get(
             refused, "0"
@@ -368,6 +400,19 @@ def factory(src, out):
     ends = sorted({m.group(1) for x in steps if x["tool"] in LEAVES_OUT_OWN and x["makes"]
                    for m in [re.fullmatch(r"\{s\}(_[a-z]+)\.[\w*]+", x["makes"])] if m})  # fmt: skip
     looks = sorted(q.name for q in pushed if q.stem.endswith(tuple(ends)))
+    early = []  # the steps a pushed name can reach unchanged
+    for x in steps:
+        early.append(x["tool"])
+        if not x["side"] and not x["optional"]:
+            break
+    own = sorted(q.name for q in pushed if safe[q] in set(early) & SHEET_TOOLS)
+    if own:  # layout.jpg: layout_sheet.jpg would look like one of its designs
+        fail(
+            "a file is named like a step ("
+            + ", ".join(x["tool"] for x in steps)
+            + "), rename it: "
+            + ", ".join(own)
+        )
     if looks:  # screen leaves out a login_screen.mp4: it takes it for its own result
         fail(
             f"a name ends like a step's result ({', '.join(ends)}), rename it: "
@@ -400,6 +445,18 @@ def factory(src, out):
                 {safe[q]: q for q in pushed} if st["on"] == "input" else dict(current)
             )
             cues = {}
+            first_only = step_env(st, steps).get("MATCH", "").strip() == "first"
+            if (
+                len(items) < st["least"]
+                and first_only
+                and not step_env(st, steps).get("LUT")
+            ):  # one picture: nothing to match it to
+                print(f"\n== {tool}: needs {st['least']} files, left out", flush=True)
+                log.append((tool, 0.0, 0))
+                record.append(
+                    {"step": tool, "side": st["side"], "settings": {}, "left out": True}
+                )
+                continue
             if st[
                 "needs"
             ]:  # only the files pushed with their cue file (or all, with a shared one)
@@ -465,6 +522,19 @@ def factory(src, out):
             for stem, f in items.items():  # last: the step's input wins any name
                 link(f, step_in / f"{stem}{f.suffix.lower()}")
             env = step_env(st, steps)
+            ref = env.get(
+                "MATCH", ""
+            ).strip()  # a reference picture ONLY left out still reaches grade
+            if (
+                ref not in ("", "first")
+                and (folder / ref).is_file()
+                and not (step_in / ref).exists()
+            ):
+                link(folder / ref, step_in / ref)
+            if len(items) < st["least"] and env.get("MATCH", "").strip() == "first":
+                env.pop(
+                    "MATCH", None
+                )  # one picture with a look: the look alone, nothing to match
             env.pop("ONLY", None)
             t0 = time.time()
             code, _ = run(tool, step_in, step_out, env)

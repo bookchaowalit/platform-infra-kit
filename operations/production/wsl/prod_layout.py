@@ -29,7 +29,8 @@ Settings (prod layout <project> KEY=VALUE):
                    top or bottom (left or right on wide sizes)
   ALIGN=auto       left or center (auto: left on wide sizes, else center)
   FOCUS=auto       crop: auto, center, top, bottom, left or right
-  ACCENT=#RRGGBB   price, button and line colour (default: from the picture)
+  ACCENT=#RRGGBB   price, button and line colour (default: from the picture;
+                   first: the first picture's, on every design of a series)
   BG=#RRGGBB       panel or background colour (default: from the picture)
   COLOR=#RRGGBB    text colour on pictures (default: the brand's, else white)
   CAROUSEL=0       1: all pictures are pages of one post, in name order: the
@@ -1246,7 +1247,9 @@ def layout(src, out):
             "TEXT_POS", "auto", ("auto", "top", "bottom", "left", "right")
         ),
         "align": env_choice("ALIGN", "auto", ("auto", "left", "center")),
-        "accent": env_colour("ACCENT"),
+        "accent": None
+        if os.environ.get("ACCENT", "").strip().lower() == "first"
+        else env_colour("ACCENT"),
         "bg": env_colour("BG"),
         "colour": env_colour("COLOR") or colour,
         "logo": logo,
@@ -1260,6 +1263,20 @@ def layout(src, out):
             p["palette"] = palette(img)
             p["focus"] = focus_point(img) if not cut else ((0.5, 0.5), None)
     ctx["project_palette"] = next((p["palette"] for p in pages if p.get("image")), None)
+    if (
+        os.environ.get("ACCENT", "").strip().lower() == "first"
+        and ctx["project_palette"]
+    ):
+        # one price and button colour for the series: the first page of a pages.txt, else the first
+        # picture by name (as prod ai grade MATCH=first)
+        shown = [p for p in pages if p.get("image")]
+        ordered = src.is_dir() and (src / "pages.txt").is_file()
+        first = shown[0] if ordered else min(shown, key=lambda p: p["image"].name)
+        ctx["accent"] = first["palette"][0] or (
+            242,
+            183,
+            5,
+        )  # a grey first picture: the default, for all
 
     report = [
         f"layout: {len(pages)} page(s){' (carousel)' if carousel else ''}, sizes {', '.join(s[0] for s in size_list)}",

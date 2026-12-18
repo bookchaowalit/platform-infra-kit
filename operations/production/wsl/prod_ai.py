@@ -65,7 +65,8 @@
   prod-ai stable  <input> <out>   shaky video made steady (ffmpeg vid.stab on the CPU,
                                   prod_stable.py; SMOOTH, SHAKY, ZOOM, TRIPOD)
   prod-ai factory <input> <out>   a finished piece by chaining tools: FACTORY=short,
-                                  repurpose, podcast, ad or demo (prod_factory.py; SKIP, <STEP>_<KEY>)
+                                  repurpose, podcast, ad, demo or graphic (prod_factory.py;
+                                  SKIP, <STEP>_<KEY>)
   prod-ai uipop   <input> <out>   phone-screen pop-ups over video (notification, AirDrop
                                   style pop-up, copy menu, folder) at the times in
                                   <name>_ui.txt or ui.txt (prod_uipop.py; THEME, ACCENT,

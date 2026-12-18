@@ -78,6 +78,7 @@ class FakeTools:
                     f"{s}_cutout.png",
                 ],
                 "motion": [f"{s}_push.mp4", f"{s}_depth.png"],
+                "grade": [f"{s}_graded{f.suffix}", f"{s}_grade.cube"],
                 "screen": [f"{s}_screen.mp4", f"{s}_zooms.txt", f"{s}_check.jpg"],
                 "uipop": [f"{s}_ui.mp4", f"{s}_check.jpg"],
                 "layout": [
@@ -443,6 +444,11 @@ class AdTest(unittest.TestCase):
             self.go({"FACTORY": "ad"}, tools=tools, shape=self.shape)
         self.assertEqual(tools.calls, [])
 
+    def test_a_product_named_layout_is_fine(self):
+        (self.src / "bottle.png").rename(self.src / "layout.png")
+        tools = self.go({"FACTORY": "ad"}, shape=self.shape)
+        self.assertEqual(tools.calls[0][0], "product")
+
     def test_pages_and_carousel_are_refused(self):
         (self.src / "pages.txt").write_text("title: x")
         with self.assertRaises(SystemExit):
@@ -465,6 +471,117 @@ class AdTest(unittest.TestCase):
         self.go({"FACTORY": "ad", "SKIP": "layout"}, shape=self.shape)
         made = {p.name for p in self.out.iterdir()}
         self.assertTrue(any(n.endswith("_push_9x16.mp4") for n in made), made)
+
+
+class GraphicTest(unittest.TestCase):
+    tearDown, go = FactoryTest.tearDown, FactoryTest.go  # not its tests
+
+    def setUp(self):
+        FactoryTest.setUp(self)
+        for f in ("talk.mp4", "talk.txt"):
+            (self.src / f).unlink()
+        for n in ("a", "b"):
+            (self.src / f"{n}.jpg").write_text("p")
+
+    @staticmethod
+    def shape(f):
+        return "4x5" if "post" in f.name else "9x16"
+
+    def test_graphic_grades_then_lays_out_each_picture(self):
+        tools = self.go({"FACTORY": "graphic", "TITLE": "ลด 50%"}, shape=self.shape)
+        self.assertEqual(
+            [c[0] for c in tools.calls], ["grade", "layout", "posttext"] + ["qc"] * 4
+        )
+        layout = tools.calls[1]
+        self.assertEqual(sorted(layout[1]), ["a_graded.jpg", "b_graded.jpg"])
+        self.assertEqual(layout[2]["SIZE"], "post,story")
+        made = {p.name for p in self.out.iterdir()}
+        for name in (
+            "a_01_4x5.jpg",
+            "a_02_9x16.jpg",
+            "b_01_4x5.jpg",
+            "b_02_9x16.jpg",
+            "a_01_instagram.txt",
+        ):
+            self.assertIn(name, made)
+
+    def test_the_reference_goes_on_as_it_was(self):
+        tools = self.go(
+            {"FACTORY": "graphic"},
+            tools=FakeTools(nothing=("grade",)),
+            shape=self.shape,
+        )
+        self.assertEqual(sorted(tools.calls[1][1]), ["a.jpg", "b.jpg"])
+
+    def test_too_many_pictures_stop_before_any_work(self):
+        for i in range(29):
+            (self.src / f"p{i}.jpg").write_text("p")
+        tools = FakeTools()
+        with self.assertRaises(SystemExit):
+            self.go({"FACTORY": "graphic"}, tools=tools, shape=self.shape)
+        self.assertEqual(tools.calls, [])
+
+    def test_one_picture_leaves_grade_out(self):
+        (self.src / "b.jpg").unlink()
+        tools = self.go({"FACTORY": "graphic"}, shape=self.shape)
+        self.assertEqual(tools.calls[0][0], "layout")
+
+    def test_one_picture_with_a_look_is_graded(self):
+        (self.src / "b.jpg").unlink()
+        tools = self.go({"FACTORY": "graphic", "GRADE_LUT": "film"}, shape=self.shape)
+        self.assertEqual(tools.calls[0][0], "grade")
+
+    def test_one_picture_with_a_look_is_not_matched(self):
+        (self.src / "b.jpg").unlink()
+        seen = []
+        tools = FakeTools()
+
+        def run(tool, src, out, env):
+            seen.append((tool, env.get("MATCH"), env.get("LUT")))
+            return tools(tool, src, out, env)
+
+        self.go(
+            {"FACTORY": "graphic", "GRADE_LUT": "film"}, tools=run, shape=self.shape
+        )
+        self.assertEqual(seen[0], ("grade", None, "film"))
+
+    def test_one_picture_keeps_its_own_reference(self):
+        (self.src / "b.jpg").unlink()
+        tools = self.go(
+            {"FACTORY": "graphic", "GRADE_MATCH": "ref.jpg"}, shape=self.shape
+        )
+        self.assertEqual(tools.calls[0][0], "grade")
+
+    def test_a_reference_left_out_by_only_reaches_grade(self):
+        (self.src / "ref.jpg").write_text("r")
+        picked = lambda src, kinds: [
+            pathlib.Path(src) / "a.jpg",
+            pathlib.Path(src) / "b.jpg",
+        ]  # noqa: E731
+        with mock.patch.object(FAKE_AI, "inputs", picked):
+            tools = self.go(
+                {"FACTORY": "graphic", "GRADE_MATCH": "ref.jpg"}, shape=self.shape
+            )
+        self.assertIn("ref.jpg", tools.calls[0][1])
+        self.assertNotIn("ref.jpg", tools.calls[1][1])
+
+    def test_a_graded_name_stops_before_any_work(self):
+        (self.src / "b.jpg").rename(self.src / "b_graded.jpg")
+        tools = FakeTools()
+        with self.assertRaises(SystemExit):
+            self.go({"FACTORY": "graphic"}, tools=tools, shape=self.shape)
+        self.assertEqual(tools.calls, [])
+
+    def test_a_picture_named_like_a_step_stops_before_any_work(self):
+        (self.src / "b.jpg").rename(self.src / "layout.jpg")
+        tools = FakeTools()
+        with self.assertRaises(SystemExit):
+            self.go({"FACTORY": "graphic"}, tools=tools, shape=self.shape)
+        self.assertEqual(tools.calls, [])
+
+    def test_carousel_is_refused(self):
+        with self.assertRaises(SystemExit):
+            self.go({"FACTORY": "graphic", "CAROUSEL": "1"}, shape=self.shape)
 
 
 class DemoTest(unittest.TestCase):
