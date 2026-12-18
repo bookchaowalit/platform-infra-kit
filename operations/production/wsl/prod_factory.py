@@ -162,12 +162,12 @@ FACTORIES = {
         "(prod howto uipop) and a BRIEF='app, what it does, link' help; SCREEN_ASPECT=9:16 makes a "
         "Reel that follows the action",
         "steps": [
-            step("screen", makes="{s}_screen.mp4", note="zooms at clicks and typing, the pointer redrawn, a background"),
+            step("screen", makes="{s}_screen.mp4", follows=("_zooms.txt",), note="zooms at clicks and typing, the pointer redrawn, a background"),
             step("uipop", makes="{s}_ui.mp4", needs=("_ui.txt", "ui.txt"),
                  note="phone-style cards at the times in <name>_ui.txt (left out without one)"),
             step("captions", makes="{s}_captions.mp4", optional=True, follows=(".srt",),
                  note="captions where someone speaks (a silent recording goes on as it is)"),
-            step("posttext", side=True, keep=POSTTEXT, note="post text for each platform"),
+            step("posttext", side=True, keep=POSTTEXT, follows=(".srt",), note="post text for each platform"),
             step("thumb", side=True, keep=("{s}_thumb[0-9].jpg", "{s}_thumbs.txt"),
                  note="YouTube thumbnails from the best frames"),
         ],
@@ -186,6 +186,9 @@ FACTORIES = {
         ],
     },
 }  # fmt: skip
+
+
+LEAVES_OUT_OWN = {"screen"}  # tools that skip an input named like their result
 
 
 def fail(msg):
@@ -330,7 +333,7 @@ def factory(src, out):
         ) not in ("", "0"):
             fail(f"{name} does not take {refused}: {why}")
     cue_files = {
-        x["needs"][1] for x in steps if x["needs"]
+        x["needs"][1] for x in FACTORIES[name]["steps"] if x["needs"]
     }  # ui.txt is cards, not what is said
     scripts = {
         e.stem: e
@@ -353,7 +356,8 @@ def factory(src, out):
         for b in safe.values()
         if b.startswith(a + "_")
     )
-    ends = sorted({m.group(1) for x in steps if not x["side"] and x["makes"]
+    # screen leaves out a pushed <name>_screen.mp4, taking it for its own result
+    ends = sorted({m.group(1) for x in steps if x["tool"] in LEAVES_OUT_OWN and x["makes"]
                    for m in [re.fullmatch(r"\{s\}(_[a-z]+)\.[\w*]+", x["makes"])] if m})  # fmt: skip
     looks = sorted(q.name for q in pushed if q.stem.endswith(tuple(ends)))
     if looks:  # screen leaves out a login_screen.mp4: it takes it for its own result

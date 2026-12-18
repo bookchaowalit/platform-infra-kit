@@ -532,6 +532,29 @@ class DemoTest(unittest.TestCase):
         captions = next(c for c in tools.calls if c[0] == "captions")
         self.assertIn("app_screen.srt", captions[1])
 
+    def test_edited_zooms_and_srt_follow_a_dotted_name(self):
+        (self.src / "app.mp4").rename(self.src / "app.v2.mp4")
+        (self.src / "app.v2_zooms.txt").write_text("1 2 3 4")
+        (self.src / "app.v2.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\nhi\n")
+        tools = self.go({"FACTORY": "demo"}, shape="16x9")
+        screen, posttext = (
+            tools.calls[0],
+            next(c for c in tools.calls if c[0] == "posttext"),
+        )
+        self.assertIn("app-v2_zooms.txt", screen[1])
+        self.assertIn("app-v2_screen_captions.srt", posttext[1])
+
+    def test_old_recipes_still_take_a_name_like_a_result(self):
+        (self.src / "app.mp4").rename(self.src / "talk_studio.mp4")
+        FactoryTest.go(self, {"FACTORY": "podcast"}, shape="")
+
+    def test_ui_txt_is_no_script_when_uipop_is_skipped(self):
+        (self.src / "app.mp4").rename(self.src / "ui.mp4")
+        (self.src / "ui.txt").write_text("0.5-2 notify App | hi")
+        tools = self.go({"FACTORY": "demo", "SKIP": "uipop"}, shape="16x9")
+        posttext = next(c for c in tools.calls if c[0] == "posttext")
+        self.assertNotIn("ui_screen.txt", posttext[1])
+
     def test_ui_txt_is_not_a_script(self):
         (self.src / "app.mp4").rename(self.src / "ui.mp4")
         (self.src / "ui.txt").write_text("0.5-2 notify App | hi")
