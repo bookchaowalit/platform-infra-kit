@@ -248,6 +248,12 @@ class ReviewCasesTest(FactoryTest):
             self.go({"FACTORY": "short"})
         self.assertIn("talk 1.mp4", str(e.exception))
 
+    def test_a_pushed_name_like_a_result_stops(self):
+        (self.src / "talk_studio.mp4").write_text("v")
+        with self.assertRaises(SystemExit) as e:
+            self.go({"FACTORY": "short"})
+        self.assertIn("talk_studio", str(e.exception))
+
     def test_article_links_follow_renamed_pictures(self):
         real = FakeTools()
 

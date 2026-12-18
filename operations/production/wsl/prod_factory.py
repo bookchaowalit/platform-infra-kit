@@ -82,7 +82,7 @@ FACTORIES = {
         "media": "video",
         "does": "a long talking video into short 9:16 clips ready to post: studio sound, the best "
         "moments, pauses cut, animated captions, post text for each platform",
-        "takes": "a talking video (and its script <name>.txt to fix the spelling)",
+        "takes": "a talking video (a script <name>.txt helps the whole-video steps; clips are transcribed)",
         "steps": [
             step("studio", makes="{s}_studio.*", optional=True, note="speech made studio-clean"),
             step("clips", makes="{s}_clip[0-9][0-9].mp4", env={"SUBS": "0"},
@@ -312,9 +312,22 @@ def factory(src, out):
                         f"{tool}: nothing made for {f.name}, it goes on as it was",
                         flush=True,
                     )
+                    if (
+                        stem in nxt
+                    ):  # a pushed talk_studio.mp4 next to the studio result of talk.mp4
+                        fail(
+                            f"two files end as {f.name} after {tool}; rename the pushed one"
+                        )
                     nxt[stem] = f
                     continue
                 for made_file in made:
+                    # talk.mp4 made talk_studio while a pushed talk_studio.mp4 is in the chain
+                    if made_file.stem in nxt or (
+                        made_file.stem in current and made_file.stem != stem
+                    ):
+                        fail(
+                            f"two files end as {made_file.name} after {tool}; rename the pushed one"
+                        )
                     nxt[made_file.stem] = made_file
                     origin[made_file.stem] = origin.get(stem, stem)
                     if stem in whole and len(made) == 1 and tool != "clips":
