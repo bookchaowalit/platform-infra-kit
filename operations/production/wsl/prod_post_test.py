@@ -76,6 +76,8 @@ class CapTest(unittest.TestCase):
         self.assertEqual(got, "ลอง #หนึ่ง #สอง วันนี้ #สาม #สี่ #ห้า แล้วกดติดตาม")
         self.assertIn("แล้วกดติดตาม", got)  # the call to action stays
         self.assertEqual(pt.cap_hashtags("ไม่มีแท็ก", 5), "ไม่มีแท็ก")
+        six = "#a #b #c #d #e #โปรโมชัน(ถึงวันศุกร์)"
+        self.assertEqual(pt.cap_hashtags(six, 5), "#a #b #c #d #e(ถึงวันศุกร์)")
 
 
 if __name__ == "__main__":

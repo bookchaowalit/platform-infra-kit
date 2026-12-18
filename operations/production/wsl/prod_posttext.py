@@ -396,7 +396,8 @@ def tags(items, low, high):
 def cap_hashtags(body, most):
     """At most `most` hashtags (those in the caption count too): the last ones
     go, each on its own, and the words around them stay."""
-    found = list(re.finditer(r"[ \t]?#\w[^\s#]*", body))
+    # a hashtag is letters and digits; Thai vowel and tone marks are not word characters, so add them
+    found = list(re.finditer(r"[ \t]?#\w[\w\u0e31\u0e34-\u0e3a\u0e47-\u0e4e]*", body))
     for m in reversed(found[most:]):
         body = body[: m.start()] + body[m.end() :]
     return re.sub(r"[ \t]+\n", "\n", body).strip()
