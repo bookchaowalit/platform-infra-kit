@@ -80,8 +80,10 @@ class CapTest(unittest.TestCase):
         self.assertEqual(
             pt.cap_hashtags(link, 5), "#a #b #c #d #e อ่าน https://x.com/offer#terms"
         )
+        price = "#a #b #c #d #e #sale$25 วันนี้"
+        self.assertEqual(pt.cap_hashtags(price, 5), "#a #b #c #d #e$25 วันนี้")
         # the writer and the check count alike
-        for text in (body, link, "#🌵 #a", "ลด 50% # คุ้ม", "#เจ็ด#แปด"):
+        for text in (body, link, "#🌵 #a", "ลด 50% # คุ้ม", "#$25 #a", price, "#เจ็ด#แปด"):
             self.assertEqual(
                 len(pt.hashtag_spans(text)), len(load().hashtag_spans(text)), text
             )

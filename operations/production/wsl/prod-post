@@ -1214,7 +1214,7 @@ def hashtag_spans(text):
     for m in re.finditer(r"(?:^|(?<=\s))#", text):
         end = m.end()
         while end < len(text) and (text[end].isalnum() or text[end] == "_"
-                                   or unicodedata.category(text[end])[0] in "MS" or text[end] == "\u200d"):  # fmt: skip
+                                   or unicodedata.category(text[end]) in ("Mn", "Mc", "Me", "So", "Sk") or text[end] == "\u200d"):  # fmt: skip
             end += 1
         if end > m.end():
             spans.append((m.start(), end))
