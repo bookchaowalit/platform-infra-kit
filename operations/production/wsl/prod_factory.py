@@ -213,7 +213,13 @@ FACTORIES = {
 }  # fmt: skip
 
 
-LEAVES_OUT_OWN = {"screen"}  # tools that skip an input named like their result
+LEAVES_OUT_OWN = {"screen", "grade"}  # tools that skip an input named like their result
+SHEET_TOOLS = {
+    "layout",
+    "grade",
+    "product",
+    "mockup",
+}  # they write <tool>_sheet.jpg or <tool>.jpg
 
 
 def fail(msg):
@@ -394,7 +400,9 @@ def factory(src, out):
     ends = sorted({m.group(1) for x in steps if x["tool"] in LEAVES_OUT_OWN and x["makes"]
                    for m in [re.fullmatch(r"\{s\}(_[a-z]+)\.[\w*]+", x["makes"])] if m})  # fmt: skip
     looks = sorted(q.name for q in pushed if q.stem.endswith(tuple(ends)))
-    own = sorted(q.name for q in pushed if safe[q] in {x["tool"] for x in steps})
+    own = sorted(
+        q.name for q in pushed if safe[q] in {x["tool"] for x in steps} & SHEET_TOOLS
+    )
     if own:  # layout.jpg: layout_sheet.jpg would look like one of its designs
         fail(
             "a file is named like a step ("
@@ -508,6 +516,10 @@ def factory(src, out):
             for stem, f in items.items():  # last: the step's input wins any name
                 link(f, step_in / f"{stem}{f.suffix.lower()}")
             env = step_env(st, steps)
+            if (
+                len(items) < st["least"]
+            ):  # one picture with a look: the look alone, nothing to match
+                env.pop("MATCH", None)
             env.pop("ONLY", None)
             t0 = time.time()
             code, _ = run(tool, step_in, step_out, env)

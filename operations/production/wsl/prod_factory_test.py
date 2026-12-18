@@ -526,6 +526,27 @@ class GraphicTest(unittest.TestCase):
         tools = self.go({"FACTORY": "graphic", "GRADE_LUT": "film"}, shape=self.shape)
         self.assertEqual(tools.calls[0][0], "grade")
 
+    def test_one_picture_with_a_look_is_not_matched(self):
+        (self.src / "b.jpg").unlink()
+        seen = []
+        tools = FakeTools()
+
+        def run(tool, src, out, env):
+            seen.append((tool, env.get("MATCH"), env.get("LUT")))
+            return tools(tool, src, out, env)
+
+        self.go(
+            {"FACTORY": "graphic", "GRADE_LUT": "film"}, tools=run, shape=self.shape
+        )
+        self.assertEqual(seen[0], ("grade", None, "film"))
+
+    def test_a_graded_name_stops_before_any_work(self):
+        (self.src / "b.jpg").rename(self.src / "b_graded.jpg")
+        tools = FakeTools()
+        with self.assertRaises(SystemExit):
+            self.go({"FACTORY": "graphic"}, tools=tools, shape=self.shape)
+        self.assertEqual(tools.calls, [])
+
     def test_a_picture_named_like_a_step_stops_before_any_work(self):
         (self.src / "b.jpg").rename(self.src / "layout.jpg")
         tools = FakeTools()
