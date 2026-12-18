@@ -100,6 +100,9 @@ class CapTest(unittest.TestCase):
         self.assertEqual(pt.cap_hashtags(link2, 5), "#a #b #c #d #e https://x.com /โปร")
         keycap = "#\ufe0f\u20e3 ดูรายละเอียด #a #b #c #d #e"
         self.assertEqual(len(pt.hashtag_spans(keycap)), 5)
+        self.assertEqual(len(pt.hashtag_spans("#a #b #c #d #e#f")), 6)
+        self.assertEqual(len(pt.hashtag_spans("\uff03ลดราคา #a")), 2)
+        self.assertEqual(pt.cap_hashtags("#a #b #c #d #e#f ok", 5), "#a #b #c #d #e ok")
         # the writer and the check count alike
         for text in (
             body,

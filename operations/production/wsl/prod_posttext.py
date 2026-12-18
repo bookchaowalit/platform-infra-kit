@@ -399,7 +399,13 @@ def hashtag_spans(text):
     link is not), then letters, digits, _, the marks on them (Thai vowels,
     accents) and emoji. prod_posttext.py and prod-post keep the same rule."""
     spans = []
-    for m in re.finditer(r"(?:^|(?<=\s))#", text):
+    for m in re.finditer(r"[#\uff03]", text):
+        if (
+            m.start()
+            and not text[m.start() - 1].isspace()
+            and not (spans and spans[-1][1] == m.start())
+        ):
+            continue  # in a word or a link (offer#terms); right after a hashtag it starts one (#e#f)
         end = m.end()
         if end < len(text) and unicodedata.category(text[end]).startswith("M"):
             continue  # #️⃣ is a keycap emoji, not a hashtag
