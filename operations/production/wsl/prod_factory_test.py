@@ -225,10 +225,37 @@ class ReviewCasesTest(FactoryTest):
             self.go({"FACTORY": "short", "ONLY": "talk.mp4"}, spy)
         self.assertTrue(all(v is None for v in seen), seen)
 
-    def test_the_script_follows_each_clip(self):
+    def test_the_script_follows_the_whole_video_not_its_clips(self):
         tools = self.go({"FACTORY": "short"})
+        clips = next(c for c in tools.calls if c[0] == "clips")
+        self.assertIn(
+            "talk_studio.txt", clips[1]
+        )  # the cleaned whole video keeps its script
         posttext = next(c for c in tools.calls if c[0] == "posttext")
-        self.assertIn("talk_studio_clip01_cut_captions.txt", posttext[1])
+        self.assertFalse(
+            [n for n in posttext[1] if n.endswith("_captions.txt")]
+        )  # a clip is not the script
+
+    def test_a_dotted_name(self):
+        (self.src / "talk.mp4").rename(self.src / "talk.v2.mp4")
+        self.go({"FACTORY": "short"})
+        self.assertIn("talk-v2_01_9x16.mp4", {p.name for p in self.out.iterdir()})
+
+    def test_article_links_follow_renamed_pictures(self):
+        real = FakeTools()
+
+        def with_links(tool, src, out, env):
+            code, text = real(tool, src, out, env)
+            if tool == "article":
+                for f in pathlib.Path(out).glob("*_article.md"):
+                    f.write_text(f"![a]({f.name.replace('_article.md', '_1.jpg')})")
+            return code, text
+
+        self.go({"FACTORY": "podcast"}, with_links, shape="")
+        self.assertEqual(
+            (self.out / "talk_podcast_article.md").read_text(),
+            "![a](talk_podcast_1.jpg)",
+        )
 
     def test_names_never_collide(self):
         names = pf.final_names(
@@ -254,7 +281,7 @@ class ReviewCasesTest(FactoryTest):
         (self.src / "talk.mp4").rename(self.src / "talk[1].mp4")
         (self.src / "talk.txt").unlink()
         self.go({"FACTORY": "short"})
-        self.assertIn("talk[1]_01_9x16.mp4", {p.name for p in self.out.iterdir()})
+        self.assertIn("talk-1-_01_9x16.mp4", {p.name for p in self.out.iterdir()})
 
     def test_a_video_left_out_never_replaces_a_step_input(self):
         (self.src / "talk_studio.mp4").write_text("old result")

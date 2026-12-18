@@ -230,18 +230,24 @@ def factory(src, out):
     scripts = {e.stem: e for e in extras if e.suffix.lower() == ".txt"}
     print(f"factory {name}: {' -> '.join(x['tool'] for x in steps)}; "
           f"files: {', '.join(p.name for p in pushed)}", flush=True)  # fmt: skip
-    current = {p.stem: p for p in pushed}
+    # a safe name in the chain: tools cut a name at its first dot (talk.v2.mp4 -> talk)
+    safe = {p: re.sub(r"[^\w-]", "-", p.stem) for p in pushed}
+    scripts = {safe[q]: scripts[q.stem] for q in pushed if q.stem in scripts}
+    current = {safe[q]: q for q in pushed}
     origin = {
-        p.stem: p.stem for p in pushed
+        safe[q]: safe[q] for q in pushed
     }  # the pushed file each current one came from
+    whole = set(
+        current
+    )  # still a whole pushed video: its script fits it, not a clip of it
     log, record, kept = [], [], []
-    source_file = {p.stem: p.name for p in pushed}
+    source_file = {safe[q]: q.name for q in pushed}
     work = pathlib.Path(tempfile.mkdtemp(prefix="factory-", dir=out))
     try:
         for i, st in enumerate(steps):
             tool = st["tool"]
             items = (
-                {p.stem: p for p in pushed} if st["on"] == "input" else dict(current)
+                {safe[q]: q for q in pushed} if st["on"] == "input" else dict(current)
             )
             step_in, step_out = work / f"{i:02d}-{tool}-in", work / f"{i:02d}-{tool}"
             step_in.mkdir()
@@ -249,9 +255,15 @@ def factory(src, out):
             if tool != "studio":  # studio would clean a music track too
                 for e in extras:
                     link(e, step_in / e.name)
-                for stem in items:  # the script follows each clip: <clip>.txt
+                for (
+                    stem
+                ) in items:  # the script follows the whole video, under its new name
                     script = scripts.get(origin.get(stem, stem))
-                    if script and not (step_in / f"{stem}.txt").exists():
+                    if (
+                        script
+                        and stem in whole
+                        and not (step_in / f"{stem}.txt").exists()
+                    ):
                         link(script, step_in / f"{stem}.txt")
             for stem, f in items.items():  # last: the step's input wins any name
                 link(f, step_in / f"{stem}{f.suffix.lower()}")
@@ -299,6 +311,10 @@ def factory(src, out):
                 for made_file in made:
                     nxt[made_file.stem] = made_file
                     origin[made_file.stem] = origin.get(stem, stem)
+                    if stem in whole and len(made) == 1 and tool != "clips":
+                        whole.add(
+                            made_file.stem
+                        )  # still the whole video, cleaned or cut
             current = nxt
         names = final_names(current, origin, name)
         finals = []
@@ -306,10 +322,22 @@ def factory(src, out):
             final = out / names[stem]
             shutil.copy2(f, final)
             finals.append(final)
+        moved = {}
         for f in kept:  # a side file made for a finished one takes its short name
             new = out / renamed(f.name, names)
             if new != f and not new.exists():
                 f.rename(new)
+                moved[f.name] = new.name
+        for (
+            f
+        ) in out.iterdir():  # an article links its pictures by name: the links follow
+            if moved and f.suffix.lower() in {".md", ".html", ".txt"} and f.is_file():
+                text = f.read_text(encoding="utf-8", errors="replace")
+                fixed = text
+                for old, new_name in sorted(moved.items(), key=lambda kv: -len(kv[0])):
+                    fixed = fixed.replace(old, new_name)
+                if fixed != text:
+                    f.write_text(fixed, encoding="utf-8")
         report = []
         for final in finals:
             _code, text = run(
