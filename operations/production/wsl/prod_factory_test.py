@@ -357,6 +357,24 @@ class AdTest(unittest.TestCase):
     def shape(f):
         return "4x5" if "post" in f.name else "9x16"
 
+    def test_post_text_is_written_once_per_scene(self):
+        tools = self.go({"FACTORY": "ad"}, shape=self.shape)
+        posttext = next(c for c in tools.calls if c[0] == "posttext")
+        self.assertEqual(
+            sorted(posttext[1]),
+            ["bottle_scene_11_post.jpg", "bottle_scene_22_post.jpg"],
+        )
+        made = {p.name for p in self.out.iterdir()}
+        for n in (
+            "01",
+            "02",
+            "03",
+            "04",
+        ):  # every design still has its text, for prod post
+            self.assertIn(f"bottle_{n}_instagram.txt", made)
+        self.assertEqual((self.out / "bottle_02_instagram.txt").read_text(),
+                         (self.out / "bottle_01_instagram.txt").read_text())  # fmt: skip
+
     def test_ad_makes_posts_stories_clips_and_post_text(self):
         tools = self.go({"FACTORY": "ad", "PROMPT": "on marble"}, shape=self.shape)
         self.assertEqual([c[0] for c in tools.calls],

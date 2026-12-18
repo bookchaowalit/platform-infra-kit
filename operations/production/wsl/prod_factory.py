@@ -59,6 +59,7 @@ def step(
     needs=None,
     follows=(),
     least=1,
+    once=False,
 ):
     """One step of a recipe. makes: the file names it makes for an input <s>
     (a glob; several matches = several files go on). side: its results are
@@ -70,10 +71,12 @@ def step(
     along under the file's name in the chain), or on all when the shared file
     was pushed; the others go on as they were. follows: suffixes of pushed
     files (<name>.srt) that go along under the file's name in the chain while
-    it is still the whole recording."""
+    it is still the whole recording. once: a side step runs on one file of the
+    files one step made from the same input (a post and a story of one
+    picture), and the others get copies of what it made, under their names."""
     return {"tool": tool, "makes": makes, "side": side, "on": on, "keep": list(keep),
             "env": dict(env or {}), "optional": optional or bool(needs), "note": note,
-            "needs": needs, "follows": tuple(follows), "least": least}  # fmt: skip
+            "needs": needs, "follows": tuple(follows), "least": least, "once": once}  # fmt: skip
 
 
 ARTICLE = (
@@ -149,9 +152,10 @@ FACTORIES = {
                  note="each scene as a moving 9:16 clip (Reels, TikTok)"),
             step("layout", makes="{s}_*.*", env={"SIZE": "post,story"}, keep=("print/{s}_*",),  # print: PNG + CMYK files
                  note="a 4:5 post and a 9:16 story with the text and the brand kit"),
-            step("posttext", side=True, keep=POSTTEXT,
+            step("posttext", side=True, keep=POSTTEXT, once=True,
                  env={"BRIEF": "{LAYOUT_TITLE|TITLE}. {LAYOUT_SUB|SUB}. {LAYOUT_PRICE|PRICE}. {LAYOUT_CTA|CTA}"},
-                 note="post text for each design, told the headline, price and button"),
+                 note="post text for each picture (its post and story share it), told the headline, price "
+                 "and button"),
         ],
     },
     "graphic": {
@@ -173,9 +177,10 @@ FACTORIES = {
                  note="colours matched to the first picture, so the set looks like one series"),
             step("layout", makes="{s}_*.*", env={"SIZE": "post,story", "ACCENT": "first"}, keep=("print/{s}_*",),
                  note="a 4:5 post and a 9:16 story with the text, one price and button colour"),
-            step("posttext", side=True, keep=POSTTEXT,
+            step("posttext", side=True, keep=POSTTEXT, once=True,
                  env={"BRIEF": "{LAYOUT_TITLE|TITLE}. {LAYOUT_SUB|SUB}. {LAYOUT_PRICE|PRICE}. {LAYOUT_CTA|CTA}"},
-                 note="post text for each design, told the headline, price and button"),
+                 note="post text for each picture (its post and story share it), told the headline, price "
+                 "and button"),
         ],
     },
     "demo": {
@@ -428,6 +433,7 @@ def factory(src, out):
     origin = {
         safe[q]: safe[q] for q in pushed
     }  # the pushed file each current one came from
+    parent = {}  # the file of the step before that each one was made from
     whole = set(
         current
     )  # still a whole pushed video: its script fits it, not a clip of it
@@ -444,6 +450,22 @@ def factory(src, out):
             items = (
                 {safe[q]: q for q in pushed} if st["on"] == "input" else dict(current)
             )
+            twins = {}  # the one that runs -> the others made from the same file
+            if st["once"] and st["side"]:
+                for stem in sorted(items):
+                    first = next(
+                        (
+                            x
+                            for x in twins
+                            if parent.get(x, x) == parent.get(stem, stem)
+                        ),
+                        None,
+                    )
+                    if first is None:
+                        twins[stem] = []
+                    else:
+                        twins[first].append(stem)
+                items = {stem: items[stem] for stem in twins}
             cues = {}
             first_only = step_env(st, steps).get("MATCH", "").strip() == "first"
             if (
@@ -557,6 +579,13 @@ def factory(src, out):
                         if f.is_file() and not (out / f.name).exists():
                             shutil.copy2(f, out / f.name)
                             kept.append(out / f.name)
+                        for twin in twins.get(
+                            stem, ()
+                        ):  # the story gets the post's text, under its name
+                            dest = out / (twin + f.name[len(stem) :])
+                            if f.is_file() and not dest.exists():
+                                shutil.copy2(f, dest)
+                                kept.append(dest)
             if code:
                 fail(f"step {tool} failed (exit {code}); the log above says why")
             if st["side"]:
@@ -591,6 +620,7 @@ def factory(src, out):
                         )
                     nxt[made_file.stem] = made_file
                     origin[made_file.stem] = origin.get(stem, stem)
+                    parent[made_file.stem] = stem
                     if stem in whole and len(made) == 1 and tool != "clips":
                         whole.add(
                             made_file.stem
