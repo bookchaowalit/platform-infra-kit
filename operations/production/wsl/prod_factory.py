@@ -313,6 +313,17 @@ def factory(src, out):
             "these names are one in the chain (spaces and dots become -), rename one: "
             + ", ".join(clash)
         )
+    prefix = sorted(
+        f"{a} / {b}"
+        for a in safe.values()
+        for b in safe.values()
+        if b.startswith(a + "_")
+    )
+    if prefix:  # a step's results for bottle (bottle_*) would take bottle_blue's too
+        fail(
+            "one name starts another, rename one (bottle and bottle_blue -> bottle-red): "
+            + ", ".join(prefix)
+        )
     scripts = {safe[q]: scripts[q.stem] for q in pushed if q.stem in scripts}
     current = {safe[q]: q for q in pushed}
     origin = {

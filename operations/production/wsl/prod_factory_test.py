@@ -434,6 +434,13 @@ class AdTest(unittest.TestCase):
             self.go({"FACTORY": "ad", "SKIP": "motion"}, shape=self.shape)
         self.go({"FACTORY": "ad", "SKIP": "motion,layout"}, shape=self.shape)
 
+    def test_a_name_that_starts_another_stops_before_any_work(self):
+        (self.src / "bottle_blue.png").write_text("p")
+        tools = FakeTools()
+        with self.assertRaises(SystemExit):
+            self.go({"FACTORY": "ad"}, tools=tools, shape=self.shape)
+        self.assertEqual(tools.calls, [])
+
     def test_pages_and_carousel_are_refused(self):
         (self.src / "pages.txt").write_text("title: x")
         with self.assertRaises(SystemExit):
