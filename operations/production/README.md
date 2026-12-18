@@ -1901,8 +1901,14 @@ prod push book1 ~/Production/<date>/book1/manga/manga.txt && prod ai manga book1
   (page, box, original, Thai). A `manga.txt` in the project means a fixed
   translation: it is set as written and no model runs. An empty Thai keeps
   that piece as it was.
-- It only reads pages you push. It does not download from comic sites: get the
-  pages the way the site allows, then push them. Keep it to legal adult content
+- `prod fetch <project> <first-page-url>` saves a web comic's pages into the
+  project by following its "next" links: the picture inside an element whose
+  id or class says "comic" (else the largest), as `0001.jpg` ..., until there is
+  no next page or `MAX=300`. It keeps to the site's robots.txt, waits `DELAY=2`
+  seconds a page, and carries on where it stopped (`fetch.txt`). `MATCH=` picks
+  pictures whose address contains the text, `NEXT=` names an odd next link.
+  Only for comics you may read and keep (the author's own site, your purchases).
+- `prod ai manga` reads only the pages in the project. Keep it to legal adult content
   for your own reading (no minors, ever), and do not share the translated pages.
   The job's files go to the private `art-renders` bucket like every job; do not
   `prod share` them.
