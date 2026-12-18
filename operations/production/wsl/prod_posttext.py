@@ -412,9 +412,18 @@ def hashtag_spans(text):
 def cap_hashtags(body, most):
     """At most `most` hashtags (those in the caption count too): the last ones
     go, each on its own, and the words around them stay."""
-    for start, end in reversed(hashtag_spans(body)[most:]):
-        start -= start > 0 and body[start - 1] in " \t"  # the space before it goes too
-        body = body[:start] + body[end:]
+    spans = hashtag_spans(body)
+    while len(spans) > most:  # again: #f#g loses #f and #g becomes one
+        for start, end in reversed(spans[most:]):
+            # the space before it goes too, unless text sticks to its end (a link goes on)
+            if (
+                start > 0
+                and body[start - 1] in " \t"
+                and (end == len(body) or body[end].isspace())
+            ):
+                start -= 1
+            body = body[:start] + body[end:]
+        spans = hashtag_spans(body)
     return re.sub(r"[ \t]+\n", "\n", body).strip()
 
 

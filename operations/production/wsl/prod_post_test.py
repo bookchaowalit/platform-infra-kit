@@ -81,7 +81,11 @@ class CapTest(unittest.TestCase):
             pt.cap_hashtags(link, 5), "#a #b #c #d #e อ่าน https://x.com/offer#terms"
         )
         price = "#a #b #c #d #e #sale$25 วันนี้"
-        self.assertEqual(pt.cap_hashtags(price, 5), "#a #b #c #d #e$25 วันนี้")
+        self.assertEqual(pt.cap_hashtags(price, 5), "#a #b #c #d #e $25 วันนี้")
+        stuck = "#a #b #c #d #e\n#f#g อ่านต่อ"
+        self.assertEqual(len(pt.hashtag_spans(pt.cap_hashtags(stuck, 5))), 5)
+        link2 = "#a #b #c #d #e https://x.com #ลด/โปร"
+        self.assertEqual(pt.cap_hashtags(link2, 5), "#a #b #c #d #e https://x.com /โปร")
         # the writer and the check count alike
         for text in (body, link, "#🌵 #a", "ลด 50% # คุ้ม", "#$25 #a", price, "#เจ็ด#แปด"):
             self.assertEqual(
@@ -90,7 +94,7 @@ class CapTest(unittest.TestCase):
         accent = "#a #b #c #d #e #cafe\u0301time ok"
         self.assertEqual(pt.cap_hashtags(accent, 5), "#a #b #c #d #e ok")
         six = "#a #b #c #d #e #โปรโมชัน(ถึงวันศุกร์)"
-        self.assertEqual(pt.cap_hashtags(six, 5), "#a #b #c #d #e(ถึงวันศุกร์)")
+        self.assertEqual(pt.cap_hashtags(six, 5), "#a #b #c #d #e (ถึงวันศุกร์)")
 
 
 if __name__ == "__main__":
