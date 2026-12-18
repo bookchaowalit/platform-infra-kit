@@ -122,6 +122,7 @@ FACTORIES = {
         "does": "product photos into an ad set: the product in a new scene, a 4:5 post and a 9:16 "
         "story with the headline, price and button in the brand kit, a moving 9:16 clip of each "
         "scene for Reels and TikTok, post text for each platform",
+        "most": ("product", "COUNT", 2, 20),  # scenes; prod motion takes 20 pictures at most
         "refuse": {
             "pages.txt": "each design gets TITLE, SUB, PRICE and CTA (prod layout takes a pages.txt)",
             "CAROUSEL": "one post and one story per scene (prod layout makes carousels)",
@@ -282,6 +283,15 @@ def factory(src, out):
             "two files share a name, rename one: "
             + ", ".join(p.name for p in pushed if p.stem in same)
         )
+    most = FACTORIES[name].get("most")  # stop before hours of work, not after
+    if most:
+        tool, key, default, limit = most
+        n = len(pushed) * int(
+            os.environ.get(f"{tool.upper()}_{key}") or os.environ.get(key) or default
+        )
+        if n > limit:
+            fail(f"{len(pushed)} files make {n} pictures, the most this factory takes is {limit}: "
+                 f"push fewer, or set {tool.upper()}_{key} lower")  # fmt: skip
     for refused, why in FACTORIES[name].get("refuse", {}).items():
         if (src.is_dir() and (src / refused).exists()) or os.environ.get(
             refused, "0"

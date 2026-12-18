@@ -370,7 +370,9 @@ class AdTest(unittest.TestCase):
                      "bottle_scene_11_push_9x16.mp4", "bottle_01_instagram.txt"):  # fmt: skip
             self.assertIn(name, made)
         self.assertNotIn("bottle_scene_11_depth.png", made)
-        self.assertIn("bottle_scene_11_A4_print.pdf", made)  # the print-shop files are kept
+        self.assertIn(
+            "bottle_scene_11_A4_print.pdf", made
+        )  # the print-shop files are kept
 
     def test_posttext_is_told_the_ad_text(self):
         steps = pf.FACTORIES["ad"]["steps"]
@@ -416,6 +418,15 @@ class AdTest(unittest.TestCase):
         (self.src / "bottle.v2_mask.png").write_text("m")
         tools = self.go({"FACTORY": "ad"}, shape=self.shape)
         self.assertEqual(tools.calls[0][1], ["bottle-v2.png"])
+
+    def test_too_many_scenes_stop_before_any_work(self):
+        for i in range(10):
+            (self.src / f"p{i}.png").write_text("p")
+        with self.assertRaises(SystemExit):
+            tools = FakeTools()
+            self.go({"FACTORY": "ad"}, tools=tools, shape=self.shape)
+        self.assertEqual(tools.calls, [])  # 11 photos x 2 scenes > 20
+        self.go({"FACTORY": "ad", "PRODUCT_COUNT": "1"}, shape=self.shape)
 
     def test_pages_and_carousel_are_refused(self):
         (self.src / "pages.txt").write_text("title: x")
