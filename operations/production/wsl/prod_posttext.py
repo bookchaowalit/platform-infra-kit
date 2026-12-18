@@ -10,7 +10,7 @@ clips and prod score; nothing is sent anywhere.
 
 Output per file (<name> = the file's name without its extension):
   <name>_tiktok.txt      short caption with 3-5 hashtags
-  <name>_instagram.txt   caption with line breaks and up to 10 hashtags
+  <name>_instagram.txt   caption with line breaks and 3-5 hashtags (Instagram takes 5 at most)
   <name>_facebook.txt    longer caption, 0-3 hashtags
   <name>_youtube.txt     first line the title (up to 100 characters), then the
                          description; a video of 1.5 minutes or more with speech
@@ -40,6 +40,7 @@ import json
 import os
 import pathlib
 import re
+import unicodedata
 import subprocess
 import sys
 import time
@@ -62,10 +63,12 @@ TONES = {
 # platform: hashtags wanted (fewest, most), caption limit (as prod post checks)
 PLATFORMS = {
     "tiktok": ((3, 5), 2200),
-    "instagram": ((5, 10), 2200),
+    # Instagram takes 5 hashtags at most (from December 2025)
+    "instagram": ((3, 5), 2200),
     "facebook": ((0, 3), 60000),
     "youtube": ((0, 3), 5000),
 }
+IG_HASHTAGS = 5  # as prod post checks before sending
 LANGS = {"th": "Thai", "en": "English", "ja": "Japanese", "zh": "Chinese"}
 
 
@@ -355,7 +358,7 @@ Rules:
 
 Answer with JSON only, no other text:
 {{"tiktok": {{"caption": "1-3 short lines", "hashtags": ["3 to 5"]}},
- "instagram": {{"caption": "hook line, a blank line, 2-5 short lines, a call to action", "hashtags": ["5 to 10"]}},
+ "instagram": {{"caption": "hook line, a blank line, 2-5 short lines, a call to action", "hashtags": ["3 to 5"]}},
  "facebook": {{"caption": "hook line, then 1-3 short paragraphs and a call to action", "hashtags": ["0 to 3"]}},
  "youtube": {{"title": "up to 70 characters, says what the viewer gets", "description": "2-4 short paragraphs about the content", "hashtags": ["1 to 3"]}},
  "hooks": [{hooks}]}}"""
@@ -389,6 +392,47 @@ def tags(items, low, high):
             seen.add(t.lower())
             out.append("#" + t)
     return out[:high]
+
+
+def hashtag_spans(text):
+    """(start, end) of each hashtag: a # at the start or after a space (one in a
+    link is not), then letters, digits, _, the marks on them (Thai vowels,
+    accents) and emoji. prod_posttext.py and prod-post keep the same rule."""
+    spans = []
+    for m in re.finditer(r"[#\uff03]", text):
+        if (
+            m.start()
+            and (text[m.start() - 1] != "," and not text[m.start() - 1].isspace())
+            and not (spans and spans[-1][1] == m.start())
+        ):
+            continue  # in a word or a link (offer#terms); right after a hashtag it starts one (#e#f)
+        end = m.end()
+        if end < len(text) and unicodedata.category(text[end]).startswith("M"):
+            continue  # #️⃣ is a keycap emoji, not a hashtag
+        while end < len(text) and (text[end].isalnum() or text[end] == "_"
+                                   or unicodedata.category(text[end]) in ("Mn", "Mc", "Me", "So", "Sk") or text[end] == "\u200d"):  # fmt: skip
+            end += 1
+        if end > m.end():
+            spans.append((m.start(), end))
+    return spans
+
+
+def cap_hashtags(body, most):
+    """At most `most` hashtags (those in the caption count too): the last ones
+    go, each on its own, and the words around them stay."""
+    spans = hashtag_spans(body)
+    while len(spans) > most:  # again: #f#g loses #f and #g becomes one
+        for start, end in reversed(spans[most:]):
+            # the space before it goes too, unless text sticks to its end (a link goes on)
+            if (
+                start > 0
+                and body[start - 1] in " \t"
+                and (end == len(body) or body[end].isspace())
+            ):
+                start -= 1
+            body = body[:start] + body[end:]
+        spans = hashtag_spans(body)
+    return re.sub(r"[ \t]+\n", "\n", body).strip()
 
 
 def tidy(text):
@@ -499,8 +543,8 @@ def write_one(tok, model, f, lines, notes, s, length):
             body = tidy(part.get("caption"))
             if hs:
                 body += "\n\n" + " ".join(hs)
-            if p == "instagram" and body.count("#") > 30:
-                body = body[: body.rfind("#")].strip()
+            if p == "instagram":
+                body = cap_hashtags(body, IG_HASHTAGS)
             out[p] = {"text": body[:limit]}
     out["hooks"] = (
         [" ".join(str(h).split()) for h in got.get("hooks", []) if str(h).strip()][

@@ -761,7 +761,7 @@ prod post launch --posttext launch/posttext                # each platform its o
   on the GPU with models the other tools already use (Apache-2.0, MIT); nothing
   is sent anywhere.
 - Per file: `<name>_tiktok.txt` (1-3 lines, 3-5 hashtags), `_instagram.txt`
-  (hook, blank line, short lines, call to action, up to 10 hashtags),
+  (hook, blank line, short lines, call to action, 3-5 hashtags: Instagram takes 5 at most),
   `_facebook.txt` (longer, 0-3 hashtags), `_youtube.txt` (first line the title,
   then the description; a video of 1.5 minutes or more with speech gets
   chapters, `00:00 ...`) and `_hooks.txt` (other first lines to try).
@@ -2577,7 +2577,8 @@ prod post stats                                         # views and likes, last 
   YouTube title. The source name must match (`promo` for `promo_9x16.mp4`),
   unless the posttext job holds only one.
 - Checked before anything is sent: caption length (Instagram and TikTok 2200,
-  YouTube 5000, Facebook 60000), at most 30 hashtags on Instagram, the YouTube
+  YouTube 5000, Facebook 60000), at most 5 hashtags on Instagram (its limit since
+  December 2025), the YouTube
   title, a file each platform can use, the time, and each file against its
   platform's limits (`prod qc`, below).
 - Each platform is tried once and on its own: one failing does not stop the
