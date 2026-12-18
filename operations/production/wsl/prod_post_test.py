@@ -103,6 +103,7 @@ class CapTest(unittest.TestCase):
         self.assertEqual(len(pt.hashtag_spans("#a #b #c #d #e#f")), 6)
         self.assertEqual(len(pt.hashtag_spans("\uff03ลดราคา #a")), 2)
         self.assertEqual(pt.cap_hashtags("#a #b #c #d #e#f ok", 5), "#a #b #c #d #e ok")
+        self.assertEqual(len(pt.hashtag_spans("#a,#b #c")), 3)
         # the writer and the check count alike
         for text in (
             body,

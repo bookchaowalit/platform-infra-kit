@@ -402,7 +402,7 @@ def hashtag_spans(text):
     for m in re.finditer(r"[#\uff03]", text):
         if (
             m.start()
-            and not text[m.start() - 1].isspace()
+            and (text[m.start() - 1].isalnum() or text[m.start() - 1] in "_/&=?.:-")
             and not (spans and spans[-1][1] == m.start())
         ):
             continue  # in a word or a link (offer#terms); right after a hashtag it starts one (#e#f)
