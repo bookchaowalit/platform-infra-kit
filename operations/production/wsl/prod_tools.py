@@ -671,7 +671,9 @@ def registry():
     out = []
     for name, row in CAPS.items():
         entry = {"name": name, **dict(zip(FIELDS, row, strict=True))}
-        guide = g.get(name) or {}
+        guide = (
+            g.get(name) or g.get(name.removesuffix("-cloud")) or {}
+        )  # lora-cloud: lora's
         if guide:
             entry["title"] = guide.get("title")
             entry["settings"] = guide.get("keys") or {}
