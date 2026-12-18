@@ -522,6 +522,15 @@ def factory(src, out):
             for stem, f in items.items():  # last: the step's input wins any name
                 link(f, step_in / f"{stem}{f.suffix.lower()}")
             env = step_env(st, steps)
+            ref = env.get(
+                "MATCH", ""
+            ).strip()  # a reference picture ONLY left out still reaches grade
+            if (
+                ref not in ("", "first")
+                and (folder / ref).is_file()
+                and not (step_in / ref).exists()
+            ):
+                link(folder / ref, step_in / ref)
             if len(items) < st["least"] and env.get("MATCH", "").strip() == "first":
                 env.pop(
                     "MATCH", None

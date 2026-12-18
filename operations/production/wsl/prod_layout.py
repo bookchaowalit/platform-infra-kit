@@ -1267,8 +1267,11 @@ def layout(src, out):
         os.environ.get("ACCENT", "").strip().lower() == "first"
         and ctx["project_palette"]
     ):
-        # one price and button colour for the series, from the first picture by name (as prod ai grade MATCH=first)
-        first = min((p for p in pages if p.get("image")), key=lambda p: p["image"].name)
+        # one price and button colour for the series: the first page of a pages.txt, else the first
+        # picture by name (as prod ai grade MATCH=first)
+        shown = [p for p in pages if p.get("image")]
+        ordered = src.is_dir() and (src / "pages.txt").is_file()
+        first = shown[0] if ordered else min(shown, key=lambda p: p["image"].name)
         ctx["accent"] = first["palette"][0] or (
             242,
             183,

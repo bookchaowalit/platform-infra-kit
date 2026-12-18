@@ -552,6 +552,19 @@ class GraphicTest(unittest.TestCase):
         )
         self.assertEqual(tools.calls[0][0], "grade")
 
+    def test_a_reference_left_out_by_only_reaches_grade(self):
+        (self.src / "ref.jpg").write_text("r")
+        picked = lambda src, kinds: [
+            pathlib.Path(src) / "a.jpg",
+            pathlib.Path(src) / "b.jpg",
+        ]  # noqa: E731
+        with mock.patch.object(FAKE_AI, "inputs", picked):
+            tools = self.go(
+                {"FACTORY": "graphic", "GRADE_MATCH": "ref.jpg"}, shape=self.shape
+            )
+        self.assertIn("ref.jpg", tools.calls[0][1])
+        self.assertNotIn("ref.jpg", tools.calls[1][1])
+
     def test_a_graded_name_stops_before_any_work(self):
         (self.src / "b.jpg").rename(self.src / "b_graded.jpg")
         tools = FakeTools()
