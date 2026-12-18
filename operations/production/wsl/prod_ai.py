@@ -64,6 +64,8 @@
                                   COUNT=2, LOOP=1, SEED, STEPS=50, LUFS)
   prod-ai stable  <input> <out>   shaky video made steady (ffmpeg vid.stab on the CPU,
                                   prod_stable.py; SMOOTH, SHAKY, ZOOM, TRIPOD)
+  prod-ai factory <input> <out>   a finished piece by chaining tools: FACTORY=short,
+                                  repurpose or podcast (prod_factory.py; SKIP, <STEP>_<KEY>)
   prod-ai uipop   <input> <out>   phone-screen pop-ups over video (notification, AirDrop
                                   style pop-up, copy menu, folder) at the times in
                                   <name>_ui.txt or ui.txt (prod_uipop.py; THEME, ACCENT,
@@ -1427,6 +1429,7 @@ TOOLS = {
     "sfx": lambda src, out: __import__("prod_sfx").sfx(src, out),
     "stable": lambda src, out: __import__("prod_stable").stable(src, out),
     "uipop": lambda src, out: __import__("prod_uipop").uipop(src, out),
+    "factory": lambda src, out: __import__("prod_factory").factory(src, out),
     "dub": lambda src, out: __import__("prod_dub").dub(src, out),
     "grade": lambda src, out: __import__("prod_grade").grade(src, out),
     "compose": lambda src, out: __import__("prod_compose").compose(src, out),

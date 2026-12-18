@@ -51,7 +51,11 @@ INSTRUCTIONS = (
     "owner in a terminal (prod post auth meta|youtube|tiktok); never ask for keys or tokens. "
     "prod_tools lists every production tool (what it does, how to run it from the Mac, what it "
     "takes and makes, GPU, CPU or paid cloud): read it before planning a job; a cloud tool "
-    "costs money and runs only when the owner asked for that work."
+    "costs money and runs only when the owner asked for that work. prod_factories lists "
+    "recipes that chain tools into finished work: prefer one when it fits the job."
+)
+FACTORY_PY = os.environ.get(
+    "PROD_FACTORY_PY", os.path.expanduser("~/.local/share/prod/prod_factory.py")
 )
 TOOLS_PY = os.environ.get("PROD_TOOLS_PY", os.path.expanduser("~/.local/share/prod/prod_tools.py"))
 
@@ -84,6 +88,14 @@ POST_ARGS = {
 }
 
 TOOLS = [
+    {
+        "name": "prod_factories",
+        "description": "The prod factories as JSON: recipes that chain tools into finished work "
+        "(short, repurpose, podcast), each step and its defaults. Run one from the Mac: "
+        "prod factory <name> <project>.",
+        "inputSchema": {"type": "object", "properties": {}},
+        "annotations": {"readOnlyHint": True},
+    },
     {
         "name": "prod_tools",
         "description": "Every prod production tool as JSON: name, cmd (run from the Mac), does, "
@@ -311,6 +323,9 @@ def post_id(a, required):
 def call_tool(name, a):
     if not isinstance(a, dict):
         raise Refused("arguments must be an object")
+    if name == "prod_factories":
+        code, out = run(["python3", FACTORY_PY, "--json"])
+        return out, code != 0
     if name == "prod_tools":
         words = str(a.get("words") or "").split()
         if not all(w.replace(".", "").replace("-", "").replace(":", "").isalnum() for w in words):
