@@ -681,8 +681,14 @@ def send_instagram(t, post):
     if not m.get("ig_id"):
         raise Fail("Instagram is not connected: prod post auth meta")
     tok, ig = m["page_token"], m["ig_id"]
+    caption = t.get("caption", post["caption"])
+    tags = len(hashtag_spans(caption))
+    if tags > IG_HASHTAGS:  # a post queued before the limit was checked
+        raise Fail(
+            f"{tags} hashtags, Instagram takes {IG_HASHTAGS} at most; edit the caption and post again"
+        )
     link = r2_link(t["path"])
-    form = {"caption": t.get("caption", post["caption"])}
+    form = {"caption": caption}
     if t["video"]:
         form.update(media_type="REELS", video_url=link, share_to_feed="true")
     else:
@@ -1213,6 +1219,8 @@ def hashtag_spans(text):
     spans = []
     for m in re.finditer(r"(?:^|(?<=\s))#", text):
         end = m.end()
+        if end < len(text) and unicodedata.category(text[end]).startswith("M"):
+            continue  # #️⃣ is a keycap emoji, not a hashtag
         while end < len(text) and (text[end].isalnum() or text[end] == "_"
                                    or unicodedata.category(text[end]) in ("Mn", "Mc", "Me", "So", "Sk") or text[end] == "\u200d"):  # fmt: skip
             end += 1

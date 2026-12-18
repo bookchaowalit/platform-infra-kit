@@ -401,6 +401,8 @@ def hashtag_spans(text):
     spans = []
     for m in re.finditer(r"(?:^|(?<=\s))#", text):
         end = m.end()
+        if end < len(text) and unicodedata.category(text[end]).startswith("M"):
+            continue  # #️⃣ is a keycap emoji, not a hashtag
         while end < len(text) and (text[end].isalnum() or text[end] == "_"
                                    or unicodedata.category(text[end]) in ("Mn", "Mc", "Me", "So", "Sk") or text[end] == "\u200d"):  # fmt: skip
             end += 1

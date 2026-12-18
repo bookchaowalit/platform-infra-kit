@@ -41,6 +41,18 @@ class HashtagTest(unittest.TestCase):
     def test_a_lone_number_sign_is_not_a_hashtag(self):
         self.assertEqual(self.tags("instagram", "ลด 50% # คุ้ม #1 #2 #3 #4 #5"), [])
 
+    def test_a_queued_post_is_checked_again_when_sent(self):
+        m = self.m
+        m.load = lambda name: {"ig_id": "1", "page_token": "t"}
+        m.r2_link = lambda path: self.fail("nothing is uploaded")
+        t = {
+            "path": "/x/a_4x5.jpg",
+            "video": False,
+            "caption": " ".join(f"#t{i}" for i in range(6)),
+        }
+        with self.assertRaises(m.Fail):
+            m.send_instagram(t, {"caption": ""})
+
     def test_other_platforms_are_not_held_to_five(self):
         self.assertEqual(self.tags("tiktok", " ".join(f"#t{i}" for i in range(8))), [])
 
@@ -86,8 +98,19 @@ class CapTest(unittest.TestCase):
         self.assertEqual(len(pt.hashtag_spans(pt.cap_hashtags(stuck, 5))), 5)
         link2 = "#a #b #c #d #e https://x.com #ลด/โปร"
         self.assertEqual(pt.cap_hashtags(link2, 5), "#a #b #c #d #e https://x.com /โปร")
+        keycap = "#\ufe0f\u20e3 ดูรายละเอียด #a #b #c #d #e"
+        self.assertEqual(len(pt.hashtag_spans(keycap)), 5)
         # the writer and the check count alike
-        for text in (body, link, "#🌵 #a", "ลด 50% # คุ้ม", "#$25 #a", price, "#เจ็ด#แปด"):
+        for text in (
+            body,
+            link,
+            "#🌵 #a",
+            "ลด 50% # คุ้ม",
+            keycap,
+            "#$25 #a",
+            price,
+            "#เจ็ด#แปด",
+        ):
             self.assertEqual(
                 len(pt.hashtag_spans(text)), len(load().hashtag_spans(text)), text
             )
