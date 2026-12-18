@@ -431,8 +431,11 @@ def factory(src, out):
             step_in.mkdir()
             step_out.mkdir()
             if tool != "studio":  # studio would clean a music track too
-                for e in extras:
-                    link(e, step_in / e.name)
+                for e in (
+                    extras
+                ):  # a side step would take a background or a music track for work
+                    if not (st["side"] and e.suffix.lower() in MEDIA):
+                        link(e, step_in / e.name)
                 for (
                     stem
                 ) in items:  # the script follows the whole video, under its new name

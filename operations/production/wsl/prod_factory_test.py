@@ -569,6 +569,14 @@ class DemoTest(unittest.TestCase):
             if c[0] not in ("uipop", "qc"):
                 self.assertNotIn("app_ui.txt", c[1], c[0])
 
+    def test_a_background_picture_reaches_screen_not_the_side_steps(self):
+        (self.src / "bg.png").write_text("p")
+        tools = self.go({"FACTORY": "demo"}, shape="16x9")
+        self.assertIn("bg.png", tools.calls[0][1])
+        for c in tools.calls:
+            if c[0] in ("posttext", "thumb"):
+                self.assertNotIn("bg.png", c[1], c[0])
+
     def test_ui_txt_is_not_a_script(self):
         (self.src / "app.mp4").rename(self.src / "ui.mp4")
         (self.src / "ui.txt").write_text("0.5-2 notify App | hi")
