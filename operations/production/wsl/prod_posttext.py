@@ -394,18 +394,26 @@ def tags(items, low, high):
     return out[:high]
 
 
+def hashtag_spans(text):
+    """(start, end) of each hashtag: a # at the start or after a space (one in a
+    link is not), then letters, digits, _, the marks on them (Thai vowels,
+    accents) and emoji. prod_posttext.py and prod-post keep the same rule."""
+    spans = []
+    for m in re.finditer(r"(?:^|(?<=\s))#", text):
+        end = m.end()
+        while end < len(text) and (text[end].isalnum() or text[end] == "_"
+                                   or unicodedata.category(text[end])[0] in "MS" or text[end] == "\u200d"):  # fmt: skip
+            end += 1
+        if end > m.end():
+            spans.append((m.start(), end))
+    return spans
+
+
 def cap_hashtags(body, most):
     """At most `most` hashtags (those in the caption count too): the last ones
     go, each on its own, and the words around them stay."""
-    found = []  # (start, end) of each hashtag with the space before it
-    for m in re.finditer(r"[ \t]?#\w", body):
-        end = m.end()  # letters, digits and the marks on them (Thai vowels, accents)
-        while end < len(body) and (body[end].isalnum() or body[end] == "_"
-                                   or unicodedata.category(body[end]).startswith("M")):  # fmt: skip
-            end += 1
-        if not found or m.start() >= found[-1][1]:
-            found.append((m.start(), end))
-    for start, end in reversed(found[most:]):
+    for start, end in reversed(hashtag_spans(body)[most:]):
+        start -= start > 0 and body[start - 1] in " \t"  # the space before it goes too
         body = body[:start] + body[end:]
     return re.sub(r"[ \t]+\n", "\n", body).strip()
 

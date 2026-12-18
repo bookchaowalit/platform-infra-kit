@@ -76,6 +76,15 @@ class CapTest(unittest.TestCase):
         self.assertEqual(got, "ลอง #หนึ่ง #สอง วันนี้ #สาม #สี่ #ห้า แล้วกดติดตาม")
         self.assertIn("แล้วกดติดตาม", got)  # the call to action stays
         self.assertEqual(pt.cap_hashtags("ไม่มีแท็ก", 5), "ไม่มีแท็ก")
+        link = "#a #b #c #d #e อ่าน https://x.com/offer#terms #🌵"
+        self.assertEqual(
+            pt.cap_hashtags(link, 5), "#a #b #c #d #e อ่าน https://x.com/offer#terms"
+        )
+        # the writer and the check count alike
+        for text in (body, link, "#🌵 #a", "ลด 50% # คุ้ม", "#เจ็ด#แปด"):
+            self.assertEqual(
+                len(pt.hashtag_spans(text)), len(load().hashtag_spans(text)), text
+            )
         accent = "#a #b #c #d #e #cafe\u0301time ok"
         self.assertEqual(pt.cap_hashtags(accent, 5), "#a #b #c #d #e ok")
         six = "#a #b #c #d #e #โปรโมชัน(ถึงวันศุกร์)"
