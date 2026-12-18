@@ -1,0 +1,359 @@
+"""Tests for prod_factory.py (standard library; the tools are faked): python3 -m unittest prod_factory_test"""
+
+import ast
+import json
+import os
+import pathlib
+import re
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from io import StringIO
+from unittest import mock
+
+HERE = pathlib.Path(__file__).parent
+sys.path.insert(0, str(HERE))
+import prod_factory as pf  # noqa: E402
+import prod_tools as pt  # noqa: E402
+
+FAKE_AI = mock.MagicMock()
+
+
+def fake_inputs(src, kinds):
+    src = pathlib.Path(src)
+    files = [src] if src.is_file() else sorted(p for p in src.iterdir() if p.is_file())
+    return [
+        p
+        for p in files
+        if p.suffix.lower() in kinds and not p.name.startswith((".", "_"))
+    ]
+
+
+FAKE_AI.inputs = fake_inputs
+
+
+class FakeTools:
+    """Stands in for prod_ai.py: writes what each tool would make, and logs the calls."""
+
+    def __init__(self, fail=None, nothing=()):
+        self.calls, self.fail, self.nothing = [], fail, set(nothing)
+
+    def __call__(self, tool, src, out, env):
+        self.calls.append((tool, sorted(p.name for p in pathlib.Path(src).iterdir()) if out else src.name,
+                           {k: v for k, v in env.items() if k in ("SUBS", "LUFS", "STYLE", "CLIPS")}))  # fmt: skip
+        if tool == "qc":
+            return 0, f"qc {src.name}: ok"
+        if tool == self.fail:
+            return 3, "boom"
+        if tool in self.nothing:
+            return 0, ""
+        out = pathlib.Path(out)
+        for f in pathlib.Path(src).iterdir():
+            if f.suffix.lower() not in pf.MEDIA:
+                continue
+            s = f.stem
+            made = {
+                "studio": [f"{s}_studio{f.suffix}", f"{s}_ab.mp3"],
+                "clips": [
+                    f"{s}_clip01.mp4",
+                    f"{s}_clip02.mp4",
+                    f"{s}_clip01.srt",
+                    f"{s}_clips.txt",
+                ],
+                "jumpcut": [f"{s}_cut.mp4", f"{s}_cuts.txt"],
+                "captions": [f"{s}_captions.mp4", f"{s}.srt"],
+                "posttext": [
+                    f"{s}_tiktok.txt",
+                    f"{s}_instagram.txt",
+                    f"{s}_youtube.txt",
+                ],
+                "article": [f"{s}_article.md", f"{s}_newsletter.txt", f"{s}_1.jpg"],
+                "thumb": [f"{s}_thumb1.jpg", f"{s}_thumbs.txt"],
+                "subs": [f"{s}.srt", f"{s}.vtt"],
+            }[tool]
+            for name in made:
+                (out / name).write_text(tool)
+        return 0, ""
+
+
+class FactoryTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        d = pathlib.Path(self.tmp.name)
+        self.src, self.out = d / "in", d / "out"
+        self.src.mkdir()
+        self.out.mkdir()
+        (self.src / "talk.mp4").write_text("v")
+        (self.src / "talk.txt").write_text("script")
+        self.patch = mock.patch.dict(sys.modules, {"prod_ai": FAKE_AI})
+        self.patch.start()
+
+    def tearDown(self):
+        self.patch.stop()
+        self.tmp.cleanup()
+
+    def go(self, env, tools=None, shape="9x16"):
+        tools = tools or FakeTools()
+        with (
+            mock.patch.dict(os.environ, env),
+            mock.patch.object(pf, "run", tools),
+            mock.patch.object(
+                pf, "shape_of", lambda f: shape
+            ),  # the fake videos have no picture
+            redirect_stdout(StringIO()),
+        ):
+            pf.factory(self.src, self.out)
+        return tools
+
+    def test_short_chains_every_clip_and_keeps_side_results(self):
+        tools = self.go({"FACTORY": "short"})
+        self.assertEqual([c[0] for c in tools.calls],
+                         ["studio", "clips", "jumpcut", "captions", "posttext", "qc", "qc"])  # fmt: skip
+        self.assertIn(
+            "talk.txt", tools.calls[2][1]
+        )  # the script reaches every step but studio
+        self.assertNotIn("talk.txt", tools.calls[0][1])
+        self.assertEqual(
+            tools.calls[1][2]["SUBS"], "0"
+        )  # the factory's default for clips
+        made = sorted(p.name for p in self.out.iterdir())
+        # short names prod post pairs: <name>_9x16.mp4 with <name>_tiktok.txt ...
+        for name in ("talk_01_9x16.mp4", "talk_02_9x16.mp4", "talk_01_tiktok.txt", "talk_02_youtube.txt",
+                     "qc.txt", "steps.txt", "factory.txt"):  # fmt: skip
+            self.assertIn(name, made)
+        record = json.loads((self.out / "factory.txt").read_text())
+        self.assertEqual(record["made"]["talk_02_9x16.mp4"], "talk.mp4")
+
+    def test_job_and_step_settings_win_over_factory_defaults(self):
+        tools = self.go(
+            {"FACTORY": "short", "CLIPS_SUBS": "1", "CLIPS_CLIPS": "5", "STYLE": "pop"}
+        )
+        clips = next(c for c in tools.calls if c[0] == "clips")
+        self.assertEqual((clips[2]["SUBS"], clips[2]["CLIPS"]), ("1", "5"))
+        self.assertEqual(
+            next(c for c in tools.calls if c[0] == "captions")[2]["STYLE"], "pop"
+        )
+        self.assertNotIn(
+            "CLIPS", next(c for c in tools.calls if c[0] == "captions")[2]
+        )  # one step only
+
+    def test_skip_and_optional_steps(self):
+        tools = self.go({"FACTORY": "short", "SKIP": "studio,jumpcut"},
+                        FakeTools(nothing=()))  # fmt: skip
+        self.assertEqual(
+            [c[0] for c in tools.calls if c[0] != "qc"],
+            ["clips", "captions", "posttext"],
+        )
+        self.setUp()
+        tools = self.go(
+            {"FACTORY": "short"}, FakeTools(nothing=("jumpcut",))
+        )  # optional: goes on
+        self.assertIn("talk_01_9x16.mp4", [p.name for p in self.out.iterdir()])
+
+    def test_a_main_step_that_makes_nothing_or_fails_stops(self):
+        with self.assertRaises(SystemExit) as e:
+            self.go({"FACTORY": "short"}, FakeTools(nothing=("captions",)))
+        self.assertIn("captions made nothing", str(e.exception))
+        with self.assertRaises(SystemExit) as e:
+            self.go({"FACTORY": "short"}, FakeTools(fail="clips"))
+        self.assertIn("clips failed", str(e.exception))
+
+    def test_repurpose_runs_article_and_thumb_on_the_whole_video(self):
+        tools = self.go({"FACTORY": "repurpose"})
+        self.assertEqual(
+            tools.calls[0][1], ["talk.mp4", "talk.txt"]
+        )  # the pushed video, not a clip
+        made = {p.name for p in self.out.iterdir()}
+        self.assertTrue(
+            {"talk_article.md", "talk_newsletter.txt", "talk_thumb1.jpg", "talk_1.jpg"}
+            <= made
+        )
+
+    def test_podcast(self):
+        tools = self.go({"FACTORY": "podcast"}, shape="")  # sound only: no shape
+        self.assertEqual(tools.calls[0][2]["LUFS"], "-16")
+        made = {p.name for p in self.out.iterdir()}
+        self.assertTrue(
+            {"talk_podcast.mp4", "talk_podcast.srt", "talk_podcast_article.md"} <= made,
+            made,
+        )
+
+    def test_one_clip_keeps_the_plain_name(self):
+        with mock.patch.object(FakeTools, "__call__", FakeTools.__call__):
+            tools = FakeTools()
+            real = tools.__call__
+
+            def one_clip(tool, src, out, env):
+                code, text = real(tool, src, out, env)
+                if tool == "clips":
+                    for f in pathlib.Path(out).glob("*_clip02*"):
+                        f.unlink()
+                return code, text
+
+            self.go({"FACTORY": "short"}, one_clip)
+        made = {p.name for p in self.out.iterdir()}
+        self.assertTrue({"talk_9x16.mp4", "talk_tiktok.txt"} <= made, made)
+
+    def test_bad_factory_and_skip(self):
+        for env in ({"FACTORY": "nope"}, {"FACTORY": "short", "SKIP": "music"}):
+            with self.assertRaises(SystemExit):
+                self.go(env)
+
+
+class ReviewCasesTest(FactoryTest):
+    """Cases from the code review of the first version."""
+
+    def test_music_pushed_with_the_video_is_not_a_main_file(self):
+        (self.src / "song.mp3").write_text("a")
+        tools = self.go({"FACTORY": "short"})
+        clips = next(c for c in tools.calls if c[0] == "clips")
+        self.assertIn("song.mp3", clips[1])  # it reaches the step as an extra
+        self.assertNotIn("song_01_9x16.mp4", {p.name for p in self.out.iterdir()})
+
+    def test_only_picks_pushed_files_and_is_not_passed_on(self):
+        (self.src / "other.mp4").write_text("v")
+        seen = []
+        tools = FakeTools()
+
+        def spy(tool, src, out, env):
+            seen.append(env.get("ONLY"))
+            return tools(tool, src, out, env)
+
+        with mock.patch.object(
+            FAKE_AI, "inputs", lambda src, kinds: [self.src / "talk.mp4"]
+        ):
+            self.go({"FACTORY": "short", "ONLY": "talk.mp4"}, spy)
+        self.assertTrue(all(v is None for v in seen), seen)
+
+    def test_the_script_follows_the_whole_video_not_its_clips(self):
+        tools = self.go({"FACTORY": "short"})
+        clips = next(c for c in tools.calls if c[0] == "clips")
+        self.assertIn(
+            "talk_studio.txt", clips[1]
+        )  # the cleaned whole video keeps its script
+        posttext = next(c for c in tools.calls if c[0] == "posttext")
+        self.assertFalse(
+            [n for n in posttext[1] if n.endswith("_captions.txt")]
+        )  # a clip is not the script
+
+    def test_a_dotted_name(self):
+        (self.src / "talk.mp4").rename(self.src / "talk.v2.mp4")
+        self.go({"FACTORY": "short"})
+        self.assertIn("talk-v2_01_9x16.mp4", {p.name for p in self.out.iterdir()})
+
+    def test_names_that_become_one_stop(self):
+        (self.src / "talk 1.mp4").write_text("v")
+        (self.src / "talk-1.mp4").write_text("v")
+        with self.assertRaises(SystemExit) as e:
+            self.go({"FACTORY": "short"})
+        self.assertIn("talk 1.mp4", str(e.exception))
+
+    def test_a_pushed_name_like_a_result_stops(self):
+        (self.src / "talk_studio.mp4").write_text("v")
+        with self.assertRaises(SystemExit) as e:
+            self.go({"FACTORY": "short"})
+        self.assertIn("talk_studio", str(e.exception))
+
+    def test_article_links_follow_renamed_pictures(self):
+        real = FakeTools()
+
+        def with_links(tool, src, out, env):
+            code, text = real(tool, src, out, env)
+            if tool == "article":
+                for f in pathlib.Path(out).glob("*_article.md"):
+                    f.write_text(f"![a]({f.name.replace('_article.md', '_1.jpg')})")
+            return code, text
+
+        self.go({"FACTORY": "podcast"}, with_links, shape="")
+        self.assertEqual(
+            (self.out / "talk_podcast_article.md").read_text(),
+            "![a](talk_podcast_1.jpg)",
+        )
+
+    def test_names_never_collide(self):
+        names = pf.final_names(
+            {
+                "a1": pathlib.Path("x/a1.mp4"),
+                "a2": pathlib.Path("x/a2.mp4"),
+                "b": pathlib.Path("x/b.mp4"),
+            },
+            {"a1": "talk", "a2": "talk", "b": "talk_01"},
+            "short",
+        )
+        self.assertEqual(len(set(names.values())), 3, names)
+
+    def test_side_results_survive_a_later_failure(self):
+        with self.assertRaises(SystemExit):
+            self.go({"FACTORY": "repurpose"}, FakeTools(fail="captions"))
+        made = {p.name for p in self.out.iterdir()}
+        self.assertTrue(
+            {"talk_article.md", "talk_thumb1.jpg", "steps.txt"} <= made, made
+        )
+
+    def test_names_with_glob_characters(self):
+        (self.src / "talk.mp4").rename(self.src / "talk[1].mp4")
+        (self.src / "talk.txt").unlink()
+        self.go({"FACTORY": "short"})
+        self.assertIn("talk-1-_01_9x16.mp4", {p.name for p in self.out.iterdir()})
+
+    def test_a_video_left_out_never_replaces_a_step_input(self):
+        (self.src / "talk_studio.mp4").write_text("old result")
+        with mock.patch.object(
+            FAKE_AI, "inputs", lambda src, kinds: [self.src / "talk.mp4"]
+        ):
+            tools = self.go({"FACTORY": "short", "ONLY": "talk.mp4"})
+        clips = next(c for c in tools.calls if c[0] == "clips")
+        self.assertIn("talk_studio.mp4", clips[1])  # the studio result, linked last
+
+    def test_two_files_with_one_name_stop(self):
+        (self.src / "talk.wav").write_text("a")
+        with self.assertRaises(SystemExit) as e:
+            self.go({"FACTORY": "podcast"}, shape="")
+        self.assertIn("talk.mp4", str(e.exception))
+
+    def test_a_setting_dropped_for_a_step_is_recorded(self):
+        self.go({"FACTORY": "short", "CAPTIONS_ONLY": "x.mp4"})
+        record = json.loads((self.out / "factory.txt").read_text())
+        captions = next(r for r in record["steps"] if r["step"] == "captions")
+        self.assertIsNone(captions["settings"]["ONLY"])
+
+    def test_an_edited_srt_goes_along(self):
+        (self.src / "talk.srt").write_text("1")
+        tools = self.go({"FACTORY": "short", "SKIP": "studio,jumpcut"})
+        self.assertIn("talk.srt", next(c for c in tools.calls if c[0] == "clips")[1])
+
+    def test_podcast_keeps_the_article_pictures(self):
+        self.go({"FACTORY": "podcast"}, shape="")
+        self.assertIn("talk_podcast_1.jpg", {p.name for p in self.out.iterdir()})
+
+
+class RecipeTest(unittest.TestCase):
+    def test_every_step_is_a_prod_ai_tool_with_a_pattern(self):
+        for name, f in pf.FACTORIES.items():
+            for s in f["steps"]:
+                self.assertIn(s["tool"], pt.CAPS, (name, s["tool"]))
+                self.assertTrue(
+                    s["side"] or s["makes"], (name, s["tool"])
+                )  # a main step says what goes on
+                self.assertTrue(
+                    not s["side"] or s["keep"], (name, s["tool"])
+                )  # a side step keeps something
+
+    def test_media_kinds_match_prod_ai(self):
+        src = (HERE / "prod_ai.py").read_text(encoding="utf-8")
+        for name in ("VIDEO", "AUDIO", "IMAGE"):
+            m = re.search(rf"^{name} = (\{{.*\}})$", src, re.MULTILINE)
+            self.assertEqual(ast.literal_eval(m.group(1)), getattr(pf, name), name)
+
+    def test_list(self):
+        buf = StringIO()
+        with redirect_stdout(buf):
+            pf.describe(as_json=True)
+        rows = json.loads(buf.getvalue())
+        self.assertEqual([r["name"] for r in rows], list(pf.FACTORIES))
+        self.assertTrue(all(r["cmd"].startswith("prod factory ") for r in rows))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -41,6 +41,10 @@
 #   prod status                            jobs running or uploading (frames and samples
 #                                          done), the queue in start order, scheduled jobs
 #   prod log <job-name>                    show the job's log so far
+#   prod factory list [--json]             the factories: finished work made by chaining tools
+#   prod factory <name> <project> [job-name] [KEY=VALUE...]
+#                                          runs one as a job (short, repurpose, podcast);
+#                                          SKIP=step,step, <STEP>_<KEY>=value for one step
 #   prod tools [--json] [words...]         every tool: what it does, how to call it, what it
 #                                          takes and makes, GPU, CPU or cloud and its price
 #                                          (words narrow the list; --json for AI agents)
@@ -1276,6 +1280,24 @@ EOF
         fi
       done ) &
     ssh -t -o ExitOnForwardFailure=yes "${fwd[@]}" "$HOST" "~/.local/bin/prod-connect $key" ;;
+  factory)
+    fac="${1:-}"
+    if [ "$fac" = list ] || [ -z "$fac" ]; then
+      [ "${2:-}" = --json ] && ssh "$HOST" "cd ~/.local/share/prod && python3 prod_factory.py --json" \
+        || ssh "$HOST" "cd ~/.local/share/prod && python3 prod_factory.py"
+      exit 0
+    fi
+    project="${2:-}"
+    [[ "$fac" =~ ^[a-z0-9-]+$ ]] || { echo "usage: prod factory list | prod factory <name> <project> [job-name] [KEY=VALUE...]" >&2; exit 2; }
+    [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "project: letters, digits, . _ - only (the folder you pushed)" >&2; exit 2; }
+    shift 2
+    name="$(printf '%s/%s' "$project" "$fac" | tr 'A-Z_' 'a-z-')"
+    if [ $# -gt 0 ] && [[ "$1" != *=* && "$1" != --* ]]; then name="$1"; shift; fi
+    check_name "$name"
+    args=""
+    for kv in "$@"; do args+=" $(printf '%q' "$kv")"; done
+    ssh "$HOST" "[ -d ~/art/inbox/$project ] || { echo 'no folder ~/art/inbox/$project on WSL; first: prod push $project <files>' >&2; exit 2; }
+      ~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh $name TOOL=factory PROJECT=$project FACTORY=$fac$args --detach" ;;
   tools)
     words=""
     for w in "$@"; do

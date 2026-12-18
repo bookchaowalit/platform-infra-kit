@@ -210,6 +210,18 @@ CAPS = {
         "gpu",
         None,
     ),
+    "factory": (
+        "prod factory short <project>",
+        (
+            "finished work by chaining tools in a recipe: short, repurpose, podcast "
+            "(prod factory list shows each recipe and its steps)"
+        ),
+        "video",
+        [V, S, T],
+        ["the recipe's finished files", "qc.txt", "steps.txt", "factory.txt"],
+        "gpu",
+        None,
+    ),
     "autoedit": (
         "prod ai autoedit <project> [ASPECT=9:16]",
         "talking video ready to post in one job: studio sound, cuts, 9:16, captions, post text, music, qc",
