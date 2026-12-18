@@ -232,6 +232,12 @@ def factory(src, out):
           f"files: {', '.join(p.name for p in pushed)}", flush=True)  # fmt: skip
     # a safe name in the chain: tools cut a name at its first dot (talk.v2.mp4 -> talk)
     safe = {p: re.sub(r"[^\w-]", "-", p.stem) for p in pushed}
+    clash = sorted(q.name for q in pushed if list(safe.values()).count(safe[q]) > 1)
+    if clash:  # "talk 1.mp4" and "talk-1.mp4" are one name in the chain
+        fail(
+            "these names are one in the chain (spaces and dots become -), rename one: "
+            + ", ".join(clash)
+        )
     scripts = {safe[q]: scripts[q.stem] for q in pushed if q.stem in scripts}
     current = {safe[q]: q for q in pushed}
     origin = {

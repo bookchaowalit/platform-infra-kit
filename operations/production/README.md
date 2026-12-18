@@ -303,6 +303,14 @@ any job):
 - Settings: any tool setting (`STYLE=pop`), `<STEP>_<KEY>=value` for one step
   (`CLIPS_CLIPS=5`), `SKIP=studio,jumpcut`. A factory default (clips `SUBS=0`,
   podcast `LUFS=-16`) gives way to yours.
+- A script pushed with a video (`<name>.txt`) goes with the whole video
+  (studio, jumpcut, the article); clips are transcribed on their own, since
+  the whole script would not fit one clip. To post a factory job, give its
+  post text the same version: `prod post launch/short/v002 --posttext
+  launch/short/v002` (without a version, the latest is read).
+- Spaces, dots and other marks in a name become `-` in the chain, so the
+  finished files are `<name>_01_9x16.mp4`; two names that become one stop
+  the job.
 - Every factory ends with `prod qc` on each finished file (`qc.txt`); the job
   also writes `steps.txt` (time per step) and `factory.txt` (the settings each
   step got, and which pushed file each result came from).
