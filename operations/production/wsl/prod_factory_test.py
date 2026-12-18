@@ -78,9 +78,14 @@ class FakeTools:
                     f"{s}_cutout.png",
                 ],
                 "motion": [f"{s}_push.mp4", f"{s}_depth.png"],
-                "layout": [f"{s}_post.jpg", f"{s}_story.jpg"],
+                "layout": [
+                    f"{s}_post.jpg",
+                    f"{s}_story.jpg",
+                    f"print/{s}_A4_print.pdf",
+                ],
             }[tool]
             for name in made:
+                (out / name).parent.mkdir(exist_ok=True)
                 (out / name).write_text(tool)
         return 0, ""
 
@@ -365,6 +370,7 @@ class AdTest(unittest.TestCase):
                      "bottle_scene_11_push_9x16.mp4", "bottle_01_instagram.txt"):  # fmt: skip
             self.assertIn(name, made)
         self.assertNotIn("bottle_scene_11_depth.png", made)
+        self.assertIn("bottle_scene_11_A4_print.pdf", made)  # the print-shop files are kept
 
     def test_posttext_is_told_the_ad_text(self):
         steps = pf.FACTORIES["ad"]["steps"]
@@ -399,7 +405,7 @@ class AdTest(unittest.TestCase):
     def test_a_mask_goes_along_and_is_not_a_product(self):
         (self.src / "bottle_mask.png").write_text("m")
         tools = self.go({"FACTORY": "ad"}, shape=self.shape)
-        self.assertEqual(tools.calls[0][1], ["bottle.png", "bottle_mask.png"])
+        self.assertEqual(tools.calls[0][1], ["bottle.png"])
         self.assertEqual(
             sum(c[0] == "qc" for c in tools.calls), 6
         )  # one product, not two
@@ -409,7 +415,7 @@ class AdTest(unittest.TestCase):
         (self.src / "bottle.png").rename(self.src / "bottle.v2.png")
         (self.src / "bottle.v2_mask.png").write_text("m")
         tools = self.go({"FACTORY": "ad"}, shape=self.shape)
-        self.assertEqual(tools.calls[0][1], ["bottle-v2.png", "bottle-v2_mask.png"])
+        self.assertEqual(tools.calls[0][1], ["bottle-v2.png"])
 
     def test_pages_and_carousel_are_refused(self):
         (self.src / "pages.txt").write_text("title: x")

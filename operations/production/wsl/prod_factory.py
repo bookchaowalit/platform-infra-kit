@@ -22,7 +22,7 @@ a pages.txt, and the logo from the brand kit (prod brand, BRAND=<name>).
 A video a side step keeps (ad: the moving clips) is checked by qc too, and
 named by its shape (<name>_9x16.mp4) so prod post can find it; its post text
 is not written by the factory (prod post --caption, or prod ai posttext on it).
-A <name>_mask.png pushed with a product goes along to product as its mask.
+A <name>_mask.png (prod ai edit's) is left out: product cuts the product out itself.
 
 Output: the finished files, what the side steps made, qc.txt (the platform
 check of every finished file), steps.txt (time per step) and factory.txt (the
@@ -136,7 +136,7 @@ FACTORIES = {
                  "small enough to leave the top for the text"),
             step("motion", side=True, keep=("{s}_*.mp4",), env={"MOVE": "push", "ASPECT": "9:16"},
                  note="each scene as a moving 9:16 clip (Reels, TikTok)"),
-            step("layout", makes="{s}_*.*", env={"SIZE": "post,story"},  # print sizes are PNG
+            step("layout", makes="{s}_*.*", env={"SIZE": "post,story"}, keep=("print/{s}_*",),  # print: PNG + CMYK files
                  note="a 4:5 post and a 9:16 story with the text and the brand kit"),
             step("posttext", side=True, keep=POSTTEXT,
                  env={"BRIEF": "{LAYOUT_TITLE|TITLE}. {LAYOUT_SUB|SUB}. {LAYOUT_PRICE|PRICE}. {LAYOUT_CTA|CTA}"},
@@ -265,7 +265,7 @@ def factory(src, out):
     pushed = inputs(
         src, media
     )  # ONLY= picks among the pushed files, here and nowhere after
-    helper = lambda p: "image" in kinds and p.stem.endswith("_mask")  # noqa: E731 - product's own mask
+    helper = lambda p: "image" in kinds and p.stem.endswith("_mask")  # noqa: E731 - product skips masks
     pushed = [p for p in pushed if not helper(p)]
     if not pushed:
         fail("no files to work on (a <name>_mask.png is a mask, not a product)")
@@ -299,9 +299,6 @@ def factory(src, out):
             + ", ".join(clash)
         )
     scripts = {safe[q]: scripts[q.stem] for q in pushed if q.stem in scripts}
-    # a product's own mask goes to product only, under the product's name in the chain
-    masks = {safe[q]: m for q in pushed for m in src.glob(glob.escape(q.stem) + "_mask.*")
-             if m.suffix.lower() in IMAGE} if "image" in kinds and src.is_dir() else {}  # fmt: skip
     current = {safe[q]: q for q in pushed}
     origin = {
         safe[q]: safe[q] for q in pushed
@@ -321,9 +318,6 @@ def factory(src, out):
             step_in, step_out = work / f"{i:02d}-{tool}-in", work / f"{i:02d}-{tool}"
             step_in.mkdir()
             step_out.mkdir()
-            if tool == "product":
-                for stem, m in masks.items():
-                    link(m, step_in / f"{stem}_mask{m.suffix.lower()}")
             if tool != "studio":  # studio would clean a music track too
                 for e in extras:
                     link(e, step_in / e.name)
