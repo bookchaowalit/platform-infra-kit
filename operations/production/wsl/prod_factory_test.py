@@ -506,6 +506,40 @@ class DemoTest(unittest.TestCase):
         self.assertIn("b_screen.mp4", captions[1])  # it goes on as it was
         self.assertIn("app_screen_ui.mp4", captions[1])
 
+    def test_one_file_pushed_takes_the_shared_cards_along(self):
+        (self.src / "ui.txt").write_text("0.5-2 notify App | hi")
+        tools = FakeTools()
+        with (
+            mock.patch.dict(os.environ, {"FACTORY": "demo"}),
+            mock.patch.object(pf, "run", tools),
+            mock.patch.object(pf, "shape_of", lambda f: "16x9"),
+            redirect_stdout(StringIO()),
+        ):
+            pf.factory(self.src / "app.mp4", self.out)
+        uipop = next(c for c in tools.calls if c[0] == "uipop")
+        self.assertIn("ui.txt", uipop[1])
+
+    def test_a_name_like_a_result_stops_before_any_work(self):
+        (self.src / "app.mp4").rename(self.src / "login_screen.mp4")
+        tools = FakeTools()
+        with self.assertRaises(SystemExit):
+            self.go({"FACTORY": "demo"}, tools=tools, shape="16x9")
+        self.assertEqual(tools.calls, [])
+
+    def test_an_edited_srt_reaches_captions_under_the_new_name(self):
+        (self.src / "app.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\nhi\n")
+        tools = self.go({"FACTORY": "demo"}, shape="16x9")
+        captions = next(c for c in tools.calls if c[0] == "captions")
+        self.assertIn("app_screen.srt", captions[1])
+
+    def test_ui_txt_is_not_a_script(self):
+        (self.src / "app.mp4").rename(self.src / "ui.mp4")
+        (self.src / "ui.txt").write_text("0.5-2 notify App | hi")
+        tools = self.go({"FACTORY": "demo"}, shape="16x9")
+        posttext = next(c for c in tools.calls if c[0] == "posttext")
+        self.assertNotIn("ui_screen_ui.txt", posttext[1])
+        self.assertNotIn("ui_screen.txt", posttext[1])
+
     def test_a_shared_ui_txt_takes_every_recording(self):
         (self.src / "b.mp4").write_text("v")
         (self.src / "ui.txt").write_text("0.5-2 notify App | hi")
