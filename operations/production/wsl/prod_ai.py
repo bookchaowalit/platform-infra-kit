@@ -91,6 +91,7 @@
   prod-ai sketch  <input> <out>   a finished picture that keeps the lines of each
                                   drawing (SDXL + T2I-Adapter; prod_sketch.py;
                                   PROMPT, COUNT=2, FOLLOW=loose|strict, STRENGTH=0.6)
+  prod-ai manga <input> <out>     comic or manga pages translated into Thai, set in the bubbles
   prod-ai lineart <input> <out>   clean black line art from a photo of a paper
                                   sketch or from a picture (prod_sketch.py;
                                   LINES=fine|bold, KIND=auto|scan|photo)
@@ -1444,6 +1445,7 @@ TOOLS = {
     "studio": lambda src, out: __import__("prod_studio").studio(src, out),
     "sketch": lambda src, out: __import__("prod_sketch").sketch(src, out),
     "lineart": lambda src, out: __import__("prod_sketch").lineart(src, out),
+    "manga": lambda src, out: __import__("prod_manga").manga(src, out),
     "animate": lambda src, out: __import__("prod_animate").animate(src, out),
     "video": lambda src, out: __import__("prod_video").video(src, out),
     "jumpcut": lambda src, out: __import__("prod_jumpcut").jumpcut(src, out),

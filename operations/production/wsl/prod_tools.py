@@ -335,6 +335,15 @@ CAPS = {
         "gpu",
         None,
     ),
+    "manga": (
+        "prod ai manga <project> [FROM=ja|en|zh|ko] [SFX=1]",
+        "comic or manga pages read, translated into Thai and set back in the bubbles; a .cbz and a reader page",
+        "image",
+        [P],
+        ["<name>_th.<ext>", "<project>_th.cbz", "reader.html", "manga.txt"],
+        "gpu",
+        None,
+    ),
     "edit": (
         "prod ai edit <project> MASK='the car' [PROMPT='..']",
         (

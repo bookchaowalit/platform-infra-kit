@@ -53,7 +53,7 @@ prod howto [job|tool|--list]        # how to do the job by hand in an app (Thai;
 prod cancel <job-name>              # stop a waiting, scheduled or running job
 prod first <job-name>               # move a waiting or scheduled job to the front of the queue
 prod resume [job]                   # continue a stopped .blend frame range (default: latest)
-prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]
+prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|lineart|manga> <project> [job-name] [KEY=VALUE...]
                                     # AI, audio or video tool over ~/art/inbox/<project> (see below)
 prod tts <project> <script.txt>... [VOICE=name] [SPEED=0.85] [KEY=VALUE...]
                                     # Thai voice-over from text (see below)
@@ -1865,6 +1865,38 @@ prod ai lineart fox LINES=bold                       # thicker strokes, for colo
   a photo or render (`photo`: its edges are drawn as pen lines). Output:
   `<name>_lineart.png` (black on white) and `<name>_lineart_clear.png` (black
   lines on transparent, to colour in Procreate, Pixelmator Pro or Krita).
+
+### Comics and manga into Thai (manga)
+
+```bash
+prod push book1 ~/Downloads/book1.cbz                # or the pages: 001.jpg, 002.jpg ...
+prod ai manga book1                                  # read, translate, set the Thai in the bubbles
+prod pull book1/manga                                # book1_th.cbz, reader.html, the pages
+# fix a line: edit the Thai after the last " | " in manga.txt, then
+prod push book1 ~/Production/<date>/book1/manga/manga.txt && prod ai manga book1
+```
+
+- Three steps, all offline and free on the GPU: Qwen3-VL-4B (Apache-2.0, 4-bit,
+  pinned) finds every piece of text on a page and reads it; Qwen3-4B (the model
+  `prod ai clips` uses) translates a whole page at a time into everyday Thai;
+  then the letters are wiped (a white bubble is painted with its own colour,
+  text on the art is filled in from the art round it) and the Thai is set in
+  Noto Looped Thai Bold, as large as fits the bubble, broken between words (PyThaiNLP).
+- `FROM=auto|ja|en|zh|ko` (the reading order for the model: right to left for
+  Japanese), `SFX=1` also translates sound effects drawn on the art (default:
+  left as drawn), `FONT=<file.ttf>` pushed into the project, `MINSIZE=14`,
+  `VL=2b|4b|8b` (2b is quicker but misses more; 8b reads better but is slow on
+  the 6 GB card), `ONLY='<glob>'`. At most 300 pages a job.
+- Output: `<name>_th.<ext>` per page, `<project>_th.cbz` (any comic reader app),
+  `reader.html` (the pages one under another in a browser) and `manga.txt`
+  (page, box, original, Thai). A `manga.txt` in the project means a fixed
+  translation: it is set as written and no model runs. An empty Thai keeps
+  that piece as it was.
+- It only reads pages you push. It does not download from comic sites: get the
+  pages the way the site allows, then push them. Keep it to legal adult content
+  for your own reading (no minors, ever), and do not share the translated pages.
+  The job's files go to the private `art-renders` bucket like every job; do not
+  `prod share` them.
 
 ### 2D animation from drawings
 
