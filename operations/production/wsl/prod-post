@@ -1047,9 +1047,9 @@ def job_files(job, stem):
 def posttext_files(job, stem, spec):
     """{platform: (caption, title)} from a prod ai posttext job: the files of the
     same source name, or of its only source."""
-    if not re.match(rf"^{PART}/(?:posttext|autoedit|short|repurpose)(?:/v\d{{3,}})?$", spec):
+    if not re.match(rf"^{PART}/{PART}(?:/v\d{{3,}})?$", spec):
         die(
-            "--posttext: a posttext, autoedit or factory (short, repurpose) job, "
+            "--posttext: a job that made post text (posttext, autoedit or a factory), "
             "e.g. launch/autoedit or launch/short/v002"
         )
     tjob = spec

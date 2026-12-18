@@ -200,6 +200,67 @@ class FactoryTest(unittest.TestCase):
                 self.go(env)
 
 
+class ReviewCasesTest(FactoryTest):
+    """Cases from the code review of the first version."""
+
+    def test_music_pushed_with_the_video_is_not_a_main_file(self):
+        (self.src / "song.mp3").write_text("a")
+        tools = self.go({"FACTORY": "short"})
+        clips = next(c for c in tools.calls if c[0] == "clips")
+        self.assertIn("song.mp3", clips[1])  # it reaches the step as an extra
+        self.assertNotIn("song_01_9x16.mp4", {p.name for p in self.out.iterdir()})
+
+    def test_only_picks_pushed_files_and_is_not_passed_on(self):
+        (self.src / "other.mp4").write_text("v")
+        seen = []
+        tools = FakeTools()
+
+        def spy(tool, src, out, env):
+            seen.append(env.get("ONLY"))
+            return tools(tool, src, out, env)
+
+        with mock.patch.object(
+            FAKE_AI, "inputs", lambda src, kinds: [self.src / "talk.mp4"]
+        ):
+            self.go({"FACTORY": "short", "ONLY": "talk.mp4"}, spy)
+        self.assertTrue(all(v is None for v in seen), seen)
+
+    def test_the_script_follows_each_clip(self):
+        tools = self.go({"FACTORY": "short"})
+        posttext = next(c for c in tools.calls if c[0] == "posttext")
+        self.assertIn("talk_studio_clip01_cut_captions.txt", posttext[1])
+
+    def test_names_never_collide(self):
+        names = pf.final_names(
+            {
+                "a1": pathlib.Path("x/a1.mp4"),
+                "a2": pathlib.Path("x/a2.mp4"),
+                "b": pathlib.Path("x/b.mp4"),
+            },
+            {"a1": "talk", "a2": "talk", "b": "talk_01"},
+            "short",
+        )
+        self.assertEqual(len(set(names.values())), 3, names)
+
+    def test_side_results_survive_a_later_failure(self):
+        with self.assertRaises(SystemExit):
+            self.go({"FACTORY": "repurpose"}, FakeTools(fail="captions"))
+        made = {p.name for p in self.out.iterdir()}
+        self.assertTrue(
+            {"talk_article.md", "talk_thumb1.jpg", "steps.txt"} <= made, made
+        )
+
+    def test_names_with_glob_characters(self):
+        (self.src / "talk.mp4").rename(self.src / "talk[1].mp4")
+        (self.src / "talk.txt").unlink()
+        self.go({"FACTORY": "short"})
+        self.assertIn("talk[1]_01_9x16.mp4", {p.name for p in self.out.iterdir()})
+
+    def test_podcast_keeps_the_article_pictures(self):
+        self.go({"FACTORY": "podcast"}, shape="")
+        self.assertIn("talk_podcast_1.jpg", {p.name for p in self.out.iterdir()})
+
+
 class RecipeTest(unittest.TestCase):
     def test_every_step_is_a_prod_ai_tool_with_a_pattern(self):
         for name, f in pf.FACTORIES.items():
