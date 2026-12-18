@@ -40,6 +40,7 @@ import json
 import os
 import pathlib
 import re
+import unicodedata
 import subprocess
 import sys
 import time
@@ -396,10 +397,16 @@ def tags(items, low, high):
 def cap_hashtags(body, most):
     """At most `most` hashtags (those in the caption count too): the last ones
     go, each on its own, and the words around them stay."""
-    # a hashtag is letters and digits; Thai vowel and tone marks are not word characters, so add them
-    found = list(re.finditer(r"[ \t]?#\w[\w\u0e31\u0e34-\u0e3a\u0e47-\u0e4e]*", body))
-    for m in reversed(found[most:]):
-        body = body[: m.start()] + body[m.end() :]
+    found = []  # (start, end) of each hashtag with the space before it
+    for m in re.finditer(r"[ \t]?#\w", body):
+        end = m.end()  # letters, digits and the marks on them (Thai vowels, accents)
+        while end < len(body) and (body[end].isalnum() or body[end] == "_"
+                                   or unicodedata.category(body[end]).startswith("M")):  # fmt: skip
+            end += 1
+        if not found or m.start() >= found[-1][1]:
+            found.append((m.start(), end))
+    for start, end in reversed(found[most:]):
+        body = body[:start] + body[end:]
     return re.sub(r"[ \t]+\n", "\n", body).strip()
 
 
