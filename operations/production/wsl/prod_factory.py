@@ -153,6 +153,30 @@ FACTORIES = {
                  note="post text for each design, told the headline, price and button"),
         ],
     },
+    "graphic": {
+        "media": "image",
+        "does": "a set of pictures into social posts that look like one series: every picture's "
+        "colours matched to the first, a 4:5 post and a 9:16 story of each with the headline, price "
+        "and button in the brand kit, post text for each platform",
+        "takes": "pictures for a campaign or a feed; TITLE, SUB, PRICE, CTA as prod layout (one text "
+        "for every picture). GRADE_LUT=film adds a look; GRADE_MATCH=0 leaves the colours alone. A "
+        "carousel: run prod layout CAROUSEL=1 on the graded pictures",
+        "refuse": {
+            "pages.txt": "every picture gets TITLE, SUB, PRICE and CTA (prod layout takes a pages.txt)",
+            "CAROUSEL": "one post and one story per picture (prod layout CAROUSEL=1 makes carousels)",
+            "LAYOUT_CAROUSEL": "one post and one story per picture (prod layout CAROUSEL=1 makes carousels)",
+        },
+        "most": ("grade", None, 1, {"layout": 30}),
+        "steps": [
+            step("grade", makes="{s}_graded.*", optional=True, env={"MATCH": "first", "STRENGTH": "0.7"},
+                 note="colours matched to the first picture, so the set looks like one series"),
+            step("layout", makes="{s}_*.*", env={"SIZE": "post,story", "ACCENT": "first"}, keep=("print/{s}_*",),
+                 note="a 4:5 post and a 9:16 story with the text, one price and button colour"),
+            step("posttext", side=True, keep=POSTTEXT,
+                 env={"BRIEF": "{LAYOUT_TITLE|TITLE}. {LAYOUT_SUB|SUB}. {LAYOUT_PRICE|PRICE}. {LAYOUT_CTA|CTA}"},
+                 note="post text for each design, told the headline, price and button"),
+        ],
+    },
     "demo": {
         "media": "video",
         "does": "a screen recording of software into a finished demo: zooms where you click and "
@@ -322,11 +346,12 @@ def factory(src, out):
     ):  # it runs, and so does a step with a limit
         tool, key, default, limit = *most[:3], min(takers)
         n = len(pushed) * int(
-            os.environ.get(f"{tool.upper()}_{key}") or os.environ.get(key) or default
+            (key and (os.environ.get(f"{tool.upper()}_{key}") or os.environ.get(key)))
+            or default
         )
         if n > limit:
             fail(f"{len(pushed)} files make {n} pictures, the most this factory takes is {limit}: "
-                 f"push fewer, or set {tool.upper()}_{key} lower")  # fmt: skip
+                 f"push fewer" + (f", or set {tool.upper()}_{key} lower" if key else ""))  # fmt: skip
     for refused, why in FACTORIES[name].get("refuse", {}).items():
         if (src.is_dir() and (src / refused).exists()) or os.environ.get(
             refused, "0"
