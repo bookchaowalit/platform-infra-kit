@@ -428,6 +428,11 @@ class AdTest(unittest.TestCase):
         self.assertEqual(tools.calls, [])  # 11 photos x 2 scenes > 20
         self.go({"FACTORY": "ad", "PRODUCT_COUNT": "1"}, shape=self.shape)
         self.go({"FACTORY": "ad", "SKIP": "motion"}, shape=self.shape)
+        for i in range(10, 16):  # 16 photos: 32 scenes, more than layout takes
+            (self.src / f"p{i}.png").write_text("p")
+        with self.assertRaises(SystemExit):
+            self.go({"FACTORY": "ad", "SKIP": "motion"}, shape=self.shape)
+        self.go({"FACTORY": "ad", "SKIP": "motion,layout"}, shape=self.shape)
 
     def test_pages_and_carousel_are_refused(self):
         (self.src / "pages.txt").write_text("title: x")
