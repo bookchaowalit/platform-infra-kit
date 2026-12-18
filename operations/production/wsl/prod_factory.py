@@ -20,7 +20,9 @@ step, as with prod ai autoedit. The ad factory takes every pushed picture as a
 product (ONLY= picks them); its text comes from TITLE, SUB, PRICE and CTA, not
 a pages.txt, and the logo from the brand kit (prod brand, BRAND=<name>).
 A video a side step keeps (ad: the moving clips) is checked by qc too, and
-named by its shape (<name>_9x16.mp4) so prod post can find it.
+named by its shape (<name>_9x16.mp4) so prod post can find it; its post text
+is not written by the factory (prod post --caption, or prod ai posttext on it).
+A <name>_mask.png pushed with a product goes along to product as its mask.
 
 Output: the finished files, what the side steps made, qc.txt (the platform
 check of every finished file), steps.txt (time per step) and factory.txt (the
@@ -134,7 +136,7 @@ FACTORIES = {
                  "small enough to leave the top for the text"),
             step("motion", side=True, keep=("{s}_*.mp4",), env={"MOVE": "push", "ASPECT": "9:16"},
                  note="each scene as a moving 9:16 clip (Reels, TikTok)"),
-            step("layout", makes="{s}_*.jpg", env={"SIZE": "post,story"},
+            step("layout", makes="{s}_*.*", env={"SIZE": "post,story"},  # print sizes are PNG
                  note="a 4:5 post and a 9:16 story with the text and the brand kit"),
             step("posttext", side=True, keep=POSTTEXT,
                  env={"BRIEF": "{LAYOUT_TITLE|TITLE}. {LAYOUT_SUB|SUB}. {LAYOUT_PRICE|PRICE}. {LAYOUT_CTA|CTA}"},
@@ -263,13 +265,17 @@ def factory(src, out):
     pushed = inputs(
         src, media
     )  # ONLY= picks among the pushed files, here and nowhere after
+    helper = lambda p: "image" in kinds and p.stem.endswith("_mask")  # noqa: E731 - product's own mask
+    pushed = [p for p in pushed if not helper(p)]
+    if not pushed:
+        fail("no files to work on (a <name>_mask.png is a mask, not a product)")
     extras = []
     if src.is_dir():
         # never a video (one that ONLY left out, an earlier result): it could take a step's input name.
         # An edited <name>.srt goes along: captions uses it while the clip keeps that name.
         extras = [p for p in sorted(src.iterdir()) if p.is_file() and not p.name.startswith((".", "_"))
                   and p not in pushed and p.suffix.lower() not in VIDEO
-                  and not (p.suffix.lower() in IMAGE and "image" in kinds)]  # fmt: skip
+                  and not (p.suffix.lower() in IMAGE and "image" in kinds and not helper(p))]  # fmt: skip
     same = sorted({p.stem for p in pushed if sum(q.stem == p.stem for q in pushed) > 1})
     if same:  # episode.mp4 and episode.wav would be one file in the chain
         fail(

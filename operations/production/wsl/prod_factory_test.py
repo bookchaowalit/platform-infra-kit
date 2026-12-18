@@ -396,6 +396,14 @@ class AdTest(unittest.TestCase):
         tools = self.go({"FACTORY": "ad"}, shape=self.shape)
         self.assertEqual(tools.calls[0][1], ["bottle.png"])
 
+    def test_a_mask_goes_along_and_is_not_a_product(self):
+        (self.src / "bottle_mask.png").write_text("m")
+        tools = self.go({"FACTORY": "ad"}, shape=self.shape)
+        self.assertEqual(tools.calls[0][1], ["bottle.png", "bottle_mask.png"])
+        self.assertEqual(
+            sum(c[0] == "qc" for c in tools.calls), 6
+        )  # one product, not two
+
     def test_pages_and_carousel_are_refused(self):
         (self.src / "pages.txt").write_text("title: x")
         with self.assertRaises(SystemExit):
