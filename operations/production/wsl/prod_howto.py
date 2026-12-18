@@ -357,8 +357,9 @@ GUIDES = {
             (
                 "CapCut (ฟรี)",
                 [
-                    "นำเข้าวิดีโอ กด Audio > Enhance voice แล้ว Remove filler words / Remove silences",
-                    "Ratio เป็น {ASPECT} แล้วเปิด Auto reframe",
+                    "นำเข้าวิดีโอ กด Audio > Enhance voice ให้เสียงพูดสะอาด",
+                    "Captions > Auto captions แล้วลบคำติดปากและช่วงเงียบจากข้อความ (Remove filler words)",
+                    "Ratio เป็น {ASPECT} แล้วจัดตำแหน่งหน้าคนเอง (Auto reframe ต้องใช้ CapCut Pro)",
                     "Captions > Auto captions ภาษาไทย เลือกแบบคำที่พูดเปลี่ยนสี",
                     "ใส่เพลงจาก Audio แล้วลดเพลงตอนมีคนพูด (Auto ducking) แล้ว export",
                 ],
@@ -368,14 +369,19 @@ GUIDES = {
                 [
                     "Inspector > Audio > Voice Isolation เพื่อให้เสียงพูดสะอาด",
                     "ตัดช่วงเงียบเองด้วยการดู waveform หรือใช้ Transcript ตัดคำที่ไม่ต้องการ",
-                    "Modify > Smart Conform เป็นแนวตั้ง แล้วสร้างซับด้วย Transcribe to Captions",
+                    "สร้างโปรเจกต์แนวตั้ง ({ASPECT}) ก่อน แล้วใช้ Modify > Smart Conform ให้ภาพตามหน้าคน",
+                    (
+                        "Transcribe to Captions รองรับเฉพาะภาษาอังกฤษ: ซับไทยให้ทำด้วย prod ai subs "
+                        "แล้วนำเข้า .srt (File > Import > Captions)"
+                    ),
                 ],
             ),
         ],
         "cli": "# ระบบรันทีละขั้น ขั้นละ process: studio, jumpcut, reframe, captions, posttext, music, qc\n"
         "prod ai autoedit <project> ASPECT={ASPECT}",
         "hard": "ทำมือได้ทุกขั้นแต่ใช้เวลานาน ส่วนที่ยากคือตัดคำติดปากให้ลื่น และเขียนข้อความโพสต์หลายแพลตฟอร์ม",
-        "check": "ดู qc.txt ว่าทุกแพลตฟอร์มผ่าน แล้วเปิดคลิปดูว่าซับตรงเสียงและหน้าคนอยู่ในภาพตลอด",
+        "check": "ดู qc.txt ว่าผ่านแพลตฟอร์มที่จะโพสต์ (คลิป 4:5 และ 1:1 ตรวจเฉพาะ Instagram และ Facebook) "
+        "แล้วเปิดคลิปดูว่าซับตรงเสียงและหน้าคนอยู่ในภาพตลอด",
     },
     "beatcut": {
         "title": "ตัดคลิปและรูปตามจังหวะเพลง",
@@ -457,7 +463,7 @@ GUIDES = {
         },
         "apps": [
             (
-                "NVIDIA Broadcast (ฟรี บน Windows ที่มีการ์ดจอ NVIDIA)",
+                "NVIDIA Broadcast (ฟรี บน Windows ต้องใช้การ์ดจอ NVIDIA RTX)",
                 ["เปิด Eye Contact ตอนอัด ใช้ได้กับการอัดใหม่เท่านั้น ไม่ใช่วิดีโอที่อัดไปแล้ว"],
             ),
             (
