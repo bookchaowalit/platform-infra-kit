@@ -41,7 +41,8 @@ class FakeTools:
 
     def __call__(self, tool, src, out, env):
         self.calls.append((tool, sorted(p.name for p in pathlib.Path(src).iterdir()) if out else src.name,
-                           {k: v for k, v in env.items() if k in ("SUBS", "LUFS", "STYLE", "CLIPS")}))  # fmt: skip
+                           {k: v for k, v in env.items()
+                            if k in ("SUBS", "LUFS", "STYLE", "CLIPS", "ASPECT", "SIZE", "MOVE")}))  # fmt: skip
         if tool == "qc":
             return 0, f"qc {src.name}: ok"
         if tool == self.fail:
@@ -71,8 +72,20 @@ class FakeTools:
                 "article": [f"{s}_article.md", f"{s}_newsletter.txt", f"{s}_1.jpg"],
                 "thumb": [f"{s}_thumb1.jpg", f"{s}_thumbs.txt"],
                 "subs": [f"{s}.srt", f"{s}.vtt"],
+                "product": [
+                    f"{s}_scene_11.png",
+                    f"{s}_scene_22.png",
+                    f"{s}_cutout.png",
+                ],
+                "motion": [f"{s}_push.mp4", f"{s}_depth.png"],
+                "layout": [
+                    f"{s}_post.jpg",
+                    f"{s}_story.jpg",
+                    f"print/{s}_A4_print.pdf",
+                ],
             }[tool]
             for name in made:
+                (out / name).parent.mkdir(exist_ok=True)
                 (out / name).write_text(tool)
         return 0, ""
 
@@ -99,7 +112,7 @@ class FactoryTest(unittest.TestCase):
             mock.patch.dict(os.environ, env),
             mock.patch.object(pf, "run", tools),
             mock.patch.object(
-                pf, "shape_of", lambda f: shape
+                pf, "shape_of", shape if callable(shape) else lambda f: shape
             ),  # the fake videos have no picture
             redirect_stdout(StringIO()),
         ):
@@ -326,6 +339,130 @@ class ReviewCasesTest(FactoryTest):
     def test_podcast_keeps_the_article_pictures(self):
         self.go({"FACTORY": "podcast"}, shape="")
         self.assertIn("talk_podcast_1.jpg", {p.name for p in self.out.iterdir()})
+
+
+class AdTest(unittest.TestCase):
+    tearDown, go = FactoryTest.tearDown, FactoryTest.go  # not its tests
+
+    def setUp(self):
+        FactoryTest.setUp(self)
+        for f in ("talk.mp4", "talk.txt"):
+            (self.src / f).unlink()
+        (self.src / "bottle.png").write_text("p")
+
+    @staticmethod
+    def shape(f):
+        return "4x5" if "post" in f.name else "9x16"
+
+    def test_ad_makes_posts_stories_clips_and_post_text(self):
+        tools = self.go({"FACTORY": "ad", "PROMPT": "on marble"}, shape=self.shape)
+        self.assertEqual([c[0] for c in tools.calls],
+                         ["product", "motion", "layout", "posttext"] + ["qc"] * 6)  # fmt: skip
+        product, motion, layout = tools.calls[0], tools.calls[1], tools.calls[2]
+        self.assertEqual(product[2]["ASPECT"], "4:5")
+        self.assertEqual((motion[2]["ASPECT"], motion[2]["MOVE"]), ("9:16", "push"))
+        self.assertEqual(layout[2]["SIZE"], "post,story")
+        self.assertEqual(
+            sorted(layout[1]), ["bottle_scene_11.png", "bottle_scene_22.png"]
+        )
+        made = {p.name for p in self.out.iterdir()}
+        for name in ("bottle_01_4x5.jpg", "bottle_02_9x16.jpg", "bottle_03_4x5.jpg", "bottle_04_9x16.jpg",
+                     "bottle_scene_11_push_9x16.mp4", "bottle_01_instagram.txt"):  # fmt: skip
+            self.assertIn(name, made)
+        self.assertNotIn("bottle_scene_11_depth.png", made)
+        self.assertIn(
+            "bottle_scene_11_A4_print.pdf", made
+        )  # the print-shop files are kept
+
+    def test_posttext_is_told_the_ad_text(self):
+        steps = pf.FACTORIES["ad"]["steps"]
+        st = next(s for s in steps if s["tool"] == "posttext")
+        env = {
+            "FACTORY": "ad",
+            "TITLE": "เซรั่ม|ใน 7 วัน",
+            "PRICE": "390.-",
+            "CTA": "LINE @shop",
+        }
+        with mock.patch.dict(os.environ, env):
+            self.assertEqual(
+                pf.step_env(st, steps)["BRIEF"], "เซรั่ม ใน 7 วัน. 390.-. LINE @shop"
+            )
+        with mock.patch.dict(os.environ, {"FACTORY": "ad"}):
+            self.assertNotIn("BRIEF", pf.step_env(st, steps))
+        with mock.patch.dict(os.environ, {**env, "BRIEF": "own"}):
+            self.assertEqual(pf.step_env(st, steps)["BRIEF"], "own")
+
+    def test_a_picture_left_out_is_not_a_product(self):
+        (self.src / "logo.png").write_text("l")
+        picked = lambda src, kinds: [pathlib.Path(src) / "bottle.png"]  # noqa: E731 - ONLY=bottle*
+        with mock.patch.object(FAKE_AI, "inputs", picked):
+            tools = self.go({"FACTORY": "ad"}, shape=self.shape)
+        self.assertNotIn("logo.png", tools.calls[0][1])
+
+    def test_a_video_is_not_an_ad_input(self):
+        (self.src / "talk.mp4").write_text("v")
+        tools = self.go({"FACTORY": "ad"}, shape=self.shape)
+        self.assertEqual(tools.calls[0][1], ["bottle.png"])
+
+    def test_a_mask_goes_along_and_is_not_a_product(self):
+        (self.src / "bottle_mask.png").write_text("m")
+        tools = self.go({"FACTORY": "ad"}, shape=self.shape)
+        self.assertEqual(tools.calls[0][1], ["bottle.png"])
+        self.assertEqual(
+            sum(c[0] == "qc" for c in tools.calls), 6
+        )  # one product, not two
+        self.assertNotIn("bottle_mask.png", tools.calls[2][1])  # layout never sees it
+
+    def test_a_dotted_product_keeps_its_mask(self):
+        (self.src / "bottle.png").rename(self.src / "bottle.v2.png")
+        (self.src / "bottle.v2_mask.png").write_text("m")
+        tools = self.go({"FACTORY": "ad"}, shape=self.shape)
+        self.assertEqual(tools.calls[0][1], ["bottle-v2.png"])
+
+    def test_too_many_scenes_stop_before_any_work(self):
+        for i in range(10):
+            (self.src / f"p{i}.png").write_text("p")
+        with self.assertRaises(SystemExit):
+            tools = FakeTools()
+            self.go({"FACTORY": "ad"}, tools=tools, shape=self.shape)
+        self.assertEqual(tools.calls, [])  # 11 photos x 2 scenes > 20
+        self.go({"FACTORY": "ad", "PRODUCT_COUNT": "1"}, shape=self.shape)
+        self.go({"FACTORY": "ad", "SKIP": "motion"}, shape=self.shape)
+        for i in range(10, 16):  # 16 photos: 32 scenes, more than layout takes
+            (self.src / f"p{i}.png").write_text("p")
+        with self.assertRaises(SystemExit):
+            self.go({"FACTORY": "ad", "SKIP": "motion"}, shape=self.shape)
+        self.go({"FACTORY": "ad", "SKIP": "motion,layout"}, shape=self.shape)
+
+    def test_a_name_that_starts_another_stops_before_any_work(self):
+        (self.src / "bottle_blue.png").write_text("p")
+        tools = FakeTools()
+        with self.assertRaises(SystemExit):
+            self.go({"FACTORY": "ad"}, tools=tools, shape=self.shape)
+        self.assertEqual(tools.calls, [])
+
+    def test_pages_and_carousel_are_refused(self):
+        (self.src / "pages.txt").write_text("title: x")
+        with self.assertRaises(SystemExit):
+            self.go({"FACTORY": "ad"}, shape=self.shape)
+        (self.src / "pages.txt").unlink()
+        with self.assertRaises(SystemExit):
+            self.go({"FACTORY": "ad", "LAYOUT_CAROUSEL": "1"}, shape=self.shape)
+
+    def test_the_brief_takes_the_price_layout_got(self):
+        steps = pf.FACTORIES["ad"]["steps"]
+        st = next(s for s in steps if s["tool"] == "posttext")
+        with mock.patch.dict(os.environ, {"PRICE": "390.-", "LAYOUT_PRICE": "290.-"}):
+            self.assertEqual(pf.step_env(st, steps)["BRIEF"], "290.-")
+        with mock.patch.dict(os.environ, {"PRICE": "390.-", "LAYOUT_PRICE": ""}):
+            self.assertNotIn(
+                "BRIEF", pf.step_env(st, steps)
+            )  # no price on the picture, none in the text
+
+    def test_clips_keep_their_shape_when_layout_is_skipped(self):
+        self.go({"FACTORY": "ad", "SKIP": "layout"}, shape=self.shape)
+        made = {p.name for p in self.out.iterdir()}
+        self.assertTrue(any(n.endswith("_push_9x16.mp4") for n in made), made)
 
 
 class RecipeTest(unittest.TestCase):

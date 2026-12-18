@@ -287,7 +287,8 @@ on small made-up files and checks the GPU libraries (about 2 min, ok or FAIL eac
 `prod tools [--json] [words]` lists every tool: what it does, its command, what it takes and makes,
 GPU, CPU or paid cloud (MCP `prod_tools`); read it before planning a production job.
 `prod factory list` shows recipes that chain tools into finished work (short: a long talk into clips
-ready to post; repurpose: plus article, newsletter, thumbnails; podcast); `prod factory <name>
+ready to post; repurpose: plus article, newsletter, thumbnails; podcast; ad: product photos into
+posts, stories and moving clips with the price and button); `prod factory <name>
 <project>` runs one as a job (MCP `prod_factories`).
 How-to, tools and example jobs: `platform-infra-kit` repo, `operations/production/README.md`.
 

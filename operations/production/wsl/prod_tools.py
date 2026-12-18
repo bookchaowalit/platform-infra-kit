@@ -213,11 +213,11 @@ CAPS = {
     "factory": (
         "prod factory short <project>",
         (
-            "finished work by chaining tools in a recipe: short, repurpose, podcast "
+            "finished work by chaining tools in a recipe: short, repurpose, podcast, ad "
             "(prod factory list shows each recipe and its steps)"
         ),
         "video",
-        [V, S, T],
+        [V, S, P, T],
         ["the recipe's finished files", "qc.txt", "steps.txt", "factory.txt"],
         "gpu",
         None,
