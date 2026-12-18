@@ -1,0 +1,64 @@
+"""Tests for prod-post's checks before sending (standard library): python3 -m unittest prod_post_test"""
+
+import ast
+import importlib.machinery
+import importlib.util
+import pathlib
+import sys
+import unittest
+
+HERE = pathlib.Path(__file__).parent
+
+
+def load():
+    loader = importlib.machinery.SourceFileLoader("prod_post", str(HERE / "prod-post"))
+    spec = importlib.util.spec_from_loader("prod_post", loader)
+    mod = importlib.util.module_from_spec(spec)
+    argv, sys.argv = sys.argv, ["prod-post"]
+    try:
+        loader.exec_module(mod)
+    finally:
+        sys.argv = argv
+    return mod
+
+
+class HashtagTest(unittest.TestCase):
+    def setUp(self):
+        self.m = load()
+
+    def tags(self, platform, caption):
+        return [
+            p
+            for p in self.m.check(platform, caption, "a title", False)
+            if "hashtag" in p
+        ]
+
+    def test_instagram_takes_five(self):
+        five = "ลองดื่มวันละ 1 ช้อน\n\n#ผงรสส้ม #ดื่มตอนเช้า #สุขภาพดี #a #b"
+        self.assertEqual(self.tags("instagram", five), [])
+        self.assertEqual(len(self.tags("instagram", five + " #หก")), 1)
+
+    def test_a_lone_number_sign_is_not_a_hashtag(self):
+        self.assertEqual(self.tags("instagram", "ลด 50% # คุ้ม #1 #2 #3 #4 #5"), [])
+
+    def test_other_platforms_are_not_held_to_five(self):
+        self.assertEqual(self.tags("tiktok", " ".join(f"#t{i}" for i in range(8))), [])
+
+
+class PosttextTest(unittest.TestCase):
+    def test_posttext_asks_instagram_for_five_at_most(self):
+        tree = ast.parse((HERE / "prod_posttext.py").read_text(encoding="utf-8"))
+        values = {
+            node.targets[0].id: ast.literal_eval(node.value)
+            for node in tree.body
+            if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
+            and node.targets[0].id in ("PLATFORMS", "IG_HASHTAGS")
+        }  # fmt: skip
+        self.assertEqual(values["PLATFORMS"]["instagram"][0][1], 5)
+        self.assertEqual(
+            values["IG_HASHTAGS"], load().IG_HASHTAGS
+        )  # the writer and the check agree
+
+
+if __name__ == "__main__":
+    unittest.main()

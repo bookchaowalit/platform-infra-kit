@@ -1204,6 +1204,9 @@ def pick_platforms(to):
     return out
 
 
+IG_HASHTAGS = 5  # Instagram's limit for a post or reel, from 19 December 2025
+
+
 def check(platform, caption, title, private):
     label, _v, _i, limit = PLATFORMS[platform]
     out = []
@@ -1215,8 +1218,11 @@ def check(platform, caption, title, private):
         out.append(
             f"{label}: caption is {len(caption)} characters, the limit is {limit}"
         )
-    if platform == "instagram" and caption.count("#") > 30:
-        out.append(f"{label}: more than 30 hashtags")
+    tags = len(re.findall(r"#\w", caption))
+    if platform == "instagram" and tags > IG_HASHTAGS:
+        out.append(
+            f"{label}: {tags} hashtags, Instagram takes {IG_HASHTAGS} at most (since December 2025)"
+        )
     if platform == "youtube":
         if not 1 <= len(title) <= 100:
             out.append(
