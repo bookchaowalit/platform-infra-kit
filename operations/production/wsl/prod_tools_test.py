@@ -103,6 +103,13 @@ class RegistryTest(unittest.TestCase):
     def test_every_tool_has_a_thai_guide(self):
         missing = [e["name"] for e in pt.registry() if not e.get("title")]
         self.assertEqual(missing, [])
+        cloud = next(e for e in pt.registry() if e["name"] == "lora-cloud")
+        self.assertEqual(
+            (cloud["howto"], cloud.get("settings")), ("lora", None)
+        )  # not lora's GPU settings
+        self.assertTrue(
+            all(re.fullmatch(r"[a-z0-9]+", e["howto"]) for e in pt.registry())
+        )  # prod howto takes it
 
     def test_guides_add_thai_titles_and_settings(self):
         uipop = next(e for e in pt.registry() if e["name"] == "uipop")

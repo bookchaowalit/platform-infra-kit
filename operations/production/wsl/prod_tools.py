@@ -671,13 +671,17 @@ def registry():
     out = []
     for name, row in CAPS.items():
         entry = {"name": name, **dict(zip(FIELDS, row, strict=True))}
-        guide = (
-            g.get(name) or g.get(name.removesuffix("-cloud")) or {}
-        )  # lora-cloud: lora's
-        if guide:
-            entry["title"] = guide.get("title")
-            entry["settings"] = guide.get("keys") or {}
-            entry["defaults"] = guide.get("defaults") or {}
+        base = name.removesuffix("-cloud")
+        if name in g:
+            entry["title"] = g[name].get("title")
+            entry["howto"] = name
+            entry["settings"] = g[name].get("keys") or {}
+            entry["defaults"] = g[name].get("defaults") or {}
+        elif (
+            base in g
+        ):  # lora-cloud: the same work as lora; its settings differ, so only the title
+            entry["title"] = f"{g[base].get('title')} (บน fal.ai)"
+            entry["howto"] = base
         out.append(entry)
     order = ["video", "image", "audio", "3d", "text", "delivery"]
     return sorted(out, key=lambda e: (order.index(e["area"]), e["name"]))
@@ -707,8 +711,8 @@ def main(argv):
         print(f"  {e['name']:<10} {e['does']}  [{runs}]")
         print(f"  {'':<10} {e['cmd']}")
     print(
-        f"\n{len(rows)} tool(s); --json for everything. A tool with a Thai title in --json has"
-        " prod howto <tool>: the steps by hand"
+        f"\n{len(rows)} tool(s); --json for everything; prod howto <howto> (from --json)"
+        " gives the steps by hand"
     )
     return 0
 
