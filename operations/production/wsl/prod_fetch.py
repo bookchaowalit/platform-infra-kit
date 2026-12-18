@@ -154,9 +154,8 @@ def get(url, binary=False):
         raise urllib.error.URLError(f"not a web address (http/https only): {url}")
     req = urllib.request.Request(url, headers={"User-Agent": AGENT})
     # the scheme is checked just above: no file:// or other local reads
-    with (
-        urllib.request.urlopen(req, timeout=60) as r
-    ):  # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
+    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
+    with urllib.request.urlopen(req, timeout=60) as r:
         data = r.read(60 * 1024 * 1024)
         if binary:
             return data, r.headers.get_content_type()
