@@ -185,6 +185,13 @@ for repo, rev in (("TencentARC/t2i-adapter-lineart-sdxl-1.0", sys.argv[1]),
     snapshot_download(repo, revision=rev,
                       allow_patterns=["config.json", "diffusion_pytorch_model.fp16.safetensors"])
 EOF
+# manga: Thai comic fonts (SIL OFL) from google/fonts at a pinned commit
+FONTS_REV="f8656d9819bfc7754f09a597410c58825a5efcfc"
+mkdir -p "$HOME/.local/share/prod/fonts"
+for f in sarabun/Sarabun-SemiBold.ttf mali/Mali-SemiBold.ttf itim/Itim-Regular.ttf kanit/Kanit-Medium.ttf; do
+  dest="$HOME/.local/share/prod/fonts/$(basename "$f")"
+  [ -s "$dest" ] || curl -fsSL -o "$dest" "https://raw.githubusercontent.com/google/fonts/$FONTS_REV/ofl/$f"
+done
 # score (prod score): the models that judge the work, at pinned revisions: Qwen3-VL-2B-Instruct
 # (Apache-2.0, 4 GB), SigLIP 2 (Apache-2.0; prod footage uses it too), CLAP (Apache-2.0; prod music).
 HF_HOME="$MODELS/huggingface" "$VENV/bin/python" - "$SCORE_VL_REV" "$SCORE_SIG_REV" "$SCORE_CLAP_REV" <<'EOF'

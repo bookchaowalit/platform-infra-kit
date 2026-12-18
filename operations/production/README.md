@@ -1877,16 +1877,25 @@ prod push book1 ~/Production/<date>/book1/manga/manga.txt && prod ai manga book1
 ```
 
 - Three steps, all offline and free on the GPU: Qwen3-VL-4B (Apache-2.0, 4-bit,
-  pinned) finds every piece of text on a page and reads it; Qwen3-4B (the model
-  `prod ai clips` uses) translates a whole page at a time into everyday Thai;
-  then the letters are wiped (a white bubble is painted with its own colour,
-  text on the art is filled in from the art round it) and the Thai is set in
-  Noto Looped Thai Bold, as large as fits the bubble, broken between words (PyThaiNLP).
-- `FROM=auto|ja|en|zh|ko` (the reading order for the model: right to left for
-  Japanese), `SFX=1` also translates sound effects drawn on the art (default:
-  left as drawn), `FONT=<file.ttf>` pushed into the project, `MINSIZE=14`,
-  `VL=2b|4b|8b` (2b is quicker but misses more; 8b reads better but is slow on
-  the 6 GB card), `ONLY='<glob>'`. At most 300 pages a job.
+  pinned) finds every piece of text on a page and reads it; a whole page is
+  translated at a time, English by Typhoon Translate 1.5 (SCB 10X, made for
+  English <-> Thai; `LLM=qwen` to skip it), other languages by Qwen3-4B; then
+  the bubble round each piece is found, every letter in it is wiped (filled in
+  from the bubble's own paper, so a tinted bubble stays smooth; text on the art
+  is filled in from the art), and the Thai is set following the bubble's round
+  shape, broken between words (PyThaiNLP), one letter size for the whole page.
+- `FONT=sarabun` (default, the easiest to read), `mali` (rounded, a comic feel),
+  `itim` (hand-lettered, narrow) or `kanit`; SIL OFL fonts from google/fonts at a
+  pinned commit, fetched by `ai-setup` into `~/.local/share/prod/fonts`; or a
+  `.ttf` pushed into the project. `FROM=auto|ja|en|zh|ko` (the reading order for
+  the model: right to left for Japanese), `SFX=1` also translates sound effects
+  drawn on the art (default: left as drawn), `MINSIZE=14`, `VL=2b|4b|8b` (2b is
+  quicker but misses more; 8b reads better but is slow on the 6 GB card),
+  `ONLY='<glob>'`. At most 300 pages a job; about 15 seconds a page.
+- Works best on closed bubbles (white or tinted paper with an outline, as most
+  comics and manga have). A see-through bubble over something as light (a
+  window, a sky) is treated as text on the art: its letters are wiped and the
+  Thai gets a white edge.
 - Output: `<name>_th.<ext>` per page, `<project>_th.cbz` (any comic reader app),
   `reader.html` (the pages one under another in a browser) and `manga.txt`
   (page, box, original, Thai). A `manga.txt` in the project means a fixed

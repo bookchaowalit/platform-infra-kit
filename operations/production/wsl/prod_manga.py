@@ -8,11 +8,13 @@ Push the pages as pictures (named so they sort in reading order: 001.jpg,
 
   1. Qwen3-VL-4B (Apache 2.0) finds every piece of text (speech and thought
      bubbles, captions, signs, sound effects) and reads it.
-  2. Qwen3-4B (Apache 2.0, the model prod ai clips uses) translates a whole
-     page at a time, so each line keeps its context, into everyday Thai.
+  2. A whole page is translated at a time, so each line keeps its context:
+     English by Typhoon Translate 1.5 (SCB 10X, made for English <-> Thai),
+     other languages by Qwen3-4B (Apache 2.0, the model prod ai clips uses).
   3. The original letters are wiped (painted with the bubble's own colour, or
-     filled from the art around them) and the Thai is set in Noto Looped Thai Bold,
-     as large as fits the bubble, with a white edge where it sits on art.
+     filled from the art around them) and the Thai is set in Sarabun, following the
+     bubble's round shape, one letter size for the whole page, with a white edge
+     where it sits on art.
 
 Fixed translation: edit the Thai (after the last " | ") in manga.txt, push it
 back into the project (prod push <project> manga.txt) and run again: the job
@@ -21,9 +23,11 @@ then sets those lines as written and runs no model (a minute, not many).
 Settings (prod ai manga <project> KEY=VALUE):
   FROM=auto       ja, en, zh, ko or auto: the language on the pages
   SFX=0           1 also translates sound effects drawn as words (on the art)
-  FONT=<file>     another .ttf/.otf for the Thai (pushed into the project, or a path)
+  FONT=sarabun    sarabun (easiest to read), mali (rounded, comic), itim (hand-lettered,
+                  narrow) or kanit; or a .ttf/.otf pushed into the project
   MINSIZE=14      the smallest letter size, in pixels; a line that does not fit
                   at that size runs over its box a little instead
+  LLM=qwen        English through Qwen3-4B too (default: Typhoon Translate)
   VL=4b           2b (faster, misses more text) or 8b (reads better, slow on 6 GB)
   ONLY='<glob>'   only pages whose names match
 
@@ -56,11 +60,19 @@ VL_MODELS = {  # all Apache-2.0
     "8b": ("Qwen/Qwen3-VL-8B-Instruct", "0c351dd01ed87e9c1b53cbc748cba10e6187ff3b"),
 }
 READ_SIDE = 1600  # long side of the page the vision model reads
+# Typhoon Translate 1.5 by SCB 10X: English <-> Thai (Apache-2.0 on the model page;
+# its card also names the Gemma terms; OpenTyphoon terms apply)
+TYPHOON = ("scb10x/typhoon-translate1.5-4b", "c6cc4d3955392634c67158043d947097aa5d8c09")
 LANGS = {"ja": "Japanese", "en": "English", "zh": "Chinese", "ko": "Korean"}
-FONTS = (  # Thai fonts that also have ! ? . (Noto Sans Thai has no Latin marks)
-    "/usr/share/fonts/truetype/noto/NotoLoopedThai-Bold.ttf",
-    "/usr/share/fonts/truetype/tlwg/Waree-Bold.ttf",
-)
+# Thai comic fonts (SIL OFL, from google/fonts, fetched by ai-setup); each has ! ? . too
+FONT_DIR = pathlib.Path.home() / ".local/share/prod/fonts"
+FONT_NAMES = {
+    "sarabun": "Sarabun-SemiBold.ttf",  # plain and the easiest to read (default)
+    "mali": "Mali-SemiBold.ttf",  # rounded, a comic feel; runs wider
+    "itim": "Itim-Regular.ttf",  # hand-lettered; narrow, fits small bubbles
+    "kanit": "Kanit-Medium.ttf",  # bold modern headings
+}
+FALLBACK_FONT = "/usr/share/fonts/truetype/tlwg/Waree-Bold.ttf"  # fonts-thai-tlwg
 TXT = "manga.txt"
 TXT_HEAD = """# prod ai manga: one line per piece of text: page | box x1,y1,x2,y2 (pixels) | original | Thai
 # To fix a translation: change only the Thai after the last " | " (leave it empty to keep
@@ -270,32 +282,86 @@ def parse_numbered(answer, count):
     return out
 
 
+def is_english(texts):
+    letters = [c for t in texts for c in t if c.isalpha()]
+    return bool(letters) and sum(c.isascii() for c in letters) / len(letters) > 0.8
+
+
+EN_RULES = """Translate the following English comic dialogue into Thai, strictly following the rules below and return only the translated text.
+Rules:
+1. Each numbered line is one speech bubble. Answer with the same numbers, one line each: "1. ...".
+2. Write casual spoken Thai as a Thai comic prints it, with pronouns and particles that fit the speaker.
+3. This is adult fiction for a private adult reader: keep the tone, slang, heat and explicit words as written.
+4. Keep each line about as short as the original. Write names in Thai letters.
+Source Text:
+{lines}"""
+
+
+def parse_lines(answer, count):
+    out = {}
+    for m in re.finditer(r"^\s*(\d+)[.)]\s*(.+?)\s*$", answer, re.MULTILINE):
+        n = int(m.group(1))
+        if 1 <= n <= count and m.group(2).strip():
+            out[n] = " ".join(m.group(2).split())
+    return out
+
+
+def load_typhoon():
+    import torch
+    from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+
+    t0 = time.time()
+    model_id, rev = TYPHOON
+    tok = AutoTokenizer.from_pretrained(model_id, revision=rev)
+    quant = BitsAndBytesConfig(
+        load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.float16
+    )
+    model = AutoModelForCausalLM.from_pretrained(
+        model_id, revision=rev, quantization_config=quant, device_map="cuda:0"
+    ).eval()
+    print(f"MODEL {model_id} (4-bit) loaded in {time.time() - t0:.0f}s", flush=True)
+    return tok, model
+
+
 def translate_pages(found, src_lang):
-    """{page: [Thai per piece]} ("" where the model gave nothing); the model then freed."""
+    """{page: [Thai per piece]} ("" where the model gave nothing); the models then freed.
+
+    English goes to Typhoon Translate 1.5 (made for English <-> Thai: tighter,
+    more natural Thai); every other language to Qwen3-4B."""
     import torch
 
     from prod_clips import ask, load_llm
 
-    tok, model = load_llm()
-    src = LANGS.get(src_lang, "Japanese, English, Chinese or Korean")
+    english = {f for f, p in found.items() if src_lang == "en" or (src_lang == "auto" and is_english([x[4] for x in p]))}
     out = {}
-    for f, pieces in found.items():
-        texts = [p[4] for p in pieces]
-        done = []
-        for i in range(0, len(texts), 20):
-            chunk = texts[i : i + 20]
-            numbered = "\n".join(f"{n}. {t}" for n, t in enumerate(chunk, 1))
-            got = parse_numbered(ask(tok, model, TRANSLATE.format(src=src, lines=numbered)), len(chunk))
-            for n, t in enumerate(chunk, 1):  # a missing line: ask for it alone
-                if not got.get(n):
-                    one = TRANSLATE.format(src=src, lines=f"1. {t}")
-                    got[n] = parse_numbered(ask(tok, model, one), 1).get(1, "")
-            done += [got[n] for n in range(1, len(chunk) + 1)]
-        out[f] = done
-        print(f"{f.name}: translated {sum(1 for t in done if t)}/{len(done)}", flush=True)
-    del model, tok
-    gc.collect()
-    torch.cuda.empty_cache()
+    for group in ("en", "other"):
+        todo = {f: p for f, p in found.items() if (f in english) == (group == "en")}
+        if not todo:
+            continue
+        if group == "en" and os.environ.get("LLM", "").strip().lower() != "qwen":
+            tok, model = load_typhoon()
+            prompt, parse = EN_RULES, parse_lines
+            src = "English"
+        else:
+            tok, model = load_llm()
+            prompt, parse = TRANSLATE, parse_numbered
+            src = LANGS.get(src_lang, "Japanese, English, Chinese or Korean")
+        for f, pieces in todo.items():
+            texts = [p[4] for p in pieces]
+            done = []
+            for i in range(0, len(texts), 20):
+                chunk = texts[i : i + 20]
+                numbered = "\n".join(f"{n}. {t}" for n, t in enumerate(chunk, 1))
+                got = parse(ask(tok, model, prompt.format(src=src, lines=numbered)), len(chunk))
+                for n, t in enumerate(chunk, 1):  # a missing line: ask for it alone
+                    if not got.get(n):
+                        got[n] = parse(ask(tok, model, prompt.format(src=src, lines=f"1. {t}")), 1).get(1, "")
+                done += [got[n] for n in range(1, len(chunk) + 1)]
+            out[f] = done
+            print(f"{f.name}: translated {sum(1 for t in done if t)}/{len(done)}", flush=True)
+        del model, tok
+        gc.collect()
+        torch.cuda.empty_cache()
     return out
 
 
@@ -335,24 +401,6 @@ def read_txt(path):
 # ---------------------------------------------------------------- 3. setting the Thai
 
 
-def bubble_inside(light):
-    """The inside of the bubble in a crop (the largest light patch with its
-    letter holes filled, kept off the outline), or None when there is none."""
-    import cv2
-
-    n, labels, stats, _ = cv2.connectedComponentsWithStats(light.astype(np.uint8), connectivity=4)
-    if n < 2:
-        return None
-    big = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
-    contours, _ = cv2.findContours((labels == big).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
-    inside = np.zeros(light.shape, np.uint8)
-    cv2.drawContours(inside, contours, -1, 1, thickness=cv2.FILLED)
-    if inside.mean() < 0.45 or (light & (inside > 0)).sum() < 0.6 * inside.sum():
-        return None  # light bits scattered over the art, not a bubble
-    inside = cv2.erode(inside, np.ones((3, 3), np.uint8), iterations=2)
-    return inside > 0
-
-
 def printable(text):
     """Full-width marks the Thai font lacks (！？… 、) as plain ones; CJK letters left
     by a lazy translation dropped (they would show as empty boxes)."""
@@ -361,69 +409,120 @@ def printable(text):
     return " ".join(t.split())
 
 
-def wipe(img, box):
-    """Wipe the letters in box; returns (kind, text colour, outline?) for the Thai.
+def find_bubble(img, box):
+    """The bubble round a piece of text, as (x0, y0, inside, hull, paper) over a
+    part of the page (inside: the bubble's paper with its letters, off the
+    outline; hull: the outline's hull), or None when the text is not in a
+    closed light bubble (on the art, or a see-through bubble over a light picture).
 
-    A light, even background (a bubble): dark marks are painted with the
-    bubble's colour. Anything else (text on the art): the letters are found by
-    their contrast with the art around them and filled in from it."""
+    The paper's colour is taken from the box (its lightest common shade, so a
+    tinted or see-through bubble works too); the patch of that colour round the
+    box, with the letters' holes filled, is the bubble."""
     import cv2
 
     x1, y1, x2, y2 = box
-    # the model's boxes run tight: take a margin (a bubble is still only wiped inside its outline)
+    h, w = img.shape[:2]
+    gray_all = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
+    inbox = gray_all[y1:y2, x1:x2]
+    paper = float(np.percentile(inbox, 80))
+    if paper < 150 or (inbox > paper - 30).mean() < 0.4:
+        return None  # dark, or mostly art: no paper round the letters
+    side = max(x2 - x1, y2 - y1)
+
+    def patch(ex_x, ex_y):
+        X1, Y1, X2, Y2 = max(0, x1 - ex_x), max(0, y1 - ex_y), min(w, x2 + ex_x), min(h, y2 + ex_y)
+        gray = gray_all[Y1:Y2, X1:X2]
+        light = (np.abs(gray.astype(int) - paper) < 28).astype(np.uint8)
+        n, labels, stats, _ = cv2.connectedComponentsWithStats(light, connectivity=4)
+        sub = labels[y1 - Y1 : y2 - Y1, x1 - X1 : x2 - X1]
+        ids, counts = np.unique(sub[sub > 0], return_counts=True)
+        if n < 2 or not len(ids):
+            return None
+        lab = int(ids[np.argmax(counts)])
+        return (X1, Y1, X2, Y2), gray, labels == lab, stats[lab]
+
+    for grow in (1, 2.5, 5):  # look wider until the patch closes inside the search area
+        got = patch(int(side * grow), int(side * grow))
+        if got is None:
+            return None
+        (X1, Y1, X2, Y2), gray, comp, (l, t, bw, bh, _area) = got
+        edges = (X1 + l == 0) + (Y1 + t == 0) + (X1 + l + bw == w) + (Y1 + t + bh == h)
+        if edges >= 2:
+            return None  # the page's margin or a sky, not a bubble
+        open_side = (
+            (l == 0 and X1 > 0) or (t == 0 and Y1 > 0)
+            or (l + bw == X2 - X1 and X2 < w) or (t + bh == Y2 - Y1 and Y2 < h)
+        )  # fmt: skip
+        if not open_side:
+            break
+    else:
+        return None  # a see-through bubble over something as light (a window, a sky)
+    labels, lab = comp.astype(np.uint8), 1
+    contours, _ = cv2.findContours((labels == lab).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    inside = np.zeros(gray.shape, np.uint8)
+    cv2.drawContours(inside, contours, -1, 1, thickness=cv2.FILLED)  # letters' holes filled
+    if inside.sum() < 0.5 * (x2 - x1) * (y2 - y1):
+        return None
+    ys, xs = np.nonzero(inside)
+    off = np.hypot(xs.mean() + X1 - (x1 + x2) / 2, ys.mean() + Y1 - (y1 + y2) / 2)
+    if off > 0.5 * max(x2 - x1, y2 - y1):
+        return None  # the patch runs on into something as light below or beside it
+    hull = np.zeros(gray.shape, np.uint8)  # its outline's hull: takes in letters at the edge
+    cv2.fillPoly(hull, [cv2.convexHull(max(contours, key=cv2.contourArea))], 1)
+    inside = cv2.erode(inside, np.ones((3, 3), np.uint8), iterations=2)  # off the outline
+    return X1, Y1, inside > 0, hull > 0, paper
+
+
+def wipe(img, box):
+    """Wipe the letters; returns (kind, text colour, outline?, room).
+
+    room = (x0, y0, mask): where the Thai may go. In a bubble every mark inside
+    it is wiped (the model's box can miss a letter's edge), filled in from the
+    paper round it so a tinted or shaded bubble stays smooth, and the room is
+    the bubble's whole inside (Thai runs wider than the original, and a round
+    bubble gives short lines at its top and bottom). On the art: the letters
+    are found by their contrast with the art round them and filled in from it;
+    the room is the box."""
+    import cv2
+
+    x1, y1, x2, y2 = box
+    found = find_bubble(img, box)
+    if found:
+        X1, Y1, inside, hull, paper = found
+        hh, ww = inside.shape
+        crop = img[Y1 : Y1 + hh, X1 : X1 + ww]
+        gray = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY)
+        near = np.zeros_like(inside)  # round the box: the model's box can cut a line's ends
+        ex, ey = int((x2 - x1) * 0.15), int((y2 - y1) * 0.35)
+        near[max(0, y1 - Y1 - ey) : y2 - Y1 + ey, max(0, x1 - X1 - ex) : x2 - X1 + ex] = True
+        edge = hull & near & ~inside
+        ink = (inside & (np.abs(gray.astype(int) - paper) >= 28)) | (edge & (gray < paper - 60))
+        keep = inside | edge
+        ink = cv2.dilate(ink.astype(np.uint8), np.ones((3, 3), np.uint8), iterations=2) & keep
+        img[Y1 : Y1 + hh, X1 : X1 + ww] = cv2.inpaint(crop, ink.astype(np.uint8), 4, cv2.INPAINT_TELEA)
+        ys, xs = np.nonzero(inside)
+        margin = max(3, int(0.06 * min(ys.max() - ys.min(), xs.max() - xs.min())))
+        room = cv2.erode(inside.astype(np.uint8), np.ones((3, 3), np.uint8), iterations=margin) > 0
+        if room.sum() < 0.3 * (x2 - x1) * (y2 - y1):
+            room = np.zeros_like(inside)
+            room[y1 - Y1 : y2 - Y1, x1 - X1 : x2 - X1] = True
+            room &= inside
+        ys, xs = np.nonzero(room)
+        if not len(xs):
+            return "bubble", (20, 20, 20), True, (x1, y1, np.ones((y2 - y1, x2 - x1), bool))
+        bx1, by1, bx2, by2 = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+        return "bubble", (20, 20, 20), False, (X1 + bx1, Y1 + by1, room[by1:by2, bx1:bx2])
+    # the model's boxes run tight: take a margin
     pad = max(6, int(0.12 * min(x2 - x1, y2 - y1)))
     X1, Y1 = max(0, x1 - pad), max(0, y1 - pad)
     X2, Y2 = min(img.shape[1], x2 + pad), min(img.shape[0], y2 + pad)
     crop = img[Y1:Y2, X1:X2]
     gray = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY)
-    light = gray > 200
-    inside = bubble_inside(light)
-    if inside is not None:  # a bubble: paper colour round the letters
-        bg = np.median(crop[light & inside], axis=0)
-        ink = cv2.dilate((~light).astype(np.uint8), np.ones((3, 3), np.uint8), iterations=2) > 0
-        crop[ink & inside] = bg.astype(np.uint8)  # the outline and the art outside stay
-        return "bubble", (20, 20, 20), False
-    dark = gray < 60
-    if dark.mean() > 0.55:  # a dark box with light letters
-        bg = np.median(crop[dark], axis=0)
-        ink = cv2.dilate((gray > 110).astype(np.uint8), np.ones((3, 3), np.uint8), iterations=2) > 0
-        crop[ink] = bg.astype(np.uint8)
-        return "dark", (245, 245, 245), False
     base = cv2.medianBlur(gray, 31 if min(gray.shape) > 40 else 7)
     ink = (np.abs(gray.astype(int) - base.astype(int)) > 45).astype(np.uint8)
     ink = cv2.dilate(ink, np.ones((3, 3), np.uint8), iterations=2)
     img[Y1:Y2, X1:X2] = cv2.inpaint(crop, ink, 5, cv2.INPAINT_TELEA)
-    return "art", (20, 20, 20), True
-
-
-def room(img, box, kind):
-    """The space the Thai may use: the bubble round the box when it is a
-    light bubble (Thai runs wider than vertical Japanese), else the box."""
-    import cv2
-
-    x1, y1, x2, y2 = box
-    if kind != "bubble":
-        return box
-    h, w = img.shape[:2]
-    gray = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
-    cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
-    if gray[cy, cx] < 200:
-        return box
-    mask = np.zeros((h + 2, w + 2), np.uint8)
-    cv2.floodFill(gray.copy(), mask, (cx, cy), 0, 12, 12, cv2.FLOODFILL_MASK_ONLY | 4 | (255 << 8))
-    ys, xs = np.nonzero(mask[1:-1, 1:-1])
-    if not len(xs):
-        return box
-    bx1, by1, bx2, by2 = xs.min(), ys.min(), xs.max(), ys.max()
-    area = (x2 - x1) * (y2 - y1)
-    if (bx2 - bx1) * (by2 - by1) > 5 * area:  # leaked out of the bubble (open edge)
-        return box
-    # a bubble is round: keep to the middle 72% of its width and 80% of its height
-    mx, my = (bx2 - bx1) * 0.14, (by2 - by1) * 0.10
-    nx1, ny1, nx2, ny2 = int(bx1 + mx), int(by1 + my), int(bx2 - mx), int(by2 - my)
-    if nx2 - nx1 < x2 - x1 or ny2 - ny1 < (y2 - y1) * 0.5:
-        return (min(x1, nx1), min(y1, ny1), max(x2, nx2), max(y2, ny2))
-    return (nx1, ny1, nx2, ny2)
+    return "art", (20, 20, 20), True, (x1, y1, np.ones((y2 - y1, x2 - x1), bool))
 
 
 def thai_words(text):
@@ -434,6 +533,107 @@ def thai_words(text):
         return [w for w in word_tokenize(text, engine="newmm", keep_whitespace=True)]
     except Exception:  # noqa: BLE001  no pythainlp: break between letters, not inside one
         return re.findall(r".[ัิ-ฺ็-๎]*", text)
+
+
+def spans(mask, top, lh):
+    """(left, right) free across every row of a line band, around the middle."""
+    h, w = mask.shape
+    a, b = int(top + lh * 0.15), int(top + lh * 0.85)  # the letters' body, not the line gap
+    if a < 0 or b > h:
+        return None
+    band = mask[a:b].all(axis=0)
+    if not band.any():
+        return None
+    mid = w // 2
+    xs = np.nonzero(band)[0]
+    # the free run closest to the middle of the room
+    runs = np.split(xs, np.nonzero(np.diff(xs) > 1)[0] + 1)
+    run = min(runs, key=lambda r: 0 if r[0] <= mid <= r[-1] else min(abs(r[0] - mid), abs(r[-1] - mid)))
+    return int(run[0]), int(run[-1]) + 1
+
+
+def layout(words, font, mask, lh):
+    """[(line, centre x, centre y)] that fits the mask at this size, or None."""
+    h = mask.shape[0]
+    ys = np.nonzero(mask.any(axis=1))[0]
+    if not len(ys):
+        return None
+    mid = (ys[0] + ys[-1]) / 2
+    for k in range(1, max(1, h // lh) + 1):
+        top = mid - k * lh / 2
+        bands = [spans(mask, top + i * lh, lh) for i in range(k)]
+        if any(b is None for b in bands):
+            continue
+        lines, cur, i = [], "", 0
+        ok = True
+        for wd in words:
+            trial = cur + wd
+            if cur.strip() and font.getlength(trial.strip()) > bands[i][1] - bands[i][0]:
+                lines.append(cur.strip())
+                i += 1
+                if i >= k:
+                    ok = False
+                    break
+                cur = wd.lstrip()
+                if font.getlength(cur) > bands[i][1] - bands[i][0]:
+                    ok = False
+                    break
+            else:
+                cur = trial
+        if ok and cur.strip():
+            if font.getlength(cur.strip()) > bands[i][1] - bands[i][0]:
+                continue
+            lines.append(cur.strip())
+        if not ok or not lines:
+            continue
+        # centre the lines actually used
+        top = mid - len(lines) * lh / 2
+        out = []
+        for j, ln in enumerate(lines):
+            b = spans(mask, top + j * lh, lh) or bands[j]
+            out.append((ln, (b[0] + b[1]) / 2, top + lh * (j + 0.5)))
+        return out
+    return None
+
+
+def font_at(font_path, size):
+    from PIL import ImageFont
+
+    return ImageFont.truetype(font_path, size, layout_engine=ImageFont.Layout.RAQM)
+
+
+def line_height(size):
+    return int(size * 1.4)  # Thai needs room above and below for its marks
+
+
+def best_size(text, mask, font_path, minsize, maxsize):
+    """The largest size whose lines fit the room, or 0 when none down to minsize."""
+    words = thai_words(text)
+    for size in range(maxsize, minsize - 1, -1):
+        if layout(words, font_at(font_path, size), mask, line_height(size)):
+            return size
+    return 0
+
+
+def set_lines(pil, x0, y0, mask, text, size, colour, outline, font_path):
+    from PIL import ImageDraw
+
+    font = font_at(font_path, size)
+    lh = line_height(size)
+    placed = layout(thai_words(text), font, mask, lh)
+    if not placed:  # too long even small: spread over the room's width, run over a little
+        h, w = mask.shape
+        lines = wrap(thai_words(text), font, max(w, 40))
+        top = h / 2 - len(lines) * lh / 2
+        placed = [(ln, w / 2, top + lh * (j + 0.5)) for j, ln in enumerate(lines)]
+        outline = True
+    draw = ImageDraw.Draw(pil)
+    stroke = max(2, size // 6) if outline else 0
+    for ln, cx, cy in placed:
+        draw.text(
+            (x0 + cx, y0 + cy), ln, font=font, fill=colour, anchor="mm",
+            stroke_width=stroke, stroke_fill=(255, 255, 255) if colour[0] < 128 else (0, 0, 0),
+        )  # fmt: skip
 
 
 def wrap(words, font, width):
@@ -450,50 +650,27 @@ def wrap(words, font, width):
     return lines
 
 
-def fit(text, font_path, width, height, minsize):
-    """(font, lines, line height): the largest size whose lines fit the box."""
-    from PIL import ImageFont
-
-    words = thai_words(text)
-    hi = max(minsize, min(int(height * 0.9), 64))
-    best = None
-    for size in range(hi, minsize - 1, -1):
-        font = ImageFont.truetype(font_path, size, layout_engine=ImageFont.Layout.RAQM)
-        lines = wrap(words, font, width)
-        lh = int(size * 1.45)  # Thai needs room above and below for its marks
-        if len(lines) * lh <= height and all(font.getlength(ln) <= width for ln in lines):
-            return font, lines, lh
-        best = (font, lines, lh)
-    return best
-
-
-def set_text(pil, area, text, colour, outline, font_path, minsize):
-    from PIL import ImageDraw
-
-    x1, y1, x2, y2 = area
-    w, h = max(8, x2 - x1), max(8, y2 - y1)
-    font, lines, lh = fit(text, font_path, w, h, minsize)
-    draw = ImageDraw.Draw(pil)
-    top = y1 + (h - len(lines) * lh) / 2
-    stroke = max(2, font.size // 7) if outline else 0
-    for i, ln in enumerate(lines):
-        cx, cy = (x1 + x2) / 2, top + lh * (i + 0.5)
-        draw.text(
-            (cx, cy), ln, font=font, fill=colour, anchor="mm",
-            stroke_width=stroke, stroke_fill=(255, 255, 255),
-        )  # fmt: skip
-
-
 def render(page, pieces, out_file, font_path, minsize):
-    """pieces: [(x1, y1, x2, y2, original, thai)]; empty Thai: left as it is."""
+    """pieces: [(x1, y1, x2, y2, original, thai)]; empty Thai: left as it is.
+
+    One letter size for the whole page, as a printed comic has: each bubble's
+    largest fitting size is worked out, then all are held to a little over the
+    page's middle size (a short "Oh!" is not set huge); a bubble that cannot
+    take that size keeps its own smaller one."""
     from PIL import Image
 
     img = np.array(Image.open(page).convert("RGB"))
     todo = [(*p[:5], printable(p[5])) for p in pieces if printable(p[5])]
-    kinds = [wipe(img, p[:4]) for p in todo]  # wipe all first: one bubble's room sees no letters
+    kinds = [wipe(img, p[:4]) for p in todo]
     pil = Image.fromarray(img)
-    for p, (kind, colour, outline) in zip(todo, kinds, strict=True):
-        set_text(pil, room(img, p[:4], kind), p[5], colour, outline, font_path, minsize)
+    maxsize = max(minsize, min(int(img.shape[0] / 44), 60))  # printed comics: about 1/50 of the page
+    rooms = [k[3] for k in kinds]
+    sizes = [best_size(p[5], r[2], font_path, minsize, maxsize) for p, r in zip(todo, rooms, strict=True)]
+    fitted = sorted(s for s in sizes if s)
+    page_size = fitted[len(fitted) // 2] if fitted else minsize
+    cap = max(minsize, int(page_size * 1.1))
+    for p, (_kind, colour, outline, _room), (x0, y0, mask), s in zip(todo, kinds, rooms, sizes, strict=True):
+        set_lines(pil, x0, y0, mask, p[5], min(s, cap) if s else minsize, colour, outline, font_path)
     if out_file.suffix.lower() in (".jpg", ".jpeg"):
         pil.save(out_file, quality=92)
     else:
@@ -536,16 +713,19 @@ def write_cbz(out, files, name):
 
 
 def font_file(src):
-    want = os.environ.get("FONT", "").strip()
-    if want:
-        for p in (pathlib.Path(src) / want, pathlib.Path(want).expanduser()):
-            if p.is_file() and p.suffix.lower() in (".ttf", ".otf"):
-                return str(p)
-        fail(f"FONT not found (push the .ttf/.otf into the project): {want}")
-    for p in FONTS:
-        if pathlib.Path(p).is_file():
-            return p
-    fail("no Thai font: sudo apt install fonts-noto-core fonts-thai-tlwg")
+    want = os.environ.get("FONT", "").strip() or "sarabun"
+    if want.lower() in FONT_NAMES:
+        p = FONT_DIR / FONT_NAMES[want.lower()]
+        if p.is_file():
+            return str(p)
+        if pathlib.Path(FALLBACK_FONT).is_file():
+            print(f"font {p.name} missing (run ai-setup): using Waree", flush=True)
+            return FALLBACK_FONT
+        fail("no Thai font: run ai-setup")
+    for p in (pathlib.Path(src) / want, pathlib.Path(want).expanduser()):
+        if p.is_file() and p.suffix.lower() in (".ttf", ".otf"):
+            return str(p)
+    fail(f"FONT: {', '.join(FONT_NAMES)}, or a .ttf/.otf pushed into the project: {want}")
 
 
 def manga(src, out):

@@ -287,7 +287,8 @@
 #                                          translated into Thai and set back in the bubbles:
 #                                          <name>_th.<ext>, <project>_th.cbz, reader.html and
 #                                          manga.txt (edit its Thai, push it back, run again).
-#                                          FROM=ja|en|zh|ko, SFX=1, FONT=, MINSIZE=14, VL=2b|4b|8b
+#                                          FROM=ja|en|zh|ko, SFX=1, FONT=sarabun|mali|itim|kanit,
+#                                          MINSIZE=14, LLM=qwen, VL=2b|4b|8b
 #   prod animate <project> [job-name] [KEY=VALUE...] [--first|--night|--at HH:MM]
 #                                          a 2D animation from the pushed numbered drawings
 #                                          (frame1.png, frame2.png ...): job <project>/animate
