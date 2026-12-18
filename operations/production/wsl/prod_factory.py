@@ -16,7 +16,8 @@ factory's own defaults (clips without burned subtitles, so captions can draw
 them) are used unless you give that step's setting yourself.
   SKIP=step,step   steps to leave out (a main step left out sends its input on)
 Files pushed with the videos (a script <name>.txt, a music track) reach every
-step, as with prod ai autoedit.
+step, as with prod ai autoedit. A picture factory (ad) takes the pushed
+pictures; a pages.txt or a logo pushed with them reaches every step too.
 
 Output: the finished files, what the side steps made, qc.txt (the platform
 check of every finished file), steps.txt (time per step) and factory.txt (the
@@ -111,6 +112,26 @@ FACTORIES = {
             step("posttext", side=True, keep=POSTTEXT, note="post text for each clip"),
         ],
     },
+    "ad": {
+        "media": "image",
+        "does": "product photos into an ad set: the product in a new scene, a 4:5 post and a 9:16 "
+        "story with the headline, price and button in the brand kit, a moving 9:16 clip of each "
+        "scene for Reels and TikTok, post text for each platform",
+        "takes": "product photos; PROMPT='the scene' and the text as prod layout: TITLE, SUB, PRICE, "
+        "CTA (SIZE and ASPECT reach both product and layout, so give them per step: "
+        "LAYOUT_SIZE=post, PRODUCT_ASPECT=1:1)",
+        "steps": [
+            step("product", makes="{s}_scene_*.png", env={"ASPECT": "4:5", "SIZE": "0.45"},
+                 note="the product in a new scene drawn around it (its own pixels kept), "
+                 "small enough to leave the top for the text"),
+            step("motion", side=True, keep=("{s}_*.mp4",), env={"MOVE": "push", "ASPECT": "9:16"},
+                 note="each scene as a moving 9:16 clip (Reels, TikTok)"),
+            step("layout", makes="{s}_*.jpg", env={"SIZE": "post,story"},
+                 note="a 4:5 post and a 9:16 story with the text and the brand kit"),
+            step("posttext", side=True, keep=POSTTEXT, env={"BRIEF": "{TITLE}. {SUB}. {PRICE}. {CTA}"},
+                 note="post text for each design, told the headline, price and button"),
+        ],
+    },
     "podcast": {
         "media": "video,audio",
         "does": "a podcast episode cleaned and written up: studio sound at podcast loudness, "
@@ -158,7 +179,17 @@ def step_env(s, steps):
             del env[key]
     for key, value in s["env"].items():  # the factory's default, unless the job set it
         if key not in os.environ:
-            env[key] = value
+            if (
+                "{" in value
+            ):  # made from the job's settings: posttext is told the ad's text
+                parts = re.split(r"(\{\w+\})", value)
+                said = [
+                    os.environ.get(x[1:-1], "").replace("|", " ").strip()
+                    for x in parts[1::2]
+                ]
+                value = ". ".join(" ".join(x.split()) for x in said if x.strip())
+            if value:
+                env[key] = value
     own = f"{s['tool'].upper()}_"
     for key, value in os.environ.items():
         if key.startswith(own):
@@ -211,7 +242,10 @@ def factory(src, out):
 
     src, out = pathlib.Path(src), pathlib.Path(out)
     name, steps = recipe()
-    media = VIDEO | (AUDIO if "audio" in FACTORIES[name]["media"] else set())
+    kinds = FACTORIES[name]["media"].split(",")
+    media = set().union(
+        *({"video": VIDEO, "audio": AUDIO, "image": IMAGE}[k] for k in kinds)
+    )
     pushed = inputs(
         src, media
     )  # ONLY= picks among the pushed files, here and nowhere after
@@ -220,7 +254,8 @@ def factory(src, out):
         # never a video (one that ONLY left out, an earlier result): it could take a step's input name.
         # An edited <name>.srt goes along: captions uses it while the clip keeps that name.
         extras = [p for p in sorted(src.iterdir()) if p.is_file() and not p.name.startswith((".", "_"))
-                  and p not in pushed and p.suffix.lower() not in VIDEO]  # fmt: skip
+                  and p not in pushed and p.suffix.lower() not in VIDEO
+                  and not (p.suffix.lower() in IMAGE and "image" in kinds)]  # fmt: skip
     same = sorted({p.stem for p in pushed if sum(q.stem == p.stem for q in pushed) > 1})
     if same:  # episode.mp4 and episode.wav would be one file in the chain
         fail(
@@ -384,7 +419,7 @@ SHAPES = (("9x16", 9 / 16), ("4x5", 4 / 5), ("1x1", 1.0), ("16x9", 16 / 9))
 
 
 def shape_of(f):
-    """9x16 / 4x5 / 1x1 / 16x9 when a video has that shape, else ''."""
+    """9x16 / 4x5 / 1x1 / 16x9 when a video or picture has that shape, else ''."""
     r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                         "stream=width,height", "-of", "csv=p=0", str(f)],
                        capture_output=True, text=True, check=False)  # fmt: skip
@@ -408,7 +443,7 @@ def final_names(current, origin, factory_name):
         for i, stem in enumerate(sorted(stems), 1):
             f = current[stem]
             base = f"{source}_{i:02d}" if len(stems) > 1 else source
-            shape = shape_of(f) if f.suffix.lower() in VIDEO else ""
+            shape = shape_of(f) if f.suffix.lower() in VIDEO | IMAGE else ""
             name, n = f"{base}_{shape or factory_name}{f.suffix.lower()}", 2
             while name.lower() in used:  # another source already took it
                 name, n = f"{base}-{n}_{shape or factory_name}{f.suffix.lower()}", n + 1

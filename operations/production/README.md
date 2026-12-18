@@ -294,6 +294,11 @@ any job):
 | `short` | studio, clips (no burned subtitles), jumpcut, captions, posttext | 9:16 clips ready to post, with post text |
 | `repurpose` | article and thumb on the whole video, then the `short` steps | clips, a blog article, a newsletter, thumbnails |
 | `podcast` | studio at -16 LUFS, subs, article | the cleaned episode, subtitles, show notes |
+| `ad` | product (4:5 scene), motion (9:16 push, side), layout (post and story), posttext | from product photos: ad posts and stories with the headline, price and button, a moving clip of each scene, post text |
+
+`prod factory ad shop PROMPT='on a marble counter, morning light' TITLE='ผงรสส้ม|ดื่มง่าย' PRICE='199.-'
+CTA='สั่งซื้อ LINE @shop'` makes two scenes per photo, each as a post and a story. `SIZE` and
+`ASPECT` mean different things to product and layout, so give them per step (`LAYOUT_SIZE=post,square`).
 
 - A main step takes what the step before made; one that makes several files
   (clips) sends them all on. A side step (article, posttext, thumb, subs)
