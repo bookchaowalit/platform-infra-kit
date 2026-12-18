@@ -370,7 +370,8 @@ def wipe(img, box):
     import cv2
 
     x1, y1, x2, y2 = box
-    pad = 3
+    # the model's boxes run tight: take a margin (a bubble is still only wiped inside its outline)
+    pad = max(6, int(0.12 * min(x2 - x1, y2 - y1)))
     X1, Y1 = max(0, x1 - pad), max(0, y1 - pad)
     X2, Y2 = min(img.shape[1], x2 + pad), min(img.shape[0], y2 + pad)
     crop = img[Y1:Y2, X1:X2]
