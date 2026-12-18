@@ -1247,7 +1247,9 @@ def layout(src, out):
             "TEXT_POS", "auto", ("auto", "top", "bottom", "left", "right")
         ),
         "align": env_choice("ALIGN", "auto", ("auto", "left", "center")),
-        "accent": None if os.environ.get("ACCENT", "").strip().lower() == "first" else env_colour("ACCENT"),
+        "accent": None
+        if os.environ.get("ACCENT", "").strip().lower() == "first"
+        else env_colour("ACCENT"),
         "bg": env_colour("BG"),
         "colour": env_colour("COLOR") or colour,
         "logo": logo,
@@ -1261,8 +1263,13 @@ def layout(src, out):
             p["palette"] = palette(img)
             p["focus"] = focus_point(img) if not cut else ((0.5, 0.5), None)
     ctx["project_palette"] = next((p["palette"] for p in pages if p.get("image")), None)
-    if os.environ.get("ACCENT", "").strip().lower() == "first" and ctx["project_palette"]:
-        ctx["accent"] = ctx["project_palette"][0]  # one price and button colour for the series
+    if (
+        os.environ.get("ACCENT", "").strip().lower() == "first"
+        and ctx["project_palette"]
+    ):
+        # one price and button colour for the series, from the first picture by name (as prod ai grade MATCH=first)
+        first = min((p for p in pages if p.get("image")), key=lambda p: p["image"].name)
+        ctx["accent"] = first["palette"][0]
 
     report = [
         f"layout: {len(pages)} page(s){' (carousel)' if carousel else ''}, sizes {', '.join(s[0] for s in size_list)}",

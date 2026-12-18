@@ -516,6 +516,23 @@ class GraphicTest(unittest.TestCase):
             self.go({"FACTORY": "graphic"}, tools=tools, shape=self.shape)
         self.assertEqual(tools.calls, [])
 
+    def test_one_picture_leaves_grade_out(self):
+        (self.src / "b.jpg").unlink()
+        tools = self.go({"FACTORY": "graphic"}, shape=self.shape)
+        self.assertEqual(tools.calls[0][0], "layout")
+
+    def test_one_picture_with_a_look_is_graded(self):
+        (self.src / "b.jpg").unlink()
+        tools = self.go({"FACTORY": "graphic", "GRADE_LUT": "film"}, shape=self.shape)
+        self.assertEqual(tools.calls[0][0], "grade")
+
+    def test_a_picture_named_like_a_step_stops_before_any_work(self):
+        (self.src / "b.jpg").rename(self.src / "layout.jpg")
+        tools = FakeTools()
+        with self.assertRaises(SystemExit):
+            self.go({"FACTORY": "graphic"}, tools=tools, shape=self.shape)
+        self.assertEqual(tools.calls, [])
+
     def test_carousel_is_refused(self):
         with self.assertRaises(SystemExit):
             self.go({"FACTORY": "graphic", "CAROUSEL": "1"}, shape=self.shape)

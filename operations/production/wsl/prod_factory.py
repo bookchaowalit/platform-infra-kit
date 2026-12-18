@@ -58,6 +58,7 @@ def step(
     note="",
     needs=None,
     follows=(),
+    least=1,
 ):
     """One step of a recipe. makes: the file names it makes for an input <s>
     (a glob; several matches = several files go on). side: its results are
@@ -72,7 +73,7 @@ def step(
     it is still the whole recording."""
     return {"tool": tool, "makes": makes, "side": side, "on": on, "keep": list(keep),
             "env": dict(env or {}), "optional": optional or bool(needs), "note": note,
-            "needs": needs, "follows": tuple(follows)}  # fmt: skip
+            "needs": needs, "follows": tuple(follows), "least": least}  # fmt: skip
 
 
 ARTICLE = (
@@ -159,7 +160,7 @@ FACTORIES = {
         "colours matched to the first, a 4:5 post and a 9:16 story of each with the headline, price "
         "and button in the brand kit, post text for each platform",
         "takes": "pictures for a campaign or a feed; TITLE, SUB, PRICE, CTA as prod layout (one text "
-        "for every picture). GRADE_LUT=film adds a look; GRADE_MATCH=0 leaves the colours alone. A "
+        "for every picture). GRADE_LUT=film adds a look; SKIP=grade leaves the colours alone. A "
         "carousel: run prod layout CAROUSEL=1 on the graded pictures",
         "refuse": {
             "pages.txt": "every picture gets TITLE, SUB, PRICE and CTA (prod layout takes a pages.txt)",
@@ -168,7 +169,7 @@ FACTORIES = {
         },
         "most": ("grade", None, 1, {"layout": 30}),
         "steps": [
-            step("grade", makes="{s}_graded.*", optional=True, env={"MATCH": "first", "STRENGTH": "0.7"},
+            step("grade", makes="{s}_graded.*", optional=True, least=2, env={"MATCH": "first", "STRENGTH": "0.7"},
                  note="colours matched to the first picture, so the set looks like one series"),
             step("layout", makes="{s}_*.*", env={"SIZE": "post,story", "ACCENT": "first"}, keep=("print/{s}_*",),
                  note="a 4:5 post and a 9:16 story with the text, one price and button colour"),
@@ -393,6 +394,14 @@ def factory(src, out):
     ends = sorted({m.group(1) for x in steps if x["tool"] in LEAVES_OUT_OWN and x["makes"]
                    for m in [re.fullmatch(r"\{s\}(_[a-z]+)\.[\w*]+", x["makes"])] if m})  # fmt: skip
     looks = sorted(q.name for q in pushed if q.stem.endswith(tuple(ends)))
+    own = sorted(q.name for q in pushed if safe[q] in {x["tool"] for x in steps})
+    if own:  # layout.jpg: layout_sheet.jpg would look like one of its designs
+        fail(
+            "a file is named like a step ("
+            + ", ".join(x["tool"] for x in steps)
+            + "), rename it: "
+            + ", ".join(own)
+        )
     if looks:  # screen leaves out a login_screen.mp4: it takes it for its own result
         fail(
             f"a name ends like a step's result ({', '.join(ends)}), rename it: "
@@ -425,6 +434,15 @@ def factory(src, out):
                 {safe[q]: q for q in pushed} if st["on"] == "input" else dict(current)
             )
             cues = {}
+            if len(items) < st["least"] and not step_env(st, steps).get(
+                "LUT"
+            ):  # one picture: nothing to match it to
+                print(f"\n== {tool}: needs {st['least']} files, left out", flush=True)
+                log.append((tool, 0.0, 0))
+                record.append(
+                    {"step": tool, "side": st["side"], "settings": {}, "left out": True}
+                )
+                continue
             if st[
                 "needs"
             ]:  # only the files pushed with their cue file (or all, with a shared one)
