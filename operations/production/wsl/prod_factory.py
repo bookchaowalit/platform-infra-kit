@@ -194,11 +194,7 @@ def step_env(s, steps):
                 parts = re.split(r"(\{[\w|]+\})", value)
                 said = [  # {LAYOUT_PRICE|PRICE}: the first one the job set
                     next(
-                        (
-                            os.environ[k]
-                            for k in x[1:-1].split("|")
-                            if os.environ.get(k)
-                        ),
+                        (os.environ[k] for k in x[1:-1].split("|") if k in os.environ),
                         "",
                     )
                     .replace("|", " ")
@@ -402,9 +398,11 @@ def factory(src, out):
         moved = {}
         for f in kept:  # a side file made for a finished one takes its short name
             new = out / renamed(f.name, names)
-            shape = shape_of(f) if new == f and f.suffix.lower() in VIDEO else ""
-            if shape and not f.stem.endswith(f"_{shape}"):  # a clip prod post can find
-                new = f.with_name(f"{f.stem}_{shape}{f.suffix}")
+            shape = shape_of(f) if f.suffix.lower() in VIDEO else ""
+            if shape and not new.stem.endswith(
+                f"_{shape}"
+            ):  # a clip prod post can find
+                new = new.with_name(f"{new.stem}_{shape}{new.suffix}")
             if new != f and not new.exists():
                 f.rename(new)
                 moved[f.name] = new.name

@@ -409,6 +409,15 @@ class AdTest(unittest.TestCase):
         st = next(s for s in steps if s["tool"] == "posttext")
         with mock.patch.dict(os.environ, {"PRICE": "390.-", "LAYOUT_PRICE": "290.-"}):
             self.assertEqual(pf.step_env(st, steps)["BRIEF"], "290.-")
+        with mock.patch.dict(os.environ, {"PRICE": "390.-", "LAYOUT_PRICE": ""}):
+            self.assertNotIn(
+                "BRIEF", pf.step_env(st, steps)
+            )  # no price on the picture, none in the text
+
+    def test_clips_keep_their_shape_when_layout_is_skipped(self):
+        self.go({"FACTORY": "ad", "SKIP": "layout"}, shape=self.shape)
+        made = {p.name for p in self.out.iterdir()}
+        self.assertTrue(any(n.endswith("_push_9x16.mp4") for n in made), made)
 
 
 class RecipeTest(unittest.TestCase):
