@@ -67,6 +67,8 @@ mail, admin pages), use the owner's real Chrome: the Claude in Chrome tools
 (`mcp__claude-in-chrome__*`). If the browser a task needs is not connected,
 say so and ask before using another one. Safari needs Develop > Allow Remote
 Automation turned on.
+Read a page's text before taking a screenshot when the tools can. These tools
+drive the browser only, not other apps on the screen.
 
 ## Media production (render on WSL, review on this Mac)
 
