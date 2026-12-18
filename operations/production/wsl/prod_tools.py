@@ -677,11 +677,9 @@ def registry():
             entry["howto"] = name
             entry["settings"] = g[name].get("keys") or {}
             entry["defaults"] = g[name].get("defaults") or {}
-        elif (
-            base in g
-        ):  # lora-cloud: the same work as lora; its settings differ, so only the title
-            entry["title"] = f"{g[base].get('title')} (บน fal.ai)"
-            entry["howto"] = base
+        elif base in g:
+            # lora-cloud: lora's guide is the GPU (SDXL) way, not fal.ai's (FLUX): only a title
+            entry["title"] = f"{g[base].get('title')} (บน fal.ai, FLUX)"
         out.append(entry)
     order = ["video", "image", "audio", "3d", "text", "delivery"]
     return sorted(out, key=lambda e: (order.index(e["area"]), e["name"]))
