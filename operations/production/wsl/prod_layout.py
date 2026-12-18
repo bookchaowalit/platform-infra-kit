@@ -1269,7 +1269,11 @@ def layout(src, out):
     ):
         # one price and button colour for the series, from the first picture by name (as prod ai grade MATCH=first)
         first = min((p for p in pages if p.get("image")), key=lambda p: p["image"].name)
-        ctx["accent"] = first["palette"][0]
+        ctx["accent"] = first["palette"][0] or (
+            242,
+            183,
+            5,
+        )  # a grey first picture: the default, for all
 
     report = [
         f"layout: {len(pages)} page(s){' (carousel)' if carousel else ''}, sizes {', '.join(s[0] for s in size_list)}",

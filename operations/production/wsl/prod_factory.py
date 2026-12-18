@@ -400,9 +400,12 @@ def factory(src, out):
     ends = sorted({m.group(1) for x in steps if x["tool"] in LEAVES_OUT_OWN and x["makes"]
                    for m in [re.fullmatch(r"\{s\}(_[a-z]+)\.[\w*]+", x["makes"])] if m})  # fmt: skip
     looks = sorted(q.name for q in pushed if q.stem.endswith(tuple(ends)))
-    own = sorted(
-        q.name for q in pushed if safe[q] in {x["tool"] for x in steps} & SHEET_TOOLS
-    )
+    early = []  # the steps a pushed name can reach unchanged
+    for x in steps:
+        early.append(x["tool"])
+        if not x["side"] and not x["optional"]:
+            break
+    own = sorted(q.name for q in pushed if safe[q] in set(early) & SHEET_TOOLS)
     if own:  # layout.jpg: layout_sheet.jpg would look like one of its designs
         fail(
             "a file is named like a step ("
@@ -442,8 +445,11 @@ def factory(src, out):
                 {safe[q]: q for q in pushed} if st["on"] == "input" else dict(current)
             )
             cues = {}
-            if len(items) < st["least"] and not step_env(st, steps).get(
-                "LUT"
+            first_only = step_env(st, steps).get("MATCH", "").strip() == "first"
+            if (
+                len(items) < st["least"]
+                and first_only
+                and not step_env(st, steps).get("LUT")
             ):  # one picture: nothing to match it to
                 print(f"\n== {tool}: needs {st['least']} files, left out", flush=True)
                 log.append((tool, 0.0, 0))
@@ -516,10 +522,10 @@ def factory(src, out):
             for stem, f in items.items():  # last: the step's input wins any name
                 link(f, step_in / f"{stem}{f.suffix.lower()}")
             env = step_env(st, steps)
-            if (
-                len(items) < st["least"]
-            ):  # one picture with a look: the look alone, nothing to match
-                env.pop("MATCH", None)
+            if len(items) < st["least"] and env.get("MATCH", "").strip() == "first":
+                env.pop(
+                    "MATCH", None
+                )  # one picture with a look: the look alone, nothing to match
             env.pop("ONLY", None)
             t0 = time.time()
             code, _ = run(tool, step_in, step_out, env)

@@ -444,6 +444,11 @@ class AdTest(unittest.TestCase):
             self.go({"FACTORY": "ad"}, tools=tools, shape=self.shape)
         self.assertEqual(tools.calls, [])
 
+    def test_a_product_named_layout_is_fine(self):
+        (self.src / "bottle.png").rename(self.src / "layout.png")
+        tools = self.go({"FACTORY": "ad"}, shape=self.shape)
+        self.assertEqual(tools.calls[0][0], "product")
+
     def test_pages_and_carousel_are_refused(self):
         (self.src / "pages.txt").write_text("title: x")
         with self.assertRaises(SystemExit):
@@ -539,6 +544,13 @@ class GraphicTest(unittest.TestCase):
             {"FACTORY": "graphic", "GRADE_LUT": "film"}, tools=run, shape=self.shape
         )
         self.assertEqual(seen[0], ("grade", None, "film"))
+
+    def test_one_picture_keeps_its_own_reference(self):
+        (self.src / "b.jpg").unlink()
+        tools = self.go(
+            {"FACTORY": "graphic", "GRADE_MATCH": "ref.jpg"}, shape=self.shape
+        )
+        self.assertEqual(tools.calls[0][0], "grade")
 
     def test_a_graded_name_stops_before_any_work(self):
         (self.src / "b.jpg").rename(self.src / "b_graded.jpg")
