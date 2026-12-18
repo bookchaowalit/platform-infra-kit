@@ -555,6 +555,20 @@ class DemoTest(unittest.TestCase):
         posttext = next(c for c in tools.calls if c[0] == "posttext")
         self.assertNotIn("ui_screen.txt", posttext[1])
 
+    def test_screen_makes_16x9_and_a_vtt_follows(self):
+        (self.src / "app.vtt").write_text("WEBVTT\n")
+        tools = self.go({"FACTORY": "demo"}, shape="16x9")
+        self.assertEqual(tools.calls[0][2]["ASPECT"], "16:9")
+        captions = next(c for c in tools.calls if c[0] == "captions")
+        self.assertIn("app_screen.vtt", captions[1])
+
+    def test_cards_reach_only_uipop(self):
+        (self.src / "app_ui.txt").write_text("0.5-2 notify App | hi")
+        tools = self.go({"FACTORY": "demo", "SKIP": "screen,captions"}, shape="16x9")
+        for c in tools.calls:
+            if c[0] not in ("uipop", "qc"):
+                self.assertNotIn("app_ui.txt", c[1], c[0])
+
     def test_ui_txt_is_not_a_script(self):
         (self.src / "app.mp4").rename(self.src / "ui.mp4")
         (self.src / "ui.txt").write_text("0.5-2 notify App | hi")

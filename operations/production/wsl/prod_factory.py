@@ -162,12 +162,12 @@ FACTORIES = {
         "(prod howto uipop) and a BRIEF='app, what it does, link' help; SCREEN_ASPECT=9:16 makes a "
         "Reel that follows the action",
         "steps": [
-            step("screen", makes="{s}_screen.mp4", follows=("_zooms.txt",), note="zooms at clicks and typing, the pointer redrawn, a background"),
+            step("screen", makes="{s}_screen.mp4", follows=("_zooms.txt",), env={"ASPECT": "16:9"}, note="zooms at clicks and typing, the pointer redrawn, a background"),
             step("uipop", makes="{s}_ui.mp4", needs=("_ui.txt", "ui.txt"),
                  note="phone-style cards at the times in <name>_ui.txt (left out without one)"),
-            step("captions", makes="{s}_captions.mp4", optional=True, follows=(".srt",),
+            step("captions", makes="{s}_captions.mp4", optional=True, follows=(".srt", ".vtt"),
                  note="captions where someone speaks (a silent recording goes on as it is)"),
-            step("posttext", side=True, keep=POSTTEXT, follows=(".srt",), note="post text for each platform"),
+            step("posttext", side=True, keep=POSTTEXT, follows=(".srt", ".vtt"), note="post text for each platform"),
             step("thumb", side=True, keep=("{s}_thumb[0-9].jpg", "{s}_thumbs.txt"),
                  note="YouTube thumbnails from the best frames"),
         ],
@@ -332,9 +332,17 @@ def factory(src, out):
             refused, "0"
         ) not in ("", "0"):
             fail(f"{name} does not take {refused}: {why}")
-    cue_files = {
-        x["needs"][1] for x in FACTORIES[name]["steps"] if x["needs"]
-    }  # ui.txt is cards, not what is said
+    cues_of = [
+        x["needs"] for x in FACTORIES[name]["steps"] if x["needs"]
+    ]  # cards, not what is said
+    cue_files = {shared for _, shared in cues_of}
+    cue_ends = tuple(suffix for suffix, _ in cues_of)
+    if cues_of:  # only the step that needs them gets them, under the names in the chain
+        extras = [
+            e
+            for e in extras
+            if e.name not in cue_files and not e.name.endswith(cue_ends)
+        ]
     scripts = {
         e.stem: e
         for e in extras
