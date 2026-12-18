@@ -573,7 +573,8 @@ GUIDES = {
         "keys": {
             "FACTORY": "สูตร: short (คลิปสั้นพร้อมโพสต์), repurpose (คลิป บทความ จดหมายข่าว ปก), "
             "podcast (เสียงสะอาด ซับ บันทึกรายการ), ad (รูปสินค้าเป็นโพสต์ สตอรี่ และคลิปขยับ "
-            "พร้อมราคาและปุ่ม ใส่ PROMPT, TITLE, PRICE, CTA); ดูทุกสูตรด้วย prod factory list",
+            "พร้อมราคาและปุ่ม ใส่ PROMPT, TITLE, PRICE, CTA), demo (วิดีโออัดหน้าจอโปรแกรมเป็นเดโมพร้อมซูม "
+            "การ์ดแจ้งเตือน ซับ ข้อความโพสต์ และปก); ดูทุกสูตรด้วย prod factory list",
             "SKIP": "ขั้นที่ไม่เอา เช่น studio,jumpcut",
             "<STEP>_<KEY>": "ค่าของขั้นเดียว เช่น CLIPS_CLIPS=5 หรือ CAPTIONS_STYLE=pop",
         },

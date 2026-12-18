@@ -78,6 +78,8 @@ class FakeTools:
                     f"{s}_cutout.png",
                 ],
                 "motion": [f"{s}_push.mp4", f"{s}_depth.png"],
+                "screen": [f"{s}_screen.mp4", f"{s}_zooms.txt", f"{s}_check.jpg"],
+                "uipop": [f"{s}_ui.mp4", f"{s}_check.jpg"],
                 "layout": [
                     f"{s}_post.jpg",
                     f"{s}_story.jpg",
@@ -463,6 +465,54 @@ class AdTest(unittest.TestCase):
         self.go({"FACTORY": "ad", "SKIP": "layout"}, shape=self.shape)
         made = {p.name for p in self.out.iterdir()}
         self.assertTrue(any(n.endswith("_push_9x16.mp4") for n in made), made)
+
+
+class DemoTest(unittest.TestCase):
+    tearDown, go = FactoryTest.tearDown, FactoryTest.go  # not its tests
+
+    def setUp(self):
+        FactoryTest.setUp(self)
+        (self.src / "talk.txt").unlink()
+        (self.src / "talk.mp4").rename(self.src / "app.mp4")
+
+    def test_demo_without_cards_leaves_uipop_out(self):
+        tools = self.go({"FACTORY": "demo"}, shape="16x9")
+        self.assertEqual(
+            [c[0] for c in tools.calls],
+            ["screen", "captions", "posttext", "thumb", "qc"],
+        )
+        made = {p.name for p in self.out.iterdir()}
+        self.assertIn("app_16x9.mp4", made)
+        self.assertIn("app_thumb1.jpg", made)
+        record = json.loads((self.out / "factory.txt").read_text())
+        self.assertTrue(record["steps"][1]["left out"])
+
+    def test_the_cards_follow_the_recording_under_its_new_name(self):
+        (self.src / "app_ui.txt").write_text("0.5-2 notify App | hi")
+        tools = self.go({"FACTORY": "demo"}, shape="16x9")
+        uipop = next(c for c in tools.calls if c[0] == "uipop")
+        self.assertIn("app_screen_ui.txt", uipop[1])
+        self.assertIn("app_screen.mp4", uipop[1])
+        captions = next(c for c in tools.calls if c[0] == "captions")
+        self.assertIn("app_screen_ui.mp4", captions[1])
+
+    def test_only_the_recordings_with_cards_get_them(self):
+        (self.src / "b.mp4").write_text("v")
+        (self.src / "app_ui.txt").write_text("0.5-2 notify App | hi")
+        tools = self.go({"FACTORY": "demo"}, shape="16x9")
+        uipop = next(c for c in tools.calls if c[0] == "uipop")
+        self.assertNotIn("b_screen.mp4", uipop[1])
+        captions = next(c for c in tools.calls if c[0] == "captions")
+        self.assertIn("b_screen.mp4", captions[1])  # it goes on as it was
+        self.assertIn("app_screen_ui.mp4", captions[1])
+
+    def test_a_shared_ui_txt_takes_every_recording(self):
+        (self.src / "b.mp4").write_text("v")
+        (self.src / "ui.txt").write_text("0.5-2 notify App | hi")
+        tools = self.go({"FACTORY": "demo"}, shape="16x9")
+        uipop = next(c for c in tools.calls if c[0] == "uipop")
+        self.assertIn("b_screen.mp4", uipop[1])
+        self.assertIn("app_screen.mp4", uipop[1])
 
 
 class RecipeTest(unittest.TestCase):
