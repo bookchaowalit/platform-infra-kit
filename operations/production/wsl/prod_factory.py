@@ -122,7 +122,7 @@ FACTORIES = {
         "does": "product photos into an ad set: the product in a new scene, a 4:5 post and a 9:16 "
         "story with the headline, price and button in the brand kit, a moving 9:16 clip of each "
         "scene for Reels and TikTok, post text for each platform",
-        "most": ("product", "COUNT", 2, 20),  # scenes; prod motion takes 20 pictures at most
+        "most": ("product", "COUNT", 2, 20, "motion"),  # scenes; prod motion takes 20 pictures at most
         "refuse": {
             "pages.txt": "each design gets TITLE, SUB, PRICE and CTA (prod layout takes a pages.txt)",
             "CAROUSEL": "one post and one story per scene (prod layout makes carousels)",
@@ -284,8 +284,10 @@ def factory(src, out):
             + ", ".join(p.name for p in pushed if p.stem in same)
         )
     most = FACTORIES[name].get("most")  # stop before hours of work, not after
-    if most:
-        tool, key, default, limit = most
+    if most and {most[0], most[4]} <= {
+        x["tool"] for x in steps
+    }:  # both run: one makes, one takes
+        tool, key, default, limit, _taker = most
         n = len(pushed) * int(
             os.environ.get(f"{tool.upper()}_{key}") or os.environ.get(key) or default
         )
