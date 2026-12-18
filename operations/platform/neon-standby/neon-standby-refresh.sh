@@ -45,7 +45,14 @@ for t in $targets; do
   # Light dumps (<stamp>.light.*) leave big tables out, e.g. knowledge store_versions: restore the
   # newest full dump instead, as the restore drill does (audit NEW-cloud-data-01). Only when no full
   # dump exists is the newest light one used, and the log says so.
+  # A target dumped light most weeks (BACKUP_DAYS + BACKUP_SKIP_DATA, e.g. knowledge) keeps its one
+  # full dump of the month in monthly/ after the 14-day daily copy expires: take that one before a
+  # light one, as restore-drill.sh does, so the standby keeps every table.
   manifest=$(find "$MIRROR/daily/$t" -name '*.manifest.tsv.age' ! -name '*.light.*' 2>/dev/null | sort | tail -n 1)
+  if [ -z "$manifest" ]; then
+    manifest=$(find "$MIRROR/monthly/$t" -name '*.manifest.tsv.age' ! -name '*.light.*' 2>/dev/null | sort | tail -n 1)
+    [ -n "$manifest" ] && log "INFO $t: newest daily dumps are light, restoring the monthly full $(basename "$manifest")"
+  fi
   if [ -z "$manifest" ]; then
     manifest=$(find "$MIRROR/daily/$t" -name '*.manifest.tsv.age' 2>/dev/null | sort | tail -n 1)
     [ -n "$manifest" ] && log "WARN $t: only light dumps in the mirror, restoring $(basename "$manifest")"
