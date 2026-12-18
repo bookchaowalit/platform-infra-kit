@@ -344,7 +344,6 @@ class AdTest(unittest.TestCase):
         for f in ("talk.mp4", "talk.txt"):
             (self.src / f).unlink()
         (self.src / "bottle.png").write_text("p")
-        (self.src / "pages.txt").write_text("title: x")
 
     @staticmethod
     def shape(f):
@@ -353,19 +352,17 @@ class AdTest(unittest.TestCase):
     def test_ad_makes_posts_stories_clips_and_post_text(self):
         tools = self.go({"FACTORY": "ad", "PROMPT": "on marble"}, shape=self.shape)
         self.assertEqual([c[0] for c in tools.calls],
-                         ["product", "motion", "layout", "posttext"] + ["qc"] * 4)  # fmt: skip
+                         ["product", "motion", "layout", "posttext"] + ["qc"] * 6)  # fmt: skip
         product, motion, layout = tools.calls[0], tools.calls[1], tools.calls[2]
         self.assertEqual(product[2]["ASPECT"], "4:5")
         self.assertEqual((motion[2]["ASPECT"], motion[2]["MOVE"]), ("9:16", "push"))
         self.assertEqual(layout[2]["SIZE"], "post,story")
-        self.assertIn("pages.txt", layout[1])  # text for the designs reaches the step
         self.assertEqual(
-            sorted(layout[1]),
-            ["bottle_scene_11.png", "bottle_scene_22.png", "pages.txt"],
+            sorted(layout[1]), ["bottle_scene_11.png", "bottle_scene_22.png"]
         )
         made = {p.name for p in self.out.iterdir()}
         for name in ("bottle_01_4x5.jpg", "bottle_02_9x16.jpg", "bottle_03_4x5.jpg", "bottle_04_9x16.jpg",
-                     "bottle_scene_11_push.mp4", "bottle_01_instagram.txt"):  # fmt: skip
+                     "bottle_scene_11_push_9x16.mp4", "bottle_01_instagram.txt"):  # fmt: skip
             self.assertIn(name, made)
         self.assertNotIn("bottle_scene_11_depth.png", made)
 
@@ -397,7 +394,21 @@ class AdTest(unittest.TestCase):
     def test_a_video_is_not_an_ad_input(self):
         (self.src / "talk.mp4").write_text("v")
         tools = self.go({"FACTORY": "ad"}, shape=self.shape)
-        self.assertEqual(tools.calls[0][1], ["bottle.png", "pages.txt"])
+        self.assertEqual(tools.calls[0][1], ["bottle.png"])
+
+    def test_pages_and_carousel_are_refused(self):
+        (self.src / "pages.txt").write_text("title: x")
+        with self.assertRaises(SystemExit):
+            self.go({"FACTORY": "ad"}, shape=self.shape)
+        (self.src / "pages.txt").unlink()
+        with self.assertRaises(SystemExit):
+            self.go({"FACTORY": "ad", "LAYOUT_CAROUSEL": "1"}, shape=self.shape)
+
+    def test_the_brief_takes_the_price_layout_got(self):
+        steps = pf.FACTORIES["ad"]["steps"]
+        st = next(s for s in steps if s["tool"] == "posttext")
+        with mock.patch.dict(os.environ, {"PRICE": "390.-", "LAYOUT_PRICE": "290.-"}):
+            self.assertEqual(pf.step_env(st, steps)["BRIEF"], "290.-")
 
 
 class RecipeTest(unittest.TestCase):

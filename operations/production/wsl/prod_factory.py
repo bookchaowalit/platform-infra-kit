@@ -16,8 +16,11 @@ factory's own defaults (clips without burned subtitles, so captions can draw
 them) are used unless you give that step's setting yourself.
   SKIP=step,step   steps to leave out (a main step left out sends its input on)
 Files pushed with the videos (a script <name>.txt, a music track) reach every
-step, as with prod ai autoedit. A picture factory (ad) takes the pushed
-pictures; a pages.txt or a logo pushed with them reaches every step too.
+step, as with prod ai autoedit. The ad factory takes every pushed picture as a
+product (ONLY= picks them); its text comes from TITLE, SUB, PRICE and CTA, not
+a pages.txt, and the logo from the brand kit (prod brand, BRAND=<name>).
+A video a side step keeps (ad: the moving clips) is checked by qc too, and
+named by its shape (<name>_9x16.mp4) so prod post can find it.
 
 Output: the finished files, what the side steps made, qc.txt (the platform
 check of every finished file), steps.txt (time per step) and factory.txt (the
@@ -117,6 +120,11 @@ FACTORIES = {
         "does": "product photos into an ad set: the product in a new scene, a 4:5 post and a 9:16 "
         "story with the headline, price and button in the brand kit, a moving 9:16 clip of each "
         "scene for Reels and TikTok, post text for each platform",
+        "refuse": {
+            "pages.txt": "each design gets TITLE, SUB, PRICE and CTA (prod layout takes a pages.txt)",
+            "CAROUSEL": "one post and one story per scene (prod layout makes carousels)",
+            "LAYOUT_CAROUSEL": "one post and one story per scene (prod layout makes carousels)",
+        },
         "takes": "product photos; PROMPT='the scene' and the text as prod layout: TITLE, SUB, PRICE, "
         "CTA (SIZE and ASPECT reach both product and layout, so give them per step: "
         "LAYOUT_SIZE=post, PRODUCT_ASPECT=1:1)",
@@ -128,7 +136,8 @@ FACTORIES = {
                  note="each scene as a moving 9:16 clip (Reels, TikTok)"),
             step("layout", makes="{s}_*.jpg", env={"SIZE": "post,story"},
                  note="a 4:5 post and a 9:16 story with the text and the brand kit"),
-            step("posttext", side=True, keep=POSTTEXT, env={"BRIEF": "{TITLE}. {SUB}. {PRICE}. {CTA}"},
+            step("posttext", side=True, keep=POSTTEXT,
+                 env={"BRIEF": "{LAYOUT_TITLE|TITLE}. {LAYOUT_SUB|SUB}. {LAYOUT_PRICE|PRICE}. {LAYOUT_CTA|CTA}"},
                  note="post text for each design, told the headline, price and button"),
         ],
     },
@@ -182,9 +191,18 @@ def step_env(s, steps):
             if (
                 "{" in value
             ):  # made from the job's settings: posttext is told the ad's text
-                parts = re.split(r"(\{\w+\})", value)
-                said = [
-                    os.environ.get(x[1:-1], "").replace("|", " ").strip()
+                parts = re.split(r"(\{[\w|]+\})", value)
+                said = [  # {LAYOUT_PRICE|PRICE}: the first one the job set
+                    next(
+                        (
+                            os.environ[k]
+                            for k in x[1:-1].split("|")
+                            if os.environ.get(k)
+                        ),
+                        "",
+                    )
+                    .replace("|", " ")
+                    .strip()
                     for x in parts[1::2]
                 ]
                 value = ". ".join(" ".join(x.split()) for x in said if x.strip())
@@ -262,6 +280,11 @@ def factory(src, out):
             "two files share a name, rename one: "
             + ", ".join(p.name for p in pushed if p.stem in same)
         )
+    for refused, why in FACTORIES[name].get("refuse", {}).items():
+        if (src.is_dir() and (src / refused).exists()) or os.environ.get(
+            refused, "0"
+        ) not in ("", "0"):
+            fail(f"{name} does not take {refused}: {why}")
     scripts = {e.stem: e for e in extras if e.suffix.lower() == ".txt"}
     print(f"factory {name}: {' -> '.join(x['tool'] for x in steps)}; "
           f"files: {', '.join(p.name for p in pushed)}", flush=True)  # fmt: skip
@@ -379,6 +402,9 @@ def factory(src, out):
         moved = {}
         for f in kept:  # a side file made for a finished one takes its short name
             new = out / renamed(f.name, names)
+            shape = shape_of(f) if new == f and f.suffix.lower() in VIDEO else ""
+            if shape and not f.stem.endswith(f"_{shape}"):  # a clip prod post can find
+                new = f.with_name(f"{f.stem}_{shape}{f.suffix}")
             if new != f and not new.exists():
                 f.rename(new)
                 moved[f.name] = new.name
@@ -393,7 +419,10 @@ def factory(src, out):
                 if fixed != text:
                     f.write_text(fixed, encoding="utf-8")
         report = []
-        for final in finals:
+        clips = [
+            out / moved.get(f.name, f.name) for f in kept if f.suffix.lower() in VIDEO
+        ]
+        for final in finals + clips:
             _code, text = run(
                 "qc", final, None, {k: v for k, v in os.environ.items() if k != "ONLY"}
             )
