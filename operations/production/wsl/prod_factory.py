@@ -56,15 +56,23 @@ def step(
     env=None,
     optional=False,
     note="",
+    needs=None,
+    follows=(),
 ):
     """One step of a recipe. makes: the file names it makes for an input <s>
     (a glob; several matches = several files go on). side: its results are
     kept, not sent on. on: current (the files of that moment) or input (the
     pushed files). keep: globs of files to keep in the result. env: the
     factory's defaults for this step. optional: when it makes nothing, the
-    input goes on (otherwise the factory stops)."""
+    input goes on (otherwise the factory stops). needs: (suffix, shared name):
+    the step runs only on the files pushed with a <name><suffix> (which goes
+    along under the file's name in the chain), or on all when the shared file
+    was pushed; the others go on as they were. follows: suffixes of pushed
+    files (<name>.srt) that go along under the file's name in the chain while
+    it is still the whole recording."""
     return {"tool": tool, "makes": makes, "side": side, "on": on, "keep": list(keep),
-            "env": dict(env or {}), "optional": optional, "note": note}  # fmt: skip
+            "env": dict(env or {}), "optional": optional or bool(needs), "note": note,
+            "needs": needs, "follows": tuple(follows)}  # fmt: skip
 
 
 ARTICLE = (
@@ -145,6 +153,25 @@ FACTORIES = {
                  note="post text for each design, told the headline, price and button"),
         ],
     },
+    "demo": {
+        "media": "video",
+        "does": "a screen recording of software into a finished demo: zooms where you click and "
+        "type, a bigger steadier pointer, the screen on a background, phone-style cards at the times "
+        "in <name>_ui.txt, captions where someone speaks, post text and YouTube thumbnails",
+        "takes": "a screen recording with the pointer in it; a <name>_ui.txt (or ui.txt) of cards "
+        "(prod howto uipop) and a BRIEF='app, what it does, link' help; SCREEN_ASPECT=9:16 makes a "
+        "Reel that follows the action",
+        "steps": [
+            step("screen", makes="{s}_screen.mp4", follows=("_zooms.txt",), env={"ASPECT": "16:9"}, note="zooms at clicks and typing, the pointer redrawn, a background"),
+            step("uipop", makes="{s}_ui.mp4", needs=("_ui.txt", "ui.txt"),
+                 note="phone-style cards at the times in <name>_ui.txt (left out without one)"),
+            step("captions", makes="{s}_captions.mp4", optional=True, follows=(".srt", ".vtt"),
+                 note="captions where someone speaks (a silent recording goes on as it is)"),
+            step("posttext", side=True, keep=POSTTEXT, follows=(".srt", ".vtt"), note="post text for each platform"),
+            step("thumb", side=True, keep=("{s}_thumb[0-9].jpg", "{s}_thumbs.txt"),
+                 note="YouTube thumbnails from the best frames"),
+        ],
+    },
     "podcast": {
         "media": "video,audio",
         "does": "a podcast episode cleaned and written up: studio sound at podcast loudness, "
@@ -159,6 +186,9 @@ FACTORIES = {
         ],
     },
 }  # fmt: skip
+
+
+LEAVES_OUT_OWN = {"screen"}  # tools that skip an input named like their result
 
 
 def fail(msg):
@@ -302,7 +332,22 @@ def factory(src, out):
             refused, "0"
         ) not in ("", "0"):
             fail(f"{name} does not take {refused}: {why}")
-    scripts = {e.stem: e for e in extras if e.suffix.lower() == ".txt"}
+    cues_of = [
+        x["needs"] for x in FACTORIES[name]["steps"] if x["needs"]
+    ]  # cards, not what is said
+    cue_files = {shared for _, shared in cues_of}
+    cue_ends = tuple(suffix for suffix, _ in cues_of)
+    if cues_of:  # only the step that needs them gets them, under the names in the chain
+        extras = [
+            e
+            for e in extras
+            if e.name not in cue_files and not e.name.endswith(cue_ends)
+        ]
+    scripts = {
+        e.stem: e
+        for e in extras
+        if e.suffix.lower() == ".txt" and e.name not in cue_files
+    }
     print(f"factory {name}: {' -> '.join(x['tool'] for x in steps)}; "
           f"files: {', '.join(p.name for p in pushed)}", flush=True)  # fmt: skip
     # a safe name in the chain: tools cut a name at its first dot (talk.v2.mp4 -> talk)
@@ -319,6 +364,15 @@ def factory(src, out):
         for b in safe.values()
         if b.startswith(a + "_")
     )
+    # screen leaves out a pushed <name>_screen.mp4, taking it for its own result
+    ends = sorted({m.group(1) for x in steps if x["tool"] in LEAVES_OUT_OWN and x["makes"]
+                   for m in [re.fullmatch(r"\{s\}(_[a-z]+)\.[\w*]+", x["makes"])] if m})  # fmt: skip
+    looks = sorted(q.name for q in pushed if q.stem.endswith(tuple(ends)))
+    if looks:  # screen leaves out a login_screen.mp4: it takes it for its own result
+        fail(
+            f"a name ends like a step's result ({', '.join(ends)}), rename it: "
+            + ", ".join(looks)
+        )
     if prefix:  # a step's results for bottle (bottle_*) would take bottle_blue's too
         fail(
             "one name starts another, rename one (bottle and bottle_blue -> bottle-red): "
@@ -334,6 +388,10 @@ def factory(src, out):
     )  # still a whole pushed video: its script fits it, not a clip of it
     log, record, kept = [], [], []
     source_file = {safe[q]: q.name for q in pushed}
+    pushed_stem = {
+        safe[q]: q.stem for q in pushed
+    }  # a cue file is named after the pushed file
+    folder = src if src.is_dir() else src.parent
     work = pathlib.Path(tempfile.mkdtemp(prefix="factory-", dir=out))
     try:
         for i, st in enumerate(steps):
@@ -341,12 +399,43 @@ def factory(src, out):
             items = (
                 {safe[q]: q for q in pushed} if st["on"] == "input" else dict(current)
             )
+            cues = {}
+            if st[
+                "needs"
+            ]:  # only the files pushed with their cue file (or all, with a shared one)
+                suffix, shared = st["needs"]
+                for stem in items:
+                    cue = (
+                        folder
+                        / f"{pushed_stem.get(origin.get(stem, stem), stem)}{suffix}"
+                    )
+                    if cue.is_file() or (folder / shared).is_file():
+                        cues[stem] = cue
+                items = {stem: f for stem, f in items.items() if stem in cues}
+                if not items:
+                    print(
+                        f"\n== {tool}: no {suffix} or {shared} pushed, left out",
+                        flush=True,
+                    )
+                    log.append((tool, 0.0, 0))
+                    record.append(
+                        {
+                            "step": tool,
+                            "side": st["side"],
+                            "settings": {},
+                            "left out": True,
+                        }
+                    )
+                    continue
             step_in, step_out = work / f"{i:02d}-{tool}-in", work / f"{i:02d}-{tool}"
             step_in.mkdir()
             step_out.mkdir()
             if tool != "studio":  # studio would clean a music track too
-                for e in extras:
-                    link(e, step_in / e.name)
+                for e in (
+                    extras
+                ):  # a side step would take a background or a music track for work
+                    if not (st["side"] and e.suffix.lower() in MEDIA):
+                        link(e, step_in / e.name)
                 for (
                     stem
                 ) in items:  # the script follows the whole video, under its new name
@@ -357,6 +446,22 @@ def factory(src, out):
                         and not (step_in / f"{stem}.txt").exists()
                     ):
                         link(script, step_in / f"{stem}.txt")
+            for (
+                stem,
+                cue,
+            ) in cues.items():  # the cue follows the file under its name in the chain
+                if cue.is_file():
+                    link(cue, step_in / f"{stem}{st['needs'][0]}")
+            if cues and (folder / st["needs"][1]).is_file():
+                link(folder / st["needs"][1], step_in / st["needs"][1])
+            for stem in items:  # an edited <name>.srt follows the whole recording too
+                for suffix in st["follows"]:
+                    own = (
+                        folder
+                        / f"{pushed_stem.get(origin.get(stem, stem), stem)}{suffix}"
+                    )
+                    if own.is_file() and stem in whole:
+                        link(own, step_in / f"{stem}{suffix}")
             for stem, f in items.items():  # last: the step's input wins any name
                 link(f, step_in / f"{stem}{f.suffix.lower()}")
             env = step_env(st, steps)
