@@ -53,7 +53,7 @@ prod howto [job|tool|--list]        # how to do the job by hand in an app (Thai;
 prod cancel <job-name>              # stop a waiting, scheduled or running job
 prod first <job-name>               # move a waiting or scheduled job to the front of the queue
 prod resume [job]                   # continue a stopped .blend frame range (default: latest)
-prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]
+prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|lineart|manga> <project> [job-name] [KEY=VALUE...]
                                     # AI, audio or video tool over ~/art/inbox/<project> (see below)
 prod tts <project> <script.txt>... [VOICE=name] [SPEED=0.85] [KEY=VALUE...]
                                     # Thai voice-over from text (see below)
@@ -1866,6 +1866,53 @@ prod ai lineart fox LINES=bold                       # thicker strokes, for colo
   a photo or render (`photo`: its edges are drawn as pen lines). Output:
   `<name>_lineart.png` (black on white) and `<name>_lineart_clear.png` (black
   lines on transparent, to colour in Procreate, Pixelmator Pro or Krita).
+
+### Comics and manga into Thai (manga)
+
+```bash
+prod push book1 ~/Downloads/book1.cbz                # or the pages: 001.jpg, 002.jpg ...
+prod ai manga book1                                  # read, translate, set the Thai in the bubbles
+prod pull book1/manga                                # book1_th.cbz, reader.html, the pages
+# fix a line: edit the Thai after the last " | " in manga.txt, then
+prod push book1 ~/Production/<date>/book1/manga/manga.txt && prod ai manga book1
+```
+
+- Three steps, all offline and free on the GPU: Qwen3-VL-4B (Apache-2.0, 4-bit,
+  pinned) finds every piece of text on a page and reads it; a whole page is
+  translated at a time, English by Typhoon Translate 1.5 (SCB 10X, made for
+  English <-> Thai; `LLM=qwen` to skip it), other languages by Qwen3-4B; then
+  the bubble round each piece is found, every letter in it is wiped (filled in
+  from the bubble's own paper, so a tinted bubble stays smooth; text on the art
+  is filled in from the art), and the Thai is set following the bubble's round
+  shape, broken between words (PyThaiNLP), one letter size for the whole page.
+- `FONT=sarabun` (default, the easiest to read), `mali` (rounded, a comic feel),
+  `itim` (hand-lettered, narrow) or `kanit`; SIL OFL fonts from google/fonts at a
+  pinned commit, fetched by `ai-setup` into `~/.local/share/prod/fonts`; or a
+  `.ttf` pushed into the project. `FROM=auto|ja|en|zh|ko` (the reading order for
+  the model: right to left for Japanese), `SFX=1` also translates sound effects
+  drawn on the art (default: left as drawn), `MINSIZE=14`, `VL=2b|4b|8b` (2b is
+  quicker but misses more; 8b reads better but is slow on the 6 GB card),
+  `ONLY='<glob>'`. At most 300 pages a job; about 15 seconds a page.
+- Works best on closed bubbles (white or tinted paper with an outline, as most
+  comics and manga have). A see-through bubble over something as light (a
+  window, a sky) is treated as text on the art: its letters are wiped and the
+  Thai gets a white edge.
+- Output: `<name>_th.<ext>` per page, `<project>_th.cbz` (any comic reader app),
+  `reader.html` (the pages one under another in a browser) and `manga.txt`
+  (page, box, original, Thai). A `manga.txt` in the project means a fixed
+  translation: it is set as written and no model runs. An empty Thai keeps
+  that piece as it was.
+- `prod fetch <project> <first-page-url>` saves a web comic's pages into the
+  project by following its "next" links: the picture inside an element whose
+  id or class says "comic" (else the largest), as `0001.jpg` ..., until there is
+  no next page or `MAX=300`. It keeps to the site's robots.txt, waits `DELAY=2`
+  seconds a page, and carries on where it stopped (`fetch.txt`). `MATCH=` picks
+  pictures whose address contains the text, `NEXT=` names an odd next link.
+  Only for comics you may read and keep (the author's own site, your purchases).
+- `prod ai manga` reads only the pages in the project. Keep it to legal adult content
+  for your own reading (no minors, ever), and do not share the translated pages.
+  The job's files go to the private `art-renders` bucket like every job; do not
+  `prod share` them.
 
 ### 2D animation from drawings
 

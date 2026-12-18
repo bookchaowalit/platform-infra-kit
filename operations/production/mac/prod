@@ -57,7 +57,7 @@
 #                                          a tool name (grade, gen ...) gives the general
 #                                          guide for that tool
 #   prod cancel <job-name>                 stop a waiting or running job
-#   prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|blur|beatcut|screen|autoedit|article|edit|product|i2v|lipsync|lora|talk|sfx|stable|uipop|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]
+#   prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|blur|beatcut|screen|autoedit|article|edit|product|i2v|lipsync|lora|talk|sfx|stable|uipop|dub|grade|lineart|manga> <project> [job-name] [KEY=VALUE...]
 #                                          AI tool over ~/art/inbox/<project> (push first;
 #                                          job <project>/<tool> unless named),
 #                                          queued like run: subs = Thai subtitles .srt/.vtt
@@ -283,6 +283,17 @@
 #                                          of paper sketches: <name>_lineart.png (black on
 #                                          white) and _lineart_clear.png (transparent, for
 #                                          colouring in); LINES=bold for thicker strokes
+#   prod fetch <project> <first-page-url> [MAX=300] [DELAY=2] [MATCH=..] [NEXT=..]
+#                                          a web comic's pages saved into the project by
+#                                          following its "next" links (0001.jpg ...; fetch.txt;
+#                                          picks up where it stopped). Only comics you may
+#                                          read and keep; then prod ai manga <project>
+#   prod ai manga <project>                comic or manga pages (pictures or a .cbz/.zip) read,
+#                                          translated into Thai and set back in the bubbles:
+#                                          <name>_th.<ext>, <project>_th.cbz, reader.html and
+#                                          manga.txt (edit its Thai, push it back, run again).
+#                                          FROM=ja|en|zh|ko, SFX=1, FONT=sarabun|mali|itim|kanit,
+#                                          MINSIZE=14, LLM=qwen, VL=2b|4b|8b
 #   prod animate <project> [job-name] [KEY=VALUE...] [--first|--night|--at HH:MM]
 #                                          a 2D animation from the pushed numbered drawings
 #                                          (frame1.png, frame2.png ...): job <project>/animate
@@ -556,7 +567,7 @@ HOOK
     ssh "$HOST" "~/.local/bin/prod-run ~/art/$dir/$base $name$args --detach" ;;
   ai)
     tool="${1:-}"; project="${2:-}"
-    case "$tool" in subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|blur|beatcut|screen|autoedit|article|edit|product|i2v|lipsync|lora|talk|sfx|stable|uipop|dub|grade|lineart) ;; *) echo "usage: prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|blur|beatcut|screen|autoedit|article|edit|product|i2v|lipsync|lora|talk|sfx|stable|uipop|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]" >&2; exit 2 ;; esac
+    case "$tool" in subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|blur|beatcut|screen|autoedit|article|edit|product|i2v|lipsync|lora|talk|sfx|stable|uipop|dub|grade|lineart|manga) ;; *) echo "usage: prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|blur|beatcut|screen|autoedit|article|edit|product|i2v|lipsync|lora|talk|sfx|stable|uipop|dub|grade|lineart|manga> <project> [job-name] [KEY=VALUE...]" >&2; exit 2 ;; esac
     [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "project: letters, digits, . _ - only (the folder you pushed)" >&2; exit 2; }
     shift 2
     name="$(printf '%s/%s' "$project" "$tool" | tr 'A-Z_' 'a-z-')"
@@ -1099,6 +1110,16 @@ EOF
       job="$(ssh "$HOST" "~/.local/bin/prod-versions --resolve $job")"
       ssh "$HOST" "~/.local/bin/prod-comments $job"
     fi ;;
+  fetch)
+    project="${1:-}" start="${2:-}"
+    [[ "$project" =~ ^[A-Za-z0-9._-]+$ && "$start" =~ ^https?:// ]] || { echo "usage: prod fetch <project> <first-page-url> [MAX=300] [DELAY=2] [MATCH=..] [NEXT=..]" >&2; exit 2; }
+    shift 2
+    args=""
+    for kv in "$@"; do
+      [[ "$kv" =~ ^(MAX|DELAY|MATCH|NEXT)= ]] || { echo "fetch takes MAX=, DELAY=, MATCH=, NEXT=: $kv" >&2; exit 2; }
+      args+=" $(printf '%q' "$kv")"
+    done
+    ssh -t "$HOST" "python3 ~/.local/share/prod/prod_fetch.py $project $(printf '%q' "$start")$args" ;;
   qc)
     target="${1:-}"
     [ -n "$target" ] || { echo "usage: prod qc <project|job> [--to ig,fb,yt,tt] [--safe] [--fresh]" >&2; exit 2; }
