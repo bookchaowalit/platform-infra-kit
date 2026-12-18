@@ -256,6 +256,32 @@ class ReviewCasesTest(FactoryTest):
         self.go({"FACTORY": "short"})
         self.assertIn("talk[1]_01_9x16.mp4", {p.name for p in self.out.iterdir()})
 
+    def test_a_video_left_out_never_replaces_a_step_input(self):
+        (self.src / "talk_studio.mp4").write_text("old result")
+        with mock.patch.object(
+            FAKE_AI, "inputs", lambda src, kinds: [self.src / "talk.mp4"]
+        ):
+            tools = self.go({"FACTORY": "short", "ONLY": "talk.mp4"})
+        clips = next(c for c in tools.calls if c[0] == "clips")
+        self.assertIn("talk_studio.mp4", clips[1])  # the studio result, linked last
+
+    def test_two_files_with_one_name_stop(self):
+        (self.src / "talk.wav").write_text("a")
+        with self.assertRaises(SystemExit) as e:
+            self.go({"FACTORY": "podcast"}, shape="")
+        self.assertIn("talk.mp4", str(e.exception))
+
+    def test_a_setting_dropped_for_a_step_is_recorded(self):
+        self.go({"FACTORY": "short", "CAPTIONS_ONLY": "x.mp4"})
+        record = json.loads((self.out / "factory.txt").read_text())
+        captions = next(r for r in record["steps"] if r["step"] == "captions")
+        self.assertIsNone(captions["settings"]["ONLY"])
+
+    def test_an_edited_srt_goes_along(self):
+        (self.src / "talk.srt").write_text("1")
+        tools = self.go({"FACTORY": "short", "SKIP": "studio,jumpcut"})
+        self.assertIn("talk.srt", next(c for c in tools.calls if c[0] == "clips")[1])
+
     def test_podcast_keeps_the_article_pictures(self):
         self.go({"FACTORY": "podcast"}, shape="")
         self.assertIn("talk_podcast_1.jpg", {p.name for p in self.out.iterdir()})

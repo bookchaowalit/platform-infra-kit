@@ -217,8 +217,16 @@ def factory(src, out):
     )  # ONLY= picks among the pushed files, here and nowhere after
     extras = []
     if src.is_dir():
+        # never a video (one that ONLY left out, an earlier result): it could take a step's input name.
+        # An edited <name>.srt goes along: captions uses it while the clip keeps that name.
         extras = [p for p in sorted(src.iterdir()) if p.is_file() and not p.name.startswith((".", "_"))
-                  and p not in pushed and p.suffix.lower() not in {".srt", ".vtt"}]  # fmt: skip
+                  and p not in pushed and p.suffix.lower() not in VIDEO]  # fmt: skip
+    same = sorted({p.stem for p in pushed if sum(q.stem == p.stem for q in pushed) > 1})
+    if same:  # episode.mp4 and episode.wav would be one file in the chain
+        fail(
+            "two files share a name, rename one: "
+            + ", ".join(p.name for p in pushed if p.stem in same)
+        )
     scripts = {e.stem: e for e in extras if e.suffix.lower() == ".txt"}
     print(f"factory {name}: {' -> '.join(x['tool'] for x in steps)}; "
           f"files: {', '.join(p.name for p in pushed)}", flush=True)  # fmt: skip
@@ -238,8 +246,6 @@ def factory(src, out):
             step_in, step_out = work / f"{i:02d}-{tool}-in", work / f"{i:02d}-{tool}"
             step_in.mkdir()
             step_out.mkdir()
-            for stem, f in items.items():
-                link(f, step_in / f"{stem}{f.suffix.lower()}")
             if tool != "studio":  # studio would clean a music track too
                 for e in extras:
                     link(e, step_in / e.name)
@@ -247,6 +253,8 @@ def factory(src, out):
                     script = scripts.get(origin.get(stem, stem))
                     if script and not (step_in / f"{stem}.txt").exists():
                         link(script, step_in / f"{stem}.txt")
+            for stem, f in items.items():  # last: the step's input wins any name
+                link(f, step_in / f"{stem}{f.suffix.lower()}")
             env = step_env(st, steps)
             env.pop("ONLY", None)
             t0 = time.time()
@@ -260,7 +268,7 @@ def factory(src, out):
                 {
                     "step": tool,
                     "side": st["side"],
-                    "settings": {k: env[k] for k in sorted(mine)},
+                    "settings": {k: env.get(k) for k in sorted(mine)},
                 }
             )
             # results worth keeping go to the job folder at once: a later failure does not lose them
