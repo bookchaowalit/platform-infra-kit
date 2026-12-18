@@ -71,9 +71,10 @@ def step(
     along under the file's name in the chain), or on all when the shared file
     was pushed; the others go on as they were. follows: suffixes of pushed
     files (<name>.srt) that go along under the file's name in the chain while
-    it is still the whole recording. once: a side step runs on one file of the
-    files one step made from the same input (a post and a story of one
-    picture), and the others get copies of what it made, under their names."""
+    it is still the whole recording. once: a step name; this side step runs on
+    one file of the files that step made from the same input (layout: a post
+    and a story of one picture), and the others get copies of what it made,
+    under their names."""
     return {"tool": tool, "makes": makes, "side": side, "on": on, "keep": list(keep),
             "env": dict(env or {}), "optional": optional or bool(needs), "note": note,
             "needs": needs, "follows": tuple(follows), "least": least, "once": once}  # fmt: skip
@@ -152,7 +153,7 @@ FACTORIES = {
                  note="each scene as a moving 9:16 clip (Reels, TikTok)"),
             step("layout", makes="{s}_*.*", env={"SIZE": "post,story"}, keep=("print/{s}_*",),  # print: PNG + CMYK files
                  note="a 4:5 post and a 9:16 story with the text and the brand kit"),
-            step("posttext", side=True, keep=POSTTEXT, once=True,
+            step("posttext", side=True, keep=POSTTEXT, once="layout",
                  env={"BRIEF": "{LAYOUT_TITLE|TITLE}. {LAYOUT_SUB|SUB}. {LAYOUT_PRICE|PRICE}. {LAYOUT_CTA|CTA}"},
                  note="post text for each picture (its post and story share it), told the headline, price "
                  "and button"),
@@ -177,7 +178,7 @@ FACTORIES = {
                  note="colours matched to the first picture, so the set looks like one series"),
             step("layout", makes="{s}_*.*", env={"SIZE": "post,story", "ACCENT": "first"}, keep=("print/{s}_*",),
                  note="a 4:5 post and a 9:16 story with the text, one price and button colour"),
-            step("posttext", side=True, keep=POSTTEXT, once=True,
+            step("posttext", side=True, keep=POSTTEXT, once="layout",
                  env={"BRIEF": "{LAYOUT_TITLE|TITLE}. {LAYOUT_SUB|SUB}. {LAYOUT_PRICE|PRICE}. {LAYOUT_CTA|CTA}"},
                  note="post text for each picture (its post and story share it), told the headline, price "
                  "and button"),
@@ -450,19 +451,19 @@ def factory(src, out):
             items = (
                 {safe[q]: q for q in pushed} if st["on"] == "input" else dict(current)
             )
-            twins = {}  # the one that runs -> the others made from the same file
+            twins, twins_of = (
+                {},
+                {},
+            )  # the one that runs -> the others made from the same file
             if st["once"] and st["side"]:
-                for stem in sorted(items):
-                    first = next(
-                        (
-                            x
-                            for x in twins
-                            if parent.get(x, x) == parent.get(stem, stem)
-                        ),
-                        None,
-                    )
+                for stem in sorted(
+                    items
+                ):  # only what that step made from one file shares
+                    made_by = parent.get(stem)
+                    group = made_by[1] if made_by and made_by[0] == st["once"] else stem
+                    first = next((x for x in twins if twins_of.get(x) == group), None)
                     if first is None:
-                        twins[stem] = []
+                        twins[stem], twins_of[stem] = [], group
                     else:
                         twins[first].append(stem)
                 items = {stem: items[stem] for stem in twins}
@@ -620,7 +621,7 @@ def factory(src, out):
                         )
                     nxt[made_file.stem] = made_file
                     origin[made_file.stem] = origin.get(stem, stem)
-                    parent[made_file.stem] = stem
+                    parent[made_file.stem] = (tool, stem)
                     if stem in whole and len(made) == 1 and tool != "clips":
                         whole.add(
                             made_file.stem

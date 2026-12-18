@@ -375,6 +375,13 @@ class AdTest(unittest.TestCase):
         self.assertEqual((self.out / "bottle_02_instagram.txt").read_text(),
                          (self.out / "bottle_01_instagram.txt").read_text())  # fmt: skip
 
+    def test_each_scene_gets_its_own_text_without_layout(self):
+        tools = self.go({"FACTORY": "ad", "SKIP": "layout"}, shape=self.shape)
+        posttext = next(c for c in tools.calls if c[0] == "posttext")
+        self.assertEqual(
+            sorted(posttext[1]), ["bottle_scene_11.png", "bottle_scene_22.png"]
+        )
+
     def test_ad_makes_posts_stories_clips_and_post_text(self):
         tools = self.go({"FACTORY": "ad", "PROMPT": "on marble"}, shape=self.shape)
         self.assertEqual([c[0] for c in tools.calls],
