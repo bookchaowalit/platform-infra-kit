@@ -131,7 +131,9 @@ def natural(name):
 def pages(src, tmp):
     """The pages in reading order: pictures in the folder, and inside .cbz/.zip files."""
     src = pathlib.Path(src)
-    files = [src] if src.is_file() else sorted(src.iterdir(), key=lambda p: natural(p.name))
+    files = (
+        [src] if src.is_file() else sorted(src.iterdir(), key=lambda p: natural(p.name))
+    )
     out = []
     for f in files:
         ext = f.suffix.lower()
@@ -213,7 +215,11 @@ def read_pages(files, vl, src_lang, sfx):
     """{page: [(x1, y1, x2, y2, text)]}; the vision model then freed."""
     import torch
     from PIL import Image
-    from transformers import AutoModelForImageTextToText, AutoProcessor, BitsAndBytesConfig
+    from transformers import (
+        AutoModelForImageTextToText,
+        AutoProcessor,
+        BitsAndBytesConfig,
+    )
     from transformers.utils import logging as tf_logging
 
     tf_logging.set_verbosity_error()
@@ -254,7 +260,9 @@ def read_pages(files, vl, src_lang, sfx):
         ).to("cuda")  # fmt: skip
         with torch.inference_mode():
             ids = model.generate(**inp, max_new_tokens=2000, do_sample=False)
-        answer = proc.batch_decode(ids[:, inp["input_ids"].shape[1] :], skip_special_tokens=True)[0]
+        answer = proc.batch_decode(
+            ids[:, inp["input_ids"].shape[1] :], skip_special_tokens=True
+        )[0]
         found[f] = parse_read(answer, w, h, sfx)
         print(
             f"[{n}/{len(files)}] {f.name}: {len(found[f])} piece(s) of text "
@@ -277,7 +285,12 @@ def parse_numbered(answer, count):
         data = {}
     out = {}
     for k, v in data.items() if isinstance(data, dict) else []:
-        if str(k).isdigit() and 1 <= int(k) <= count and isinstance(v, str) and v.strip():
+        if (
+            str(k).isdigit()
+            and 1 <= int(k) <= count
+            and isinstance(v, str)
+            and v.strip()
+        ):
             out[int(k)] = " ".join(v.split())
     return out
 
@@ -314,7 +327,9 @@ def load_typhoon():
     model_id, rev = TYPHOON
     tok = AutoTokenizer.from_pretrained(model_id, revision=rev)
     quant = BitsAndBytesConfig(
-        load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.float16
+        load_in_4bit=True,
+        bnb_4bit_quant_type="nf4",
+        bnb_4bit_compute_dtype=torch.float16,
     )
     model = AutoModelForCausalLM.from_pretrained(
         model_id, revision=rev, quantization_config=quant, device_map="cuda:0"
@@ -332,7 +347,11 @@ def translate_pages(found, src_lang):
 
     from prod_clips import ask, load_llm
 
-    english = {f for f, p in found.items() if src_lang == "en" or (src_lang == "auto" and is_english([x[4] for x in p]))}
+    english = {
+        f
+        for f, p in found.items()
+        if src_lang == "en" or (src_lang == "auto" and is_english([x[4] for x in p]))
+    }
     out = {}
     for group in ("en", "other"):
         todo = {f: p for f, p in found.items() if (f in english) == (group == "en")}
@@ -352,13 +371,20 @@ def translate_pages(found, src_lang):
             for i in range(0, len(texts), 20):
                 chunk = texts[i : i + 20]
                 numbered = "\n".join(f"{n}. {t}" for n, t in enumerate(chunk, 1))
-                got = parse(ask(tok, model, prompt.format(src=src, lines=numbered)), len(chunk))
+                got = parse(
+                    ask(tok, model, prompt.format(src=src, lines=numbered)), len(chunk)
+                )
                 for n, t in enumerate(chunk, 1):  # a missing line: ask for it alone
                     if not got.get(n):
-                        got[n] = parse(ask(tok, model, prompt.format(src=src, lines=f"1. {t}")), 1).get(1, "")
+                        got[n] = parse(
+                            ask(tok, model, prompt.format(src=src, lines=f"1. {t}")), 1
+                        ).get(1, "")
                 done += [got[n] for n in range(1, len(chunk) + 1)]
             out[f] = done
-            print(f"{f.name}: translated {sum(1 for t in done if t)}/{len(done)}", flush=True)
+            print(
+                f"{f.name}: translated {sum(1 for t in done if t)}/{len(done)}",
+                flush=True,
+            )
         del model, tok
         gc.collect()
         torch.cuda.empty_cache()
@@ -376,20 +402,29 @@ def write_txt(path, rows):
     """rows: [(page name, (x1, y1, x2, y2), original, thai)]."""
     lines = [TXT_HEAD]
     for name, (x1, y1, x2, y2), orig, thai in rows:
-        lines.append(f"{name} | {x1},{y1},{x2},{y2} | {clean_field(orig)} | {clean_field(thai)}\n")
+        lines.append(
+            f"{name} | {x1},{y1},{x2},{y2} | {clean_field(orig)} | {clean_field(thai)}\n"
+        )
     pathlib.Path(path).write_text("".join(lines), encoding="utf-8")
 
 
 def read_txt(path):
     """manga.txt -> {page name: [(x1, y1, x2, y2, original, thai)]}."""
     out = {}
-    for n, line in enumerate(pathlib.Path(path).read_text(encoding="utf-8-sig").splitlines(), 1):
+    for n, line in enumerate(
+        pathlib.Path(path).read_text(encoding="utf-8-sig").splitlines(), 1
+    ):
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         parts = line.split(" | ")
         if len(parts) < 4:
             fail(f"{TXT} line {n}: needs page | box | original | Thai")
-        name, box, orig, thai = parts[0].strip(), parts[1], " | ".join(parts[2:-1]), parts[-1]
+        name, box, orig, thai = (
+            parts[0].strip(),
+            parts[1],
+            " | ".join(parts[2:-1]),
+            parts[-1],
+        )
         try:
             x1, y1, x2, y2 = (int(v) for v in box.split(","))
         except ValueError:
@@ -404,7 +439,12 @@ def read_txt(path):
 def printable(text):
     """Full-width marks the Thai font lacks (！？… 、) as plain ones; CJK letters left
     by a lazy translation dropped (they would show as empty boxes)."""
-    t = unicodedata.normalize("NFKC", text).replace("、", " ").replace("。", " ").replace("〜", "~")
+    t = (
+        unicodedata.normalize("NFKC", text)
+        .replace("、", " ")
+        .replace("。", " ")
+        .replace("〜", "~")
+    )
     t = re.sub(r"[　-ヿ㐀-鿿가-힯「」『』【】]", "", t)
     return " ".join(t.split())
 
@@ -430,7 +470,12 @@ def find_bubble(img, box):
     side = max(x2 - x1, y2 - y1)
 
     def patch(ex_x, ex_y):
-        X1, Y1, X2, Y2 = max(0, x1 - ex_x), max(0, y1 - ex_y), min(w, x2 + ex_x), min(h, y2 + ex_y)
+        X1, Y1, X2, Y2 = (
+            max(0, x1 - ex_x),
+            max(0, y1 - ex_y),
+            min(w, x2 + ex_x),
+            min(h, y2 + ex_y),
+        )
         gray = gray_all[Y1:Y2, X1:X2]
         light = (np.abs(gray.astype(int) - paper) < 28).astype(np.uint8)
         n, labels, stats, _ = cv2.connectedComponentsWithStats(light, connectivity=4)
@@ -458,18 +503,26 @@ def find_bubble(img, box):
     else:
         return None  # a see-through bubble over something as light (a window, a sky)
     labels, lab = comp.astype(np.uint8), 1
-    contours, _ = cv2.findContours((labels == lab).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    contours, _ = cv2.findContours(
+        (labels == lab).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE
+    )
     inside = np.zeros(gray.shape, np.uint8)
-    cv2.drawContours(inside, contours, -1, 1, thickness=cv2.FILLED)  # letters' holes filled
+    cv2.drawContours(
+        inside, contours, -1, 1, thickness=cv2.FILLED
+    )  # letters' holes filled
     if inside.sum() < 0.5 * (x2 - x1) * (y2 - y1):
         return None
     ys, xs = np.nonzero(inside)
     off = np.hypot(xs.mean() + X1 - (x1 + x2) / 2, ys.mean() + Y1 - (y1 + y2) / 2)
     if off > 0.5 * max(x2 - x1, y2 - y1):
         return None  # the patch runs on into something as light below or beside it
-    hull = np.zeros(gray.shape, np.uint8)  # its outline's hull: takes in letters at the edge
+    hull = np.zeros(
+        gray.shape, np.uint8
+    )  # its outline's hull: takes in letters at the edge
     cv2.fillPoly(hull, [cv2.convexHull(max(contours, key=cv2.contourArea))], 1)
-    inside = cv2.erode(inside, np.ones((3, 3), np.uint8), iterations=2)  # off the outline
+    inside = cv2.erode(
+        inside, np.ones((3, 3), np.uint8), iterations=2
+    )  # off the outline
     return X1, Y1, inside > 0, hull > 0, paper
 
 
@@ -492,26 +545,52 @@ def wipe(img, box):
         hh, ww = inside.shape
         crop = img[Y1 : Y1 + hh, X1 : X1 + ww]
         gray = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY)
-        near = np.zeros_like(inside)  # round the box: the model's box can cut a line's ends
+        near = np.zeros_like(
+            inside
+        )  # round the box: the model's box can cut a line's ends
         ex, ey = int((x2 - x1) * 0.15), int((y2 - y1) * 0.35)
-        near[max(0, y1 - Y1 - ey) : y2 - Y1 + ey, max(0, x1 - X1 - ex) : x2 - X1 + ex] = True
+        near[
+            max(0, y1 - Y1 - ey) : y2 - Y1 + ey, max(0, x1 - X1 - ex) : x2 - X1 + ex
+        ] = True
         edge = hull & near & ~inside
-        ink = (inside & (np.abs(gray.astype(int) - paper) >= 28)) | (edge & (gray < paper - 60))
+        ink = (inside & (np.abs(gray.astype(int) - paper) >= 28)) | (
+            edge & (gray < paper - 60)
+        )
         keep = inside | edge
-        ink = cv2.dilate(ink.astype(np.uint8), np.ones((3, 3), np.uint8), iterations=2) & keep
-        img[Y1 : Y1 + hh, X1 : X1 + ww] = cv2.inpaint(crop, ink.astype(np.uint8), 4, cv2.INPAINT_TELEA)
+        ink = (
+            cv2.dilate(ink.astype(np.uint8), np.ones((3, 3), np.uint8), iterations=2)
+            & keep
+        )
+        img[Y1 : Y1 + hh, X1 : X1 + ww] = cv2.inpaint(
+            crop, ink.astype(np.uint8), 4, cv2.INPAINT_TELEA
+        )
         ys, xs = np.nonzero(inside)
         margin = max(3, int(0.06 * min(ys.max() - ys.min(), xs.max() - xs.min())))
-        room = cv2.erode(inside.astype(np.uint8), np.ones((3, 3), np.uint8), iterations=margin) > 0
+        room = (
+            cv2.erode(
+                inside.astype(np.uint8), np.ones((3, 3), np.uint8), iterations=margin
+            )
+            > 0
+        )
         if room.sum() < 0.3 * (x2 - x1) * (y2 - y1):
             room = np.zeros_like(inside)
             room[y1 - Y1 : y2 - Y1, x1 - X1 : x2 - X1] = True
             room &= inside
         ys, xs = np.nonzero(room)
         if not len(xs):
-            return "bubble", (20, 20, 20), True, (x1, y1, np.ones((y2 - y1, x2 - x1), bool))
+            return (
+                "bubble",
+                (20, 20, 20),
+                True,
+                (x1, y1, np.ones((y2 - y1, x2 - x1), bool)),
+            )
         bx1, by1, bx2, by2 = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
-        return "bubble", (20, 20, 20), False, (X1 + bx1, Y1 + by1, room[by1:by2, bx1:bx2])
+        return (
+            "bubble",
+            (20, 20, 20),
+            False,
+            (X1 + bx1, Y1 + by1, room[by1:by2, bx1:bx2]),
+        )
     # the model's boxes run tight: take a margin
     pad = max(6, int(0.12 * min(x2 - x1, y2 - y1)))
     X1, Y1 = max(0, x1 - pad), max(0, y1 - pad)
@@ -538,7 +617,10 @@ def thai_words(text):
 def spans(mask, top, lh):
     """(left, right) free across every row of a line band, around the middle."""
     h, w = mask.shape
-    a, b = int(top + lh * 0.15), int(top + lh * 0.85)  # the letters' body, not the line gap
+    a, b = (
+        int(top + lh * 0.15),
+        int(top + lh * 0.85),
+    )  # the letters' body, not the line gap
     if a < 0 or b > h:
         return None
     band = mask[a:b].all(axis=0)
@@ -548,7 +630,12 @@ def spans(mask, top, lh):
     xs = np.nonzero(band)[0]
     # the free run closest to the middle of the room
     runs = np.split(xs, np.nonzero(np.diff(xs) > 1)[0] + 1)
-    run = min(runs, key=lambda r: 0 if r[0] <= mid <= r[-1] else min(abs(r[0] - mid), abs(r[-1] - mid)))
+    run = min(
+        runs,
+        key=lambda r: (
+            0 if r[0] <= mid <= r[-1] else min(abs(r[0] - mid), abs(r[-1] - mid))
+        ),
+    )
     return int(run[0]), int(run[-1]) + 1
 
 
@@ -568,7 +655,10 @@ def layout(words, font, mask, lh):
         ok = True
         for wd in words:
             trial = cur + wd
-            if cur.strip() and font.getlength(trial.strip()) > bands[i][1] - bands[i][0]:
+            if (
+                cur.strip()
+                and font.getlength(trial.strip()) > bands[i][1] - bands[i][0]
+            ):
                 lines.append(cur.strip())
                 i += 1
                 if i >= k:
@@ -621,7 +711,9 @@ def set_lines(pil, x0, y0, mask, text, size, colour, outline, font_path):
     font = font_at(font_path, size)
     lh = line_height(size)
     placed = layout(thai_words(text), font, mask, lh)
-    if not placed:  # too long even small: spread over the room's width, run over a little
+    if (
+        not placed
+    ):  # too long even small: spread over the room's width, run over a little
         h, w = mask.shape
         lines = wrap(thai_words(text), font, max(w, 40))
         top = h / 2 - len(lines) * lh / 2
@@ -663,14 +755,31 @@ def render(page, pieces, out_file, font_path, minsize):
     todo = [(*p[:5], printable(p[5])) for p in pieces if printable(p[5])]
     kinds = [wipe(img, p[:4]) for p in todo]
     pil = Image.fromarray(img)
-    maxsize = max(minsize, min(int(img.shape[0] / 44), 60))  # printed comics: about 1/50 of the page
+    maxsize = max(
+        minsize, min(int(img.shape[0] / 44), 60)
+    )  # printed comics: about 1/50 of the page
     rooms = [k[3] for k in kinds]
-    sizes = [best_size(p[5], r[2], font_path, minsize, maxsize) for p, r in zip(todo, rooms, strict=True)]
+    sizes = [
+        best_size(p[5], r[2], font_path, minsize, maxsize)
+        for p, r in zip(todo, rooms, strict=True)
+    ]
     fitted = sorted(s for s in sizes if s)
     page_size = fitted[len(fitted) // 2] if fitted else minsize
     cap = max(minsize, int(page_size * 1.1))
-    for p, (_kind, colour, outline, _room), (x0, y0, mask), s in zip(todo, kinds, rooms, sizes, strict=True):
-        set_lines(pil, x0, y0, mask, p[5], min(s, cap) if s else minsize, colour, outline, font_path)
+    for p, (_kind, colour, outline, _room), (x0, y0, mask), s in zip(
+        todo, kinds, rooms, sizes, strict=True
+    ):
+        set_lines(
+            pil,
+            x0,
+            y0,
+            mask,
+            p[5],
+            min(s, cap) if s else minsize,
+            colour,
+            outline,
+            font_path,
+        )
     if out_file.suffix.lower() in (".jpg", ".jpeg"):
         pil.save(out_file, quality=92)
     else:
@@ -682,7 +791,8 @@ def render(page, pieces, out_file, font_path, minsize):
 
 def write_reader(out, files, title):
     imgs = "\n".join(
-        f'<img src="{html.escape(f.name)}" alt="page {n}" loading="lazy">' for n, f in enumerate(files, 1)
+        f'<img src="{html.escape(f.name)}" alt="page {n}" loading="lazy">'
+        for n, f in enumerate(files, 1)
     )
     page = f"""<!doctype html>
 <html lang="th"><head><meta charset="utf-8">
@@ -703,7 +813,9 @@ p{{text-align:center;padding:16px;font-size:14px}}
 
 def write_cbz(out, files, name):
     path = out / f"{name}_th.cbz"
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as z:  # pictures are packed already
+    with zipfile.ZipFile(
+        path, "w", zipfile.ZIP_STORED
+    ) as z:  # pictures are packed already
         for n, f in enumerate(files, 1):
             z.write(f, f"{n:04d}{f.suffix.lower()}")
     return path
@@ -725,7 +837,9 @@ def font_file(src):
     for p in (pathlib.Path(src) / want, pathlib.Path(want).expanduser()):
         if p.is_file() and p.suffix.lower() in (".ttf", ".otf"):
             return str(p)
-    fail(f"FONT: {', '.join(FONT_NAMES)}, or a .ttf/.otf pushed into the project: {want}")
+    fail(
+        f"FONT: {', '.join(FONT_NAMES)}, or a .ttf/.otf pushed into the project: {want}"
+    )
 
 
 def manga(src, out):
@@ -745,9 +859,14 @@ def manga(src, out):
             rows = {f: given.get(f.name, []) for f in files}
             missing = [f.name for f in files if f.name not in given]
             if missing:
-                print(f"not in {TXT} (left as they are): {', '.join(missing[:10])}", flush=True)
+                print(
+                    f"not in {TXT} (left as they are): {', '.join(missing[:10])}",
+                    flush=True,
+                )
         else:
-            print(f"{len(files)} page(s); reading with Qwen3-VL-{vl.upper()}", flush=True)
+            print(
+                f"{len(files)} page(s); reading with Qwen3-VL-{vl.upper()}", flush=True
+            )
             found = read_pages(files, vl, src_lang, sfx)
             todo = {f: p for f, p in found.items() if p}
             thai = translate_pages(todo, src_lang) if todo else {}

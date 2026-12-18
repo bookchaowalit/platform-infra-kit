@@ -35,7 +35,19 @@ import urllib.request
 import urllib.robotparser
 
 AGENT = "Mozilla/5.0 (compatible; prod-fetch/1.0; personal reading)"
-NEXT_WORDS = ("next", "next page", "next »", "next ›", "next >", "›", "»", ">", "ถัดไป", "次", "次へ")
+NEXT_WORDS = (
+    "next",
+    "next page",
+    "next »",
+    "next ›",
+    "next >",
+    "›",
+    "»",
+    ">",
+    "ถัดไป",
+    "次",
+    "次へ",
+)
 IMAGE_EXT = (".jpg", ".jpeg", ".png", ".webp", ".gif")
 
 
@@ -72,10 +84,22 @@ class Page(html.parser.HTMLParser):
                 except ValueError:
                     area = 0
                 in_comic = "comic" in names or any(c for _t, c in self.stack)
-                self.images.append((urllib.parse.urljoin(self.base, src), in_comic, area))
+                self.images.append(
+                    (urllib.parse.urljoin(self.base, src), in_comic, area)
+                )
         if tag == "a" and a.get("href"):
-            prio = 0 if "next" in rel else 1 if re.search(r"\bnext\b|comic-nav-next", names) else 2
-            self._a = (urllib.parse.urljoin(self.base, a["href"]), [a.get("title", "")], prio)
+            prio = (
+                0
+                if "next" in rel
+                else 1
+                if re.search(r"\bnext\b|comic-nav-next", names)
+                else 2
+            )
+            self._a = (
+                urllib.parse.urljoin(self.base, a["href"]),
+                [a.get("title", "")],
+                prio,
+            )
 
     def handle_endtag(self, tag):
         for i in range(len(self.stack) - 1, -1, -1):
@@ -103,7 +127,13 @@ def parse(page_html, url, next_words=NEXT_WORDS):
 def pick_image(images, match=""):
     """The comic picture's address, or None."""
     imgs = [i for i in images if not match or match in i[0]]
-    imgs = [i for i in imgs if not re.search(r"logo|icon|avatar|banner|button|emoji|gravatar", i[0], re.IGNORECASE)]
+    imgs = [
+        i
+        for i in imgs
+        if not re.search(
+            r"logo|icon|avatar|banner|button|emoji|gravatar", i[0], re.IGNORECASE
+        )
+    ]
     comic = [i for i in imgs if i[1]]
     pool = comic or imgs
     if not pool:
@@ -124,7 +154,9 @@ def get(url, binary=False):
         raise urllib.error.URLError(f"not a web address (http/https only): {url}")
     req = urllib.request.Request(url, headers={"User-Agent": AGENT})
     # the scheme is checked just above: no file:// or other local reads
-    with urllib.request.urlopen(req, timeout=60) as r:  # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
+    with (
+        urllib.request.urlopen(req, timeout=60) as r
+    ):  # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
         data = r.read(60 * 1024 * 1024)
         if binary:
             return data, r.headers.get_content_type()
@@ -172,7 +204,10 @@ def fetch(project, start, inbox):
     url = start
     if done:  # carry on: the page after the last one saved
         url = done[-1][0]
-        print(f"{len(done)} page(s) already in {project}; carrying on from {url}", flush=True)
+        print(
+            f"{len(done)} page(s) already in {project}; carrying on from {url}",
+            flush=True,
+        )
     n, saved = len(done), 0
     while url and saved < most:
         if robots and not robots.can_fetch(AGENT, url):
@@ -189,16 +224,24 @@ def fetch(project, start, inbox):
                     data, ctype = get(img, binary=True)
                 except (urllib.error.URLError, OSError) as e:
                     fail(f"{img}: {e}")
-                ext = pathlib.PurePosixPath(urllib.parse.urlsplit(img).path).suffix.lower()
+                ext = pathlib.PurePosixPath(
+                    urllib.parse.urlsplit(img).path
+                ).suffix.lower()
                 if ext not in IMAGE_EXT:
-                    ext = {"image/png": ".png", "image/webp": ".webp", "image/gif": ".gif"}.get(ctype, ".jpg")
+                    ext = {
+                        "image/png": ".png",
+                        "image/webp": ".webp",
+                        "image/gif": ".gif",
+                    }.get(ctype, ".jpg")
                 n += 1
                 name = f"{n:04d}{ext}"
                 (out / name).write_bytes(data)
                 done.append((url, name))
                 with log.open("a", encoding="utf-8") as f:
                     if log.stat().st_size == 0:
-                        f.write("# prod fetch: page | file (delete a line and its file to fetch it again)\n")
+                        f.write(
+                            "# prod fetch: page | file (delete a line and its file to fetch it again)\n"
+                        )
                     f.write(f"{url} | {name}\n")
                 saved += 1
                 print(f"{name} <- {url}", flush=True)
@@ -211,7 +254,10 @@ def fetch(project, start, inbox):
             break
         url = nxt_url
         time.sleep(delay)
-    print(f"done: {saved} new page(s), {n} in ~/art/inbox/{project}; next: prod ai manga {project}", flush=True)
+    print(
+        f"done: {saved} new page(s), {n} in ~/art/inbox/{project}; next: prod ai manga {project}",
+        flush=True,
+    )
 
 
 def main():
