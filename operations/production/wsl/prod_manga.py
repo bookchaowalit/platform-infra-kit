@@ -201,7 +201,7 @@ def parse_read(answer, width, height, sfx=False):
         x1, x2 = sorted((x1 * width / 1000, x2 * width / 1000))
         y1, y2 = sorted((y1 * height / 1000, y2 * height / 1000))
         x1, y1 = max(0, int(x1)), max(0, int(y1))
-        x2, y2 = min(width, int(round(x2))), min(height, int(round(y2)))
+        x2, y2 = min(width, round(x2)), min(height, round(y2))
         text = " ".join(text.split())
         if x2 - x1 < 4 or y2 - y1 < 4 or not text:
             continue

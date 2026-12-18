@@ -40,6 +40,12 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(pf.pick_image(imgs, match="/a."), "https://x.test/a.jpg")
 
 
+class SchemeTest(unittest.TestCase):
+    def test_only_web_addresses(self):
+        with self.assertRaises(pf.urllib.error.URLError):
+            pf.get("file:///etc/passwd")
+
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a):
         pass

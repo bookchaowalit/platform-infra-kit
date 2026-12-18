@@ -103,7 +103,7 @@ def parse(page_html, url, next_words=NEXT_WORDS):
 def pick_image(images, match=""):
     """The comic picture's address, or None."""
     imgs = [i for i in images if not match or match in i[0]]
-    imgs = [i for i in imgs if not re.search(r"logo|icon|avatar|banner|button|emoji|gravatar", i[0], re.I)]
+    imgs = [i for i in imgs if not re.search(r"logo|icon|avatar|banner|button|emoji|gravatar", i[0], re.IGNORECASE)]
     comic = [i for i in imgs if i[1]]
     pool = comic or imgs
     if not pool:
@@ -120,8 +120,11 @@ def pick_next(nexts, url, seen):
 
 
 def get(url, binary=False):
+    if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
+        raise urllib.error.URLError(f"not a web address (http/https only): {url}")
     req = urllib.request.Request(url, headers={"User-Agent": AGENT})
-    with urllib.request.urlopen(req, timeout=60) as r:
+    # the scheme is checked just above: no file:// or other local reads
+    with urllib.request.urlopen(req, timeout=60) as r:  # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
         data = r.read(60 * 1024 * 1024)
         if binary:
             return data, r.headers.get_content_type()
