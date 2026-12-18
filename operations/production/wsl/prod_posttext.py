@@ -393,6 +393,15 @@ def tags(items, low, high):
     return out[:high]
 
 
+def cap_hashtags(body, most):
+    """At most `most` hashtags (those in the caption count too): the last ones
+    go, each on its own, and the words around them stay."""
+    found = list(re.finditer(r"[ \t]?#\w[^\s#]*", body))
+    for m in reversed(found[most:]):
+        body = body[: m.start()] + body[m.end() :]
+    return re.sub(r"[ \t]+\n", "\n", body).strip()
+
+
 def tidy(text):
     text = str(text or "").replace("\r", "")
     text = re.sub(r"[ \t]+\n", "\n", text)
@@ -501,10 +510,8 @@ def write_one(tok, model, f, lines, notes, s, length):
             body = tidy(part.get("caption"))
             if hs:
                 body += "\n\n" + " ".join(hs)
-            while p == "instagram" and len(re.findall(r"#\w", body)) > IG_HASHTAGS:
-                body = body[
-                    : body.rfind("#")
-                ].strip()  # a hashtag in the caption counts too
+            if p == "instagram":
+                body = cap_hashtags(body, IG_HASHTAGS)
             out[p] = {"text": body[:limit]}
     out["hooks"] = (
         [" ".join(str(h).split()) for h in got.get("hooks", []) if str(h).strip()][

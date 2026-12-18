@@ -60,5 +60,23 @@ class PosttextTest(unittest.TestCase):
         )  # the writer and the check agree
 
 
+class CapTest(unittest.TestCase):
+    def test_only_the_extra_hashtags_go(self):
+        import importlib
+
+        sys.path.insert(0, str(HERE))
+        sys.modules.setdefault("prod_ai", type(sys)("prod_ai"))
+        for name in ("IMAGE", "VIDEO"):
+            setattr(sys.modules["prod_ai"], name, set())
+        for name in ("env_int", "inputs", "load_audio", "whisper_model"):
+            setattr(sys.modules["prod_ai"], name, None)
+        pt = importlib.import_module("prod_posttext")
+        body = "ลอง #หนึ่ง #สอง วันนี้ #สาม #สี่ #ห้า #หก แล้วกดติดตาม\n\n#เจ็ด"
+        got = pt.cap_hashtags(body, 5)
+        self.assertEqual(got, "ลอง #หนึ่ง #สอง วันนี้ #สาม #สี่ #ห้า แล้วกดติดตาม")
+        self.assertIn("แล้วกดติดตาม", got)  # the call to action stays
+        self.assertEqual(pt.cap_hashtags("ไม่มีแท็ก", 5), "ไม่มีแท็ก")
+
+
 if __name__ == "__main__":
     unittest.main()
