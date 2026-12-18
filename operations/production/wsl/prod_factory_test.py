@@ -1,5 +1,6 @@
 """Tests for prod_factory.py (standard library; the tools are faked): python3 -m unittest prod_factory_test"""
 
+import ast
 import json
 import os
 import pathlib
@@ -343,7 +344,7 @@ class RecipeTest(unittest.TestCase):
         src = (HERE / "prod_ai.py").read_text(encoding="utf-8")
         for name in ("VIDEO", "AUDIO", "IMAGE"):
             m = re.search(rf"^{name} = (\{{.*\}})$", src, re.MULTILINE)
-            self.assertEqual(eval(m.group(1)), getattr(pf, name), name)  # noqa: S307 - our own source
+            self.assertEqual(ast.literal_eval(m.group(1)), getattr(pf, name), name)
 
     def test_list(self):
         buf = StringIO()
