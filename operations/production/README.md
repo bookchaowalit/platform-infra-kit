@@ -267,6 +267,57 @@ prod tether shoot1          # shoot; each frame lands in inbox/shoot1 (RAW/JPEG 
 | Delivery | cwebp, optipng, pngquant, jpegoptim, exiftool, mediainfo |
 | Fonts | Noto (incl. Noto Sans Thai, CJK), TLWG. ffmpeg `drawtext` takes one font file without fallback: use a font with Thai and Latin (for example `Waree`) for mixed titles |
 
+## Which tool does what (prod tools)
+
+`prod tools` lists every production tool in one place: what it does, the
+command to run from the Mac, what it takes and makes, whether it waits for the
+GPU, runs on the CPU or is a paid cloud step (with the price), and, from the
+howto guides, its Thai name and settings. Words narrow it (`prod tools
+subtitles`, `prod tools cloud`); `--json` gives the same for AI agents, and the
+`prod` MCP server has it as `prod_tools`, so an agent can plan a job from it
+instead of reading the code.
+
+The list is `wsl/prod_tools.py` (`CAPS`). `prod_tools_test.py` fails when a
+`prod ai` tool, a top-level tool command or a howto guide has no entry, or when
+an entry says CPU or cloud for a tool the Mac script sends to the GPU queue:
+add the line when you add a tool.
+
+## Finished work from a recipe (prod factory)
+
+A factory chains prod tools into a finished piece in one job, so neither you
+nor an agent has to run and hand over each step. `prod factory list` shows the
+recipes; `prod factory <name> <project>` runs one (`--first`, `--night` as for
+any job):
+
+| Factory | Steps | Makes |
+|---|---|---|
+| `short` | studio, clips (no burned subtitles), jumpcut, captions, posttext | 9:16 clips ready to post, with post text |
+| `repurpose` | article and thumb on the whole video, then the `short` steps | clips, a blog article, a newsletter, thumbnails |
+| `podcast` | studio at -16 LUFS, subs, article | the cleaned episode, subtitles, show notes |
+
+- A main step takes what the step before made; one that makes several files
+  (clips) sends them all on. A side step (article, posttext, thumb, subs)
+  keeps its results and sends nothing on. `studio` and `jumpcut` are optional:
+  when they make nothing, the file goes on as it was; any other main step that
+  makes nothing stops the job.
+- Settings: any tool setting (`STYLE=pop`), `<STEP>_<KEY>=value` for one step
+  (`CLIPS_CLIPS=5`), `SKIP=studio,jumpcut`. A factory default (clips `SUBS=0`,
+  podcast `LUFS=-16`) gives way to yours.
+- A script pushed with a video (`<name>.txt`) goes with the whole video
+  (studio, jumpcut, the article); clips are transcribed on their own, since
+  the whole script would not fit one clip. To post a factory job, give its
+  post text the same version: `prod post launch/short/v002 --posttext
+  launch/short/v002` (without a version, the latest is read).
+- Spaces, dots and other marks in a name become `-` in the chain, so the
+  finished files are `<name>_01_9x16.mp4`; two names that become one stop
+  the job.
+- Every factory ends with `prod qc` on each finished file (`qc.txt`); the job
+  also writes `steps.txt` (time per step) and `factory.txt` (the settings each
+  step got, and which pushed file each result came from).
+- Recipes live in `wsl/prod_factory.py` (`FACTORIES`); `prod_factory_test.py`
+  checks every step is a listed tool and runs each recipe on fake tools. The
+  `prod` MCP server lists them as `prod_factories`.
+
 ## Doing a job by hand (HOWTO.md)
 
 Every job that finishes gets `HOWTO.md` in its folder (`wsl/prod_howto.py`, run
@@ -986,6 +1037,41 @@ wait for the GPU.
   (drift, jitter and tilt): frame-to-frame movement (95th percentile) went
   from 14.3 px to 3.9 px, and what is left is the slow drift, kept as camera
   movement; a soft, low-detail render went only from 16 px to 9 px.
+
+### Phone-screen pop-ups over video (digital / iOS core)
+
+`prod push day day.mp4 day_ui.txt`, then `prod ai uipop day`: `day_ui.mp4` with
+cards that look like a phone's own screen sliding in over the video at the
+times in `day_ui.txt` (or `ui.txt` for every video of the project), and
+`day_check.jpg`, the frame in the middle of each card (up to 6):
+
+```
+0.5-3   notify   ปฏิทิน | ประชุมทีม 10:30 น.
+3-6     popup    AirDrop | ELLA อยากแชร์ "a day in the life" | ปฏิเสธ | ยอมรับ
+6-9     select   วันนี้ทำคอนเทนต์ครบ 3 ชิ้นแล้ว
+9-12    folder   งานวันนี้
+```
+
+- One card a line: `START-END KIND text`, times in seconds or m:ss, parts
+  split by `|`. `notify` (title | message) comes in at the top, `popup`
+  (title | message | left | right button) and `select` (the copy menu over
+  highlighted text on a note card) in the middle, `folder` (name) at the
+  bottom left; `@top`, `@middle` or `@bottom` at the end of a line moves it.
+  `#` starts a comment.
+- Without a file, `TEXT='..'` (and `TITLE='..'`) shows one notification.
+- `THEME=dark` for dark cards, `ACCENT=#FF2D55` for the buttons, selection
+  and app tile, `SCALE=1.2` for bigger cards. Text is in the brand font
+  (`BRAND=`), Thai in Kanit.
+- Each kind moves its own way (`MOTION=lively`, the default): a notification
+  drops in from above the top edge on a spring and goes back up; a pop-up
+  springs up from small, a pointer comes in from the corner and clicks its
+  right button (the button darkens), then the pop-up shrinks away (the pointer
+  needs a card of 1.6 s or more); the copy menu rises in and the highlight
+  sweeps across the text; a folder drops in and bounces. The moves shrink to
+  fit a short card. `MOTION=soft` is a short fade and small slide for every card.
+- The cards are drawn here (no real app icons or Apple artwork). Free, on
+  the CPU, a few seconds a video (frames are drawn only while something
+  moves); it does not wait for the GPU.
 
 ### Short clips from a long video
 
@@ -2656,6 +2742,14 @@ What each file is scored on (each part 0-5):
   every other kind of work (code, leads): the ai-stack timer
   `ai-stack-work-score` reads `prod score report --json` (media jobs and the
   week's posts). `prod score report --notify` still sends this report alone.
+- When nothing went out through `prod post` for 7 days or more (or ever), the
+  report says how long, and names up to 3 jobs no post has used yet that
+  `prod post` can send as they are (`name_9x16.mp4`, `name_4x5.jpg` ... on
+  WSL: prod social and autoedit jobs): AI score 75 or more, files made in the
+  last 30 days, the best version of each shot, test runs left out. A post
+  cancelled or failed everywhere does not count as used. Each comes with its
+  `prod post <project/shot/vNNN> --caption ...` (a plan only until `--yes`; the plan says when `--file` or `--to` is needed). The same data
+  is `posting` in `prod score report --json` (null while posting is regular).
   A machine set up before 2026-12-11 still has the old separate send: stop it
   once with `systemctl --user disable --now prod-score.timer && rm
   ~/.config/systemd/user/prod-score.{service,timer}`.

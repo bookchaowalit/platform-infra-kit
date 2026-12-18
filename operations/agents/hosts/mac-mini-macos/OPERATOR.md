@@ -58,13 +58,16 @@ comes from Homebrew (`brew upgrade codex`) and shares the Codex app's login.
 
 ## Browser on this Mac
 
-Whenever a task needs a browser (opening a site, docs, a dashboard, a dev
-server), use the owner's real Safari on this Mac (owner decision 2026-12-17): in
-Claude Code, the Safari MCP tools (`mcp__safari-mcp__*`: tabs, page text,
-clicks and typing, screenshots), not the app's built-in browser pane. Read a page
-with its text extraction before taking a screenshot. If Safari MCP is not
-connected, use the Claude in Chrome tools (`mcp__claude-in-chrome__*`); if
-neither is connected, say so and ask before using another browser. These tools
+Whenever a task needs a browser, use Safari on this Mac first: in Claude Code,
+the Safari tools (`mcp__safari-mcp__*`, Apple's `safaridriver --mcp`, user
+scope), not the app's built-in browser pane. Safari opens its own automation
+window without the owner's logins, so it fits public sites, docs, local dev
+servers and page checks. For a page that needs the owner's login (dashboards,
+mail, admin pages), use the owner's real Chrome: the Claude in Chrome tools
+(`mcp__claude-in-chrome__*`). If the browser a task needs is not connected,
+say so and ask before using another one. Safari needs Develop > Allow Remote
+Automation turned on.
+Read a page's text before taking a screenshot when the tools can. These tools
 drive the browser only, not other apps on the screen.
 
 ## Media production (render on WSL, review on this Mac)
@@ -249,6 +252,9 @@ sound effects ($0.002 a second), or sound that fits each pushed video ($0.001 a 
 `prod ai rmbg ... CLOUD=1` is the cloud backup for video cut-out. Each job prints its estimate and stops above
 `CLOUD_MAX=2` dollars. Spending is the owner's call: say the estimate and run a cloud job
 only when the owner asked for that work.
+`prod ai uipop <project> [THEME=light|dark]` lays phone-screen cards (a notification, an AirDrop-style
+pop-up, the copy menu over highlighted text, a folder) over each pushed video at the times in a pushed
+`<name>_ui.txt` (`0.5-3 notify App | message`, one card a line; free, CPU): `<name>_ui.mp4`.
 `prod ai stable <project> [SMOOTH=30]` steadies shaky handheld video (free, on the CPU):
 `<name>_stable.mp4` and a before | after `<name>_compare.mp4`.
 `prod ai grade <project> [LUT=film|teal-orange|..|<name>] [MATCH=ref.jpg|first] [STRENGTH=0.6]`
@@ -280,6 +286,11 @@ Every job uploads to the private R2 bucket `art-renders`. After merging a prod c
 `prod update` installs main's tools on WSL and this Mac where they differ (old copies
 kept); `prod check` only shows what differs; `prod selftest` runs the quick tools
 on small made-up files and checks the GPU libraries (about 2 min, ok or FAIL each).
+`prod tools [--json] [words]` lists every tool: what it does, its command, what it takes and makes,
+GPU, CPU or paid cloud (MCP `prod_tools`); read it before planning a production job.
+`prod factory list` shows recipes that chain tools into finished work (short: a long talk into clips
+ready to post; repurpose: plus article, newsletter, thumbnails; podcast); `prod factory <name>
+<project>` runs one as a job (MCP `prod_factories`).
 How-to, tools and example jobs: `platform-infra-kit` repo, `operations/production/README.md`.
 
 ## Keys and passwords
@@ -569,10 +580,11 @@ trusts it in its hook review (`/hooks`).
 
 Before deciding something for the owner, look up the facts that apply. Read
 only what the decision needs, not everything. Search first with the
-`knowledge` MCP when your tools have it (Claude Code here: read-only
-`knowledge.search`, `knowledge.store.get`, `.list`, `.history`, space
-`knowledge-base`; it runs on WSL over `ssh wsl`, registered with
-`claude mcp add --scope user knowledge`). If it is missing or fails, use the
+`knowledge` MCP when your tools have it (Claude Code and Codex/ChatGPT here:
+`knowledge.search`, `knowledge.store.get`, `.list`, `.history`, and the writes
+`knowledge.store.put`, `.delete`, space `knowledge-base`; it runs on WSL over
+`ssh wsl` with `KNOWLEDGE_MCP_WRITE=1`, registered with `claude mcp add --scope user
+knowledge` and in `~/.codex/config.toml`). If it is missing or fails, use the
 read-only snapshot `~/.cache/solo-empire/knowledge-base` (check its age with
 `knowledge_snapshot.py`, see above; say so when it is stale). The paths below
 are the same in both:
@@ -584,6 +596,15 @@ are the same in both:
 - `decisions/README.md`: approval gates; `roles/<role>/`: how that kind of
   work is done (money, clients, support, content).
 - For systems: the hub `AGENTS.md` and the homelab inventory.
+
+Save what a conversation taught, decided or planned back into the store, without
+asking: one short note per topic, not the chat itself. Search first and update the
+document that already covers it (`knowledge.store.get`, then `.put` with its
+`if_version`); else create one (`if_version: 0`) under the folder that fits:
+`decisions/`, `learning/`, `plans/`, `opportunities/` (ideas), `roles/<role>/`, else `knowledge/`.
+Write in Thai, start with the date and where it came from, and never store keys,
+passwords, client data or NexaTech (company) material. Skip chit-chat and answers
+that add nothing new. Delete only when the owner asks.
 
 If the sources leave a choice open and it is easy to undo, pick what fits the
 guide, say in one line what you picked and why, and keep going. If it is hard

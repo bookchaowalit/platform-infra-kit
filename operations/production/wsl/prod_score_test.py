@@ -109,6 +109,7 @@ class Files(unittest.TestCase):
             "a.png", "a_mask.png", "b.wav", "b.mp3", "c.mp4", "c_compare.mp4", "grade.jpg",
             "_job.log", "notes.txt", "frames/0001.png", "jpg/d.jpg", "webp/d.webp",
             ".hidden.png", "deep/er/e.png", "model.glb",
+            "product.jpg", "product.mp4", "demo_sheet.mp4",
         ]:  # fmt: skip
             touch(self.job / name)
         got = {str(f.relative_to(self.job)): k for f, k in ps.pick_files(self.job)}
@@ -119,8 +120,32 @@ class Files(unittest.TestCase):
                 "b.wav": "sound",
                 "c.mp4": "video",
                 "jpg/d.jpg": "picture",
+                "product.mp4": "video",  # a .blend job's render, not the compare sheet
+                "product.jpg": "picture",  # only prod ai product's own is a sheet
+                "demo_sheet.mp4": "video",  # a .blend job's render
             },
         )
+
+    def test_tool_helpers(self):
+        for tool, helper in [("motion", "shot_depth.png"), ("studio", "talk_ab.mp3"),
+                             ("layout", "layout_sheet.jpg"), ("animate", "walk_sheet.png")]:  # fmt: skip
+            job = self.job.parent / tool
+            touch(job / helper)
+            touch(job / "keep.png")
+            (job / "_job.env").write_text(f"setting=TOOL={tool}\n")
+            self.assertEqual(
+                [f.name for f, _k in ps.pick_files(job)], ["keep.png"], tool
+            )
+
+    def test_product_sheet_only_in_prod_ai_product(self):
+        for name in ["product.jpg", "mug.png"]:
+            touch(self.job / name)
+        self.assertEqual(
+            sorted(f.name for f, _k in ps.pick_files(self.job)),
+            ["mug.png", "product.jpg"],
+        )
+        (self.job / "_job.env").write_text("setting=TOOL=product\n")
+        self.assertEqual([f.name for f, _k in ps.pick_files(self.job)], ["mug.png"])
 
     def test_same_name_other_kind_and_frames(self):
         for name in ["clip.jpg", "clip.mp4", "clip.wav"]:

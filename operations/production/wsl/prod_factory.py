@@ -1,0 +1,453 @@
+"""prod factory: a finished piece of work from the pushed files, by chaining prod tools.
+
+  prod factory list                                  what each factory makes, step by step
+  prod factory <name> <project> [job-name] [KEY=VALUE...]
+
+A factory is a fixed recipe of prod tools (prod tools lists them all). Each
+main step takes the files the step before made: a step that makes several
+(clips: one long video into three short ones) sends all of them on. A side
+step (article, post text, thumbnails) runs on the files of that moment and its
+results are kept, but the files going on stay as they were. Every factory ends
+with prod qc on what it made, so a file that a platform would refuse is named.
+
+Settings: every setting of the tools in the recipe (KEY=VALUE), and
+<STEP>_<KEY>=value for one step only (CLIPS_CLIPS=5, CAPTIONS_STYLE=pop). A
+factory's own defaults (clips without burned subtitles, so captions can draw
+them) are used unless you give that step's setting yourself.
+  SKIP=step,step   steps to leave out (a main step left out sends its input on)
+Files pushed with the videos (a script <name>.txt, a music track) reach every
+step, as with prod ai autoedit.
+
+Output: the finished files, what the side steps made, qc.txt (the platform
+check of every finished file), steps.txt (time per step) and factory.txt (the
+recipe, the settings each step got, and which file came from which).
+"""
+
+import glob
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+# the same as prod_ai's (it is imported only to run, so `prod factory list` needs no AI libraries)
+VIDEO = {".mp4", ".mov", ".mkv", ".webm", ".m4v"}
+AUDIO = {".mp3", ".wav", ".m4a", ".flac", ".aac", ".ogg"}
+IMAGE = {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp"}
+MEDIA = VIDEO | AUDIO | IMAGE
+
+
+def step(
+    tool,
+    makes=None,
+    side=False,
+    on="current",
+    keep=(),
+    env=None,
+    optional=False,
+    note="",
+):
+    """One step of a recipe. makes: the file names it makes for an input <s>
+    (a glob; several matches = several files go on). side: its results are
+    kept, not sent on. on: current (the files of that moment) or input (the
+    pushed files). keep: globs of files to keep in the result. env: the
+    factory's defaults for this step. optional: when it makes nothing, the
+    input goes on (otherwise the factory stops)."""
+    return {"tool": tool, "makes": makes, "side": side, "on": on, "keep": list(keep),
+            "env": dict(env or {}), "optional": optional, "note": note}  # fmt: skip
+
+
+ARTICLE = (
+    "{s}_article.md",
+    "{s}_article.html",
+    "{s}_newsletter.txt",
+    "{s}_meta.txt",
+    "{s}_[0-9].jpg",
+    "{s}_[0-9][0-9].jpg",
+)  # fmt: skip - its pictures too
+POSTTEXT = (
+    "{s}_tiktok.txt",
+    "{s}_instagram.txt",
+    "{s}_facebook.txt",
+    "{s}_youtube.txt",
+    "{s}_hooks.txt",
+)
+
+FACTORIES = {
+    "short": {
+        "media": "video",
+        "does": "a long talking video into short 9:16 clips ready to post: studio sound, the best "
+        "moments, pauses cut, animated captions, post text for each platform",
+        "takes": "a talking video (a script <name>.txt helps the whole-video steps; clips are transcribed)",
+        "steps": [
+            step("studio", makes="{s}_studio.*", optional=True, note="speech made studio-clean"),
+            step("clips", makes="{s}_clip[0-9][0-9].mp4", env={"SUBS": "0"},
+                 note="the best moments as 9:16 clips (subtitles left to captions)"),
+            step("jumpcut", makes="{s}_cut.*", optional=True, note="pauses and filler words cut"),
+            step("captions", makes="{s}_captions.*", note="animated captions burned in"),
+            step("posttext", side=True, keep=POSTTEXT, note="post text for each platform"),
+        ],
+    },
+    "repurpose": {
+        "media": "video",
+        "does": "one long video into a week of content: the short factory's clips, plus a blog "
+        "article, a newsletter and YouTube thumbnails from the whole video",
+        "takes": "a long video with speech (a talk, a podcast, a lesson)",
+        "steps": [
+            step("article", side=True, on="input",
+                 keep=ARTICLE,
+                 note="a blog article and a newsletter from the whole video"),
+            step("thumb", side=True, on="input", keep=("{s}_thumb[0-9].jpg", "{s}_thumbs.txt"),
+                 note="YouTube thumbnails from the best frames"),
+            step("studio", makes="{s}_studio.*", optional=True, note="speech made studio-clean"),
+            step("clips", makes="{s}_clip[0-9][0-9].mp4", env={"SUBS": "0"},
+                 note="the best moments as 9:16 clips"),
+            step("jumpcut", makes="{s}_cut.*", optional=True, note="pauses and filler words cut"),
+            step("captions", makes="{s}_captions.*", note="animated captions burned in"),
+            step("posttext", side=True, keep=POSTTEXT, note="post text for each clip"),
+        ],
+    },
+    "podcast": {
+        "media": "video,audio",
+        "does": "a podcast episode cleaned and written up: studio sound at podcast loudness, "
+        "subtitles, a show-notes article and a newsletter",
+        "takes": "a recording (audio or video) of people talking",
+        "steps": [
+            step("studio", makes="{s}_studio.*", env={"LUFS": "-16"}, note="studio-clean speech at -16 LUFS"),
+            step("subs", side=True, keep=("{s}.srt", "{s}.vtt"), note="subtitles"),
+            step("article", side=True,
+                 keep=ARTICLE,
+                 note="show notes as an article and a newsletter"),
+        ],
+    },
+}  # fmt: skip
+
+
+def fail(msg):
+    sys.exit(f"factory: {msg}")
+
+
+def recipe():
+    name = os.environ.get("FACTORY", "").strip().lower()
+    if name not in FACTORIES:
+        fail(
+            f"FACTORY must be one of {', '.join(FACTORIES)} (prod factory list): {name or '(none)'}"
+        )
+    f = FACTORIES[name]
+    skip = {s.strip() for s in os.environ.get("SKIP", "").split(",") if s.strip()}
+    tools = [s["tool"] for s in f["steps"]]
+    bad = sorted(skip - set(tools))
+    if bad:
+        fail(
+            f"SKIP: {', '.join(bad)} is not a step of {name} (steps: {', '.join(tools)})"
+        )
+    return name, [s for s in f["steps"] if s["tool"] not in skip]
+
+
+def step_env(s, steps):
+    """The job's settings for one step: the factory's defaults for it, the job's
+    KEY=VALUE, then <STEP>_<KEY>=value for this step only."""
+    env = dict(os.environ)
+    prefixes = tuple(f"{t['tool'].upper()}_" for t in steps)
+    for key, value in os.environ.items():
+        if key.startswith(prefixes):
+            del env[key]
+    for key, value in s["env"].items():  # the factory's default, unless the job set it
+        if key not in os.environ:
+            env[key] = value
+    own = f"{s['tool'].upper()}_"
+    for key, value in os.environ.items():
+        if key.startswith(own):
+            env[key[len(own) :]] = value
+    for key in ("FACTORY", "SKIP"):
+        env.pop(key, None)
+    return env
+
+
+def link(target, dest):
+    dest = pathlib.Path(dest)
+    dest.unlink(missing_ok=True)
+    dest.symlink_to(pathlib.Path(target).resolve())
+
+
+def run(tool, src, out, env):
+    """One prod-ai tool in its own process (each frees its GPU memory)."""
+    cmd = [
+        sys.executable,
+        str(pathlib.Path(__file__).with_name("prod_ai.py")),
+        tool,
+        str(src),
+    ]
+    if out is not None:
+        cmd.append(str(out))
+    print(f"\n== {tool}", flush=True)
+    r = subprocess.run(
+        cmd,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        check=False,
+    )
+    text = "\n".join(x for x in r.stdout.splitlines() if "device_discovery.cc" not in x)
+    print(text, flush=True)
+    return r.returncode, text
+
+
+def made_for(stem, pattern, folder):
+    """The media files a step made for the input `stem`, by its pattern."""
+    pattern = pattern.format(s=glob.escape(stem))
+    return sorted(
+        p for p in folder.glob(pattern) if p.is_file() and p.suffix.lower() in MEDIA
+    )
+
+
+def factory(src, out):
+    from prod_ai import inputs  # noqa: PLC0415 - the AI venv's module, only to run
+
+    src, out = pathlib.Path(src), pathlib.Path(out)
+    name, steps = recipe()
+    media = VIDEO | (AUDIO if "audio" in FACTORIES[name]["media"] else set())
+    pushed = inputs(
+        src, media
+    )  # ONLY= picks among the pushed files, here and nowhere after
+    extras = []
+    if src.is_dir():
+        # never a video (one that ONLY left out, an earlier result): it could take a step's input name.
+        # An edited <name>.srt goes along: captions uses it while the clip keeps that name.
+        extras = [p for p in sorted(src.iterdir()) if p.is_file() and not p.name.startswith((".", "_"))
+                  and p not in pushed and p.suffix.lower() not in VIDEO]  # fmt: skip
+    same = sorted({p.stem for p in pushed if sum(q.stem == p.stem for q in pushed) > 1})
+    if same:  # episode.mp4 and episode.wav would be one file in the chain
+        fail(
+            "two files share a name, rename one: "
+            + ", ".join(p.name for p in pushed if p.stem in same)
+        )
+    scripts = {e.stem: e for e in extras if e.suffix.lower() == ".txt"}
+    print(f"factory {name}: {' -> '.join(x['tool'] for x in steps)}; "
+          f"files: {', '.join(p.name for p in pushed)}", flush=True)  # fmt: skip
+    # a safe name in the chain: tools cut a name at its first dot (talk.v2.mp4 -> talk)
+    safe = {p: re.sub(r"[^\w-]", "-", p.stem) for p in pushed}
+    clash = sorted(q.name for q in pushed if list(safe.values()).count(safe[q]) > 1)
+    if clash:  # "talk 1.mp4" and "talk-1.mp4" are one name in the chain
+        fail(
+            "these names are one in the chain (spaces and dots become -), rename one: "
+            + ", ".join(clash)
+        )
+    scripts = {safe[q]: scripts[q.stem] for q in pushed if q.stem in scripts}
+    current = {safe[q]: q for q in pushed}
+    origin = {
+        safe[q]: safe[q] for q in pushed
+    }  # the pushed file each current one came from
+    whole = set(
+        current
+    )  # still a whole pushed video: its script fits it, not a clip of it
+    log, record, kept = [], [], []
+    source_file = {safe[q]: q.name for q in pushed}
+    work = pathlib.Path(tempfile.mkdtemp(prefix="factory-", dir=out))
+    try:
+        for i, st in enumerate(steps):
+            tool = st["tool"]
+            items = (
+                {safe[q]: q for q in pushed} if st["on"] == "input" else dict(current)
+            )
+            step_in, step_out = work / f"{i:02d}-{tool}-in", work / f"{i:02d}-{tool}"
+            step_in.mkdir()
+            step_out.mkdir()
+            if tool != "studio":  # studio would clean a music track too
+                for e in extras:
+                    link(e, step_in / e.name)
+                for (
+                    stem
+                ) in items:  # the script follows the whole video, under its new name
+                    script = scripts.get(origin.get(stem, stem))
+                    if (
+                        script
+                        and stem in whole
+                        and not (step_in / f"{stem}.txt").exists()
+                    ):
+                        link(script, step_in / f"{stem}.txt")
+            for stem, f in items.items():  # last: the step's input wins any name
+                link(f, step_in / f"{stem}{f.suffix.lower()}")
+            env = step_env(st, steps)
+            env.pop("ONLY", None)
+            t0 = time.time()
+            code, _ = run(tool, step_in, step_out, env)
+            log.append((tool, time.time() - t0, code))
+            own = f"{tool.upper()}_"
+            mine = set(st["env"]) | {
+                k[len(own) :] for k in os.environ if k.startswith(own)
+            }
+            record.append(
+                {
+                    "step": tool,
+                    "side": st["side"],
+                    "settings": {k: env.get(k) for k in sorted(mine)},
+                }
+            )
+            # results worth keeping go to the job folder at once: a later failure does not lose them
+            for stem in items:
+                for pattern in st["keep"]:
+                    for f in sorted(step_out.glob(pattern.format(s=glob.escape(stem)))):
+                        if f.is_file() and not (out / f.name).exists():
+                            shutil.copy2(f, out / f.name)
+                            kept.append(out / f.name)
+            if code:
+                fail(f"step {tool} failed (exit {code}); the log above says why")
+            if st["side"]:
+                continue
+            nxt = {}
+            for stem, f in current.items():
+                made = made_for(stem, st["makes"], step_out)
+                if not made:
+                    if not st["optional"]:
+                        fail(
+                            f"step {tool} made nothing for {f.name} (looked for {st['makes'].format(s=stem)})"
+                        )
+                    print(
+                        f"{tool}: nothing made for {f.name}, it goes on as it was",
+                        flush=True,
+                    )
+                    if (
+                        stem in nxt
+                    ):  # a pushed talk_studio.mp4 next to the studio result of talk.mp4
+                        fail(
+                            f"two files end as {f.name} after {tool}; rename the pushed one"
+                        )
+                    nxt[stem] = f
+                    continue
+                for made_file in made:
+                    # talk.mp4 made talk_studio while a pushed talk_studio.mp4 is in the chain
+                    if made_file.stem in nxt or (
+                        made_file.stem in current and made_file.stem != stem
+                    ):
+                        fail(
+                            f"two files end as {made_file.name} after {tool}; rename the pushed one"
+                        )
+                    nxt[made_file.stem] = made_file
+                    origin[made_file.stem] = origin.get(stem, stem)
+                    if stem in whole and len(made) == 1 and tool != "clips":
+                        whole.add(
+                            made_file.stem
+                        )  # still the whole video, cleaned or cut
+            current = nxt
+        names = final_names(current, origin, name)
+        finals = []
+        for stem, f in current.items():
+            final = out / names[stem]
+            shutil.copy2(f, final)
+            finals.append(final)
+        moved = {}
+        for f in kept:  # a side file made for a finished one takes its short name
+            new = out / renamed(f.name, names)
+            if new != f and not new.exists():
+                f.rename(new)
+                moved[f.name] = new.name
+        for (
+            f
+        ) in out.iterdir():  # an article links its pictures by name: the links follow
+            if moved and f.suffix.lower() in {".md", ".html", ".txt"} and f.is_file():
+                text = f.read_text(encoding="utf-8", errors="replace")
+                fixed = text
+                for old, new_name in sorted(moved.items(), key=lambda kv: -len(kv[0])):
+                    fixed = fixed.replace(old, new_name)
+                if fixed != text:
+                    f.write_text(fixed, encoding="utf-8")
+        report = []
+        for final in finals:
+            _code, text = run(
+                "qc", final, None, {k: v for k, v in os.environ.items() if k != "ONLY"}
+            )
+            report.append(text)
+        (out / "qc.txt").write_text("\n".join(report) + "\n", encoding="utf-8")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+        lines = [
+            f"{t:<9} {d:6.0f} s" + ("" if c == 0 else f"  (exit {c})")
+            for t, d, c in log
+        ]
+        lines.append(f"{'total':<9} {sum(d for _, d, _ in log):6.0f} s")
+        (out / "steps.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (out / "factory.txt").write_text(json.dumps(
+        {"factory": name, "steps": record, "made": {names[stem]: source_file.get(origin.get(stem)) for stem in current}},
+        ensure_ascii=False, indent=1) + "\n", encoding="utf-8")  # fmt: skip
+    print("\n" + "\n".join(lines))
+    for final in finals:
+        print(f"made {final.name}")
+
+
+SHAPES = (("9x16", 9 / 16), ("4x5", 4 / 5), ("1x1", 1.0), ("16x9", 16 / 9))
+
+
+def shape_of(f):
+    """9x16 / 4x5 / 1x1 / 16x9 when a video has that shape, else ''."""
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                        "stream=width,height", "-of", "csv=p=0", str(f)],
+                       capture_output=True, text=True, check=False)  # fmt: skip
+    try:
+        w, h = (int(x) for x in r.stdout.strip().split(",")[:2])
+    except ValueError:
+        return ""
+    return next((n for n, ratio in SHAPES if abs(w / h - ratio) < 0.01 * ratio), "")
+
+
+def final_names(current, origin, factory_name):
+    """Short names for the finished files: <source>_<shape>.<ext>, numbered
+    (<source>_01_9x16.mp4) when one source gave several; the shape ending is
+    what prod post looks for. A file with no such shape (sound) is
+    <source>_<factory>.<ext>."""
+    by_source = {}
+    for stem in current:
+        by_source.setdefault(origin.get(stem, stem), []).append(stem)
+    names, used = {}, set()
+    for source, stems in sorted(by_source.items()):
+        for i, stem in enumerate(sorted(stems), 1):
+            f = current[stem]
+            base = f"{source}_{i:02d}" if len(stems) > 1 else source
+            shape = shape_of(f) if f.suffix.lower() in VIDEO else ""
+            name, n = f"{base}_{shape or factory_name}{f.suffix.lower()}", 2
+            while name.lower() in used:  # another source already took it
+                name, n = f"{base}-{n}_{shape or factory_name}{f.suffix.lower()}", n + 1
+            used.add(name.lower())
+            names[stem] = name
+    return names
+
+
+def renamed(filename, names):
+    """A side file made for a finished one gets its short name too
+    (<long stem>_tiktok.txt -> <short stem>_tiktok.txt)."""
+    for stem, new in sorted(names.items(), key=lambda kv: -len(kv[0])):
+        short = pathlib.Path(new).stem
+        short = re.sub(
+            r"_(9x16|4x5|1x1|16x9)$", "", short
+        )  # prod post pairs <name>_9x16 with <name>_*.txt
+        for sep in ("_", "."):
+            if filename.startswith(stem + sep):
+                return short + filename[len(stem) :]
+    return filename
+
+
+def describe(as_json=False):
+    rows = []
+    for name, f in FACTORIES.items():
+        rows.append({"name": name, "does": f["does"], "takes": f["takes"], "cmd": f"prod factory {name} <project>",
+                     "steps": [{"tool": s["tool"], "side": s["side"], "on": s["on"], "note": s["note"],
+                                "defaults": s["env"]} for s in f["steps"]]})  # fmt: skip
+    if as_json:
+        print(json.dumps(rows, ensure_ascii=False, indent=1))
+        return
+    for r in rows:
+        print(f"\n{r['name']}: {r['does']}")
+        print(f"  takes: {r['takes']}")
+        for s in r["steps"]:
+            mark = "  (side)" if s["side"] else ""
+            print(f"  - {s['tool']:<9} {s['note']}{mark}")
+        print(f"  run: {r['cmd']} [KEY=VALUE...]")
+
+
+if __name__ == "__main__":
+    describe("--json" in sys.argv[1:])

@@ -2,6 +2,7 @@
 
 import datetime as dt
 import json
+import os
 import pathlib
 import sys
 import tempfile
@@ -233,6 +234,98 @@ class ReportTest(unittest.TestCase):
             pathlib.Path(d, "other.json").write_text('{"id": "z"}')
             self.assertEqual([p["id"] for p in pp.read_posts(d)], ["a1"])
         self.assertEqual(pp.read_posts("/nonexistent"), [])
+
+
+class GapTest(unittest.TestCase):
+    def scores(self, d, rows):
+        pathlib.Path(d, "scores").mkdir()
+        pathlib.Path(d, "scores", "scores.jsonl").write_text(
+            "".join(json.dumps(r) + "\n" for r in rows)
+        )
+
+    def job(self, d, job, made, name="a_9x16.mp4"):
+        f = pathlib.Path(d, "renders", job, name)
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("x")
+        os.utime(f, (made.timestamp(), made.timestamp()))
+
+    def test_regular_posting_says_nothing(self):
+        now = T0 + dt.timedelta(days=5)
+        self.assertEqual(
+            pp.posting_gap([usual("a", 1, 10, 1)], "/nonexistent", now), []
+        )
+
+    def test_gap_and_ready_jobs(self):
+        now = T0 + dt.timedelta(days=20)
+        new, old = now - dt.timedelta(days=2), now - dt.timedelta(days=60)
+        jobs = [  # job, score, made, file name
+            ("shop/social/v001", 80, new, "a_9x16.mp4"),
+            ("shop/social/v002", 90, new, "a_9x16.mp4"),
+            ("cafe/autoedit/v001", 78, new, "talk_4x5.jpg"),
+            ("p/social/v001", 99, new, "a_9x16.mp4"),  # posted (another version)
+            ("gone/social/v001", 99, new, "a_9x16.mp4"),  # its post was cancelled
+            ("low/social/v001", 60, new, "a_9x16.mp4"),
+            ("cap/captions/v001", 95, new, "talk_captions.mp4"),  # not postable as is
+            ("old/social/v001", 95, old, "a_9x16.mp4"),  # rescored later, made long ago
+            (
+                "tall/social/v001",
+                95,
+                new,
+                "a_9x16.jpg",
+            ),  # no platform takes a tall picture
+        ]
+        rows = [{"job": j, "tool": j.split("/")[1], "score": s, "ai": True,
+                 "time": now.astimezone().strftime("%Y-%m-%dT%H:%M:%S")}
+                for j, s, _m, _n in jobs]  # fmt: skip
+        rows += [
+            {"job": "trial/social/v001", "tool": "social", "score": 95, "ai": True, "test": True},
+            {"job": "measured/social/v001", "tool": "social", "score": 95},
+            {"job": "cleaned/social/v001", "tool": "social", "score": 95, "ai": True},
+        ]  # fmt: skip
+        cancelled = usual("c", 1, 10, 1)
+        cancelled["job"] = "gone/social/v001"
+        cancelled["targets"][0]["state"] = "cancelled"
+        posts = [usual("a", 1, 10, 1), cancelled]
+        posts[0]["job"] = "p/social/v009"
+        with tempfile.TemporaryDirectory() as d:
+            self.scores(d, rows)
+            for j, _s, made, name in jobs:
+                self.job(d, j, made, name)
+            self.job(d, "shop/social/v002", new, "b_1x1.jpg")  # two sources
+            self.job(d, "gone/social/v001", new, "My Clip_9x16.mp4")
+            self.job(d, "gone/social/v001", new, "a_1x1.jpg")
+            for j in ("trial/social/v001", "measured/social/v001"):
+                self.job(d, j, new)
+            lines = pp.posting_gap(posts, d, now)
+        self.assertEqual(lines[0], "ไม่ได้โพสต์มา 19 วัน (ล่าสุด 2026-11-02)")
+        self.assertEqual(
+            lines[2:5],
+            [
+                "   99  prod post gone/social/v001 --caption '...'",
+                "   90  prod post shop/social/v002 --caption '...'",
+                "   78  prod post cafe/autoedit/v001 --caption '...'",
+            ],
+        )
+        text = "\n".join(lines)
+        for left_out in ("shop/social/v001", " p/social", "low/", "cap/", "old/", "tall/",
+                         "trial/", "measured/", "cleaned/"):  # fmt: skip
+            self.assertNotIn(left_out, text)
+
+    def test_state(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.scores(d, [])
+            self.assertEqual(
+                pp.posting_state([], d, T0),
+                {"last": None, "idle_days": None, "ready": []},
+            )
+            now = T0 + dt.timedelta(days=9)
+            got = pp.posting_state([usual("a", 1, 10, 1)], d, now)
+        self.assertEqual((got["last"], got["idle_days"]), ("2026-11-02", 8))
+
+    def test_never_posted(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.scores(d, [])
+            self.assertEqual(pp.posting_gap([], d, T0), ["ยังไม่เคยโพสต์งานผ่าน prod post"])
 
 
 if __name__ == "__main__":
