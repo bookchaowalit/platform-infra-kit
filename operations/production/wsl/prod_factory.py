@@ -275,7 +275,7 @@ def factory(src, out):
         # An edited <name>.srt goes along: captions uses it while the clip keeps that name.
         extras = [p for p in sorted(src.iterdir()) if p.is_file() and not p.name.startswith((".", "_"))
                   and p not in pushed and p.suffix.lower() not in VIDEO
-                  and not (p.suffix.lower() in IMAGE and "image" in kinds and not helper(p))]  # fmt: skip
+                  and not (p.suffix.lower() in IMAGE and "image" in kinds)]  # fmt: skip
     same = sorted({p.stem for p in pushed if sum(q.stem == p.stem for q in pushed) > 1})
     if same:  # episode.mp4 and episode.wav would be one file in the chain
         fail(
@@ -299,6 +299,9 @@ def factory(src, out):
             + ", ".join(clash)
         )
     scripts = {safe[q]: scripts[q.stem] for q in pushed if q.stem in scripts}
+    # a product's own mask goes to product only, under the product's name in the chain
+    masks = {safe[q]: m for q in pushed for m in src.glob(glob.escape(q.stem) + "_mask.*")
+             if m.suffix.lower() in IMAGE} if "image" in kinds and src.is_dir() else {}  # fmt: skip
     current = {safe[q]: q for q in pushed}
     origin = {
         safe[q]: safe[q] for q in pushed
@@ -318,6 +321,9 @@ def factory(src, out):
             step_in, step_out = work / f"{i:02d}-{tool}-in", work / f"{i:02d}-{tool}"
             step_in.mkdir()
             step_out.mkdir()
+            if tool == "product":
+                for stem, m in masks.items():
+                    link(m, step_in / f"{stem}_mask{m.suffix.lower()}")
             if tool != "studio":  # studio would clean a music track too
                 for e in extras:
                     link(e, step_in / e.name)

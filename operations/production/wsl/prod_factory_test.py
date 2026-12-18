@@ -403,6 +403,13 @@ class AdTest(unittest.TestCase):
         self.assertEqual(
             sum(c[0] == "qc" for c in tools.calls), 6
         )  # one product, not two
+        self.assertNotIn("bottle_mask.png", tools.calls[2][1])  # layout never sees it
+
+    def test_a_dotted_product_keeps_its_mask(self):
+        (self.src / "bottle.png").rename(self.src / "bottle.v2.png")
+        (self.src / "bottle.v2_mask.png").write_text("m")
+        tools = self.go({"FACTORY": "ad"}, shape=self.shape)
+        self.assertEqual(tools.calls[0][1], ["bottle-v2.png", "bottle-v2_mask.png"])
 
     def test_pages_and_carousel_are_refused(self):
         (self.src / "pages.txt").write_text("title: x")
