@@ -139,9 +139,9 @@ FACTORIES = {
         "moving through it, a phone-style card with the offer, upbeat music, post text",
         "takes": "product photos; PROMPT='the scene', TITLE (the card's heading, e.g. the shop) and "
         "the offer as SUB, PRICE and/or CTA; MOOD='..' picks the music (prod music library)",
-        "requires": {
-            "PROMPT|PRODUCT_PROMPT": "PROMPT='the scene' (as prod ai product)",
-            "SUB|PRICE|CTA|UIPOP_TEXT": "the offer for the card: SUB, PRICE or CTA",
+        "requires": {  # step: setting it must get (checked as the step would get it)
+            ("product", "PROMPT"): "PROMPT='the scene' (as prod ai product)",
+            ("uipop", "TEXT"): "the offer for the card: SUB, PRICE or CTA (or UIPOP_TEXT)",
         },
         "most": ("product", "COUNT", 2, {"motion": 20}),
         "steps": [
@@ -152,9 +152,10 @@ FACTORIES = {
             step("uipop", makes="{s}_ui.mp4", env={"TEXT": "{SUB}. {PRICE}. {CTA}"},
                  note="a phone-style notification with the offer, TITLE as its heading"),
             step("music", makes="{s}_music.mp4", env={"MOOD": "upbeat energetic", "FADE": "1.5"},
+                 keep=("{s}_music.txt",),  # the track and its source, for the credits
                  note="music from the library under each ad"),
             step("posttext", side=True, keep=POSTTEXT,
-                 env={"BRIEF": "{TITLE}. {SUB}. {PRICE}. {CTA}"}, note="post text for each ad"),
+                 env={"BRIEF": "{TITLE}. {UIPOP_TEXT|SUB}. {PRICE}. {CTA}"}, note="post text for each ad"),
         ],
     },
     "ad": {
@@ -408,8 +409,11 @@ def factory(src, out):
         if n > limit:
             fail(f"{len(pushed)} files make {n} pictures, the most this factory takes is {limit}: "
                  f"push fewer" + (f", or set {tool.upper()}_{key} lower" if key else ""))  # fmt: skip
-    for keys, what in FACTORIES[name].get("requires", {}).items():
-        if not any(os.environ.get(k, "").strip() for k in keys.split("|")):
+    for (tool, key), what in FACTORIES[name].get("requires", {}).items():
+        st = next(
+            (x for x in steps if x["tool"] == tool), None
+        )  # a skipped step needs nothing
+        if st and not step_env(st, steps).get(key, "").strip():
             fail(f"{name} needs {what}")
     for refused, why in FACTORIES[name].get("refuse", {}).items():
         if (src.is_dir() and (src / refused).exists()) or os.environ.get(

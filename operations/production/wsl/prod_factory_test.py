@@ -556,6 +556,20 @@ class VideoAdTest(unittest.TestCase):
         ):
             self.assertIn(name, made)
 
+    def test_the_card_text_alone_and_a_skipped_card(self):
+        env = {k: v for k, v in self.ENV.items() if k not in ("PRICE", "CTA")}
+        self.go({**env, "UIPOP_TEXT": "ลด 20%"}, shape="9x16")
+        self.go({**env, "SKIP": "uipop"}, shape="9x16")
+        self.assertIn(
+            "bottle_01.txt", {p.name for p in self.out.iterdir()}
+        )  # the music credits
+
+    def test_an_empty_step_prompt_stops(self):
+        tools = FakeTools()
+        with self.assertRaises(SystemExit):
+            self.go({**self.ENV, "PRODUCT_PROMPT": ""}, tools=tools, shape="9x16")
+        self.assertEqual(tools.calls, [])
+
     def test_without_the_scene_or_the_offer_it_stops_before_any_work(self):
         for drop in ("PROMPT", "PRICE"):
             env = {k: v for k, v in self.ENV.items() if k not in (drop, "CTA")}
