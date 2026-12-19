@@ -139,6 +139,19 @@ class CarouselStoryTest(unittest.TestCase):
             first, {"media_type": "STORIES", "image_url": "https://r2/a_9x16.jpg"}
         )
 
+    def test_a_story_is_not_held_to_the_hashtag_limit(self):
+        caption = " ".join(f"#t{i}" for i in range(8))
+        t = {
+            "platform": "instagram",
+            "kind": "story",
+            "path": "/j/a_9x16.jpg",
+            "video": False,
+        }
+        self.m.send_instagram(t, {"caption": caption})  # the caption is not sent
+        t = {"platform": "instagram", "path": "/j/a_4x5.jpg", "video": False}
+        with self.assertRaises(self.m.Fail):
+            self.m.send_instagram(t, {"caption": caption})
+
     def test_targets(self):
         files = {"9x16": "/j/a_9x16.jpg", "4x5": "/j/a_4x5.jpg"}
         t, why = self.m.story_target("instagram", files)

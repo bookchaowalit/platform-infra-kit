@@ -113,6 +113,7 @@ ALIASES.update({p: p for p in PLATFORMS})
 
 CAROUSEL_MAX = 10  # Instagram and Facebook take 10 pictures in one post through the API
 STORY_MAX = 60  # seconds of video in one Instagram Story
+STORY_MB = 100  # MB of video in one Instagram Story (Reels take more)
 
 
 class Fail(Exception):
@@ -693,7 +694,9 @@ def send_instagram(t, post):
     tok, ig = m["page_token"], m["ig_id"]
     caption = t.get("caption", post["caption"])
     tags = len(hashtag_spans(caption))
-    if tags > IG_HASHTAGS:  # a post queued before the limit was checked
+    if (
+        tags > IG_HASHTAGS and t.get("kind") != "story"
+    ):  # a story sends no caption  # a post queued before the limit was checked
         raise Fail(
             f"{tags} hashtags, Instagram takes {IG_HASHTAGS} at most; edit the caption and post again"
         )
@@ -1168,6 +1171,12 @@ def story_target(platform, files):
                 None,
                 f"Instagram: a story video is {STORY_MAX} s at most ({d:.0f} s)",
             )
+        mb = os.path.getsize(path) / 1e6
+        if mb > STORY_MB:
+            return (
+                None,
+                f"Instagram: a story video is {STORY_MB} MB at most ({mb:.0f} MB)",
+            )
     return {"platform": platform, "fmt": "9x16", "path": path, "kind": "story", "video": video,
             "state": "queued"}, None  # fmt: skip
 
@@ -1483,7 +1492,17 @@ def post(a):
     thumb = thumb_file(a.job, stem, a.thumb) if a.thumb else None
 
     plan, problems = [], []
-    for p in pick_platforms(a.to):
+    platforms = pick_platforms(a.to)
+    if (
+        sources or a.story
+    ) and not a.to:  # every connected one: only those that take it
+        takes = ("instagram",) if a.story else ("instagram", "facebook")
+        platforms = [x for x in platforms if x in takes]
+        if not platforms:
+            die(
+                f"--{'story' if a.story else 'carousel'}: connect {' or '.join(takes)} first (prod post channels)"
+            )
+    for p in platforms:
         if sources or a.story:
             t, why = carousel_target(p, sources) if sources else story_target(p, files)
             if why:
@@ -1496,6 +1515,10 @@ def post(a):
                 t["caption"] = texts[p][0]
             if t["kind"] != "story":
                 problems += check(p, t.get("caption", caption), title, a.private)
+            elif a.private:
+                problems.append(
+                    "Instagram: a story has no private mode; drop --private"
+                )
             plan.append(t)
             continue
         fmt, path, video = choose_file(p, files)
