@@ -9,6 +9,10 @@
 set -euo pipefail
 umask 077
 TARGET="${HOST_CONFIG_PUSH_TARGET:-hostcfgpush@192.168.152.10}"
+# Second way in, used only when the first cannot connect: beelink over Tailscale. The LAN way
+# stops when the Mac's Wi-Fi address is not the pinned 192.168.152.15 (a private Wi-Fi address
+# gets another one, and the Proxmox firewall drops SSH from it). Empty turns it off.
+FALLBACK="${HOST_CONFIG_PUSH_FALLBACK-hostcfgpush@beelink-me-mini-pve}"
 KEY="${HOST_CONFIG_PUSH_KEY:-$HOME/.ssh/host-config-push_ed25519}"
 log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 
@@ -37,6 +41,17 @@ tar --no-xattrs --no-mac-metadata -czf "$tmp/archive.tar.gz" \
   -C "$HOME" .ssh .claude -C "$tmp" backup-info.txt $( [ -f "$tmp/brew-packages.txt" ] && echo brew-packages.txt )
 
 log "sending $(du -h "$tmp/archive.tar.gz" | cut -f1)"
-ssh -T -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 \
-  -i "$KEY" -o IdentitiesOnly=yes "$TARGET" <"$tmp/archive.tar.gz"
+send() {
+  ssh -T -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 \
+    -i "$KEY" -o IdentitiesOnly=yes "$1" <"$tmp/archive.tar.gz"
+}
+rc=0
+send "$TARGET" || rc=$?
+# 255 is ssh's own failure (no connection); any other code is the receiver refusing the archive.
+if [ "$rc" -eq 255 ] && [ -n "$FALLBACK" ] && [ "$FALLBACK" != "$TARGET" ]; then
+  log "no connection to ${TARGET#*@}; trying ${FALLBACK#*@}"
+  rc=0
+  send "$FALLBACK" || rc=$?
+fi
+[ "$rc" -eq 0 ] || exit "$rc"
 log "ok"
