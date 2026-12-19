@@ -144,10 +144,11 @@ FACTORIES = {
             ("uipop", "TEXT"): "the offer for the card: SUB, PRICE or CTA (or UIPOP_TEXT)",
         },
         "most": ("product", "COUNT", 2, {"motion": 20}),
+        "refuse": {"ui.txt": "the card says TITLE, SUB, PRICE and CTA (an old ui.txt would show instead)"},
         "steps": [
             step("product", makes="{s}_scene_*.png", env={"ASPECT": "9:16", "SIZE": "0.45"},
                  keep=("{s}_scene_*.png",), note="the product in a 9:16 scene (the stills are kept)"),
-            step("motion", makes="{s}_*.mp4", env={"MOVE": "push", "SECONDS": "8"},
+            step("motion", makes="{s}_*.mp4", env={"MOVE": "push", "SECONDS": "8", "ASPECT": "9:16"},
                  note="the camera moving through each scene, 8 s"),
             step("uipop", makes="{s}_ui.mp4", env={"TEXT": "{SUB}. {PRICE}. {CTA}"},
                  note="a phone-style notification with the offer, TITLE as its heading"),
@@ -155,7 +156,8 @@ FACTORIES = {
                  keep=("{s}_music.txt",),  # the track and its source, for the credits
                  note="music from the library under each ad"),
             step("posttext", side=True, keep=POSTTEXT,
-                 env={"BRIEF": "{TITLE}. {UIPOP_TEXT|SUB}. {PRICE}. {CTA}"}, note="post text for each ad"),
+                 env={"BRIEF": "{TITLE}. {uipop.TEXT|SUB}"},  # the card's own words: one price
+                 note="post text for each ad"),
         ],
     },
     "ad": {
@@ -293,6 +295,16 @@ def join_said(parts):
     return out
 
 
+def setting(key, steps):
+    """A job setting, or tool.KEY: what that step of the recipe gets; None when it
+    is not set (an empty one is set: LAYOUT_PRICE='' means no price) or the step is skipped."""
+    if "." not in key:
+        return os.environ.get(key)
+    tool, own = key.split(".", 1)
+    st = next((x for x in steps if x["tool"] == tool), None)
+    return step_env(st, steps).get(own) if st else None
+
+
 def step_env(s, steps):
     """The job's settings for one step: the factory's defaults for it, the job's
     KEY=VALUE, then <STEP>_<KEY>=value for this step only."""
@@ -306,10 +318,14 @@ def step_env(s, steps):
             if (
                 "{" in value
             ):  # made from the job's settings: posttext is told the ad's text
-                parts = re.split(r"(\{[\w|]+\})", value)
-                said = [  # {LAYOUT_PRICE|PRICE}: the first one the job set
+                parts = re.split(r"(\{[\w|.]+\})", value)
+                said = [  # {LAYOUT_PRICE|PRICE}: the first one set; {uipop.TEXT}: what that step gets
                     next(
-                        (os.environ[k] for k in x[1:-1].split("|") if k in os.environ),
+                        (
+                            v
+                            for k in x[1:-1].split("|")
+                            if (v := setting(k, steps)) is not None
+                        ),
                         "",
                     )
                     .replace("|", " ")

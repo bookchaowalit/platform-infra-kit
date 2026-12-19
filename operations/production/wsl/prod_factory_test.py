@@ -564,6 +564,19 @@ class VideoAdTest(unittest.TestCase):
             "bottle_01.txt", {p.name for p in self.out.iterdir()}
         )  # the music credits
 
+    def test_the_post_text_says_what_the_card_says(self):
+        steps = pf.FACTORIES["videoad"]["steps"]
+        st = next(s for s in steps if s["tool"] == "posttext")
+        with mock.patch.dict(os.environ, {**self.ENV, "UIPOP_TEXT": "199 บาท"}):
+            self.assertEqual(pf.step_env(st, steps)["BRIEF"], "Glow. 199 บาท")
+        with mock.patch.dict(os.environ, self.ENV):
+            self.assertEqual(pf.step_env(st, steps)["BRIEF"], "Glow. 390.- LINE @glow")
+
+    def test_an_old_ui_txt_stops(self):
+        (self.src / "ui.txt").write_text("0.5-2 notify Old | 99")
+        with self.assertRaises(SystemExit):
+            self.go(self.ENV, shape="9x16")
+
     def test_an_empty_step_prompt_stops(self):
         tools = FakeTools()
         with self.assertRaises(SystemExit):
