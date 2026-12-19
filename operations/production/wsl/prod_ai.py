@@ -1201,7 +1201,13 @@ def rmbg(src, out):
         photo = ImageOps.exif_transpose(
             Image.open(f)
         )  # a phone photo, the right way up
-        cut = remove(photo.convert("RGB"), session=session)
+        if (
+            photo.mode in ("RGBA", "LA", "PA")
+            and photo.getchannel("A").getextrema()[0] < 250
+        ):
+            cut = photo.convert("RGBA")  # already cut out: its own edges, not cut again
+        else:
+            cut = remove(photo.convert("RGB"), session=session)
         dest = pathlib.Path(out, f"{f.stem}_cutout.png")
         cut.save(dest)
         if re.fullmatch(

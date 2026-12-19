@@ -240,7 +240,11 @@ FACTORIES = {
             ("product", "PROMPT"): "PROMPT='the scene' (as prod ai product)",
             ("layout", "TITLE"): "TITLE='the product name'",
         },
-        "refuse": {"pages.txt": "every banner gets TITLE, SUB, PRICE and CTA (prod layout takes a pages.txt)"},
+        "refuse": {
+            "pages.txt": "every banner gets TITLE, SUB, PRICE and CTA (prod layout takes a pages.txt)",
+            "CAROUSEL": "a square and a 4:5 banner per scene (prod layout CAROUSEL=1 makes carousels)",
+            "LAYOUT_CAROUSEL": "a square and a 4:5 banner per scene (prod layout CAROUSEL=1 makes carousels)",
+        },
         "most": ("product", "COUNT", 2, {"layout": 30}),
         "steps": [
             step("rmbg", makes="{s}_cutout.png", fixed={"BG": "#FFFFFF"}, keep=("{s}_bg.jpg", "{s}_cutout.png"),
