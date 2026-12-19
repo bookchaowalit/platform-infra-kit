@@ -49,7 +49,17 @@ import time
 
 import numpy as np
 
-from prod_ai import AUDIO, VIDEO, env_lufs, has_audio, inputs, measure
+from prod_ai import (
+    AUDIO,
+    CEILING,
+    VIDEO,
+    env_lufs,
+    has_audio,
+    inputs,
+    level_video,
+    measure,
+    true_peak,
+)
 
 ROOT = pathlib.Path(os.environ.get("PROD_ROOT", pathlib.Path.home() / "art")) / "music"
 INDEX = ROOT / "library.json"
@@ -602,6 +612,12 @@ def music(src, out):
                     "pcm_s24le",
                 ]
             subprocess.run(cmd + [str(dest)], check=True)
+        if (
+            video
+        ):  # the encoder can push sharp sounds back over the limit: level it again then
+            peak = true_peak(dest)
+            if peak is not None and peak > CEILING:
+                level_video(dest, lufs)
         how = (
             f"music {level_db:+.0f} dB against the speech, {duck:.0f} dB lower while speaking"
             if speech_lufs is not None

@@ -50,7 +50,7 @@
 #   prod factory list [--json]             the factories: finished work made by chaining tools
 #   prod factory <name> <project> [job-name] [KEY=VALUE...]
 #                                          runs one as a job (short, repurpose, podcast, ad,
-#                                          demo, graphic);
+#                                          demo, graphic, videoad);
 #                                          SKIP=step,step, <STEP>_<KEY>=value for one step
 #   prod tools [--json] [words...]         every tool: what it does, how to call it, what it
 #                                          takes and makes, GPU, CPU or cloud and its price

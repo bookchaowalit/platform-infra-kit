@@ -133,6 +133,33 @@ FACTORIES = {
             step("posttext", side=True, keep=POSTTEXT, note="post text for each clip"),
         ],
     },
+    "videoad": {
+        "media": "image",
+        "does": "product photos into short 9:16 video ads: the product in a new scene, the camera "
+        "moving through it, a phone-style card with the offer, upbeat music, post text",
+        "takes": "product photos; PROMPT='the scene', TITLE (the card's heading, e.g. the shop) and "
+        "the offer as SUB, PRICE and/or CTA; MOOD='..' picks the music (prod music library)",
+        "requires": {  # step: setting it must get (checked as the step would get it)
+            ("product", "PROMPT"): "PROMPT='the scene' (as prod ai product)",
+            ("uipop", "TEXT"): "the offer for the card: SUB, PRICE or CTA (or UIPOP_TEXT)",
+        },
+        "most": ("product", "COUNT", 2, {"motion": 20}),
+        "refuse": {"ui.txt": "the card says TITLE, SUB, PRICE and CTA (an old ui.txt would show instead)"},
+        "steps": [
+            step("product", makes="{s}_scene_*.png", env={"ASPECT": "9:16", "SIZE": "0.45"},
+                 keep=("{s}_scene_*.png",), note="the product in a 9:16 scene (the stills are kept)"),
+            step("motion", makes="{s}_*.mp4", env={"MOVE": "push", "SECONDS": "8", "ASPECT": "9:16"},
+                 note="the camera moving through each scene, 8 s"),
+            step("uipop", makes="{s}_ui.mp4", env={"TEXT": "{SUB}. {PRICE}. {CTA}"},
+                 note="a phone-style notification with the offer, TITLE as its heading"),
+            step("music", makes="{s}_music.mp4", env={"MOOD": "upbeat energetic", "FADE": "1.5"},
+                 keep=("{s}_music.txt",),  # the track and its source, for the credits
+                 note="music from the library under each ad"),
+            step("posttext", side=True, keep=POSTTEXT,
+                 env={"BRIEF": "{TITLE}. {uipop.TEXT|SUB}"},  # the card's own words: one price
+                 note="post text for each ad"),
+        ],
+    },
     "ad": {
         "media": "image",
         "does": "product photos into an ad set: the product in a new scene, a 4:5 post and a 9:16 "
@@ -259,6 +286,25 @@ def recipe():
     return name, [s for s in f["steps"] if s["tool"] not in skip]
 
 
+def join_said(parts):
+    """Parts of a text joined as sentences: ". " between them, a space after
+    one that already ends in a sign (390.- or ลดราคา!)."""
+    out = ""
+    for x in parts:
+        out = x if not out else out + (" " if out[-1] in ".!?-:…" else ". ") + x
+    return out
+
+
+def setting(key, steps):
+    """A job setting, or tool.KEY: what that step of the recipe gets; None when it
+    is not set (an empty one is set: LAYOUT_PRICE='' means no price) or the step is skipped."""
+    if "." not in key:
+        return os.environ.get(key)
+    tool, own = key.split(".", 1)
+    st = next((x for x in steps if x["tool"] == tool), None)
+    return step_env(st, steps).get(own) if st else None
+
+
 def step_env(s, steps):
     """The job's settings for one step: the factory's defaults for it, the job's
     KEY=VALUE, then <STEP>_<KEY>=value for this step only."""
@@ -272,17 +318,21 @@ def step_env(s, steps):
             if (
                 "{" in value
             ):  # made from the job's settings: posttext is told the ad's text
-                parts = re.split(r"(\{[\w|]+\})", value)
-                said = [  # {LAYOUT_PRICE|PRICE}: the first one the job set
+                parts = re.split(r"(\{[\w|.]+\})", value)
+                said = [  # {LAYOUT_PRICE|PRICE}: the first one set; {uipop.TEXT}: what that step gets
                     next(
-                        (os.environ[k] for k in x[1:-1].split("|") if k in os.environ),
+                        (
+                            v
+                            for k in x[1:-1].split("|")
+                            if (v := setting(k, steps)) is not None
+                        ),
                         "",
                     )
                     .replace("|", " ")
                     .strip()
                     for x in parts[1::2]
                 ]
-                value = ". ".join(" ".join(x.split()) for x in said if x.strip())
+                value = join_said([" ".join(x.split()) for x in said if x.strip()])
             if value:
                 env[key] = value
     own = f"{s['tool'].upper()}_"
@@ -375,6 +425,12 @@ def factory(src, out):
         if n > limit:
             fail(f"{len(pushed)} files make {n} pictures, the most this factory takes is {limit}: "
                  f"push fewer" + (f", or set {tool.upper()}_{key} lower" if key else ""))  # fmt: skip
+    for (tool, key), what in FACTORIES[name].get("requires", {}).items():
+        st = next(
+            (x for x in steps if x["tool"] == tool), None
+        )  # a skipped step needs nothing
+        if st and not step_env(st, steps).get(key, "").strip():
+            fail(f"{name} needs {what}")
     for refused, why in FACTORIES[name].get("refuse", {}).items():
         if (src.is_dir() and (src / refused).exists()) or os.environ.get(
             refused, "0"
