@@ -37,7 +37,8 @@ Settings:
   BRAND=name    the brand kit's font, colour and logo (prod brand)
 Output per deck: <name>.pptx (editable in PowerPoint, Keynote and Google Slides; text
 in the brand font, Kanit for Thai, which the viewing computer needs installed), <name>.pdf,
-<name>_01.jpg ... (one picture a slide), <name>_sheet.jpg (every slide).
+<name>_01_16x9.jpg ... (one picture a slide, named by shape: 1x1 and 4x5 go straight to
+prod post --carousel), <name>_sheet.jpg (every slide).
 """
 
 import os
@@ -334,6 +335,13 @@ class Deck:
 # ---------- drawing: a picture ----------
 
 
+def upright(path):
+    """A picture the right way up (a phone photo's EXIF says how to turn it), in RGB."""
+    from PIL import Image, ImageOps
+
+    return ImageOps.exif_transpose(Image.open(path)).convert("RGB")
+
+
 def cover_crop(img, w, h):
     """The middle of img at the shape of w x h: (left, top, right, bottom) as fractions."""
     r, R = img.width / img.height, w / h
@@ -358,7 +366,7 @@ def paint(deck, bg, items):
         kind = it["t"]
         if kind == "image":
             x, y, w, h = map(round, it["box"])
-            img = Image.open(it["path"]).convert("RGB")
+            img = upright(it["path"])
             left, top, right, bottom = cover_crop(img, w, h)
             img = img.crop(
                 (
@@ -433,6 +441,25 @@ def font_name(path):
     return ImageFont.truetype(str(path), 20).getname()[0]
 
 
+def complex_font(run, family):
+    """The font for Thai (complex script) and East Asian text too, not only Latin. The schema
+    wants them in the order latin, ea, cs, right after latin."""
+    from pptx.oxml.ns import qn
+
+    rPr = run._r.get_or_add_rPr()
+    for tag in ("a:ea", "a:cs"):
+        for old in rPr.findall(qn(tag)):
+            rPr.remove(old)
+    after = rPr.find(qn("a:latin"))
+    for tag in ("a:ea", "a:cs"):
+        el = rPr.makeelement(qn(tag), {"typeface": family})
+        if after is not None:
+            after.addnext(el)
+        else:
+            rPr.append(el)
+        after = el
+
+
 def set_alpha(shape, alpha):
     """A see-through fill (python-pptx has no setting for it)."""
     from pptx.oxml.ns import qn
@@ -485,7 +512,7 @@ def build_pptx(deck, pages, dest, family, tmp):
                 from PIL import Image
 
                 src = pathlib.Path(tmp) / f"p{n}_{len(s.shapes)}.jpg"
-                Image.open(it["path"]).convert("RGB").save(src, quality=92)
+                upright(it["path"]).save(src, quality=92)
                 pic = s.shapes.add_picture(str(src), e(x), e(y), e(w), e(h))
                 with Image.open(src) as img:
                     pic.crop_left, pic.crop_top, pic.crop_right, pic.crop_bottom = (
@@ -543,6 +570,9 @@ def build_pptx(deck, pages, dest, family, tmp):
                 run.font.size = Pt(it["size"] * EMU / 12700)
                 run.font.bold = it["bold"]
                 run.font.name = family
+                complex_font(
+                    run, family
+                )  # Thai is a complex script: its own font setting
                 run.font.color.rgb = RGBColor(*it["colour"])
         if notes:
             s.notes_slide.notes_text_frame.text = notes
@@ -619,7 +649,9 @@ def slides(src, out):
                 bg, items = deck.layout(s, n, len(deck_slides), folder, numbers)
                 pages.append((bg, items, s["notes"]))
                 pic = paint(deck, bg, items)
-                pic.save(out / f"{stem}_{n:02d}.jpg", quality=92)
+                pic.save(
+                    out / f"{stem}_{n:02d}_{aspect.replace(':', 'x')}.jpg", quality=92
+                )
                 pictures.append(pic)
             build_pptx(deck, pages, out / f"{stem}.pptx", family, tmp)
         pictures[0].save(

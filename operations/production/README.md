@@ -1113,7 +1113,8 @@ Note: ทักทาย แนะนำทีม
   - The brand kit gives the font, colour and logo.
 - **Output:**
   - `<name>.pptx`: every word, bar and picture is its own object, editable in PowerPoint, Keynote and Google Slides. The text is in the brand font, Kanit for Thai. The computer that opens it needs that font installed (Kanit is free on Google Fonts).
-  - `<name>.pdf` and `<name>_01.jpg` ...: drawn here, so they look the same everywhere.
+  - `<name>.pdf` and `<name>_01_16x9.jpg` ...: drawn here, so they look the same everywhere. The
+    pictures are named by their shape, so `_1x1` and `_4x5` slides go straight to `prod post --carousel`.
   - `<name>_sheet.jpg`: every slide on one sheet.
 - **Cost:** free, on the CPU, and a deck takes seconds.
 

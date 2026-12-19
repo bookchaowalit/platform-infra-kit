@@ -65,7 +65,7 @@ CAPS = {
         ),
         "image",
         [T, P],
-        ["<name>.pptx", "<name>.pdf", "<name>_01.jpg", "<name>_sheet.jpg"],
+        ["<name>.pptx", "<name>.pdf", "<name>_01_16x9.jpg", "<name>_sheet.jpg"],
         "cpu",
         None,
     ),

@@ -32,7 +32,12 @@ TIMEOUT = 300  # seconds a tool may take
 
 # name, input folder, settings, files it must write (globs)
 CHECKS = [
-    ("slides", "deck", {}, ["deck.pptx", "deck.pdf", "deck_01.jpg", "deck_sheet.jpg"]),
+    (
+        "slides",
+        "deck",
+        {},
+        ["deck.pptx", "deck.pdf", "deck_01_16x9.jpg", "deck_sheet.jpg"],
+    ),
     ("loudness", "vid", {}, ["a_loud.mp4", "b_loud.mp4"]),
     ("stable", "vid", {}, ["a_stable.mp4", "a_compare.mp4"]),
     ("uipop", "vid", {"TEXT": "ทดสอบ"}, ["a_ui.mp4", "a_check.jpg"]),
