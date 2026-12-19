@@ -983,6 +983,172 @@ class DemoTest(unittest.TestCase):
         self.assertIn("app_screen.mp4", uipop[1])
 
 
+class RecipeFileTest(unittest.TestCase):
+    """Recipes written as YAML files, run like the built-in ones."""
+
+    GOOD = """
+media: image
+does: square shop pictures with the text
+takes: product photos
+requires:
+  layout.TITLE: TITLE='the headline'
+steps:
+  - tool: layout
+    makes: "{s}_*.*"
+    env: {SIZE: square, ACCENT: first}
+    note: a 1:1 picture for the shop
+  - tool: posttext
+    side: true
+    on: current
+    keep: ["{s}_instagram.txt"]
+"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = pathlib.Path(self.tmp.name)
+        self.saved = dict(pf.FACTORIES)
+
+    def tearDown(self):
+        pf.FACTORIES.clear()
+        pf.FACTORIES.update(self.saved)
+        self.tmp.cleanup()
+
+    def write(self, name, text):
+        path = self.dir / name
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def test_a_recipe_file_is_read_like_a_built_in_factory(self):
+        name, f = pf.load_recipe(self.write("shop-square.yaml", self.GOOD))
+        self.assertEqual(name, "shop-square")
+        self.assertEqual([s["tool"] for s in f["steps"]], ["layout", "posttext"])
+        self.assertEqual(f["steps"][0]["env"], {"SIZE": "square", "ACCENT": "first"})
+        self.assertEqual(f["steps"][1]["on"], "current")  # YAML reads on: as true
+        self.assertEqual(f["requires"], {("layout", "TITLE"): "TITLE='the headline'"})
+
+    def test_mistakes_are_named(self):
+        cases = {
+            "x.yaml": (
+                "media: image\nsteps: [{tool: nosuch, makes: a}]",
+                "a factory can run",
+            ),
+            "y.yaml": ("media: image\nsteps: [{tool: layout}]", "says what it makes"),
+            "z.yaml": (
+                "media: image\nsteps: [{tool: posttext, side: true}]",
+                "what to keep",
+            ),
+            "w.yaml": ("media: film\nsteps: [{tool: layout, makes: a}]", "media:"),
+            "v.yaml": (
+                "media: image\ncolour: red\nsteps: [{tool: layout, makes: a}]",
+                "unknown key colour",
+            ),
+            "ad.yaml": (self.GOOD, "built-in"),
+            "Bad Name.yaml": (self.GOOD, "small letters"),
+            "list.yaml": (self.GOOD, "taken"),
+            "i.yaml": (
+                "media: image\nsteps: [{tool: layout, makes: a, 'on': input}]",
+                "side step only",
+            ),
+            "p.yaml": (
+                "media: image\nsteps: [{tool: i2v, makes: a}]",
+                "paid cloud tool",
+            ),
+            "t.yaml": (
+                "media: video\nsteps: [{tool: tts, makes: a}]",
+                "a factory can run",
+            ),
+            "m.yaml": (
+                "media: image\nsteps: [{tool: layout, makes: [a]}]",
+                "makes is one text",
+            ),
+            "e.yaml": (
+                "media: image\nsteps: [{tool: layout, makes: a, env: [A=B]}]",
+                "a mapping",
+            ),
+            "o.yaml": (
+                "media: image\nsteps: [{tool: mockup, makes: a, env: {ON: frame}}]",
+                "in quotes",
+            ),
+        }
+        for file, (text, why) in cases.items():
+            with self.assertRaises(ValueError) as e:
+                pf.load_recipe(self.write(file, text))
+            self.assertIn(why, str(e.exception), file)
+
+    def test_the_folder_adds_good_ones_and_names_the_broken(self):
+        self.write("shop-square.yaml", self.GOOD)
+        self.write("broken.yaml", "media: image\nsteps: []")
+        broken = pf.use_recipes(self.dir)
+        self.assertIn("shop-square", pf.FACTORIES)
+        self.assertIn("broken.yaml", broken)
+
+    def test_one_bad_file_never_stops_the_list_and_two_files_for_a_name_are_refused(
+        self,
+    ):
+        self.write(
+            "odd.yaml", "media: image\nsteps: [{tool: layout, makes: a, env: [A=B]}]"
+        )
+        self.write("shop.yaml", self.GOOD)
+        self.write("shop.yml", self.GOOD)
+        broken = pf.use_recipes(self.dir)
+        self.assertEqual(sorted(broken), ["odd.yaml", "shop.yaml", "shop.yml"])
+        self.assertNotIn("shop", pf.FACTORIES)
+
+    def test_a_file_named_like_a_built_in_never_stops_it(self):
+        self.write("short.yaml", self.GOOD)
+        with (
+            mock.patch.object(pf, "RECIPES", self.dir),
+            mock.patch.dict(os.environ, {"FACTORY": "short"}),
+        ):
+            name, _steps = pf.recipe()
+        self.assertEqual(name, "short")
+        self.assertIs(pf.FACTORIES["short"], self.saved["short"])
+
+    def test_least_holds_for_any_step(self):
+        self.write(
+            "pair.yaml",
+            "media: image\nsteps:\n  - {tool: mockup, makes: '{s}_frame.jpg', least: 2}\n",
+        )
+        mine = self.tmp
+        FactoryTest.setUp(self)
+        try:
+            for f in ("talk.mp4", "talk.txt"):
+                (self.src / f).unlink()
+            (self.src / "a.png").write_text("p")
+            with mock.patch.object(pf, "RECIPES", self.dir):
+                tools = FactoryTest.go(self, {"FACTORY": "pair"}, shape="")
+            self.assertNotIn(
+                "mockup", [c[0] for c in tools.calls]
+            )  # one picture: left out
+        finally:
+            FactoryTest.tearDown(self)
+            self.tmp = mine
+
+    def test_a_recipe_file_runs(self):
+        self.write("shop-square.yaml", self.GOOD)
+        mine = self.tmp  # FactoryTest.setUp makes its own
+        FactoryTest.setUp(self)
+        try:
+            for f in ("talk.mp4", "talk.txt"):
+                (self.src / f).unlink()
+            (self.src / "bottle.png").write_text("p")
+            with mock.patch.object(pf, "RECIPES", self.dir):
+                tools = FactoryTest.go(
+                    self, {"FACTORY": "shop-square", "TITLE": "x"}, shape="1x1"
+                )
+            self.assertEqual([c[0] for c in tools.calls][:2], ["layout", "posttext"])
+            with (
+                mock.patch.object(pf, "RECIPES", self.dir),
+                self.assertRaises(SystemExit),
+            ):
+                FactoryTest.go(
+                    self, {"FACTORY": "shop-square"}, shape="1x1"
+                )  # no TITLE
+        finally:
+            FactoryTest.tearDown(self)
+            self.tmp = mine
+
+
 class RecipeTest(unittest.TestCase):
     def test_every_step_is_a_prod_ai_tool_with_a_pattern(self):
         for name, f in pf.FACTORIES.items():

@@ -48,6 +48,10 @@
 #                                          done), the queue in start order, scheduled jobs
 #   prod log <job-name>                    show the job's log so far
 #   prod factory list [--json]             the factories: finished work made by chaining tools
+#   prod recipe add <file.yaml>            a factory of your own, written as a recipe file
+#                                          (README: Your own recipes): checked on WSL, then
+#                                          kept in ~/art/recipes/ and run as prod factory <name>
+#   prod recipe rm <name>                  take your recipe out
 #   prod factory <name> <project> [job-name] [KEY=VALUE...]
 #                                          runs one as a job (short, repurpose, podcast, ad,
 #                                          demo, graphic, videoad, promo, poster);
@@ -1341,6 +1345,31 @@ EOF
     for kv in "$@"; do args+=" $(printf '%q' "$kv")"; done
     ssh "$HOST" "[ -d ~/art/inbox/$project ] || { echo 'no folder ~/art/inbox/$project on WSL; first: prod push $project <files>' >&2; exit 2; }
       ~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh $name TOOL=factory PROJECT=$project FACTORY=$fac$args --detach" ;;
+  recipe)
+    case "${1:-}" in
+      add)
+        f="${2:-}"
+        [ -f "$f" ] || { echo "usage: prod recipe add <file.yaml>" >&2; exit 2; }
+        base="$(basename "$f")"
+        [[ "$base" =~ ^[a-z0-9][a-z0-9-]*\.ya?ml$ ]] || { echo "name the file with small letters, digits and - (shop-launch.yaml)" >&2; exit 2; }
+        tmp="$(ssh "$HOST" "mkdir -p ~/art/recipes/.check && mktemp -d ~/art/recipes/.check/add-XXXXXX")" || exit 1
+        [[ "$tmp" =~ ^/[A-Za-z0-9/._-]+$ ]] || { echo "could not make a folder on WSL" >&2; exit 1; }
+        rsync -a "$f" "$HOST:$tmp/$base" || exit 1
+        other="${base%.*}.yaml"; [ "$other" = "$base" ] && other="${base%.*}.yml"
+        if ssh "$HOST" "test -e ~/art/recipes/$other"; then  # shop.yaml and shop.yml: neither would run
+          ssh "$HOST" "rm -rf $tmp"; echo "a recipe ${base%.*} is already there as $other: prod recipe rm ${base%.*} first" >&2; exit 1
+        fi
+        if ssh "$HOST" "cd ~/.local/share/prod && python3 prod_factory.py check $tmp/$base"; then
+          ssh "$HOST" "mv $tmp/$base ~/art/recipes/$base && rmdir $tmp" \
+            && echo "kept on WSL; run it: prod factory ${base%.*} <project> (prod factory list shows it)"
+        else
+          ssh "$HOST" "rm -rf $tmp"; exit 1
+        fi ;;
+      rm)
+        [[ "${2:-}" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "usage: prod recipe rm <name>" >&2; exit 2; }
+        ssh "$HOST" "ls ~/art/recipes/$2.yaml ~/art/recipes/$2.yml 2>/dev/null | grep -q . || { echo 'no recipe $2' >&2; exit 1; }; rm -f ~/art/recipes/$2.yaml ~/art/recipes/$2.yml && echo 'recipe $2 taken out'" ;;
+      *) echo "usage: prod recipe add <file.yaml> | prod recipe rm <name> (prod factory list shows them)" >&2; exit 2 ;;
+    esac ;;
   tools)
     words=""
     for w in "$@"; do
