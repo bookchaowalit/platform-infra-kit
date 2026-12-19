@@ -112,7 +112,8 @@ prod clean [frames|local|inbox|versions|mac] [--days N] [--keep N] [--yes]
                                     # list what can go; deletes only with --yes (see below)
 prod restore <job>                  # copy a cleaned job (or its frames) back to WSL from R2
 prod post <project|social job> [--to ig,tiktok,fb,yt] [--caption TEXT|--caption-file FILE|--posttext JOB]
-          [--title TEXT] [--thumb N] [--at 'YYYY-MM-DD HH:MM'|--now] [--private] [--ai] [--file STEM] [--yes]
+          [--title TEXT] [--thumb N] [--at 'YYYY-MM-DD HH:MM'|--now] [--private] [--ai] [--file STEM]
+          [--carousel A,B,...|all] [--story] [--yes]
                                     # post a social job; asks first (see below)
 prod qc <project|job> [--to ig,fb,yt,tt] [--safe] [--fresh]
                                     # check files against each platform before posting
@@ -2630,6 +2631,15 @@ prod post stats                                         # views and likes, last 
 - Files: Instagram 9:16 video as a Reel, else 4:5 or 1:1 image; Facebook 16:9
   video (else 4:5, 1:1, 9:16), 4:5 image; YouTube video only, 9:16 as a Short
   when at most 3 minutes, else 16:9; TikTok 9:16 video only.
+- `--carousel a,b,c` makes one post of several sources of the job, in that
+  order (`all`: every source by name; 2 to 10), from their 4:5 or 1:1 files:
+  on Instagram a carousel (videos allowed), on the Facebook Page one post of
+  the photos (pictures only). The caption and `--posttext` text are the first
+  source's. `prod factory graphic` makes the sources: `--carousel all`.
+- `--story` posts the 9:16 file (a picture, or a video up to 60 s) as an
+  Instagram Story (a Business account only, through the API), which takes no
+  caption; the feed shape check does not apply
+  to it. `prod factory ad` and `graphic` make these stories.
 - Instagram and Facebook fetch the file from R2 through a link valid for 3
   hours, so the job must be in R2 (every job is, unless it failed to upload);
   YouTube and TikTok get the file uploaded from WSL (TikTok in 32 MB parts).
