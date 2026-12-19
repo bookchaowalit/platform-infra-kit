@@ -39,6 +39,13 @@ class JudgeTest(unittest.TestCase):
         )
 
 
+class AiTest(unittest.TestCase):
+    def test_how_a_run_was_scored(self):
+        self.assertIs(pb.ai_of(False, False), False)
+        self.assertIs(pb.ai_of(True, True), True)
+        self.assertEqual(pb.ai_of(True, False), "partial")
+
+
 class HistoryTest(unittest.TestCase):
     def test_last_good_run_of_a_case(self):
         with tempfile.TemporaryDirectory() as tmp:

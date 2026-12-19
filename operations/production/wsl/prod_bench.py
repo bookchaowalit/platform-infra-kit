@@ -132,6 +132,14 @@ def judge(row, prev):
     return ", ".join(marks)  # fmt: skip
 
 
+def ai_of(asked, scored):
+    """How a run was scored: True (with AI), False (measured only), or partial
+    (AI asked, but prod score could not do all of it: the GPU was busy)."""
+    if not asked:
+        return False
+    return True if scored else "partial"
+
+
 def write_job_env(out, tool, env):
     """What prod score reads to know the tool and that this is a test run."""
     lines = [f"setting=TOOL={tool}", "setting=TEST=1"]
@@ -179,7 +187,7 @@ def run_case(base, name, tool, folder, env, use_ai):
             "note": f"no score (prod score exit {s.returncode})",
         }
     # what was really scored: the GPU may have been busy, and the AI parts left out
-    return {"ok": True, "seconds": took, "score": score, "ai": bool(scored.get("ai")),
+    return {"ok": True, "seconds": took, "score": score, "ai": ai_of(use_ai, scored.get("ai")),
             "note": f"{len(made)} file(s)" + ("" if scored.get("ai") or not use_ai else ", no AI (GPU busy)")}  # fmt: skip
 
 
@@ -244,7 +252,12 @@ def cli(argv):
                 "code": code,
                 **got,
             }
-            prev = last_of([r for r in past if r.get("ai") == row["ai"]], name)
+            # a partly AI score is compared with nothing and is no base for the next run
+            prev = (
+                None
+                if row["ai"] == "partial"
+                else last_of([r for r in past if r.get("ai") == row["ai"]], name)
+            )
             mark = judge(row, prev)
             bad += mark == "FAIL" or "worse" in mark
             rows.append(row)
