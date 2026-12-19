@@ -100,6 +100,33 @@ def job_folders(project, root=None):
     return sorted(set(found))
 
 
+def run_results(state=None):
+    """The last exit code of every job version that ran (prod-run's runs.tsv): {job: rc}."""
+    f = pathlib.Path(state or pathlib.Path.home() / ".local/state/prod") / "runs.tsv"
+    out = {}
+    for line in (
+        f.read_text(encoding="utf-8", errors="replace").splitlines()
+        if f.is_file()
+        else []
+    ):
+        parts = line.split("\t")
+        if len(parts) >= 6:
+            out[parts[1]] = parts[5]
+    return out
+
+
+def finished(folder, results, root=None):
+    """A version that ran to the end: its runs.tsv line says 0; a version from before runs.tsv
+    counts when it has what only a finished run writes (HOWTO.md, _score.json)."""
+    try:
+        job = str(folder.relative_to(pathlib.Path(root or ROOT) / "renders"))
+    except ValueError:
+        job = None
+    if job in results:
+        return results[job] == "0"
+    return (folder / "HOWTO.md").is_file() or (folder / "_score.json").is_file()
+
+
 def read_job(folder):
     import json
 
@@ -114,8 +141,8 @@ def read_job(folder):
     if when is None:
         when = dt.datetime.fromtimestamp((folder / "_job.env").stat().st_mtime)
     for p in sorted(folder.rglob("*")):
-        if p.is_file() and kind_of(p):
-            files.append(p)
+        if p.is_file() and kind_of(p) and "frames" not in p.relative_to(folder).parts:
+            files.append(p)  # a Blender job's frames/ are not what is delivered
     tool = env.get("FACTORY") and f"factory {env['FACTORY']}" or env.get("TOOL") or "-"
     return {"folder": folder, "name": env.get("name") or folder.name, "tool": tool, "when": when,
             "score": score, "files": files}  # fmt: skip
@@ -176,14 +203,15 @@ def post_rows(project, since):
         import prod_post_score as pps  # noqa: PLC0415
     except ImportError:
         return []
-    posts = [
-        p for p in pps.read_posts() if str(p.get("job") or "").split("/")[0] == project
-    ]
-    rows = pps.post_rows(posts)
+    rows = pps.post_rows(
+        pps.read_posts()
+    )  # every post: "usual" is the account's, as prod post stats
     return [
         r
         for r in rows
-        if pps.when(r["done"]) and pps.when(r["done"]).replace(tzinfo=None) >= since
+        if str(r.get("job") or "").split("/")[0] == project
+        and pps.when(r["done"])
+        and pps.when(r["done"]).replace(tzinfo=None) >= since
     ]
 
 
@@ -238,6 +266,10 @@ def latest(jobs):
     return out
 
 
+def pct(v):
+    return "-" if v is None else f"{v * 100:.1f}%"
+
+
 def fmt_int(v):
     return "-" if v is None else f"{round(v):,}"
 
@@ -248,7 +280,8 @@ def page(project, days, since, jobs, posts, cost, today):
     c = counts(all_files)
     scores = [j["score"] for j in jobs if j["score"] is not None]
     published = len(posts)
-    views = sum(r["views"] or 0 for r in posts if r["views"] is not None)
+    counted = [r["views"] for r in posts if r["views"] is not None]
+    views = sum(counted) if counted else None
     tiles = [
         (str(len(jobs)), "งานที่ผลิต"),
         (str(c.get("video", 0)), "วิดีโอ"),
@@ -258,7 +291,7 @@ def page(project, days, since, jobs, posts, cost, today):
             "คะแนนคุณภาพเฉลี่ย",
         ),
         (str(published), "โพสต์ที่เผยแพร่"),
-        (fmt_int(views) if published else "-", "ยอดวิวรวม (ราว 48 ชม. หลังโพสต์)"),
+        (fmt_int(views), "ยอดวิวรวม (ราว 48 ชม. หลังโพสต์)"),
     ]
     out = [(f"<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
            f"<title>รายงานผลงาน {e(project)}</title><style>{STYLE}</style><div class=wrap>"),
@@ -292,9 +325,9 @@ def page(project, days, since, jobs, posts, cost, today):
             when = str(r["done"])[:10]
             out.append(f"<tr><td>{e(when)}</td><td>{e(PLATFORM_TH.get(r['platform'], str(r['platform'])))}</td>"
                        f"<td>{e(str(r.get('job') or '-'))}</td><td class=n>{fmt_int(r['views'])}</td>"
-                       f"<td class=n>{fmt_int(r['engage'])}</td><td class=n>{e(usual)}</td></tr>")  # fmt: skip
+                       f"<td class=n>{pct(r['engage'])}</td><td class=n>{e(usual)}</td></tr>")  # fmt: skip
         out.append(
-            "</table><p class=meta>การมีส่วนร่วม = ไลก์ คอมเมนต์ แชร์ และบันทึก · เทียบโพสต์ปกติ 50 = เท่ากับค่ากลางของโพสต์ก่อนหน้าในช่องทางเดียวกัน</p>"
+            "</table><p class=meta>การมีส่วนร่วม = (ไลก์ + คอมเมนต์ + แชร์ + บันทึก) ÷ วิว · เทียบโพสต์ปกติ 50 = เท่ากับค่ากลางของโพสต์ก่อนหน้าในช่องทางเดียวกัน</p>"
         )
     if cost is not None:
         out.append("<h2>ต้นทุนภายใน (ไม่ส่งลูกค้า)</h2>")
@@ -306,15 +339,23 @@ def page(project, days, since, jobs, posts, cost, today):
     return "\n".join(out)
 
 
-def build(project, days=30, with_cost=False, out=None, root=None, now=None):
+def build(project, days=30, with_cost=False, out=None, root=None, now=None, state=None):
     if not re.fullmatch(r"[A-Za-z0-9._-]+", project):
         fail(f"project: letters, digits, . _ - only: {project}")
+    project = project.lower().replace(
+        "_", "-"
+    )  # as prod ai and prod factory name a job
     today = now or dt.datetime.now()
     since = today - dt.timedelta(days=days)
+    results = run_results(state)
     jobs = latest(
         [
             j
-            for j in (read_job(f) for f in job_folders(project, root))
+            for j in (
+                read_job(f)
+                for f in job_folders(project, root)
+                if finished(f, results, root)
+            )
             if j["when"] >= since
         ]
     )

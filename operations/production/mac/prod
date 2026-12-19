@@ -1063,6 +1063,7 @@ HOOK
   report)
     proj="${1:-}"
     [[ "$proj" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "usage: prod report <project> [--days N] [--cost]" >&2; exit 2; }
+    proj="$(printf '%s' "$proj" | tr 'A-Z_' 'a-z-')"   # as prod ai and prod factory name a job
     shift
     args=""
     while [ $# -gt 0 ]; do

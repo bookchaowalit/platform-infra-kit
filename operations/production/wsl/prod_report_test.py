@@ -109,6 +109,40 @@ class ReportTest(unittest.TestCase):
             with self.assertRaises(SystemExit, msg=bad):
                 rp.build(bad, 30, root=self.root, now=NOW, out=self.root / "o3")
 
+    def test_a_failed_newer_run_is_not_the_delivered_one(self):
+        state = self.root / "state"
+        state.mkdir()
+        (state / "runs.tsv").write_text(
+            "2026-12-17T10:00:00\tcafe/short/v001\tcafe\t30\t1\t0\n"
+            "2026-12-18T10:00:00\tcafe/short/v002\tcafe\t30\t1\t1\n",
+            encoding="utf-8",
+        )
+        _dest, jobs, _p = rp.build(
+            "cafe", 30, root=self.root, now=NOW, out=self.root / "o4", state=state
+        )
+        self.assertEqual([(j["score"], j["rounds"]) for j in jobs], [(70, 1)])
+
+    def test_the_name_as_prod_writes_it_and_no_frames(self):
+        d = job(
+            self.root,
+            "cafe-one/blend",
+            "v001",
+            NOW - dt.timedelta(days=1),
+            75,
+            ("film.mp4",),
+        )
+        (d / "frames").mkdir()
+        for i in range(5):
+            (d / "frames" / f"{i:04d}.png").write_text("x")
+        _dest, jobs, _p = rp.build(
+            "Cafe_One", 30, root=self.root, now=NOW, out=self.root / "o5"
+        )
+        self.assertEqual(rp.counts(jobs[0]["files"]), {"video": 1})
+
+    def test_shares_as_percent(self):
+        self.assertEqual(rp.pct(0.05), "5.0%")
+        self.assertEqual(rp.pct(None), "-")
+
     def test_helpers_are_not_work(self):
         for name in (
             "x_check.jpg",
