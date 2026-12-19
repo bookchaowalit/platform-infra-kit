@@ -79,30 +79,54 @@ def read(path, max_side=0):
 
 
 def inner_crop(img):
-    """The biggest upright rectangle inside a stitched picture with no black corner in it."""
+    """The biggest upright box inside a stitched picture with no black in it: each step
+    moves in the one side whose edge has the most black, so a deep corner on one side
+    does not eat the other three."""
     import cv2
 
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    mask = (gray > 0).astype("uint8") * 255
-    x, y, w, h = cv2.boundingRect(cv2.findNonZero(mask))
-    rect = mask[y : y + h, x : x + w]
-    inner = rect.copy()
-    while (
-        cv2.countNonZero(cv2.subtract(inner, rect)) > 0 or cv2.countNonZero(inner) == 0
-    ):
-        if cv2.countNonZero(inner) == 0:
-            return img[y : y + h, x : x + w]  # nothing clean: the outer box
-        inner = cv2.erode(inner, None)
-    if inner.min() == 0:  # shrink the box until it holds only picture
-        ys, xs = inner.nonzero()
-        top, bottom, left, right = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
-        while (
-            top < bottom and left < right and (rect[top:bottom, left:right] == 0).any()
-        ):
-            top, bottom, left, right = top + 1, bottom - 1, left + 1, right - 1
-        if top < bottom and left < right:
-            return img[y + top : y + bottom, x + left : x + right]
-    return img[y : y + h, x : x + w]
+    mask = gray > 0
+    ys, xs = mask.nonzero()
+    if not len(ys):
+        return img
+    top, bottom, left, right = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+    while top < bottom and left < right:
+        box = mask[top:bottom, left:right]
+        black = {
+            "top": (~box[0]).sum() / box.shape[1],
+            "bottom": (~box[-1]).sum() / box.shape[1],
+            "left": (~box[:, 0]).sum() / box.shape[0],
+            "right": (~box[:, -1]).sum() / box.shape[0],
+        }
+        side = max(black, key=black.get)
+        if black[side] == 0:
+            return img[top:bottom, left:right]
+        if side == "top":
+            top += 1
+        elif side == "bottom":
+            bottom -= 1
+        elif side == "left":
+            left += 1
+        else:
+            right -= 1
+    return img[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1]  # nothing clean
+
+
+def out_stems(files):
+    """One output name per file that no other file of the batch takes:
+    a.jpg and a.tif become a_jpg and a_tif; a still-taken name gets _2, _3 ..."""
+    stems = [f.stem for f in files]
+    taken, names = set(), []
+    for f in files:
+        name = (
+            f.stem if stems.count(f.stem) == 1 else f"{f.stem}_{f.suffix[1:].lower()}"
+        )
+        base, n = name, 2
+        while name.lower() in taken or (name != f.stem and name in stems):
+            name, n = f"{base}_{n}", n + 1
+        taken.add(name.lower())
+        names.append(name)
+    return names
 
 
 def write_jpg(path, bgr, quality=93):
@@ -246,10 +270,8 @@ def sort_shots(rows, blur, same, dark, bright):
     """rows: [{name, sharp, mean, hash}] in shooting order -> {name: folder}."""
     verdict = {}
     groups = []  # runs of near-duplicates, in order
-    for (
-        r
-    ) in rows:  # each run is measured from its first shot: A~B, B~C does not make A~C
-        if groups and hamming(groups[-1][0]["hash"], r["hash"]) <= same:
+    for r in rows:  # a shot joins a run only when it is near every shot already in it
+        if groups and all(hamming(m["hash"], r["hash"]) <= same for m in groups[-1]):
             groups[-1].append(r)
         else:
             groups.append([r])
@@ -340,8 +362,12 @@ def auto_levels(bgr, strength):
     if hi - lo > 10:
         stretched = np.clip((L - lo) * 255 / (hi - lo), 0, 255)
         L = L + (stretched - L) * strength
-    clahe = cv2.createCLAHE(clipLimit=1.0 + 1.0 * strength, tileGridSize=(8, 8))
-    lab[:, :, 0] = clahe.apply(np.clip(L, 0, 255).astype("uint8"))
+    L8 = np.clip(L, 0, 255).astype("uint8")
+    if strength > 0:  # STRENGTH=0 leaves the contrast alone
+        clahe = cv2.createCLAHE(clipLimit=1.0 + 1.0 * strength, tileGridSize=(8, 8))
+        local = clahe.apply(L8).astype("float32")
+        L8 = np.clip(L8 + (local - L8) * strength, 0, 255).astype("uint8")
+    lab[:, :, 0] = L8
     return cv2.cvtColor(lab, cv2.COLOR_LAB2BGR)
 
 
@@ -354,8 +380,7 @@ def retouch(src, out):
     denoise = int(env_num("DENOISE", 1, 0, 1, int))
     wb = int(env_num("WB", 1, 0, 1, int))
     t0 = time.time()
-    stems = [f.stem for f in files]
-    for f in files:
+    for f, stem in zip(files, out_stems(files)):
         img = read(f, 8000)
         res = gray_world(img, strength * 0.7) if wb else img
         res = auto_levels(res, strength)
@@ -363,9 +388,6 @@ def retouch(src, out):
             res = cv2.fastNlMeansDenoisingColored(res, None, 3, 3, 7, 21)
         blur = cv2.GaussianBlur(res, (0, 0), 1.2)
         res = cv2.addWeighted(res, 1 + 0.5 * strength, blur, -0.5 * strength, 0)
-        stem = (
-            f.stem if stems.count(f.stem) == 1 else f"{f.stem}_{f.suffix[1:].lower()}"
-        )  # a.jpg and a.tif
         write_jpg(pathlib.Path(out) / f"{stem}_retouch.jpg", res)
         h = 900
         a = cv2.resize(img, (round(img.shape[1] * h / img.shape[0]), h))
@@ -392,14 +414,14 @@ def raw(src, out):
         fail(f"WB must be camera or auto: {wb}")
     jpeg = int(env_num("JPEG", 1, 0, 1, int))
     t0 = time.time()
-    for f in files:
+    for f, stem in zip(files, out_stems(files)):
         with rawpy.imread(str(f)) as r:
             rgb16 = r.postprocess(use_camera_wb=wb == "camera", use_auto_wb=wb == "auto", bright=bright,
                                   output_bps=16, no_auto_bright=False)  # fmt: skip
-        iio.imwrite(pathlib.Path(out) / f"{f.stem}.tif", rgb16)
+        iio.imwrite(pathlib.Path(out) / f"{stem}.tif", rgb16)
         if jpeg:
             iio.imwrite(
-                pathlib.Path(out) / f"{f.stem}.jpg",
+                pathlib.Path(out) / f"{stem}.jpg",
                 (rgb16 >> 8).astype("uint8"),
                 quality=93,
             )

@@ -59,8 +59,50 @@ class CullTest(unittest.TestCase):
             ph.sort_shots(rows, 100, 6, 25, 235), {"over": "duplicates", "fine": "keep"}
         )
 
+    def test_a_run_holds_only_shots_near_each_other(self):
+        # b and c are each near a, but far from each other: c starts a new run
+        rows = [
+            row("a", 100, h=0b111000),
+            row("b", 300, h=0b111111),
+            row("c", 200, h=0b000000),
+        ]
+        self.assertEqual(
+            ph.sort_shots(rows, 50, 3, 25, 235),
+            {"a": "duplicates", "b": "keep", "c": "keep"},
+        )
+
     def test_hamming(self):
         self.assertEqual(ph.hamming(0b1011, 0b0001), 2)
+
+
+class NamesTest(unittest.TestCase):
+    def test_out_stems_never_clash(self):
+        files = [pathlib.Path(n) for n in ("a.jpg", "a.tif", "a_jpg.jpg", "b.png")]
+        names = ph.out_stems(files)
+        self.assertEqual(len(set(names)), 4)
+        self.assertEqual(names[3], "b")
+
+
+try:
+    import cv2  # noqa: F401
+
+    HAVE_CV2 = True
+except ImportError:
+    HAVE_CV2 = False
+
+
+@unittest.skipUnless(HAVE_CV2, "OpenCV is not installed")
+class CropTest(unittest.TestCase):
+    def test_a_deep_corner_on_one_side_keeps_the_rest(self):
+        import numpy as np
+
+        img = np.full((100, 400, 3), 200, np.uint8)
+        img[:, :10] = 0  # a black strip down the left side
+        img[:60, 10:30] = 0  # and a deep corner at the top left
+        out = ph.inner_crop(img)
+        self.assertFalse((out == 0).all(axis=2).any())
+        self.assertEqual(out.shape[0], 100)
+        self.assertGreaterEqual(out.shape[1], 370)
 
 
 if __name__ == "__main__":
