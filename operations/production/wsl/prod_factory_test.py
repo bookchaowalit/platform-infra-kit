@@ -88,6 +88,13 @@ class FakeTools:
                 "mockup": [f"{s}_frame.jpg", "mockup_sheet.jpg"],
                 "vector": [f"{s}.svg", f"{s}.pdf", f"{s}.eps", f"{s}_check.png"],
                 "rmbg": [f"{s}_cutout.png"],
+                "upscale": [f"{s}_x4.png"],
+                "print": [
+                    f"{s}_print.pdf",
+                    f"{s}_print.tif",
+                    f"{s}_proof.jpg",
+                    "print.txt",
+                ],
                 "layout": [
                     f"{s}_post.jpg",
                     f"{s}_story.jpg",
@@ -730,6 +737,41 @@ class ShopBrandTest(unittest.TestCase):
         made = {p.name for p in self.out.iterdir()}
         self.assertIn("bottle_brand_frame.jpg", made)
         self.assertIn("bottle_brand.png", made)
+
+
+class PrintableTest(unittest.TestCase):
+    tearDown, go = FactoryTest.tearDown, FactoryTest.go  # not its tests
+
+    def setUp(self):
+        FactoryTest.setUp(self)
+        for f in ("talk.mp4", "talk.txt"):
+            (self.src / f).unlink()
+        (self.src / "lanterns.png").write_text("p")
+
+    def test_a_digital_download_pack(self):
+        tools = self.go(
+            {"FACTORY": "printable", "TITLE": "Printable wall art"},
+            shape=lambda f: "1x1" if "square" in f.name else "4x5",
+        )
+        self.assertEqual(
+            [c[0] for c in tools.calls][:5],
+            ["upscale", "print", "mockup", "layout", "posttext"],
+        )
+        made = {p.name for p in self.out.iterdir()}
+        for name in (
+            "lanterns_x4.png",
+            "lanterns_x4_print.pdf",
+            "lanterns_x4_proof.jpg",
+            "lanterns_x4_frame.jpg",
+        ):
+            self.assertIn(name, made)
+        self.assertTrue(any(n.endswith("_instagram.txt") for n in made), made)
+
+    def test_no_headline_stops_before_any_work(self):
+        tools = FakeTools()
+        with self.assertRaises(SystemExit):
+            self.go({"FACTORY": "printable"}, tools=tools, shape="")
+        self.assertEqual(tools.calls, [])
 
 
 class PosterTest(unittest.TestCase):

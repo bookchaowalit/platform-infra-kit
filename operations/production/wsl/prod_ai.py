@@ -65,7 +65,8 @@
   prod-ai stable  <input> <out>   shaky video made steady (ffmpeg vid.stab on the CPU,
                                   prod_stable.py; SMOOTH, SHAKY, ZOOM, TRIPOD)
   prod-ai factory <input> <out>   a finished piece by chaining tools: FACTORY=short,
-                                  repurpose, podcast, ad, demo, graphic, videoad, promo, poster, shop or brand (prod_factory.py;
+                                  repurpose, podcast, ad, demo, graphic, videoad, promo, poster, shop, brand or
+                                  printable (prod_factory.py;
                                   SKIP, <STEP>_<KEY>)
   prod-ai voiceover <input> <out> a Thai voice-over read from <name>_vo.txt (or vo.txt)
                                   by prod tts, laid over each video (prod_voiceover.py;
@@ -184,7 +185,8 @@ Settings come from the environment (prod run / prod ai pass KEY=VALUE):
            MAXCHARS=38 characters per subtitle line
   burn:    MAXCHARS=38 (longer edited lines make the text smaller to fit),
            SUBFILES=a.srt/b.srt only these subtitle files (prod burn sets it)
-  upscale: SCALE=4 (or 2), TILE=384 tile size (smaller uses less GPU memory)
+  upscale: SCALE=4 (or 2), TILE=384 tile size (smaller uses less GPU memory),
+           MAXSIDE=7200 caps the longer side (0: no cap)
   rmbg:    RMBG_MODEL=birefnet-general (or isnet-general-use, u2net); videos
            too (prod_vmatte.py, isnet-general-use by default):
            BG=#00B140|blur|<file>, SMOOTH=0.4, CLOUD=1; a picture with
@@ -799,12 +801,35 @@ def esrgan_run(model, half, img, tile=384, pad=16):
     return arr
 
 
+def to_srgb(img):
+    """An RGB copy in sRGB: a picture's own colour profile (Display P3, CMYK) turned into sRGB,
+    which the tools after it take its numbers as."""
+    import io
+
+    from PIL import ImageCms
+
+    icc = img.info.get("icc_profile")
+    if not icc:
+        return img.convert("RGB")
+    try:
+        src = ImageCms.ImageCmsProfile(io.BytesIO(icc))
+        mode = img.mode if img.mode in ("RGB", "CMYK", "L") else "RGB"
+        if mode == "RGB" and src.profile.xcolor_space.strip() == "GRAY":
+            mode = "L"  # a grey picture with a grey profile
+        return ImageCms.profileToProfile(
+            img.convert(mode), src, ImageCms.createProfile("sRGB"), outputMode="RGB"
+        )
+    except (ImageCms.PyCMSError, OSError, ValueError):
+        return img.convert("RGB")  # a broken profile: its numbers as they are
+
+
 def upscale(src, out):
     import torch
-    from PIL import Image
+    from PIL import Image, ImageOps
 
     files = inputs(src, IMAGE)
     scale = env_int("SCALE", 4, {2, 4})
+    most = env_int("MAXSIDE", 0)  # 0: no limit; else the longer side at most this
     tile = env_int("TILE", 384)
     model, half = esrgan_model()
     s = model.scale
@@ -814,14 +839,39 @@ def upscale(src, out):
     )
     for f in files:
         t0 = time.time()
-        img = Image.open(f)
-        alpha = img.getchannel("A") if "A" in img.getbands() else None
+        img = ImageOps.exif_transpose(Image.open(f))  # a phone photo, the right way up
+        if "transparency" in img.info:  # palette or tRNS: its see-through parts kept
+            img = img.convert("RGBA")
+        elif img.mode in ("I", "I;16", "I;16B", "I;16L"):  # 16-bit grey: its tones kept
+            img = img.convert("I").point(lambda v: v * (1 / 256)).convert("L")
+        elif img.mode not in (
+            "RGB",
+            "RGBA",
+            "L",
+            "LA",
+            "CMYK",
+        ):  # palette: shrinks smoothly
+            img = img.convert("RGBA" if "A" in img.getbands() else "RGB")
         w, h = img.size
+        size = (w * scale, h * scale)
+        if most and max(size) > most:  # e.g. a 12 MP photo: 4x would be 192 MP
+            k = most / max(size)
+            size = (max(1, round(size[0] * k)), max(1, round(size[1] * k)))
+            if max(w, h) * s > max(size) * 2:  # never hold a far bigger picture in RAM
+                k = max(size) / s / max(w, h)
+                # made smaller whole, so hidden colours of see-through pixels do not bleed in
+                img = img.resize(
+                    (max(1, round(w * k)), max(1, round(h * k))), Image.LANCZOS
+                )
+        alpha = img.getchannel("A") if "A" in img.getbands() else None
+        img = to_srgb(
+            img
+        )  # a Display P3, CMYK or grey-profile picture: its colours kept
         big = Image.fromarray(esrgan_run(model, half, img, tile))
         if alpha is not None:
             big.putalpha(alpha.resize(big.size, Image.LANCZOS))
-        if scale != s:
-            big = big.resize((w * scale, h * scale), Image.LANCZOS)
+        if big.size != size:
+            big = big.resize(size, Image.LANCZOS)
         dest = pathlib.Path(out, f"{f.stem}_x{scale}.png")
         big.save(dest, optimize=False, compress_level=6)
         print(

@@ -226,7 +226,7 @@ CAPS = {
         "prod factory short <project>",
         (
             "finished work by chaining tools in a recipe: short, repurpose, podcast, ad, demo, graphic, videoad, "
-            "promo, poster, shop, brand "
+            "promo, poster, shop, brand, printable "
             "(prod factory list shows each recipe and its steps)"
         ),
         "video",
@@ -404,8 +404,8 @@ CAPS = {
         None,
     ),
     "upscale": (
-        "prod ai upscale <project>",
-        "pictures enlarged 4x",
+        "prod ai upscale <project> [SCALE=4|2] [MAXSIDE=7200]",
+        "pictures enlarged 4x (MAXSIDE caps the longer side)",
         "image",
         [P],
         ["<name>_x4.png (SCALE)"],
