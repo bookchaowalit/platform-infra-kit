@@ -1225,10 +1225,46 @@ def measure(path, pre):
     return float(found[-1])
 
 
+CEILING = -1.0  # dBTP the finished file's peaks stay under (what prod qc asks)
+
+
+def true_peak(path):
+    """The true peak (dBTP) of `path`'s sound as it is, encoded; None when silent."""
+    err = subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-i", str(path), "-vn", "-af",
+                          "ebur128=peak=true:framelog=quiet", "-f", "null", "-"],
+                         check=True, capture_output=True, text=True).stderr  # fmt: skip
+    found = re.findall(r"^\s+Peak:\s+(-?[\d.]+|-inf) dBFS", err, re.MULTILINE)
+    return None if not found or found[-1] == "-inf" else float(found[-1])
+
+
 def clean_audio(f, dest, pre, lufs, gate=False):
     """Write `dest`: `f` through the `pre` filters, an optional gate for the pauses,
     then one fixed gain to `lufs` and a -1 dBTP limiter (no compression, so the
-    noise in the pauses is not pulled up the way loudnorm's dynamic mode does)."""
+    noise in the pauses is not pulled up the way loudnorm's dynamic mode does).
+    An encoder (AAC, Opus) can push sharp sounds back over the limit: the result
+    is measured, and made once more with the limiter lowered by what it went over."""
+    note = _clean_audio(f, dest, pre, lufs, gate, 0.0)
+    if lufs is None or pathlib.Path(dest).suffix.lower() not in VIDEO:
+        return note  # a PCM .wav keeps the limiter's peaks
+    lower, first = 0.0, note
+    for _ in range(3):  # each try lowers the limiter by what the encoder still put over
+        peak = true_peak(dest)
+        if peak is None or peak <= CEILING:
+            break
+        lower += (
+            peak - CEILING + 0.3
+        )  # a little more: the encoder moves a bit each time
+        note = _clean_audio(f, dest, pre, lufs, gate, lower)
+    else:
+        peak = true_peak(dest)
+    if lower:
+        note = first + f", limiter {lower:.1f} dB lower for the encoder"
+        if peak is not None and peak > CEILING:
+            note += f" (still {peak:.1f} dBTP)"
+    return note
+
+
+def _clean_audio(f, dest, pre, lufs, gate, lower):
     level = measure(f, pre)
     if level is None:
         sys.exit(f"{f.name}: no sound to measure")
@@ -1241,7 +1277,7 @@ def clean_audio(f, dest, pre, lufs, gate=False):
     if lufs is not None:
         chain += [
             f"volume={lufs - level:.2f}dB",
-            "aresample=192000,alimiter=limit=0.871:level=false,aresample=48000",
+            f"aresample=192000,alimiter=limit={0.871 * 10 ** (-lower / 20):.4f}:level=false,aresample=48000",
         ]
         note = f", {level:.0f} -> {lufs:.0f} LUFS"
     chain = ",".join(chain)
