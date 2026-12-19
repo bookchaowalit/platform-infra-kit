@@ -94,6 +94,19 @@
                                   DEFLICKER, DEBAND, COLOR, SHARPEN)
   prod-ai credits <input> <out>   rolling end credits from credits.txt (prod_credits.py; ASPECT,
                                   SECONDS, BG, THEME, HOLD)
+  prod-ai mix     <input> <out>   sound files mixed into one track from mix.txt (prod_audiofx.py;
+                                  DUCK, LUFS)
+  prod-ai master  <input> <out>   a track mastered for publishing (prod_audiofx.py; STYLE, LUFS, WIDTH)
+  prod-ai eq      <input> <out>   tone shaped (prod_audiofx.py; EQ, BANDS, HIGHPASS, LOWPASS)
+  prod-ai compressor <input> <out> dynamics evened, level kept (prod_audiofx.py; PRESET, THRESHOLD,
+                                  RATIO, ATTACK, RELEASE, KNEE)
+  prod-ai deesser <input> <out>   sharp s sounds softened (prod_audiofx.py; AMOUNT, FREQ)
+  prod-ai audioalign <input> <out> recordings lined up; a video gets the recorder's sound
+                                  (prod_audiofx.py; REF, SOUND, MAX, DRIFT)
+  prod-ai foley   <input> <out>   sounds laid on a video at set times (prod_audiofx.py; AUTO, WHOOSH)
+  prod-ai soundscape <input> <out> an ambience bed that loops (prod_soundscape.py; SCENE, SECONDS,
+                                  LUFS, SEED, LOOP)
+  prod-ai midi    <input> <out>   melodies to and from MIDI (prod_midi.py; BPM, QUANT, PROGRAM)
   prod-ai menu    <input> <out>   a restaurant or cafe menu from menu.txt: A4 with the print-shop
                                   files, and 4:5 and 9:16 pages to post (prod_menu.py; THEME,
                                   ACCENT, COLUMNS, PAPER)
@@ -1634,6 +1647,15 @@ TOOLS = {
     "composite": lambda src, out: __import__("prod_vfx").composite(src, out),
     "restorevideo": lambda src, out: __import__("prod_vfx").restore(src, out),
     "credits": lambda src, out: __import__("prod_credits").credits(src, out),
+    "mix": lambda src, out: __import__("prod_audiofx").mix(src, out),
+    "master": lambda src, out: __import__("prod_audiofx").master(src, out),
+    "eq": lambda src, out: __import__("prod_audiofx").eq(src, out),
+    "compressor": lambda src, out: __import__("prod_audiofx").compressor(src, out),
+    "deesser": lambda src, out: __import__("prod_audiofx").deesser(src, out),
+    "audioalign": lambda src, out: __import__("prod_audiofx").audioalign(src, out),
+    "foley": lambda src, out: __import__("prod_audiofx").foley(src, out),
+    "soundscape": lambda src, out: __import__("prod_soundscape").soundscape(src, out),
+    "midi": lambda src, out: __import__("prod_midi").midi(src, out),
     "menu": lambda src, out: __import__("prod_menu").menu(src, out),
     "infographic": lambda src, out: __import__("prod_infographic").infographic(
         src, out
