@@ -34,7 +34,7 @@ class LevelTest(unittest.TestCase):
                             "-c:v", "libx264", "-c:a", "aac", str(clip)], check=True)  # fmt: skip
             note = prod_ai.level_video(clip, -14)
             self.assertIn("silent", note)
-            self.assertLess(prod_ai.measure(clip, None), prod_ai.SILENT)
+            self.assertLess(prod_ai.measure(clip, None), prod_ai.SILENT)  # -70 dB stays -70
 
     def test_silence_has_no_peak(self):
         with tempfile.TemporaryDirectory() as tmp:

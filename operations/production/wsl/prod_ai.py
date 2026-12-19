@@ -1226,9 +1226,9 @@ def measure(path, pre):
 
 
 CEILING = -1.0  # dBTP the finished file's peaks stay under (what prod qc asks)
-SILENT = (
-    -50.0
-)  # LUFS: a track this quiet is silence (a muted clip), not sound to bring up
+# LUFS: a track this quiet is silence (a muted clip, about -70), not sound to bring
+# up; speech recorded very quietly (-55) is still levelled
+SILENT = -65.0
 
 
 def true_peak(path):
