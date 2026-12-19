@@ -256,6 +256,9 @@ only when the owner asked for that work.
 `prod ai uipop <project> [THEME=light|dark]` lays phone-screen cards (a notification, an AirDrop-style
 pop-up, the copy menu over highlighted text, a folder) over each pushed video at the times in a pushed
 `<name>_ui.txt` (`0.5-3 notify App | message`, one card a line; free, CPU): `<name>_ui.mp4`.
+`prod ai slides <project> [ASPECT=16:9|4:3|1:1|4:5] [THEME=light|dark]` makes a deck from each pushed `.md` outline
+(`---` between slides; `#` cover, `##` with points, a picture, a number, `>` a quote; free, CPU): an editable
+`<name>.pptx`, a `.pdf` and a picture a slide, in the brand look.
 `prod ai mograph <project> [ASPECT=9:16] [TITLE='..|..'] [PRICE='new|old'] [CTA=..]` makes motion graphics from a
 pushed `mograph.txt` (one scene a line: title, words, number, price, lower, cta, logo; free, CPU), on a gradient or
 over each pushed picture or video: `mograph.mp4` and a transparent `mograph_alpha.mov` for Final Cut Pro.
