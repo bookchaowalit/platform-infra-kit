@@ -57,6 +57,24 @@ CAPS = {
         "gpu",
         None,
     ),
+    "sticker": (
+        "prod ai sticker <project> [OUTLINE=8] [TEXT=bottom|top] [FONT=mali]",
+        (
+            "a sticker pack from character pictures: cut out, a white die-cut edge, Thai words from "
+            "stickers.txt; LINE Creators Market files and zip, Telegram and WhatsApp sets"
+        ),
+        "image",
+        [P, T],
+        [
+            "line_stickers.zip",
+            "line/01.png",
+            "telegram/01.png",
+            "whatsapp/01.webp",
+            "stickers_sheet.jpg",
+        ],
+        "gpu",
+        None,
+    ),
     "webtoon": (
         "prod ai webtoon <project> [FONT=mali|itim|sarabun] [WIDTH=800]",
         (

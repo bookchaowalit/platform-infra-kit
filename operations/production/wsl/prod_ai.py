@@ -71,6 +71,10 @@
   prod-ai voiceover <input> <out> a Thai voice-over read from <name>_vo.txt (or vo.txt)
                                   by prod tts, laid over each video (prod_voiceover.py;
                                   START, MIX, ORIGINAL, TAIL, VOICE, SPEED)
+  prod-ai sticker <input> <out>   a sticker pack from character pictures (cut out, a white
+                                  edge, words from stickers.txt): LINE Creators Market files
+                                  and zip, Telegram and WhatsApp sets (prod_sticker.py;
+                                  OUTLINE, TEXT, FONT, INK, CUT)
   prod-ai webtoon <input> <out>   an episode as one vertical strip with Thai speech bubbles
                                   from the pushed panels and a script .txt, cut into
                                   Webtoon pieces (prod_webtoon.py; WIDTH, FONT, SIZE, GUTTER)
@@ -1583,6 +1587,7 @@ TOOLS = {
     "mograph": lambda src, out: __import__("prod_mograph").mograph(src, out),
     "slides": lambda src, out: __import__("prod_slides").slides(src, out),
     "webtoon": lambda src, out: __import__("prod_webtoon").webtoon(src, out),
+    "sticker": lambda src, out: __import__("prod_sticker").sticker(src, out),
     "voiceover": lambda src, out: __import__("prod_voiceover").voiceover(src, out),
     "factory": lambda src, out: __import__("prod_factory").factory(src, out),
     "dub": lambda src, out: __import__("prod_dub").dub(src, out),

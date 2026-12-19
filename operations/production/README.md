@@ -1069,6 +1069,30 @@ said, timed to the video: `prod ai captions` uses it instead of Whisper, so the
 captions spell the words as the script does. Videos without a script are left
 out. `VOICE`, `SPEED`, `SEED` as `prod tts`.
 
+### Stickers: a LINE sticker pack from character pictures
+
+`prod push cat 01.png 02.png ... stickers.txt`, then `prod ai sticker cat`. Push one picture
+per sticker: your drawings, or pictures from `prod gen`, `prod sketch` or a `prod lora` of
+the character. `stickers.txt` gives the stickers that should say something their words:
+
+```
+01.png: สวัสดี
+02.png: ขอบคุณนะ
+03.png: โอเค!
+```
+
+- **Each picture:**
+  - It is cut out with BiRefNet (MIT). A picture that is already transparent keeps its own edges; `CUT=0` never cuts, `CUT=1` always does.
+  - It gets a white die-cut edge (`OUTLINE=8`, `0` for none) and its words in big letters with a white edge (`TEXT=bottom` or `top`, `FONT=mali`, `INK=#3A2E2A`).
+  - It is drawn at 900 px and made small last, so the edges and letters stay clean.
+- **Output:**
+  - `line/01.png` …: at most 370x320, even sizes, 10 px clear around, transparent, under 1 MB.
+  - `line/main.png` (240x240) and `line/tab.png` (96x74), from the first sticker.
+  - `line_stickers.zip`: everything LINE Creators Market takes in one upload. A LINE set has 8, 16, 24, 32 or 40 stickers, and the run says how many more a set needs.
+  - `telegram/` (512 px on the long side) and `whatsapp/` (512x512 WebP under 100 KB, with `tray.png`). A WhatsApp pack holds 3 to 30, so a bigger set is split into packs of equal size (`whatsapp/pack1/`, `pack2/`).
+  - `stickers_sheet.jpg`: every sticker on a chat-blue background, to check the edges.
+- **Selling:** LINE checks every set by hand. Use only characters you made, and check a `prod gen` character with `prod rights` first.
+
 ### Webtoon: an episode strip with Thai speech bubbles
 
 `prod push ep1 01.png 02.png 03.png ep01.txt`, then `prod ai webtoon ep1`. The panels can
