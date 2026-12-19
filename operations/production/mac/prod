@@ -41,7 +41,8 @@
 #   prod cost [--days 30] [project] [--json]
 #                                          what the jobs cost, per project (a client): the
 #                                          power while they ran and the paid cloud tools,
-#                                          in baht (estimates; PROD_KWH_THB, PROD_GPU_W ...)
+#                                          in baht (estimates; rates in WSL
+#                                          ~/.config/prod/cost.json)
 #   prod bench [ONLY=a,b] [AI=1] [KEEP=1]  the same made-up work through 7 tools and 2
 #                                          factories on WSL, scored (AI=1: with the AI
 #                                          parts) and compared with the last run: FAIL,

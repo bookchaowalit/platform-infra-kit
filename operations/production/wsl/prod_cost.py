@@ -3,20 +3,21 @@ machine drew while each job ran, and what the paid cloud tools charged.
 
   prod-ai cost [--days 30] [PROJECT] [--json]     (from the Mac: prod cost)
 
-For every job in ~/art/renders (project/shot/v001 and dated jobs):
-  time     how long it ran: the took= lines prod-run writes when a job ends (a
-           resumed render adds up its parts); a job from before that has its
-           time taken from its files (when _job.env and _job.log were last
-           written), marked ~
-  power    hours x watts of the whole machine: a job on the GPU queue
-           (PROD_GPU_W, default 250 W: RTX 3050 under load plus the PC), one
-           that skips it (GPU=0: cloud and CPU tools; PROD_CPU_W, default 120 W)
-  cloud    what a paid cloud tool said it spent ("cloud: about $X for this job"
-           in its log)
-In baht: power at PROD_KWH_THB (default 4.5 baht a kWh, a Thai home tariff
-with Ft and VAT) and cloud at PROD_USD_THB (default 36). These are estimates:
-the machine's own idle draw, the owner's time and the internet are not in them.
-Test runs (prod bench, prod selftest) are not in ~/art/renders, so not here.
+Where the numbers come from (they stay when a job's folder is cleaned away):
+  runs     ~/.local/state/prod/runs.tsv: prod-run writes a line when a run that
+           got its turn ends, done, failed or cancelled: the job, the project
+           it was run for, how long it ran, and whether it was on the GPU queue
+  cloud    ~/.local/state/prod/cloud.tsv: prod_cloud writes a line as it sends
+           each paid request, with its price (a cancelled job's requests too)
+  older    a job in ~/art/renders from before runs.tsv, that started (it has a
+           _job.log): its time from when its files were last written, marked ~
+Power is the hours times the whole machine's draw: 250 W for a job on the GPU
+queue, 120 W for one that skips it (GPU=0: cloud and CPU tools), at 4.5 baht a
+kWh (a Thai home tariff with Ft and VAT); cloud at 36 baht a dollar. Set your
+own in ~/.config/prod/cost.json, e.g. {"kwh_thb": 4.2, "gpu_w": 280}, or with
+PROD_KWH_THB, PROD_GPU_W, PROD_CPU_W, PROD_USD_THB. These are estimates: idle
+power, the owner's time and the internet are not in them. Test runs (prod
+bench, prod selftest) do not go through prod-run, so they are not here.
 """
 
 import argparse
@@ -28,98 +29,145 @@ import re
 import sys
 
 ROOT = pathlib.Path(os.environ.get("PROD_ROOT", str(pathlib.Path.home() / "art")))
-CLOUD = re.compile(r"cloud: about \$([\d.]+) for this job")
+STATE = pathlib.Path.home() / ".local/state/prod"
+CONFIG = pathlib.Path.home() / ".config/prod/cost.json"
 DATED = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+DEFAULTS = {"gpu_w": 250.0, "cpu_w": 120.0, "kwh_thb": 4.5, "usd_thb": 36.0}
+ENV = {
+    "gpu_w": "PROD_GPU_W",
+    "cpu_w": "PROD_CPU_W",
+    "kwh_thb": "PROD_KWH_THB",
+    "usd_thb": "PROD_USD_THB",
+}
 
 
-def number(key, default):
-    try:
-        return float(os.environ.get(key, "") or default)
-    except ValueError:
-        sys.exit(f"{key} must be a number")
+def rates(config=None):
+    """The defaults, then ~/.config/prod/cost.json, then the PROD_* variables."""
+    out = dict(DEFAULTS)
+    path = pathlib.Path(config or CONFIG)
+    if path.is_file():
+        try:
+            mine = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            sys.exit(f"{path}: not JSON")
+        out.update({k: float(v) for k, v in mine.items() if k in DEFAULTS})
+    for key, var in ENV.items():
+        if os.environ.get(var):
+            try:
+                out[key] = float(os.environ[var])
+            except ValueError:
+                sys.exit(f"{var} must be a number")
+    return out
 
 
-def rates():
-    return {"gpu_w": number("PROD_GPU_W", 250), "cpu_w": number("PROD_CPU_W", 120),
-            "kwh_thb": number("PROD_KWH_THB", 4.5), "usd_thb": number("PROD_USD_THB", 36)}  # fmt: skip
+def project_of(job):
+    """The project of a job path or name (project/shot/v001, or date/name)."""
+    parts = job.split("/")
+    return parts[1] if DATED.match(parts[0]) and len(parts) > 1 else parts[0]
 
 
-def job_folders(renders):
-    """Every job folder: one with a _job.env (project/shot/v001, or date/name)."""
+def read_runs(path):
+    """[{time, job, project, seconds, gpu}] from runs.tsv."""
+    rows = []
+    path = pathlib.Path(path)
+    if not path.is_file():
+        return rows
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        f = line.split("\t")
+        if len(f) < 5:
+            continue
+        try:
+            rows.append({"time": dt.datetime.fromisoformat(f[0]).replace(tzinfo=None), "job": f[1],
+                         "project": f[2] or project_of(f[1]), "seconds": int(f[3]), "gpu": f[4] != "0"})  # fmt: skip
+        except ValueError:
+            continue
+    return rows
+
+
+def read_cloud(path):
+    """[{time, job, project, usd}] from cloud.tsv (one line per paid request)."""
+    rows = []
+    path = pathlib.Path(path)
+    if not path.is_file():
+        return rows
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        f = line.split("\t")
+        if len(f) < 4:
+            continue
+        try:
+            rows.append({"time": dt.datetime.fromisoformat(f[0]).replace(tzinfo=None), "job": f[1],
+                         "project": project_of(f[1]) if f[1] else "(no job)", "usd": float(f[3])})  # fmt: skip
+        except ValueError:
+            continue
+    return rows
+
+
+def older_runs(renders, known):
+    """Jobs from before runs.tsv that started: their time from their files (a guess)."""
     renders = pathlib.Path(renders)
     if not renders.is_dir():
         return []
-    found = [p.parent for p in renders.glob("*/*/_job.env")] + [
-        p.parent for p in renders.glob("*/*/v*/_job.env")
-    ]
-    return sorted(set(found))
-
-
-def read_job(folder, renders):
-    """One job's facts: project, when, seconds (and whether they are a guess), GPU, cloud USD."""
-    folder, renders = pathlib.Path(folder), pathlib.Path(renders)
-    env = folder / "_job.env"
-    lines = env.read_text(encoding="utf-8", errors="replace").splitlines()
-    took = [int(x[5:]) for x in lines if re.fullmatch(r"took=\d+", x)]
-    gpu = "setting=GPU=0" not in lines
-    log = folder / "_job.log"
-    guess = not took
-    if took:
-        seconds = sum(took)
-    elif log.is_file():
-        seconds = max(0, int(log.stat().st_mtime - env.stat().st_mtime))
-    else:
-        seconds = 0
-    cloud = 0.0
-    if log.is_file():
-        cloud = sum(
-            float(x)
-            for x in CLOUD.findall(log.read_text(encoding="utf-8", errors="replace"))
+    rows = []
+    for env in sorted(
+        set(renders.glob("*/*/_job.env")) | set(renders.glob("*/*/v*/_job.env"))
+    ):
+        folder = env.parent
+        job = str(folder.relative_to(renders))
+        log = folder / "_job.log"
+        if job in known or not log.is_file():  # in the ledger, or never started
+            continue
+        lines = env.read_text(encoding="utf-8", errors="replace").splitlines()
+        given = next(
+            (
+                x[len("setting=PROJECT=") :]
+                for x in lines
+                if x.startswith("setting=PROJECT=")
+            ),
+            "",
         )
-    parts = folder.relative_to(renders).parts  # project/shot/v001 or date/name
-    given = next(
-        (
-            x[len("setting=PROJECT=") :]
-            for x in lines
-            if x.startswith("setting=PROJECT=")
-        ),
-        "",
-    )
-    # the project it was run for (a job can be named apart from it), else the folder's
-    project = given or (parts[1] if DATED.match(parts[0]) else parts[0])
-    when = dt.datetime.fromtimestamp(env.stat().st_mtime)
-    return {"job": "/".join(parts), "project": project, "when": when.isoformat(timespec="minutes"),
-            "seconds": seconds, "guess": guess, "gpu": gpu, "cloud_usd": round(cloud, 2)}  # fmt: skip
+        rows.append({"time": dt.datetime.fromtimestamp(env.stat().st_mtime), "job": job,
+                     "project": given or project_of(job), "gpu": "setting=GPU=0" not in lines,
+                     "seconds": max(0, int(log.stat().st_mtime - env.stat().st_mtime)), "guess": True})  # fmt: skip
+    return rows
 
 
-def cost_of(job, r):
-    """Baht: the power for its time, and its cloud spend."""
-    watts = r["gpu_w"] if job["gpu"] else r["cpu_w"]
-    kwh = job["seconds"] / 3600 * watts / 1000
-    return {
-        "kwh": kwh,
-        "power_thb": kwh * r["kwh_thb"],
-        "cloud_thb": job["cloud_usd"] * r["usd_thb"],
-    }
-
-
-def summary(jobs, r):
-    """Per project: jobs, hours, kWh, power baht, cloud USD and baht, total baht."""
+def summary(runs, cloud, r):
+    """Per project, costliest first: jobs, hours, kWh, power and cloud baht, total."""
     out = {}
-    for j in jobs:
-        c = cost_of(j, r)
-        row = out.setdefault(j["project"], {"jobs": 0, "hours": 0.0, "guessed": 0, "kwh": 0.0,
-                                            "power_thb": 0.0, "cloud_usd": 0.0, "cloud_thb": 0.0})  # fmt: skip
-        row["jobs"] += 1
-        row["hours"] += j["seconds"] / 3600
-        row["guessed"] += j["guess"]
-        row["kwh"] += c["kwh"]
-        row["power_thb"] += c["power_thb"]
-        row["cloud_usd"] += j["cloud_usd"]
-        row["cloud_thb"] += c["cloud_thb"]
-    for row in out.values():
-        row["total_thb"] = row["power_thb"] + row["cloud_thb"]
+
+    def row(project):
+        return out.setdefault(project, {"jobs": set(), "hours": 0.0, "guessed": False, "kwh": 0.0,
+                                        "power_thb": 0.0, "cloud_usd": 0.0, "cloud_thb": 0.0})  # fmt: skip
+
+    for run in runs:
+        x = row(run["project"])
+        x["jobs"].add(run["job"])
+        x["hours"] += run["seconds"] / 3600
+        x["guessed"] |= bool(run.get("guess"))
+        kwh = run["seconds"] / 3600 * (r["gpu_w"] if run["gpu"] else r["cpu_w"]) / 1000
+        x["kwh"] += kwh
+        x["power_thb"] += kwh * r["kwh_thb"]
+    for spend in cloud:
+        x = row(spend["project"])
+        if spend["job"]:
+            x["jobs"].add(spend["job"])
+        x["cloud_usd"] += spend["usd"]
+        x["cloud_thb"] += spend["usd"] * r["usd_thb"]
+    for x in out.values():
+        x["jobs"] = len(x["jobs"])
+        x["total_thb"] = x["power_thb"] + x["cloud_thb"]
     return dict(sorted(out.items(), key=lambda kv: -kv[1]["total_thb"]))
+
+
+def gather(days, project=None, root=None, state=None):
+    """The runs and cloud spend of the last `days` days (one project, or all)."""
+    since = dt.datetime.now() - dt.timedelta(days=days)
+    state = pathlib.Path(state or STATE)
+    runs = read_runs(state / "runs.tsv")
+    runs += older_runs(pathlib.Path(root or ROOT) / "renders", {x["job"] for x in runs})
+    cloud = read_cloud(state / "cloud.tsv")
+    keep = lambda x: x["time"] >= since and (not project or x["project"] == project)  # noqa: E731
+    return [x for x in runs if keep(x)], [x for x in cloud if keep(x)]
 
 
 def cli(argv):
@@ -130,23 +178,18 @@ def cli(argv):
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     r = rates()
-    since = dt.datetime.now() - dt.timedelta(days=a.days)
-    jobs = []
-    for folder in job_folders(ROOT / "renders"):
-        try:
-            j = read_job(folder, ROOT / "renders")
-        except (OSError, ValueError, IndexError):
-            continue
-        if dt.datetime.fromisoformat(j["when"]) >= since and (
-            not a.project or j["project"] == a.project
-        ):
-            jobs.append(j)
-    rows = summary(jobs, r)
+    runs, cloud = gather(a.days, a.project)
+    rows = summary(runs, cloud, r)
     if a.json:
-        print(json.dumps({"days": a.days, "rates": r, "projects": rows,
-                          "jobs": [{**j, **cost_of(j, r)} for j in jobs]}, ensure_ascii=False, indent=1))  # fmt: skip
+        print(
+            json.dumps(
+                {"days": a.days, "rates": r, "projects": rows},
+                ensure_ascii=False,
+                indent=1,
+            )
+        )
         return
-    if not jobs:
+    if not rows:
         print(
             f"no jobs in the last {a.days} days"
             + (f" for {a.project}" if a.project else "")
@@ -176,5 +219,5 @@ def cli(argv):
           f"${tot['cloud_usd']:>5.2f} {tot['cloud_thb']:>5.0f}฿ {tot['total_thb']:>7.1f}฿")  # fmt: skip
     if any(row["guessed"] for row in rows.values()):
         print(
-            "\n~ some times are taken from the files' times (jobs from before prod-run wrote them)"
+            "\n~ some times are taken from the job's files (jobs from before prod-run kept runs.tsv)"
         )

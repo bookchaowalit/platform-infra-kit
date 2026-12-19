@@ -253,8 +253,16 @@ when_text() {
 finish() {
   local rc=$? took=$(( $(date +%s) - queued ))
   rm -f "$state" "$bump"
-  # How long it ran, done, failed or cancelled (prod cost adds up a resumed job's runs).
-  [ "$started" != 1 ] || [ -z "${start:-}" ] || [ ! -f "$out/_job.env" ] || echo "took=$(( $(date +%s) - start ))" >>"$out/_job.env"
+  # prod cost: one line per run that got its turn, done, failed or cancelled; kept
+  # beside cloud.tsv, so it stays when the job's folder is cleaned away.
+  if [ "$started" = 1 ] && [ -n "${start:-}" ]; then
+    local runfor="" kv
+    for kv in "${settings[@]}"; do [[ "$kv" != PROJECT=* ]] || runfor="${kv#PROJECT=}"; done
+    mkdir -p "$HOME/.local/state/prod"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -Iseconds)" "${out#"$ROOT/renders/"}" \
+      "${runfor:-${project:-$name}}" "$(( $(date +%s) - start ))" "${GPU:-1}" "$rc" \
+      >>"$HOME/.local/state/prod/runs.tsv" || true
+  fi
   # Never got the GPU: drop what was written for it, so the folder can go.
   [ -n "$resume" ] || [ "$started" = 1 ] || rm -f "$out/_job.env"
   # Inside the night window the alert makes no sound (the owner reads it in the morning).
