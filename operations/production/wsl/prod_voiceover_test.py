@@ -46,6 +46,7 @@ class TimingTest(unittest.TestCase):
         self.assertIn("tpad=stop_mode=clone:stop_duration=2.000", cmd)
         self.assertIn("adelay=500", cmd)
         self.assertIn("-t 5.000", cmd)
+        self.assertIn("scale=trunc(iw/2)*2:trunc(ih/2)*2", cmd)  # an odd recording size
 
     def test_mix_over_keeps_the_own_sound_lowered_only_when_there_is_one(self):
         over = dict(S, mix="over")

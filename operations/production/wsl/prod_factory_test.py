@@ -743,6 +743,15 @@ class DemoTest(unittest.TestCase):
         self.assertNotIn(
             "app_screen_vo.txt", next(c for c in tools.calls if c[0] == "posttext")[1]
         )
+        posttext = next(c for c in tools.calls if c[0] == "posttext")
+        self.assertIn(
+            "app_screen_vo_captions.srt", posttext[1]
+        )  # the voice words reach the post text
+
+    def test_a_clip_named_like_a_voice_over_is_fine(self):
+        (self.src / "app.mp4").rename(self.src / "app_vo.mp4")
+        tools = self.go({"FACTORY": "demo"}, shape="16x9")
+        self.assertEqual(tools.calls[0][0], "screen")
 
     def test_no_script_leaves_the_voice_over_out(self):
         tools = self.go({"FACTORY": "demo"}, shape="16x9")

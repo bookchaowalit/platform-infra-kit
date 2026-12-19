@@ -413,14 +413,14 @@ def factory(src, out):
         if b.startswith(a + "_")
     )
     # screen leaves out a pushed <name>_screen.mp4, taking it for its own result
-    ends = sorted({m.group(1) for x in steps if x["tool"] in LEAVES_OUT_OWN and x["makes"]
-                   for m in [re.fullmatch(r"\{s\}(_[a-z]+)\.[\w*]+", x["makes"])] if m})  # fmt: skip
-    looks = sorted(q.name for q in pushed if q.stem.endswith(tuple(ends)))
     early = []  # the steps a pushed name can reach unchanged
     for x in steps:
         early.append(x["tool"])
         if not x["side"] and not x["optional"]:
             break
+    ends = sorted({m.group(1) for x in steps if x["tool"] in LEAVES_OUT_OWN & set(early) and x["makes"]
+                   for m in [re.fullmatch(r"\{s\}(_[a-z]+)\.[\w*]+", x["makes"])] if m})  # fmt: skip
+    looks = sorted(q.name for q in pushed if q.stem.endswith(tuple(ends)))
     own = sorted(q.name for q in pushed if safe[q] in set(early) & SHEET_TOOLS)
     if own:  # layout.jpg: layout_sheet.jpg would look like one of its designs
         fail(
@@ -445,7 +445,7 @@ def factory(src, out):
         safe[q]: safe[q] for q in pushed
     }  # the pushed file each current one came from
     parent = {}  # the file of the step before that each one was made from
-    carried = {}  # stem -> files its step made beside it for the next step (a voice-over's .srt)
+    carried = {}  # pushed file -> (suffix, file) a step made beside it, for every later step (a voice-over's .srt)
     whole = set(
         current
     )  # still a whole pushed video: its script fits it, not a clip of it
@@ -556,8 +556,8 @@ def factory(src, out):
             for (
                 stem
             ) in items:  # what the step before made beside it (it wins a pushed .srt)
-                for c in carried.get(stem, ()):
-                    link(c, step_in / c.name)
+                for suffix, c in carried.get(origin.get(stem, stem), ()):
+                    link(c, step_in / f"{stem}{suffix}")
             for stem, f in items.items():  # last: the step's input wins any name
                 link(f, step_in / f"{stem}{f.suffix.lower()}")
             env = step_env(st, steps)
@@ -636,8 +636,10 @@ def factory(src, out):
                             f"two files end as {made_file.name} after {tool}; rename the pushed one"
                         )
                     nxt[made_file.stem] = made_file
-                    carried[made_file.stem] = [step_out / f"{made_file.stem}{x}" for x in st["carry"]
-                                               if (step_out / f"{made_file.stem}{x}").is_file()]  # fmt: skip
+                    kept_beside = [(x, step_out / f"{made_file.stem}{x}") for x in st["carry"]
+                                   if (step_out / f"{made_file.stem}{x}").is_file()]  # fmt: skip
+                    if kept_beside:  # it wins what came before (a pushed .srt timed for the old sound)
+                        carried[origin.get(stem, stem)] = kept_beside
                     origin[made_file.stem] = origin.get(stem, stem)
                     parent[made_file.stem] = (tool, stem)
                     if stem in whole and len(made) == 1 and tool != "clips":

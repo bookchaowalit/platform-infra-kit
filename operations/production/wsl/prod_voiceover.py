@@ -100,11 +100,9 @@ def command(video, voice, dest, video_s, voice_s, has_sound, s):
     """The ffmpeg command: the voice from START, the video held on its last frame if needed."""
     total = length(video_s, voice_s, s)
     delay = round(s["start"] * 1000)
-    vf = (
-        f"tpad=stop_mode=clone:stop_duration={total - video_s:.3f}"
-        if total > video_s + 0.01
-        else "null"
-    )
+    vf = "scale=trunc(iw/2)*2:trunc(ih/2)*2"  # H.264 4:2:0 needs an even size (a 641x359 recording)
+    if total > video_s + 0.01:
+        vf = f"tpad=stop_mode=clone:stop_duration={total - video_s:.3f},{vf}"
     voice_chain = f"[1:a]adelay={delay}:all=1,apad[vo]"
     if s["mix"] == "over" and has_sound:
         audio = (f"{voice_chain};[0:a]volume={s['original']}dB,apad[bed];"
@@ -139,8 +137,8 @@ def read_all(jobs, folder):
     texts, said = folder / "in", folder / "voice"
     texts.mkdir()
     said.mkdir()
-    for video, script in jobs:
-        shutil.copy(script, texts / f"{video.stem}.txt")
+    for n, (_video, script) in enumerate(jobs, 1):  # prod tts cuts a name at a dot: numbered
+        shutil.copy(script, texts / f"vo{n:03d}.txt")
     env = {k: v for k, v in os.environ.items() if k not in ("TXTFILES", "START", "MIX")}
     r = subprocess.run([str(TTS_PY), str(HERE / "prod_tts.py"), "tts", str(texts), str(said)],
                        env=env, check=False)  # fmt: skip
@@ -155,6 +153,9 @@ def voiceover(src, out):
     src, out = pathlib.Path(src), pathlib.Path(out)
     s = settings()
     videos = [v for v in inputs(src, VIDEO) if not v.stem.endswith("_vo")]
+    same = sorted({v.stem for v in videos if sum(w.stem == v.stem for w in videos) > 1})
+    if same:  # demo.mov and demo.mp4 would both make demo_vo.mp4
+        fail("two videos share a name, rename one: " + ", ".join(v.name for v in videos if v.stem in same))
     jobs = [(v, script_for(v)) for v in videos]
     left = [v.name for v, script in jobs if script is None]
     jobs = [(v, script) for v, script in jobs if script is not None]
@@ -169,8 +170,8 @@ def voiceover(src, out):
     ]
     with tempfile.TemporaryDirectory() as tmp:
         said = read_all(jobs, pathlib.Path(tmp))
-        for video, script in jobs:
-            wav = said / f"{video.stem}.wav"
+        for n, (video, script) in enumerate(jobs, 1):
+            wav = said / f"vo{n:03d}.wav"
             if not wav.is_file():
                 fail(f"{script.name}: prod tts made no voice")
             video_s, has_sound = probe(video)
@@ -182,7 +183,7 @@ def voiceover(src, out):
             if r.returncode:
                 fail(f"{video.name}: ffmpeg failed (exit {r.returncode})")
             shutil.copy(wav, out / f"{video.stem}_vo.wav")
-            srt = said / f"{video.stem}.srt"
+            srt = said / f"vo{n:03d}.srt"
             if srt.is_file():
                 (out / f"{video.stem}_vo.srt").write_text(
                     shift_srt(srt.read_text(encoding="utf-8"), s["start"]),
