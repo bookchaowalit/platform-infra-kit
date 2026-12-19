@@ -287,7 +287,9 @@ how good it looks and whether it follows the prompt or script; `SCORE=0` skips i
 posts did against earlier ones.
 Every job uploads to the private R2 bucket `art-renders`. After merging a prod change,
 `prod update` installs main's tools on WSL and this Mac where they differ (old copies
-kept); `prod check` only shows what differs; `prod selftest` runs the quick tools
+kept); `prod check` only shows what differs; `prod bench [AI=1]` runs the same made-up work through 7 tools
+and 2 factories, scores it and names any case that got worse or slower than last time (run it after a tool
+change; `prod bench history`); `prod selftest` runs the quick tools
 on small made-up files and checks the GPU libraries (about 2 min, ok or FAIL each).
 `prod tools [--json] [words]` lists every tool: what it does, its command, what it takes and makes,
 GPU, CPU or paid cloud (MCP `prod_tools`); read it before planning a production job.

@@ -9,6 +9,9 @@
 #                                                      a 0-100 score for a job's work (prod_score.py)
 #   prod-ai selftest [ONLY=a,b] [KEEP=1]              the quick tools on made-up files, and the GPU
 #                                                      libraries (prod_selftest.py, about 2 min)
+#   prod-ai bench [ONLY=a,b] [AI=1] [KEEP=1] | history [CASE]
+#                                                      the same made-up work through tools and factories,
+#                                                      scored and compared with the last run (prod_bench.py)
 #   prod-ai musiclib [add|find|tag|rm ...]             the music library (prod-music)
 #   prod-ai footagelib [add|find|use|tag|rm|reindex|index ...]  the footage library (prod-footage)
 # Usually started as a queued job: prod-run ~/.local/share/prod/jobs/ai.sh <job-name>

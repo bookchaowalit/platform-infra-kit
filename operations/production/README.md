@@ -47,6 +47,7 @@ prod versions [project[/shot]]      # projects, shots and versions on WSL
 prod check                          # do the tools on WSL and this Mac match main? (changes nothing)
 prod update                         # install main's tools on WSL and this Mac where they differ
 prod selftest                       # do the quick tools still work? (made-up files, about 2 min)
+prod bench [AI=1]                   # is the work as good and as fast as last time? (see below)
 prod status                         # running and uploading jobs (frames, samples), the queue in start order, scheduled jobs
 prod log <job-name>                 # job log so far
 prod howto [job|tool|--list]        # how to do the job by hand in an app (Thai; HOWTO.md)
@@ -3059,6 +3060,27 @@ the CUDA libraries `prod-ai` sets. Each check prints ok or FAIL with its
 time; a failure keeps the folder with a `<name>.log` per tool. The tools
 that load big models are left out (minutes each). `ONLY=grade,qc` runs some
 checks, `KEEP=1` keeps the folder. The first time, or by hand, from this folder:
+
+### Benchmark: is the work still as good and as fast?
+
+`prod bench` runs the same made-up work every time (selftest's videos, logo,
+photo and click track, and two pictures for a series) through `layout`,
+`grade`, `screen`, `captions`, `beatcut`, `uipop`, `mockup` and the `graphic`
+and `demo` factories, scores each result with `prod score` (measured only; `AI=1`
+adds the AI parts on the GPU) and compares it with the last run of that case:
+
+```
+case                    time   (last)  score (last)  note
+layout             ok     3.1s    (3s)     74   (74)  2 file(s)
+factory-demo       ok    21.4s   (14s)     70   (71)  slower
+```
+
+`worse` means a score 5 or more below the last run, `slower` over 1.5 times as
+long (and 5 s more), `FAIL` an error or no file; it ends with exit 1 when a case
+failed or got worse. Run it after `prod update` or a change to a tool. The runs
+are kept in `~/art/scores/bench.jsonl` with a fingerprint of the installed tools
+(`prod bench history [CASE]` lists them), and `prod score report` leaves them
+out. `ONLY=layout,factory-demo` runs some cases; `KEEP=1` keeps the results.
 
 ```bash
 install -m 755 wsl/prod-install wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-music wsl/prod-footage wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/prod-post wsl/prod-gallery wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
