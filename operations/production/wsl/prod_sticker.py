@@ -20,10 +20,12 @@ Output:
   line/main.png (240x240) and line/tab.png (96x74) from the first, and line_stickers.zip
   (the files LINE Creators Market takes in one upload; a LINE set has 8, 16, 24, 32 or 40),
   telegram/01.png ... (512 px on the long side), whatsapp/01.webp ... (512x512, under
-  100 KB) with whatsapp/tray.png (96x96), and stickers_sheet.jpg (all of them on a chat
+  100 KB) with whatsapp/tray.png (96x96; more than 30 stickers: whatsapp/pack1/, pack2/ ...,
+  as a WhatsApp pack holds 3 to 30), and stickers_sheet.jpg (all of them on a chat
   background, to check the edges).
 """
 
+import math
 import os
 import pathlib
 import re
@@ -36,6 +38,7 @@ LINE_MAX = (370, 320)
 LINE_SETS = (8, 16, 24, 32, 40)
 MARGIN = 10  # LINE asks for about 10 px clear around the art
 TXT = "stickers.txt"
+WHATSAPP_MOST = 30  # stickers in one WhatsApp pack
 
 
 def fail(msg):
@@ -191,11 +194,12 @@ def square(rgba, side, margin):
     return canvas
 
 
-def boxed(rgba, size):
+def boxed(rgba, size, margin):
+    """The art within size, `margin` clear on every side (LINE wants see-through around it)."""
     from PIL import Image
 
     W, H = size
-    k = min(W / rgba.width, H / rgba.height)
+    k = min((W - 2 * margin) / rgba.width, (H - 2 * margin) / rgba.height)
     art = rgba.resize(
         (max(1, round(rgba.width * k)), max(1, round(rgba.height * k))), Image.LANCZOS
     )
@@ -287,6 +291,8 @@ def sticker(src, out):
     for d in ("line", "telegram", "whatsapp"):
         (out / d).mkdir(exist_ok=True)
     t0 = time.time()
+    # WhatsApp packs of equal size (32 -> 16 + 16), never one under the 3 a pack needs
+    per_pack = math.ceil(len(files) / math.ceil(len(files) / WHATSAPP_MOST))
     session, made, art = [None], [], []
     for i, f in enumerate(files, 1):
         img = ImageOps.exif_transpose(Image.open(f))
@@ -314,10 +320,17 @@ def sticker(src, out):
             (max(1, round(tg.width * k)), max(1, round(tg.height * k))), Image.LANCZOS
         )
         save_png(tg, out / "telegram" / f"{i:02d}.png", 512 * 1024)
-        save_webp(square(rgba, 512, 16), out / "whatsapp" / f"{i:02d}.webp", 100 * 1024)
-    save_png(boxed(art[0], (240, 240)), out / "line" / "main.png", 1024 * 1024)
-    save_png(boxed(art[0], (96, 74)), out / "line" / "tab.png", 1024 * 1024)
-    save_png(square(art[0], 96, 4), out / "whatsapp" / "tray.png", 50 * 1024)
+        pack = (
+            out
+            / "whatsapp"
+            / (f"pack{(i - 1) // per_pack + 1}" if len(files) > WHATSAPP_MOST else "")
+        )
+        pack.mkdir(exist_ok=True)
+        save_webp(square(rgba, 512, 16), pack / f"{i:02d}.webp", 100 * 1024)
+        if (i - 1) % per_pack == 0:  # each pack's tray: its first sticker
+            save_png(square(rgba, 96, 4), pack / "tray.png", 50 * 1024)
+    save_png(boxed(art[0], (240, 240), 10), out / "line" / "main.png", 1024 * 1024)
+    save_png(boxed(art[0], (96, 74), 3), out / "line" / "tab.png", 1024 * 1024)
     with zipfile.ZipFile(out / "line_stickers.zip", "w", zipfile.ZIP_DEFLATED) as z:
         for p in sorted((out / "line").iterdir()):
             z.write(p, p.name)

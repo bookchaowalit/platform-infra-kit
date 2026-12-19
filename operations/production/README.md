@@ -1089,7 +1089,7 @@ the character. `stickers.txt` gives the stickers that should say something their
   - `line/01.png` …: at most 370x320, even sizes, 10 px clear around, transparent, under 1 MB.
   - `line/main.png` (240x240) and `line/tab.png` (96x74), from the first sticker.
   - `line_stickers.zip`: everything LINE Creators Market takes in one upload. A LINE set has 8, 16, 24, 32 or 40 stickers, and the run says how many more a set needs.
-  - `telegram/` (512 px on the long side) and `whatsapp/` (512x512 WebP under 100 KB, with `tray.png`).
+  - `telegram/` (512 px on the long side) and `whatsapp/` (512x512 WebP under 100 KB, with `tray.png`). A WhatsApp pack holds 3 to 30, so a bigger set is split into packs of equal size (`whatsapp/pack1/`, `pack2/`).
   - `stickers_sheet.jpg`: every sticker on a chat-blue background, to check the edges.
 - **Selling:** LINE checks every set by hand. Use only characters you made, and check a `prod gen` character with `prod rights` first.
 
