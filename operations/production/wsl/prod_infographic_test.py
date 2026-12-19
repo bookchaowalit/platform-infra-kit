@@ -44,10 +44,24 @@ class OutlineTest(unittest.TestCase):
             "# t\nchart a | b 1",  # an unknown kind
             "# t\nstat 80%",  # a stat without its label
             "# t\nbar sales | jan lots",  # a bar without a number
+            "# t\nbar sales | jan -10",  # a negative bar
             "# t\nstat 1 | a\nstat 2 | b\nstat 3 | c\nstat 4 | d",  # four side by side
         ):
             with self.assertRaises(SystemExit, msg=bad):
                 ig.parse(bad)
+
+    def test_only_files_that_start_with_a_title(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as d:
+            d = pathlib.Path(d)
+            (d / "facts.txt").write_text("\n# Coffee\nstat 1 | a\n", encoding="utf-8")
+            (d / "order.txt").write_text("b.mp4\na.mp4\n", encoding="utf-8")
+            (d / "mograph.txt").write_text("# no\n", encoding="utf-8")
+            self.assertEqual(
+                [p.name for p in sorted(d.glob("*.txt")) if ig.is_outline(p)],
+                ["facts.txt"],
+            )
 
     def test_numbers_with_commas(self):
         self.assertEqual(ig.number("1,234.5"), 1234.5)

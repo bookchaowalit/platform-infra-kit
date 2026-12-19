@@ -71,6 +71,20 @@ def fail(msg):
     sys.exit(f"infographic: {msg}")
 
 
+def is_outline(path):
+    """A .txt whose first line is a title ('# ...'): other tools' files (order.txt, a cuts list,
+    a script) are left alone."""
+    if path.name.lower() in OTHER_SCRIPTS:
+        return False
+    try:
+        for line in path.read_text(encoding="utf-8-sig").splitlines():
+            if line.strip():
+                return line.strip().startswith("# ")
+    except (OSError, UnicodeDecodeError):
+        return False
+    return False
+
+
 def number(raw):
     try:
         return float(raw.replace(",", ""))
@@ -112,9 +126,9 @@ def parse(text, name="infographic.txt"):
             for p in parts[1:]:
                 label, _s, value = p.rpartition(" ")
                 v = number(value)
-                if not label or v is None:
+                if not label or v is None or v < 0:
                     fail(
-                        f"{name} line {n}: bar <title> | <label> <number> | ... ('{p}')"
+                        f"{name} line {n}: bar <title> | <label> <number 0 or more> | ... ('{p}')"
                     )
                 pairs.append((label.strip(), v, value))
             if not pairs:
@@ -309,18 +323,29 @@ class Sheet:
         )
         lw = max(label.width(lab) for lab, _v, _r in it["pairs"]) + 20 * self.u
         vw = max(val.width(raw) for _l, _v, raw in it["pairs"]) + 16 * self.u
-        span = self.W - 2 * self.m - lw - vw
+        inner = self.W - 2 * self.m
+        stacked = lw > inner * 0.35  # long labels go above their bar, not beside it
+        if stacked:
+            lw = 0
+        if vw > inner * 0.4:  # a value too wide for the row: smaller type, or stop
+            self.over = True
+        span = max(1, inner - lw - vw)
         top = max(v for _l, v, _r in it["pairs"]) or 1
         bh = 40 * self.u
         for lab, v, raw in it["pairs"]:
-            if draw:
-                label.draw(d, self.m, y + bh * 0.72, lab, (*t["soft"], 255))
-                w = max(4 * self.u, span * max(v, 0) / top)
-                d.rounded_rectangle(
-                    (self.m + lw, y, self.m + lw + w, y + bh),
-                    radius=round(8 * self.u),
-                    fill=(*self.accent, 255),
+            if stacked:
+                y += (
+                    self.text(
+                        d, self.m, y, lab, label, t["soft"], inner, most=2, draw=draw
+                    )
+                    + 4 * self.u
                 )
+            if draw:
+                if not stacked:
+                    label.draw(d, self.m, y + bh * 0.72, lab, (*t["soft"], 255))
+                w = max(4 * self.u, span * v / top)
+                d.rounded_rectangle((self.m + lw, y, self.m + lw + w, y + bh), radius=round(8 * self.u),
+                                    fill=(*self.accent, 255))  # fmt: skip
                 val.draw(
                     d,
                     self.m + lw + w + 12 * self.u,
@@ -328,8 +353,8 @@ class Sheet:
                     raw,
                     (*t["ink"], 255),
                 )
-            y += bh + 16 * self.u
-        return y - y0 - 16 * self.u
+            y += bh + (24 if stacked else 16) * self.u
+        return y - y0 - (24 if stacked else 16) * self.u
 
     def block_check(self, d, y, items, draw):
         t = self.t
@@ -439,16 +464,27 @@ class Sheet:
                         small, (round(self.W - self.m - small.width), round(y))
                     )
                 fh = max(fh, small.height)
-            if source and draw:
-                self.text(
-                    d,
-                    self.m,
-                    y,
-                    f"ที่มา: {source}",
-                    foot,
-                    self.t["soft"],
-                    self.W * 0.6,
-                    most=2,
+            if (
+                source
+            ):  # measured even when not drawn: a long source makes the page smaller
+                room = (
+                    self.W
+                    - 2 * self.m
+                    - (small.width + 30 * self.u if logo is not None else 0)
+                )
+                fh = max(
+                    fh,
+                    self.text(
+                        d,
+                        self.m,
+                        y,
+                        f"ที่มา: {source}",
+                        foot,
+                        self.t["soft"],
+                        room,
+                        most=3,
+                        draw=draw,
+                    ),
                 )
             y += fh
         return img.convert("RGB"), y + self.m
@@ -465,12 +501,7 @@ def infographic(src, out):
     outlines = (
         [src]
         if src.is_file() and src.suffix == ".txt"
-        else sorted(
-            p
-            for p in folder.glob("*.txt")
-            if p.name.lower() not in OTHER_SCRIPTS
-            and not p.name.endswith(("_ui.txt", "_vo.txt"))
-        )
+        else sorted(p for p in folder.glob("*.txt") if is_outline(p))
     )
     if not outlines:
         fail("push an outline .txt (see prod howto infographic)")
