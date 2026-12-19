@@ -195,7 +195,14 @@ def read_mid(data):
             elif kind in (0x80, 0x90):
                 note, vel = data[p], data[p + 1]
                 p += 2
-                raw.append((tick, "on" if kind == 0x90 and vel else "off", note, vel))
+                raw.append(
+                    (
+                        tick,
+                        "on" if kind == 0x90 and vel else "off",
+                        (status & 0x0F, note),
+                        vel,
+                    )
+                )
             elif kind in (0xA0, 0xB0, 0xE0):
                 p += 2
             elif kind in (0xC0, 0xD0):
@@ -216,7 +223,9 @@ def read_mid(data):
             open_notes.setdefault(a, []).append((now, b))
         elif open_notes.get(a):
             start, vel = open_notes[a].pop(0)
-            notes.append((start, max(0.01, now - start), a, vel))
+            notes.append(
+                (start, max(0.01, now - start), a[1], vel)
+            )  # a: (channel, note)
     return sorted(notes), first_bpm or 120.0
 
 

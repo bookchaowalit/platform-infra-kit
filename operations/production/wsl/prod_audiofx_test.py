@@ -81,6 +81,19 @@ class EqTest(unittest.TestCase):
 
     def test_level(self):
         self.assertEqual(fx.level_chain(-20, -14).split(",")[0], "volume=6.00dB")
+        self.assertEqual(
+            fx.level_chain(-70, -14, -20).split(",")[0], "volume=19.00dB"
+        )  # too short: by its peak
+        self.assertEqual(fx.level_chain(None, -14).split(",")[0], "volume=0.00dB")
+
+    def test_containers(self):
+        self.assertEqual(
+            fx.out_name(pathlib.Path("a.mov"), pathlib.Path("o"), "eq").name, "a_eq.mov"
+        )
+        self.assertEqual(
+            fx.out_name(pathlib.Path("a.m4v"), pathlib.Path("o"), "eq").name, "a_eq.mp4"
+        )
+        self.assertEqual(fx.sound_codec(pathlib.Path("a.webm"))[1], "libopus")
 
 
 class FoleyTest(unittest.TestCase):
@@ -188,6 +201,31 @@ class MidiTest(unittest.TestCase):
         for (s, n, *_), (s2, n2, *_) in zip(notes, back):
             self.assertAlmostEqual(s, s2, places=2)
             self.assertAlmostEqual(n, n2, places=2)
+
+    def test_two_channels_on_one_note(self):
+        # channel 0 holds C4 from 0 to 960 ticks; channel 1 plays C4 from 240 to 480
+        def ev(delta, *b):
+            return md.vlq(delta) + bytes(b)
+
+        body = (
+            ev(0, 0x90, 60, 100)
+            + ev(240, 0x91, 60, 50)
+            + ev(240, 0x81, 60, 0)
+            + ev(480, 0x80, 60, 0)
+        )
+        body += b"\x00\xff\x2f\x00"
+        data = (
+            b"MThd"
+            + bytes([0, 0, 0, 6, 0, 0, 0, 1, 1, 224])
+            + b"MTrk"
+            + len(body).to_bytes(4, "big")
+            + body
+        )
+        notes, _bpm = md.read_mid(data)
+        self.assertEqual(
+            [(round(s, 3), round(n, 3), v) for s, n, _m, v in notes],
+            [(0.0, 1.0, 100), (0.25, 0.25, 50)],
+        )
 
     def test_quantize(self):
         self.assertEqual(

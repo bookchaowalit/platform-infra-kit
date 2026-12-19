@@ -332,7 +332,10 @@ def soundscape(src, out):
             if not p.is_file() or p.suffix.lower() not in AUDIO:
                 fail(f"soundscape: {name} is not a sound file in the project")
             clip = read_file(p)
-            layer = scatter(clip, n, every, pan, rng) if every else loop_to(clip, n)
+            if every:
+                layer = scatter(clip, n, every, pan, rng)
+            else:  # the file's own end crossfaded into its start, so each repeat joins smoothly
+                layer = loop_to(seamless(clip, min(SR // 2, len(clip) // 4)), n)
             if not every and pan != 0 and pan != "random":
                 layer[:, 0] *= min(1, 1 - pan)
                 layer[:, 1] *= min(1, 1 + pan)

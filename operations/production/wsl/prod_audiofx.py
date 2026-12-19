@@ -64,9 +64,13 @@ def show(s):
     return f"{f(i, 'LUFS')}, range {f(lra, 'LU')}, peak {f(tp, 'dBTP')}"
 
 
-def level_chain(level, target):
-    """Filters that bring `level` LUFS to `target` with peaks under -1 dBTP."""
-    gain = 0.0 if level is None else target - level
+def level_chain(level, target, peak=None):
+    """Filters that bring `level` LUFS to `target` with peaks under -1 dBTP. A sound too
+    short or quiet to measure (under 0.4 s reads as about -70 LUFS) is set by its peak."""
+    if level is None or level <= -60:
+        gain = 0.0 if peak is None else -1.0 - peak
+    else:
+        gain = target - level
     return f"volume={gain:.2f}dB,aresample=192000,alimiter=limit={LIMIT}:level=false,aresample={SR}"
 
 
@@ -74,15 +78,31 @@ def has_video(f):
     return f.suffix.lower() in VIDEO
 
 
+def video_suffix(f):
+    """A video keeps a container that holds its picture as it is (ProRes stays in .mov)."""
+    s = f.suffix.lower()
+    return s if s in (".mov", ".mkv", ".webm") else ".mp4"
+
+
+def sound_codec(dest):
+    """Audio codec arguments that fit dest's container."""
+    if dest.suffix == ".webm":
+        return ["-c:a", "libopus", "-b:a", "192k"]
+    tail = ["-movflags", "+faststart"] if dest.suffix in (".mp4", ".mov") else []
+    return ["-c:a", "aac", "-b:a", "256k", *tail]
+
+
 def out_name(f, out, tag):
-    return out / (f"{f.stem}_{tag}.mp4" if has_video(f) else f"{f.stem}_{tag}.wav")
+    return out / (
+        f"{f.stem}_{tag}{video_suffix(f)}" if has_video(f) else f"{f.stem}_{tag}.wav"
+    )
 
 
 def apply(f, chain, dest):
     """dest: f's sound through `chain` (a video keeps its picture, copied)."""
     if has_video(f):
         run("-i", f, "-map", "0:v?", "-map", "0:a:0", "-c:v", "copy", "-af", chain, "-ar", SR,
-            "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", dest)  # fmt: skip
+            *sound_codec(dest), dest)  # fmt: skip
     else:
         run(
             "-i", f, "-map", "0:a:0", "-af", chain, "-ar", SR, "-c:a", "pcm_s24le", dest
@@ -251,7 +271,7 @@ def mix_graph(tracks, lengths, total, duck_db):
     music = bus("mus", groups["music"]) if groups["music"] else None
     if voice and music and duck_db > 0:
         g.append(f"{voice}asplit=2[vox1][key]")
-        ratio = max(2.0, 10 ** (duck_db / 20))
+        ratio = min(20.0, max(2.0, 10 ** (duck_db / 20)))  # ffmpeg takes 1-20
         g.append(
             f"{music}[key]sidechaincompress=threshold=0.02:ratio={ratio:.1f}:attack=30:release=450:makeup=1[ducked]"
         )
@@ -293,7 +313,9 @@ def mix(src, out):
         if spec.is_file():
             tracks = parse_mix(spec.read_text(encoding="utf-8"))
         else:
-            files = [f for f in inputs(src, AUDIO) if not f.stem.startswith("mix")]
+            files = inputs(
+                src, AUDIO
+            )  # the output goes to another folder: every file is a track
             tracks = parse_mix("\n".join(f.name for f in files))
     except ValueError as e:
         fail(f"mix: {e}")
@@ -321,7 +343,7 @@ def mix(src, out):
             "-i",
             raw,
             "-af",
-            level_chain(before[0], target),
+            level_chain(before[0], target, before[2]),
             "-c:a",
             "pcm_s24le",
             out / "mix.wav",
@@ -389,7 +411,7 @@ def master(src, out):
         )
         mid = stats(f, shape)
         dest = out_name(f, out, "master")
-        apply(f, shape + "," + level_chain(mid[0], target), dest)
+        apply(f, shape + "," + level_chain(mid[0], target, mid[2]), dest)
         if not has_video(f):
             mp3(dest, out / f"{f.stem}_master.mp3")
         ab(f, dest, out / f"{f.stem}_ab.mp3")
@@ -761,9 +783,9 @@ def audioalign(src, out):
         name = os.environ.get("SOUND", "").strip() or next(iter(done))
         if name not in done:
             fail(f"SOUND={name} is not one of the other files: {', '.join(done)}")
-        synced = out / f"{ref.stem}_synced.mp4"
-        run("-i", ref, "-i", done[name], "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac",
-            "-b:a", "256k", "-shortest", "-movflags", "+faststart", synced)  # fmt: skip
+        synced = out / f"{ref.stem}_synced{video_suffix(ref)}"
+        run("-i", ref, "-i", done[name], "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy",
+            *sound_codec(synced), "-shortest", synced)  # fmt: skip
         print(
             f"{synced.name}: the picture of {ref.name} with the sound of {name}",
             flush=True,
@@ -863,7 +885,7 @@ def foley(src, out):
         length = duration(f)
         has_sound = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index",
                                     "-of", "csv=p=0", str(f)], capture_output=True, text=True, check=True).stdout.strip()  # fmt: skip
-        g = [f"[0:a:0]aformat=sample_rates={SR}:channel_layouts=stereo[base]" if has_sound
+        g = [f"[0:a:0]aformat=sample_rates={SR}:channel_layouts=stereo,apad[base]" if has_sound
              else f"anullsrc=r={SR}:cl=stereo,atrim=0:{length:.3f}[base]"]  # fmt: skip
         uses = {}
         for at, name, _g, _p in cues:
@@ -882,10 +904,10 @@ def foley(src, out):
             labels.append(f"[c{i}]")
         g.append(f"[base]{''.join(labels)}amix=inputs={len(labels) + 1}:normalize=0:duration=first,"
                  f"alimiter=limit={LIMIT}:level=false[a]")  # fmt: skip
-        dest = out / f"{f.stem}_foley.mp4"
+        dest = out / f"{f.stem}_foley{video_suffix(f)}"
         args = [a for n in names for a in ("-i", project / n)]
         run("-i", f, *args, "-filter_complex", ";".join(g), "-map", "0:v:0", "-map", "[a]", "-c:v", "copy",
-            "-c:a", "aac", "-b:a", "256k", "-t", f"{length:.3f}", "-movflags", "+faststart", dest)  # fmt: skip
+            *sound_codec(dest), "-t", f"{length:.3f}", dest)  # fmt: skip
         (out / f"{f.stem}_foley.txt").write_text(
             "".join(
                 f"{at:.2f} | {name} | gain={gain:g} | pan={pan:g}\n"
