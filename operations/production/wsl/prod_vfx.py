@@ -25,6 +25,9 @@ from prod_gen import env_float
 from prod_sfx import ffmpeg
 
 
+EVEN = "scale=trunc(iw/2)*2:trunc(ih/2)*2"  # H.264 4:2:0 needs even sides (a crop can be odd)
+
+
 def fail(msg):
     sys.exit(msg)
 
@@ -200,7 +203,7 @@ def scenes(src, out):
         if split:
             for i, (a, b) in enumerate(parts, 1):
                 ffmpeg("-ss", f"{a:.3f}", "-i", f, "-t", f"{b - a:.3f}", "-map", "0:v:0", "-map", "0:a?",
-                       "-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p",
+                       "-vf", EVEN, "-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p",
                        "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
                        out / f"{f.stem}_scene{i:02d}.mp4")  # fmt: skip
         more = " (sheet shows the first 120)" if len(parts) > 120 else ""
@@ -308,7 +311,9 @@ def chromakey(src, out):
             kind = "green" if g >= b else "blue"
         key = f"format=yuva444p,chromakey=color=0x{colour[1:]}:similarity={sim:g}:blend={blend:g}"
         if spill:
-            key += f",format=rgba,despill=type={kind}"
+            # the spill is taken off the screen's own channel only
+            amounts = "green=-1:blue=0" if kind == "green" else "green=0:blue=-1"
+            key += f",format=rgba,despill=type={kind}:{amounts}"
         dest = out / f"{f.stem}_key.mov"
         ffmpeg("-i", f, "-map", "0:v:0", "-map", "0:a?", "-vf", key + ",format=yuva444p10le",
                "-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le",
@@ -337,7 +342,7 @@ def chromakey(src, out):
         if bg:
             args, fit = background_input(bg, project, w, h, fps, info["duration"])
             keyed = out / f"{f.stem}_keyed.mp4"
-            graph = f"[1:v]{fit}[bg];[0:v]{key}[fg];[bg][fg]overlay=shortest=1,format=yuv420p[v]"
+            graph = f"[1:v]{fit}[bg];[0:v]{key}[fg];[bg][fg]overlay=shortest=1,{EVEN},format=yuv420p[v]"
             ffmpeg("-i", f, *args, "-filter_complex", graph, "-map", "[v]", "-map", "0:a?",
                    "-c:v", "libx264", "-crf", "18", "-preset", "medium", *audio_args(info),
                    "-movflags", "+faststart", keyed)  # fmt: skip
@@ -526,7 +531,7 @@ def track(src, out):
             enc = subprocess.Popen(
                 ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h}",
                  "-r", str(info["fps"]), "-i", "-", "-i", str(f), "-map", "0:v", "-map", "1:a?",
-                 "-vf", col["enc"], *venc(nvenc_ok(), final=True), *col["tags"], *audio_args(info),
+                 "-vf", EVEN + "," + col["enc"], *venc(nvenc_ok(), final=True), *col["tags"], *audio_args(info),
                  "-movflags", "+faststart", str(out / f"{f.stem}_tracked.mp4")],
                 stdin=subprocess.PIPE,
             )  # fmt: skip
@@ -727,7 +732,7 @@ def layer_graph(layers, kinds, W, H, fps):
                 f"[p{i}][f{i}]blend=all_mode={mode}:all_opacity={L['opacity']:g}:shortest=1[v{i}]"
             )
         prev = f"[v{i}]"
-    g.append(f"{prev}format=yuv420p[v]")
+    g.append(f"{prev}{EVEN},format=yuv420p[v]")
     return ";".join(g)
 
 
@@ -800,6 +805,14 @@ def composite(src, out):
             elif p.suffix.lower() in VIDEO:
                 args += ["-i", str(p)]
                 kinds.append("video")
+                got = video_info(p)
+                if not got:
+                    fail(f"{f.name}: layer {L['file']} has no video stream")
+                if got[
+                    "duration"
+                ]:  # a short clip ends (and fades out) when it runs out
+                    L["end"] = min(L["end"], L["start"] + got["duration"])
+                    L["fade"] = min(L["fade"], (L["end"] - L["start"]) / 2)
             else:
                 fail(f"{f.name}: layer {L['file']} is not a picture or video")
         graph = layer_graph(layers, kinds, W, H, fps)
@@ -833,7 +846,8 @@ def interlaced(text):
     if not m:
         return False, None
     tff, bff, prog = (int(v) for v in m[-1])
-    if tff + bff > max(prog, 10):
+    top = max(tff, bff)  # real tape video has one field order, far ahead of the rest
+    if top >= 10 and top > 2 * prog and top > 3 * min(tff, bff):
         return True, "tff" if tff >= bff else "bff"
     return False, None
 
@@ -854,7 +868,7 @@ def restore_chain(inter, parity, denoise, deflicker, deband, colour, sharpen):
         steps.append(f"normalize=smoothing=24:independence=0.6:strength={colour:g}")
     if sharpen > 0:
         steps.append(f"unsharp=5:5:{sharpen:g}:5:5:0")
-    steps.append("format=yuv420p")
+    steps += [EVEN, "format=yuv420p"]
     return ",".join(steps)
 
 

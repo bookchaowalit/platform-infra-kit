@@ -126,7 +126,9 @@ class LayersTest(unittest.TestCase):
         self.assertIn("blend=all_mode=screen:all_opacity=0.5", g)
         self.assertIn("color=c=black:s=1920x1080", g)
         self.assertIn("[2:v]setpts=PTS-STARTPTS+0.000/TB", g)
-        self.assertTrue(g.endswith("[v2]format=yuv420p[v]"))
+        self.assertTrue(
+            g.endswith("[v2]scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p[v]")
+        )
 
 
 class RestoreTest(unittest.TestCase):
@@ -136,13 +138,16 @@ class RestoreTest(unittest.TestCase):
         text = "Multi frame detection: TFF: 2 BFF: 0 Progressive: 380 Undetermined: 9"
         self.assertEqual(vfx.interlaced(text), (False, None))
         self.assertEqual(vfx.interlaced("nothing"), (False, None))
+        # sharp test patterns confuse it: both orders and progressive about even
+        text = "Multi frame detection: TFF: 38 BFF: 41 Progressive: 41 Undetermined: 0"
+        self.assertEqual(vfx.interlaced(text), (False, None))
 
     def test_chain(self):
         c = vfx.restore_chain(True, "bff", 4, True, False, 0.7, 0)
         self.assertEqual(c.split(",")[0], "bwdif=mode=send_frame:parity=bff:deint=all")
         self.assertNotIn("deband", c)
         self.assertNotIn("unsharp", c)
-        self.assertTrue(c.endswith("format=yuv420p"))
+        self.assertTrue(c.endswith("scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p"))
 
 
 class CreditsTest(unittest.TestCase):
@@ -169,6 +174,9 @@ class CreditsTest(unittest.TestCase):
             1380, 40, 30
         )  # 1.15 px a frame: kept, not rounded to 1 or 2
         self.assertAlmostEqual(secs, 40.0)
+        self.assertAlmostEqual(
+            cr.frames_per_step(3280, 20, 30)[1], 20.0
+        )  # 5.47 px: not rounded
         step, secs = cr.frames_per_step(1200, 60, 30)  # slower than a pixel a frame
         self.assertAlmostEqual(step, 1200 / 1800)
         self.assertAlmostEqual(secs, 60.0)

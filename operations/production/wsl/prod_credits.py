@@ -83,10 +83,9 @@ def frames_per_step(scroll_px, seconds, fps):
     scroll_px in about `seconds`; and the real length in seconds."""
     frames = max(1.0, seconds * fps)
     step = scroll_px / frames
-    if step >= 1 and abs(round(step) - step) <= 0.1 * step:
-        step = round(
-            step
-        )  # whole pixels never judder, when that keeps the length within 10%
+    if step >= 1 and abs(round(step) - step) <= 0.02 * step:
+        # whole pixels never judder, when that keeps the length within 2%
+        step = round(step)
     return step, scroll_px / step / fps
 
 
