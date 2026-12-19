@@ -258,6 +258,34 @@ FACTORIES = {
                  note="post text for each scene, told what the banners say"),
         ],
     },
+    "printable": {
+        "media": "image",
+        "does": "artwork into a digital-download pack to sell (Etsy and the like): the picture "
+        "enlarged 4x for printing, an A4 print file (CMYK PDF and TIFF, with a proof), the art "
+        "framed on a wall and on a canvas, square and 4:5 listing pictures, post text",
+        "takes": "artwork (drawings, prod gen pictures, photos); TITLE for the listing pictures "
+        "(e.g. 'Printable wall art|A4 · instant download'); PRINT_SIZE=A3 for another paper",
+        "requires": {("layout", "TITLE"): "TITLE='the listing headline'"},
+        "refuse": {
+            "pages.txt": "every listing picture gets TITLE and SUB (prod layout takes a pages.txt)",
+            "CAROUSEL": "a square and a 4:5 listing picture per artwork",
+            "LAYOUT_CAROUSEL": "a square and a 4:5 listing picture per artwork",
+        },
+        "most": ("upscale", None, 1, {"layout": 30, "mockup": 20}),
+        "steps": [
+            step("upscale", makes="{s}_x[24].png", env={"SCALE": "4"}, keep=("{s}_x[24].png",),
+                 note="the picture enlarged for printing (the file a buyer downloads)"),
+            step("print", side=True, keep=("{s}_print.pdf", "{s}_print.tif", "{s}_proof.jpg"),
+                 env={"SIZE": "A4"}, note="an A4 print file: CMYK PDF and TIFF, and a proof"),
+            step("mockup", side=True, keep=("{s}_frame.jpg", "{s}_canvas.jpg"), env={"ON": "frame,canvas"},
+                 note="the art framed on a wall and on a canvas, for the listing"),
+            step("layout", makes="{s}_*.*", env={"SIZE": "square,post", "STYLE": "frame", "ACCENT": "first"},
+                 note="square and 4:5 listing pictures with the headline"),
+            step("posttext", side=True, keep=POSTTEXT, once="layout",
+                 env={"BRIEF": "{layout.TITLE}. {layout.SUB}. {layout.PRICE}"},
+                 note="post text for each artwork, told the listing headline"),
+        ],
+    },
     "brand": {
         "media": "image",
         "does": "a logo into a small brand package: vector files that scale without blur (SVG, "

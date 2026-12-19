@@ -91,7 +91,7 @@ TOOLS = [
     {
         "name": "prod_factories",
         "description": "The prod factories as JSON: recipes that chain tools into finished work "
-        "(short, repurpose, podcast, ad, demo, graphic, videoad, promo, poster, shop, brand), each step and its defaults. Run one from the Mac: "
+        "(short, repurpose, podcast, ad, demo, graphic, videoad, promo, poster, shop, brand, printable), each step and its defaults. Run one from the Mac: "
         "prod factory <name> <project>.",
         "inputSchema": {"type": "object", "properties": {}},
         "annotations": {"readOnlyHint": True},
