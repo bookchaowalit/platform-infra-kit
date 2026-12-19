@@ -304,6 +304,10 @@ class Scene:
         if self.kind == "number" and not count_parts(self.parts[0]):
             self.kind = "title"  # nothing to count
             self.settle = 0.9
+        self.pace = 1.0  # moves at their own speed; a short scene plays them faster
+        if self.kind in ("title", "price", "lower", "logo"):
+            self.pace = clamp((self.d - OUT - 0.1) / self.settle, 0.3, 1.0)
+            self.settle *= self.pace
 
     def still(self, t):
         """True when this frame looks like the one before (no need to draw it again)."""
@@ -317,7 +321,9 @@ class Scene:
         if self._shift is None:
             # twice as tall: a part below the frame is measured too (top parts start inside)
             layer = Image.new("RGBA", (self.look.W, self.look.H * 2), (0, 0, 0, 0))
-            getattr(self, "draw_" + self.kind)(layer, max(0.0, self.d - OUT - 0.01))
+            getattr(self, "draw_" + self.kind)(
+                layer, max(0.0, self.d - OUT - 0.01) / self.pace
+            )
             box = layer.getchannel("A").getbbox()
             edge = self.look.H * 0.04
             self._shift = 0.0
@@ -335,7 +341,7 @@ class Scene:
         layer = Image.new(
             "RGBA", (frame.width, frame.height * (2 if shift < 0 else 1)), (0, 0, 0, 0)
         )
-        getattr(self, "draw_" + self.kind)(layer, t)
+        getattr(self, "draw_" + self.kind)(layer, t / self.pace)
         leave = in_cubic((t - (self.d - OUT)) / OUT)
         move = leave * self.look.H * 0.04 - shift
         if abs(move) > 0.01:
@@ -669,7 +675,9 @@ def media_info(f):
     v = next((s for s in data["streams"] if s["codec_type"] == "video"), None)
     a = next((s for s in data["streams"] if s["codec_type"] == "audio"), None)
     dur = float((v or {}).get("duration") or data["format"].get("duration") or 0)
-    return {"video": v is not None, "audio": a is not None, "duration": dur}
+    start = lambda s: float((s or {}).get("start_time") or 0)  # noqa: E731
+    return {"video": v is not None, "audio": a is not None, "duration": dur,
+            "lead": start(v) - start(a) if v and a else 0.0}  # fmt: skip
 
 
 def render_layer(scenes, look, fps, dest):
@@ -720,7 +728,10 @@ def background_args(bg, look, total, fps, dim, plain):
             "-i",
             f"color=c=0x{plain:06x}:s={W}x{H}:r={fps}:d={total:.3f}",
         ], "[0:v]format=rgb24[bg]"
-    cover = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}"
+    cover = (  # non-square pixels (a camera's 32:27) are made square first
+        f"scale=trunc(iw*sar/2)*2:ih,setsar=1,"
+        f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1"
+    )
     darken = f",drawbox=c=black@{dim:.2f}:t=fill" if dim > 0 else ""
     if bg.suffix.lower() in PICTURE:
         n = round(total * fps)
@@ -760,12 +771,17 @@ def gradient(look, accent, dest):
     return dest
 
 
-def compose(layer, bg_args, bg_filter, total, dest, audio):
+def compose(layer, bg_args, bg_filter, total, dest, audio, lead=0.0):
+    """lead: seconds the picture starts after the sound (the picture is moved to 0, so the
+    sound is moved by as much, either way)."""
+    keep = f"atrim=start={lead:.3f}," if lead > 0 else ""
+    late = f",adelay={-lead * 1000:.0f}:all=1" if lead < 0 else ""
     sound = (
-        ["-map", "0:a:0?", "-c:a", "aac", "-b:a", "192k", "-af", f"atrim=0:{total:.3f}"]
+        ["-map", "0:a:0?", "-c:a", "aac", "-b:a", "192k",
+         "-af", f"{keep}asetpts=PTS-STARTPTS{late},atrim=0:{total:.3f}"]
         if audio
         else []
-    )
+    )  # fmt: skip
     ffmpeg(*bg_args, "-i", layer, "-filter_complex",
            f"{bg_filter};[bg][1:v]overlay=0:0:format=auto,format=yuv420p[out]",
            "-map", "[out]", *sound, "-c:v", "libx264", "-crf", "18", "-preset", "medium",
@@ -895,9 +911,13 @@ def mograph(src, out):
             for m in media:
                 bg = still_picture(m, tmp) if m.suffix.lower() in PICTURE else m
                 args, filt = background_args(bg, look, total, fps, dim, 0)
-                audio = m.suffix.lower() in VIDEO and media_info(m)["audio"]
+                info = (
+                    media_info(m)
+                    if m.suffix.lower() in VIDEO
+                    else {"audio": False, "lead": 0.0}
+                )
                 dest = out / f"{m.stem}_mograph.mp4"
-                compose(layer, args, filt, total, dest, audio)
+                compose(layer, args, filt, total, dest, info["audio"], info["lead"])
                 results.append(dest)
         else:
             if plain is None:
