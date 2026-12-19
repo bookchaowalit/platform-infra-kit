@@ -1069,6 +1069,42 @@ said, timed to the video: `prod ai captions` uses it instead of Whisper, so the
 captions spell the words as the script does. Videos without a script are left
 out. `VOICE`, `SPEED`, `SEED` as `prod tts`.
 
+### Business cards: front and back, ready for the print shop
+
+`prod push cards namecard.txt`, then `prod ai namecard cards`. One card per person, people
+split by a line `---`; `company` and `tagline` go on the front, and a later card that leaves
+them out takes the first card's:
+
+```
+company: ร้านกาแฟลมเย็น
+tagline: กาแฟคั่วเองทุกวัน
+name: สมชาย ใจดี
+role: ผู้จัดการร้าน
+phone: 081-234-5678
+email: somchai@lomyen.co
+line: @lomyen
+web: lomyen.co
+address: 12 ถนนนิมมานเหมินท์ เชียงใหม่
+---
+name: สมหญิง ใจงาม
+role: บาริสต้า
+phone: 089-876-5432
+```
+
+- **The card:** 90x55 mm (the Thai size; `SIZE=card-eu` for 85x55), drawn at 300 dpi with 3 mm bleed.
+  - Every word sits inside the 5 mm safe area that prod print's proof draws.
+  - Long lines shrink to fit.
+  - A card with too many contact lines stops with the person's name.
+- **`STYLE=color`:** the logo on the brand colour in front, and a white back with a colour edge.
+- **`STYLE=white`:** both sides white, with a colour band.
+- **The logo:** a logo that would vanish on its side (a white logo on the white back) is drawn in one colour instead.
+- **Colour and font:** the brand kit gives the logo, colour and font. `ACCENT` overrides the colour.
+- **Output:**
+  - `cardNN_front.png` and `cardNN_back.png` (with bleed).
+  - The print-shop files from prod print: `cardNN_front_print.pdf` and `.tif` (CMYK, crop marks), `_proof.jpg`, and `print.txt` with a line to send the shop.
+  - `namecards.jpg`: every card as cut.
+- **Cost:** free, on the CPU, a second a card.
+
 ### Stickers: a LINE sticker pack from character pictures
 
 `prod push cat 01.png 02.png ... stickers.txt`, then `prod ai sticker cat`. Push one picture
