@@ -3111,9 +3111,10 @@ lists, for each job:
 
 - made with: the models its tools ran (a factory's steps too) and their licence,
   as each tool's docs give it. A licence that may not allow commercial use is
-  marked `!`: today the Thai voice (F5-TTS-THAI builds on F5-TTS weights under
-  CC-BY-NC-4.0) and `prod model3d ENGINE=hunyuan` (not for the EU, the UK or
-  South Korea).
+  marked `!`: today the Thai voice (the F5-TTS-THAI model card says CC-BY-4.0,
+  but it may be trained on from the F5-TTS weights, which are CC-BY-NC-4.0; its
+  maker has not said) and `prod model3d ENGINE=hunyuan` (not for use in the EU,
+  the UK or South Korea).
 - music: the track and its source from the job's credits file.
 - confirm before it goes out: the pushed files (yours or the client's, with their
   OK in writing), a copied voice (the speaker's consent), a `!` licence, a paid

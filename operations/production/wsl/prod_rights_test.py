@@ -66,6 +66,43 @@ class RightsTest(unittest.TestCase):
             )
         )
 
+    def test_the_engine_and_where_it_ran_come_from_the_settings(self):
+        n = iter(range(100))
+
+        def models(settings, steps=None):
+            files = (
+                {"factory.txt": json.dumps({"steps": [{"step": x} for x in steps]})}
+                if steps
+                else None
+            )
+            d = self.job(f"a/x/v{next(n):03d}", settings, files)
+            return [m["model"] for m in pr.report(d, self.renders)["made_with"]]
+
+        self.assertIn(
+            "Hunyuan3D-2mini (3D)", models({"TOOL": "model3d", "ENGINE": "HUNYUAN"})
+        )
+        self.assertIn(
+            "Hunyuan3D-2mini (3D)",
+            models({"TOOL": "factory", "MODEL3D_ENGINE": "hunyuan"}, ["model3d"]),
+        )
+        self.assertEqual(models({"TOOL": "lora"}), [pr.FLUX[0]])  # prod ai lora: fal.ai
+        self.assertEqual(models({"TOOL": "lora", "LOCAL": "1"}), [pr.SDXL[0]])
+        self.assertEqual(
+            models({"TOOL": "sound"}), ["MOSS-SoundEffect v2.0 (sound effects)"]
+        )
+        self.assertEqual(models({"TOOL": "sfx"}), [pr.FAL[0]])
+        self.assertIn(pr.FAL[0], models({"TOOL": "edit", "CLOUD": "1"}))
+        self.assertNotIn(pr.SDXL[0], models({"TOOL": "lineart"}))
+
+    def test_a_credit_without_a_source_is_still_flagged(self):
+        record = {"steps": [{"step": "music"}]}
+        d = self.job("shop/v/v001", {"TOOL": "factory"}, {
+            "factory.txt": json.dumps(record),
+            "a.txt": "a: song from 0:00\n  track file: song.mp3\n  source: not recorded\n"})  # fmt: skip
+        self.assertTrue(
+            any("not recorded" in c for c in pr.report(d, self.renders)["confirm"])
+        )
+
     def test_cloud_terms_only_when_it_ran_in_the_cloud(self):
         here = pr.report(self.job("a/rmbg/v001", {"TOOL": "rmbg"}), self.renders)
         cloud = pr.report(

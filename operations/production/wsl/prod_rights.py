@@ -42,31 +42,66 @@ FONT = (
 FAL = ("a model on fal.ai (paid)", "the model's terms on fal.ai")
 TTS = (
     "F5-TTS-THAI (Thai voice)",
-    "! the F5-TTS weights it builds on are CC-BY-NC-4.0 (non-commercial): check before paid work",
+    (
+        "! its model card says CC-BY-4.0, but it may be trained on from the F5-TTS weights, which are "
+        "CC-BY-NC-4.0 (non-commercial): not confirmed by its maker, check before paid work"
+    ),
 )
+YUNET = ("YuNet (faces)", "MIT")
+SIDON = ("Sidon (speech made clean)", "MIT")
+FLUX = ("FLUX with your LoRA on fal.ai (paid)", "the FLUX model's terms on fal.ai")
 
 # tool -> models it may run; the ones that run none (ffmpeg and our code) are not listed
 MODELS = {
     "gen": [SDXL], "product": [SDXL, ("BiRefNet (cut-out)", "MIT")], "edit": [SDXL, WAN],
     "sketch": [SDXL, ("T2I-Adapters for SDXL", "Apache-2.0")], "lora": [SDXL], "mockup": [SDXL],
-    "video": [WAN], "motion": [("Depth Anything V2 Small (depth)", "Apache-2.0"), WAN],
+    "video": [WAN], "motion": [("Depth Anything V2 Small (depth)", "Apache-2.0")],
     "model3d": [("TripoSR (3D from a picture)", "MIT")], "rig": [("UniRig (bones)", "MIT")],
-    "studio": [("Sidon (speech made clean)", "MIT"), ("Demucs (voice and music apart)", "MIT")],
+    "studio": [SIDON, ("Demucs (voice and music apart)", "MIT")],
     "stems": [("Demucs", "MIT")], "compose": [("ACE-Step 1.5 (music)", "MIT")],
-    "sfx": [("MOSS-SoundEffect v2.0 (sound effects)", "Apache-2.0"), FAL],
+    "sound": [("MOSS-SoundEffect v2.0 (sound effects)", "Apache-2.0")], "sfx": [FAL],
     "tts": [TTS], "voice": [TTS], "voiceover": [TTS], "talk": [TTS, FAL],
     "dub": [WHISPER, QWEN, ("Chatterbox Multilingual (voice)", "MIT")],
     "subs": [WHISPER], "captions": [WHISPER, FONT], "clips": [WHISPER, QWEN], "jumpcut": [WHISPER],
-    "text": [WHISPER], "textcut": [WHISPER], "broll": [WHISPER], "autoedit": [WHISPER, QWEN],
+    "text": [WHISPER], "textcut": [WHISPER], "broll": [WHISPER],
+    "autoedit": [SIDON, WHISPER, YUNET, QWEN, QWEN_VL, FONT], "reframe": [YUNET],
     "posttext": [WHISPER, QWEN, QWEN_VL], "article": [WHISPER, QWEN], "manga": [QWEN_VL, QWEN],
-    "multicam": [("Light-ASD (who is talking)", "MIT")], "rmbg": [("BiRefNet (cut-out)", "MIT"), FAL],
+    "multicam": [("Light-ASD (who is talking)", "MIT"), YUNET],
+    "rmbg": [("BiRefNet for pictures, IS-Net for video, or the RMBG_MODEL chosen", "MIT (BiRefNet); Apache-2.0 (IS-Net, U2-Net)")],
     "face": [("GFPGAN (faces)", "Apache-2.0")], "upscale": [("Real-ESRGAN", "BSD-3-Clause")],
     "vupscale": [("Real-ESRGAN video models", "BSD-3-Clause")], "smooth": [("RIFE v4.26", "MIT")],
-    "animate": [("RIFE v4.26", "MIT")], "eyes": [("MediaPipe face landmarker", "Apache-2.0"), ("YuNet", "MIT")],
-    "vector": [("VTracer", "MIT")], "lineart": [SDXL],
+    "animate": [("RIFE v4.26", "MIT")], "eyes": [("MediaPipe face landmarker", "Apache-2.0"), YUNET],
+    "blur": [YUNET, ("YOLOv9 plate finder (open-image-models)", "MIT")],
+    "vector": [("VTracer", "MIT")],
     "layout": [FONT], "print": [FONT], "thumb": [FONT], "social": [FONT], "assemble": [FONT], "uipop": [FONT],
     "i2v": [FAL], "lipsync": [FAL],
 }  # fmt: skip
+
+
+def setting(s, tool, key):
+    """A setting as the tool got it: <TOOL>_<KEY> in a factory, else KEY; lower case."""
+    return (s.get(f"{tool.upper()}_{key}") or s.get(key) or "").strip().lower()
+
+
+def parts_for(tool, s):
+    """The models a tool ran, by the job's settings (cloud or here, which engine)."""
+    parts = list(MODELS.get(tool, []))
+    cloud = setting(s, tool, "CLOUD") == "1"
+    if tool == "model3d" and setting(s, tool, "ENGINE") == "hunyuan":
+        parts = [("Hunyuan3D-2mini (3D)",
+                  "! Tencent Hunyuan 3D licence: not for use or distribution in the EU, the UK or South Korea")]  # fmt: skip
+    if tool == "lora" and setting(s, tool, "LOCAL") != "1":
+        parts = [FLUX]  # prod ai lora trains on fal.ai; prod lora (LOCAL=1) here
+    if tool == "gen" and setting(s, tool, "LORA"):
+        parts.append(("a LoRA: drawn with SDXL here, or with FLUX on fal.ai when it was trained there",
+                      "SDXL: CreativeML OpenRAIL++-M; FLUX: its terms on fal.ai"))  # fmt: skip
+    if tool == "motion" and setting(s, tool, "AI") == "1":
+        parts.append(WAN)
+    if cloud and FAL not in parts:
+        parts.append(FAL)  # CLOUD=1: rmbg, edit (video) and the like ran on fal.ai
+    return parts
+
+
 VOICE_TOOLS = {
     "tts",
     "voice",
@@ -74,7 +109,6 @@ VOICE_TOOLS = {
     "talk",
     "dub",
 }  # a voice that may be a real person's
-CLOUD_TOOLS = {"i2v", "lipsync", "talk"}
 
 
 def job_folder(spec, renders=None):
@@ -143,15 +177,10 @@ def report(folder, renders=None):
     tools = tools_of(folder, s)
     made, seen = [], set()
     for tool in tools:
-        for part in MODELS.get(tool, []):
-            if part == FAL and tool not in CLOUD_TOOLS and s.get("CLOUD") != "1":
-                continue  # this tool ran on the GPU here, not in the cloud
+        for part in parts_for(tool, s):
             if part not in seen:
                 seen.add(part)
                 made.append({"tool": tool, "model": part[0], "licence": part[1]})
-    if "model3d" in tools and s.get("ENGINE") == "hunyuan":
-        made.append({"tool": "model3d", "model": "Hunyuan3D-2mini (3D)",
-                     "licence": "! Tencent Hunyuan 3D licence: not for use in the EU, the UK or South Korea"})  # fmt: skip
     confirm = [
         "the files you pushed (photos, footage, voice, logos): yours or the client's, with their OK in writing"
     ]
@@ -161,11 +190,16 @@ def report(folder, renders=None):
         )
     if any(m["licence"].startswith("!") for m in made):
         confirm.append("a licence marked ! above: read it before the work is sold")
-    if any(m["model"] == FAL[0] for m in made):
+    if any("fal.ai" in m["model"] for m in made):
         confirm.append("the paid cloud model's terms on fal.ai for commercial use")
     music = credits(folder)
-    if "music" in tools and not music:
-        confirm.append("the music track's source: no credits file was found")
+    if "music" in tools and (
+        not music or any("source: not recorded" in c for c in music)
+    ):
+        confirm.append(
+            "the music track's source: not recorded (a pushed track, or a library track added "
+            "without SOURCE): where it is from and that it may be used"
+        )
     return {"job": str(folder.relative_to(renders)), "tools": tools, "made_with": made, "credits": music,
             "confirm": confirm}  # fmt: skip
 
