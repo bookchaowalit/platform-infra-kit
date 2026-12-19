@@ -28,6 +28,18 @@
 #                                          (cancelled, crashed, WSL restarted): keeps
 #                                          the frames done, renders the rest, then the video
 #   prod versions [<project>[/<shot>]]     projects, shots and their versions
+#   prod relink [folder]                   point the timelines (timeline/*.fcpxml, .xml,
+#                                          .otio) in a pulled job at its timeline/media
+#                                          again, after the folder moved (prod pull does
+#                                          it already; default: every job in ~/Production)
+#   prod handoff [job] [--zip]             a package for a client or another editor in
+#                                          ~/Production/handoff/<job>/: the finished
+#                                          files, the editable timelines for Final Cut
+#                                          Pro, Premiere, DaVinci Resolve, Avid (EDL)
+#                                          and OpenTimelineIO with their footage, and a
+#                                          README (Thai and English) on opening each;
+#                                          no internal files (_job.*, _score.*, HOWTO.md).
+#                                          --zip also makes <job>.zip (default: latest job)
 # A job is YYYY-MM-DD/name, project/shot/v002, or project/shot (= its latest version).
 #   prod check                             are the prod tools on WSL and this Mac the
 #                                          ones on main? (lists what differs; changes
@@ -492,6 +504,19 @@ unit_key() {  # acme/poster[/v002] -> acme--poster (systemd unit and log identif
   local j="${1%/v[0-9][0-9][0-9]*}"; printf '%s' "${j//\//--}"
 }
 latest() { ssh "$HOST" "~/.local/bin/prod-versions --latest ${1:-1}"; }
+relink() {  # timelines under $1: media paths -> <their folder>/media/ (URL-encoded)
+  local f n=0
+  while IFS= read -r -d '' f; do
+    /usr/bin/perl -0pi -e '
+      BEGIN { use Cwd "abs_path"; use File::Basename "dirname";
+        my $d = abs_path(dirname($ARGV[0])) . "/media/";
+        ($u = $d) =~ s/([^A-Za-z0-9\/._~-])/sprintf("%%%02X", ord($1))/ge; }
+      s{(file://(?:localhost)?)/[^"<>\s]*/media/}{$1$u}g;' "$f"  # the last /media/: a folder named media above stays
+    n=$((n + 1))
+  done < <(find "$1" -path '*/timeline/*' -not -path '*/timeline/media/*' \
+             \( -name '*.fcpxml' -o -name '*.xml' -o -name '*.otio' \) -print0 2>/dev/null)
+  [ "$n" -eq 0 ] || echo "timelines: $n file(s) point at their media/ (open timeline/README.txt)"
+}
 
 case "$cmd" in
   push)
@@ -555,10 +580,78 @@ HOOK
     fi
     job="$job2"
     mkdir -p "$LOCAL/$job"
-    rsync -ah --progress "$HOST:art/renders/$job/" "$LOCAL/$job/"
+    rm -f "$LOCAL/$job/.pulled"
+    rsync -ah --progress "$HOST:art/renders/$job/" "$LOCAL/$job/" \
+      || { echo "the pull of $job stopped: run prod pull $job again" >&2; exit 1; }
+    touch "$LOCAL/$job/.pulled"   # whole: handoff uses it as it is
+    relink "$LOCAL/$job"
     echo "pulled to $LOCAL/$job"
     ls -lh "$LOCAL/$job"
     [ -t 1 ] && open "$LOCAL/$job" || true ;;
+  relink)
+    dir="${1:-$LOCAL}"
+    [ -d "$dir" ] || { echo "no folder $dir" >&2; exit 2; }
+    relink "$dir" ;;
+  handoff)
+    job=""; zip=0
+    for a in "$@"; do
+      case "$a" in --zip) zip=1 ;; --*) echo "prod handoff: unknown option $a" >&2; exit 2 ;; *) job="$a" ;; esac
+    done
+    [ -n "$job" ] || job="$(latest)"
+    check_job "$job"
+    job="$(ssh "$HOST" "~/.local/bin/prod-versions --resolve $job" 2>/dev/null || printf '%s' "$job")"
+    [ -f "$LOCAL/$job/.pulled" ] || "$0" pull "$job" </dev/null >/dev/null
+    [ -f "$LOCAL/$job/.pulled" ] || { echo "could not pull $job" >&2; exit 1; }
+    name="$(printf '%s' "$job" | tr '/' '+')"   # + is never in a job name: two jobs never share a package
+    dest="$LOCAL/handoff/$name"
+    [ ! -e "$dest" ] || mv "$dest" "$dest.old-$(date +%Y%m%d%H%M%S)"   # an earlier package is kept
+    mkdir -p "$dest"
+    cp -cR "$LOCAL/$job/." "$dest/" 2>/dev/null || cp -R "$LOCAL/$job/." "$dest/"   # APFS clone: no extra space
+    find "$dest" -maxdepth 1 \( -name '_*' -o -name 'HOWTO.md' \) -exec rm -rf {} +
+    find "$dest" -name '.*' -not -path "$dest" -exec rm -rf {} + 2>/dev/null || true
+    list() {  # files at the top of the package with these extensions
+      local e f
+      for e in "$@"; do for f in "$dest"/*."$e"; do [ ! -e "$f" ] || [ "$f" = "$dest/README.txt" ] || echo "  $(basename "$f")"; done; done
+      return 0
+    }
+    {
+      echo "$name"
+      echo "Files / ไฟล์"
+      echo
+      v="$(list mp4 mov m4v webm)"; [ -z "$v" ] || printf 'Video / วิดีโอ\n%s\n\n' "$v"
+      v="$(list jpg jpeg png tif tiff webp gif pdf svg eps)"; [ -z "$v" ] || printf 'Pictures and print / ภาพและไฟล์พิมพ์\n%s\n\n' "$v"
+      v="$(list wav mp3 aac m4a flac)"; [ -z "$v" ] || printf 'Sound / เสียง\n%s\n\n' "$v"
+      v="$(list srt vtt)"; [ -z "$v" ] || printf 'Subtitles (add in any editor or on YouTube) / ซับไตเติล\n%s\n\n' "$v"
+      v="$(list cube)"; [ -z "$v" ] || printf 'Colour look (LUT, .cube: Final Cut Pro, Premiere, Resolve) / โทนสี\n%s\n\n' "$v"
+      v="$(list glb usdz stl fbx obj)"; [ -z "$v" ] || printf '3D\n%s\n\n' "$v"
+      v="$(list txt md json)"; [ -z "$v" ] || printf 'Notes / บันทึก\n%s\n\n' "$v"
+      if [ -d "$dest/timeline" ] && [ -z "$(ls -A "$dest/timeline/media" 2>/dev/null)" ]; then
+        echo "Editable timeline / ไทม์ไลน์ที่แก้ต่อได้: timeline/ (the footage is not in this package)"
+        echo "  The job was restored from R2, which keeps no footage. Point the editor at the"
+        echo "  original clips (Relink / Locate)."
+        echo "  งานนี้ดึงกลับมาจาก R2 ซึ่งไม่เก็บไฟล์ฟุตเทจ ให้ชี้โปรแกรมไปที่ไฟล์ต้นฉบับเอง"
+        echo
+        echo "prod handoff: timeline/media is empty (restored from R2): the editor must relink to the original clips" >&2
+      elif [ -d "$dest/timeline" ]; then
+        echo "Editable timeline / ไทม์ไลน์ที่แก้ต่อได้: timeline/"
+        echo "  Final Cut Pro     File > Import > XML: timeline/*.fcpxml"
+        echo "  Premiere Pro      File > Import: timeline/*.xml"
+        echo "  DaVinci Resolve   File > Import > Timeline: timeline/*.fcpxml (or .xml, .otio)"
+        echo "  Avid, others      timeline/*.edl (one video track a file), timeline/*.otio"
+        echo "  The footage is in timeline/media. If the editor cannot find a file,"
+        echo "  point it at that folder (Relink / Locate) and it finds the rest."
+        echo "  ถ้าโปรแกรมหาไฟล์ไม่เจอ ให้ชี้ไปที่ timeline/media แล้วมันจะหาไฟล์ที่เหลือเอง"
+        echo
+      fi
+    } > "$dest/README.txt"
+    relink "$dest" >/dev/null
+    echo "package: $dest"
+    if [ "$zip" = 1 ]; then
+      rm -f "$dest.zip"
+      ditto -c -k --sequesterRsrc --keepParent "$dest" "$dest.zip"
+      echo "zip: $dest.zip ($(du -h "$dest.zip" | cut -f1))"
+    fi
+    [ -t 1 ] && open "$dest" || true ;;
   run)
     script="${1:?usage: prod run <job.blend|job.py|job.sh> <job-name> [KEY=VALUE...]}"; name="${2:?job name required}"; shift 2
     check_name "$name"

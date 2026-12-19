@@ -62,6 +62,9 @@ W, H = 1080, 1920
 WINDOW = 4500  # characters of transcript per request (fits the model's context with room to spare)
 
 
+from prod_timeline import safely  # noqa: E402
+
+
 def settings():
     s = {
         "clips": env_int("CLIPS", 3, range(1, 11)),
@@ -405,6 +408,17 @@ def cut(f, t0, t1, srt, dest, s, venc):
                 clean_audio(cut_to, dest, None, s["lufs"])
 
 
+def clip_timeline(f, t0, t1, base, out):
+    """The clip as a 1080x1920 timeline over the original (the picture filled;
+    in Final Cut Pro, Smart Conform follows the faces)."""
+    from prod_timeline import Timeline, probe
+
+    rate = probe(f).get("fps") or 30
+    tl = Timeline(base.name, rate, 1080, 1920, out, "fill")
+    tl.clip(f, t0, t1 - t0)
+    return tl.write()
+
+
 def clips(src, out):
     s = settings()
     files = inputs(src, VIDEO)
@@ -457,6 +471,7 @@ def clips(src, out):
             base.with_suffix(".vtt").unlink()
             srt = base.with_suffix(".srt") if s["subs"] == "1" else None
             cut(f, t0, t1, srt, base.with_suffix(".mp4"), s, venc)
+            safely(clip_timeline, f, t0, t1, base, out)
             post = "\n\n".join(x for x in (c["title"], c["caption"]) if x)
             base.with_suffix(".txt").write_text(post + "\n", encoding="utf-8")
             listing.append(

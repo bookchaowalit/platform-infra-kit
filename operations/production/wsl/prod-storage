@@ -211,8 +211,8 @@ def in_r2(r2, job, rel_files):
     """Every file (except IGNORE) is in R2 with the same size."""
     base = os.path.join(RENDERS, job)
     for rel in rel_files:
-        if os.path.basename(rel) in IGNORE:
-            continue
+        if os.path.basename(rel) in IGNORE or rel.startswith("timeline/media/"):
+            continue  # (timeline/media: copies of the pushed footage, never sent to R2)
         size = os.lstat(os.path.join(base, rel)).st_size
         if r2.get(f"{job}/{rel}") != size:
             return False

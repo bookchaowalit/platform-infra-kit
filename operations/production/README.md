@@ -126,6 +126,8 @@ prod post stats [--days N] [<post-id>]  # views, likes, comments of published po
 prod post auth meta|youtube|tiktok  # connect an account (the owner, once)
 prod ls [n]                         # latest jobs
 prod pull [job]                     # copy output to ~/Production/<same path> (default: latest)
+prod relink [folder]                # point a pulled job's timelines at its timeline/media again after it moved (pull does it)
+prod handoff [job] [--zip]          # a clean folder for a client or another editor: files, timelines, README (Finder)
 ```
 
 On WSL ([`wsl/`](wsl/), installed to `~/.local/bin/`):
@@ -993,6 +995,49 @@ prod pull talk1/assemble                       # talk1_edit.mp4, chapters.txt, e
   length.
 - Run `jumpcut` on talking clips first, and `music` or `captions` on the
   joined video afterwards.
+
+### Editable timelines for other editors (Final Cut, Premiere, Resolve, Avid)
+
+Every tool that cuts or joins video also writes the edit as a timeline, so
+the cut can be opened and changed in an editor instead of starting again from
+the MP4: `jumpcut`, `textcut`, `multicam`, `broll`, `clips`, `beatcut` and
+`assemble` put a `timeline/` folder next to their video.
+
+| File | Opens in |
+|---|---|
+| `<name>.fcpxml` | Final Cut Pro (File > Import > XML), DaVinci Resolve (FCPXML 1.10) |
+| `<name>.xml` | Premiere Pro (File > Import), DaVinci Resolve, Avid via Resolve (Final Cut 7 XML) |
+| `<name>.otio` | OpenTimelineIO tools; Resolve 18.5+ (File > Import > Timeline) |
+| `<name>.edl`, `<name>_V2.edl`, `<name>_A1.edl` ... | Any editor, Avid, colourists and online houses (CMX3600, one file per track) |
+| `media/` | The source clips the timeline uses (hardlinks on WSL: no extra space) |
+| `README.txt` | How to open each file (English and Thai) |
+
+```bash
+prod ai jumpcut talk1 && prod pull talk1/jumpcut   # pull points the timelines at ~/Production/.../timeline/media
+prod handoff talk1/jumpcut --zip                   # ~/Production/handoff/talk1+jumpcut(.zip) for a client or editor
+prod relink ~/Desktop/talk1+jumpcut                # after moving a pulled folder elsewhere
+```
+
+- What is in it: the cuts at the source's own frames and timecode, the
+  original clips (not re-encoded), b-roll and lower thirds on the tracks above
+  (a lower third is a ProRes 4444 `.mov` with transparency), the music on its
+  own audio track, chapter markers (`assemble`) and a marker on every bar
+  (`beatcut`). `multicam` puts each camera's shots on V1 and the mixed sound
+  on A1; `clips` gives each short clip its own 9:16 timeline (the crop is the
+  editor's: the tool's face-following crop is not in it).
+- What stays in the MP4 only: cross-fades, the loudness pass, burned-in
+  captions, colour grades and the face-following crop. Add them in the editor.
+- `prod handoff` copies the job (APFS clones: instant, no extra space), leaves
+  out the job's own working files, writes a README for the receiver and points
+  the timelines at the copy. Sending it is still the owner's call.
+- A source of another frame rate (a 60 fps camera in a 30 fps cut) keeps its own
+  in-frame in the FCPXML and the OTIO file. Final Cut 7 XML and EDL count in
+  the cut's frames, so there the in-point is rounded to the nearest one.
+- `timeline/media` (the whole, uncut source files) is never uploaded to R2, so
+  it is not in `prod gallery` or a share link: it stays on WSL and comes to
+  the Mac with `prod pull`. A job brought back with `prod restore` after
+  `prod clean` has its timelines but not that folder.
+- `TIMELINE=0` on a job skips the timeline.
 
 ### Smoother motion and larger video
 
