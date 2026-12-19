@@ -71,6 +71,9 @@
   prod-ai voiceover <input> <out> a Thai voice-over read from <name>_vo.txt (or vo.txt)
                                   by prod tts, laid over each video (prod_voiceover.py;
                                   START, MIX, ORIGINAL, TAIL, VOICE, SPEED)
+  prod-ai menu    <input> <out>   a restaurant or cafe menu from menu.txt: A4 with the print-shop
+                                  files, and 4:5 and 9:16 pages to post (prod_menu.py; THEME,
+                                  ACCENT, COLUMNS, PAPER)
   prod-ai infographic <in> <out> an infographic from each pushed .txt outline (stats, steps,
                                   a bar chart, ticks) in the brand look (prod_infographic.py;
                                   ASPECT, THEME, ACCENT)
@@ -1595,6 +1598,7 @@ TOOLS = {
     "webtoon": lambda src, out: __import__("prod_webtoon").webtoon(src, out),
     "sticker": lambda src, out: __import__("prod_sticker").sticker(src, out),
     "namecard": lambda src, out: __import__("prod_namecard").namecard(src, out),
+    "menu": lambda src, out: __import__("prod_menu").menu(src, out),
     "infographic": lambda src, out: __import__("prod_infographic").infographic(
         src, out
     ),

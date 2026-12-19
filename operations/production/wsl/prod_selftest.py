@@ -32,6 +32,12 @@ TIMEOUT = 300  # seconds a tool may take
 
 # name, input folder, settings, files it must write (globs)
 CHECKS = [
+    (
+        "menu",
+        "menu",
+        {},
+        ["menu_a4_01.png", "menu_a4_01_print.pdf", "menu_post_01_4x5.jpg"],
+    ),
     ("infographic", "info", {}, ["facts.png", "facts.jpg"]),
     (
         "namecard",
@@ -97,6 +103,7 @@ def make_inputs(base):
         "stick",
         "card",
         "info",
+        "menu",
     ):
         (base / d).mkdir()
     for name, hz in (("a", 440), ("b", 660)):
@@ -124,6 +131,10 @@ def make_inputs(base):
     shutil.copy(base / "img/photo.jpg", base / "toon/p1.jpg")
     shutil.copy(base / "img/logo.png", base / "stick/01.png")
     (base / "stick/stickers.txt").write_text("01.png: สวัสดี\n", encoding="utf-8")
+    (base / "menu/menu.txt").write_text(
+        "# ร้านทดสอบ\nsection อาหาร\n- ข้าวผัด | 60 | ทดสอบ ★\n- ต้มยำ | 80\nnote: ราคารวม VAT\n",
+        encoding="utf-8",
+    )
     (base / "info/facts.txt").write_text(
         "# ทดสอบ\nstat 80% | ลูกค้า\nstep หนึ่ง | สอง\nbar ยอด | ม.ค. 10 | ก.พ. 20\ncheck ผ่าน\n",
         encoding="utf-8",
