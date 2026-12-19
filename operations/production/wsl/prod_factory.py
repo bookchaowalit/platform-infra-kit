@@ -243,14 +243,15 @@ FACTORIES = {
         "refuse": {"pages.txt": "every banner gets TITLE, SUB, PRICE and CTA (prod layout takes a pages.txt)"},
         "most": ("product", "COUNT", 2, {"layout": 30}),
         "steps": [
-            step("rmbg", makes="{s}_cutout.png", env={"BG": "#FFFFFF"}, keep=("{s}_bg.jpg",),
+            step("rmbg", makes="{s}_cutout.png", fixed={"BG": "#FFFFFF"}, keep=("{s}_bg.jpg", "{s}_cutout.png"),
                  note="the product cut out, and alone on white, centred, 1:1: the main picture of a listing"),
             step("product", makes="{s}_scene_*.png", env={"ASPECT": "1:1", "SIZE": "0.6"},
-                 note="the product in new scenes, its own pixels kept"),
+                 keep=("{s}_scene_*.png",), note="the product in new scenes, its own pixels kept"),
             step("layout", makes="{s}_*.*", env={"SIZE": "square,post", "ACCENT": "first"},
                  note="square and 4:5 banners with the name and price"),
             step("posttext", side=True, keep=POSTTEXT, once="layout",
-                 env={"BRIEF": "{TITLE}. {SUB}. {PRICE}. {CTA}"}, note="post text for each scene"),
+                 env={"BRIEF": "{layout.TITLE}. {layout.SUB}. {layout.PRICE}. {layout.CTA}"},
+                 note="post text for each scene, told what the banners say"),
         ],
     },
     "brand": {
@@ -743,10 +744,8 @@ def factory(src, out):
         most and most[0] in running and takers
     ):  # it runs, and so does a step with a limit
         tool, key, default, limit = *most[:3], min(takers)
-        n = len(pushed) * int(
-            (key and (os.environ.get(f"{tool.upper()}_{key}") or os.environ.get(key)))
-            or default
-        )
+        makes = next(x for x in steps if x["tool"] == tool)  # as the step will get it
+        n = len(pushed) * int((key and step_env(makes, steps).get(key)) or default)
         if n > limit:
             fail(f"{len(pushed)} files make {n} pictures, the most this factory takes is {limit}: "
                  f"push fewer" + (f", or set {tool.upper()}_{key} lower" if key else ""))  # fmt: skip

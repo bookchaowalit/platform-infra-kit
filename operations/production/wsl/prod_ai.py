@@ -1175,7 +1175,7 @@ def packshot(cut, colour, fill=0.85):
 
 def rmbg(src, out):
     os.environ.setdefault("U2NET_HOME", str(MODELS / "rembg"))
-    from PIL import Image
+    from PIL import Image, ImageOps
     from rembg import new_session, remove
 
     bg = os.environ.get("BG", "").strip()
@@ -1198,7 +1198,10 @@ def rmbg(src, out):
             matte(f, out)
             continue
         t0 = time.time()
-        cut = remove(Image.open(f).convert("RGB"), session=session)
+        photo = ImageOps.exif_transpose(
+            Image.open(f)
+        )  # a phone photo, the right way up
+        cut = remove(photo.convert("RGB"), session=session)
         dest = pathlib.Path(out, f"{f.stem}_cutout.png")
         cut.save(dest)
         if re.fullmatch(

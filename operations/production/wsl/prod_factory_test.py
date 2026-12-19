@@ -688,7 +688,28 @@ class ShopBrandTest(unittest.TestCase):
             [x[0] for x in seen][:4], ["rmbg", "product", "layout", "posttext"]
         )
         self.assertEqual(seen[0][1], "#FFFFFF")
-        self.assertIn("bottle_bg.jpg", {p.name for p in self.out.iterdir()})
+        made = {p.name for p in self.out.iterdir()}
+        for name in (
+            "bottle_bg.jpg",
+            "bottle_cutout.png",
+            "bottle_cutout_scene_11.png",
+        ):
+            self.assertIn(name, made)
+
+    def test_shop_keeps_white_and_tells_the_post_text_the_banner_words(self):
+        steps = pf.FACTORIES["shop"]["steps"]
+        env = {
+            "FACTORY": "shop",
+            "TITLE": "a",
+            "LAYOUT_TITLE": "b",
+            "PRICE": "1",
+            "LAYOUT_PRICE": "2",
+            "BG": "#112233",
+        }
+        with mock.patch.dict(os.environ, env):
+            self.assertEqual(pf.step_env(steps[0], steps)["BG"], "#FFFFFF")
+            post = next(s for s in steps if s["tool"] == "posttext")
+            self.assertEqual(pf.step_env(post, steps)["BRIEF"], "b. 2")
 
     def test_fixed_settings_win_over_the_job(self):
         st = pf.step(
