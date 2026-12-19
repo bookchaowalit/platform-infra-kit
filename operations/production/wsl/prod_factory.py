@@ -323,12 +323,145 @@ SHEET_TOOLS = {
 }  # they write <tool>_sheet.jpg or <tool>.jpg
 
 
+BUILT_IN = frozenset(FACTORIES)
+RECIPES = (
+    pathlib.Path(os.environ.get("PROD_ROOT", str(pathlib.Path.home() / "art")))
+    / "recipes"
+)
+RECIPE_KEYS = {"media", "does", "takes", "steps", "requires", "refuse", "most", "print"}
+STEP_KEYS = {"tool", "makes", "side", "on", "keep", "env", "optional", "note", "needs", "follows",
+             "least", "once", "share", "carry", "gather"}  # fmt: skip
+
+
+def load_recipe(path):
+    """(name, factory) from a recipe file (YAML, the keys of a built-in factory);
+    ValueError says what is wrong with it."""
+    import prod_tools  # noqa: PLC0415 - only when a recipe file is read
+    import yaml  # noqa: PLC0415
+
+    path = pathlib.Path(path)
+    name = path.stem
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name):
+        raise ValueError(
+            "name the file with small letters, digits and - (shop-launch.yaml)"
+        )
+    if name in BUILT_IN:
+        raise ValueError(f"{name} is a built-in factory: give yours another name")
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as e:
+        raise ValueError(f"not YAML: {e}") from None
+    if not isinstance(data, dict):
+        raise ValueError("it must be a mapping (media:, does:, takes:, steps:)")  # noqa: TRY004 - one kind of error for a recipe file
+    unknown = sorted(set(map(str, data)) - RECIPE_KEYS)
+    if unknown:
+        raise ValueError(
+            f"unknown key {', '.join(unknown)} (keys: {', '.join(sorted(RECIPE_KEYS))})"
+        )
+    kinds = str(data.get("media", "")).replace(" ", "")
+    if not kinds or set(kinds.split(",")) - {"video", "audio", "image"}:
+        raise ValueError(
+            "media: video, audio or image (or two of them, comma-separated)"
+        )
+    tools = set(prod_tools.CAPS) - {"factory"}
+    steps = []
+    for n, raw in enumerate(data.get("steps") or [], 1):
+        if not isinstance(raw, dict):
+            raise ValueError(f"step {n}: a mapping (tool:, makes: ...)")  # noqa: TRY004
+        raw = {
+            ("on" if k is True else str(k)): v for k, v in raw.items()
+        }  # YAML reads on: as true
+        bad = sorted(set(raw) - STEP_KEYS)
+        if bad:
+            raise ValueError(
+                f"step {n}: unknown key {', '.join(bad)} (keys: {', '.join(sorted(STEP_KEYS))})"
+            )
+        tool = raw.get("tool")
+        if tool not in tools:
+            raise ValueError(
+                f"step {n}: tool {tool!r} is not a prod ai tool (prod tools lists them)"
+            )
+        side = bool(raw.get("side", False))
+        if not side and not raw.get("makes"):
+            raise ValueError(
+                f"step {n} ({tool}): a main step says what it makes ({{s}}_name.mp4)"
+            )
+        if side and not raw.get("keep"):
+            raise ValueError(f"step {n} ({tool}): a side step says what to keep")
+        needs = raw.get("needs")
+        if needs is not None and not (isinstance(needs, list) and len(needs) == 2):
+            raise ValueError(
+                f"step {n} ({tool}): needs: [suffix, shared file], e.g. [_ui.txt, ui.txt]"
+            )
+        env = {str(k): str(v) for k, v in (raw.get("env") or {}).items()}
+        steps.append(step(tool, makes=raw.get("makes"), side=side, on=str(raw.get("on", "current")),
+                          keep=[str(x) for x in raw.get("keep") or []], env=env,
+                          optional=bool(raw.get("optional", False)), note=str(raw.get("note", "")),
+                          needs=tuple(needs) if needs else None,
+                          follows=[str(x) for x in raw.get("follows") or []],
+                          least=int(raw.get("least", 1)), once=raw.get("once") or False,
+                          share=bool(raw.get("share", True)),
+                          carry=[str(x) for x in raw.get("carry") or []],
+                          gather=bool(raw.get("gather", False))))  # fmt: skip
+    if not steps:
+        raise ValueError("steps: at least one")
+    if any(s["on"] not in ("current", "input") for s in steps):
+        raise ValueError("on: current or input")
+    requires = {}
+    for key, why in (data.get("requires") or {}).items():
+        tool, _, setting_key = str(key).partition(".")
+        if not setting_key:
+            raise ValueError(f"requires: {key} must be tool.SETTING (uipop.TEXT)")
+        requires[(tool, setting_key)] = str(why)
+    most = data.get("most")
+    if most is not None:
+        try:
+            most = (str(most["tool"]), most.get("key"), int(most.get("default", 1)),
+                    {str(k): int(v) for k, v in most["limits"].items()})  # fmt: skip
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise ValueError(
+                "most: tool, key, default and limits ({motion: 20})"
+            ) from None
+    out = {"media": kinds, "does": str(data.get("does", "")), "takes": str(data.get("takes", "")),
+           "steps": steps, "source": str(path)}  # fmt: skip
+    if requires:
+        out["requires"] = requires
+    if data.get("refuse"):
+        out["refuse"] = {str(k): str(v) for k, v in data["refuse"].items()}
+    if most:
+        out["most"] = most
+    if data.get("print"):
+        out["print"] = True
+    return name, out
+
+
+def use_recipes(folder=None):
+    """Add the recipe files to FACTORIES; returns {file name: what is wrong} for the broken ones."""
+    folder = pathlib.Path(folder or RECIPES)
+    broken = {}
+    for path in (
+        sorted(folder.glob("*.yaml")) + sorted(folder.glob("*.yml"))
+        if folder.is_dir()
+        else []
+    ):
+        try:
+            name, fac = load_recipe(path)
+            FACTORIES[name] = fac
+        except (ValueError, OSError, TypeError) as e:
+            broken[path.name] = str(e)
+    return broken
+
+
 def fail(msg):
     sys.exit(f"factory: {msg}")
 
 
 def recipe():
     name = os.environ.get("FACTORY", "").strip().lower()
+    broken = use_recipes()
+    for file, why in broken.items():
+        if pathlib.Path(file).stem == name:
+            fail(f"recipe {RECIPES / file}: {why}")
     if name not in FACTORIES:
         fail(
             f"FACTORY must be one of {', '.join(FACTORIES)} (prod factory list): {name or '(none)'}"
@@ -899,22 +1032,40 @@ def renamed(filename, names):
 
 
 def describe(as_json=False):
+    broken = use_recipes()
     rows = []
     for name, f in FACTORIES.items():
         rows.append({"name": name, "does": f["does"], "takes": f["takes"], "cmd": f"prod factory {name} <project>",
+                     "source": f.get("source", "built-in"),
                      "steps": [{"tool": s["tool"], "side": s["side"], "on": s["on"], "note": s["note"],
                                 "defaults": s["env"]} for s in f["steps"]]})  # fmt: skip
     if as_json:
         print(json.dumps(rows, ensure_ascii=False, indent=1))
         return
     for r in rows:
-        print(f"\n{r['name']}: {r['does']}")
+        mine = "" if r["source"] == "built-in" else f"  (your recipe: {r['source']})"
+        print(f"\n{r['name']}: {r['does']}{mine}")
         print(f"  takes: {r['takes']}")
         for s in r["steps"]:
             mark = "  (side)" if s["side"] else ""
             print(f"  - {s['tool']:<9} {s['note']}{mark}")
         print(f"  run: {r['cmd']} [KEY=VALUE...]")
+    for file, why in broken.items():
+        print(f"\nrecipe {RECIPES / file} cannot be used: {why}", file=sys.stderr)
+
+
+def check(path):
+    """prod recipe add: a recipe file read as the factory would read it."""
+    try:
+        name, f = load_recipe(path)
+    except (ValueError, OSError) as e:
+        sys.exit(f"{path}: {e}")
+    print(f"{name}: ok, {len(f['steps'])} step(s): " + " -> ".join(
+        s["tool"] + (" (side)" if s["side"] else "") for s in f["steps"]))  # fmt: skip
 
 
 if __name__ == "__main__":
-    describe("--json" in sys.argv[1:])
+    if sys.argv[1:2] == ["check"] and len(sys.argv) == 3:
+        check(sys.argv[2])
+    else:
+        describe("--json" in sys.argv[1:])

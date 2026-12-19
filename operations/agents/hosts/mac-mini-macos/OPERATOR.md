@@ -300,7 +300,8 @@ ads with a card and music; promo: all of them joined into one ad with intro and 
 into a finished demo with zooms, cards, captions and thumbnails; graphic: a set of pictures into
 posts and stories in one colour look; poster: print-ready A3 posters with the print-shop files and a
 framed preview); `prod factory <name>
-<project>` runs one as a job (MCP `prod_factories`).
+<project>` runs one as a job (MCP `prod_factories`). A new factory needs no code: write it as a recipe
+file (YAML, README "Your own recipes") and `prod recipe add <file.yaml>` checks it and keeps it on WSL.
 How-to, tools and example jobs: `platform-infra-kit` repo, `operations/production/README.md`.
 
 ## Keys and passwords

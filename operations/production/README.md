@@ -3064,6 +3064,44 @@ time; a failure keeps the folder with a `<name>.log` per tool. The tools
 that load big models are left out (minutes each). `ONLY=grade,qc` runs some
 checks, `KEEP=1` keeps the folder. The first time, or by hand, from this folder:
 
+### Your own recipes
+
+A factory of your own needs no code: write it as a recipe file and add it from
+the Mac with `prod recipe add shop-square.yaml`. It is checked on WSL (every
+tool must be a prod ai tool, a main step must say what it makes, a side step
+what it keeps), kept in `~/art/recipes/`, listed by `prod factory list` as
+"your recipe", and run like the built-in ones: `prod factory shop-square shop
+TITLE='..'`. The keys are those of the built-in factories in `prod_factory.py`:
+
+```yaml
+media: image                     # video, audio, image (or two, comma-separated)
+does: square shop pictures with the headline
+takes: product photos; TITLE (and PRICE, CTA)
+requires:
+  layout.TITLE: TITLE='the headline'   # stop before any work without it
+steps:
+  - tool: grade                  # any prod ai tool
+    makes: "{s}_graded.*"        # what it makes for the file {s}
+    optional: true               # makes nothing: the file goes on as it was
+    least: 2                     # left out with fewer files
+    env: {MATCH: first}          # its defaults; KEY=.. and GRADE_KEY=.. win
+  - tool: layout
+    makes: "{s}_*.*"
+    env: {SIZE: "square,story", ACCENT: first}
+  - tool: posttext
+    side: true                   # runs, keeps its results, sends nothing on
+    keep: ["{s}_instagram.txt", "{s}_tiktok.txt"]
+    once: layout                 # once per picture layout made several of
+    env: {BRIEF: "{TITLE}. {PRICE}"}
+```
+
+Other keys: `refuse:` (a file or setting the recipe does not take, with why),
+`most:` (`{tool: product, key: COUNT, default: 2, limits: {motion: 20}}`),
+`print: true` (its PNG files are for a print shop), and per step `on: input`,
+`needs: [_ui.txt, ui.txt]`, `follows`, `carry`, `gather: true`, `share: false`.
+A recipe cannot take a built-in factory's name. `prod recipe rm <name>` takes
+it out.
+
 ### Benchmark: is the work still as good and as fast?
 
 `prod bench` runs the same made-up work every time (selftest's videos, logo,
