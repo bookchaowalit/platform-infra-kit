@@ -92,6 +92,10 @@ class FakeTools:
                     f"print/{s}_A4_print.pdf",
                 ],
             }[tool]
+            if tool == "layout" and "A3" in env.get(
+                "SIZE", ""
+            ):  # a print size is a PNG
+                made = [f"{s}_A3.png" if n.endswith("_story.jpg") else n for n in made]
             for name in made:
                 (out / name).parent.mkdir(exist_ok=True)
                 (out / name).write_text(tool)
@@ -683,6 +687,18 @@ class PosterTest(unittest.TestCase):
             [t for t, *_ in seen].count("qc"), 1
         )  # the post; the print poster is not an app file
         self.assertIn("a print file", (self.out / "qc.txt").read_text())
+
+    def test_the_frame_is_made_once_per_picture(self):
+        seen = []
+        tools = FakeTools()
+
+        def run(tool, src, out, env):
+            seen.append((tool, sorted(pathlib.Path(src).iterdir()) if out else []))
+            return tools(tool, src, out, env)
+
+        self.go({"FACTORY": "poster", "TITLE": "x"}, tools=run, shape="")
+        mockup = next(x for t, x in seen if t == "mockup")
+        self.assertEqual(len([f for f in mockup if f.suffix in (".jpg", ".png")]), 1)
 
     def test_no_title_stops_before_any_work(self):
         tools = FakeTools()
