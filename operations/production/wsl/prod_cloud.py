@@ -188,7 +188,12 @@ class Cloud:
         LEDGER.parent.mkdir(parents=True, exist_ok=True)
         with LEDGER.open("a") as f:
             now = dt.datetime.now().isoformat(timespec="seconds")
-            f.write(f"{now}\t{self.job}\t{model}\t{usd:.3f}\t{rid}\t{what}\n")
+            project = os.environ.get(
+                "PROJECT", ""
+            )  # the one it was run for (prod cost)
+            f.write(
+                f"{now}\t{self.job}\t{model}\t{usd:.3f}\t{rid}\t{what}\t{project}\n"
+            )
         status_url = sent.get("status_url") or f"{QUEUE}/{model}/requests/{rid}/status"
         result_url = sent.get("response_url") or f"{QUEUE}/{model}/requests/{rid}"
         wait = float(os.environ.get("CLOUD_WAIT", "3600"))

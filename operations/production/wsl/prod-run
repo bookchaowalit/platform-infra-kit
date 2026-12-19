@@ -260,7 +260,7 @@ finish() {
     for kv in "${settings[@]}"; do [[ "$kv" != PROJECT=* ]] || runfor="${kv#PROJECT=}"; done
     mkdir -p "$HOME/.local/state/prod"
     printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -Iseconds)" "${out#"$ROOT/renders/"}" \
-      "${runfor:-${project:-$name}}" "$(( $(date +%s) - start ))" "${GPU:-1}" "$rc" \
+      "${runfor:-${project:-$name}}" "$(( ${gpu_end:-$(date +%s)} - start ))" "${GPU:-1}" "$rc" \
       >>"$HOME/.local/state/prod/runs.tsv" || true
   fi
   # Never got the GPU: drop what was written for it, so the folder can go.
@@ -387,6 +387,7 @@ if [ "${SCORE:-1}" != 0 ]; then
   fi
 fi
 flock -u 9
+gpu_end=$(date +%s)   # prod cost: the upload after this is not this job's GPU time
 # GPS position and phone model ride along from the source into every video: out
 # before anything leaves this machine (R2, review links, pull, post)
 "$HOME/.local/bin/prod-nometa" "$out" ||

@@ -96,7 +96,8 @@ def read_cloud(path):
             continue
         try:
             rows.append({"time": dt.datetime.fromisoformat(f[0]).replace(tzinfo=None), "job": f[1],
-                         "project": project_of(f[1]) if f[1] else "(no job)", "usd": float(f[3])})  # fmt: skip
+                         "project": (f[6] if len(f) > 6 and f[6] else project_of(f[1]) if f[1] else "(no job)"),
+                         "usd": float(f[3])})  # fmt: skip
         except ValueError:
             continue
     return rows
@@ -147,9 +148,15 @@ def summary(runs, cloud, r):
         kwh = run["seconds"] / 3600 * (r["gpu_w"] if run["gpu"] else r["cpu_w"]) / 1000
         x["kwh"] += kwh
         x["power_thb"] += kwh * r["kwh_thb"]
+    run_jobs = {run["job"] for run in runs}
     for spend in cloud:
         x = row(spend["project"])
-        if spend["job"]:
+        same = spend["job"] in run_jobs or any(
+            j.startswith(spend["job"] + "/") for j in run_jobs
+        )
+        if (
+            spend["job"] and not same
+        ):  # a cloud job's name has no version: shop/i2v is shop/i2v/v001
             x["jobs"].add(spend["job"])
         x["cloud_usd"] += spend["usd"]
         x["cloud_thb"] += spend["usd"] * r["usd_thb"]

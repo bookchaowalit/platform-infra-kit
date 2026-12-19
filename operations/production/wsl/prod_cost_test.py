@@ -42,7 +42,8 @@ class CostTest(unittest.TestCase):
                                  (NOW, "cafe/poster/v001", "", 3600, 0, 0),
                                  (OLD, "old/x/v001", "old", 9999, 1, 0)])  # fmt: skip
         self.ledger("cloud.tsv", [(NOW, "shop/i2v", "fal-ai/x", "0.700", "r1", "a clip"),
-                                  (NOW, "shop/i2v", "fal-ai/x", "0.350", "r2", "a clip")])  # fmt: skip
+                                  (NOW, "shop/i2v", "fal-ai/x", "0.350", "r2", "a clip"),
+                                  (NOW, "preview/i2v", "fal-ai/x", "0.100", "r3", "x", "shop")])  # fmt: skip  # fmt: skip
         runs, cloud = pc.gather(30, root=self.root, state=self.state)
         rows = pc.summary(runs, cloud, R)
         self.assertEqual(
@@ -53,8 +54,8 @@ class CostTest(unittest.TestCase):
             shop["jobs"], 3
         )  # shop/ad/v001, preview/i2v/v001 and the cloud job shop/i2v
         self.assertAlmostEqual(shop["hours"], 1.5 + 60 / 3600)
-        self.assertAlmostEqual(shop["cloud_usd"], 1.05)
-        self.assertAlmostEqual(shop["cloud_thb"], 37.8)
+        self.assertAlmostEqual(shop["cloud_usd"], 1.15)
+        self.assertAlmostEqual(shop["cloud_thb"], 41.4)
         self.assertAlmostEqual(
             rows["cafe"]["power_thb"], 0.48
         )  # 1 h at 120 W and 4 baht
