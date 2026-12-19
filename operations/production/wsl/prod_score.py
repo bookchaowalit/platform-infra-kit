@@ -95,7 +95,7 @@ PREVIEW_TOOLS = {"model3d", "rig"}
 # a black frame), not lost detail, so clipping is measured but not marked down.
 # Any other job (a `social` job of a designed graphic) can say so with DESIGN=1;
 # `social` of a photo keeps the check.
-DESIGN_TOOLS = {"layout", "mockup", "vector", "lineart", "print", "mograph"}
+DESIGN_TOOLS = {"layout", "mockup", "vector", "lineart", "print"}
 QUALITY_Q = "Is this a high-quality, professional-looking picture?"
 FRAMING_Q = "Is the main subject clear and well framed?"
 THAI = re.compile(r"[\u0e00-\u0e7f]")
