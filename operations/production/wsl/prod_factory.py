@@ -173,6 +173,36 @@ FACTORIES = {
                  note="post text for the ad"),
         ],
     },
+    "motionad": {
+        "media": "image",
+        "does": "product photos into 9:16 video ads with motion graphics: the product in a new "
+        "scene, the camera moving through it, the headline revealed line by line, the old price "
+        "struck out and the new one on a badge, a pulsing button and the brand logo, upbeat music, "
+        "post text",
+        "takes": "product photos; PROMPT='the scene', TITLE='headline|sub', PRICE='new|old' and "
+        "CTA='button|line'; a pushed mograph.txt (prod ai mograph) sets the scenes instead; "
+        "MOOD='..' picks the music; a brand kit gives the font, colour and logo",
+        "requires": {
+            ("product", "PROMPT"): "PROMPT='the scene' (as prod ai product)",
+            ("mograph", "TITLE"): "TITLE='the headline|a smaller line' (or MOGRAPH_TITLE)",
+        },
+        "most": ("product", "COUNT", 2, {"motion": 20}),
+        "refuse": {"ui.txt": "the graphics say TITLE, PRICE and CTA (motionad has no phone cards)"},
+        "steps": [
+            step("product", makes="{s}_scene_*.png", env={"ASPECT": "9:16", "SIZE": "0.45"},
+                 keep=("{s}_scene_*.png",), note="the product in a 9:16 scene (the stills are kept)"),
+            step("motion", makes="{s}_*.mp4", env={"MOVE": "push", "SECONDS": "10", "ASPECT": "9:16"},
+                 note="the camera moving through each scene, 10 s"),
+            step("mograph", makes="{s}_mograph.mp4", env={"ASPECT": "9:16", "DIM": "0.2", "ALPHA": "0", "AT": "top"},
+                 note="motion graphics in the top part (the product stays in view): headline, "
+                 "struck price and badge, button, logo"),
+            step("music", makes="{s}_music.mp4", env={"MOOD": "upbeat energetic", "FADE": "1.5"},
+                 keep=("{s}_music.txt",), note="music from the library under each ad"),
+            step("posttext", side=True, keep=POSTTEXT,
+                 env={"BRIEF": "{mograph.TITLE}. {mograph.PRICE}. {mograph.CTA}"},
+                 note="post text for each ad, told what the graphics say"),
+        ],
+    },
     "videoad": {
         "media": "image",
         "does": "product photos into short 9:16 video ads: the product in a new scene, the camera "

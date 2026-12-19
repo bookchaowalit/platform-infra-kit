@@ -305,6 +305,7 @@ any job):
 | `graphic` | grade (colours matched to the first picture), layout (post and story), posttext | from a set of pictures: posts and stories that look like one series, with the text and the brand kit, and post text |
 | `demo` | screen (zooms, pointer, background), uipop (only with a `<name>_ui.txt` or `ui.txt`), voiceover (only with a `<name>_vo.txt` or `vo.txt`; captions then use its script), captions (optional), posttext, thumb | from a screen recording of software: a finished demo with cards, captions, post text and thumbnails |
 | `promo` | product (two 9:16 scenes each), motion (4 s push), assemble (joined, soft transitions, the brand end card; no intro, `ASSEMBLE_INTRO=auto` adds it), uipop (a card with the offer), music, posttext | from 1-5 product photos: one 9:16 video ad, `promo_9x16.mp4`, with post text and `promo.txt` (the music credits) |
+| `motionad` | product (9:16 scene), motion (10 s push), mograph (headline, struck old price and the new one on a badge, button, logo; a pushed `mograph.txt` sets the scenes; `DIM=0.2`), music (from the library), posttext | from product photos: 9:16 video ads with motion graphics instead of a phone card, for Reels and TikTok; needs `PROMPT` and `TITLE='headline\|sub'`, with `PRICE='new\|old'` and `CTA='button\|line'` |
 | `videoad` | product (9:16 scene), motion (8 s push), uipop (a card with the offer), music (from the library), posttext | from product photos: short 9:16 video ads ready for Reels and TikTok, with post text; `<name>_NN.txt` names each ad's track and its source, for the credits |
 | `ad` | product (4:5 scene), motion (9:16 push, side), layout (post and story), posttext | from product photos: ad posts and stories with the headline, price and button, a moving clip of each scene, post text |
 
@@ -1106,7 +1107,9 @@ out. `VOICE`, `SPEED`, `SEED` as `prod tts`.
     the scenes.
 - **Look:** the brand kit gives the font, the accent colour and the logo (`BRAND=`); Thai
   falls back to Kanit. `ACCENT=#FFC83D` and `INK=#FFFFFF` override the colours.
-  `ASPECT=9:16`, `1:1`, `4:5` or `16:9`, and `FPS=30`.
+  `ASPECT=9:16`, `1:1`, `4:5` or `16:9`, and `FPS=30`. `AT=top` puts every scene in
+  the top part, so a product in the middle of the picture stays in view (a line's own
+  `@` wins; a lower third stays low). On footage the smaller lines are in the text colour.
 - **`mograph_alpha.mov`:** the graphics alone with transparency (ProRes 4444), to lay
   over your own footage in Final Cut Pro (`ALPHA=0`: not made).
 - **`mograph_check.jpg`:** one frame of each scene.

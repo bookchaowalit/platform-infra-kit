@@ -35,6 +35,8 @@ Settings:
   BG=gradient    gradient (from the accent, dark), or a colour like #101820
   ACCENT=#..     the bar, badge and button colour (else the brand COLOR, else #FFC83D)
   INK=#..        the text colour (else white, or black on a light BG)
+  AT=middle      where the scenes sit: top, middle or bottom (a line's own @ wins; a lower
+                 third stays low); top keeps a product in the middle of the picture in view
   DIM=0.35       how much a picture or video behind is darkened (0-0.8)
   FPS=30         frames a second (24-60)
   ALPHA=1        also mograph_alpha.mov: the graphics alone, transparent (ProRes 4444),
@@ -890,7 +892,19 @@ def mograph(src, out):
         ink = colour(ink_raw, "INK")
     else:
         ink = ink_on(plain) if plain and not media else (255, 255, 255)
-    soft = tuple(int(c * 0.78 + (128 if sum(ink) < 300 else 0) * 0.22) for c in ink)
+    # the smaller lines: a softer ink on a plain background; on footage the ink itself
+    # (with its shadow), as a grey line is lost on a bright picture
+    soft = (
+        ink
+        if media
+        else tuple(int(c * 0.78 + (128 if sum(ink) < 300 else 0) * 0.22) for c in ink)
+    )
+    at = os.environ.get("AT", "middle").strip().lower() or "middle"
+    if at not in ("top", "middle", "bottom"):
+        fail(f"AT must be top, middle or bottom: {at}")
+    for s in scenes:
+        if not s["at"] and s["kind"] != "lower":
+            s["at"] = at
     look = Look(W, H, Fonts(), accent, ink, soft, shadow=bool(media))
     logo = None
     if logo_path is not None:

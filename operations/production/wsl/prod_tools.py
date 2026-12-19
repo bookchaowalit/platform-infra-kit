@@ -58,7 +58,7 @@ CAPS = {
         None,
     ),
     "mograph": (
-        "prod ai mograph <project> [ASPECT=9:16] [BG=gradient|#hex] [TITLE='..|..'] [PRICE=..] [CTA=..]",
+        "prod ai mograph <project> [ASPECT=9:16] [AT=top|middle|bottom] [BG=gradient|#hex] [TITLE='..|..'] [PRICE=..] [CTA=..]",
         (
             "motion graphics from mograph.txt (title, words, counting number, struck price, lower third, "
             "button, logo) on a gradient or footage, plus a transparent layer for Final Cut Pro"
@@ -238,7 +238,7 @@ CAPS = {
         "prod factory short <project>",
         (
             "finished work by chaining tools in a recipe: short, repurpose, podcast, ad, demo, graphic, videoad, "
-            "promo, poster, shop, brand, printable "
+            "promo, poster, shop, brand, printable, motionad "
             "(prod factory list shows each recipe and its steps)"
         ),
         "video",
