@@ -81,6 +81,19 @@
                                   (prod_photo.py; STRENGTH, DENOISE, WB)
   prod-ai raw     <input> <out>   camera RAW files developed to 16-bit TIFF and JPEG (prod_photo.py;
                                   WB, BRIGHT, JPEG)
+  prod-ai proxy   <input> <out>   small copies of big videos for editing (prod_vfx.py; SHORT, FORMAT)
+  prod-ai scenes  <input> <out>   every cut found: a list, a contact sheet, clips (prod_vfx.py;
+                                  THRESHOLD, MIN, SPLIT)
+  prod-ai chromakey <input> <out> a green or blue screen taken out (prod_vfx.py; COLOR, SIMILARITY,
+                                  BLEND, SPILL, BG)
+  prod-ai track   <input> <out>   a thing followed through a video, a picture pinned to it
+                                  (prod_vfx.py; BOX, AT, ATTACH, FOLLOW, SMOOTH)
+  prod-ai composite <input> <out> layers over a video from <name>_over.* or <name>_layers.txt
+                                  (prod_vfx.py; POS, SCALE, WHEN, OPACITY, BLEND, FADE)
+  prod-ai restorevideo <input> <out> old or poor video cleaned (prod_vfx.py; DEINTERLACE, DENOISE,
+                                  DEFLICKER, DEBAND, COLOR, SHARPEN)
+  prod-ai credits <input> <out>   rolling end credits from credits.txt (prod_credits.py; ASPECT,
+                                  SECONDS, BG, THEME, HOLD)
   prod-ai menu    <input> <out>   a restaurant or cafe menu from menu.txt: A4 with the print-shop
                                   files, and 4:5 and 9:16 pages to post (prod_menu.py; THEME,
                                   ACCENT, COLUMNS, PAPER)
@@ -1614,6 +1627,13 @@ TOOLS = {
     "cull": lambda src, out: __import__("prod_photo").cull(src, out),
     "retouch": lambda src, out: __import__("prod_photo").retouch(src, out),
     "raw": lambda src, out: __import__("prod_photo").raw(src, out),
+    "proxy": lambda src, out: __import__("prod_vfx").proxy(src, out),
+    "scenes": lambda src, out: __import__("prod_vfx").scenes(src, out),
+    "chromakey": lambda src, out: __import__("prod_vfx").chromakey(src, out),
+    "track": lambda src, out: __import__("prod_vfx").track(src, out),
+    "composite": lambda src, out: __import__("prod_vfx").composite(src, out),
+    "restorevideo": lambda src, out: __import__("prod_vfx").restore(src, out),
+    "credits": lambda src, out: __import__("prod_credits").credits(src, out),
     "menu": lambda src, out: __import__("prod_menu").menu(src, out),
     "infographic": lambda src, out: __import__("prod_infographic").infographic(
         src, out
