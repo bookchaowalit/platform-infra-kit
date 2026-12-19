@@ -700,6 +700,15 @@ class PosterTest(unittest.TestCase):
         mockup = next(x for t, x in seen if t == "mockup")
         self.assertEqual(len([f for f in mockup if f.suffix in (".jpg", ".png")]), 1)
 
+    def test_one_frame_per_picture_and_no_carousel(self):
+        self.go({"FACTORY": "poster", "TITLE": "x"}, shape="")
+        frames = [p.name for p in self.out.iterdir() if p.name.endswith("_frame.jpg")]
+        self.assertEqual(len(frames), 1, frames)
+        with self.assertRaises(SystemExit):
+            self.go(
+                {"FACTORY": "poster", "TITLE": "x", "LAYOUT_CAROUSEL": "1"}, shape=""
+            )
+
     def test_no_title_stops_before_any_work(self):
         tools = FakeTools()
         with self.assertRaises(SystemExit):
