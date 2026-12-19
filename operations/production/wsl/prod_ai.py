@@ -801,6 +801,26 @@ def esrgan_run(model, half, img, tile=384, pad=16):
     return arr
 
 
+def to_srgb(img):
+    """An RGB copy in sRGB: a picture's own colour profile (Display P3, CMYK) turned into sRGB,
+    which the tools after it take its numbers as."""
+    import io
+
+    from PIL import ImageCms
+
+    icc = img.info.get("icc_profile")
+    if not icc:
+        return img.convert("RGB")
+    try:
+        src = ImageCms.ImageCmsProfile(io.BytesIO(icc))
+        mode = img.mode if img.mode in ("RGB", "CMYK") else "RGB"
+        return ImageCms.profileToProfile(
+            img.convert(mode), src, ImageCms.createProfile("sRGB"), outputMode="RGB"
+        )
+    except (ImageCms.PyCMSError, OSError, ValueError):
+        return img.convert("RGB")  # a broken profile: its numbers as they are
+
+
 def upscale(src, out):
     import torch
     from PIL import Image, ImageOps
@@ -821,14 +841,20 @@ def upscale(src, out):
         if img.mode == "P" and "transparency" in img.info:
             img = img.convert("RGBA")  # a palette PNG keeps its see-through parts
         alpha = img.getchannel("A") if "A" in img.getbands() else None
+        img = to_srgb(img)  # a Display P3 or CMYK picture: its colours kept
         w, h = img.size
-        big = Image.fromarray(esrgan_run(model, half, img, tile))
-        if alpha is not None:
-            big.putalpha(alpha.resize(big.size, Image.LANCZOS))
         size = (w * scale, h * scale)
         if most and max(size) > most:  # e.g. a 12 MP photo: 4x would be 192 MP
             k = most / max(size)
             size = (max(1, round(size[0] * k)), max(1, round(size[1] * k)))
+            if max(w, h) * s > max(size) * 2:  # never hold a far bigger picture in RAM
+                k = max(size) / s / max(w, h)
+                img = img.resize(
+                    (max(1, round(w * k)), max(1, round(h * k))), Image.LANCZOS
+                )
+        big = Image.fromarray(esrgan_run(model, half, img, tile))
+        if alpha is not None:
+            big.putalpha(alpha.resize(big.size, Image.LANCZOS))
         if big.size != size:
             big = big.resize(size, Image.LANCZOS)
         dest = pathlib.Path(out, f"{f.stem}_x{scale}.png")
