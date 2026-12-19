@@ -165,7 +165,13 @@ class CreditsTest(unittest.TestCase):
         step, secs = cr.frames_per_step(3000, 20, 30)
         self.assertEqual(step, 5)
         self.assertAlmostEqual(secs, 20.0)
-        self.assertEqual(cr.frames_per_step(100, 60, 30)[0], 1)
+        step, secs = cr.frames_per_step(
+            1380, 40, 30
+        )  # 1.15 px a frame: kept, not rounded to 1 or 2
+        self.assertAlmostEqual(secs, 40.0)
+        step, secs = cr.frames_per_step(1200, 60, 30)  # slower than a pixel a frame
+        self.assertAlmostEqual(step, 1200 / 1800)
+        self.assertAlmostEqual(secs, 60.0)
 
 
 if __name__ == "__main__":

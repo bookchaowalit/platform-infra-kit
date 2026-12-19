@@ -243,7 +243,7 @@ def background_input(raw, project, w, h, fps, dur):
         fail(f"BG must be #RRGGBB or a picture or video in the project: {raw}")
     return (
         args,
-        f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1",
+        f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1,fps={fps}",
     )
 
 
@@ -466,6 +466,8 @@ def track(src, out):
             sticker = cv2.cvtColor(sticker, cv2.COLOR_GRAY2BGRA)
         elif sticker.shape[2] == 3:
             sticker = cv2.cvtColor(sticker, cv2.COLOR_BGR2BGRA)
+        if sticker.dtype != np.uint8:  # a 16-bit PNG
+            sticker = (sticker.astype("float32") / 257).round().astype(np.uint8)
     for f in inputs(src, VIDEO):
         if f.stem.endswith(("_track", "_tracked")):
             continue
@@ -479,7 +481,10 @@ def track(src, out):
             )
         t0 = time.time()
         w, h, fps = info["w"], info["h"], float(info["fps"]) or 30.0
-        col = colours(f, h)
+        col = dict(colours(f, h))
+        col["dec"] += (
+            f",fps={info['fps']}"  # one frame per tick, also for a phone's variable rate
+        )
         s = min(1.0, 640 / max(w, h))
         small = []
         for img in frames_of(decoder(f, col), w, h):

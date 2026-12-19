@@ -81,7 +81,12 @@ def parse(text):
 def frames_per_step(scroll_px, seconds, fps):
     """Whole pixels moved per frame (whole pixels never judder) for a roll of
     scroll_px in about `seconds`; and the real length in seconds."""
-    step = max(1, math.ceil(scroll_px / max(1.0, seconds * fps)))
+    frames = max(1.0, seconds * fps)
+    step = scroll_px / frames
+    if step >= 1 and abs(round(step) - step) <= 0.1 * step:
+        step = round(
+            step
+        )  # whole pixels never judder, when that keeps the length within 10%
     return step, scroll_px / step / fps
 
 
@@ -252,7 +257,7 @@ def credits(src, out):
     with tempfile.TemporaryDirectory() as tmp:
         png = pathlib.Path(tmp) / "roll.png"
         roll.save(png)
-        y = f"max({H}-n*{step},{stop:.0f})"
+        y = f"max({H}-floor(n*{step:.6f}),{stop:.0f})"
         over = f"overlay=x=0:y='{y}':eval=frame"
         fade_f = f",fade=t=out:st={total - fade:.3f}:d={fade:.3f}" if fade else ""
         if re.fullmatch(r"#[0-9A-Fa-f]{6}", bg):
@@ -294,9 +299,9 @@ def credits(src, out):
         alpha_fade = (
             f",fade=t=out:st={total - fade:.3f}:d={fade:.3f}:alpha=1" if fade else ""
         )
-        ffmpeg("-f", "lavfi", "-i", f"color=c=black@0.0:s={W}x{H}:r={fps}:d={total:.3f}",
+        ffmpeg("-f", "lavfi", "-i", f"color=c=black@0.0:s={W}x{H}:r={fps}:d={total:.3f},format=rgba",
                "-loop", "1", "-framerate", str(fps), "-t", f"{total:.3f}", "-i", png,
-               "-filter_complex", f"[0:v]format=rgba[bg];[1:v]format=rgba[r];[bg][r]{over}{alpha_fade},format=yuva444p10le[v]",
+               "-filter_complex", f"[0:v]format=rgba[bg];[1:v]format=rgba[r];[bg][r]{over}:format=auto{alpha_fade},format=yuva444p10le[v]",
                "-map", "[v]", "-t", f"{total:.3f}", "-c:v", "prores_ks", "-profile:v", "4444",
                "-pix_fmt", "yuva444p10le", out / "credits_alpha.mov")  # fmt: skip
     sheet_h = 1600
