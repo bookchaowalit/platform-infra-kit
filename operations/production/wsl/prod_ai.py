@@ -71,6 +71,9 @@
   prod-ai voiceover <input> <out> a Thai voice-over read from <name>_vo.txt (or vo.txt)
                                   by prod tts, laid over each video (prod_voiceover.py;
                                   START, MIX, ORIGINAL, TAIL, VOICE, SPEED)
+  prod-ai webtoon <input> <out>   an episode as one vertical strip with Thai speech bubbles
+                                  from the pushed panels and a script .txt, cut into
+                                  Webtoon pieces (prod_webtoon.py; WIDTH, FONT, SIZE, GUTTER)
   prod-ai slides  <input> <out>   a deck from each pushed .md outline: .pptx (editable),
                                   .pdf and a picture a slide, in the brand look
                                   (prod_slides.py; ASPECT, THEME, ACCENT, NUMBERS)
@@ -1579,6 +1582,7 @@ TOOLS = {
     "uipop": lambda src, out: __import__("prod_uipop").uipop(src, out),
     "mograph": lambda src, out: __import__("prod_mograph").mograph(src, out),
     "slides": lambda src, out: __import__("prod_slides").slides(src, out),
+    "webtoon": lambda src, out: __import__("prod_webtoon").webtoon(src, out),
     "voiceover": lambda src, out: __import__("prod_voiceover").voiceover(src, out),
     "factory": lambda src, out: __import__("prod_factory").factory(src, out),
     "dub": lambda src, out: __import__("prod_dub").dub(src, out),

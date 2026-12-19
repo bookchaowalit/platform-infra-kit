@@ -32,6 +32,7 @@ TIMEOUT = 300  # seconds a tool may take
 
 # name, input folder, settings, files it must write (globs)
 CHECKS = [
+    ("webtoon", "toon", {}, ["ep_strip.png", "ep_001.jpg", "ep_thumb.jpg", "ep.html"]),
     (
         "slides",
         "deck",
@@ -72,7 +73,7 @@ def ff(*args):
 
 
 def make_inputs(base):
-    for d in ("vid", "cap", "img", "beat", "anim", "deck"):
+    for d in ("vid", "cap", "img", "beat", "anim", "deck", "toon"):
         (base / d).mkdir()
     for name, hz in (("a", 440), ("b", 660)):
         ff("-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=4",
@@ -96,6 +97,11 @@ def make_inputs(base):
     ff("-f", "lavfi", "-i", "testsrc=s=1200x900", "-frames:v", "1",
        str(base / "img/photo.jpg"))  # fmt: skip
     shutil.copy(base / "img/photo.jpg", base / "deck/photo.jpg")
+    shutil.copy(base / "img/photo.jpg", base / "toon/p1.jpg")
+    (base / "toon/ep.txt").write_text(
+        "# ตอนที่ 1\np1.jpg\nbox: เช้าวันจันทร์\nsay tl: สวัสดีครับ\nsfx: ปัง!\n",
+        encoding="utf-8",
+    )
     (base / "deck/deck.md").write_text(
         "# ทดสอบ\n## สไลด์\n---\n## ข้อ\n- หนึ่ง\n- two\n![](photo.jpg)\n---\n## 50%\nตัวเลข\n",
         encoding="utf-8",
