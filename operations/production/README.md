@@ -3381,6 +3381,19 @@ lists, for each job:
 It reads the job's settings and `factory.txt`; it is not legal advice. Keep its
 output with the client's job when the work is delivered.
 
+### A report for the client
+
+`prod report cafe` writes a report of the project `cafe` for the last 30 days
+(`--days 90`): one HTML page in Thai with its pictures inside, copied to
+`~/Production/reports/cafe/report-<date>.html`. Send it as it is, or open it in a
+browser and print it to PDF.
+
+- **The tiles:** jobs made, videos, pictures, the average quality score, posts published and the views about 48 hours after posting.
+- **The work made:** each job's newest version (the one delivered, with how many rounds it took), the kind of work in Thai, the date, how many videos, pictures and files, up to four pictures (a video's frame at 1 s), and its prod score. Check sheets, proofs and other helpers are left out.
+- **How the posts did:** every post of the project's jobs that `prod post` published, per platform, with the views and interactions at about 48 hours and the score against the account's usual posts (`prod post stats`).
+- **`--cost`** adds the internal cost (`prod cost`): power and paid cloud tools. Leave it out of a report for the client.
+- **Nothing is guessed.** A part with no data says so.
+
 ### What the work costs
 
 `prod cost` adds up, per project (a client), what the jobs of the last 30 days
