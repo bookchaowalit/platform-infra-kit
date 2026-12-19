@@ -32,6 +32,9 @@ TIMEOUT = 300  # seconds a tool may take
 
 # name, input folder, settings, files it must write (globs)
 CHECKS = [
+    ("hdr", "img", {}, ["hdr.jpg"]),
+    ("cull", "img", {}, ["cull.txt", "keep"]),
+    ("retouch", "img", {}, ["photo_retouch.jpg", "photo_compare.jpg"]),
     (
         "menu",
         "menu",

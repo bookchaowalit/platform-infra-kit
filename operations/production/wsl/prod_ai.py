@@ -71,6 +71,16 @@
   prod-ai voiceover <input> <out> a Thai voice-over read from <name>_vo.txt (or vo.txt)
                                   by prod tts, laid over each video (prod_voiceover.py;
                                   START, MIX, ORIGINAL, TAIL, VOICE, SPEED)
+  prod-ai hdr     <input> <out>   bracketed shots into one picture with detail in shadows and sky
+                                  (prod_photo.py; GROUP)
+  prod-ai panorama <in> <out>    overlapping shots stitched into one wide picture (prod_photo.py; MODE)
+  prod-ai focusstack <in> <out>  shots focused at different depths into one sharp picture (prod_photo.py; ALIGN)
+  prod-ai cull    <input> <out>   sort a shoot into keep, blurred, duplicates, dark, bright
+                                  (prod_photo.py; BLUR, SAME, DARK, BRIGHT)
+  prod-ai retouch <input> <out>   exposure, white balance, contrast, light denoise and sharpening
+                                  (prod_photo.py; STRENGTH, DENOISE, WB)
+  prod-ai raw     <input> <out>   camera RAW files developed to 16-bit TIFF and JPEG (prod_photo.py;
+                                  WB, BRIGHT, JPEG)
   prod-ai menu    <input> <out>   a restaurant or cafe menu from menu.txt: A4 with the print-shop
                                   files, and 4:5 and 9:16 pages to post (prod_menu.py; THEME,
                                   ACCENT, COLUMNS, PAPER)
@@ -1598,6 +1608,12 @@ TOOLS = {
     "webtoon": lambda src, out: __import__("prod_webtoon").webtoon(src, out),
     "sticker": lambda src, out: __import__("prod_sticker").sticker(src, out),
     "namecard": lambda src, out: __import__("prod_namecard").namecard(src, out),
+    "hdr": lambda src, out: __import__("prod_photo").hdr(src, out),
+    "panorama": lambda src, out: __import__("prod_photo").panorama(src, out),
+    "focusstack": lambda src, out: __import__("prod_photo").focusstack(src, out),
+    "cull": lambda src, out: __import__("prod_photo").cull(src, out),
+    "retouch": lambda src, out: __import__("prod_photo").retouch(src, out),
+    "raw": lambda src, out: __import__("prod_photo").raw(src, out),
     "menu": lambda src, out: __import__("prod_menu").menu(src, out),
     "infographic": lambda src, out: __import__("prod_infographic").infographic(
         src, out
