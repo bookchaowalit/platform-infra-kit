@@ -1068,6 +1068,56 @@ said, timed to the video: `prod ai captions` uses it instead of Whisper, so the
 captions spell the words as the script does. Videos without a script are left
 out. `VOICE`, `SPEED`, `SEED` as `prod tts`.
 
+### Slides: a deck from a short outline
+
+`prod push pitch plan.md team.jpg`, then `prod ai slides pitch`. Each pushed `.md`
+file becomes one deck. Slides are split by a line `---`, and what a slide holds sets
+its layout:
+
+```
+# แผนการตลาดไตรมาส 1
+## ร้านเซรั่มโกลว์ · มกราคม 2027
+Note: ทักทาย แนะนำทีม
+
+---
+## สิ่งที่เราจะทำ
+- ทำคอนเทนต์วิดีโอสั้น 12 ชิ้นต่อเดือน
+- ยิงโฆษณาไปที่ลูกค้าเดิม
+![](team.jpg)
+
+---
+## 50%
+ลูกค้ากลับมาซื้อซ้ำภายใน 60 วัน
+
+---
+> ใช้แล้วผิวใสขึ้นจริง ส่งไวมาก
+คุณเอ, ลูกค้าจากกรุงเทพฯ
+```
+
+**The layouts**
+
+| What the slide holds | Layout |
+|---|---|
+| `#` | A cover: the title big and the line under it smaller. A picture on the cover fills it, darkened. |
+| `##` with points (`-`, `*`, `1.`) or text | Points, with an accent dot each. With a picture as well, the points sit on the left and the picture on the right (on top on a tall slide). |
+| `##` that is a number (`50%`, `1,200+`, `฿99`), with a line under it | The number big, in the accent colour. |
+| `>` | A quote, with the next line as who said it. |
+| `##` with a picture alone | The picture fills the slide, with the heading on a dark fade. |
+| `##` alone | A section slide. |
+
+- `Note: ...` goes into the speaker notes. Pictures are named as pushed.
+- **Look:**
+  - `ASPECT=16:9`, `4:3`, `1:1` or `4:5`. The last two make square or 4:5 slides for an Instagram carousel (`prod post --carousel`).
+  - `THEME=light` or `dark`, and `ACCENT=#2F6BFF`.
+  - `NUMBERS=0` drops the page numbers.
+  - The brand kit gives the font, colour and logo.
+- **Output:**
+  - `<name>.pptx`: every word, bar and picture is its own object, editable in PowerPoint, Keynote and Google Slides. The text is in the brand font, Kanit for Thai. The computer that opens it needs that font installed (Kanit is free on Google Fonts).
+  - `<name>.pdf` and `<name>_01_16x9.jpg` ...: drawn here, so they look the same everywhere. The
+    pictures are named by their shape, so `_1x1` and `_4x5` slides go straight to `prod post --carousel`.
+  - `<name>_sheet.jpg`: every slide on one sheet.
+- **Cost:** free, on the CPU, and a deck takes seconds.
+
 ### Motion graphics: moving text, a price, a button and the logo
 
 `prod push sale mograph.txt [footage...]`, then `prod ai mograph sale`. Each line of

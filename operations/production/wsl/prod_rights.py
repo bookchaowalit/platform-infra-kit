@@ -88,7 +88,7 @@ MODELS = {
     "blur": [YUNET, ("YOLOv9 plate finder (open-image-models)",
                      "MIT for its code; the weights' own licence is not stated (it may be GPL)")],
     "vector": [("VTracer", "MIT")],
-    "layout": [FONT], "print": [FONT], "thumb": [FONT], "social": [FONT], "assemble": [FONT], "uipop": [FONT], "mograph": [FONT],
+    "layout": [FONT], "print": [FONT], "thumb": [FONT], "social": [FONT], "assemble": [FONT], "uipop": [FONT], "mograph": [FONT], "slides": [FONT],
     "i2v": [FAL], "lipsync": [FAL],
 }  # fmt: skip
 

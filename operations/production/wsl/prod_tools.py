@@ -57,6 +57,18 @@ CAPS = {
         "gpu",
         None,
     ),
+    "slides": (
+        "prod ai slides <project> [ASPECT=16:9|4:3|1:1|4:5] [THEME=light|dark]",
+        (
+            "a deck from a Markdown outline (cover, points, picture, big number, quote, section): "
+            "an editable .pptx, a .pdf and a picture a slide, in the brand look"
+        ),
+        "image",
+        [T, P],
+        ["<name>.pptx", "<name>.pdf", "<name>_01_16x9.jpg", "<name>_sheet.jpg"],
+        "cpu",
+        None,
+    ),
     "mograph": (
         "prod ai mograph <project> [ASPECT=9:16] [AT=top|middle|bottom] [BG=gradient|#hex] [TITLE='..|..'] [PRICE=..] [CTA=..]",
         (

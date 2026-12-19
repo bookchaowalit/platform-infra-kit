@@ -32,6 +32,12 @@ TIMEOUT = 300  # seconds a tool may take
 
 # name, input folder, settings, files it must write (globs)
 CHECKS = [
+    (
+        "slides",
+        "deck",
+        {},
+        ["deck.pptx", "deck.pdf", "deck_01_16x9.jpg", "deck_sheet.jpg"],
+    ),
     ("loudness", "vid", {}, ["a_loud.mp4", "b_loud.mp4"]),
     ("stable", "vid", {}, ["a_stable.mp4", "a_compare.mp4"]),
     ("uipop", "vid", {"TEXT": "ทดสอบ"}, ["a_ui.mp4", "a_check.jpg"]),
@@ -66,7 +72,7 @@ def ff(*args):
 
 
 def make_inputs(base):
-    for d in ("vid", "cap", "img", "beat", "anim"):
+    for d in ("vid", "cap", "img", "beat", "anim", "deck"):
         (base / d).mkdir()
     for name, hz in (("a", 440), ("b", 660)):
         ff("-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=4",
@@ -89,6 +95,11 @@ def make_inputs(base):
        "-frames:v", "1", str(base / "img/logo.png"))  # fmt: skip
     ff("-f", "lavfi", "-i", "testsrc=s=1200x900", "-frames:v", "1",
        str(base / "img/photo.jpg"))  # fmt: skip
+    shutil.copy(base / "img/photo.jpg", base / "deck/photo.jpg")
+    (base / "deck/deck.md").write_text(
+        "# ทดสอบ\n## สไลด์\n---\n## ข้อ\n- หนึ่ง\n- two\n![](photo.jpg)\n---\n## 50%\nตัวเลข\n",
+        encoding="utf-8",
+    )
     for k in (1, 2, 3):
         ff("-f", "lavfi",
            "-i", f"color=white:s=400x400,drawbox=x={k * 60}:y=150:w=100:h=100:color=black:t=fill",
