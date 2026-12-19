@@ -35,6 +35,12 @@ CHECKS = [
     ("loudness", "vid", {}, ["a_loud.mp4", "b_loud.mp4"]),
     ("stable", "vid", {}, ["a_stable.mp4", "a_compare.mp4"]),
     ("uipop", "vid", {"TEXT": "ทดสอบ"}, ["a_ui.mp4", "a_check.jpg"]),
+    (
+        "mograph",
+        "vid",
+        {"TITLE": "ทดสอบ|ภาษาไทย", "PRICE": "99|199", "ALPHA": "0"},
+        ["a_mograph.mp4", "mograph_check.jpg"],
+    ),
     ("grade", "vid", {"LUT": "film"}, ["a_graded.mp4", "a_grade.cube", "grade.jpg"]),
     ("reframe", "vid", {}, ["a_9x16.mp4"]),
     ("blur", "vid", {}, ["a_blur.mp4", "a_check.jpg"]),

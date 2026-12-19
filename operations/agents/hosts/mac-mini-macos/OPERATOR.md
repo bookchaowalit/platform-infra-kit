@@ -256,6 +256,9 @@ only when the owner asked for that work.
 `prod ai uipop <project> [THEME=light|dark]` lays phone-screen cards (a notification, an AirDrop-style
 pop-up, the copy menu over highlighted text, a folder) over each pushed video at the times in a pushed
 `<name>_ui.txt` (`0.5-3 notify App | message`, one card a line; free, CPU): `<name>_ui.mp4`.
+`prod ai mograph <project> [ASPECT=9:16] [TITLE='..|..'] [PRICE='new|old'] [CTA=..]` makes motion graphics from a
+pushed `mograph.txt` (one scene a line: title, words, number, price, lower, cta, logo; free, CPU), on a gradient or
+over each pushed picture or video: `mograph.mp4` and a transparent `mograph_alpha.mov` for Final Cut Pro.
 `prod ai voiceover <project> [START=0.5] [MIX=replace|over]` reads a pushed `<name>_vo.txt` aloud in Thai
 (prod tts) and lays it over the video, held on its last frame when the voice is longer: `<name>_vo.mp4`.
 `prod ai stable <project> [SMOOTH=30]` steadies shaky handheld video (free, on the CPU):
