@@ -72,6 +72,12 @@ class PlaceTest(unittest.TestCase):
                 self.assertFalse(rect[1] < r[3] and r[1] < rect[3], (rect, placed))
             placed.append(rect)
 
+    def test_a_short_panel_puts_them_side_by_side(self):
+        placed = [w.clear_of((600, 300, 1000, 600), [], 900, 1600)]
+        second = w.clear_of((600, 300, 1000, 600), placed, 900, 1600)
+        first = placed[0]
+        self.assertTrue(second[0] >= first[2] or second[2] <= first[0], (first, second))
+
     def test_a_tail_points_where_asked(self):
         tip = w.tail_points(100, 100, 50, 30, 100, 300, 8)[2]
         self.assertAlmostEqual(tip[0], 100)

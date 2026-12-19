@@ -168,31 +168,41 @@ def spikes(cx, cy, rx, ry, n=18):
     return pts
 
 
-def clear_of(rect, placed, H, margin=10):
-    """rect (x0, y0, x1, y1) moved up or down, as little as it can, so it covers none of the
-    ones placed before: it tries where it was asked, then just below and just above each of
-    them, and takes the nearest place that is clear (where it was asked when none is)."""
+def clear_of(rect, placed, H, W=None, margin=10):
+    """rect (x0, y0, x1, y1) moved as little as it can so it covers none of the ones placed
+    before: where it was asked, then just below, above, left and right of each of them (left
+    and right only when W is given). It takes the nearest clear place; when there is none (a
+    short, crowded panel), the place where it covers the least."""
     x0, y0, x1, y1 = rect
-    h = y1 - y0
+    w, h = x1 - x0, y1 - y0
 
-    def inside(y):
-        return min(max(y, 12), H - h - 12)
+    def inside(x, y):
+        x = x if W is None else min(max(x, 12), W - w - 12)
+        return x, min(max(y, 12), H - h - 12)
 
-    def clear(y):
-        return not any(x0 < r[2] + margin and r[0] < x1 + margin and y < r[3] + margin
-                       and r[1] < y + h + margin for r in placed)  # fmt: skip
+    def covered(x, y):
+        area = 0.0
+        for r in placed:
+            dx = min(x + w + margin, r[2] + margin) - max(x, r[0])
+            dy = min(y + h + margin, r[3] + margin) - max(y, r[1])
+            if dx > 0 and dy > 0:
+                area += dx * dy
+        return area
 
-    tries = [inside(y0)] + [
-        inside(y) for r in placed for y in (r[3] + margin, r[1] - margin - h)
-    ]
-    good = [y for y in tries if clear(y)]
-    y = min(good, key=lambda v: abs(v - y0)) if good else inside(y0)
-    return x0, y, x1, y + h
+    tries = [inside(x0, y0)]
+    for r in placed:
+        tries += [inside(x0, r[3] + margin), inside(x0, r[1] - margin - h)]
+        if W is not None:
+            tries += [inside(r[2] + margin, y0), inside(r[0] - margin - w, y0)]
+    x, y = min(tries, key=lambda t: (covered(*t), abs(t[0] - x0) + abs(t[1] - y0)))
+    return x, y, x + w, y + h
 
 
-def draw_line(pen, img, item, placed):
-    """One bubble, box or sound effect on a panel picture (RGB, the strip's width); placed:
-    the bubbles and boxes already on it, which this one keeps clear of."""
+def draw_line(pen, img, item, placed, phase):
+    """One bubble, box or sound effect on a panel picture (RGB, the strip's width), in two
+    passes over all of a panel's lines: "tail" places each (clear of the ones placed before)
+    and draws the tails and thought circles; "body" draws the bubbles, boxes and words over
+    every tail, so no tail covers another bubble's words."""
     from PIL import ImageDraw
 
     d = ImageDraw.Draw(img)
@@ -200,34 +210,32 @@ def draw_line(pen, img, item, placed):
     fx, fy = PLACES[item["at"]]
     kind, text = item["kind"], item["text"]
     ink, white = (20, 20, 20), (255, 255, 255)
-    edge = max(2, round(3 * pen.scale))
+    edge = max(2, round(3 * W / 800))
     if kind == "sfx":
+        if phase == "tail":
+            return
         import prod_layout as pl
 
         face = pen.face(W * 0.11, str(pl.kanit("Kanit-SemiBold.ttf")))
         lines, w, h = pen.block(text, face, W * 0.8)
         cx = min(max(W * fx, w / 2 + 16), W - w / 2 - 16)
         cy = min(max(H * fy, h / 2 + 16), H - h / 2 - 16)
-        pen.write(
-            d,
-            lines,
-            face,
-            cx,
-            cy - h / 2,
-            (*pen.accent, 255),
-            stroke=round(face.size * 0.09),
-            stroke_fill=white,
-        )
+        pen.write(d, lines, face, cx, cy - h / 2, (*pen.accent, 255),
+                  stroke=round(face.size * 0.09), stroke_fill=white)  # fmt: skip
         return
     face = pen.face(W * 0.039)
     pad = face.size * 0.7
     if kind == "box":
         lines, w, h = pen.block(text, face, W * 0.6)
         bw, bh = w + 2 * pad, h + 1.4 * pad
-        x0 = min(max(W * fx - bw / 2, 12), W - bw - 12)
-        y0 = min(max(H * fy - bh / 2, 12), H - bh - 12)
-        x0, y0, _x1, _y1 = clear_of((x0, y0, x0 + bw, y0 + bh), placed, H)
-        placed.append((x0, y0, x0 + bw, y0 + bh))
+        if phase == "tail":
+            x0 = min(max(W * fx - bw / 2, 12), W - bw - 12)
+            y0 = min(max(H * fy - bh / 2, 12), H - bh - 12)
+            x0, y0, _x1, _y1 = clear_of((x0, y0, x0 + bw, y0 + bh), placed, H, W)
+            placed.append((x0, y0, x0 + bw, y0 + bh))
+            item["_at"] = (x0, y0)
+            return
+        x0, y0 = item["_at"]
         d.rectangle(
             (x0, y0, x0 + bw, y0 + bh), fill=(255, 248, 214), outline=ink, width=edge
         )
@@ -235,22 +243,47 @@ def draw_line(pen, img, item, placed):
         return
     lines, w, h = pen.block(text, face, W * 0.38)
     rx, ry = w / 2 * 1.32 + pad, h / 2 * 1.45 + pad * 0.8
-    cx = min(max(W * fx, rx + 14), W - rx - 14)
-    cy = min(max(H * fy, ry + 14), H - ry - 14)
-    k = 1.25 if kind == "shout" else 1.05  # spikes reach past the oval
-    _x0, top, _x1, _y1 = clear_of(
-        (cx - rx * k, cy - ry * k, cx + rx * k, cy + ry * k), placed, H
-    )
-    cy = top + ry * k
-    placed.append((cx - rx * k, cy - ry * k, cx + rx * k, cy + ry * k))
     tx, ty = W * 0.5, H * 0.55  # the tail points into the panel
-    if kind == "shout":
-        pts = spikes(cx, cy, rx, ry)
-        d.polygon(pts, fill=white, outline=ink, width=edge)
-    else:
+    if phase == "tail":
+        cx = min(max(W * fx, rx + 14), W - rx - 14)
+        cy = min(max(H * fy, ry + 14), H - ry - 14)
+        k = 1.25 if kind == "shout" else 1.05  # spikes reach past the oval
+        left, top, _x1, _y1 = clear_of(
+            (cx - rx * k, cy - ry * k, cx + rx * k, cy + ry * k), placed, H, W
+        )
+        cx, cy = left + rx * k, top + ry * k
+        box = (cx - rx * k, cy - ry * k, cx + rx * k, cy + ry * k)
+        if any(
+            box[0] < r[2] and r[0] < box[2] and box[1] < r[3] and r[1] < box[3]
+            for r in placed
+        ):
+            short = text if len(text) <= 24 else text[:24] + "…"
+            print(f"warning: '{short}' overlaps a bubble before it: the panel is too small for "
+                  "both; shorten one or give it another place", flush=True)  # fmt: skip
+        placed.append((cx - rx * k, cy - ry * k, cx + rx * k, cy + ry * k))
+        item["_at"] = (cx, cy)
         if kind == "say":
-            tail = tail_points(cx, cy, rx, ry, tx, ty, rx * 0.16)
-            d.polygon(tail, fill=white, outline=ink, width=edge)
+            d.polygon(
+                tail_points(cx, cy, rx, ry, tx, ty, rx * 0.16),
+                fill=white,
+                outline=ink,
+                width=edge,
+            )
+        elif kind == "think":  # little circles towards the panel
+            ang = math.atan2(ty - cy, tx - cx)
+            for k2, r in ((1.18, ry * 0.16), (1.42, ry * 0.1)):
+                px, py = cx + rx * k2 * math.cos(ang), cy + ry * k2 * math.sin(ang)
+                d.ellipse(
+                    (px - r, py - r, px + r, py + r),
+                    fill=white,
+                    outline=ink,
+                    width=edge,
+                )
+        return
+    cx, cy = item["_at"]
+    if kind == "shout":
+        d.polygon(spikes(cx, cy, rx, ry), fill=white, outline=ink, width=edge)
+    else:
         d.ellipse(
             (cx - rx, cy - ry, cx + rx, cy + ry), fill=white, outline=ink, width=edge
         )
@@ -259,16 +292,6 @@ def draw_line(pen, img, item, placed):
                 cx, cy, rx - edge * 2, ry - edge * 2, tx, ty, rx * 0.16 - edge * 1.5
             )[:2]
             d.polygon([inner[0], inner[1], (cx, cy)], fill=white)
-        else:  # think: little circles towards the panel
-            ang = math.atan2(ty - cy, tx - cx)
-            for k, r in ((1.18, ry * 0.16), (1.42, ry * 0.1)):
-                px, py = cx + rx * k * math.cos(ang), cy + ry * k * math.sin(ang)
-                d.ellipse(
-                    (px - r, py - r, px + r, py + r),
-                    fill=white,
-                    outline=ink,
-                    width=edge,
-                )
     pen.write(d, lines, face, cx, cy - h / 2, ink)
 
 
@@ -304,7 +327,11 @@ def save_piece(img, dest):
 
 
 def reader(dest, title, pieces):
-    imgs = "\n".join(f'<img src="{html.escape(p)}" alt="">' for p in pieces)
+    from urllib.parse import quote
+
+    imgs = "\n".join(
+        f'<img src="{html.escape(quote(p))}" alt="">' for p in pieces
+    )  # a # in a name
     dest.write_text(
         "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
         f"<title>{html.escape(title or dest.stem)}</title>"
@@ -337,7 +364,7 @@ def webtoon(src, out):
             "no script: a .txt with the panels' picture names (see prod howto webtoon)"
         )
     W = int(env_num("WIDTH", 800, 400, 1600))
-    scale = env_num("SIZE", 1.0, 0.6, 1.8) * W / 800
+    scale = env_num("SIZE", 1.0, 0.6, 1.8)  # the sizes already follow WIDTH
     gutter = int(env_num("GUTTER", 120, 0, 800) * W / 800)
     raw = os.environ.get("ACCENT", "").strip() or "#E8453C"
     if not re.fullmatch(r"#[0-9A-Fa-f]{6}", raw):
@@ -376,8 +403,12 @@ def webtoon(src, out):
             if first is None:
                 first = img.copy()  # the thumbnail: the art without its bubbles
             placed = []
-            for item in panel["lines"]:
-                draw_line(pen, img, item, placed)
+            for phase in (
+                "tail",
+                "body",
+            ):  # every tail first, then the bubbles over them
+                for item in panel["lines"]:
+                    draw_line(pen, img, item, placed, phase)
             parts.append((gutter * (3 if panel["scene"] else 1) if parts else 0, img))
         height = (
             sum(gap + p.height for gap, p in parts) + gutter
@@ -394,14 +425,17 @@ def webtoon(src, out):
         # the pieces: at most 800 wide (a wider strip is made smaller) and 1280 tall, equal
         # in height (none a thin sliver)
         shrink = min(1.0, 800 / W)
-        count = math.ceil(strip.height * shrink / PIECE_H)
-        cut = math.ceil(strip.height / count)
+        most = math.floor(PIECE_H / shrink)  # the strip's rows a piece may hold
+        count = math.ceil(strip.height / most)
+        cut = min(most, math.ceil(strip.height / count))
+        count = math.ceil(strip.height / cut)
         for k in range(count):
             name = f"{stem}_{k + 1:03d}.jpg"
             piece = strip.crop((0, k * cut, W, min(strip.height, (k + 1) * cut)))
             if shrink < 1:
                 piece = piece.resize(
-                    (800, max(1, round(piece.height * shrink))), Image.LANCZOS
+                    (800, min(PIECE_H, max(1, round(piece.height * shrink)))),
+                    Image.LANCZOS,
                 )
             save_piece(piece, out / name)
             names.append(name)
