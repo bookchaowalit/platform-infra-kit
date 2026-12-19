@@ -86,6 +86,8 @@ class FakeTools:
                 "uipop": [f"{s}_ui.mp4", f"{s}_check.jpg"],
                 "voiceover": [f"{s}_vo.mp4", f"{s}_vo.srt", f"{s}_vo.wav"],
                 "mockup": [f"{s}_frame.jpg", "mockup_sheet.jpg"],
+                "vector": [f"{s}.svg", f"{s}.pdf", f"{s}.eps", f"{s}_check.png"],
+                "rmbg": [f"{s}_cutout.png"],
                 "layout": [
                     f"{s}_post.jpg",
                     f"{s}_story.jpg",
@@ -655,6 +657,81 @@ class PromoTest(unittest.TestCase):
         self.assertEqual(tools.calls, [])
 
 
+class ShopBrandTest(unittest.TestCase):
+    tearDown, go = FactoryTest.tearDown, FactoryTest.go  # not its tests
+
+    def setUp(self):
+        FactoryTest.setUp(self)
+        for f in ("talk.mp4", "talk.txt"):
+            (self.src / f).unlink()
+        (self.src / "bottle.png").write_text("p")
+
+    def test_shop_makes_a_white_main_picture_and_banners(self):
+        seen = []
+        tools = FakeTools()
+
+        def run(tool, src, out, env):
+            seen.append((tool, env.get("BG"), env.get("TITLE")))
+            if tool == "rmbg":  # the fake rmbg writes the white picture too
+                for f in pathlib.Path(src).iterdir():
+                    (pathlib.Path(out) / f"{f.stem}_bg.jpg").write_text("w")
+            return tools(tool, src, out, env)
+
+        env = {
+            "FACTORY": "shop",
+            "PROMPT": "on marble",
+            "TITLE": "เซรั่ม",
+            "PRICE": "390.-",
+        }
+        self.go(env, tools=run, shape=lambda f: "1x1" if "square" in f.name else "4x5")
+        self.assertEqual(
+            [x[0] for x in seen][:4], ["rmbg", "product", "layout", "posttext"]
+        )
+        self.assertEqual(seen[0][1], "#FFFFFF")
+        made = {p.name for p in self.out.iterdir()}
+        for name in (
+            "bottle_bg.jpg",
+            "bottle_cutout.png",
+            "bottle_cutout_scene_11.png",
+        ):
+            self.assertIn(name, made)
+
+    def test_shop_keeps_white_and_tells_the_post_text_the_banner_words(self):
+        steps = pf.FACTORIES["shop"]["steps"]
+        env = {
+            "FACTORY": "shop",
+            "TITLE": "a",
+            "LAYOUT_TITLE": "b",
+            "PRICE": "1",
+            "LAYOUT_PRICE": "2",
+            "BG": "#112233",
+        }
+        with mock.patch.dict(os.environ, env):
+            self.assertEqual(pf.step_env(steps[0], steps)["BG"], "#FFFFFF")
+            post = next(s for s in steps if s["tool"] == "posttext")
+            self.assertEqual(pf.step_env(post, steps)["BRIEF"], "b. 2")
+
+    def test_fixed_settings_win_over_the_job(self):
+        st = pf.step(
+            "layout", makes="{s}_*.*", env={"SIZE": "post"}, fixed={"TITLE": ""}
+        )
+        with mock.patch.dict(
+            os.environ, {"TITLE": "x", "LAYOUT_TITLE": "y", "SIZE": "story"}
+        ):
+            env = pf.step_env(st, [st])
+        self.assertEqual((env["TITLE"], env["SIZE"]), ("", "story"))
+
+    def test_brand_keeps_the_vectors_and_mockups(self):
+        tools = FakeTools()
+        self.go({"FACTORY": "brand"}, tools=tools, shape="")
+        self.assertEqual(
+            [c[0] for c in tools.calls], ["vector", "mockup"]
+        )  # the logo: a print file, no qc
+        made = {p.name for p in self.out.iterdir()}
+        self.assertIn("bottle_brand_frame.jpg", made)
+        self.assertIn("bottle_brand.png", made)
+
+
 class PosterTest(unittest.TestCase):
     tearDown, go = FactoryTest.tearDown, FactoryTest.go  # not its tests
 
@@ -1088,11 +1165,11 @@ steps:
         self.write(
             "odd.yaml", "media: image\nsteps: [{tool: layout, makes: a, env: [A=B]}]"
         )
-        self.write("shop.yaml", self.GOOD)
-        self.write("shop.yml", self.GOOD)
+        self.write("myshop.yaml", self.GOOD)
+        self.write("myshop.yml", self.GOOD)
         broken = pf.use_recipes(self.dir)
-        self.assertEqual(sorted(broken), ["odd.yaml", "shop.yaml", "shop.yml"])
-        self.assertNotIn("shop", pf.FACTORIES)
+        self.assertEqual(sorted(broken), ["myshop.yaml", "myshop.yml", "odd.yaml"])
+        self.assertNotIn("myshop", pf.FACTORIES)
 
     def test_a_file_named_like_a_built_in_never_stops_it(self):
         self.write("short.yaml", self.GOOD)
