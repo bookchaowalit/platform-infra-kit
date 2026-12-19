@@ -81,6 +81,7 @@ TOOL_HELPERS = {
     "footage": ("_sheet",),
     "animate": ("_sheet",),  # sprite sheet
     "mograph": ("_alpha",),  # the transparent layer for Final Cut Pro, not a post
+    "slides": ("_sheet",),  # every slide on one sheet, for checking
 }
 HELPER_FILES = {"product": {"product.jpg"}}  # prod ai product's compare sheet
 LIMIT = {"picture": 24, "video": 6, "sound": 8}
