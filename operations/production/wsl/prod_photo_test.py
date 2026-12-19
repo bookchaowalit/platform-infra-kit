@@ -19,7 +19,7 @@ class CullTest(unittest.TestCase):
         rows = [
             row("a", 120, h=0b1010),
             row("b", 300, h=0b1011),
-            row("c", 200, h=0b1111 << 40),
+            row("c", 200, h=0b11111111 << 40),
         ]
         v = ph.sort_shots(rows, blur=100, same=6, dark=25, bright=235)
         self.assertEqual(v, {"a": "duplicates", "b": "keep", "c": "keep"})
@@ -39,6 +39,24 @@ class CullTest(unittest.TestCase):
         self.assertEqual(
             ph.sort_shots(rows, 100, 0, 25, 235),
             {"d": "dark", "b": "bright", "s": "blurred"},
+        )
+
+    def test_runs_are_measured_from_their_first_shot(self):
+        # a~b (2 bits), b~c (2 bits), a and c 4 bits apart: with SAME=3, c starts a new run
+        rows = [
+            row("a", 300, h=0b0000),
+            row("b", 200, h=0b0011),
+            row("c", 250, h=0b1111),
+        ]
+        self.assertEqual(
+            ph.sort_shots(rows, 100, 3, 25, 235),
+            {"a": "keep", "b": "duplicates", "c": "keep"},
+        )
+
+    def test_the_kept_one_is_well_exposed(self):
+        rows = [row("over", 400, 250, h=1), row("fine", 300, 130, h=1)]
+        self.assertEqual(
+            ph.sort_shots(rows, 100, 6, 25, 235), {"over": "duplicates", "fine": "keep"}
         )
 
     def test_hamming(self):

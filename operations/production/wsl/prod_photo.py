@@ -78,6 +78,33 @@ def read(path, max_side=0):
     return cv2.cvtColor(np.asarray(img), cv2.COLOR_RGB2BGR)
 
 
+def inner_crop(img):
+    """The biggest upright rectangle inside a stitched picture with no black corner in it."""
+    import cv2
+
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    mask = (gray > 0).astype("uint8") * 255
+    x, y, w, h = cv2.boundingRect(cv2.findNonZero(mask))
+    rect = mask[y : y + h, x : x + w]
+    inner = rect.copy()
+    while (
+        cv2.countNonZero(cv2.subtract(inner, rect)) > 0 or cv2.countNonZero(inner) == 0
+    ):
+        if cv2.countNonZero(inner) == 0:
+            return img[y : y + h, x : x + w]  # nothing clean: the outer box
+        inner = cv2.erode(inner, None)
+    if inner.min() == 0:  # shrink the box until it holds only picture
+        ys, xs = inner.nonzero()
+        top, bottom, left, right = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+        while (
+            top < bottom and left < right and (rect[top:bottom, left:right] == 0).any()
+        ):
+            top, bottom, left, right = top + 1, bottom - 1, left + 1, right - 1
+        if top < bottom and left < right:
+            return img[y + top : y + bottom, x + left : x + right]
+    return img[y : y + h, x : x + w]
+
+
 def write_jpg(path, bgr, quality=93):
     import cv2
 
@@ -137,9 +164,7 @@ def panorama(src, out):
         fail(
             f"could not stitch: {why.get(status, f'error {status}')}; try MODE=scans for flat things"
         )
-    gray = cv2.cvtColor(pano, cv2.COLOR_BGR2GRAY)
-    x, y, w, h = cv2.boundingRect(cv2.findNonZero((gray > 0).astype("uint8")))
-    pano = pano[y : y + h, x : x + w]
+    pano = inner_crop(pano)
     write_jpg(pathlib.Path(out) / "panorama.jpg", pano)
     print(
         f"panorama.jpg: {len(imgs)} shots, {pano.shape[1]}x{pano.shape[0]} in {time.time() - t0:.0f}s",
@@ -159,6 +184,7 @@ def focusstack(src, out):
     imgs = [read(f, 6000) for f in files]
     h, w = imgs[0].shape[:2]
     imgs = [cv2.resize(i, (w, h)) if i.shape[:2] != (h, w) else i for i in imgs]
+    masks = {}  # shot index -> where it has its own pixels after lining up
     if int(env_num("ALIGN", 1, 0, 1, int)):
         base = cv2.cvtColor(imgs[0], cv2.COLOR_BGR2GRAY)
         aligned = [imgs[0]]
@@ -168,19 +194,23 @@ def focusstack(src, out):
             try:
                 _cc, warp = cv2.findTransformECC(base, g, warp, cv2.MOTION_AFFINE,
                                                  (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 60, 1e-5), None, 5)  # fmt: skip
-                img = cv2.warpAffine(
-                    img, warp, (w, h), flags=cv2.INTER_LINEAR + cv2.WARP_INVERSE_MAP
-                )
+                img = cv2.warpAffine(img, warp, (w, h), flags=cv2.INTER_LINEAR + cv2.WARP_INVERSE_MAP,
+                                     borderMode=cv2.BORDER_REPLICATE)  # fmt: skip
+                valid = cv2.warpAffine(np.ones((h, w), np.uint8), warp, (w, h),
+                                       flags=cv2.INTER_NEAREST + cv2.WARP_INVERSE_MAP)  # fmt: skip
+                masks[len(aligned)] = valid
             except cv2.error:
                 print("a shot could not be lined up; used as it is", flush=True)
             aligned.append(img)
         imgs = aligned
     sharp = []
-    for img in imgs:  # how sharp each pixel is in each shot
+    for k, img in enumerate(imgs):  # how sharp each pixel is in each shot
         g = cv2.GaussianBlur(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), (5, 5), 0)
-        sharp.append(
-            cv2.GaussianBlur(np.abs(cv2.Laplacian(g, cv2.CV_32F, ksize=5)), (31, 31), 0)
-        )
+        m = cv2.GaussianBlur(np.abs(cv2.Laplacian(g, cv2.CV_32F, ksize=5)), (31, 31), 0)
+        # the edge a shot was moved away from is not its own: never chosen
+        if k in masks:
+            m[masks[k] == 0] = -1
+        sharp.append(m)
     best = np.argmax(np.stack(sharp), axis=0)
     stack = np.stack(imgs)
     result = np.take_along_axis(
@@ -216,13 +246,16 @@ def sort_shots(rows, blur, same, dark, bright):
     """rows: [{name, sharp, mean, hash}] in shooting order -> {name: folder}."""
     verdict = {}
     groups = []  # runs of near-duplicates, in order
-    for r in rows:
-        if groups and hamming(groups[-1][-1]["hash"], r["hash"]) <= same:
+    for (
+        r
+    ) in rows:  # each run is measured from its first shot: A~B, B~C does not make A~C
+        if groups and hamming(groups[-1][0]["hash"], r["hash"]) <= same:
             groups[-1].append(r)
         else:
             groups.append([r])
     for g in groups:
-        best = max(g, key=lambda r: r["sharp"])
+        # the one kept: well exposed first, then the sharpest
+        best = max(g, key=lambda r: (dark <= r["mean"] <= bright, r["sharp"]))
         for r in g:
             if r is not best:  # a blurred copy is blurred first, then a duplicate
                 verdict[r["name"]] = "blurred" if r["sharp"] < blur else "duplicates"
@@ -321,6 +354,7 @@ def retouch(src, out):
     denoise = int(env_num("DENOISE", 1, 0, 1, int))
     wb = int(env_num("WB", 1, 0, 1, int))
     t0 = time.time()
+    stems = [f.stem for f in files]
     for f in files:
         img = read(f, 8000)
         res = gray_world(img, strength * 0.7) if wb else img
@@ -329,12 +363,15 @@ def retouch(src, out):
             res = cv2.fastNlMeansDenoisingColored(res, None, 3, 3, 7, 21)
         blur = cv2.GaussianBlur(res, (0, 0), 1.2)
         res = cv2.addWeighted(res, 1 + 0.5 * strength, blur, -0.5 * strength, 0)
-        write_jpg(pathlib.Path(out) / f"{f.stem}_retouch.jpg", res)
+        stem = (
+            f.stem if stems.count(f.stem) == 1 else f"{f.stem}_{f.suffix[1:].lower()}"
+        )  # a.jpg and a.tif
+        write_jpg(pathlib.Path(out) / f"{stem}_retouch.jpg", res)
         h = 900
         a = cv2.resize(img, (round(img.shape[1] * h / img.shape[0]), h))
         b = cv2.resize(res, (a.shape[1], h))
-        write_jpg(pathlib.Path(out) / f"{f.stem}_compare.jpg", np.hstack([a, b]), 88)
-        print(f"{f.name} -> {f.stem}_retouch.jpg", flush=True)
+        write_jpg(pathlib.Path(out) / f"{stem}_compare.jpg", np.hstack([a, b]), 88)
+        print(f"{f.name} -> {stem}_retouch.jpg", flush=True)
     print(f"done in {time.time() - t0:.0f}s", flush=True)
 
 
