@@ -57,6 +57,18 @@ CAPS = {
         "gpu",
         None,
     ),
+    "infographic": (
+        "prod ai infographic <project> [ASPECT=4:5|9:16|1:1|A4] [THEME=light|dark]",
+        (
+            "an infographic from a short outline: big numbers, numbered steps, a bar chart, ticks and "
+            "the source, in the brand look; A4 also as a print PDF"
+        ),
+        "image",
+        [T],
+        ["<name>.png", "<name>.jpg", "<name>.pdf (A4)"],
+        "cpu",
+        None,
+    ),
     "namecard": (
         "prod ai namecard <project> [STYLE=color|white] [SIZE=card|card-eu]",
         (
