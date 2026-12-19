@@ -38,6 +38,12 @@
 #   prod selftest [ONLY=a,b] [KEEP=1]      run the quick tools on small made-up files on
 #                                          WSL and check the GPU libraries (about 2 min,
 #                                          no GPU queue); lists each check, ok or FAIL
+#   prod bench [ONLY=a,b] [AI=1] [KEEP=1]  the same made-up work through 7 tools and 2
+#                                          factories on WSL, scored (AI=1: with the AI
+#                                          parts) and compared with the last run: FAIL,
+#                                          worse (score 5+ lower) or slower; exit 1 when
+#                                          one failed or got worse
+#   prod bench history [CASE]              the runs so far
 #   prod status                            jobs running or uploading (frames and samples
 #                                          done), the queue in start order, scheduled jobs
 #   prod log <job-name>                    show the job's log so far
@@ -992,6 +998,16 @@ HOOK
       [[ "$a" =~ ^(ONLY=[a-z0-9,]+|KEEP=[01])$ ]] || { echo "usage: prod selftest [ONLY=a,b] [KEEP=1]" >&2; exit 2; }
     done
     ssh "$HOST" "~/.local/bin/prod-ai selftest $*" ;;
+  bench)
+    if [ "${1:-}" = history ]; then
+      { [ $# -le 2 ] && [[ "${2:-x}" =~ ^[a-z0-9-]+$ ]]; } || { echo "usage: prod bench history [CASE]" >&2; exit 2; }
+      ssh "$HOST" "~/.local/bin/prod-ai bench history ${2:-}"   # checked above: letters, digits, -
+    else
+      for a in "$@"; do
+        [[ "$a" =~ ^(ONLY=[a-z0-9,-]+|KEEP=[01]|AI=[01])$ ]] || { echo "usage: prod bench [ONLY=a,b] [AI=1] [KEEP=1] | prod bench history [CASE]" >&2; exit 2; }
+      done
+      ssh "$HOST" "~/.local/bin/prod-ai bench $*"   # every word checked above
+    fi ;;
   status)
     ssh "$HOST" "~/.local/bin/prod-status" ;;
   check)
