@@ -107,9 +107,9 @@ def command(video, voice, dest, video_s, voice_s, has_sound, s):
     """The ffmpeg command: the voice from START, the video held on its last frame if needed."""
     total = length(video_s, voice_s, s)
     delay = round(s["start"] * 1000)
-    vf = "scale=trunc(iw/2)*2:trunc(ih/2)*2"  # H.264 4:2:0 needs an even size (a 641x359 recording)
-    if total > video_s + 0.01:
-        vf = f"tpad=stop_mode=clone:stop_duration={total - video_s:.3f},{vf}"
+    # the last frame is held for as long as the voice needs, and -t cuts at the end: right even when
+    # a file (WebM) gives no length for its picture and its sound runs longer
+    vf = f"tpad=stop_mode=clone:stop_duration={total:.3f},scale=trunc(iw/2)*2:trunc(ih/2)*2"
     voice_chain = f"[1:a]adelay={delay}:all=1,apad[vo]"
     if s["mix"] == "over" and has_sound:
         audio = (f"{voice_chain};[0:a]volume={s['original']}dB,apad[bed];"
@@ -168,7 +168,8 @@ def voiceover(src, out):
     stems = {
         v.stem for v in found
     }  # app_vo.mp4 is a result only when app.* is here too
-    videos = [v for v in found if not (v.stem.endswith("_vo") and v.stem[:-3] in stems)]
+    videos = [v for v in found if not (v.stem.endswith("_vo") and v.stem[:-3] in stems
+                                       and not v.with_name(f"{v.stem}_vo.txt").is_file())]  # fmt: skip
     same = sorted({v.stem for v in videos if sum(w.stem == v.stem for w in videos) > 1})
     if same:  # demo.mov and demo.mp4 would both make demo_vo.mp4
         fail(

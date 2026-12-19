@@ -43,7 +43,7 @@ class TimingTest(unittest.TestCase):
         self.assertAlmostEqual(vo.length(3.0, 4.0, S), 5.0)
         self.assertAlmostEqual(vo.length(10.0, 4.0, S), 10.0)
         cmd = " ".join(vo.command("a.mp4", "v.wav", "o.mp4", 3.0, 4.0, False, S))
-        self.assertIn("tpad=stop_mode=clone:stop_duration=2.000", cmd)
+        self.assertIn("tpad=stop_mode=clone:stop_duration=5.000", cmd)
         self.assertIn("adelay=500", cmd)
         self.assertIn("-t 5.000", cmd)
         self.assertIn("scale=trunc(iw/2)*2:trunc(ih/2)*2", cmd)  # an odd recording size
@@ -53,7 +53,6 @@ class TimingTest(unittest.TestCase):
         cmd = " ".join(vo.command("a.mp4", "v.wav", "o.mp4", 10.0, 4.0, True, over))
         self.assertIn("volume=-18.0dB", cmd)
         self.assertIn("amix", cmd)
-        self.assertNotIn("tpad", cmd)
         cmd = " ".join(vo.command("a.mp4", "v.wav", "o.mp4", 10.0, 4.0, False, over))
         self.assertNotIn("amix", cmd)
 
