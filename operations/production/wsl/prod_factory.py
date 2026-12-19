@@ -173,6 +173,39 @@ FACTORIES = {
                  note="post text for the ad"),
         ],
     },
+    "motionad": {
+        "media": "image",
+        "does": "product photos into 9:16 video ads with motion graphics: the product in a new "
+        "scene, the camera moving through it, the headline revealed line by line, the old price "
+        "struck out and the new one on a badge, a pulsing button and the brand logo, upbeat music, "
+        "post text",
+        "takes": "product photos; PROMPT='the scene', TITLE='headline|sub', PRICE='new|old' and "
+        "CTA='button|line'; a pushed mograph.txt (prod ai mograph) sets the scenes instead; "
+        "MOOD='..' picks the music; a brand kit gives the font, colour and logo",
+        "requires": {
+            ("product", "PROMPT"): "PROMPT='the scene' (as prod ai product)",
+            ("mograph", "TITLE"): "TITLE='the headline|a smaller line' (or MOGRAPH_TITLE)",
+        },
+        "most": ("product", "COUNT", 2, {"motion": 20}),
+        "refuse": {"ui.txt": "the graphics say TITLE, PRICE and CTA (motionad has no phone cards)"},
+        # a pushed mograph.txt sets the scenes: TITLE is then not needed, and the post text is
+        # told the script's words (what the ad shows), not TITLE, PRICE and CTA
+        "script": ("mograph.txt", "mograph", "posttext"),
+        "steps": [
+            step("product", makes="{s}_scene_*.png", env={"ASPECT": "9:16", "SIZE": "0.45"},
+                 keep=("{s}_scene_*.png",), note="the product in a 9:16 scene (the stills are kept)"),
+            step("motion", makes="{s}_*.mp4", env={"MOVE": "push", "SECONDS": "10", "ASPECT": "9:16"},
+                 note="the camera moving through each scene, 10 s"),
+            step("mograph", makes="{s}_mograph.mp4", env={"ASPECT": "9:16", "DIM": "0.2", "ALPHA": "0", "AT": "top"},
+                 note="motion graphics in the top part (the product stays in view): headline, "
+                 "struck price and badge, button, logo"),
+            step("music", makes="{s}_music.mp4", env={"MOOD": "upbeat energetic", "FADE": "1.5"},
+                 keep=("{s}_music.txt",), note="music from the library under each ad"),
+            step("posttext", side=True, keep=POSTTEXT,
+                 env={"BRIEF": "{mograph.TITLE}. {mograph.PRICE}. {mograph.CTA}"},
+                 note="post text for each ad, told what the graphics say"),
+        ],
+    },
     "videoad": {
         "media": "image",
         "does": "product photos into short 9:16 video ads: the product in a new scene, the camera "
@@ -782,7 +815,29 @@ def factory(src, out):
         if n > limit:
             fail(f"{len(pushed)} files make {n} pictures, the most this factory takes is {limit}: "
                  f"push fewer" + (f", or set {tool.upper()}_{key} lower" if key else ""))  # fmt: skip
+    script = FACTORIES[name].get("script")
+    pushed_script = (
+        src / script[0]
+        if script and src.is_dir() and (src / script[0]).is_file()
+        else None
+    )
+    if pushed_script:
+        import prod_mograph  # noqa: PLC0415 - only for a recipe with a script
+
+        said = join_said(
+            [
+                " ".join(s["parts"])
+                for s in prod_mograph.parse(
+                    pushed_script.read_text(encoding="utf-8-sig")
+                )
+            ]
+        )  # a bad line stops here, before any work
+        brief = f"{script[2].upper()}_BRIEF"
+        if said and brief not in os.environ:
+            os.environ[brief] = said
     for (tool, key), what in FACTORIES[name].get("requires", {}).items():
+        if pushed_script and tool == script[1]:
+            continue  # the script says what to show
         mine = [x for x in steps if x["tool"] == tool]  # a skipped step needs nothing
         # one of its steps must get it (shop's white picture has TITLE fixed empty, its banners not)
         if mine and not any(step_env(x, steps).get(key, "").strip() for x in mine):

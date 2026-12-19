@@ -84,6 +84,7 @@ class FakeTools:
                 "grade": [f"{s}_graded{f.suffix}", f"{s}_grade.cube"],
                 "screen": [f"{s}_screen.mp4", f"{s}_zooms.txt", f"{s}_check.jpg"],
                 "uipop": [f"{s}_ui.mp4", f"{s}_check.jpg"],
+                "mograph": [f"{s}_mograph.mp4", "mograph_check.jpg"],
                 "voiceover": [f"{s}_vo.mp4", f"{s}_vo.srt", f"{s}_vo.wav"],
                 "mockup": [f"{s}_frame.jpg", "mockup_sheet.jpg"],
                 "vector": [f"{s}.svg", f"{s}.pdf", f"{s}.eps", f"{s}_check.png"],
@@ -521,6 +522,108 @@ class JoinTest(unittest.TestCase):
         self.assertEqual(pf.join_said(["เซรั่ม", "390.-", "สั่งเลย"]), "เซรั่ม. 390.- สั่งเลย")
         self.assertEqual(pf.join_said(["ลด!", "วันนี้"]), "ลด! วันนี้")
         self.assertEqual(pf.join_said([]), "")
+
+
+class MotionAdTest(unittest.TestCase):
+    tearDown, go = FactoryTest.tearDown, FactoryTest.go  # not its tests
+    ENV: typing.ClassVar[dict] = {
+        "FACTORY": "motionad",
+        "PROMPT": "on marble",
+        "TITLE": "เซรั่มวิตามินซี|ผิวใสใน 7 วัน",
+        "PRICE": "390.-|590.-",
+        "CTA": "สั่งเลย|LINE @glow",
+    }
+
+    def setUp(self):
+        FactoryTest.setUp(self)
+        for f in ("talk.mp4", "talk.txt"):
+            (self.src / f).unlink()
+        (self.src / "bottle.png").write_text("p")
+
+    def test_graphics_over_each_moving_scene(self):
+        seen = []
+        tools = FakeTools()
+
+        def run(tool, src, out, env):
+            seen.append(
+                (
+                    tool,
+                    {
+                        k: env.get(k)
+                        for k in ("ASPECT", "TITLE", "PRICE", "DIM", "BRIEF")
+                    },
+                )
+            )
+            return tools(tool, src, out, env)
+
+        self.go(self.ENV, tools=run, shape="9x16")
+        self.assertEqual(
+            [t for t, _ in seen][:5],
+            ["product", "motion", "mograph", "music", "posttext"],
+        )
+        mograph = dict(seen)["mograph"]
+        self.assertEqual(
+            (mograph["ASPECT"], mograph["DIM"], mograph["PRICE"]),
+            ("9:16", "0.2", "390.-|590.-"),
+        )
+        self.assertEqual(
+            dict(seen)["posttext"]["BRIEF"],
+            "เซรั่มวิตามินซี ผิวใสใน 7 วัน. 390.- 590.- สั่งเลย LINE @glow",  # | read as a space
+        )
+        made = {p.name for p in self.out.iterdir()}
+        for name in (
+            "bottle_01_9x16.mp4",
+            "bottle_scene_11.png",
+            "bottle_01_instagram.txt",
+        ):
+            self.assertIn(name, made)
+
+    def test_a_pushed_script_reaches_mograph(self):
+        (self.src / "mograph.txt").write_text("3 title ลดราคา\n")
+        got = []
+        tools = FakeTools()
+
+        def run(tool, src, out, env):
+            if tool == "mograph":
+                got.append((pathlib.Path(src) / "mograph.txt").is_file())
+            return tools(tool, src, out, env)
+
+        env = {
+            k: v for k, v in self.ENV.items() if k != "TITLE"
+        }  # the script is enough
+        with mock.patch.dict(os.environ, {}):
+            self.go(env, tools=run, shape="9x16")
+        self.assertEqual(got, [True])
+
+    def test_the_post_text_is_told_the_script(self):
+        (self.src / "mograph.txt").write_text(
+            "3 title ลดราคา | วันนี้\n3 price 199.- | 299.-\n"
+        )
+        briefs = []
+        tools = FakeTools()
+
+        def run(tool, src, out, env):
+            if tool == "posttext":
+                briefs.append(env.get("BRIEF"))
+            return tools(tool, src, out, env)
+
+        with mock.patch.dict(os.environ, {}):
+            self.go(self.ENV, tools=run, shape="9x16")
+        self.assertEqual(briefs, ["ลดราคา วันนี้. 199.- 299.-"])
+
+    def test_a_bad_script_stops_before_any_work(self):
+        (self.src / "mograph.txt").write_text("3 wobble hi\n")
+        tools = FakeTools()
+        with mock.patch.dict(os.environ, {}), self.assertRaises(SystemExit):
+            self.go(self.ENV, tools=tools, shape="9x16")
+        self.assertEqual(tools.calls, [])
+
+    def test_no_headline_stops_before_any_work(self):
+        tools = FakeTools()
+        env = {k: v for k, v in self.ENV.items() if k != "TITLE"}
+        with self.assertRaises(SystemExit):
+            self.go(env, tools=tools, shape="9x16")
+        self.assertEqual(tools.calls, [])
 
 
 class VideoAdTest(unittest.TestCase):

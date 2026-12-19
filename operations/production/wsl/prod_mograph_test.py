@@ -53,6 +53,14 @@ class ScriptTest(unittest.TestCase):
             )  # a logo alone is not an ad
 
 
+class PlaceTest(unittest.TestCase):
+    def test_centre_by_place(self):
+        look = mock.Mock(H=1000)
+        self.assertEqual(m.centre_y({"at": "top"}, look), 270)
+        self.assertEqual(m.centre_y({"at": ""}, look), 500)
+        self.assertEqual(m.centre_y({"at": "bottom"}, look), 700)
+
+
 class CountTest(unittest.TestCase):
     def test_counting_keeps_the_shape(self):
         self.assertEqual(m.show_count(m.count_parts("50%"), 1), "50%")
