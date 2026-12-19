@@ -295,7 +295,7 @@ any job):
 | `repurpose` | article and thumb on the whole video, then the `short` steps | clips, a blog article, a newsletter, thumbnails |
 | `podcast` | studio at -16 LUFS, subs, article | the cleaned episode, subtitles, show notes |
 | `graphic` | grade (colours matched to the first picture), layout (post and story), posttext | from a set of pictures: posts and stories that look like one series, with the text and the brand kit, and post text |
-| `demo` | screen (zooms, pointer, background), uipop (only with a `<name>_ui.txt` or `ui.txt`), captions (optional), posttext, thumb | from a screen recording of software: a finished demo with cards, captions, post text and thumbnails |
+| `demo` | screen (zooms, pointer, background), uipop (only with a `<name>_ui.txt` or `ui.txt`), voiceover (only with a `<name>_vo.txt` or `vo.txt`; captions then use its script), captions (optional), posttext, thumb | from a screen recording of software: a finished demo with cards, captions, post text and thumbnails |
 | `ad` | product (4:5 scene), motion (9:16 push, side), layout (post and story), posttext | from product photos: ad posts and stories with the headline, price and button, a moving clip of each scene, post text |
 
 `prod factory ad shop PROMPT='on a marble counter, morning light' TITLE='ผงรสส้ม|ดื่มง่าย' PRICE='199.-'
@@ -1044,6 +1044,18 @@ wait for the GPU.
   (drift, jitter and tilt): frame-to-frame movement (95th percentile) went
   from 14.3 px to 3.9 px, and what is left is the slow drift, kept as camera
   movement; a soft, low-detail render went only from 16 px to 9 px.
+
+### Thai voice-over from a script
+
+`prod push app app.mp4 app_vo.txt`, then `prod ai voiceover app`: the script in
+`app_vo.txt` (or `vo.txt` for every video of the project) is read aloud by
+`prod tts` and laid over the video from `START=0.5` s, as `app_vo.mp4`. A video
+shorter than its voice holds its last frame until the voice ends. `MIX=over`
+keeps the video's own sound under the voice at `ORIGINAL=-18` dB; the default
+`replace` suits a silent or noisy screen recording. `app_vo.srt` holds what is
+said, timed to the video: `prod ai captions` uses it instead of Whisper, so the
+captions spell the words as the script does. Videos without a script are left
+out. `VOICE`, `SPEED`, `SEED` as `prod tts`.
 
 ### Phone-screen pop-ups over video (digital / iOS core)
 
