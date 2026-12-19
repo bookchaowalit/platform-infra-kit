@@ -128,7 +128,8 @@ class Files(unittest.TestCase):
 
     def test_tool_helpers(self):
         for tool, helper in [("motion", "shot_depth.png"), ("studio", "talk_ab.mp3"),
-                             ("layout", "layout_sheet.jpg"), ("animate", "walk_sheet.png")]:  # fmt: skip
+                             ("layout", "layout_sheet.jpg"), ("animate", "walk_sheet.png"),
+                             ("mograph", "mograph_alpha.mov")]:  # fmt: skip
             job = self.job.parent / tool
             touch(job / helper)
             touch(job / "keep.png")
