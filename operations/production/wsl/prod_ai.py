@@ -842,6 +842,16 @@ def upscale(src, out):
         img = ImageOps.exif_transpose(Image.open(f))  # a phone photo, the right way up
         if "transparency" in img.info:  # palette or tRNS: its see-through parts kept
             img = img.convert("RGBA")
+        elif img.mode in ("I", "I;16", "I;16B", "I;16L"):  # 16-bit grey: its tones kept
+            img = img.convert("I").point(lambda v: v * (1 / 256)).convert("L")
+        elif img.mode not in (
+            "RGB",
+            "RGBA",
+            "L",
+            "LA",
+            "CMYK",
+        ):  # palette: shrinks smoothly
+            img = img.convert("RGBA" if "A" in img.getbands() else "RGB")
         w, h = img.size
         size = (w * scale, h * scale)
         if most and max(size) > most:  # e.g. a 12 MP photo: 4x would be 192 MP
