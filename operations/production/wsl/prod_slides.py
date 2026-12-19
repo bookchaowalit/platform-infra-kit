@@ -167,6 +167,10 @@ class Deck:
         self.t, self.accent, self.logo = theme, accent, logo
         self.m = round(min(W, H) * 0.075)  # the margin
         self.u = min(W, H)  # sizes follow the short side
+        self.smallest = max(
+            14, round(self.u * 0.024)
+        )  # text never gets smaller than this
+        self.where = ""  # the slide being laid out, for a message
 
     def fit(self, text, box_w, box_h, size, bold, most=6, gap=1.3):
         """The biggest size (from `size` down) at which the text fits the box: (size, lines)."""
@@ -174,9 +178,17 @@ class Deck:
             face = self.fonts.face(size, bold)
             lines = self.fonts.pl.wrap(text, face, box_w) or [""]
             if (len(lines) <= most and len(lines) * size * gap <= box_h
-                    and max(face.width(x) for x in lines) <= box_w) or size <= 14:  # fmt: skip
+                    and max(face.width(x) for x in lines) <= box_w):  # fmt: skip
                 return size, lines
-            size = int(size * 0.92)
+            if size <= self.smallest:
+                self.too_much(text)
+            size = max(self.smallest, int(size * 0.92))
+
+    def too_much(self, text):
+        short = text if len(text) <= 30 else text[:30] + "…"
+        fail(
+            f"{self.where}: too much to fit ('{short}'); shorten it, or split the slide with a line ---"
+        )
 
     def text(
         self,
@@ -214,9 +226,11 @@ class Deck:
             height = sum(len(lines) * size * 1.3 for lines in wrapped) + size * 0.6 * (
                 len(points) - 1
             )
-            if height <= h or size <= 14:
+            if height <= h:
                 break
-            size = int(size * 0.92)
+            if size <= self.smallest:
+                self.too_much(points[-1])
+            size = max(self.smallest, int(size * 0.92))
         for p, lines in zip(points, wrapped, strict=True):
             items.append(
                 {
@@ -646,6 +660,7 @@ def slides(src, out):
         pages, pictures = [], []
         with tempfile.TemporaryDirectory() as tmp:
             for n, s in enumerate(deck_slides, 1):
+                deck.where = f"{outline.name} slide {n}"
                 bg, items = deck.layout(s, n, len(deck_slides), folder, numbers)
                 pages.append((bg, items, s["notes"]))
                 pic = paint(deck, bg, items)
