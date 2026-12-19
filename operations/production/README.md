@@ -48,6 +48,7 @@ prod check                          # do the tools on WSL and this Mac match mai
 prod update                         # install main's tools on WSL and this Mac where they differ
 prod selftest                       # do the quick tools still work? (made-up files, about 2 min)
 prod bench [AI=1]                   # is the work as good and as fast as last time? (see below)
+prod cost [--days 30] [project]     # what the jobs cost per project: power and cloud (see below)
 prod status                         # running and uploading jobs (frames, samples), the queue in start order, scheduled jobs
 prod log <job-name>                 # job log so far
 prod howto [job|tool|--list]        # how to do the job by hand in an app (Thai; HOWTO.md)
@@ -3101,6 +3102,32 @@ Other keys: `refuse:` (a file or setting the recipe does not take, with why),
 `needs: [_ui.txt, ui.txt]`, `follows`, `carry`, `gather: true`, `share: false`.
 A recipe cannot take a built-in factory's name. `prod recipe rm <name>` takes
 it out.
+
+### What the work costs
+
+`prod cost` adds up, per project (a client), what the jobs of the last 30 days
+cost (`--days 90`, a project name for one, `--json` for a sheet):
+
+```
+project                      jobs   hours    power         cloud    total
+shop                           12     3.1     3.5฿  $ 0.70    25฿    28.7฿
+cafe                            4     0.6~    0.3฿  $ 0.00     0฿     0.3฿
+```
+
+- time: `prod-run` writes a line to `~/.local/state/prod/runs.tsv` when a run
+  ends, done, failed or cancelled (a resumed job adds a line per run). A job
+  from before that, that started, has its time from its files and is marked `~`.
+- power: the hours times the whole machine's draw, 250 W on the GPU queue and
+  120 W for a job that skips it (`GPU=0`), at 4.5 baht a kWh.
+- cloud: `prod_cloud`'s `~/.local/state/prod/cloud.tsv`, a line per paid request
+  as it is sent (a cancelled job's too), at 36 baht a dollar.
+
+Both ledgers stay when a job's folder is cleaned away. A job counts for the
+project it was run for (`prod ai i2v shop preview` is shop's). These are
+estimates: idle power, the owner's time and the internet are not in them. Set
+your rates in `~/.config/prod/cost.json` on WSL, e.g. `{"kwh_thb": 4.2,
+"gpu_w": 280}` (keys `kwh_thb`, `gpu_w`, `cpu_w`, `usd_thb`), to match the bill.
+Put the cost of a job next to its price when quoting.
 
 ### Benchmark: is the work still as good and as fast?
 
