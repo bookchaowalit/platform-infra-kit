@@ -90,6 +90,7 @@ MODELS = {
     "vector": [("VTracer", "MIT")],
     "layout": [FONT], "print": [FONT], "thumb": [FONT], "social": [FONT], "assemble": [FONT], "uipop": [FONT], "mograph": [FONT], "slides": [FONT],
     "webtoon": [("Mali, Itim, Sarabun and Kanit fonts (Google Fonts)", "SIL Open Font License 1.1")],
+    "namecard": [FONT],
     "sticker": [("BiRefNet (cut-out)", "MIT"), ("Mali, Itim, Sarabun and Kanit fonts (Google Fonts)", "SIL Open Font License 1.1")],
     "i2v": [FAL], "lipsync": [FAL],
 }  # fmt: skip

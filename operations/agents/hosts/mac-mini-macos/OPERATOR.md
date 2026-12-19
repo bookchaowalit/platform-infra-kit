@@ -256,6 +256,9 @@ only when the owner asked for that work.
 `prod ai uipop <project> [THEME=light|dark]` lays phone-screen cards (a notification, an AirDrop-style
 pop-up, the copy menu over highlighted text, a folder) over each pushed video at the times in a pushed
 `<name>_ui.txt` (`0.5-3 notify App | message`, one card a line; free, CPU): `<name>_ui.mp4`.
+`prod ai namecard <project> [STYLE=color|white]` makes business cards from a pushed `namecard.txt` (`name: ...`,
+`role`, `phone`, `email`, `line`, `web`, `address`; `---` between people; free, CPU): front and back in the brand look,
+with prod print's CMYK PDF and TIFF for the print shop.
 `prod ai sticker <project> [OUTLINE=8] [TEXT=bottom|top]` makes a sticker pack from pushed character pictures and
 `stickers.txt` (`01.png: สวัสดี`): cut out, a white die-cut edge, Thai words; `line_stickers.zip` for LINE Creators
 Market (370x320, main, tab), plus Telegram and WhatsApp sets.

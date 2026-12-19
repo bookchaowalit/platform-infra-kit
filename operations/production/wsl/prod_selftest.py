@@ -33,6 +33,12 @@ TIMEOUT = 300  # seconds a tool may take
 # name, input folder, settings, files it must write (globs)
 CHECKS = [
     (
+        "namecard",
+        "card",
+        {},
+        ["card01_front.png", "card01_back_print.pdf", "namecards.jpg"],
+    ),
+    (
         "sticker",
         "stick",
         {"CUT": "0"},
@@ -79,7 +85,7 @@ def ff(*args):
 
 
 def make_inputs(base):
-    for d in ("vid", "cap", "img", "beat", "anim", "deck", "toon", "stick"):
+    for d in ("vid", "cap", "img", "beat", "anim", "deck", "toon", "stick", "card"):
         (base / d).mkdir()
     for name, hz in (("a", 440), ("b", 660)):
         ff("-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=4",
@@ -106,6 +112,10 @@ def make_inputs(base):
     shutil.copy(base / "img/photo.jpg", base / "toon/p1.jpg")
     shutil.copy(base / "img/logo.png", base / "stick/01.png")
     (base / "stick/stickers.txt").write_text("01.png: สวัสดี\n", encoding="utf-8")
+    (base / "card/namecard.txt").write_text(
+        "company: ทดสอบ\nname: สมชาย\nrole: ผู้จัดการ\nphone: 081-234-5678\n",
+        encoding="utf-8",
+    )
     (base / "toon/ep.txt").write_text(
         "# ตอนที่ 1\np1.jpg\nbox: เช้าวันจันทร์\nsay tl: สวัสดีครับ\nsfx: ปัง!\n",
         encoding="utf-8",

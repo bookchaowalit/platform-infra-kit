@@ -57,6 +57,23 @@ CAPS = {
         "gpu",
         None,
     ),
+    "namecard": (
+        "prod ai namecard <project> [STYLE=color|white] [SIZE=card|card-eu]",
+        (
+            "business cards from namecard.txt in the brand look, front and back, with the print-shop "
+            "files (CMYK PDF and TIFF, crop marks, a proof)"
+        ),
+        "image",
+        [T],
+        [
+            "cardNN_front.png",
+            "cardNN_back_print.pdf",
+            "cardNN_front_proof.jpg",
+            "namecards.jpg",
+        ],
+        "cpu",
+        None,
+    ),
     "sticker": (
         "prod ai sticker <project> [OUTLINE=8] [TEXT=bottom|top] [FONT=mali]",
         (
