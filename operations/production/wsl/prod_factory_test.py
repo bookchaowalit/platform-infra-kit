@@ -588,8 +588,35 @@ class MotionAdTest(unittest.TestCase):
                 got.append((pathlib.Path(src) / "mograph.txt").is_file())
             return tools(tool, src, out, env)
 
-        self.go(self.ENV, tools=run, shape="9x16")
+        env = {
+            k: v for k, v in self.ENV.items() if k != "TITLE"
+        }  # the script is enough
+        with mock.patch.dict(os.environ, {}):
+            self.go(env, tools=run, shape="9x16")
         self.assertEqual(got, [True])
+
+    def test_the_post_text_is_told_the_script(self):
+        (self.src / "mograph.txt").write_text(
+            "3 title ลดราคา | วันนี้\n3 price 199.- | 299.-\n"
+        )
+        briefs = []
+        tools = FakeTools()
+
+        def run(tool, src, out, env):
+            if tool == "posttext":
+                briefs.append(env.get("BRIEF"))
+            return tools(tool, src, out, env)
+
+        with mock.patch.dict(os.environ, {}):
+            self.go(self.ENV, tools=run, shape="9x16")
+        self.assertEqual(briefs, ["ลดราคา วันนี้. 199.- 299.-"])
+
+    def test_a_bad_script_stops_before_any_work(self):
+        (self.src / "mograph.txt").write_text("3 wobble hi\n")
+        tools = FakeTools()
+        with mock.patch.dict(os.environ, {}), self.assertRaises(SystemExit):
+            self.go(self.ENV, tools=tools, shape="9x16")
+        self.assertEqual(tools.calls, [])
 
     def test_no_headline_stops_before_any_work(self):
         tools = FakeTools()
