@@ -256,6 +256,9 @@ only when the owner asked for that work.
 `prod ai uipop <project> [THEME=light|dark]` lays phone-screen cards (a notification, an AirDrop-style
 pop-up, the copy menu over highlighted text, a folder) over each pushed video at the times in a pushed
 `<name>_ui.txt` (`0.5-3 notify App | message`, one card a line; free, CPU): `<name>_ui.mp4`.
+`prod ai webtoon <project> [FONT=mali|itim|sarabun]` makes a vertical comic strip from the pushed panels and a
+script `.txt` (a panel's picture name, then `say tl: ...`, `think`, `shout`, `box`, `sfx`; free, CPU): Thai bubbles,
+cut into Webtoon pieces, a 1080 thumbnail and an `.html` to read it.
 `prod ai slides <project> [ASPECT=16:9|4:3|1:1|4:5] [THEME=light|dark]` makes a deck from each pushed `.md` outline
 (`---` between slides; `#` cover, `##` with points, a picture, a number, `>` a quote; free, CPU): an editable
 `<name>.pptx`, a `.pdf` and a picture a slide, in the brand look.

@@ -1068,6 +1068,41 @@ said, timed to the video: `prod ai captions` uses it instead of Whisper, so the
 captions spell the words as the script does. Videos without a script are left
 out. `VOICE`, `SPEED`, `SEED` as `prod tts`.
 
+### Webtoon: an episode strip with Thai speech bubbles
+
+`prod push ep1 01.png 02.png 03.png ep01.txt`, then `prod ai webtoon ep1`. The panels can
+be your own drawings, or pictures from `prod gen` or `prod sketch` (a `prod lora` keeps a
+character the same from panel to panel). The script names each panel's picture, then
+what goes on it:
+
+```
+# ตอนที่ 1 · วันแรกที่ร้าน
+01.png
+box: เช้าวันจันทร์ ที่ร้านกาแฟเล็ก ๆ
+say tl: มีใครอยู่ไหมคะ
+think br: ร้านนี้หอมจัง
+---
+02.png
+shout t: ลูกค้ามาแล้ว!
+sfx c: ติ๊ง!
+```
+
+- **The script:**
+  - A line that names a pushed picture starts a panel. `# ...` is the episode title, shown as a title card on top.
+  - `---` leaves a longer gap, for a new scene.
+  - The kinds are `say` (a round bubble with a tail into the panel), `think` (little circles), `shout` (spiky), `box` (a narration box) and `sfx` (big lettering on the art).
+  - Places are `tl`, `t`, `tr`, `l`, `c`, `r`, `bl`, `b` and `br`. A bubble that would cover one placed before moves below it (or above it when there is no room).
+- **Settings:**
+  - `FONT=mali` (rounded, comic), `itim` (hand-lettered), `sarabun` or `kanit`, or a pushed `.ttf`.
+  - `SIZE=1` for the letter size, `GUTTER=120` for the white between panels, `WIDTH=800`.
+  - `ACCENT` for the sound-effect colour.
+- **Output (per script):**
+  - `<name>_strip.png`: the whole strip.
+  - `<name>_001.jpg` ...: equal pieces of at most 800x1280 and 2 MB, as Webtoon Canvas takes them.
+  - `<name>_thumb.jpg`: 1080x1080 from the first panel, without its bubbles.
+  - `<name>.html`: read it on a phone, scrolling down.
+- **Cost:** free, on the CPU, and an episode takes seconds.
+
 ### Slides: a deck from a short outline
 
 `prod push pitch plan.md team.jpg`, then `prod ai slides pitch`. Each pushed `.md`

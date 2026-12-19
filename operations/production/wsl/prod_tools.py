@@ -57,6 +57,18 @@ CAPS = {
         "gpu",
         None,
     ),
+    "webtoon": (
+        "prod ai webtoon <project> [FONT=mali|itim|sarabun] [WIDTH=800]",
+        (
+            "an episode as one vertical strip from the panels and a script: Thai speech, thought "
+            "and shout bubbles, narration boxes, sound effects; cut into Webtoon pieces"
+        ),
+        "image",
+        [P, T],
+        ["<name>_strip.png", "<name>_001.jpg", "<name>_thumb.jpg", "<name>.html"],
+        "cpu",
+        None,
+    ),
     "slides": (
         "prod ai slides <project> [ASPECT=16:9|4:3|1:1|4:5] [THEME=light|dark]",
         (

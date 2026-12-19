@@ -89,6 +89,7 @@ MODELS = {
                      "MIT for its code; the weights' own licence is not stated (it may be GPL)")],
     "vector": [("VTracer", "MIT")],
     "layout": [FONT], "print": [FONT], "thumb": [FONT], "social": [FONT], "assemble": [FONT], "uipop": [FONT], "mograph": [FONT], "slides": [FONT],
+    "webtoon": [("Mali, Itim, Sarabun and Kanit fonts (Google Fonts)", "SIL Open Font License 1.1")],
     "i2v": [FAL], "lipsync": [FAL],
 }  # fmt: skip
 
