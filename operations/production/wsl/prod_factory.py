@@ -63,6 +63,7 @@ def step(
     share=True,
     carry=(),
     gather=False,
+    fixed=None,
 ):
     """One step of a recipe. makes: the file names it makes for an input <s>
     (a glob; several matches = several files go on). side: its results are
@@ -80,11 +81,14 @@ def step(
     under their names. carry: suffixes of files a main step makes next to its
     result (<result>.srt) that go to the next step with it. gather: a main step
     that makes one file of all of them (prod ai assemble): `makes` is then a
-    plain glob, and the one file goes on, named after the factory."""
+    plain glob, and the one file goes on, named after the factory. fixed:
+    settings the step always gets, over the job's and <STEP>_<KEY> (a white
+    product picture for a shop gets no headline, whatever TITLE says)."""
     return {"tool": tool, "makes": makes, "side": side, "on": on, "keep": list(keep),
             "env": dict(env or {}), "optional": optional or bool(needs), "note": note,
             "needs": needs, "follows": tuple(follows), "least": least, "once": once, "share": share,
-            "carry": tuple(carry), "gather": gather}  # fmt: skip
+            "carry": tuple(carry), "gather": gather,
+            "fixed": dict(fixed or {})}  # fmt: skip
 
 
 ARTICLE = (
@@ -225,6 +229,46 @@ FACTORIES = {
                  "and button"),
         ],
     },
+    "shop": {
+        "media": "image",
+        "does": "product photos into what an online shop (Shopee, Lazada, a website) needs: the "
+        "product alone on white (the main picture, 1:1), the product in new scenes, square and 4:5 "
+        "listing banners with the name and price, post text",
+        "takes": "product photos; PROMPT='the scene' (as prod ai product), TITLE (the product's "
+        "name), PRICE, and SUB and CTA if wanted",
+        "requires": {
+            ("product", "PROMPT"): "PROMPT='the scene' (as prod ai product)",
+            ("layout", "TITLE"): "TITLE='the product name'",
+        },
+        "refuse": {"pages.txt": "every banner gets TITLE, SUB, PRICE and CTA (prod layout takes a pages.txt)"},
+        "most": ("product", "COUNT", 2, {"layout": 30}),
+        "steps": [
+            step("rmbg", makes="{s}_cutout.png", env={"BG": "#FFFFFF"}, keep=("{s}_bg.jpg",),
+                 note="the product cut out, and alone on white, centred, 1:1: the main picture of a listing"),
+            step("product", makes="{s}_scene_*.png", env={"ASPECT": "1:1", "SIZE": "0.6"},
+                 note="the product in new scenes, its own pixels kept"),
+            step("layout", makes="{s}_*.*", env={"SIZE": "square,post", "ACCENT": "first"},
+                 note="square and 4:5 banners with the name and price"),
+            step("posttext", side=True, keep=POSTTEXT, once="layout",
+                 env={"BRIEF": "{TITLE}. {SUB}. {PRICE}. {CTA}"}, note="post text for each scene"),
+        ],
+    },
+    "brand": {
+        "media": "image",
+        "does": "a logo into a small brand package: vector files that scale without blur (SVG, "
+        "PDF, EPS) and the logo shown on a white and a black t-shirt, a tote, a mug, a framed "
+        "poster and a phone screen",
+        "takes": "a logo (PNG, best on a transparent or plain background); MOCKUP_ON= picks the "
+        "things (prod mockup lists them), VECTOR_COLORS=3 the colours of the vector",
+        "print": True,  # the logo is passed on as it was: not an app file
+        "steps": [
+            step("vector", side=True, on="input", keep=("{s}.svg", "{s}.pdf", "{s}.eps", "{s}_check.png"),
+                 note="vector files: web and design apps (SVG), print shops and plotters (PDF, EPS)"),
+            step("mockup", side=True, on="input", keep=("{s}_*.jpg",),
+                 env={"ON": "shirt,shirt-black,tote,mug,frame,phone"},
+                 note="the logo on a white and a black t-shirt, a tote, a mug, a frame and a phone"),
+        ],
+    },
     "poster": {
         "media": "image",
         "does": "pictures into posters ready for a print shop: an A3 poster with 3 mm bleed and the "
@@ -329,7 +373,8 @@ RECIPES = (
     / "recipes"
 )
 RECIPE_KEYS = {"media", "does", "takes", "steps", "requires", "refuse", "most", "print"}
-STEP_KEYS = {"tool", "makes", "side", "on", "keep", "env", "optional", "note", "needs", "follows",
+STEP_KEYS = {"fixed",
+             "tool", "makes", "side", "on", "keep", "env", "optional", "note", "needs", "follows",
              "least", "once", "share", "carry", "gather"}  # fmt: skip
 RESERVED = {"list", "check"}  # words of prod factory itself
 
@@ -448,7 +493,8 @@ def recipe_step(n, raw, tools):
                 follows=text_list(raw.get("follows"), f"step {n} ({tool}) follows"),
                 least=least, once=once, share=bool(raw.get("share", True)),
                 carry=text_list(raw.get("carry"), f"step {n} ({tool}) carry"),
-                gather=bool(raw.get("gather", False)))  # fmt: skip
+                gather=bool(raw.get("gather", False)),
+                fixed=settings_of(raw.get("fixed"), f"step {n} ({tool}) fixed"))  # fmt: skip
 
 
 def load_recipe(path):
@@ -617,6 +663,7 @@ def step_env(s, steps):
     for key, value in os.environ.items():
         if key.startswith(own):
             env[key[len(own) :]] = value
+    env.update(s.get("fixed", {}))  # what this step always gets
     for key in ("FACTORY", "SKIP"):
         env.pop(key, None)
     return env
@@ -704,10 +751,9 @@ def factory(src, out):
             fail(f"{len(pushed)} files make {n} pictures, the most this factory takes is {limit}: "
                  f"push fewer" + (f", or set {tool.upper()}_{key} lower" if key else ""))  # fmt: skip
     for (tool, key), what in FACTORIES[name].get("requires", {}).items():
-        st = next(
-            (x for x in steps if x["tool"] == tool), None
-        )  # a skipped step needs nothing
-        if st and not step_env(st, steps).get(key, "").strip():
+        mine = [x for x in steps if x["tool"] == tool]  # a skipped step needs nothing
+        # one of its steps must get it (shop's white picture has TITLE fixed empty, its banners not)
+        if mine and not any(step_env(x, steps).get(key, "").strip() for x in mine):
             fail(f"{name} needs {what}")
     for refused, why in FACTORIES[name].get("refuse", {}).items():
         if (src.is_dir() and (src / refused).exists()) or os.environ.get(
@@ -1036,12 +1082,8 @@ def factory(src, out):
             out / moved.get(f.name, f.name) for f in kept if f.suffix.lower() in VIDEO
         ]
         for final in finals + clips:
-            if (
-                FACTORIES[name].get("print")
-                and final.suffix.lower() == ".png"
-                and not SOCIAL_SHAPE.search(final.stem)
-            ):
-                # a print poster (A3, with bleed: layout writes print sizes as PNG) is not for the apps
+            if FACTORIES[name].get("print") and final.suffix.lower() == ".png":
+                # a print recipe's PNG (an A3 poster with bleed, a logo) is not for the apps
                 report.append(
                     f"{final.name}: a print file, not checked against the social apps"
                 )
@@ -1067,7 +1109,6 @@ def factory(src, out):
         print(f"made {final.name}")
 
 
-SOCIAL_SHAPE = re.compile(r"_(9x16|4x5|1x1|16x9)$")  # a finished file the apps take
 SHAPES = (("9x16", 9 / 16), ("4x5", 4 / 5), ("1x1", 1.0), ("16x9", 16 / 9))
 
 

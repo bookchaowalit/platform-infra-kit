@@ -302,7 +302,8 @@ posts, stories and moving clips with the price and button; videoad: product phot
 ads with a card and music; promo: all of them joined into one ad with intro and outro; demo: a screen recording of software
 into a finished demo with zooms, cards, captions and thumbnails; graphic: a set of pictures into
 posts and stories in one colour look; poster: print-ready A3 posters with the print-shop files and a
-framed preview); `prod factory <name>
+framed preview; shop: an online shop's white main picture, scenes and banners; brand: a logo into vector
+files and mockups); `prod factory <name>
 <project>` runs one as a job (MCP `prod_factories`). A new factory needs no code: write it as a recipe
 file (YAML, README "Your own recipes") and `prod recipe add <file.yaml>` checks it and keeps it on WSL.
 How-to, tools and example jobs: `platform-infra-kit` repo, `operations/production/README.md`.

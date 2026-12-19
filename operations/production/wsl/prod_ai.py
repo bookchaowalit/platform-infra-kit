@@ -65,7 +65,7 @@
   prod-ai stable  <input> <out>   shaky video made steady (ffmpeg vid.stab on the CPU,
                                   prod_stable.py; SMOOTH, SHAKY, ZOOM, TRIPOD)
   prod-ai factory <input> <out>   a finished piece by chaining tools: FACTORY=short,
-                                  repurpose, podcast, ad, demo, graphic, videoad, promo or poster (prod_factory.py;
+                                  repurpose, podcast, ad, demo, graphic, videoad, promo, poster, shop or brand (prod_factory.py;
                                   SKIP, <STEP>_<KEY>)
   prod-ai voiceover <input> <out> a Thai voice-over read from <name>_vo.txt (or vo.txt)
                                   by prod tts, laid over each video (prod_voiceover.py;
@@ -187,7 +187,9 @@ Settings come from the environment (prod run / prod ai pass KEY=VALUE):
   upscale: SCALE=4 (or 2), TILE=384 tile size (smaller uses less GPU memory)
   rmbg:    RMBG_MODEL=birefnet-general (or isnet-general-use, u2net); videos
            too (prod_vmatte.py, isnet-general-use by default):
-           BG=#00B140|blur|<file>, SMOOTH=0.4, CLOUD=1
+           BG=#00B140|blur|<file>, SMOOTH=0.4, CLOUD=1; a picture with
+           BG=#FFFFFF also gets <name>_bg.jpg: the product centred on that
+           colour in a 1:1 square (a shop's main picture), FILL=0.85 of it
   denoise: NR=12 noise reduction in dB (6 gentle - 30 strong), LUFS=-14 (off:
            no loudness change); loudness: LUFS=-14 (-16 podcasts, -23 broadcast)
   smooth:  FPS=60 target frame rate (up to 240; 59.94 works), SLOW=2 (or 4, 8)
@@ -1148,6 +1150,29 @@ def vupscale(src, out):
 # ---------------------------------------------------------------- background removal
 
 
+def packshot(cut, colour, fill=0.85):
+    """The cut-out (RGBA) centred on one colour in a square: its longer side `fill`
+    of the square's, the square at least 1080 px (marketplaces ask for 1:1, 800+)."""
+    from PIL import Image  # noqa: PLC0415
+
+    if not 0.3 <= fill <= 1.0:
+        sys.exit("FILL must be 0.3 to 1.0")
+    box = cut.getchannel("A").point(lambda a: 255 if a > 8 else 0).getbbox() or (
+        0,
+        0,
+        *cut.size,
+    )
+    thing = cut.crop(box)
+    side = max(1080, round(max(thing.size) / fill))
+    scale = side * fill / max(thing.size)
+    thing = thing.resize((max(1, round(thing.width * scale)), max(1, round(thing.height * scale))),
+                         Image.LANCZOS)  # fmt: skip
+    rgb = tuple(int(colour.lstrip("#")[i : i + 2], 16) for i in (0, 2, 4))
+    canvas = Image.new("RGB", (side, side), rgb)
+    canvas.paste(thing, ((side - thing.width) // 2, (side - thing.height) // 2), thing)
+    return canvas
+
+
 def rmbg(src, out):
     os.environ.setdefault("U2NET_HOME", str(MODELS / "rembg"))
     from PIL import Image
@@ -1176,6 +1201,12 @@ def rmbg(src, out):
         cut = remove(Image.open(f).convert("RGB"), session=session)
         dest = pathlib.Path(out, f"{f.stem}_cutout.png")
         cut.save(dest)
+        if re.fullmatch(
+            r"#?[0-9A-Fa-f]{6}", bg
+        ):  # a shop's main picture: centred on the colour
+            packshot(cut, bg, float(os.environ.get("FILL", "0.85"))).save(
+                pathlib.Path(out, f"{f.stem}_bg.jpg"), quality=95
+            )
         print(
             f"{f.name}: {cut.width}x{cut.height} cut-out in {time.time() - t0:.1f}s",
             flush=True,

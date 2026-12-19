@@ -298,6 +298,8 @@ any job):
 | `short` | studio, clips (no burned subtitles), jumpcut, captions, posttext | 9:16 clips ready to post, with post text |
 | `repurpose` | article and thumb on the whole video, then the `short` steps | clips, a blog article, a newsletter, thumbnails |
 | `podcast` | studio at -16 LUFS, subs, article | the cleaned episode, subtitles, show notes |
+| `shop` | rmbg (the cut-out, and the product alone on white, centred, 1:1), product (new scenes), layout (square and 4:5 banners with name and price), posttext | from product photos: an online shop's main picture (`<name>_bg.jpg`), scene pictures, listing banners, post text |
+| `brand` | vector (SVG, PDF, EPS), mockup (white and black t-shirt, tote, mug, frame, phone) | from a logo: vector files and the logo shown on things, for a client's brand package |
 | `poster` | layout (A3 with bleed and the print-shop files, and a 4:5 post), mockup (framed on a wall) | from a picture per poster: a print-ready A3 poster, CMYK PDF and TIFF with a proof, a framed preview for the client, a post |
 | `graphic` | grade (colours matched to the first picture), layout (post and story), posttext | from a set of pictures: posts and stories that look like one series, with the text and the brand kit, and post text |
 | `demo` | screen (zooms, pointer, background), uipop (only with a `<name>_ui.txt` or `ui.txt`), voiceover (only with a `<name>_vo.txt` or `vo.txt`; captions then use its script), captions (optional), posttext, thumb | from a screen recording of software: a finished demo with cards, captions, post text and thumbnails |
