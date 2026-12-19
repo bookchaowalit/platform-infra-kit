@@ -746,11 +746,15 @@ def background_args(bg, look, total, fps, dim, plain):
             bg,
         ], f"[0:v]{zoom}{darken},format=rgb24[bg]"
     info = media_info(bg)
+    from prod_uipop import HDR, TO_SDR, transfer
+
+    # a phone's HDR clip (HLG or PQ) is made SDR first: the graphics are SDR, as most posts are watched
+    sdr = f"{TO_SDR}," if transfer(bg) in HDR else ""
     hold = max(0.0, total - info["duration"])
     pad = f",tpad=stop_mode=clone:stop_duration={hold + 0.1:.3f}" if hold > 0 else ""
     return (
         ["-i", bg],
-        f"[0:v]fps={fps},{cover}{pad},trim=duration={total:.3f},setpts=PTS-STARTPTS{darken},format=rgb24[bg]",
+        f"[0:v]{sdr}fps={fps},{cover}{pad},trim=duration={total:.3f},setpts=PTS-STARTPTS{darken},format=rgb24[bg]",
     )
 
 
@@ -785,6 +789,7 @@ def compose(layer, bg_args, bg_filter, total, dest, audio, lead=0.0):
     ffmpeg(*bg_args, "-i", layer, "-filter_complex",
            f"{bg_filter};[bg][1:v]overlay=0:0:format=auto,format=yuv420p[out]",
            "-map", "[out]", *sound, "-c:v", "libx264", "-crf", "18", "-preset", "medium",
+           "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
            "-t", f"{total:.3f}", "-movflags", "+faststart", dest)  # fmt: skip
 
 
