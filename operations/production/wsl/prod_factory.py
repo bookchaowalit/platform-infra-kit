@@ -346,6 +346,17 @@ def runnable_tools():
     }
 
 
+def paid_tools():
+    """Tools that cost money (prod tools: runs cloud): never a recipe step."""
+    import prod_tools  # noqa: PLC0415
+
+    return {
+        name.removesuffix("-cloud")
+        for name, row in prod_tools.CAPS.items()
+        if row[5] == "cloud"
+    }
+
+
 def text_list(value, what):
     """A list of text from YAML (one text is a list of one)."""
     if value is None:
@@ -415,6 +426,14 @@ def recipe_step(n, raw, tools):
     on = str(raw.get("on", "current"))
     if on not in ("current", "input"):
         raise RecipeError(f"step {n} ({tool}): on: current or input")
+    if (
+        on == "input" and not side
+    ):  # its results would be looked for under the names of the moment
+        raise RecipeError(f"step {n} ({tool}): on: input is for a side step only")
+    if tool in paid_tools():  # each step would start its own CLOUD_MAX from nothing
+        raise RecipeError(
+            f"step {n} ({tool}): a paid cloud tool runs on its own (prod ai {tool}), not in a recipe"
+        )
     once = raw.get("once") or False
     if once is not False and not isinstance(once, str):
         raise RecipeError(f"step {n} ({tool}): once: the name of a step (layout)")
@@ -528,7 +547,7 @@ def recipe():
     name = os.environ.get("FACTORY", "").strip().lower()
     broken = use_recipes()
     for file, why in broken.items():
-        if pathlib.Path(file).stem == name:
+        if pathlib.Path(file).stem == name and name not in BUILT_IN:
             fail(f"recipe {RECIPES / file}: {why}")
     if name not in FACTORIES:
         fail(
@@ -794,12 +813,13 @@ def factory(src, out):
                         twins[first].append(stem)
                 items = {stem: items[stem] for stem in twins}
             cues = {}
-            first_only = step_env(st, steps).get("MATCH", "").strip() == "first"
-            if (
-                len(items) < st["least"]
-                and first_only
-                and not step_env(st, steps).get("LUT")
-            ):  # one picture: nothing to match it to
+            got = step_env(
+                st, steps
+            )  # grade alone still works: a look, or a reference picture
+            alone_ok = tool == "grade" and (
+                got.get("LUT") or got.get("MATCH", "first").strip() != "first"
+            )
+            if len(items) < st["least"] and not alone_ok:  # too few files for this step
                 print(f"\n== {tool}: needs {st['least']} files, left out", flush=True)
                 log.append((tool, 0.0, 0))
                 record.append(

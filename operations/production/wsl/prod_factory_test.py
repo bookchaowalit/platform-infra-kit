@@ -1045,6 +1045,14 @@ steps:
             "ad.yaml": (self.GOOD, "built-in"),
             "Bad Name.yaml": (self.GOOD, "small letters"),
             "list.yaml": (self.GOOD, "taken"),
+            "i.yaml": (
+                "media: image\nsteps: [{tool: layout, makes: a, 'on': input}]",
+                "side step only",
+            ),
+            "p.yaml": (
+                "media: image\nsteps: [{tool: i2v, makes: a}]",
+                "paid cloud tool",
+            ),
             "t.yaml": (
                 "media: video\nsteps: [{tool: tts, makes: a}]",
                 "a factory can run",
@@ -1085,6 +1093,36 @@ steps:
         broken = pf.use_recipes(self.dir)
         self.assertEqual(sorted(broken), ["odd.yaml", "shop.yaml", "shop.yml"])
         self.assertNotIn("shop", pf.FACTORIES)
+
+    def test_a_file_named_like_a_built_in_never_stops_it(self):
+        self.write("short.yaml", self.GOOD)
+        with (
+            mock.patch.object(pf, "RECIPES", self.dir),
+            mock.patch.dict(os.environ, {"FACTORY": "short"}),
+        ):
+            name, _steps = pf.recipe()
+        self.assertEqual(name, "short")
+        self.assertIs(pf.FACTORIES["short"], self.saved["short"])
+
+    def test_least_holds_for_any_step(self):
+        self.write(
+            "pair.yaml",
+            "media: image\nsteps:\n  - {tool: mockup, makes: '{s}_frame.jpg', least: 2}\n",
+        )
+        mine = self.tmp
+        FactoryTest.setUp(self)
+        try:
+            for f in ("talk.mp4", "talk.txt"):
+                (self.src / f).unlink()
+            (self.src / "a.png").write_text("p")
+            with mock.patch.object(pf, "RECIPES", self.dir):
+                tools = FactoryTest.go(self, {"FACTORY": "pair"}, shape="")
+            self.assertNotIn(
+                "mockup", [c[0] for c in tools.calls]
+            )  # one picture: left out
+        finally:
+            FactoryTest.tearDown(self)
+            self.tmp = mine
 
     def test_a_recipe_file_runs(self):
         self.write("shop-square.yaml", self.GOOD)

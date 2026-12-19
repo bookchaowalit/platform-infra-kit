@@ -1355,6 +1355,10 @@ EOF
         tmp="$(ssh "$HOST" "mkdir -p ~/art/recipes/.check && mktemp -d ~/art/recipes/.check/add-XXXXXX")" || exit 1
         [[ "$tmp" =~ ^/[A-Za-z0-9/._-]+$ ]] || { echo "could not make a folder on WSL" >&2; exit 1; }
         rsync -a "$f" "$HOST:$tmp/$base" || exit 1
+        other="${base%.*}.yaml"; [ "$other" = "$base" ] && other="${base%.*}.yml"
+        if ssh "$HOST" "test -e ~/art/recipes/$other"; then  # shop.yaml and shop.yml: neither would run
+          ssh "$HOST" "rm -rf $tmp"; echo "a recipe ${base%.*} is already there as $other: prod recipe rm ${base%.*} first" >&2; exit 1
+        fi
         if ssh "$HOST" "cd ~/.local/share/prod && python3 prod_factory.py check $tmp/$base"; then
           ssh "$HOST" "mv $tmp/$base ~/art/recipes/$base && rmdir $tmp" \
             && echo "kept on WSL; run it: prod factory ${base%.*} <project> (prod factory list shows it)"
