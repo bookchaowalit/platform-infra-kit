@@ -130,9 +130,13 @@ class Page:
     def wrap(self, text, face, maxw):
         return self.fonts.pl.wrap(text, face, maxw) or [""]
 
+    def head_lines(self, s, head, colw):
+        return self.wrap(s["name"], head, colw) if s["name"] else []
+
     def section_height(self, s, colw):
         head, name, desc = self.face(40, True), self.face(30, True), self.face(24)
-        h = head.size * 1.5 + 14 * self.u
+        hl = len(self.head_lines(s, head, colw))
+        h = head.size * (1.5 + 1.2 * max(0, hl - 1)) + 14 * self.u
         price_w = (
             max((name.width(it["price"]) for it in s["items"]), default=0) + 24 * self.u
         )
@@ -144,11 +148,17 @@ class Page:
 
     def draw_section(self, d, s, x, y, colw):
         head, name, desc = self.face(40, True), self.face(30, True), self.face(24)
-        if s["name"]:
-            head.draw(d, x, y + head.size, s["name"], (*self.accent, 255))
-            d.line((x, y + head.size * 1.38, x + colw, y + head.size * 1.38),
-                   fill=(*self.t["rule"], 255), width=max(1, round(2 * self.u)))  # fmt: skip
-        y += head.size * 1.5 + 14 * self.u
+        hl = self.head_lines(s, head, colw)  # a long heading wraps inside its column
+        for i, line in enumerate(hl):
+            head.draw(d, x, y + head.size * (1.0 + 1.2 * i), line, (*self.accent, 255))
+        if hl:
+            rule_y = y + head.size * (1.38 + 1.2 * (len(hl) - 1))
+            d.line(
+                (x, rule_y, x + colw, rule_y),
+                fill=(*self.t["rule"], 255),
+                width=max(1, round(2 * self.u)),
+            )
+        y += head.size * (1.5 + 1.2 * max(0, len(hl) - 1)) + 14 * self.u
         price_w = (
             max((name.width(it["price"]) for it in s["items"]), default=0) + 24 * self.u
         )
@@ -319,12 +329,24 @@ def render(
     from PIL import Image, ImageDraw
 
     W, H = size
-    for k in (1.0, 0.94, 0.88, 0.82, 0.76, 0.7, 0.64):
-        page = Page(W, H, margin, fonts, theme, accent, base_u * k)
-        done = paginate(page, title, sub, sections, notes, pictures, columns)
+    done = None
+    # with the pictures first; when the band leaves the first section no room even with small
+    # type, the same page without the band
+    for band in [pictures, []] if pictures else [[]]:
+        for k in (1.0, 0.94, 0.88, 0.82, 0.76, 0.7, 0.64):
+            page = Page(W, H, margin, fonts, theme, accent, base_u * k)
+            done = paginate(page, title, sub, sections, notes, band, columns)
+            if done:
+                break
         if done:
+            if pictures and not band:
+                print(
+                    f"{W}x{H}: the first section needs the whole page; the pictures are left out",
+                    flush=True,
+                )
+            pictures = band
             break
-    else:
+    if not done:
         fail(
             "a section is too long for one page even with small type; split it in two sections"
         )
