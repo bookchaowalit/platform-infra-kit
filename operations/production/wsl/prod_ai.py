@@ -1272,8 +1272,9 @@ def _clean_audio(f, dest, pre, lufs, gate, lower):
     if level is None:
         sys.exit(f"{f.name}: no sound to measure")
     chain, note = [pre] if pre else [], ""
-    if lufs is not None and level < SILENT:  # bringing silence up 60 dB is only noise
-        lufs, note = None, f", {level:.0f} LUFS: silent, left as it is"
+    # bringing silence up 60 dB is only noise: no gain then, but the limiter still holds
+    # the peaks (a clip under 0.4 s reads as silent and can still be loud)
+    silent = lufs is not None and level < SILENT
     if gate:  # what is 16 dB below the speech level (pauses) drops by up to 20 dB
         thr = 10 ** ((level - 16) / 20)
         chain.append(
@@ -1281,10 +1282,14 @@ def _clean_audio(f, dest, pre, lufs, gate, lower):
         )
     if lufs is not None:
         chain += [
-            f"volume={lufs - level:.2f}dB",
+            f"volume={0.0 if silent else lufs - level:.2f}dB",
             f"aresample=192000,alimiter=limit={0.871 * 10 ** (-lower / 20):.4f}:level=false,aresample=48000",
         ]
-        note = f", {level:.0f} -> {lufs:.0f} LUFS"
+        note = (
+            f", {level:.0f} LUFS: silent, not brought up"
+            if silent
+            else f", {level:.0f} -> {lufs:.0f} LUFS"
+        )
     chain = ",".join(chain) or "anull"  # nothing to change: the sound as it is
     cmd = [
         "ffmpeg",
