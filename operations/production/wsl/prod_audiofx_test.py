@@ -49,16 +49,28 @@ class MixTest(unittest.TestCase):
         t = fx.parse_mix(
             "v.wav | role=voice\nm.mp3 | role=music | loop\nfx.wav | start=2"
         )
-        g = fx.mix_graph(t, [10.0, 3.0, 1.0], 10.0, 10)
-        self.assertIn("sidechaincompress", g)
+        g = fx.mix_graph(t, [10.0, 3.0, 1.0], 10.0)
         self.assertIn("aloop=loop=-1", g)
         self.assertIn("adelay=2000|2000", g)
-        self.assertTrue(g.endswith("amix=inputs=3:normalize=0:duration=longest[mix]"))
+        for bus in ("[voice]", "[music]", "[fx]"):
+            self.assertIn(bus, g)
 
-    def test_no_ducking_without_voice(self):
-        g = fx.mix_graph(fx.parse_mix("m.mp3 | role=music"), [5.0], 5.0, 10)
-        self.assertNotIn("sidechain", g)
-        self.assertTrue(g.endswith("[mus]anull[mix]"))
+    def test_a_cut_past_the_end_stops_there(self):
+        (t,) = fx.parse_mix("a.wav | cut=0-3 | fadeout=1")
+        self.assertEqual(fx.own_length(t, 1.0), 1.0)
+        g = fx.mix_graph([t], [1.0], 1.0)
+        self.assertIn("atrim=0.000:1.000", g)
+        self.assertIn("afade=t=out:st=0.500:d=0.500", g)
+
+    @unittest.skipUnless(HAVE_NP, "numpy is not installed")
+    def test_ducking_is_the_set_amount(self):
+        sr = 1000 * 50  # 50 frames of 20 ms a second at this rate
+        voice = np.zeros((sr * 6, 2), np.float32)
+        voice[sr * 2 : sr * 4] = 0.3  # speech from 2 s to 4 s
+        for duck in (1, 10, 30):
+            gain = fx.duck_gain(voice, duck, sr)
+            self.assertAlmostEqual(20 * np.log10(gain[sr * 3]), -duck, places=1)
+            self.assertAlmostEqual(gain[sr // 2], 1.0, places=3)
 
 
 class EqTest(unittest.TestCase):
@@ -231,6 +243,9 @@ class MidiTest(unittest.TestCase):
         self.assertEqual(
             md.quantize([(0.13, 0.2, 60, 90)], 120, 16), [(0.125, 0.25, 60, 90)]
         )
+        # two quick notes on one step: the second moves on, the first ends where it starts
+        q = md.quantize([(0.0, 0.08, 60, 90), (0.09, 0.2, 62, 90)], 120, 8)
+        self.assertEqual([(s, n) for s, n, _m, _v in q], [(0.0, 0.25), (0.25, 0.25)])
 
     @unittest.skipUnless(HAVE_NP, "numpy is not installed")
     def test_hearing_a_melody(self):

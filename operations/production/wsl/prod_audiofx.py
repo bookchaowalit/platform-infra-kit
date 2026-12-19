@@ -71,7 +71,7 @@ def level_chain(level, target, peak=None):
         gain = 0.0 if peak is None else -1.0 - peak
     else:
         gain = target - level
-    return f"volume={gain:.2f}dB,aresample=192000,alimiter=limit={LIMIT}:level=false,aresample={SR}"
+    return f"volume={gain:.2f}dB,aresample=192000,alimiter=limit={LIMIT}:level=false:latency=1,aresample={SR}"
 
 
 def has_video(f):
@@ -107,6 +107,14 @@ def apply(f, chain, dest):
         run(
             "-i", f, "-map", "0:a:0", "-af", chain, "-ar", SR, "-c:a", "pcm_s24le", dest
         )
+
+
+def read_stereo(path):
+    import numpy as np
+
+    raw = subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-i", str(path), "-ac", "2",
+                          "-ar", str(SR), "-f", "f32le", "-"], check=True, capture_output=True).stdout  # fmt: skip
+    return np.frombuffer(raw, np.float32).reshape(-1, 2).copy()
 
 
 def mp3(wav, dest):
@@ -224,19 +232,36 @@ def duration(path):
     out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
                          check=True, capture_output=True, text=True).stdout.strip()  # fmt: skip
     try:
-        return float(out)
+        if float(out) > 0:
+            return float(out)
     except ValueError:
+        pass
+    err = subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-i", str(path), "-map", "0:a:0?", "-map", "0:v:0?",
+                          "-f", "null", "-"], capture_output=True, text=True, check=False).stderr  # fmt: skip
+    found = re.findall(r"time=(\d+):(\d+):(\d+(?:\.\d+)?)", err)
+    if not found:
         return 0.0
+    h, m, sec = found[-1]
+    return int(h) * 3600 + int(m) * 60 + float(sec)
 
 
-def mix_graph(tracks, lengths, total, duck_db):
-    """ffmpeg graph over inputs 0..n-1 ending in [mix]."""
+def own_length(t, length):
+    """Seconds a track plays before its start and loop: a cut past the file's end stops there."""
+    if t["cut"]:
+        return max(0.0, min(t["cut"][1], length) - t["cut"][0])
+    return length
+
+
+def mix_graph(tracks, lengths, total):
+    """ffmpeg graph over inputs 0..n-1 ending in one bus per role present: [voice], [music], [fx]."""
     g, groups = [], {"voice": [], "music": [], "fx": []}
     for i, t in enumerate(tracks):
         steps = [f"aformat=sample_rates={SR}:channel_layouts=stereo"]
+        own = own_length(t, lengths[i])
         if t["cut"]:
-            steps.append(f"atrim={t['cut'][0]:.3f}:{t['cut'][1]:.3f},asetpts=N/SR/TB")
-        own = (t["cut"][1] - t["cut"][0]) if t["cut"] else lengths[i]
+            steps.append(
+                f"atrim={t['cut'][0]:.3f}:{t['cut'][0] + own:.3f},asetpts=N/SR/TB"
+            )
         if t["loop"]:
             steps.append("aloop=loop=-1:size=2147483647")
             own = max(0.0, total - t["start"])
@@ -245,7 +270,7 @@ def mix_graph(tracks, lengths, total, duck_db):
         steps.append(
             f"volume={t['gain']:.2f}dB,pan=stereo|c0={left:.3f}*c0|c1={right:.3f}*c1"
         )
-        if t["fadein"] > 0:
+        if t["fadein"] > 0 and own > 0:
             steps.append(f"afade=t=in:st=0:d={min(t['fadein'], own / 2):.3f}")
         if t["fadeout"] > 0 and own > 0:
             d = min(t["fadeout"], own / 2)
@@ -256,37 +281,48 @@ def mix_graph(tracks, lengths, total, duck_db):
         steps.append(f"apad,atrim=0:{total:.3f}")
         g.append(f"[{i}:a:0]{','.join(steps)}[t{i}]")
         groups[t["role"]].append(f"[t{i}]")
-
-    def bus(name, labels):
+    for role, labels in groups.items():
         if len(labels) == 1:
-            g.append(f"{labels[0]}anull[{name}]")
-        else:
+            g.append(f"{labels[0]}anull[{role}]")
+        elif labels:
             g.append(
-                f"{''.join(labels)}amix=inputs={len(labels)}:normalize=0:duration=longest[{name}]"
+                f"{''.join(labels)}amix=inputs={len(labels)}:normalize=0:duration=longest[{role}]"
             )
-        return f"[{name}]"
-
-    final = []
-    voice = bus("vox", groups["voice"]) if groups["voice"] else None
-    music = bus("mus", groups["music"]) if groups["music"] else None
-    if voice and music and duck_db > 0:
-        g.append(f"{voice}asplit=2[vox1][key]")
-        ratio = min(20.0, max(2.0, 10 ** (duck_db / 20)))  # ffmpeg takes 1-20
-        g.append(
-            f"{music}[key]sidechaincompress=threshold=0.02:ratio={ratio:.1f}:attack=30:release=450:makeup=1[ducked]"
-        )
-        final += ["[vox1]", "[ducked]"]
-    else:
-        final += [x for x in (voice, music) if x]
-    if groups["fx"]:
-        final.append(bus("fxb", groups["fx"]))
-    if len(final) == 1:
-        g.append(f"{final[0]}anull[mix]")
-    else:
-        g.append(
-            f"{''.join(final)}amix=inputs={len(final)}:normalize=0:duration=longest[mix]"
-        )
     return ";".join(g)
+
+
+def duck_gain(voice, duck_db, sr=SR):
+    """Per-sample gain (1 = untouched) that dips `duck_db` dB wherever the voice speaks:
+    speech found in 20 ms frames, held 300 ms, eased in over 30 ms and out over 450 ms."""
+    import numpy as np
+
+    n = len(voice)
+    hop = sr // 50
+    frames = max(1, n // hop)
+    mono = np.abs(voice[: frames * hop]).reshape(frames, hop, -1).mean(axis=2)
+    rms = np.sqrt((mono**2).mean(axis=1)) + 1e-9
+    db = 20 * np.log10(rms)
+    threshold = max(-50.0, float(np.percentile(db, 95)) - 30)
+    active = (db > threshold).astype(np.float32)
+    hold = 15  # frames of 20 ms
+    held = active.copy()
+    last = -10_000
+    for i in range(frames):
+        if active[i]:
+            last = i
+        elif i - last <= hold:
+            held[i] = 1
+    env = np.zeros(frames, np.float32)
+    up, down = (
+        1 - math.exp(-1 / 1.5),
+        1 - math.exp(-1 / 22.5),
+    )  # 30 ms and 450 ms in 20 ms frames
+    v = 0.0
+    for i in range(frames):
+        v += (held[i] - v) * (up if held[i] > v else down)
+        env[i] = v
+    per = np.interp(np.arange(n) / hop, np.arange(frames) + 0.5, env).astype(np.float32)
+    return 10 ** (-duck_db * per / 20)
 
 
 def mix(src, out):
@@ -327,17 +363,35 @@ def mix(src, out):
         paths.append(p)
     lengths = [duration(p) for p in paths]
     ends = [
-        t["start"] + ((t["cut"][1] - t["cut"][0]) if t["cut"] else n)
-        for t, n in zip(tracks, lengths)
-        if not t["loop"]
+        t["start"] + own_length(t, n) for t, n in zip(tracks, lengths) if not t["loop"]
     ]
     total = max(ends) if ends else max(lengths)
     t0 = time.time()
-    graph = mix_graph(tracks, lengths, total, duck)
+    graph = mix_graph(tracks, lengths, total)
+    roles = [r for r in ("voice", "music", "fx") if any(t["role"] == r for t in tracks)]
     args = [a for p in paths for a in ("-i", p)]
+    import numpy as np
+
     with tempfile.TemporaryDirectory() as tmp:
+        maps = []
+        for r in roles:
+            maps += [
+                "-map",
+                f"[{r}]",
+                "-c:a",
+                "pcm_f32le",
+                str(pathlib.Path(tmp) / f"{r}.wav"),
+            ]
+        run(*args, "-filter_complex", graph, *maps)
+        buses = {r: read_stereo(pathlib.Path(tmp) / f"{r}.wav") for r in roles}
+        n = max(len(b) for b in buses.values())
+        buses = {r: np.pad(b, ((0, n - len(b)), (0, 0))) for r, b in buses.items()}
+        if duck > 0 and "voice" in buses and "music" in buses:
+            buses["music"] *= duck_gain(buses["voice"], duck)[:, None]
+        total_mix = sum(buses.values())
         raw = pathlib.Path(tmp) / "mix.wav"
-        run(*args, "-filter_complex", graph, "-map", "[mix]", "-c:a", "pcm_f32le", raw)
+        run("-f", "f32le", "-ar", SR, "-ac", 2, "-i", "-", "-c:a", "pcm_f32le", raw,
+            data=total_mix.astype(np.float32).tobytes())  # fmt: skip
         before = stats(raw)
         run(
             "-i",
@@ -560,7 +614,7 @@ def eq(src, out):
         apply(
             f,
             chain
-            + f",aresample=192000,alimiter=limit={LIMIT}:level=false,aresample={SR}",
+            + f",aresample=192000,alimiter=limit={LIMIT}:level=false:latency=1,aresample={SR}",
             dest,
         )
         spectrum_png(
@@ -903,7 +957,7 @@ def foley(src, out):
                      f"adelay={ms}|{ms}[c{i}]")  # fmt: skip
             labels.append(f"[c{i}]")
         g.append(f"[base]{''.join(labels)}amix=inputs={len(labels) + 1}:normalize=0:duration=first,"
-                 f"alimiter=limit={LIMIT}:level=false[a]")  # fmt: skip
+                 f"alimiter=limit={LIMIT}:level=false:latency=1[a]")  # fmt: skip
         dest = out / f"{f.stem}_foley{video_suffix(f)}"
         args = [a for n in names for a in ("-i", project / n)]
         run("-i", f, *args, "-filter_complex", ";".join(g), "-map", "0:v:0", "-map", "[a]", "-c:v", "copy",

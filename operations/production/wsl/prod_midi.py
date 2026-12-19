@@ -313,12 +313,20 @@ def to_notes(f0, level, hop_s, min_len=0.07):
 
 
 def quantize(notes, bpm, steps=16):
+    """Starts and ends on the grid; a melody stays one note at a time (two notes that would
+    land on one step go to the next step, and a note ends where the next begins)."""
     grid = 60.0 / bpm * 4 / steps
-    out = []
-    for start, length, m, v in notes:
+    starts, ends = [], []
+    for start, length, _m, _v in sorted(notes):
         a = round(start / grid) * grid
-        b = max(a + grid, round((start + length) / grid) * grid)
-        out.append((a, b - a, m, v))
+        if starts and a <= starts[-1] + 1e-9:
+            a = starts[-1] + grid
+        starts.append(a)
+        ends.append(max(a + grid, round((start + length) / grid) * grid))
+    out = []
+    for i, (_s, _l, m, v) in enumerate(sorted(notes)):
+        b = min(ends[i], starts[i + 1]) if i + 1 < len(starts) else ends[i]
+        out.append((round(starts[i], 6), round(b - starts[i], 6), m, v))
     return out
 
 
