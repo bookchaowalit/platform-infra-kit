@@ -296,6 +296,8 @@ class Scene:
         self.settle = {"title": 0.9, "words": self.d - OUT - 0.05, "number": 1.6,
                        "price": 1.4, "lower": 0.9, "cta": None, "logo": 1.3}[self.kind]  # fmt: skip
         self.at = spec["at"]
+        self._shift = None
+        self._rows = None
         self.count = clamp(self.d - OUT - 0.35, 0.3, 1.2)  # a short scene counts faster
         if self.kind == "number":
             self.settle = min(self.d - OUT, 0.15 + self.count + 0.35)
@@ -307,15 +309,42 @@ class Scene:
         """True when this frame looks like the one before (no need to draw it again)."""
         return self.settle is not None and self.settle <= t < self.d - OUT
 
+    def inside(self):
+        """How far to move the scene up or down so it stays in the frame: measured once,
+        at rest, so the whole scene moves together (no jumps while it animates)."""
+        from PIL import Image
+
+        if self._shift is None:
+            # twice as tall: a part below the frame is measured too (top parts start inside)
+            layer = Image.new("RGBA", (self.look.W, self.look.H * 2), (0, 0, 0, 0))
+            getattr(self, "draw_" + self.kind)(layer, max(0.0, self.d - OUT - 0.01))
+            box = layer.getchannel("A").getbbox()
+            edge = self.look.H * 0.04
+            self._shift = 0.0
+            if box and box[3] > self.look.H - edge:
+                self._shift = (self.look.H - edge) - box[3]
+            if box and box[1] + self._shift < edge:
+                self._shift = edge - box[1]
+        return self._shift
+
     def draw(self, frame, t):
         from PIL import Image
 
-        layer = Image.new("RGBA", frame.size, (0, 0, 0, 0))
+        shift = self.inside()
+        # a scene moved up is drawn on a taller canvas, so the part below the frame comes along
+        layer = Image.new(
+            "RGBA", (frame.width, frame.height * (2 if shift < 0 else 1)), (0, 0, 0, 0)
+        )
         getattr(self, "draw_" + self.kind)(layer, t)
         leave = in_cubic((t - (self.d - OUT)) / OUT)
+        move = leave * self.look.H * 0.04 - shift
+        if abs(move) > 0.01:
+            layer = layer.transform(
+                layer.size, Image.AFFINE, (1, 0, 0, 0, 1, move), Image.BILINEAR
+            )
+        if layer.height != frame.height:
+            layer = layer.crop((0, 0, frame.width, frame.height))
         if leave > 0:
-            layer = layer.transform(layer.size, Image.AFFINE,
-                                    (1, 0, 0, 0, 1, leave * self.look.H * 0.04), Image.BILINEAR)  # fmt: skip
             layer.putalpha(layer.getchannel("A").point(lambda v: int(v * (1 - leave))))
         frame.alpha_composite(layer)
 
@@ -344,23 +373,59 @@ class Scene:
             reveal(f, s, L.W / 2, y, (t - 0.3 - 0.12 * i) / 0.5)
             y += s.height
 
+    def word_rows(self):
+        """Where each word sits: up to 4 short words one under another, more words in
+        rows across; the size shrinks until they all fit (kept after the first frame)."""
+        if self._rows is None:
+            L = self.look
+            words = self.parts if len(self.parts) > 1 else self.parts[0].split()
+            size, maxw, maxh = int(L.unit * 0.17), L.W * 0.84, L.H * 0.8
+            while True:
+                sprites = [L.text(w, size, L.accent if i % 2 else L.ink, most=1)
+                           for i, w in enumerate(words)]  # fmt: skip
+                gap = size * 0.25
+                if len(words) <= 4:
+                    rows = [[i] for i in range(len(words))]
+                else:
+                    rows, width = [[]], 0.0
+                    for i, s in enumerate(sprites):
+                        if rows[-1] and width + gap + s.width > maxw:
+                            rows.append([])
+                            width = 0.0
+                        width += (gap if rows[-1] else 0) + s.width
+                        rows[-1].append(i)
+                heights = [max(sprites[i].height for i in r) for r in rows]
+                if sum(heights) <= maxh or size < 30:
+                    break
+                size = int(size * 0.85)
+            y = self.cy - sum(heights) / 2
+            places = [None] * len(words)
+            for r, h in zip(rows, heights, strict=True):
+                width = sum(sprites[i].width for i in r) + gap * (len(r) - 1)
+                x = L.W / 2 - width / 2
+                for i in r:
+                    places[i] = (x + sprites[i].width / 2, y + h / 2)
+                    x += sprites[i].width + gap
+                y += h
+            self._rows = (sprites, places)
+        return self._rows
+
     def draw_words(self, f, t):
-        L = self.look
-        words = self.parts if len(self.parts) > 1 else self.parts[0].split()
-        step = min(0.45, max(0.15, (self.d - OUT - 0.6) / max(1, len(words))))
-        sprites = [L.text(w, int(L.unit * 0.17), L.accent if i % 2 else L.ink, most=1)
-                   for i, w in enumerate(words)]  # fmt: skip
-        gap = L.unit * 0.01
-        total = sum(s.height for s in sprites) + gap * (len(sprites) - 1)
-        y = self.cy - total / 2
-        for i, s in enumerate(sprites):
+        sprites, places = self.word_rows()
+        step = min(
+            0.45, max(0.02, (self.d - OUT - 0.45) / max(1, len(sprites)))
+        )  # all in before it leaves
+        for i, (s, (x, y)) in enumerate(zip(sprites, places, strict=True)):
             local = t - i * step
             if local > 0:
-                sc = 0.55 + 0.45 * spring(local)
                 put(
-                    f, s, L.W / 2, y + s.height / 2, scale=sc, alpha=clamp(local / 0.12)
+                    f,
+                    s,
+                    x,
+                    y,
+                    scale=0.55 + 0.45 * spring(local),
+                    alpha=clamp(local / 0.12),
                 )
-            y += s.height + gap
 
     def draw_number(self, f, t):
         from PIL import Image, ImageDraw
@@ -401,7 +466,7 @@ class Scene:
                 label,
                 L.W / 2,
                 y + r + L.unit * 0.04 + label.height / 2,
-                alpha=clamp((t - 0.9) / 0.3),
+                alpha=clamp((t - min(0.9, self.count * 0.6)) / 0.25),
             )
 
     def draw_price(self, f, t):
@@ -786,8 +851,11 @@ def mograph(src, out):
         fail(
             "a logo scene needs a brand kit with a logo (prod brand <name> logo.png) or text"
         )
-    media = sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in PICTURE | VIDEO
-                   and not p.stem.endswith(("_mograph", "_check")) and p.stem != "mograph")  # fmt: skip
+    if src.is_file() and src.suffix.lower() in PICTURE | VIDEO:
+        media = [src]  # one file named: that one only
+    else:
+        media = sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in PICTURE | VIDEO
+                       and not p.stem.endswith(("_mograph", "_check")) and p.stem != "mograph")  # fmt: skip
     stems = {}
     for p in media:  # sale.jpg and sale.mp4 would both write sale_mograph.mp4
         stems.setdefault(p.stem, []).append(p.name)
