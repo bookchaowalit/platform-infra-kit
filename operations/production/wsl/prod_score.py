@@ -80,6 +80,7 @@ TOOL_HELPERS = {
     "mockup": ("_sheet",),
     "footage": ("_sheet",),
     "animate": ("_sheet",),  # sprite sheet
+    "mograph": ("_alpha",),  # the transparent layer for Final Cut Pro, not a post
 }
 HELPER_FILES = {"product": {"product.jpg"}}  # prod ai product's compare sheet
 LIMIT = {"picture": 24, "video": 6, "sound": 8}
@@ -94,7 +95,7 @@ PREVIEW_TOOLS = {"model3d", "rig"}
 # a black frame), not lost detail, so clipping is measured but not marked down.
 # Any other job (a `social` job of a designed graphic) can say so with DESIGN=1;
 # `social` of a photo keeps the check.
-DESIGN_TOOLS = {"layout", "mockup", "vector", "lineart", "print"}
+DESIGN_TOOLS = {"layout", "mockup", "vector", "lineart", "print", "mograph"}
 QUALITY_Q = "Is this a high-quality, professional-looking picture?"
 FRAMING_Q = "Is the main subject clear and well framed?"
 THAI = re.compile(r"[\u0e00-\u0e7f]")
