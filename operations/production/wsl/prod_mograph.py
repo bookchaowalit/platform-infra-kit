@@ -27,7 +27,8 @@ Without mograph.txt, TITLE ('headline|sub'), PRICE ('new|old'), CTA ('button|lin
 make the scenes, then the logo when the brand kit has one.
 
 Behind the graphics: each pushed picture (a slow zoom) or video (its own sound kept;
-held on its last frame when shorter) gets its own <name>_mograph.mp4, dimmed by DIM;
+held on its last frame when shorter, kept whole when longer: the graphics end first)
+gets its own <name>_mograph.mp4, dimmed by DIM;
 with none, one mograph.mp4 on BG.
 
 Settings:
@@ -789,7 +790,7 @@ def compose(layer, bg_args, bg_filter, total, dest, audio, lead=0.0):
         else []
     )  # fmt: skip
     ffmpeg(*bg_args, "-i", layer, "-filter_complex",
-           f"{bg_filter};[bg][1:v]overlay=0:0:format=auto,format=yuv420p[out]",
+           f"{bg_filter};[bg][1:v]overlay=0:0:format=auto:eof_action=pass,format=yuv420p[out]",
            "-map", "[out]", *sound, "-c:v", "libx264", "-crf", "18", "-preset", "medium",
            "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
            "-t", f"{total:.3f}", "-movflags", "+faststart", dest)  # fmt: skip
@@ -929,14 +930,16 @@ def mograph(src, out):
         if media:
             for m in media:
                 bg = still_picture(m, tmp) if m.suffix.lower() in PICTURE else m
-                args, filt = background_args(bg, look, total, fps, dim, 0)
                 info = (
                     media_info(m)
                     if m.suffix.lower() in VIDEO
-                    else {"audio": False, "lead": 0.0}
+                    else {"audio": False, "lead": 0.0, "duration": 0.0}
                 )
+                # a longer video keeps its length: the graphics end, the video goes on
+                length = max(total, info["duration"])
+                args, filt = background_args(bg, look, length, fps, dim, 0)
                 dest = out / f"{m.stem}_mograph.mp4"
-                compose(layer, args, filt, total, dest, info["audio"], info["lead"])
+                compose(layer, args, filt, length, dest, info["audio"], info["lead"])
                 results.append(dest)
         else:
             if plain is None:

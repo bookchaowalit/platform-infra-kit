@@ -1104,7 +1104,7 @@ out. `VOICE`, `SPEED`, `SEED` as `prod tts`.
     the accent colour. `BG=#101820` gives a plain colour.
   - Each pushed picture (slow zoom) or video gets its own `<name>_mograph.mp4`, dimmed by
     `DIM=0.35`. A video keeps its sound, and holds its last frame when it is shorter than
-    the scenes.
+    the scenes. A longer video keeps its whole length, and the graphics end first.
 - **Look:** the brand kit gives the font, the accent colour and the logo (`BRAND=`); Thai
   falls back to Kanit. `ACCENT=#FFC83D` and `INK=#FFFFFF` override the colours.
   `ASPECT=9:16`, `1:1`, `4:5` or `16:9`, and `FPS=30`. `AT=top` puts every scene in
