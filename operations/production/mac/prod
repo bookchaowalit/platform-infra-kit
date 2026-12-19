@@ -1352,13 +1352,14 @@ EOF
         [ -f "$f" ] || { echo "usage: prod recipe add <file.yaml>" >&2; exit 2; }
         base="$(basename "$f")"
         [[ "$base" =~ ^[a-z0-9][a-z0-9-]*\.ya?ml$ ]] || { echo "name the file with small letters, digits and - (shop-launch.yaml)" >&2; exit 2; }
-        ssh "$HOST" "mkdir -p ~/art/recipes/.check" || exit 1
-        rsync -a "$f" "$HOST:art/recipes/.check/$base" || exit 1
-        if ssh "$HOST" "cd ~/.local/share/prod && python3 prod_factory.py check ~/art/recipes/.check/$base"; then
-          ssh "$HOST" "mv ~/art/recipes/.check/$base ~/art/recipes/$base" \
+        tmp="$(ssh "$HOST" "mkdir -p ~/art/recipes/.check && mktemp -d ~/art/recipes/.check/add-XXXXXX")" || exit 1
+        [[ "$tmp" =~ ^/[A-Za-z0-9/._-]+$ ]] || { echo "could not make a folder on WSL" >&2; exit 1; }
+        rsync -a "$f" "$HOST:$tmp/$base" || exit 1
+        if ssh "$HOST" "cd ~/.local/share/prod && python3 prod_factory.py check $tmp/$base"; then
+          ssh "$HOST" "mv $tmp/$base ~/art/recipes/$base && rmdir $tmp" \
             && echo "kept on WSL; run it: prod factory ${base%.*} <project> (prod factory list shows it)"
         else
-          ssh "$HOST" "rm -f ~/art/recipes/.check/$base"; exit 1
+          ssh "$HOST" "rm -rf $tmp"; exit 1
         fi ;;
       rm)
         [[ "${2:-}" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "usage: prod recipe rm <name>" >&2; exit 2; }

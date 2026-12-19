@@ -1030,7 +1030,7 @@ steps:
         cases = {
             "x.yaml": (
                 "media: image\nsteps: [{tool: nosuch, makes: a}]",
-                "not a prod ai tool",
+                "a factory can run",
             ),
             "y.yaml": ("media: image\nsteps: [{tool: layout}]", "says what it makes"),
             "z.yaml": (
@@ -1044,6 +1044,23 @@ steps:
             ),
             "ad.yaml": (self.GOOD, "built-in"),
             "Bad Name.yaml": (self.GOOD, "small letters"),
+            "list.yaml": (self.GOOD, "taken"),
+            "t.yaml": (
+                "media: video\nsteps: [{tool: tts, makes: a}]",
+                "a factory can run",
+            ),
+            "m.yaml": (
+                "media: image\nsteps: [{tool: layout, makes: [a]}]",
+                "makes is one text",
+            ),
+            "e.yaml": (
+                "media: image\nsteps: [{tool: layout, makes: a, env: [A=B]}]",
+                "a mapping",
+            ),
+            "o.yaml": (
+                "media: image\nsteps: [{tool: mockup, makes: a, env: {ON: frame}}]",
+                "in quotes",
+            ),
         }
         for file, (text, why) in cases.items():
             with self.assertRaises(ValueError) as e:
@@ -1056,6 +1073,18 @@ steps:
         broken = pf.use_recipes(self.dir)
         self.assertIn("shop-square", pf.FACTORIES)
         self.assertIn("broken.yaml", broken)
+
+    def test_one_bad_file_never_stops_the_list_and_two_files_for_a_name_are_refused(
+        self,
+    ):
+        self.write(
+            "odd.yaml", "media: image\nsteps: [{tool: layout, makes: a, env: [A=B]}]"
+        )
+        self.write("shop.yaml", self.GOOD)
+        self.write("shop.yml", self.GOOD)
+        broken = pf.use_recipes(self.dir)
+        self.assertEqual(sorted(broken), ["odd.yaml", "shop.yaml", "shop.yml"])
+        self.assertNotIn("shop", pf.FACTORIES)
 
     def test_a_recipe_file_runs(self):
         self.write("shop-square.yaml", self.GOOD)

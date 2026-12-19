@@ -331,95 +331,158 @@ RECIPES = (
 RECIPE_KEYS = {"media", "does", "takes", "steps", "requires", "refuse", "most", "print"}
 STEP_KEYS = {"tool", "makes", "side", "on", "keep", "env", "optional", "note", "needs", "follows",
              "least", "once", "share", "carry", "gather"}  # fmt: skip
+RESERVED = {"list", "check"}  # words of prod factory itself
+
+
+class RecipeError(ValueError):
+    """What is wrong with a recipe file, in words for its writer."""
+
+
+def runnable_tools():
+    """The tools prod_ai.py runs (a factory step calls prod_ai.py <tool>)."""
+    text = pathlib.Path(__file__).with_name("prod_ai.py").read_text(encoding="utf-8")
+    return set(re.findall(r'^    "([a-z0-9-]+)": lambda', text, re.MULTILINE)) - {
+        "factory"
+    }
+
+
+def text_list(value, what):
+    """A list of text from YAML (one text is a list of one)."""
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, list) and all(isinstance(x, str) for x in value):
+        return value
+    raise RecipeError(f"{what}: text, or a list of text")
+
+
+def settings_of(value, what):
+    """KEY: value settings from YAML; a key YAML reads as true/false (ON, YES) must be quoted."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise RecipeError(f"{what}: a mapping, e.g. {{SIZE: square}}")
+    out = {}
+    for k, v in value.items():
+        if isinstance(k, bool):
+            raise RecipeError(
+                f"{what}: put a key like ON or YES in quotes ('ON': frame): YAML reads it as {k}"
+            )
+        if isinstance(v, bool):
+            v = "1" if v else "0"
+        out[str(k)] = str(v)
+    return out
+
+
+def recipe_step(n, raw, tools):
+    """One step of a recipe file, checked."""
+    if not isinstance(raw, dict):
+        raise RecipeError(f"step {n}: a mapping (tool:, makes: ...)")
+    raw = {
+        ("on" if k is True else str(k)): v for k, v in raw.items()
+    }  # YAML reads on: as true
+    bad = sorted(set(raw) - STEP_KEYS)
+    if bad:
+        raise RecipeError(
+            f"step {n}: unknown key {', '.join(bad)} (keys: {', '.join(sorted(STEP_KEYS))})"
+        )
+    tool = raw.get("tool")
+    if tool not in tools:
+        raise RecipeError(
+            f"step {n}: tool {tool!r} is not one a factory can run (prod ai <tool>)"
+        )
+    side = bool(raw.get("side", False))
+    makes = raw.get("makes")
+    if makes is not None and not isinstance(makes, str):
+        raise RecipeError(f"step {n} ({tool}): makes is one text ({{s}}_name.mp4)")
+    if not side and not makes:
+        raise RecipeError(
+            f"step {n} ({tool}): a main step says what it makes ({{s}}_name.mp4)"
+        )
+    keep = text_list(raw.get("keep"), f"step {n} ({tool}) keep")
+    if side and not keep:
+        raise RecipeError(f"step {n} ({tool}): a side step says what to keep")
+    needs = raw.get("needs")
+    if needs is not None and not (
+        isinstance(needs, list)
+        and len(needs) == 2
+        and all(isinstance(x, str) for x in needs)
+    ):
+        raise RecipeError(
+            f"step {n} ({tool}): needs: [suffix, shared file], e.g. [_ui.txt, ui.txt]"
+        )
+    on = str(raw.get("on", "current"))
+    if on not in ("current", "input"):
+        raise RecipeError(f"step {n} ({tool}): on: current or input")
+    once = raw.get("once") or False
+    if once is not False and not isinstance(once, str):
+        raise RecipeError(f"step {n} ({tool}): once: the name of a step (layout)")
+    try:
+        least = int(raw.get("least", 1))
+    except (TypeError, ValueError):
+        raise RecipeError(f"step {n} ({tool}): least is a number") from None
+    return step(tool, makes=makes, side=side, on=on, keep=keep,
+                env=settings_of(raw.get("env"), f"step {n} ({tool}) env"),
+                optional=bool(raw.get("optional", False)), note=str(raw.get("note", "")),
+                needs=tuple(needs) if needs else None,
+                follows=text_list(raw.get("follows"), f"step {n} ({tool}) follows"),
+                least=least, once=once, share=bool(raw.get("share", True)),
+                carry=text_list(raw.get("carry"), f"step {n} ({tool}) carry"),
+                gather=bool(raw.get("gather", False)))  # fmt: skip
 
 
 def load_recipe(path):
     """(name, factory) from a recipe file (YAML, the keys of a built-in factory);
     ValueError says what is wrong with it."""
-    import prod_tools  # noqa: PLC0415 - only when a recipe file is read
-    import yaml  # noqa: PLC0415
+    import yaml  # noqa: PLC0415 - only when a recipe file is read
 
     path = pathlib.Path(path)
     name = path.stem
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name):
-        raise ValueError(
+        raise RecipeError(
             "name the file with small letters, digits and - (shop-launch.yaml)"
         )
-    if name in BUILT_IN:
-        raise ValueError(f"{name} is a built-in factory: give yours another name")
+    if name in BUILT_IN or name in RESERVED:
+        raise RecipeError(
+            f"{name} is taken (a built-in factory or a prod factory word): give yours another name"
+        )
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
     except yaml.YAMLError as e:
-        raise ValueError(f"not YAML: {e}") from None
+        raise RecipeError(f"not YAML: {e}") from None
     if not isinstance(data, dict):
-        raise ValueError("it must be a mapping (media:, does:, takes:, steps:)")  # noqa: TRY004 - one kind of error for a recipe file
+        raise RecipeError("it must be a mapping (media:, does:, takes:, steps:)")
     unknown = sorted(set(map(str, data)) - RECIPE_KEYS)
     if unknown:
-        raise ValueError(
+        raise RecipeError(
             f"unknown key {', '.join(unknown)} (keys: {', '.join(sorted(RECIPE_KEYS))})"
         )
     kinds = str(data.get("media", "")).replace(" ", "")
     if not kinds or set(kinds.split(",")) - {"video", "audio", "image"}:
-        raise ValueError(
+        raise RecipeError(
             "media: video, audio or image (or two of them, comma-separated)"
         )
-    tools = set(prod_tools.CAPS) - {"factory"}
-    steps = []
-    for n, raw in enumerate(data.get("steps") or [], 1):
-        if not isinstance(raw, dict):
-            raise ValueError(f"step {n}: a mapping (tool:, makes: ...)")  # noqa: TRY004
-        raw = {
-            ("on" if k is True else str(k)): v for k, v in raw.items()
-        }  # YAML reads on: as true
-        bad = sorted(set(raw) - STEP_KEYS)
-        if bad:
-            raise ValueError(
-                f"step {n}: unknown key {', '.join(bad)} (keys: {', '.join(sorted(STEP_KEYS))})"
-            )
-        tool = raw.get("tool")
-        if tool not in tools:
-            raise ValueError(
-                f"step {n}: tool {tool!r} is not a prod ai tool (prod tools lists them)"
-            )
-        side = bool(raw.get("side", False))
-        if not side and not raw.get("makes"):
-            raise ValueError(
-                f"step {n} ({tool}): a main step says what it makes ({{s}}_name.mp4)"
-            )
-        if side and not raw.get("keep"):
-            raise ValueError(f"step {n} ({tool}): a side step says what to keep")
-        needs = raw.get("needs")
-        if needs is not None and not (isinstance(needs, list) and len(needs) == 2):
-            raise ValueError(
-                f"step {n} ({tool}): needs: [suffix, shared file], e.g. [_ui.txt, ui.txt]"
-            )
-        env = {str(k): str(v) for k, v in (raw.get("env") or {}).items()}
-        steps.append(step(tool, makes=raw.get("makes"), side=side, on=str(raw.get("on", "current")),
-                          keep=[str(x) for x in raw.get("keep") or []], env=env,
-                          optional=bool(raw.get("optional", False)), note=str(raw.get("note", "")),
-                          needs=tuple(needs) if needs else None,
-                          follows=[str(x) for x in raw.get("follows") or []],
-                          least=int(raw.get("least", 1)), once=raw.get("once") or False,
-                          share=bool(raw.get("share", True)),
-                          carry=[str(x) for x in raw.get("carry") or []],
-                          gather=bool(raw.get("gather", False))))  # fmt: skip
+    raw_steps = data.get("steps") or []
+    if not isinstance(raw_steps, list):
+        raise RecipeError("steps: a list")
+    tools = runnable_tools()
+    steps = [recipe_step(n, raw, tools) for n, raw in enumerate(raw_steps, 1)]
     if not steps:
-        raise ValueError("steps: at least one")
-    if any(s["on"] not in ("current", "input") for s in steps):
-        raise ValueError("on: current or input")
+        raise RecipeError("steps: at least one")
     requires = {}
-    for key, why in (data.get("requires") or {}).items():
-        tool, _, setting_key = str(key).partition(".")
+    for key, why in settings_of(data.get("requires"), "requires").items():
+        tool, _, setting_key = key.partition(".")
         if not setting_key:
-            raise ValueError(f"requires: {key} must be tool.SETTING (uipop.TEXT)")
-        requires[(tool, setting_key)] = str(why)
+            raise RecipeError(f"requires: {key} must be tool.SETTING (uipop.TEXT)")
+        requires[(tool, setting_key)] = why
     most = data.get("most")
     if most is not None:
         try:
             most = (str(most["tool"]), most.get("key"), int(most.get("default", 1)),
                     {str(k): int(v) for k, v in most["limits"].items()})  # fmt: skip
         except (KeyError, TypeError, ValueError, AttributeError):
-            raise ValueError(
+            raise RecipeError(
                 "most: tool, key, default and limits ({motion: 20})"
             ) from None
     out = {"media": kinds, "does": str(data.get("does", "")), "takes": str(data.get("takes", "")),
@@ -427,7 +490,7 @@ def load_recipe(path):
     if requires:
         out["requires"] = requires
     if data.get("refuse"):
-        out["refuse"] = {str(k): str(v) for k, v in data["refuse"].items()}
+        out["refuse"] = settings_of(data["refuse"], "refuse")
     if most:
         out["most"] = most
     if data.get("print"):
@@ -439,16 +502,21 @@ def use_recipes(folder=None):
     """Add the recipe files to FACTORIES; returns {file name: what is wrong} for the broken ones."""
     folder = pathlib.Path(folder or RECIPES)
     broken = {}
-    for path in (
+    files = (
         sorted(folder.glob("*.yaml")) + sorted(folder.glob("*.yml"))
         if folder.is_dir()
         else []
-    ):
+    )
+    stems = [f.stem for f in files]
+    for path in files:
+        if stems.count(path.stem) > 1:  # shop.yaml and shop.yml: which one is meant?
+            broken[path.name] = f"two files for {path.stem} (.yaml and .yml): keep one"
+            continue
         try:
             name, fac = load_recipe(path)
             FACTORIES[name] = fac
-        except (ValueError, OSError, TypeError) as e:
-            broken[path.name] = str(e)
+        except Exception as e:  # noqa: BLE001 - one bad file must not stop the other factories
+            broken[path.name] = str(e) or type(e).__name__
     return broken
 
 
