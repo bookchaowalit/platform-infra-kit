@@ -42,5 +42,27 @@ class SizeTest(unittest.TestCase):
         self.assertEqual(nc.ink_on((250, 230, 120)), (24, 24, 26))
 
 
+class LogoTest(unittest.TestCase):
+    def setUp(self):
+        try:
+            from PIL import Image, ImageDraw  # noqa: F401
+        except ImportError:
+            self.skipTest("Pillow")
+
+    def test_a_white_logo_turns_one_colour_on_white(self):
+        from PIL import Image
+
+        logo = Image.new("RGBA", (40, 20), (255, 255, 255, 255))
+        out = nc.readable_logo(logo, (255, 255, 255), (120, 72, 40))
+        self.assertEqual(out.getpixel((5, 5)), (120, 72, 40, 255))
+
+    def test_a_light_badge_with_dark_letters_keeps_its_colours(self):
+        from PIL import Image, ImageDraw
+
+        logo = Image.new("RGBA", (40, 20), (250, 250, 250, 255))
+        ImageDraw.Draw(logo).rectangle((5, 5, 35, 15), fill=(20, 20, 20, 255))
+        self.assertIs(nc.readable_logo(logo, (255, 255, 255), (120, 72, 40)), logo)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -121,8 +121,12 @@ def readable_logo(logo, bg, colour):
     mask = alpha.point(lambda v: 255 if v > 128 else 0)
     if not mask.getbbox():
         return logo
-    mean = ImageStat.Stat(logo.convert("RGB"), mask).mean
-    if abs(lum(mean) - lum(bg)) >= 60:
+    # one colour only when nearly all of it would vanish: a light badge with dark letters keeps
+    # its own colours (its letters show), a plain white logo does not
+    grey = logo.convert("L")
+    near = grey.point(lambda v: 255 if abs(v - lum(bg)) < 60 else 0)
+    hidden = ImageStat.Stat(near, mask).mean[0] / 255
+    if hidden < 0.9:
         return logo
     flat = Image.new("RGBA", logo.size, (*colour, 255))
     flat.putalpha(alpha)
@@ -141,10 +145,16 @@ class Card:
         return self.fonts.face(size, bold)
 
     def fitted(self, text, size, bold, maxw):
+        """The face at which text fits maxw, down to 6 pt; a line still too long stops the run."""
         face = self.face(size, bold)
         while face.width(text) > maxw and size > pt(6):
             size -= 2
             face = self.face(size, bold)
+        if face.width(text) > maxw:
+            short = text if len(text) <= 30 else text[:30] + "…"
+            fail(
+                f"'{short}' is too long for one line of the card even at 6 pt; shorten it"
+            )
         return face
 
     def front(self, p):
