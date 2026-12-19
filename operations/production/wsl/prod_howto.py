@@ -775,6 +775,183 @@ GUIDES = {
         "hard": "ไม่มี",
         "check": "ดูว่าไฮไลต์ (ฟ้า ผิวที่โดนแสง) ไม่ขาวจนหายรายละเอียด",
     },
+    "proxy": {
+        "title": "ไฟล์พร็อกซี (ไฟล์เล็กไว้ตัดต่อ)",
+        "what": "ทำสำเนาวิดีโอขนาดเล็ก ด้านสั้น {SHORT} พิกเซล ความยาว เฟรมเรต และเสียงเท่าต้นฉบับ มีคีย์เฟรมทุกวินาทีให้เลื่อนดูลื่น ใช้ตัดต่อบนเครื่องช้า หรือส่งให้คนตัดต่ออีกคน",
+        "defaults": {"SHORT": "540", "FORMAT": "mp4"},
+        "keys": {
+            "SHORT": "ความยาวด้านสั้น 240-1080 พิกเซล",
+            "FORMAT": "mp4 = เล็กสุด / prores = ProRes 422 Proxy สำหรับโปรแกรมตัดต่อ",
+        },
+        "apps": [
+            [
+                "Final Cut Pro",
+                [
+                    "เลือกคลิปใน Browser",
+                    "คลิกขวา > Transcode Media > Create proxy media",
+                    "เปิด View > Proxy Preferred ตอนตัด แล้วกลับเป็น Optimized/Original ก่อน Export",
+                ],
+            ]
+        ],
+        "cli": "ffmpeg -i in.mp4 -vf scale=-2:540 -c:v libx264 -crf 26 -g 30 -c:a aac in_proxy.mp4",
+        "hard": "ไม่มี",
+        "check": "ดู proxy.txt ว่าไฟล์เล็กลงเท่าไร และความยาวตรงกับต้นฉบับ",
+    },
+    "scenes": {
+        "title": "หาจุดตัดฉากในวิดีโอ",
+        "what": "หาทุกจุดที่เปลี่ยนช็อตในวิดีโอ เขียนรายการเวลาเริ่ม-จบของแต่ละฉาก ทำแผ่นรวมภาพแรกของทุกฉาก ฉากสั้นกว่า {MIN} วินาทีรวมกับฉากก่อนหน้า SPLIT=1 ตัดทุกฉากเป็นคลิปแยก",
+        "defaults": {"THRESHOLD": "0.3", "MIN": "1"},
+        "keys": {
+            "THRESHOLD": "0.05-0.9 ยิ่งต่ำยิ่งเจอจุดตัดมาก",
+            "MIN": "ความยาวฉากสั้นสุด (วินาที)",
+            "SPLIT": "1 = ตัดทุกฉากเป็นไฟล์แยก",
+        },
+        "apps": [
+            [
+                "DaVinci Resolve (ฟรี)",
+                [
+                    "คลิกขวาที่คลิปใน Media Pool",
+                    "เลือก Scene Cut Detection",
+                    "กด Auto Scene Detect แล้วกด Add Cuts to Media Pool",
+                ],
+            ]
+        ],
+        "cli": "ffmpeg -i in.mp4 -vf \"select='gt(scene,0.3)',showinfo\" -f null -",
+        "hard": "ไม่มี",
+        "check": "ดู <name>_scenes.jpg ว่าไม่มีฉากที่ควรแยกแต่ติดกัน ถ้าพลาดให้ลด THRESHOLD",
+    },
+    "chromakey": {
+        "title": "ลบฉากเขียวหรือฉากน้ำเงิน (chroma key)",
+        "what": "ลบฉากเขียวหรือน้ำเงินออกจากวิดีโอ อ่านสีฉากจากขอบภาพเอง (หรือกำหนด COLOR) ลบแสงเขียวที่ติดผมและขอบ ได้คลิปพื้นใสสำหรับ Final Cut Pro และวางบนพื้นใหม่ได้ด้วย BG",
+        "defaults": {"COLOR": "auto", "SIMILARITY": "0.12", "BLEND": "0.08"},
+        "keys": {
+            "COLOR": "auto หรือ #RRGGBB สีของฉาก",
+            "SIMILARITY": "0.01-0.5 ยิ่งสูงยิ่งลบกว้าง",
+            "BLEND": "0-0.5 ความนุ่มของขอบ",
+            "SPILL": "0 = ไม่ลบแสงเขียวที่ติดขอบ",
+            "BG": "#RRGGBB หรือชื่อไฟล์ภาพหรือวิดีโอในโปรเจกต์",
+        },
+        "apps": [
+            [
+                "Final Cut Pro",
+                [
+                    "ลากคลิปฉากเขียวไว้เหนือคลิปพื้นหลังใน Timeline",
+                    "Effects > Keying > Keyer ลากใส่คลิปบน",
+                    "ปรับ Strength และ Spill Level ดูขอบผมด้วย View > Matte",
+                ],
+            ]
+        ],
+        "cli": 'ffmpeg -i in.mp4 -vf "format=yuva444p,chromakey=0x00ff00:0.12:0.08,format=rgba,despill=green" -c:v prores_ks -profile:v 4444 key.mov',
+        "hard": "ฉากที่แสงไม่เรียบหรือมีเงาบนฉาก ต้องเพิ่ม SIMILARITY หรือจัดไฟใหม่",
+        "check": "ดู <name>_key_check.jpg ว่าขอบผมไม่แหว่ง และไม่มีเขียวหลงเหลือบนตารางหมากรุก",
+    },
+    "track": {
+        "title": "ติดตามวัตถุในวิดีโอแล้วแปะภาพตาม (motion tracking)",
+        "what": "ติดตามสิ่งที่อยู่ในกรอบ BOX ตลอดวิดีโอ ทั้งตำแหน่ง ขนาด และการหมุน (FOLLOW={FOLLOW}) แล้วแปะภาพ ATTACH ให้เคลื่อนตาม เช่นโลโก้บนเสื้อหรือป้ายบนกล่อง ได้เส้นทางเป็น CSV ด้วย",
+        "defaults": {"FOLLOW": "all", "AT": "0", "SMOOTH": "2"},
+        "keys": {
+            "BOX": "กรอบรอบวัตถุ x1,y1,x2,y2 เป็นเปอร์เซ็นต์ของภาพ (จำเป็น)",
+            "AT": "วินาทีที่กรอบนี้ตรงกับวัตถุ",
+            "ATTACH": "ชื่อไฟล์ภาพ PNG ในโปรเจกต์ที่จะแปะ",
+            "FOLLOW": "all = ตำแหน่ง ขนาด หมุน / scale = ตำแหน่งและขนาด / move = ตำแหน่งอย่างเดียว",
+            "SMOOTH": "0-10 ลดการสั่นของเส้นทาง",
+        },
+        "apps": [
+            [
+                "DaVinci Resolve (ฟรี)",
+                [
+                    "Fusion > เพิ่ม Planar Tracker ต่อจากคลิป",
+                    "วาดกรอบรอบวัตถุ กด Track ไปข้างหน้าและย้อนหลัง",
+                    "ตั้ง Operation Mode เป็น Corner Pin แล้วต่อภาพที่จะแปะ",
+                ],
+            ]
+        ],
+        "cli": "# ระบบใช้ OpenCV: จุดเด่นในกรอบ (goodFeaturesToTrack) + optical flow ไปข้างหน้าและย้อนหลัง",
+        "hard": "พื้นเรียบไม่มีลาย ภาพเบลอเร็ว หรือวัตถุออกนอกเฟรม จะหาไม่เจอ (กรอบแดงในวิดีโอตรวจ)",
+        "check": "ดู <name>_track.mp4 ว่ากรอบเขียวติดวัตถุตลอด ช่วงที่เป็นสีแดงคือหาไม่เจอ",
+    },
+    "composite": {
+        "title": "ซ้อนภาพและวิดีโอเป็นเลเยอร์",
+        "what": "วางภาพหรือวิดีโอซ้อนบนวิดีโอหลัก กำหนดตำแหน่ง ({POS}) ขนาด ช่วงเวลา ความโปร่ง เฟดเข้าออก และโหมดผสมสี (screen, multiply, overlay ...) ชั้นเดียวใช้ไฟล์ <name>_over.* หลายชั้นเขียน <name>_layers.txt บรรทัดละชั้น",
+        "defaults": {"POS": "center", "SCALE": "0.3", "BLEND": "normal"},
+        "keys": {
+            "POS": "center, top-left ... bottom-right, fill หรือ x,y เป็นเปอร์เซ็นต์",
+            "SCALE": "ความกว้างเทียบวิดีโอ 0.01-1",
+            "WHEN": "ช่วงวินาที เช่น 1-5",
+            "OPACITY": "0-1",
+            "BLEND": "normal, screen, add, lighten, multiply, darken, overlay, softlight",
+            "FADE": "วินาทีเฟดเข้าและออก",
+        },
+        "apps": [
+            [
+                "Final Cut Pro",
+                [
+                    "ลากภาพหรือคลิปไว้เหนือคลิปหลักใน Timeline",
+                    "ใช้ Transform ใน Inspector วางตำแหน่งและขนาด",
+                    "Compositing > Blend Mode เลือกโหมด และปรับ Opacity",
+                ],
+            ]
+        ],
+        "cli": 'ffmpeg -i main.mp4 -i logo.png -filter_complex "[1]scale=300:-2[l];[0][l]overlay=W-w-40:40" out.mp4',
+        "hard": "ไม่มี",
+        "check": "ดู <name>_comp_check.jpg ว่าชั้นอยู่ตรงตำแหน่งและไม่บังหน้าคน",
+    },
+    "restorevideo": {
+        "title": "ซ่อมวิดีโอเก่าหรือคุณภาพต่ำ",
+        "what": "ทำความสะอาดวิดีโอเก่า: ลบเส้นหวีของวิดีโอเทป (วัดเองว่ามีไหม) ลดเม็ดและน้อยส์ระดับ {DENOISE} ลดแสงกระพริบ ลดขั้นสีบนท้องฟ้า ดึงสีที่ซีดกลับ และเพิ่มความคม ได้ไฟล์เปรียบเทียบก่อน | หลัง",
+        "defaults": {
+            "DENOISE": "4",
+            "COLOR": "0.7",
+            "SHARPEN": "0.6",
+            "DEINTERLACE": "auto",
+        },
+        "keys": {
+            "DEINTERLACE": "auto = วัดเอง / 1 = ทำเสมอ / 0 = ไม่ทำ",
+            "DENOISE": "0-10",
+            "DEFLICKER": "0 = ปิด",
+            "DEBAND": "0 = ปิด",
+            "COLOR": "0-1 ดึงสีกลับ (0 = ปิด)",
+            "SHARPEN": "0-2",
+        },
+        "apps": [
+            [
+                "DaVinci Resolve (ฟรี)",
+                [
+                    "Color page > Motion Effects > Temporal NR (เวอร์ชันฟรีจำกัด)",
+                    "ใช้ Auto Balance แล้วปรับ Lift/Gamma/Gain",
+                    "Effects > Deflicker และ Sharpen",
+                ],
+            ]
+        ],
+        "cli": 'ffmpeg -i old.mp4 -vf "bwdif,hqdn3d=4:3:6:4.5,deflicker,deband,normalize=strength=0.7,unsharp=5:5:0.6" restored.mp4',
+        "hard": "ภาพที่เสียมากหรือเล็กมาก ใช้ prod ai vupscale ขยายต่อ",
+        "check": "ดู <name>_compare.mp4 ว่าหน้าคนไม่เป็นขี้ผึ้งจาก DENOISE สูงเกิน",
+    },
+    "credits": {
+        "title": "เครดิตท้ายเรื่องแบบเลื่อนขึ้น",
+        "what": "ทำเครดิตเลื่อนจากล่างขึ้นบนจาก credits.txt: ชื่อเรื่อง หัวข้อสีแบรนด์ ตำแหน่ง | ชื่อ สองคอลัมน์ โลโก้ และบรรทัดปิดท้ายที่หยุดกลางจอ {HOLD} วินาทีแล้วเฟด เลื่อนทีละพิกเซลเต็มจึงไม่สั่น มีเพลงในโปรเจกต์ก็ใส่ให้",
+        "defaults": {"ASPECT": "16:9", "SECONDS": "auto", "THEME": "dark", "HOLD": "3"},
+        "keys": {
+            "ASPECT": "16:9, 9:16, 1:1, 4:5",
+            "SECONDS": "ความยาวการเลื่อน (auto = ความเร็วอ่านสบาย)",
+            "BG": "#RRGGBB หรือภาพ/วิดีโอในโปรเจกต์",
+            "THEME": "dark = ตัวอักษรขาว / light = ตัวอักษรเข้ม",
+            "HOLD": "วินาทีที่บรรทัดสุดท้ายค้างไว้",
+        },
+        "apps": [
+            [
+                "Final Cut Pro",
+                [
+                    "Titles > Credits > Scrolling",
+                    "วางข้อความเครดิตในช่อง Text",
+                    "ปรับความยาวคลิปเพื่อกำหนดความเร็วเลื่อน",
+                ],
+            ]
+        ],
+        "cli": "# ระบบวาดเครดิตเป็นภาพยาวด้วย Pillow (ตัวอักษรไทย) แล้ว ffmpeg overlay เลื่อนทีละพิกเซล",
+        "hard": "ไม่มี แต่ต้องตรวจตัวสะกดชื่อทุกคน",
+        "check": "ดู credits_check.jpg ว่าชื่อทุกคนสะกดถูก และไม่มีบรรทัดหาย",
+    },
     "menu": {
         "title": "เมนูร้านอาหารหรือคาเฟ่ สำหรับพิมพ์และโพสต์",
         "what": "อ่านเมนูจาก menu.txt (หมวด รายการ ราคา คำอธิบาย เมนูแนะนำ ★) แล้วจัดเป็นเมนู A4 "

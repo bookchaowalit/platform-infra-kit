@@ -81,7 +81,7 @@
 #                                          a tool name (grade, gen ...) gives the general
 #                                          guide for that tool
 #   prod cancel <job-name>                 stop a waiting or running job
-#   prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|blur|beatcut|screen|autoedit|article|edit|product|i2v|lipsync|lora|talk|sfx|stable|uipop|mograph|slides|webtoon|sticker|namecard|infographic|menu|hdr|panorama|focusstack|cull|retouch|raw|voiceover|dub|grade|lineart|manga> <project> [job-name] [KEY=VALUE...]
+#   prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|blur|beatcut|screen|autoedit|article|edit|product|i2v|lipsync|lora|talk|sfx|stable|uipop|mograph|slides|webtoon|sticker|namecard|infographic|menu|hdr|panorama|focusstack|cull|retouch|raw|proxy|scenes|chromakey|track|composite|restorevideo|credits|voiceover|dub|grade|lineart|manga> <project> [job-name] [KEY=VALUE...]
 #                                          AI tool over ~/art/inbox/<project> (push first;
 #                                          job <project>/<tool> unless named),
 #                                          queued like run: subs = Thai subtitles .srt/.vtt
@@ -261,6 +261,11 @@
 #                                          files (free, CPU)
 
 
+#   prod ai proxy|scenes|chromakey|track|composite|restorevideo <project>
+#                                          video finishing (free, CPU): proxies, cuts found,
+#                                          a green screen out, a thing followed with a picture
+#                                          pinned to it, layers, old video cleaned
+#   prod ai credits <project>             rolling end credits from a pushed credits.txt (free, CPU)
 #   prod ai menu <project> [THEME=light|dark] [COLUMNS=auto|1|2]
 #                                          a menu from menu.txt (free, CPU): A4 print-shop
 #                                          files, 4:5 posts and 9:16 stories
@@ -630,7 +635,7 @@ HOOK
     ssh "$HOST" "~/.local/bin/prod-run ~/art/$dir/$base $name$args --detach" ;;
   ai)
     tool="${1:-}"; project="${2:-}"
-    case "$tool" in subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|blur|beatcut|screen|autoedit|article|edit|product|i2v|lipsync|lora|talk|sfx|stable|uipop|mograph|slides|webtoon|sticker|namecard|infographic|menu|hdr|panorama|focusstack|cull|retouch|raw|voiceover|dub|grade|lineart|manga) ;; *) echo "usage: prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|blur|beatcut|screen|autoedit|article|edit|product|i2v|lipsync|lora|talk|sfx|stable|uipop|mograph|slides|webtoon|sticker|namecard|infographic|menu|hdr|panorama|focusstack|cull|retouch|raw|voiceover|dub|grade|lineart|manga> <project> [job-name] [KEY=VALUE...]" >&2; exit 2 ;; esac
+    case "$tool" in subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|blur|beatcut|screen|autoedit|article|edit|product|i2v|lipsync|lora|talk|sfx|stable|uipop|mograph|slides|webtoon|sticker|namecard|infographic|menu|hdr|panorama|focusstack|cull|retouch|raw|proxy|scenes|chromakey|track|composite|restorevideo|credits|voiceover|dub|grade|lineart|manga) ;; *) echo "usage: prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|blur|beatcut|screen|autoedit|article|edit|product|i2v|lipsync|lora|talk|sfx|stable|uipop|mograph|slides|webtoon|sticker|namecard|infographic|menu|hdr|panorama|focusstack|cull|retouch|raw|proxy|scenes|chromakey|track|composite|restorevideo|credits|voiceover|dub|grade|lineart|manga> <project> [job-name] [KEY=VALUE...]" >&2; exit 2 ;; esac
     [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "project: letters, digits, . _ - only (the folder you pushed)" >&2; exit 2; }
     shift 2
     name="$(printf '%s/%s' "$project" "$tool" | tr 'A-Z_' 'a-z-')"
@@ -640,7 +645,7 @@ HOOK
     for kv in "$@"; do args+=" $(printf '%q' "$kv")"; done
     case "$tool:$args" in   # cloud models: no turn on the GPU needed
       lora:*LOCAL=1*) ;;   # trained here, as prod lora
-      i2v:*|lipsync:*|lora:*|sfx:*|stable:*|uipop:*|mograph:*|slides:*|webtoon:*|namecard:*|infographic:*|menu:*|hdr:*|panorama:*|focusstack:*|cull:*|retouch:*|raw:*|rmbg:*CLOUD=1*) args+=" GPU=0" ;;
+      i2v:*|lipsync:*|lora:*|sfx:*|stable:*|uipop:*|mograph:*|slides:*|webtoon:*|namecard:*|infographic:*|menu:*|proxy:*|scenes:*|chromakey:*|track:*|composite:*|restorevideo:*|credits:*|hdr:*|panorama:*|focusstack:*|cull:*|retouch:*|raw:*|rmbg:*CLOUD=1*) args+=" GPU=0" ;;
     esac
     ssh "$HOST" "[ -d ~/art/inbox/$project ] || { echo 'no folder ~/art/inbox/$project on WSL; first: prod push $project <files>' >&2; exit 2; }
       ~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh $name TOOL=$tool PROJECT=$project$args --detach" ;;

@@ -32,6 +32,13 @@ TIMEOUT = 300  # seconds a tool may take
 
 # name, input folder, settings, files it must write (globs)
 CHECKS = [
+    ("proxy", "vid", {}, ["a_proxy.mp4", "proxy.txt"]),
+    ("scenes", "vid", {}, ["a_scenes.txt", "a_scenes.jpg"]),
+    ("chromakey", "key", {}, ["a_key.mov", "a_key_check.jpg"]),
+    ("track", "vid", {"BOX": "30,30,60,60"}, ["a_track.csv", "a_track.mp4"]),
+    ("composite", "comp", {}, ["a_comp.mp4", "a_comp_check.jpg"]),
+    ("restorevideo", "vid", {}, ["a_restored.mp4", "a_compare.mp4"]),
+    ("credits", "cred", {}, ["credits.mp4", "credits_alpha.mov", "credits_check.jpg"]),
     ("hdr", "img", {}, ["hdr.jpg"]),
     ("cull", "img", {}, ["cull.txt", "keep"]),
     ("retouch", "img", {}, ["photo_retouch.jpg", "photo_compare.jpg"]),
@@ -106,6 +113,9 @@ def make_inputs(base):
         "stick",
         "card",
         "info",
+        "cred",
+        "comp",
+        "key",
         "menu",
     ):
         (base / d).mkdir()
@@ -134,6 +144,13 @@ def make_inputs(base):
     shutil.copy(base / "img/photo.jpg", base / "toon/p1.jpg")
     shutil.copy(base / "img/logo.png", base / "stick/01.png")
     (base / "stick/stickers.txt").write_text("01.png: สวัสดี\n", encoding="utf-8")
+    ff("-f", "lavfi", "-i", "color=0x20c040:s=640x360:r=30:d=3,drawbox=x=220:y=100:w=200:h=160:color=red:t=fill",
+       "-c:v", "libx264", "-pix_fmt", "yuv420p", str(base / "key/a.mp4"))  # fmt: skip
+    shutil.copy(base / "vid/a.mp4", base / "comp/a.mp4")
+    shutil.copy(base / "img/logo.png", base / "comp/a_over.png")
+    (base / "cred/credits.txt").write_text(
+        "# ทดสอบ\n\n## ทีมงาน\nกำกับ | บุ๊ค\n\nend: ขอบคุณที่รับชม\n", encoding="utf-8"
+    )
     (base / "menu/menu.txt").write_text(
         "# ร้านทดสอบ\nsection อาหาร\n- ข้าวผัด | 60 | ทดสอบ ★\n- ต้มยำ | 80\nnote: ราคารวม VAT\n",
         encoding="utf-8",

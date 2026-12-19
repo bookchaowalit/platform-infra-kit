@@ -259,6 +259,10 @@ pop-up, the copy menu over highlighted text, a folder) over each pushed video at
 `prod ai hdr|panorama|focusstack|cull|retouch|raw <project>` are photo tools (free, CPU): bracketed shots into HDR, a
 stitched panorama, a focus stack, a shoot sorted into keep/blurred/duplicates/dark/bright, auto retouching with a
 before | after, camera RAW to TIFF and JPEG.
+`prod ai proxy|scenes|chromakey|track|composite|restorevideo <project>` are video finishing tools (free, CPU):
+proxies, every cut found (list, contact sheet, clips), a green screen taken out (ProRes with transparency), a thing
+followed with a picture pinned to it (`BOX=`), layers from `<name>_layers.txt`, old video cleaned;
+`prod ai credits <project>` rolls end credits from a pushed `credits.txt`.
 `prod ai menu <project> [THEME=light|dark]` makes a restaurant or cafe menu from a pushed `menu.txt` (`section ...`,
 `- name | price | description ★`, `note:`; free, CPU): A4 with the print-shop files, 4:5 posts and 9:16 stories.
 `prod ai infographic <project> [ASPECT=4:5|9:16|1:1|A4]` makes an infographic from each pushed `.txt` outline (`#` title,
