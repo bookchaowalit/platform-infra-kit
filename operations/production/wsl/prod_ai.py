@@ -1246,11 +1246,21 @@ def clean_audio(f, dest, pre, lufs, gate=False):
     note = _clean_audio(f, dest, pre, lufs, gate, 0.0)
     if lufs is None or pathlib.Path(dest).suffix.lower() not in VIDEO:
         return note  # a PCM .wav keeps the limiter's peaks
-    peak = true_peak(dest)
-    if peak is not None and peak > CEILING:
-        over = peak - CEILING + 0.3  # a little more, the encoder moves a bit each time
-        note = _clean_audio(f, dest, pre, lufs, gate, over)
-        note += f", limiter {over:.1f} dB lower for the encoder"
+    lower, first = 0.0, note
+    for _ in range(3):  # each try lowers the limiter by what the encoder still put over
+        peak = true_peak(dest)
+        if peak is None or peak <= CEILING:
+            break
+        lower += (
+            peak - CEILING + 0.3
+        )  # a little more: the encoder moves a bit each time
+        note = _clean_audio(f, dest, pre, lufs, gate, lower)
+    else:
+        peak = true_peak(dest)
+    if lower:
+        note = first + f", limiter {lower:.1f} dB lower for the encoder"
+        if peak is not None and peak > CEILING:
+            note += f" (still {peak:.1f} dBTP)"
     return note
 
 
