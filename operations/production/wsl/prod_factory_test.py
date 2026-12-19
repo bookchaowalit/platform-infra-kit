@@ -52,7 +52,7 @@ class FakeTools:
             return 0, ""
         out = pathlib.Path(out)
         for f in pathlib.Path(src).iterdir():
-            if f.suffix.lower() not in pf.MEDIA:
+            if f.suffix.lower() not in pf.MEDIA | pf.MODELS:
                 continue
             s = f.stem
             made = {
@@ -84,6 +84,20 @@ class FakeTools:
                 "grade": [f"{s}_graded{f.suffix}", f"{s}_grade.cube"],
                 "screen": [f"{s}_screen.mp4", f"{s}_zooms.txt", f"{s}_check.jpg"],
                 "uipop": [f"{s}_ui.mp4", f"{s}_check.jpg"],
+                "model3d": [
+                    f"{s}.glb",
+                    f"{s}.usdz",
+                    f"{s}.stl",
+                    f"{s}_turntable.mp4",
+                    f"{s}_preview.jpg",
+                ],
+                "rig": [
+                    f"{s}_rig.glb",
+                    f"{s}_idle.glb",
+                    f"{s}_idle.fbx",
+                    f"{s}_idle.mp4",
+                    f"{s}_bones.jpg",
+                ],
                 "mograph": [f"{s}_mograph.mp4", "mograph_check.jpg"],
                 "voiceover": [f"{s}_vo.mp4", f"{s}_vo.srt", f"{s}_vo.wav"],
                 "mockup": [f"{s}_frame.jpg", "mockup_sheet.jpg"],
@@ -840,6 +854,55 @@ class ShopBrandTest(unittest.TestCase):
         made = {p.name for p in self.out.iterdir()}
         self.assertIn("bottle_brand_frame.jpg", made)
         self.assertIn("bottle_brand.png", made)
+
+
+class GameAssetTest(unittest.TestCase):
+    tearDown, go = FactoryTest.tearDown, FactoryTest.go  # not its tests
+
+    def setUp(self):
+        FactoryTest.setUp(self)
+        for f in ("talk.mp4", "talk.txt"):
+            (self.src / f).unlink()
+        (self.src / "hero.png").write_text("p")
+
+    def test_a_model_with_bones_and_moves(self):
+        seen = []
+        tools = FakeTools()
+
+        def run(tool, src, out, env):
+            seen.append((tool, env.get("MOVE")))
+            return tools(tool, src, out, env)
+
+        self.go({"FACTORY": "gameasset"}, tools=run, shape="")
+        self.assertEqual([t for t, _ in seen][:2], ["model3d", "rig"])
+        self.assertEqual(dict(seen)["rig"], "idle,walk")
+        made = {p.name for p in self.out.iterdir()}
+        self.assertIn("hero_gameasset.glb", made)
+        for part in ("_idle.fbx", "_rig.glb", "_bones.jpg", ".usdz", "_turntable"):
+            self.assertTrue(any(part in n for n in made), (part, made))
+        qc = (self.out / "qc.txt").read_text()
+        self.assertIn("hero_gameasset.glb: a 3D model", qc)
+
+    def test_an_old_model_in_the_project_does_not_reach_rig(self):
+        (self.src / "hero.fbx").write_text("old")
+        got = []
+        tools = FakeTools()
+
+        def run(tool, src, out, env):
+            if tool == "rig":
+                got.append(sorted(p.name for p in pathlib.Path(src).iterdir()))
+            return tools(tool, src, out, env)
+
+        self.go({"FACTORY": "gameasset"}, tools=run, shape="")
+        self.assertEqual(got, [["hero.glb"]])
+
+    def test_too_many_pictures_stop_before_any_work(self):
+        for i in range(6):
+            (self.src / f"thing{i}.png").write_text("p")
+        tools = FakeTools()
+        with self.assertRaises(SystemExit):
+            self.go({"FACTORY": "gameasset"}, tools=tools, shape="")
+        self.assertEqual(tools.calls, [])
 
 
 class PrintableTest(unittest.TestCase):

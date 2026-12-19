@@ -45,6 +45,14 @@ VIDEO = {".mp4", ".mov", ".mkv", ".webm", ".m4v"}
 AUDIO = {".mp3", ".wav", ".m4a", ".flac", ".aac", ".ogg"}
 IMAGE = {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp"}
 MEDIA = VIDEO | AUDIO | IMAGE
+MODELS = {
+    ".glb",
+    ".gltf",
+    ".fbx",
+    ".obj",
+    ".usdz",
+    ".stl",
+}  # 3D files: no app checks them
 
 
 def step(
@@ -318,6 +326,23 @@ FACTORIES = {
             step("posttext", side=True, keep=POSTTEXT, once="layout",
                  env={"BRIEF": "{layout.TITLE}. {layout.SUB}. {layout.PRICE}"},
                  note="post text for each artwork, told the listing headline"),
+        ],
+    },
+    "gameasset": {
+        "media": "image",
+        "does": "a picture of a character or object into a game-ready 3D asset: the model (.glb "
+        "for web and Godot, .usdz, .stl), bones and looping moves (.fbx and .glb for Unity, "
+        "Unreal, Godot and Blender), a turntable and a video of each move, the skeleton to check",
+        "takes": "one picture per character or object (its whole body, plain background); "
+        "RIG_MOVE=idle,walk (or wiggle, hop, run), MODEL3D_ENGINE=hunyuan for a cleaner shape (not in "
+        "the EU, UK or South Korea), RIG_FACE=back when it walks the wrong way",
+        "most": ("model3d", None, 1, {"rig": 5}),  # about 3 min a model and 3 more a move
+        "steps": [
+            step("model3d", makes="{s}.glb", keep=("{s}.usdz", "{s}.stl", "{s}_turntable.mp4", "{s}_preview.jpg"),
+                 note="the 3D model, a turntable and the cut-out it saw"),
+            step("rig", side=True, keep=("{s}_rig.glb", "{s}_*.fbx", "{s}_*.glb", "{s}_*.mp4", "{s}_bones.jpg"),
+                 env={"MOVE": "idle,walk"},
+                 note="bones and looping moves (.fbx, .glb), a video of each, the skeleton"),
         ],
     },
     "brand": {
@@ -767,10 +792,12 @@ def run(tool, src, out, env):
 
 
 def made_for(stem, pattern, folder):
-    """The media files a step made for the input `stem`, by its pattern."""
+    """The media files (and 3D models) a step made for the input `stem`, by its pattern."""
     pattern = pattern.format(s=glob.escape(stem))
     return sorted(
-        p for p in folder.glob(pattern) if p.is_file() and p.suffix.lower() in MEDIA
+        p
+        for p in folder.glob(pattern)
+        if p.is_file() and p.suffix.lower() in MEDIA | MODELS
     )
 
 
@@ -795,7 +822,7 @@ def factory(src, out):
         # never a video (one that ONLY left out, an earlier result): it could take a step's input name.
         # An edited <name>.srt goes along: captions uses it while the clip keeps that name.
         extras = [p for p in sorted(src.iterdir()) if p.is_file() and not p.name.startswith((".", "_"))
-                  and p not in pushed and p.suffix.lower() not in VIDEO
+                  and p not in pushed and p.suffix.lower() not in VIDEO | MODELS
                   and not (p.suffix.lower() in IMAGE and "image" in kinds)]  # fmt: skip
     same = sorted({p.stem for p in pushed if sum(q.stem == p.stem for q in pushed) > 1})
     if same:  # episode.mp4 and episode.wav would be one file in the chain
@@ -1081,7 +1108,7 @@ def factory(src, out):
                 made = sorted(
                     p
                     for p in step_out.glob(st["makes"])
-                    if p.is_file() and p.suffix.lower() in MEDIA
+                    if p.is_file() and p.suffix.lower() in MEDIA | MODELS
                 )
                 if len(made) != 1:
                     fail(
@@ -1169,6 +1196,11 @@ def factory(src, out):
             out / moved.get(f.name, f.name) for f in kept if f.suffix.lower() in VIDEO
         ]
         for final in finals + clips:
+            if final.suffix.lower() in MODELS:
+                report.append(
+                    f"{final.name}: a 3D model, not checked against the social apps"
+                )
+                continue
             if FACTORIES[name].get("print") and final.suffix.lower() == ".png":
                 # a print recipe's PNG (an A3 poster with bleed, a logo) is not for the apps
                 report.append(

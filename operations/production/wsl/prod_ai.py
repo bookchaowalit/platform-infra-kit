@@ -66,7 +66,7 @@
                                   prod_stable.py; SMOOTH, SHAKY, ZOOM, TRIPOD)
   prod-ai factory <input> <out>   a finished piece by chaining tools: FACTORY=short,
                                   repurpose, podcast, ad, demo, graphic, videoad, promo, poster, shop, brand or
-                                  printable or motionad (prod_factory.py;
+                                  printable, motionad or gameasset (prod_factory.py;
                                   SKIP, <STEP>_<KEY>)
   prod-ai voiceover <input> <out> a Thai voice-over read from <name>_vo.txt (or vo.txt)
                                   by prod tts, laid over each video (prod_voiceover.py;

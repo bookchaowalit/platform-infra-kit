@@ -313,7 +313,8 @@ into a finished demo with zooms, cards, captions and thumbnails; graphic: a set 
 posts and stories in one colour look; poster: print-ready A3 posters with the print-shop files and a
 framed preview; shop: an online shop's white main picture, scenes and banners; brand: a logo into vector
 files and mockups; printable: artwork into a digital-download pack to sell; motionad: product photos into 9:16 ads with motion
-graphics: headline, struck price, button, logo); `prod factory <name>
+graphics: headline, struck price, button, logo; gameasset: a picture of a character into a rigged, animated 3D model
+for game engines); `prod factory <name>
 <project>` runs one as a job (MCP `prod_factories`). A new factory needs no code: write it as a recipe
 file (YAML, README "Your own recipes") and `prod recipe add <file.yaml>` checks it and keeps it on WSL.
 How-to, tools and example jobs: `platform-infra-kit` repo, `operations/production/README.md`.

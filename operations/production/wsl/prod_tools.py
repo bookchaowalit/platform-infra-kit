@@ -261,9 +261,8 @@ CAPS = {
     "factory": (
         "prod factory short <project>",
         (
-            "finished work by chaining tools in a recipe: short, repurpose, podcast, ad, demo, graphic, videoad, "
-            "promo, poster, shop, brand, printable, motionad "
-            "(prod factory list shows each recipe and its steps)"
+            "finished work by chaining tools in a recipe: short, repurpose, podcast, ad, demo, graphic, "
+            "videoad, promo, poster, shop, brand, printable, motionad, gameasset (prod factory list)"
         ),
         "video",
         [V, S, P, T],
