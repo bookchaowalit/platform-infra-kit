@@ -1071,9 +1071,9 @@ out. `VOICE`, `SPEED`, `SEED` as `prod tts`.
 
 ### Infographics: numbers, steps and a chart from a short outline
 
-`prod push facts coffee.txt`, then `prod ai infographic facts`. Each pushed `.txt` (except
-the scripts other tools read, such as `mograph.txt`) becomes one infographic. The blocks go
-one under another in the order written:
+`prod push facts coffee.txt`, then `prod ai infographic facts`. Each pushed `.txt` whose first
+line is a title (`# ...`) becomes one infographic; other tools' files (`order.txt`, `mograph.txt` ...)
+are left alone. The blocks go one under another in the order written:
 
 ```
 # 5 เรื่องที่ควรรู้ก่อนดื่มกาแฟ
