@@ -80,6 +80,7 @@ class FakeTools:
                 ],
                 "motion": [f"{s}_push.mp4", f"{s}_depth.png"],
                 "music": [f"{s}_music.mp4", f"{s}_music.txt"],
+                "assemble": [f"{pathlib.Path(src).name}_edit.mp4", "chapters.txt"],
                 "grade": [f"{s}_graded{f.suffix}", f"{s}_grade.cube"],
                 "screen": [f"{s}_screen.mp4", f"{s}_zooms.txt", f"{s}_check.jpg"],
                 "uipop": [f"{s}_ui.mp4", f"{s}_check.jpg"],
@@ -590,6 +591,63 @@ class VideoAdTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 self.go(env, tools=tools, shape="9x16")
             self.assertEqual(tools.calls, [])
+
+
+class PromoTest(unittest.TestCase):
+    tearDown, go = FactoryTest.tearDown, FactoryTest.go  # not its tests
+    ENV: typing.ClassVar[dict] = {
+        "FACTORY": "promo",
+        "PROMPT": "on marble",
+        "TITLE": "Glow",
+        "PRICE": "390.-",
+    }
+
+    def setUp(self):
+        FactoryTest.setUp(self)
+        for f in ("talk.mp4", "talk.txt"):
+            (self.src / f).unlink()
+        for n in ("bottle", "jar"):
+            (self.src / f"{n}.png").write_text("p")
+
+    def test_every_scene_becomes_one_ad(self):
+        tools = self.go(self.ENV, shape="9x16")
+        names = [c[0] for c in tools.calls]
+        self.assertEqual(
+            names, ["product", "motion", "assemble", "uipop", "music", "posttext", "qc"]
+        )
+        assemble = tools.calls[2]
+        self.assertEqual(
+            len([x for x in assemble[1] if x.endswith(".mp4")]), 4
+        )  # 2 photos x 2 scenes
+        made = {p.name for p in self.out.iterdir()}
+        for name in (
+            "promo_9x16.mp4",
+            "promo_instagram.txt",
+            "promo.txt",
+            "bottle_scene_11.png",
+        ):
+            self.assertIn(name, made)
+        record = json.loads((self.out / "factory.txt").read_text())
+        self.assertEqual(record["made"]["promo_9x16.mp4"], "bottle.png, jar.png")
+
+    def test_a_gather_step_must_make_one_file(self):
+        class Twice(FakeTools):
+            def __call__(self, tool, src, out, env):
+                code, text = super().__call__(tool, src, out, env)
+                if tool == "assemble":
+                    (pathlib.Path(out) / "extra_edit.mp4").write_text("x")
+                return code, text
+
+        with self.assertRaises(SystemExit):
+            self.go(self.ENV, tools=Twice(), shape="9x16")
+
+    def test_too_many_photos_stop_before_any_work(self):
+        for i in range(4):
+            (self.src / f"p{i}.png").write_text("p")
+        tools = FakeTools()
+        with self.assertRaises(SystemExit):  # 6 photos x 2 scenes > 10
+            self.go(self.ENV, tools=tools, shape="9x16")
+        self.assertEqual(tools.calls, [])
 
 
 class GraphicTest(unittest.TestCase):

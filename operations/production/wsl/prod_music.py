@@ -52,6 +52,7 @@ import numpy as np
 from prod_ai import (
     AUDIO,
     CEILING,
+    SILENT,
     VIDEO,
     env_lufs,
     has_audio,
@@ -526,6 +527,10 @@ def music(src, out):
         )
         speech = speech[: round(length * SR)]
         speech_lufs = measure(f, "") if has_audio(f) else None
+        if (
+            speech_lufs is not None and speech_lufs < SILENT
+        ):  # a muted track: nothing to sit under
+            speech_lufs = None
         path, label, source, track_lufs = pick(
             lib, src_dir, length, speech_lufs is not None
         )
