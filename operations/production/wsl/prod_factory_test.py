@@ -7,6 +7,7 @@ import pathlib
 import re
 import sys
 import tempfile
+import typing
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
@@ -78,6 +79,7 @@ class FakeTools:
                     f"{s}_cutout.png",
                 ],
                 "motion": [f"{s}_push.mp4", f"{s}_depth.png"],
+                "music": [f"{s}_music.mp4", f"{s}_music.txt"],
                 "grade": [f"{s}_graded{f.suffix}", f"{s}_grade.cube"],
                 "screen": [f"{s}_screen.mp4", f"{s}_zooms.txt", f"{s}_check.jpg"],
                 "uipop": [f"{s}_ui.mp4", f"{s}_check.jpg"],
@@ -414,7 +416,7 @@ class AdTest(unittest.TestCase):
         }
         with mock.patch.dict(os.environ, env):
             self.assertEqual(
-                pf.step_env(st, steps)["BRIEF"], "เซรั่ม ใน 7 วัน. 390.-. LINE @shop"
+                pf.step_env(st, steps)["BRIEF"], "เซรั่ม ใน 7 วัน. 390.- LINE @shop"
             )
         with mock.patch.dict(os.environ, {"FACTORY": "ad"}):
             self.assertNotIn("BRIEF", pf.step_env(st, steps))
@@ -497,6 +499,70 @@ class AdTest(unittest.TestCase):
         self.go({"FACTORY": "ad", "SKIP": "layout"}, shape=self.shape)
         made = {p.name for p in self.out.iterdir()}
         self.assertTrue(any(n.endswith("_push_9x16.mp4") for n in made), made)
+
+
+class JoinTest(unittest.TestCase):
+    def test_parts_join_as_sentences(self):
+        self.assertEqual(pf.join_said(["เซรั่ม", "390.-", "สั่งเลย"]), "เซรั่ม. 390.- สั่งเลย")
+        self.assertEqual(pf.join_said(["ลด!", "วันนี้"]), "ลด! วันนี้")
+        self.assertEqual(pf.join_said([]), "")
+
+
+class VideoAdTest(unittest.TestCase):
+    tearDown, go = FactoryTest.tearDown, FactoryTest.go  # not its tests
+    ENV: typing.ClassVar[dict] = {
+        "FACTORY": "videoad",
+        "PROMPT": "on marble",
+        "TITLE": "Glow",
+        "PRICE": "390.-",
+        "CTA": "LINE @glow",
+    }
+
+    def setUp(self):
+        FactoryTest.setUp(self)
+        for f in ("talk.mp4", "talk.txt"):
+            (self.src / f).unlink()
+        (self.src / "bottle.png").write_text("p")
+
+    def test_videoad_makes_a_moving_ad_per_scene(self):
+        seen = []
+        tools = FakeTools()
+
+        def run(tool, src, out, env):
+            seen.append(
+                (
+                    tool,
+                    {
+                        k: env.get(k)
+                        for k in ("ASPECT", "MOVE", "TEXT", "MOOD", "BRIEF")
+                    },
+                )
+            )
+            return tools(tool, src, out, env)
+
+        self.go(self.ENV, tools=run, shape="9x16")
+        self.assertEqual(
+            [t for t, _ in seen],
+            ["product", "motion", "uipop", "music", "posttext", "qc", "qc"],
+        )
+        self.assertEqual(seen[0][1]["ASPECT"], "9:16")
+        self.assertEqual(seen[2][1]["TEXT"], "390.- LINE @glow")
+        made = {p.name for p in self.out.iterdir()}
+        for name in (
+            "bottle_01_9x16.mp4",
+            "bottle_02_9x16.mp4",
+            "bottle_01_instagram.txt",
+            "bottle_scene_11.png",
+        ):
+            self.assertIn(name, made)
+
+    def test_without_the_scene_or_the_offer_it_stops_before_any_work(self):
+        for drop in ("PROMPT", "PRICE"):
+            env = {k: v for k, v in self.ENV.items() if k not in (drop, "CTA")}
+            tools = FakeTools()
+            with self.assertRaises(SystemExit):
+                self.go(env, tools=tools, shape="9x16")
+            self.assertEqual(tools.calls, [])
 
 
 class GraphicTest(unittest.TestCase):

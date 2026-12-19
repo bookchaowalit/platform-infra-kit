@@ -298,6 +298,7 @@ any job):
 | `podcast` | studio at -16 LUFS, subs, article | the cleaned episode, subtitles, show notes |
 | `graphic` | grade (colours matched to the first picture), layout (post and story), posttext | from a set of pictures: posts and stories that look like one series, with the text and the brand kit, and post text |
 | `demo` | screen (zooms, pointer, background), uipop (only with a `<name>_ui.txt` or `ui.txt`), voiceover (only with a `<name>_vo.txt` or `vo.txt`; captions then use its script), captions (optional), posttext, thumb | from a screen recording of software: a finished demo with cards, captions, post text and thumbnails |
+| `videoad` | product (9:16 scene), motion (8 s push), uipop (a card with the offer), music (from the library), posttext | from product photos: short 9:16 video ads ready for Reels and TikTok, with post text |
 | `ad` | product (4:5 scene), motion (9:16 push, side), layout (post and story), posttext | from product photos: ad posts and stories with the headline, price and button, a moving clip of each scene, post text |
 
 `prod factory ad shop PROMPT='on a marble counter, morning light' TITLE='ผงรสส้ม|ดื่มง่าย' PRICE='199.-'

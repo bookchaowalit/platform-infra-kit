@@ -65,7 +65,7 @@
   prod-ai stable  <input> <out>   shaky video made steady (ffmpeg vid.stab on the CPU,
                                   prod_stable.py; SMOOTH, SHAKY, ZOOM, TRIPOD)
   prod-ai factory <input> <out>   a finished piece by chaining tools: FACTORY=short,
-                                  repurpose, podcast, ad, demo or graphic (prod_factory.py;
+                                  repurpose, podcast, ad, demo, graphic or videoad (prod_factory.py;
                                   SKIP, <STEP>_<KEY>)
   prod-ai voiceover <input> <out> a Thai voice-over read from <name>_vo.txt (or vo.txt)
                                   by prod tts, laid over each video (prod_voiceover.py;

@@ -295,7 +295,8 @@ on small made-up files and checks the GPU libraries (about 2 min, ok or FAIL eac
 GPU, CPU or paid cloud (MCP `prod_tools`); read it before planning a production job.
 `prod factory list` shows recipes that chain tools into finished work (short: a long talk into clips
 ready to post; repurpose: plus article, newsletter, thumbnails; podcast; ad: product photos into
-posts, stories and moving clips with the price and button; demo: a screen recording of software
+posts, stories and moving clips with the price and button; videoad: product photos into 9:16 video
+ads with a card and music; demo: a screen recording of software
 into a finished demo with zooms, cards, captions and thumbnails; graphic: a set of pictures into
 posts and stories in one colour look); `prod factory <name>
 <project>` runs one as a job (MCP `prod_factories`).
