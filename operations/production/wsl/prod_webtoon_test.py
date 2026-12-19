@@ -64,6 +64,14 @@ class PlaceTest(unittest.TestCase):
         _x0, _y0, _x1, y1 = w.clear_of((20, 860, 280, 960), placed, 1000)
         self.assertLessEqual(y1, 850)
 
+    def test_three_at_the_bottom_never_cover_each_other(self):
+        placed = []
+        for _ in range(3):
+            rect = w.clear_of((100, 800, 400, 900), placed, 1000)
+            for r in placed:
+                self.assertFalse(rect[1] < r[3] and r[1] < rect[3], (rect, placed))
+            placed.append(rect)
+
     def test_a_tail_points_where_asked(self):
         tip = w.tail_points(100, 100, 50, 30, 100, 300, 8)[2]
         self.assertAlmostEqual(tip[0], 100)

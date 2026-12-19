@@ -169,17 +169,25 @@ def spikes(cx, cy, rx, ry, n=18):
 
 
 def clear_of(rect, placed, H, margin=10):
-    """rect (x0, y0, x1, y1) moved down (or else up) so it does not cover one placed before."""
+    """rect (x0, y0, x1, y1) moved up or down, as little as it can, so it covers none of the
+    ones placed before: it tries where it was asked, then just below and just above each of
+    them, and takes the nearest place that is clear (where it was asked when none is)."""
     x0, y0, x1, y1 = rect
     h = y1 - y0
-    for _ in range(len(placed) + 1):
-        hit = next((r for r in placed if x0 < r[2] + margin and r[0] < x1 + margin
-                    and y0 < r[3] + margin and r[1] < y0 + h + margin), None)  # fmt: skip
-        if hit is None:
-            break
-        y0 = hit[3] + margin if hit[3] + margin + h <= H - 12 else hit[1] - margin - h
-    y0 = min(max(y0, 12), H - h - 12)
-    return x0, y0, x1, y0 + h
+
+    def inside(y):
+        return min(max(y, 12), H - h - 12)
+
+    def clear(y):
+        return not any(x0 < r[2] + margin and r[0] < x1 + margin and y < r[3] + margin
+                       and r[1] < y + h + margin for r in placed)  # fmt: skip
+
+    tries = [inside(y0)] + [
+        inside(y) for r in placed for y in (r[3] + margin, r[1] - margin - h)
+    ]
+    good = [y for y in tries if clear(y)]
+    y = min(good, key=lambda v: abs(v - y0)) if good else inside(y0)
+    return x0, y, x1, y + h
 
 
 def draw_line(pen, img, item, placed):
@@ -356,9 +364,12 @@ def webtoon(src, out):
         )  # (white above, picture)
         first = None
         for panel in panels:
-            img = ImageOps.exif_transpose(Image.open(folder / panel["file"])).convert(
-                "RGB"
-            )
+            img = ImageOps.exif_transpose(Image.open(folder / panel["file"]))
+            if img.mode in ("RGBA", "LA", "PA") or "transparency" in img.info:
+                art = img.convert("RGBA")  # see-through parts on the strip's white
+                img = Image.new("RGB", art.size, (255, 255, 255))
+                img.paste(art, mask=art.getchannel("A"))
+            img = img.convert("RGB")
             img = img.resize(
                 (W, max(1, round(img.height * W / img.width))), Image.LANCZOS
             )
@@ -380,14 +391,19 @@ def webtoon(src, out):
         stem = script.stem
         strip.save(out / f"{stem}_strip.png", optimize=True)
         names = []
-        count = math.ceil(strip.height / PIECE_H)  # equal pieces, none a thin sliver
+        # the pieces: at most 800 wide (a wider strip is made smaller) and 1280 tall, equal
+        # in height (none a thin sliver)
+        shrink = min(1.0, 800 / W)
+        count = math.ceil(strip.height * shrink / PIECE_H)
         cut = math.ceil(strip.height / count)
         for k in range(count):
             name = f"{stem}_{k + 1:03d}.jpg"
-            save_piece(
-                strip.crop((0, k * cut, W, min(strip.height, (k + 1) * cut))),
-                out / name,
-            )
+            piece = strip.crop((0, k * cut, W, min(strip.height, (k + 1) * cut)))
+            if shrink < 1:
+                piece = piece.resize(
+                    (800, max(1, round(piece.height * shrink))), Image.LANCZOS
+                )
+            save_piece(piece, out / name)
             names.append(name)
         side = min(first.size)
         thumb = first.crop(
