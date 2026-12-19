@@ -256,6 +256,8 @@ only when the owner asked for that work.
 `prod ai uipop <project> [THEME=light|dark]` lays phone-screen cards (a notification, an AirDrop-style
 pop-up, the copy menu over highlighted text, a folder) over each pushed video at the times in a pushed
 `<name>_ui.txt` (`0.5-3 notify App | message`, one card a line; free, CPU): `<name>_ui.mp4`.
+`prod ai infographic <project> [ASPECT=4:5|9:16|1:1|A4]` makes an infographic from each pushed `.txt` outline (`#` title,
+`stat 80% | label`, `step`, `bar title | label number ...`, `check`, `source:`; free, CPU), in the brand look.
 `prod ai namecard <project> [STYLE=color|white]` makes business cards from a pushed `namecard.txt` (`name: ...`,
 `role`, `phone`, `email`, `line`, `web`, `address`; `---` between people; free, CPU): front and back in the brand look,
 with prod print's CMYK PDF and TIFF for the print shop.

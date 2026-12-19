@@ -1069,6 +1069,37 @@ said, timed to the video: `prod ai captions` uses it instead of Whisper, so the
 captions spell the words as the script does. Videos without a script are left
 out. `VOICE`, `SPEED`, `SEED` as `prod tts`.
 
+### Infographics: numbers, steps and a chart from a short outline
+
+`prod push facts coffee.txt`, then `prod ai infographic facts`. Each pushed `.txt` (except
+the scripts other tools read, such as `mograph.txt`) becomes one infographic. The blocks go
+one under another in the order written:
+
+```
+# 5 เรื่องที่ควรรู้ก่อนดื่มกาแฟ
+## ข้อมูลจากร้านกาแฟลมเย็น
+stat 80% | ลูกค้าสั่งแก้วที่สองภายในสัปดาห์
+stat 2 แก้ว | ต่อวัน กำลังดี
+step ตื่นนอน | ดื่มน้ำเปล่าก่อน 1 แก้ว
+step สาย ๆ | กาแฟแก้วแรกหลังอาหารเช้า
+bar ยอดขายต่อเดือน (แก้ว) | ม.ค. 1,200 | ก.พ. 1,500 | มี.ค. 1,800
+check ไม่ดื่มหลังบ่าย 3 โมง
+source: ข้อมูลสมมติเพื่อแสดงตัวอย่าง
+```
+
+- **The blocks:**
+  - `#` is the title and `##` the line under it.
+  - `stat`: a big number with its label, two or three side by side in cards. The numbers share one size, the biggest at which the longest fits.
+  - `step`: numbered circles joined by a line.
+  - `bar`: a bar chart, its title then `label number` pairs (`1,200` works).
+  - `check`: points with ticks.
+  - `text`: a short paragraph.
+  - `source:`: small at the bottom, with the brand logo.
+- **Fitting:** the type is the biggest that fits the page (up to 140% on a tall page). No text is ever cut off: an outline too long for one page stops and says so.
+- **Settings:** `ASPECT=4:5`, `9:16`, `1:1` or `A4` (300 dpi, and a PDF), `THEME=light` or `dark`, and `ACCENT`. The brand kit gives the colour, font and logo.
+- **Output:** `<name>.png` and `<name>.jpg`, plus `<name>.pdf` for A4.
+- **Cost:** free, on the CPU, under a second.
+
 ### Business cards: front and back, ready for the print shop
 
 `prod push cards namecard.txt`, then `prod ai namecard cards`. One card per person, people

@@ -71,6 +71,9 @@
   prod-ai voiceover <input> <out> a Thai voice-over read from <name>_vo.txt (or vo.txt)
                                   by prod tts, laid over each video (prod_voiceover.py;
                                   START, MIX, ORIGINAL, TAIL, VOICE, SPEED)
+  prod-ai infographic <in> <out> an infographic from each pushed .txt outline (stats, steps,
+                                  a bar chart, ticks) in the brand look (prod_infographic.py;
+                                  ASPECT, THEME, ACCENT)
   prod-ai namecard <input> <out>  business cards from namecard.txt in the brand look (90x55 mm,
                                   front and back), then the print-shop files by prod print
                                   (prod_namecard.py; STYLE, ACCENT, SIZE, PAPER)
@@ -1592,6 +1595,9 @@ TOOLS = {
     "webtoon": lambda src, out: __import__("prod_webtoon").webtoon(src, out),
     "sticker": lambda src, out: __import__("prod_sticker").sticker(src, out),
     "namecard": lambda src, out: __import__("prod_namecard").namecard(src, out),
+    "infographic": lambda src, out: __import__("prod_infographic").infographic(
+        src, out
+    ),
     "voiceover": lambda src, out: __import__("prod_voiceover").voiceover(src, out),
     "factory": lambda src, out: __import__("prod_factory").factory(src, out),
     "dub": lambda src, out: __import__("prod_dub").dub(src, out),
