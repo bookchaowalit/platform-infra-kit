@@ -84,19 +84,30 @@ def job_env(folder):
     return out
 
 
-def job_folders(project, root=None):
-    """Every finished job version of the project: renders/<project>/.../_job.env, and the
-    older layout renders/<date>/<project>/..."""
+def names_of(project):
+    """The names a project's jobs may be under: as typed, and as prod ai and prod factory
+    write it (lower case, - for _); prod run and prod cost keep the name as typed."""
+    return list(dict.fromkeys([project, project.lower().replace("_", "-")]))
+
+
+def project_of_job(job):
+    """The project of a job name: cafe/short/v001 -> cafe; the older 2026-12-18/cafe/... -> cafe."""
+    parts = str(job or "").split("/")
+    return parts[1] if len(parts) > 1 and DATED.match(parts[0]) else parts[0]
+
+
+def job_folders(names, root=None):
+    """Every job version of the project (any of its names): renders/<name>/.../_job.env, and
+    the older layout renders/<date>/<name>/..."""
     renders = pathlib.Path(root or ROOT) / "renders"
+    if not renders.is_dir():
+        return []
+    dated = [d for d in renders.iterdir() if d.is_dir() and DATED.match(d.name)]
     found = []
-    for base in (
-        [renders / project]
-        + [d / project for d in renders.iterdir() if d.is_dir() and DATED.match(d.name)]
-        if renders.is_dir()
-        else []
-    ):
-        if base.is_dir():
-            found += [f.parent for f in base.rglob("_job.env")]
+    for name in names:
+        for base in [renders / name] + [d / name for d in dated]:
+            if base.is_dir():
+                found += [f.parent for f in base.rglob("_job.env")]
     return sorted(set(found))
 
 
@@ -131,10 +142,11 @@ def read_job(folder):
     import json
 
     env = job_env(folder)
-    score, when, files = None, None, []
+    score, when, files, test = None, None, [], env.get("TEST", "") not in ("", "0")
     try:
         s = json.loads((folder / "_score.json").read_text(encoding="utf-8"))
-        score = s.get("score") if not s.get("test") else None
+        test = test or bool(s.get("test"))
+        score = s.get("score")
         when = dt.datetime.fromisoformat(s["time"]) if s.get("time") else None
     except (OSError, ValueError, KeyError):
         pass
@@ -144,8 +156,9 @@ def read_job(folder):
         if p.is_file() and kind_of(p) and "frames" not in p.relative_to(folder).parts:
             files.append(p)  # a Blender job's frames/ are not what is delivered
     tool = env.get("FACTORY") and f"factory {env['FACTORY']}" or env.get("TOOL") or "-"
+    version = int(folder.name[1:]) if re.fullmatch(r"v\d+", folder.name) else 0
     return {"folder": folder, "name": env.get("name") or folder.name, "tool": tool, "when": when,
-            "score": score, "files": files}  # fmt: skip
+            "score": score, "files": files, "test": test, "version": version}  # fmt: skip
 
 
 def counts(files):
@@ -198,7 +211,7 @@ def thumb(path, width=240):
 # ---------- posts and cost ----------
 
 
-def post_rows(project, since):
+def post_rows(names, since):
     try:
         import prod_post_score as pps  # noqa: PLC0415
     except ImportError:
@@ -209,18 +222,22 @@ def post_rows(project, since):
     return [
         r
         for r in rows
-        if str(r.get("job") or "").split("/")[0] == project
+        if project_of_job(r.get("job")) in names
         and pps.when(r["done"])
         and pps.when(r["done"]).replace(tzinfo=None) >= since
     ]
 
 
-def cost_rows(project, days):
+def cost_rows(names, days):
     try:
         import prod_cost  # noqa: PLC0415
 
-        runs, cloud = prod_cost.gather(days, project)
-        return prod_cost.summary(runs, cloud, prod_cost.rates()).get(project)
+        for name in names:  # prod cost keeps the name as typed
+            runs, cloud = prod_cost.gather(days, name)
+            found = prod_cost.summary(runs, cloud, prod_cost.rates()).get(name)
+            if found:
+                return found
+        return None
     except Exception:  # noqa: BLE001 - no cost data is shown as none, the report still goes out
         return None
 
@@ -261,7 +278,9 @@ def latest(jobs):
         by.setdefault(j["name"], []).append(j)
     out = []
     for versions in by.values():
-        versions.sort(key=lambda x: x["when"])
+        versions.sort(
+            key=lambda x: (x["version"], x["when"])
+        )  # v002 is newer than v001
         out.append({**versions[-1], "rounds": len(versions)})
     return out
 
@@ -342,27 +361,21 @@ def page(project, days, since, jobs, posts, cost, today):
 def build(project, days=30, with_cost=False, out=None, root=None, now=None, state=None):
     if not re.fullmatch(r"[A-Za-z0-9._-]+", project):
         fail(f"project: letters, digits, . _ - only: {project}")
-    project = project.lower().replace(
-        "_", "-"
-    )  # as prod ai and prod factory name a job
+    names = names_of(project)
     today = now or dt.datetime.now()
     since = today - dt.timedelta(days=days)
     results = run_results(state)
-    jobs = latest(
-        [
-            j
-            for j in (
-                read_job(f)
-                for f in job_folders(project, root)
-                if finished(f, results, root)
-            )
-            if j["when"] >= since
-        ]
-    )
-    if not jobs and not job_folders(project, root):
-        fail(f"no jobs of {project} in {pathlib.Path(root or ROOT) / 'renders'}")
-    posts = post_rows(project, since)
-    cost = cost_rows(project, days) if with_cost else None
+    folders = job_folders(names, root)
+    done = (read_job(f) for f in folders if finished(f, results, root))
+    jobs = latest([j for j in done if j["when"] >= since and not j["test"]])
+    posts = post_rows(names, since)
+    if (
+        not folders and not posts
+    ):  # the files may be cleaned away while the posts still count
+        fail(
+            f"no jobs or posts of {project} (renders in {pathlib.Path(root or ROOT) / 'renders'})"
+        )
+    cost = cost_rows(names, days) if with_cost else None
     text = page(project, days, since, jobs, posts, cost, today)
     folder = (
         pathlib.Path(out) if out else pathlib.Path(root or ROOT) / "reports" / project

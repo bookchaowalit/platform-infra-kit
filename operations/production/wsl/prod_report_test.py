@@ -139,6 +139,42 @@ class ReportTest(unittest.TestCase):
         )
         self.assertEqual(rp.counts(jobs[0]["files"]), {"video": 1})
 
+    def test_versions_by_number_and_no_test_runs(self):
+        # v001 scored again after v002: v002 is still the newest
+        job(self.root, "shop/ad", "v001", NOW - dt.timedelta(hours=1), 60)
+        job(self.root, "shop/ad", "v002", NOW - dt.timedelta(days=1), 88)
+        d = job(self.root, "shop/ad", "v003", NOW - dt.timedelta(minutes=5), 10)
+        (d / "_job.env").write_text(
+            "name=shop/ad\nsetting=TOOL=ad\nsetting=TEST=1\n", encoding="utf-8"
+        )
+        _dest, jobs, _p = rp.build(
+            "shop", 30, root=self.root, now=NOW, out=self.root / "o6"
+        )
+        self.assertEqual([(j["score"], j["rounds"]) for j in jobs], [(88, 2)])
+
+    def test_project_names_and_dated_jobs(self):
+        self.assertEqual(rp.names_of("Cafe_One"), ["Cafe_One", "cafe-one"])
+        self.assertEqual(rp.names_of("cafe"), ["cafe"])
+        self.assertEqual(rp.project_of_job("2026-12-18/cafe/short"), "cafe")
+        self.assertEqual(rp.project_of_job("cafe/short/v001"), "cafe")
+        job(
+            self.root, "cafe_one/poster", "v001", NOW - dt.timedelta(days=1), 77
+        )  # prod run keeps _
+        _dest, jobs, _p = rp.build(
+            "cafe_one", 30, root=self.root, now=NOW, out=self.root / "o7"
+        )
+        self.assertEqual([j["score"] for j in jobs], [77])
+
+    def test_posts_alone_make_a_report(self):
+        row = {"job": "gone/short/v001", "platform": "tiktok", "done": "2026-12-18T10:00:00+07:00",
+               "views": 1000, "engage": 0.05, "score": 60}  # fmt: skip
+        with mock.patch.object(rp, "post_rows", return_value=[row]):
+            dest, jobs, posts = rp.build(
+                "gone", 30, root=self.root, now=NOW, out=self.root / "o8"
+            )
+        self.assertEqual((jobs, len(posts)), ([], 1))
+        self.assertIn("5.0%", dest.read_text(encoding="utf-8"))
+
     def test_shares_as_percent(self):
         self.assertEqual(rp.pct(0.05), "5.0%")
         self.assertEqual(rp.pct(None), "-")
