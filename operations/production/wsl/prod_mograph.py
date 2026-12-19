@@ -72,7 +72,7 @@ SIZES = {
     "16:9": (1920, 1080),
 }
 OUT = 0.35  # seconds each scene takes to leave
-PICTURE = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".tif", ".tiff"}
+PICTURE = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"}
 VIDEO = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi"}
 
 
@@ -295,6 +295,10 @@ class Scene:
         self.logo = logo
         self.settle = {"title": 0.9, "words": self.d - OUT - 0.05, "number": 1.6,
                        "price": 1.4, "lower": 0.9, "cta": None, "logo": 1.3}[self.kind]  # fmt: skip
+        self.at = spec["at"]
+        self.count = clamp(self.d - OUT - 0.35, 0.3, 1.2)  # a short scene counts faster
+        if self.kind == "number":
+            self.settle = min(self.d - OUT, 0.15 + self.count + 0.35)
         if self.kind == "number" and not count_parts(self.parts[0]):
             self.kind = "title"  # nothing to count
             self.settle = 0.9
@@ -363,7 +367,7 @@ class Scene:
 
         L = self.look
         parts = count_parts(self.parts[0])
-        p = in_out((t - 0.15) / 1.2)
+        p = in_out((t - 0.15) / self.count)
         r = L.unit * 0.3
         size = int(2 * r + L.unit * 0.04)
         ring = Image.new("RGBA", (size, size), (0, 0, 0, 0))
@@ -472,7 +476,9 @@ class Scene:
         )
         h = name.height + (role.height if role else 0)
         left = L.W * 0.07 + L.unit * 0.03
-        bottom = L.H * (0.86 if L.H > L.W else 0.88)
+        bottom = {"top": L.H * 0.14 + h, "middle": self.cy + h / 2}.get(
+            self.at, L.H * (0.86 if L.H > L.W else 0.88)
+        )
         bar = L.pill(L.unit * 0.012, h * out_cubic(t / 0.35), L.accent)
         if bar.height > 1:
             put(f, bar, L.W * 0.07, bottom - h + bar.height / 2)
@@ -701,33 +707,48 @@ def compose(layer, bg_args, bg_filter, total, dest, audio):
            "-t", f"{total:.3f}", "-movflags", "+faststart", dest)  # fmt: skip
 
 
-def check_sheet(video, scenes, dest, fps):
-    args, labels, start = [], [], 0.0
-    picks = []
-    for s in scenes:
-        at = start + min(
-            s.d - OUT - 1 / fps, (s.settle if s.settle is not None else 1.0) + 0.15
-        )
-        picks.append(max(start, at))
+def check_sheet(video, scenes, dest, fps, tmp):
+    """One frame of every scene (at rest), six to a row."""
+    from PIL import Image
+
+    tiles, start = [], 0.0
+    for i, s in enumerate(scenes):
+        rest = s.settle if s.settle is not None else 1.0
+        at = max(start, start + min(s.d - OUT - 1 / fps, rest + 0.15))
         start += s.d
-    picks = picks[:8]
-    for i, at in enumerate(picks):
-        args += ["-ss", f"{at:.3f}", "-i", video]
-        labels.append(f"[{i}:v]scale=-2:480,setsar=1[f{i}]")
-    tiles = "".join(f"[f{i}]" for i in range(len(picks)))
-    stack = f"{tiles}hstack=inputs={len(picks)}[s]" if len(picks) > 1 else "[f0]copy[s]"
-    ffmpeg(
-        *args,
-        "-filter_complex",
-        ";".join([*labels, stack]),
-        "-map",
-        "[s]",
-        "-frames:v",
-        "1",
-        "-q:v",
-        "3",
-        dest,
-    )
+        pic = pathlib.Path(tmp) / f"check{i}.png"
+        ffmpeg(
+            "-ss",
+            f"{at:.3f}",
+            "-i",
+            video,
+            "-frames:v",
+            "1",
+            "-vf",
+            "scale=-2:480",
+            pic,
+        )
+        tiles.append(Image.open(pic).convert("RGB"))
+    w, h = tiles[0].size
+    cols = min(6, len(tiles))
+    rows = math.ceil(len(tiles) / cols)
+    sheet = Image.new("RGB", (w * cols, h * rows), (0, 0, 0))
+    for i, tile in enumerate(tiles):
+        sheet.paste(tile, ((i % cols) * w, (i // cols) * h))
+    sheet.save(dest, quality=88)
+
+
+def still_picture(f, tmp):
+    """A picture as a PNG ffmpeg can loop, the right way up (a phone photo's EXIF)."""
+    from PIL import Image, ImageOps
+
+    try:
+        img = ImageOps.exif_transpose(Image.open(f)).convert("RGB")
+    except OSError as e:
+        fail(f"{f.name}: cannot read this picture ({e})")
+    dest = pathlib.Path(tmp) / f"bg_{f.stem}.png"
+    img.save(dest)
+    return dest
 
 
 def mograph(src, out):
@@ -767,6 +788,12 @@ def mograph(src, out):
         )
     media = sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in PICTURE | VIDEO
                    and not p.stem.endswith(("_mograph", "_check")) and p.stem != "mograph")  # fmt: skip
+    stems = {}
+    for p in media:  # sale.jpg and sale.mp4 would both write sale_mograph.mp4
+        stems.setdefault(p.stem, []).append(p.name)
+    same = [", ".join(n) for n in stems.values() if len(n) > 1]
+    if same:
+        fail("two backgrounds share a name, rename one: " + "; ".join(same))
     bg_raw = os.environ.get("BG", "gradient").strip() or "gradient"
     plain = None if bg_raw == "gradient" else colour(bg_raw, "BG")
     ink_raw = os.environ.get("INK", "").strip()
@@ -798,7 +825,8 @@ def mograph(src, out):
         results = []
         if media:
             for m in media:
-                args, filt = background_args(m, look, total, fps, dim, 0)
+                bg = still_picture(m, tmp) if m.suffix.lower() in PICTURE else m
+                args, filt = background_args(bg, look, total, fps, dim, 0)
                 audio = m.suffix.lower() in VIDEO and media_info(m)["audio"]
                 dest = out / f"{m.stem}_mograph.mp4"
                 compose(layer, args, filt, total, dest, audio)
@@ -821,7 +849,7 @@ def mograph(src, out):
             results.append(dest)
         if os.environ.get("ALPHA", "1").strip() not in ("0", "no", "off"):
             (out / "mograph_alpha.mov").write_bytes(layer.read_bytes())
-        check_sheet(results[0], built, out / "mograph_check.jpg", fps)
+        check_sheet(results[0], built, out / "mograph_check.jpg", fps, tmp)
     for r in results:
         print(f"-> {r.name}", flush=True)
     print(f"done in {time.time() - t0:.0f}s", flush=True)
