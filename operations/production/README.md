@@ -1069,6 +1069,36 @@ said, timed to the video: `prod ai captions` uses it instead of Whisper, so the
 captions spell the words as the script does. Videos without a script are left
 out. `VOICE`, `SPEED`, `SEED` as `prod tts`.
 
+### Menus: a restaurant or cafe menu for print and for posting
+
+`prod push baansuan menu.txt dish1.jpg dish2.jpg`, then `prod ai menu baansuan`:
+
+```
+# ร้านอาหารบ้านสวน
+## เปิดทุกวัน 10:00–21:00 · โทร 053-123-456
+section ของทานเล่น
+- ปีกไก่ทอดน้ำปลา | 89 | ทอดกรอบ เสิร์ฟพร้อมน้ำจิ้มแจ่ว ★
+- เฟรนช์ฟรายส์ | 59
+section จานหลัก
+- ข้าวผัดปู | 129 | ปูก้อนเต็มคำ
+- ต้มยำกุ้งน้ำข้น | 159-199
+note: ราคารวม VAT แล้ว · สั่งกลับบ้านได้ทุกเมนู
+```
+
+- **The menu file:**
+  - `#` is the restaurant and `##` the line under it (hours, phone).
+  - `section` starts a heading.
+  - Each dish is `- name | price | description`. The price is written as you like (`89`, `159-199`). A `★` marks a recommended dish, shown in the accent colour.
+  - `note:` lines are the small print at the bottom.
+- **Pictures:** up to three pushed pictures sit in a band on top (two on the posts).
+- **The page:** dishes have a dotted leader to a right-aligned price. Sections are split into columns of about equal height (`COLUMNS=auto` uses 2 on A4 when there are more than 10 dishes). A long menu runs to more pages, and a single section taller than a page stops with a message.
+- **Output:**
+  - `menu_a4_01.png` …: A4 with 3 mm bleed at 300 dpi, the words inside an 8 mm safe margin.
+  - prod print's CMYK `menu_a4_01_print.pdf` and `.tif`, `_proof.jpg` and `print.txt`.
+  - `menu_post_01_4x5.jpg` … and `menu_story_01_9x16.jpg` … to post (`prod post --carousel` takes the 4:5 pages).
+- **Look:** `THEME=light` (cream paper) or `dark`, and `ACCENT`. The brand kit gives the colour and font.
+- **Cost:** free, on the CPU, a few seconds.
+
 ### Infographics: numbers, steps and a chart from a short outline
 
 `prod push facts coffee.txt`, then `prod ai infographic facts`. Each pushed `.txt` whose first

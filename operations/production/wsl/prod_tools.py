@@ -57,6 +57,23 @@ CAPS = {
         "gpu",
         None,
     ),
+    "menu": (
+        "prod ai menu <project> [THEME=light|dark] [COLUMNS=auto|1|2]",
+        (
+            "a restaurant or cafe menu from menu.txt (sections, dishes, prices, recommended dishes, "
+            "pictures on top): A4 with the print-shop files, 4:5 posts and 9:16 stories"
+        ),
+        "image",
+        [T, P],
+        [
+            "menu_a4_01.png",
+            "menu_a4_01_print.pdf",
+            "menu_post_01_4x5.jpg",
+            "menu_story_01_9x16.jpg",
+        ],
+        "cpu",
+        None,
+    ),
     "infographic": (
         "prod ai infographic <project> [ASPECT=4:5|9:16|1:1|A4] [THEME=light|dark]",
         (
