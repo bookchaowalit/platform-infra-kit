@@ -61,6 +61,7 @@ def step(
     least=1,
     once=False,
     carry=(),
+    gather=False,
 ):
     """One step of a recipe. makes: the file names it makes for an input <s>
     (a glob; several matches = several files go on). side: its results are
@@ -76,11 +77,13 @@ def step(
     one file of the files that step made from the same input (layout: a post
     and a story of one picture), and the others get copies of what it made,
     under their names. carry: suffixes of files a main step makes next to its
-    result (<result>.srt) that go to the next step with it."""
+    result (<result>.srt) that go to the next step with it. gather: a main step
+    that makes one file of all of them (prod ai assemble): `makes` is then a
+    plain glob, and the one file goes on, named after the factory."""
     return {"tool": tool, "makes": makes, "side": side, "on": on, "keep": list(keep),
             "env": dict(env or {}), "optional": optional or bool(needs), "note": note,
             "needs": needs, "follows": tuple(follows), "least": least, "once": once,
-            "carry": tuple(carry)}  # fmt: skip
+            "carry": tuple(carry), "gather": gather}  # fmt: skip
 
 
 ARTICLE = (
@@ -131,6 +134,38 @@ FACTORIES = {
             step("jumpcut", makes="{s}_cut.*", optional=True, note="pauses and filler words cut"),
             step("captions", makes="{s}_captions.*", note="animated captions burned in"),
             step("posttext", side=True, keep=POSTTEXT, note="post text for each clip"),
+        ],
+    },
+    "promo": {
+        "media": "image",
+        "does": "product photos into one 9:16 video ad: two scenes of each product, the camera "
+        "moving through each, joined with soft transitions and the brand's intro and outro, a "
+        "phone-style card with the offer, upbeat music, post text",
+        "takes": "1 to 5 product photos; PROMPT='the scene', TITLE (the shop: the intro card and the "
+        "card's heading) and the offer as SUB, PRICE and/or CTA; MOOD='..' picks the music; a brand "
+        "kit (prod brand) gives the intro and outro logo cards",
+        "requires": {
+            ("product", "PROMPT"): "PROMPT='the scene' (as prod ai product)",
+            ("uipop", "TEXT"): "the offer for the card: SUB, PRICE or CTA (or UIPOP_TEXT)",
+        },
+        "most": ("product", "COUNT", 2, {"motion": 10}),  # 10 scenes of 4 s: a 40 s ad at most
+        "refuse": {"ui.txt": "the card says TITLE, SUB, PRICE and CTA (an old ui.txt would show instead)",
+                   "order.txt": "the scenes go in name order (prod ai assemble takes an order.txt)"},
+        "steps": [
+            step("product", makes="{s}_scene_*.png", env={"ASPECT": "9:16", "SIZE": "0.45"},
+                 keep=("{s}_scene_*.png",), note="the product in 9:16 scenes (the stills are kept)"),
+            step("motion", makes="{s}_*.mp4", env={"MOVE": "push", "SECONDS": "4", "ASPECT": "9:16"},
+                 note="the camera moving through each scene, 4 s"),
+            step("assemble", makes="*_edit.mp4", gather=True,
+                 env={"ASPECT": "9:16", "XFADE": "0.4", "TRANSITION": "smoothleft", "INTRO": "0"},
+                 note="the scenes joined into one ad with soft transitions and the brand end card "
+                 "(no intro: the first frame is the cover in the apps; ASSEMBLE_INTRO=auto adds it)"),
+            step("uipop", makes="{s}_ui.mp4", env={"TEXT": "{SUB}. {PRICE}. {CTA}"},
+                 note="a phone-style notification with the offer, TITLE as its heading"),
+            step("music", makes="{s}_music.mp4", env={"MOOD": "upbeat energetic", "FADE": "1.5"},
+                 keep=("{s}_music.txt",), note="music from the library under the ad"),
+            step("posttext", side=True, keep=POSTTEXT, env={"BRIEF": "{TITLE}. {uipop.TEXT|SUB}"},
+                 note="post text for the ad"),
         ],
     },
     "videoad": {
@@ -664,6 +699,29 @@ def factory(src, out):
             if st["side"]:
                 continue
             nxt = {}
+            if st[
+                "gather"
+            ]:  # every file went in, one comes out: it stands for them all
+                made = sorted(
+                    p
+                    for p in step_out.glob(st["makes"])
+                    if p.is_file() and p.suffix.lower() in MEDIA
+                )
+                if len(made) != 1:
+                    fail(
+                        f"step {tool} made {len(made)} files like {st['makes']}, not one"
+                    )
+                one = made[0]
+                nxt[one.stem] = one
+                origin[one.stem] = name
+                source_file[name] = ", ".join(
+                    sorted(
+                        source_file[o] for o in set(source_file) & set(safe.values())
+                    )
+                )
+                parent[one.stem] = (tool, name)
+                current = nxt
+                continue
             for stem, f in current.items():
                 made = made_for(stem, st["makes"], step_out)
                 if not made:

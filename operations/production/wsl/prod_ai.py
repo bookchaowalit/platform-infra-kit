@@ -65,7 +65,7 @@
   prod-ai stable  <input> <out>   shaky video made steady (ffmpeg vid.stab on the CPU,
                                   prod_stable.py; SMOOTH, SHAKY, ZOOM, TRIPOD)
   prod-ai factory <input> <out>   a finished piece by chaining tools: FACTORY=short,
-                                  repurpose, podcast, ad, demo, graphic or videoad (prod_factory.py;
+                                  repurpose, podcast, ad, demo, graphic, videoad or promo (prod_factory.py;
                                   SKIP, <STEP>_<KEY>)
   prod-ai voiceover <input> <out> a Thai voice-over read from <name>_vo.txt (or vo.txt)
                                   by prod tts, laid over each video (prod_voiceover.py;
@@ -1226,6 +1226,9 @@ def measure(path, pre):
 
 
 CEILING = -1.0  # dBTP the finished file's peaks stay under (what prod qc asks)
+# LUFS: a track this quiet is silence (a muted clip, about -70), not sound to bring
+# up; speech recorded very quietly (-55) is still levelled
+SILENT = -65.0
 
 
 def true_peak(path):
@@ -1269,6 +1272,9 @@ def _clean_audio(f, dest, pre, lufs, gate, lower):
     if level is None:
         sys.exit(f"{f.name}: no sound to measure")
     chain, note = [pre] if pre else [], ""
+    # bringing silence up 60 dB is only noise: no gain then, but the limiter still holds
+    # the peaks (a clip under 0.4 s reads as silent and can still be loud)
+    silent = lufs is not None and level < SILENT
     if gate:  # what is 16 dB below the speech level (pauses) drops by up to 20 dB
         thr = 10 ** ((level - 16) / 20)
         chain.append(
@@ -1276,11 +1282,15 @@ def _clean_audio(f, dest, pre, lufs, gate, lower):
         )
     if lufs is not None:
         chain += [
-            f"volume={lufs - level:.2f}dB",
+            f"volume={0.0 if silent else lufs - level:.2f}dB",
             f"aresample=192000,alimiter=limit={0.871 * 10 ** (-lower / 20):.4f}:level=false,aresample=48000",
         ]
-        note = f", {level:.0f} -> {lufs:.0f} LUFS"
-    chain = ",".join(chain)
+        note = (
+            f", {level:.0f} LUFS: silent, not brought up"
+            if silent
+            else f", {level:.0f} -> {lufs:.0f} LUFS"
+        )
+    chain = ",".join(chain) or "anull"  # nothing to change: the sound as it is
     cmd = [
         "ffmpeg",
         "-hide_banner",
