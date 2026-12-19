@@ -50,6 +50,20 @@ TTS = (
 YUNET = ("YuNet (faces)", "MIT")
 SIDON = ("Sidon (speech made clean)", "MIT")
 FLUX = ("FLUX with your LoRA on fal.ai (paid)", "the FLUX model's terms on fal.ai")
+TYPHOON = (
+    "Typhoon Translate 1.5 (English to Thai)",
+    "Apache-2.0 on its page; its card also names the Gemma terms and the OpenTyphoon terms",
+)
+BRIA = (
+    "BRIA RMBG-2.0 (cut-out)",
+    "! CC-BY-NC-4.0: commercial use needs an agreement with BRIA",
+)
+LAMA = ("LaMa (fills what was taken out)", "Apache-2.0")
+I2V = {
+    "kling": "Kling 2.5 Turbo Pro",
+    "wan": "Wan 2.2 A14B (720p)",
+    "wan480": "Wan 2.2 A14B (480p)",
+}
 
 # tool -> models it may run; the ones that run none (ffmpeg and our code) are not listed
 MODELS = {
@@ -65,13 +79,14 @@ MODELS = {
     "subs": [WHISPER], "captions": [WHISPER, FONT], "clips": [WHISPER, QWEN], "jumpcut": [WHISPER],
     "text": [WHISPER], "textcut": [WHISPER], "broll": [WHISPER],
     "autoedit": [SIDON, WHISPER, YUNET, QWEN, QWEN_VL, FONT], "reframe": [YUNET],
-    "posttext": [WHISPER, QWEN, QWEN_VL], "article": [WHISPER, QWEN], "manga": [QWEN_VL, QWEN],
+    "posttext": [WHISPER, QWEN, QWEN_VL], "article": [WHISPER, QWEN], "manga": [QWEN_VL, QWEN, TYPHOON],
     "multicam": [("Light-ASD (who is talking)", "MIT"), YUNET],
     "rmbg": [("BiRefNet for pictures, IS-Net for video, or the RMBG_MODEL chosen", "MIT (BiRefNet); Apache-2.0 (IS-Net, U2-Net)")],
     "face": [("GFPGAN (faces)", "Apache-2.0")], "upscale": [("Real-ESRGAN", "BSD-3-Clause")],
     "vupscale": [("Real-ESRGAN video models", "BSD-3-Clause")], "smooth": [("RIFE v4.26", "MIT")],
     "animate": [("RIFE v4.26", "MIT")], "eyes": [("MediaPipe face landmarker", "Apache-2.0"), YUNET],
-    "blur": [YUNET, ("YOLOv9 plate finder (open-image-models)", "MIT")],
+    "blur": [YUNET, ("YOLOv9 plate finder (open-image-models)",
+                     "MIT for its code; the weights' own licence is not stated (it may be GPL)")],
     "vector": [("VTracer", "MIT")],
     "layout": [FONT], "print": [FONT], "thumb": [FONT], "social": [FONT], "assemble": [FONT], "uipop": [FONT],
     "i2v": [FAL], "lipsync": [FAL],
@@ -93,12 +108,26 @@ def parts_for(tool, s):
     if tool == "lora" and setting(s, tool, "LOCAL") != "1":
         parts = [FLUX]  # prod ai lora trains on fal.ai; prod lora (LOCAL=1) here
     if tool == "gen" and setting(s, tool, "LORA"):
-        parts.append(("a LoRA: drawn with SDXL here, or with FLUX on fal.ai when it was trained there",
+        parts.append(("a LoRA: drawn with SDXL here, or with FLUX when it was trained on fal (prod ai lora)",
                       "SDXL: CreativeML OpenRAIL++-M; FLUX: its terms on fal.ai"))  # fmt: skip
     if tool == "motion" and setting(s, tool, "AI") == "1":
         parts.append(WAN)
+    if tool in ("rmbg", "product") and "bria" in setting(s, tool, "RMBG_MODEL"):
+        parts = [x for x in parts if "BiRefNet" not in x[0]] + [BRIA]
+    if tool == "edit" and setting(s, tool, "FAST") == "1":
+        parts.append(LAMA)  # a video filled by LaMa
+    if tool == "i2v":
+        model = setting(s, tool, "MODEL") or "kling"
+        parts = [
+            (
+                f"{I2V.get(model, model)} on fal.ai (paid)",
+                "that model's terms on fal.ai",
+            )
+        ]
     if cloud and FAL not in parts:
-        parts.append(FAL)  # CLOUD=1: rmbg, edit (video) and the like ran on fal.ai
+        parts.append(
+            FAL
+        )  # CLOUD=1: rmbg, edit (video, VOID) and the like ran on fal.ai
     return parts
 
 
@@ -190,11 +219,11 @@ def report(folder, renders=None):
         )
     if any(m["licence"].startswith("!") for m in made):
         confirm.append("a licence marked ! above: read it before the work is sold")
-    if any("fal.ai" in m["model"] for m in made):
+    if any("(paid)" in m["model"] for m in made):
         confirm.append("the paid cloud model's terms on fal.ai for commercial use")
     music = credits(folder)
-    if "music" in tools and (
-        not music or any("source: not recorded" in c for c in music)
+    if ("music" in tools and not music) or any(
+        "source: not recorded" in c for c in music
     ):
         confirm.append(
             "the music track's source: not recorded (a pushed track, or a library track added "

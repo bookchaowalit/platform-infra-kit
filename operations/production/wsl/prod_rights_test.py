@@ -93,6 +93,15 @@ class RightsTest(unittest.TestCase):
         self.assertEqual(models({"TOOL": "sfx"}), [pr.FAL[0]])
         self.assertIn(pr.FAL[0], models({"TOOL": "edit", "CLOUD": "1"}))
         self.assertNotIn(pr.SDXL[0], models({"TOOL": "lineart"}))
+        self.assertIn(
+            pr.BRIA[0], models({"TOOL": "product", "RMBG_MODEL": "bria-rmbg"})
+        )
+        self.assertIn(pr.LAMA[0], models({"TOOL": "edit", "FAST": "1"}))
+        self.assertEqual(
+            models({"TOOL": "i2v", "MODEL": "wan"}),
+            ["Wan 2.2 A14B (720p) on fal.ai (paid)"],
+        )
+        self.assertIn(pr.TYPHOON[0], models({"TOOL": "manga"}))
 
     def test_a_credit_without_a_source_is_still_flagged(self):
         record = {"steps": [{"step": "music"}]}

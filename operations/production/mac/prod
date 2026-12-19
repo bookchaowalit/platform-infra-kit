@@ -1013,7 +1013,9 @@ HOOK
   rights)
     [[ "${1:-}" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+){0,2}$ ]] || { echo "usage: prod rights <job|project> [--json]" >&2; exit 2; }
     [ $# -le 2 ] && { [ $# -lt 2 ] || [ "$2" = --json ]; } || { echo "usage: prod rights <job|project> [--json]" >&2; exit 2; }
-    ssh "$HOST" "~/.local/bin/prod-ai rights $*" ;;   # every word checked above
+    job="$(printf '%s' "$1" | tr 'A-Z_' 'a-z-')"   # as prod ai and prod factory name a job
+    shift
+    ssh "$HOST" "~/.local/bin/prod-ai rights $job $*" ;;   # every word checked above
   cost)
     args=""
     while [ $# -gt 0 ]; do
