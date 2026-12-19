@@ -273,11 +273,11 @@ FACTORIES = {
         },
         "most": ("upscale", None, 1, {"layout": 30, "mockup": 20}),
         "steps": [
-            step("upscale", makes="{s}_x[24].png", env={"SCALE": "4"}, keep=("{s}_x[24].png",),
+            step("upscale", makes="{s}_x[24].png", env={"SCALE": "4", "MAXSIDE": "7200"}, keep=("{s}_x[24].png",),
                  note="the picture enlarged for printing (the file a buyer downloads)"),
             step("print", side=True, keep=("{s}_print.pdf", "{s}_print.tif", "{s}_proof.jpg"),
                  env={"SIZE": "A4"}, note="an A4 print file: CMYK PDF and TIFF, and a proof"),
-            step("mockup", side=True, keep=("{s}_frame.jpg", "{s}_canvas.jpg"), env={"ON": "frame,canvas"},
+            step("mockup", side=True, keep=("{s}_*.jpg",), env={"ON": "frame,canvas"},
                  note="the art framed on a wall and on a canvas, for the listing"),
             step("layout", makes="{s}_*.*", env={"SIZE": "square,post", "STYLE": "frame", "ACCENT": "first"},
                  note="square and 4:5 listing pictures with the headline"),

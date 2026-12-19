@@ -404,8 +404,8 @@ CAPS = {
         None,
     ),
     "upscale": (
-        "prod ai upscale <project>",
-        "pictures enlarged 4x",
+        "prod ai upscale <project> [SCALE=4|2] [MAXSIDE=7200]",
+        "pictures enlarged 4x (MAXSIDE caps the longer side)",
         "image",
         [P],
         ["<name>_x4.png (SCALE)"],

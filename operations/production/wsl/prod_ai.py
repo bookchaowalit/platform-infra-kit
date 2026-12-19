@@ -185,7 +185,8 @@ Settings come from the environment (prod run / prod ai pass KEY=VALUE):
            MAXCHARS=38 characters per subtitle line
   burn:    MAXCHARS=38 (longer edited lines make the text smaller to fit),
            SUBFILES=a.srt/b.srt only these subtitle files (prod burn sets it)
-  upscale: SCALE=4 (or 2), TILE=384 tile size (smaller uses less GPU memory)
+  upscale: SCALE=4 (or 2), TILE=384 tile size (smaller uses less GPU memory),
+           MAXSIDE=7200 caps the longer side (0: no cap)
   rmbg:    RMBG_MODEL=birefnet-general (or isnet-general-use, u2net); videos
            too (prod_vmatte.py, isnet-general-use by default):
            BG=#00B140|blur|<file>, SMOOTH=0.4, CLOUD=1; a picture with
@@ -802,10 +803,11 @@ def esrgan_run(model, half, img, tile=384, pad=16):
 
 def upscale(src, out):
     import torch
-    from PIL import Image
+    from PIL import Image, ImageOps
 
     files = inputs(src, IMAGE)
     scale = env_int("SCALE", 4, {2, 4})
+    most = env_int("MAXSIDE", 0)  # 0: no limit; else the longer side at most this
     tile = env_int("TILE", 384)
     model, half = esrgan_model()
     s = model.scale
@@ -815,14 +817,20 @@ def upscale(src, out):
     )
     for f in files:
         t0 = time.time()
-        img = Image.open(f)
+        img = ImageOps.exif_transpose(Image.open(f))  # a phone photo, the right way up
+        if img.mode == "P" and "transparency" in img.info:
+            img = img.convert("RGBA")  # a palette PNG keeps its see-through parts
         alpha = img.getchannel("A") if "A" in img.getbands() else None
         w, h = img.size
         big = Image.fromarray(esrgan_run(model, half, img, tile))
         if alpha is not None:
             big.putalpha(alpha.resize(big.size, Image.LANCZOS))
-        if scale != s:
-            big = big.resize((w * scale, h * scale), Image.LANCZOS)
+        size = (w * scale, h * scale)
+        if most and max(size) > most:  # e.g. a 12 MP photo: 4x would be 192 MP
+            k = most / max(size)
+            size = (max(1, round(size[0] * k)), max(1, round(size[1] * k)))
+        if big.size != size:
+            big = big.resize(size, Image.LANCZOS)
         dest = pathlib.Path(out, f"{f.stem}_x{scale}.png")
         big.save(dest, optimize=False, compress_level=6)
         print(
