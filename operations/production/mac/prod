@@ -46,6 +46,11 @@
 #                                          power while they ran and the paid cloud tools,
 #                                          in baht (estimates; rates in WSL
 #                                          ~/.config/prod/cost.json)
+#   prod report <project> [--days 30] [--cost]
+#                                          a client report of one project as one HTML page
+#                                          in Thai: the work made (pictures, scores), how
+#                                          the posts did; --cost adds the internal cost.
+#                                          Copied to ~/Production/reports/<project>/
 #   prod bench [ONLY=a,b] [AI=1] [KEEP=1]  the same made-up work through 7 tools and 2
 #                                          factories on WSL, scored (AI=1: with the AI
 #                                          parts) and compared with the last run: FAIL,
@@ -1055,6 +1060,27 @@ HOOK
       shift
     done
     ssh "$HOST" "~/.local/bin/prod-ai cost$args" ;;
+  report)
+    proj="${1:-}"
+    [[ "$proj" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "usage: prod report <project> [--days N] [--cost]" >&2; exit 2; }
+    shift
+    args=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --days) [[ "${2:-}" =~ ^[0-9]{1,4}$ ]] || { echo "usage: prod report <project> [--days N] [--cost]" >&2; exit 2; }
+                args+=" --days $2"; shift ;;
+        --cost) args+=" --cost" ;;
+        *) echo "usage: prod report <project> [--days N] [--cost]" >&2; exit 2 ;;
+      esac
+      shift
+    done
+    out="$(ssh "$HOST" "~/.local/bin/prod-ai report $proj$args")" || exit $?   # every word checked above
+    echo "$out"
+    remote="${out##*-> }"
+    [[ "$remote" =~ ^/[A-Za-z0-9._/-]+\.html$ ]] || { echo "report: no report file named" >&2; exit 1; }
+    mkdir -p "$HOME/Production/reports/$proj"
+    scp -q "$HOST:$remote" "$HOME/Production/reports/$proj/" &&
+      echo "on this Mac: ~/Production/reports/$proj/${remote##*/}" ;;
   bench)
     if [ "${1:-}" = history ]; then
       { [ $# -le 2 ] && [[ "${2:-x}" =~ ^[a-z0-9-]+$ ]]; } || { echo "usage: prod bench history [CASE]" >&2; exit 2; }
