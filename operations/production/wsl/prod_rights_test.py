@@ -1,0 +1,91 @@
+"""Tests for prod_rights.py (standard library): python3 -m unittest prod_rights_test"""
+
+import json
+import pathlib
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+import prod_rights as pr  # noqa: E402
+import prod_tools as pt  # noqa: E402
+
+
+class RightsTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.renders = pathlib.Path(self.tmp.name, "renders")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def job(self, rel, settings, files=None):
+        d = self.renders / rel
+        d.mkdir(parents=True)
+        (d / "_job.env").write_text(
+            "script=x\n" + "".join(f"setting={k}={v}\n" for k, v in settings.items())
+        )
+        for name, text in (files or {}).items():
+            (d / name).write_text(text, encoding="utf-8")
+        return d
+
+    def test_every_tool_in_the_table_is_a_prod_tool(self):
+        self.assertEqual(set(pr.MODELS) - set(pt.CAPS), set())
+
+    def test_a_factory_job_lists_its_steps_models_and_music_credits(self):
+        record = {
+            "steps": [
+                {"step": "product"},
+                {"step": "uipop", "left out": True},
+                {"step": "music"},
+            ]
+        }
+        d = self.job("shop/videoad/v001", {"TOOL": "factory", "FACTORY": "videoad"}, {
+            "factory.txt": json.dumps(record),
+            "serum_01.txt": "serum: track from 0:00, no speech\n  track file: up.mp3\n  source: prod compose (MIT)\n",
+        })  # fmt: skip
+        r = pr.report(d, self.renders)
+        self.assertEqual(r["tools"], ["product", "music"])
+        models = [m["model"] for m in r["made_with"]]
+        self.assertIn(pr.SDXL[0], models)
+        self.assertEqual(len(r["credits"]), 1)
+        self.assertNotIn(
+            "the music track's source: no credits file was found", r["confirm"]
+        )
+
+    def test_a_copied_voice_and_a_limited_model_are_flagged(self):
+        d = self.job("shop/tts/v001", {"TOOL": "tts"})
+        r = pr.report(d, self.renders)
+        self.assertTrue(any("consent" in c for c in r["confirm"]))
+        self.assertTrue(any(m["licence"].startswith("!") for m in r["made_with"]))
+        d = self.job("shop/model3d/v001", {"TOOL": "model3d", "ENGINE": "hunyuan"})
+        self.assertTrue(
+            any(
+                "South Korea" in m["licence"]
+                for m in pr.report(d, self.renders)["made_with"]
+            )
+        )
+
+    def test_cloud_terms_only_when_it_ran_in_the_cloud(self):
+        here = pr.report(self.job("a/rmbg/v001", {"TOOL": "rmbg"}), self.renders)
+        cloud = pr.report(
+            self.job("a/rmbg/v002", {"TOOL": "rmbg", "CLOUD": "1"}), self.renders
+        )
+        self.assertNotIn(pr.FAL[0], [m["model"] for m in here["made_with"]])
+        self.assertIn(pr.FAL[0], [m["model"] for m in cloud["made_with"]])
+
+    def test_a_shot_is_its_newest_version_and_a_project_its_shots(self):
+        self.job("shop/ad/v001", {"TOOL": "layout"})
+        self.job("shop/ad/v010", {"TOOL": "layout"})
+        self.job("shop/poster/v002", {"TOOL": "layout"})
+        self.assertEqual(pr.job_folder("shop/ad", self.renders)[0].name, "v010")
+        self.assertEqual(
+            [f.parent.name for f in pr.job_folder("shop", self.renders)],
+            ["ad", "poster"],
+        )
+        with self.assertRaises(SystemExit):
+            pr.job_folder("../etc", self.renders)
+
+
+if __name__ == "__main__":
+    unittest.main()

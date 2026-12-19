@@ -49,6 +49,7 @@ prod update                         # install main's tools on WSL and this Mac w
 prod selftest                       # do the quick tools still work? (made-up files, about 2 min)
 prod bench [AI=1]                   # is the work as good and as fast as last time? (see below)
 prod cost [--days 30] [project]     # what the jobs cost per project: power and cloud (see below)
+prod rights <job|project>           # the models, licences and music a job used (see below)
 prod status                         # running and uploading jobs (frames, samples), the queue in start order, scheduled jobs
 prod log <job-name>                 # job log so far
 prod howto [job|tool|--list]        # how to do the job by hand in an app (Thai; HOWTO.md)
@@ -3102,6 +3103,24 @@ Other keys: `refuse:` (a file or setting the recipe does not take, with why),
 `needs: [_ui.txt, ui.txt]`, `follows`, `carry`, `gather: true`, `share: false`.
 A recipe cannot take a built-in factory's name. `prod recipe rm <name>` takes
 it out.
+
+### What a job used that is not yours
+
+`prod rights shop/videoad` (a job, a shot's newest version, or a whole project)
+lists, for each job:
+
+- made with: the models its tools ran (a factory's steps too) and their licence,
+  as each tool's docs give it. A licence that may not allow commercial use is
+  marked `!`: today the Thai voice (F5-TTS-THAI builds on F5-TTS weights under
+  CC-BY-NC-4.0) and `prod model3d ENGINE=hunyuan` (not for the EU, the UK or
+  South Korea).
+- music: the track and its source from the job's credits file.
+- confirm before it goes out: the pushed files (yours or the client's, with their
+  OK in writing), a copied voice (the speaker's consent), a `!` licence, a paid
+  cloud model's terms, a music track with no credits.
+
+It reads the job's settings and `factory.txt`; it is not legal advice. Keep its
+output with the client's job when the work is delivered.
 
 ### What the work costs
 
