@@ -66,6 +66,18 @@ CAPS = {
         "cpu",
         None,
     ),
+    "voiceover": (
+        "prod ai voiceover <project> [START=0.5] [MIX=replace|over] [VOICE=name]",
+        (
+            "a Thai voice-over read from <name>_vo.txt by prod tts and laid over each video, "
+            "the video held on its last frame when the voice is longer"
+        ),
+        "audio",
+        [V, T],
+        ["<name>_vo.mp4", "<name>_vo.srt", "<name>_vo.wav"],
+        "gpu",
+        None,
+    ),
     "smooth": (
         "prod ai smooth <project> [FPS=60|SLOW=4]",
         "in-between frames: smoother or slow motion",

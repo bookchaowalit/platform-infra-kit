@@ -60,6 +60,7 @@ def step(
     follows=(),
     least=1,
     once=False,
+    carry=(),
 ):
     """One step of a recipe. makes: the file names it makes for an input <s>
     (a glob; several matches = several files go on). side: its results are
@@ -74,10 +75,12 @@ def step(
     it is still the whole recording. once: a step name; this side step runs on
     one file of the files that step made from the same input (layout: a post
     and a story of one picture), and the others get copies of what it made,
-    under their names."""
+    under their names. carry: suffixes of files a main step makes next to its
+    result (<result>.srt) that go to the next step with it."""
     return {"tool": tool, "makes": makes, "side": side, "on": on, "keep": list(keep),
             "env": dict(env or {}), "optional": optional or bool(needs), "note": note,
-            "needs": needs, "follows": tuple(follows), "least": least, "once": once}  # fmt: skip
+            "needs": needs, "follows": tuple(follows), "least": least, "once": once,
+            "carry": tuple(carry)}  # fmt: skip
 
 
 ARTICLE = (
@@ -196,6 +199,9 @@ FACTORIES = {
             step("screen", makes="{s}_screen.mp4", follows=("_zooms.txt",), env={"ASPECT": "16:9"}, note="zooms at clicks and typing, the pointer redrawn, a background"),
             step("uipop", makes="{s}_ui.mp4", needs=("_ui.txt", "ui.txt"),
                  note="phone-style cards at the times in <name>_ui.txt (left out without one)"),
+            step("voiceover", makes="{s}_vo.mp4", needs=("_vo.txt", "vo.txt"), carry=(".srt",),
+                 note="a Thai voice-over read from <name>_vo.txt (left out without one); captions "
+                 "then follow its script"),
             step("captions", makes="{s}_captions.mp4", optional=True, follows=(".srt", ".vtt"),
                  note="captions where someone speaks (a silent recording goes on as it is)"),
             step("posttext", side=True, keep=POSTTEXT, follows=(".srt", ".vtt"), note="post text for each platform"),
@@ -219,7 +225,11 @@ FACTORIES = {
 }  # fmt: skip
 
 
-LEAVES_OUT_OWN = {"screen", "grade"}  # tools that skip an input named like their result
+LEAVES_OUT_OWN = {
+    "screen",
+    "grade",
+    "voiceover",
+}  # tools that skip an input named like their result
 SHEET_TOOLS = {
     "layout",
     "grade",
@@ -435,6 +445,7 @@ def factory(src, out):
         safe[q]: safe[q] for q in pushed
     }  # the pushed file each current one came from
     parent = {}  # the file of the step before that each one was made from
+    carried = {}  # stem -> files its step made beside it for the next step (a voice-over's .srt)
     whole = set(
         current
     )  # still a whole pushed video: its script fits it, not a clip of it
@@ -542,6 +553,11 @@ def factory(src, out):
                     )
                     if own.is_file() and stem in whole:
                         link(own, step_in / f"{stem}{suffix}")
+            for (
+                stem
+            ) in items:  # what the step before made beside it (it wins a pushed .srt)
+                for c in carried.get(stem, ()):
+                    link(c, step_in / c.name)
             for stem, f in items.items():  # last: the step's input wins any name
                 link(f, step_in / f"{stem}{f.suffix.lower()}")
             env = step_env(st, steps)
@@ -620,6 +636,8 @@ def factory(src, out):
                             f"two files end as {made_file.name} after {tool}; rename the pushed one"
                         )
                     nxt[made_file.stem] = made_file
+                    carried[made_file.stem] = [step_out / f"{made_file.stem}{x}" for x in st["carry"]
+                                               if (step_out / f"{made_file.stem}{x}").is_file()]  # fmt: skip
                     origin[made_file.stem] = origin.get(stem, stem)
                     parent[made_file.stem] = (tool, stem)
                     if stem in whole and len(made) == 1 and tool != "clips":

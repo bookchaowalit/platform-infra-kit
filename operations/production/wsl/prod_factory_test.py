@@ -81,6 +81,7 @@ class FakeTools:
                 "grade": [f"{s}_graded{f.suffix}", f"{s}_grade.cube"],
                 "screen": [f"{s}_screen.mp4", f"{s}_zooms.txt", f"{s}_check.jpg"],
                 "uipop": [f"{s}_ui.mp4", f"{s}_check.jpg"],
+                "voiceover": [f"{s}_vo.mp4", f"{s}_vo.srt", f"{s}_vo.wav"],
                 "layout": [
                     f"{s}_post.jpg",
                     f"{s}_story.jpg",
@@ -726,6 +727,26 @@ class DemoTest(unittest.TestCase):
         posttext = next(c for c in tools.calls if c[0] == "posttext")
         self.assertNotIn("ui_screen_ui.txt", posttext[1])
         self.assertNotIn("ui_screen.txt", posttext[1])
+
+    def test_a_voice_over_and_its_script_reach_captions(self):
+        (self.src / "app_vo.txt").write_text("สวัสดีครับ", encoding="utf-8")
+        (self.src / "app.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\nเก่า\n")
+        tools = self.go({"FACTORY": "demo"}, shape="16x9")
+        names = [c[0] for c in tools.calls]
+        self.assertEqual(names[:3], ["screen", "voiceover", "captions"])
+        vo, captions = tools.calls[1], tools.calls[2]
+        self.assertIn("app_screen_vo.txt", vo[1])
+        self.assertIn("app_screen_vo.mp4", captions[1])
+        self.assertIn(
+            "app_screen_vo.srt", captions[1]
+        )  # the script's timing, not the pushed srt's
+        self.assertNotIn(
+            "app_screen_vo.txt", next(c for c in tools.calls if c[0] == "posttext")[1]
+        )
+
+    def test_no_script_leaves_the_voice_over_out(self):
+        tools = self.go({"FACTORY": "demo"}, shape="16x9")
+        self.assertNotIn("voiceover", [c[0] for c in tools.calls])
 
     def test_a_shared_ui_txt_takes_every_recording(self):
         (self.src / "b.mp4").write_text("v")
