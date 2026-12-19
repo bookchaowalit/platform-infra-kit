@@ -25,7 +25,8 @@ Options for a job:
                          name), 2 to 10; Instagram also takes videos in it, Facebook
                          pictures only
   --story                an Instagram Story of the 9:16 file (picture or video up to
-                         60 s); a story has no caption
+                         60 s, 100 MB); a story has no caption, and the API posts
+                         stories for an Instagram Business account only
   --caption TEXT         post text; --caption-file FILE (- = stdin) reads it from a file
   --title TEXT           YouTube title (default: first line of the caption)
   --posttext JOB         each platform its own text from a prod ai posttext job
@@ -1115,7 +1116,7 @@ def carousel_files(job, spec):
     """[(source, {fmt: path})] in the order given (all: by name), 2 to CAROUSEL_MAX."""
     found = all_job_files(job)
     stems = (
-        sorted(found)
+        sorted(x for x, files in found.items() if "4x5" in files or "1x1" in files)
         if spec.strip().lower() == "all"
         else [x.strip() for x in spec.split(",") if x.strip()]
     )
@@ -1141,7 +1142,14 @@ def carousel_target(platform, sources):
     paths = []
     for stem, files in sources:
         path = files.get("4x5") or files.get("1x1")
-        if platform == "facebook" and (not path or not path.endswith(".jpg")):
+        if (
+            platform == "facebook"
+        ):  # pictures only: a 4:5 video gives way to a 1:1 picture
+            path = next(
+                (files[f] for f in ("4x5", "1x1") if files.get(f, "").endswith(".jpg")),
+                None,
+            )
+        if platform == "facebook" and not path:
             return (
                 None,
                 f"Facebook Page: a carousel of pictures only ({stem} has no 4:5 or 1:1 picture)",
@@ -1684,18 +1692,28 @@ def stats_instagram(targets, why):
         return
     for t in targets:
         mid = t["remote_id"]
+        story = t.get("kind") == "story"  # a story has no likes, comments or saves
+        metrics = (
+            "views,reach,replies,shares"
+            if story
+            else "views,reach,likes,comments,shares,saved"
+        )
         try:
-            got = graph(
-                "GET",
-                f"{mid}/insights?metric=views,reach,likes,comments,shares,saved",
-                tok,
-            )
+            got = graph("GET", f"{mid}/insights?metric={metrics}", tok)
             s = {
                 x.get("name"): num((x.get("values") or [{}])[0].get("value"))
                 for x in got.get("data", [])
             }
             s["saves"] = s.pop("saved", None)
+            if story:
+                s["comments"] = s.pop("replies", None)
         except Fail as e:
+            if (
+                story
+            ):  # a story's counts are its insights only (and gone after 24 hours)
+                why.add(f"Instagram story numbers: {e}")
+                t["_stats"] = {}
+                continue
             # without instagram_manage_insights only the counts are there
             why.add(f"Instagram views and reach: {e} (prod post auth meta again)")
             got = graph("GET", f"{mid}?fields=like_count,comments_count", tok)

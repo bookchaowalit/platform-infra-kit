@@ -2637,7 +2637,8 @@ prod post stats                                         # views and likes, last 
   the photos (pictures only). The caption and `--posttext` text are the first
   source's. `prod factory graphic` makes the sources: `--carousel all`.
 - `--story` posts the 9:16 file (a picture, or a video up to 60 s) as an
-  Instagram Story, which takes no caption; the feed shape check does not apply
+  Instagram Story (a Business account only, through the API), which takes no
+  caption; the feed shape check does not apply
   to it. `prod factory ad` and `graphic` make these stories.
 - Instagram and Facebook fetch the file from R2 through a link valid for 3
   hours, so the job must be in R2 (every job is, unless it failed to upload);

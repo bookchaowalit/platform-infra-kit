@@ -164,6 +164,14 @@ class CarouselStoryTest(unittest.TestCase):
             self.m.carousel_target("facebook", src)[0]
         )  # Facebook: pictures only
         self.assertIsNone(self.m.carousel_target("youtube", src)[0])
+        both = [
+            ("a", {"4x5": "/j/a_4x5.mp4", "1x1": "/j/a_1x1.jpg"}),
+            ("b", {"4x5": "/j/b_4x5.jpg"}),
+        ]
+        t, _ = self.m.carousel_target("facebook", both)
+        self.assertEqual(
+            t["paths"], ["/j/a_1x1.jpg", "/j/b_4x5.jpg"]
+        )  # the picture, not the 4:5 video
 
     def test_carousel_files_keep_the_order_and_the_limits(self):
         import tempfile
@@ -176,6 +184,9 @@ class CarouselStoryTest(unittest.TestCase):
             self.m.RENDERS = tmp
             got = self.m.carousel_files("shop/graphic/v001", "c,a")
             self.assertEqual([x for x, _ in got], ["c", "a"])
+            (d / "a_02_9x16.jpg").write_text(
+                "story"
+            )  # a factory's story is a source of its own
             self.assertEqual(
                 [x for x, _ in self.m.carousel_files("shop/graphic/v001", "all")],
                 ["a", "b", "c"],
