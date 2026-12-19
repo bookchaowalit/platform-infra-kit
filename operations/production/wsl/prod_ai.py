@@ -813,7 +813,9 @@ def to_srgb(img):
         return img.convert("RGB")
     try:
         src = ImageCms.ImageCmsProfile(io.BytesIO(icc))
-        mode = img.mode if img.mode in ("RGB", "CMYK") else "RGB"
+        mode = img.mode if img.mode in ("RGB", "CMYK", "L") else "RGB"
+        if mode == "RGB" and src.profile.xcolor_space.strip() == "GRAY":
+            mode = "L"  # a grey picture with a grey profile
         return ImageCms.profileToProfile(
             img.convert(mode), src, ImageCms.createProfile("sRGB"), outputMode="RGB"
         )
@@ -838,10 +840,8 @@ def upscale(src, out):
     for f in files:
         t0 = time.time()
         img = ImageOps.exif_transpose(Image.open(f))  # a phone photo, the right way up
-        if img.mode == "P" and "transparency" in img.info:
-            img = img.convert("RGBA")  # a palette PNG keeps its see-through parts
-        alpha = img.getchannel("A") if "A" in img.getbands() else None
-        img = to_srgb(img)  # a Display P3 or CMYK picture: its colours kept
+        if "transparency" in img.info:  # palette or tRNS: its see-through parts kept
+            img = img.convert("RGBA")
         w, h = img.size
         size = (w * scale, h * scale)
         if most and max(size) > most:  # e.g. a 12 MP photo: 4x would be 192 MP
@@ -849,9 +849,14 @@ def upscale(src, out):
             size = (max(1, round(size[0] * k)), max(1, round(size[1] * k)))
             if max(w, h) * s > max(size) * 2:  # never hold a far bigger picture in RAM
                 k = max(size) / s / max(w, h)
+                # made smaller whole, so hidden colours of see-through pixels do not bleed in
                 img = img.resize(
                     (max(1, round(w * k)), max(1, round(h * k))), Image.LANCZOS
                 )
+        alpha = img.getchannel("A") if "A" in img.getbands() else None
+        img = to_srgb(
+            img
+        )  # a Display P3, CMYK or grey-profile picture: its colours kept
         big = Image.fromarray(esrgan_run(model, half, img, tile))
         if alpha is not None:
             big.putalpha(alpha.resize(big.size, Image.LANCZOS))
