@@ -38,6 +38,10 @@
 #   prod selftest [ONLY=a,b] [KEEP=1]      run the quick tools on small made-up files on
 #                                          WSL and check the GPU libraries (about 2 min,
 #                                          no GPU queue); lists each check, ok or FAIL
+#   prod cost [--days 30] [project] [--json]
+#                                          what the jobs cost, per project (a client): the
+#                                          power while they ran and the paid cloud tools,
+#                                          in baht (estimates; PROD_KWH_THB, PROD_GPU_W ...)
 #   prod bench [ONLY=a,b] [AI=1] [KEEP=1]  the same made-up work through 7 tools and 2
 #                                          factories on WSL, scored (AI=1: with the AI
 #                                          parts) and compared with the last run: FAIL,
@@ -1002,6 +1006,19 @@ HOOK
       [[ "$a" =~ ^(ONLY=[a-z0-9,]+|KEEP=[01])$ ]] || { echo "usage: prod selftest [ONLY=a,b] [KEEP=1]" >&2; exit 2; }
     done
     ssh "$HOST" "~/.local/bin/prod-ai selftest $*" ;;
+  cost)
+    args=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --days) [[ "${2:-}" =~ ^[0-9]{1,4}$ ]] || { echo "usage: prod cost [--days N] [project] [--json]" >&2; exit 2; }
+                args+=" --days $2"; shift ;;
+        --json) args+=" --json" ;;
+        *) [[ "$1" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "usage: prod cost [--days N] [project] [--json]" >&2; exit 2; }
+           args+=" $1" ;;
+      esac
+      shift
+    done
+    ssh "$HOST" "~/.local/bin/prod-ai cost$args" ;;
   bench)
     if [ "${1:-}" = history ]; then
       { [ $# -le 2 ] && [[ "${2:-x}" =~ ^[a-z0-9-]+$ ]]; } || { echo "usage: prod bench history [CASE]" >&2; exit 2; }

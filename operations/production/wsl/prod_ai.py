@@ -1536,6 +1536,9 @@ def main():
     if len(sys.argv) >= 2 and sys.argv[1] == "bench":
         __import__("prod_bench").cli(sys.argv[2:])
         return
+    if len(sys.argv) >= 2 and sys.argv[1] == "cost":
+        __import__("prod_cost").cli(sys.argv[2:])
+        return
     if len(sys.argv) >= 2 and sys.argv[1] == "score":
         __import__("prod_score").cli(sys.argv[2:])
         return

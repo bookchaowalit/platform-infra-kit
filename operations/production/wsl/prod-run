@@ -253,6 +253,8 @@ when_text() {
 finish() {
   local rc=$? took=$(( $(date +%s) - queued ))
   rm -f "$state" "$bump"
+  # How long it ran, done, failed or cancelled (prod cost adds up a resumed job's runs).
+  [ "$started" != 1 ] || [ -z "${start:-}" ] || [ ! -f "$out/_job.env" ] || echo "took=$(( $(date +%s) - start ))" >>"$out/_job.env"
   # Never got the GPU: drop what was written for it, so the folder can go.
   [ -n "$resume" ] || [ "$started" = 1 ] || rm -f "$out/_job.env"
   # Inside the night window the alert makes no sound (the owner reads it in the morning).
