@@ -460,7 +460,7 @@
 #   prod score posts [--days N]            how each published post did at about 2 days old
 #                                          against your earlier posts on that platform
 #                                          (0-100, 50 = usual), with the job's AI score beside it
-#   prod post <project|social job> [--to ig,tiktok,fb,yt] [--file STEM]
+#   prod post <project|social job> [--to ig,tiktok,fb,yt] [--file STEM|--carousel A,B|all|--story]
 #             [--caption TEXT|--caption-file FILE|--posttext JOB] [--title TEXT] [--thumb N]
 #             [--at 'YYYY-MM-DD HH:MM'|--now] [--private] [--ai] [--yes]
 #                                          post a prod social job to Instagram, Facebook
@@ -1266,10 +1266,10 @@ EOF
             --yes) yes=1 ;;
             --caption-file) capfile="${2:?--caption-file FILE}"; [ -f "$capfile" ] || { echo "not found: $capfile" >&2; exit 2; }; shift ;;
             --at) when=1; args+=" $1 $(printf '%q' "${2:?$1 needs a value}")"; shift ;;
-            --to|--file|--caption|--title|--thumb|--posttext) args+=" $1 $(printf '%q' "${2:?$1 needs a value}")"; shift ;;
+            --to|--file|--caption|--title|--thumb|--posttext|--carousel) args+=" $1 $(printf '%q' "${2:?$1 needs a value}")"; shift ;;
             --now) when=1; args+=" $1" ;;
-            --private|--ai) args+=" $1" ;;
-            *) echo "unknown: $1 (--to --file --caption --caption-file --posttext --title --thumb --at --now --private --ai --yes)" >&2; exit 2 ;;
+            --private|--ai|--story) args+=" $1" ;;
+            *) echo "unknown: $1 (--to --file --carousel --story --caption --caption-file --posttext --title --thumb --at --now --private --ai --yes)" >&2; exit 2 ;;
           esac
           shift
         done

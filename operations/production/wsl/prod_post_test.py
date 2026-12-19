@@ -73,6 +73,105 @@ class VersionTest(unittest.TestCase):
         self.assertEqual(out["youtube"][0], "new")
 
 
+class FakeGraph:
+    """Stands in for the Graph API: records each call, answers like it."""
+
+    def __init__(self):
+        self.calls, self.n = [], 0
+
+    def __call__(self, method, path, token, form=None, host="graph.facebook.com"):
+        self.calls.append((method, path, dict(form or {})))
+        if method == "GET":
+            return {
+                "status_code": "FINISHED",
+                "permalink": "https://x/p",
+                "permalink_url": "https://x/f",
+            }
+        self.n += 1
+        return {"id": f"id{self.n}"}
+
+
+class CarouselStoryTest(unittest.TestCase):
+    def setUp(self):
+        self.m = load()
+        self.g = FakeGraph()
+        self.m.graph = self.g
+        self.m.load = lambda name: {"ig_id": "IG", "page_id": "PAGE", "page_token": "T"}
+        self.m.r2_link = lambda path: f"https://r2/{pathlib.Path(path).name}"
+
+    def test_instagram_carousel_is_items_then_one_post(self):
+        t = {"platform": "instagram", "kind": "carousel", "path": "/j/a_4x5.jpg", "video": False,
+             "paths": ["/j/a_4x5.jpg", "/j/b_4x5.mp4"], "caption": "สองรูป #a"}  # fmt: skip
+        self.m.send_instagram(t, {"caption": ""})
+        posts = [c for c in self.g.calls if c[0] == "POST"]
+        self.assertEqual(
+            posts[0][2],
+            {"is_carousel_item": "true", "image_url": "https://r2/a_4x5.jpg"},
+        )
+        self.assertEqual(posts[1][2]["media_type"], "VIDEO")
+        self.assertEqual(
+            posts[2][2],
+            {"media_type": "CAROUSEL", "children": "id1,id2", "caption": "สองรูป #a"},
+        )
+        self.assertEqual(posts[3], ("POST", "IG/media_publish", {"creation_id": "id3"}))
+
+    def test_facebook_carousel_is_unpublished_photos_in_one_post(self):
+        t = {"platform": "facebook", "kind": "carousel", "path": "/j/a_4x5.jpg", "video": False,
+             "paths": ["/j/a_4x5.jpg", "/j/b_4x5.jpg"], "caption": "สองรูป"}  # fmt: skip
+        self.m.send_facebook(t, {"caption": ""})
+        posts = [c for c in self.g.calls if c[0] == "POST"]
+        self.assertEqual(posts[0][2]["published"], "false")
+        feed = posts[2]
+        self.assertEqual(feed[1], "PAGE/feed")
+        self.assertEqual(feed[2]["attached_media[1]"], '{"media_fbid": "id2"}')
+        self.assertEqual(t["remote_id"], "id3")
+
+    def test_a_story_has_no_caption(self):
+        t = {
+            "platform": "instagram",
+            "kind": "story",
+            "path": "/j/a_9x16.jpg",
+            "video": False,
+        }
+        self.m.send_instagram(t, {"caption": "ไม่ใช้"})
+        first = next(c for c in self.g.calls if c[0] == "POST")[2]
+        self.assertEqual(
+            first, {"media_type": "STORIES", "image_url": "https://r2/a_9x16.jpg"}
+        )
+
+    def test_targets(self):
+        files = {"9x16": "/j/a_9x16.jpg", "4x5": "/j/a_4x5.jpg"}
+        t, why = self.m.story_target("instagram", files)
+        self.assertEqual((t["kind"], t["path"], why), ("story", "/j/a_9x16.jpg", None))
+        self.assertIsNone(self.m.story_target("facebook", files)[0])
+        src = [("a", {"4x5": "/j/a_4x5.jpg"}), ("b", {"1x1": "/j/b_1x1.mp4"})]
+        t, why = self.m.carousel_target("instagram", src)
+        self.assertEqual(t["paths"], ["/j/a_4x5.jpg", "/j/b_1x1.mp4"])
+        self.assertIsNone(
+            self.m.carousel_target("facebook", src)[0]
+        )  # Facebook: pictures only
+        self.assertIsNone(self.m.carousel_target("youtube", src)[0])
+
+    def test_carousel_files_keep_the_order_and_the_limits(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            d = pathlib.Path(tmp, "shop", "graphic", "v001")
+            d.mkdir(parents=True)
+            for n in ("a", "b", "c"):
+                (d / f"{n}_4x5.jpg").write_text("p")
+            self.m.RENDERS = tmp
+            got = self.m.carousel_files("shop/graphic/v001", "c,a")
+            self.assertEqual([x for x, _ in got], ["c", "a"])
+            self.assertEqual(
+                [x for x, _ in self.m.carousel_files("shop/graphic/v001", "all")],
+                ["a", "b", "c"],
+            )
+            for bad in ("a", "a,a", "a,z"):
+                with self.assertRaises(SystemExit):
+                    self.m.carousel_files("shop/graphic/v001", bad)
+
+
 class PosttextTest(unittest.TestCase):
     def test_posttext_asks_instagram_for_five_at_most(self):
         tree = ast.parse((HERE / "prod_posttext.py").read_text(encoding="utf-8"))

@@ -20,6 +20,12 @@ through each platform's own API (no third-party service), now or at a set time.
 Options for a job:
   --to ig,fb,yt,tiktok   platforms (default: every connected one)
   --file STEM            which source when the job holds several (talk for talk_9x16.mp4)
+  --carousel A,B,...     one Instagram and Facebook post of several pictures, in this
+                         order (the sources' 4:5 or 1:1 files; all: every source by
+                         name), 2 to 10; Instagram also takes videos in it, Facebook
+                         pictures only
+  --story                an Instagram Story of the 9:16 file (picture or video up to
+                         60 s); a story has no caption
   --caption TEXT         post text; --caption-file FILE (- = stdin) reads it from a file
   --title TEXT           YouTube title (default: first line of the caption)
   --posttext JOB         each platform its own text from a prod ai posttext job
@@ -103,6 +109,10 @@ ALIASES = {
     "tt": "tiktok",
 }
 ALIASES.update({p: p for p in PLATFORMS})
+
+
+CAROUSEL_MAX = 10  # Instagram and Facebook take 10 pictures in one post through the API
+STORY_MAX = 60  # seconds of video in one Instagram Story
 
 
 class Fail(Exception):
@@ -687,24 +697,57 @@ def send_instagram(t, post):
         raise Fail(
             f"{tags} hashtags, Instagram takes {IG_HASHTAGS} at most; edit the caption and post again"
         )
-    link = r2_link(t["path"])
-    form = {"caption": caption}
-    if t["video"]:
-        form.update(media_type="REELS", video_url=link, share_to_feed="true")
+    kind = t.get("kind", "post")
+
+    def container(form, video):
+        """A media container, once Instagram has processed it."""
+        cid = graph("POST", f"{ig}/media", tok, form)["id"]
+
+        def ready():
+            s = graph("GET", f"{cid}?fields=status_code,status", tok)
+            code = s.get("status_code")
+            if code in ("ERROR", "EXPIRED"):
+                raise Fail(
+                    f"Instagram could not process the file: {clean(s.get('status'))}"
+                )
+            return code in ("FINISHED", "PUBLISHED")
+
+        wait("Instagram processing", ready, 900, POLL if video else min(POLL, 3))
+        return cid
+
+    if (
+        kind == "carousel"
+    ):  # each picture or video a carousel item, then the post of them all
+        children = []
+        for path in t["paths"]:
+            video = path.endswith(".mp4")
+            item = {"is_carousel_item": "true"}
+            if video:
+                item.update(media_type="VIDEO", video_url=r2_link(path))
+            else:
+                item["image_url"] = r2_link(path)
+            children.append(container(item, video))
+        cid = container(
+            {
+                "media_type": "CAROUSEL",
+                "children": ",".join(children),
+                "caption": caption,
+            },
+            False,
+        )
+    elif kind == "story":  # a story takes no caption
+        link = r2_link(t["path"])
+        form = {"media_type": "STORIES"}
+        form["video_url" if t["video"] else "image_url"] = link
+        cid = container(form, t["video"])
     else:
-        form["image_url"] = link
-    cid = graph("POST", f"{ig}/media", tok, form)["id"]
-
-    def ready():
-        s = graph("GET", f"{cid}?fields=status_code,status", tok)
-        code = s.get("status_code")
-        if code in ("ERROR", "EXPIRED"):
-            raise Fail(
-                f"Instagram could not process the file: {clean(s.get('status'))}"
-            )
-        return code in ("FINISHED", "PUBLISHED")
-
-    wait("Instagram processing", ready, 900, POLL if t["video"] else min(POLL, 3))
+        link = r2_link(t["path"])
+        form = {"caption": caption}
+        if t["video"]:
+            form.update(media_type="REELS", video_url=link, share_to_feed="true")
+        else:
+            form["image_url"] = link
+        cid = container(form, t["video"])
     mid = graph("POST", f"{ig}/media_publish", tok, {"creation_id": cid})["id"]
     t["remote_id"] = mid
     t["url"] = graph("GET", f"{mid}?fields=permalink", tok).get("permalink", "")
@@ -715,6 +758,24 @@ def send_facebook(t, post):
     if not m.get("page_id"):
         raise Fail("Facebook is not connected: prod post auth meta")
     tok, page = m["page_token"], m["page_id"]
+    if (
+        t.get("kind") == "carousel"
+    ):  # the photos unpublished, then one post holding them
+        form = {"message": t.get("caption", post["caption"])}
+        for i, path in enumerate(t["paths"]):
+            photo = graph(
+                "POST",
+                f"{page}/photos",
+                tok,
+                {"url": r2_link(path), "published": "false"},
+            )
+            form[f"attached_media[{i}]"] = json.dumps({"media_fbid": photo["id"]})
+        pid = graph("POST", f"{page}/feed", tok, form)["id"]
+        t["remote_id"] = pid
+        t["url"] = graph("GET", f"{pid}?fields=permalink_url", tok).get(
+            "permalink_url", ""
+        )
+        return
     link = r2_link(t["path"])
     if t["video"]:
         form = {"file_url": link, "description": t.get("caption", post["caption"])}
@@ -1030,6 +1091,87 @@ def tick():
 # --- what to post -------------------------------------------------------------------
 
 
+def all_job_files(job):
+    """{source: {fmt: path}} of a job (die when it has none)."""
+    found = {}
+    folder = os.path.join(RENDERS, job)
+    if not os.path.isdir(folder):
+        die(f"{job} is not on WSL (cleaned?): prod restore {job}")
+    for name in sorted(os.listdir(folder)):
+        m = FILE_RE.match(name)
+        if m:
+            found.setdefault(m["stem"], {})[m["fmt"]] = os.path.join(folder, name)
+    if not found:
+        die(
+            f"no social files (name_9x16.mp4, name_4x5.jpg ...) in {job}: is it a prod social job?"
+        )
+    return found
+
+
+def carousel_files(job, spec):
+    """[(source, {fmt: path})] in the order given (all: by name), 2 to CAROUSEL_MAX."""
+    found = all_job_files(job)
+    stems = (
+        sorted(found)
+        if spec.strip().lower() == "all"
+        else [x.strip() for x in spec.split(",") if x.strip()]
+    )
+    missing = [x for x in stems if x not in found]
+    if missing:
+        die(
+            f"--carousel: {', '.join(missing)} not in {job} (there: {', '.join(found)})"
+        )
+    if len(set(stems)) != len(stems):
+        die("--carousel: a source is named twice")
+    if not 2 <= len(stems) <= CAROUSEL_MAX:
+        die(f"--carousel: {len(stems)} sources; a carousel takes 2 to {CAROUSEL_MAX}")
+    return [(x, found[x]) for x in stems]
+
+
+def carousel_target(platform, sources):
+    """The target of a carousel post, or a reason it cannot be one."""
+    if platform not in ("instagram", "facebook"):
+        return (
+            None,
+            f"{PLATFORMS[platform][0]}: no carousel (Instagram and Facebook only)",
+        )
+    paths = []
+    for stem, files in sources:
+        path = files.get("4x5") or files.get("1x1")
+        if platform == "facebook" and (not path or not path.endswith(".jpg")):
+            return (
+                None,
+                f"Facebook Page: a carousel of pictures only ({stem} has no 4:5 or 1:1 picture)",
+            )
+        if not path:
+            return (
+                None,
+                f"{PLATFORMS[platform][0]}: {stem} has no 4:5 or 1:1 file for the carousel",
+            )
+        paths.append(path)
+    fmt = next(f for f, x in sources[0][1].items() if x == paths[0])
+    return {"platform": platform, "fmt": fmt, "path": paths[0], "paths": paths, "kind": "carousel",
+            "video": any(x.endswith(".mp4") for x in paths), "state": "queued"}, None  # fmt: skip
+
+
+def story_target(platform, files):
+    if platform != "instagram":
+        return None, f"{PLATFORMS[platform][0]}: no story here (Instagram only)"
+    path = files.get("9x16")
+    if not path:
+        return None, "Instagram: a story needs the 9:16 file"
+    video = path.endswith(".mp4")
+    if video:
+        d = duration(path)
+        if d is not None and d > STORY_MAX:
+            return (
+                None,
+                f"Instagram: a story video is {STORY_MAX} s at most ({d:.0f} s)",
+            )
+    return {"platform": platform, "fmt": "9x16", "path": path, "kind": "story", "video": video,
+            "state": "queued"}, None  # fmt: skip
+
+
 def job_files(job, stem):
     folder = os.path.join(RENDERS, job)
     if not os.path.isdir(folder):
@@ -1283,14 +1425,17 @@ def qc_checks(plan):
     fails, warns = [], []
     for t in plan:
         label = PLATFORMS[t["platform"]][0]
-        name = os.path.basename(t["path"])
-        try:
-            f, w = prod_qc.check(t["path"], t["platform"])
-        except (subprocess.CalledProcessError, OSError) as e:
-            fails.append(f"{label}: {name} cannot be checked ({e})")
-            continue
-        fails += [f"{label}: {name}: {x}" for x in f]
-        warns += [f"{label}: {name}: {x}" for x in w]
+        for path in t.get("paths") or [t["path"]]:
+            name = os.path.basename(path)
+            try:
+                f, w = prod_qc.check(path, t["platform"])
+            except (subprocess.CalledProcessError, OSError) as e:
+                fails.append(f"{label}: {name} cannot be checked ({e})")
+                continue
+            if t.get("kind") == "story":  # 9:16 is a story's own shape
+                f = [x for x in f if "takes shapes from" not in x]
+            fails += [f"{label}: {name}: {x}" for x in f]
+            warns += [f"{label}: {name}: {x}" for x in w]
     return fails, warns
 
 
@@ -1302,8 +1447,13 @@ def describe(t, title, private):
         extra = f', {kind} "{title[:100]}", {"private" if private else "public"}'
     elif p == "tiktok":
         extra = ", only me" if private else ", public"
-    elif p == "instagram" and t["video"]:
+    elif p == "instagram" and t["video"] and t.get("kind", "post") == "post":
         extra = ", Reel"
+    if t.get("kind") == "carousel":
+        names = ", ".join(os.path.basename(x) for x in t["paths"])
+        return f"  {p:<9} {connected(p)[0]}: carousel of {len(t['paths'])}: {names}"
+    if t.get("kind") == "story":
+        extra = ", Story (no caption)"
     what = "video" if t["video"] else "image"
     return f"  {p:<9} {connected(p)[0]}: {os.path.basename(t['path'])} ({what} {t['fmt']}{extra})"
 
@@ -1321,7 +1471,10 @@ def post(a):
     caption = caption.replace("\r\n", "\n").strip()
     title = (a.title or caption.split("\n", 1)[0]).strip()
     kind, at = when(a)
-    stem, files = job_files(a.job, a.file)
+    if a.carousel and a.file:
+        die("--carousel names its sources; leave out --file")
+    sources = carousel_files(a.job, a.carousel) if a.carousel else None
+    stem, files = sources[0] if sources else job_files(a.job, a.file)
     texts, text_job = {}, None
     if a.posttext:
         text_job, texts = posttext_files(a.job, stem, a.posttext)
@@ -1331,6 +1484,20 @@ def post(a):
 
     plan, problems = [], []
     for p in pick_platforms(a.to):
+        if sources or a.story:
+            t, why = carousel_target(p, sources) if sources else story_target(p, files)
+            if why:
+                problems.append(why)
+                continue
+            if a.posttext and t["kind"] != "story":
+                if p not in texts:
+                    problems.append(f"{PLATFORMS[p][0]}: no {p} text in {text_job}")
+                    continue
+                t["caption"] = texts[p][0]
+            if t["kind"] != "story":
+                problems += check(p, t.get("caption", caption), title, a.private)
+            plan.append(t)
+            continue
         fmt, path, video = choose_file(p, files)
         if not path:
             why = (
@@ -1348,7 +1515,8 @@ def post(a):
             t["caption"] = texts[p][0]
         problems += check(p, t.get("caption", caption), title, a.private)
         plan.append(t)
-    meta_paths = [t["path"] for t in plan if t["platform"] in ("instagram", "facebook")]
+    meta_paths = [x for t in plan if t["platform"] in ("instagram", "facebook")
+                  for x in t.get("paths") or [t["path"]]]  # fmt: skip
     for path, ok in (in_r2(meta_paths) if meta_paths else {}).items():
         if not ok:
             problems.append(
@@ -1378,6 +1546,8 @@ def post(a):
     if a.posttext:
         print(f"captions from {text_job}:")
         for t in plan:
+            if "caption" not in t:  # a story
+                continue
             print(f"  {t['platform']}:")
             for line in t["caption"].split("\n"):
                 print(f"  | {line}")
@@ -1406,7 +1576,7 @@ def post(a):
         "made": now().isoformat(),
         "at": at.isoformat(),
         "job": a.job,
-        "caption": caption or (plan[0]["caption"] if plan and a.posttext else ""),
+        "caption": caption or next((t["caption"] for t in plan if "caption" in t), ""),
         "title": title[:100],
         "private": bool(a.private),
         "ai": bool(a.ai),
@@ -1866,6 +2036,9 @@ def main():
         ap.add_argument("job")
         ap.add_argument("--to")
         ap.add_argument("--file")
+        g3 = ap.add_mutually_exclusive_group()
+        g3.add_argument("--carousel")
+        g3.add_argument("--story", action="store_true")
         g = ap.add_mutually_exclusive_group()
         g.add_argument("--caption")
         g.add_argument("--caption-file")

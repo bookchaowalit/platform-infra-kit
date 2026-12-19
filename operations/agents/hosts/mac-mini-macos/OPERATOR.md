@@ -96,7 +96,8 @@ Thai how to do a job by hand in Final Cut Pro, Pixelmator Pro, Blender or a free
 finished job also has it as `HOWTO.md`).
 `prod post <project> [--to ig,fb,yt,tt] [--caption ...] [--at 'YYYY-MM-DD HH:MM'|--now]`
 posts a `prod social` job straight to Instagram, a Facebook Page, YouTube and
-TikTok; it only shows the plan until `--yes`. Publishing is the owner's call:
+TikTok; `--carousel a,b,c|all` makes one Instagram/Facebook post of several pictures, `--story` an
+Instagram Story of the 9:16 file; it only shows the plan until `--yes`. Publishing is the owner's call:
 show them the plan and send only after their yes. `prod post list` shows the
 posts, `prod post cancel <id>` drops a scheduled one, `prod post stats
 [--days N]` shows views, likes and comments with the change since the last
