@@ -296,6 +296,7 @@ any job):
 | `short` | studio, clips (no burned subtitles), jumpcut, captions, posttext | 9:16 clips ready to post, with post text |
 | `repurpose` | article and thumb on the whole video, then the `short` steps | clips, a blog article, a newsletter, thumbnails |
 | `podcast` | studio at -16 LUFS, subs, article | the cleaned episode, subtitles, show notes |
+| `poster` | layout (A3 with bleed and the print-shop files, and a 4:5 post), mockup (framed on a wall) | from a picture per poster: a print-ready A3 poster, CMYK PDF and TIFF with a proof, a framed preview for the client, a post |
 | `graphic` | grade (colours matched to the first picture), layout (post and story), posttext | from a set of pictures: posts and stories that look like one series, with the text and the brand kit, and post text |
 | `demo` | screen (zooms, pointer, background), uipop (only with a `<name>_ui.txt` or `ui.txt`), voiceover (only with a `<name>_vo.txt` or `vo.txt`; captions then use its script), captions (optional), posttext, thumb | from a screen recording of software: a finished demo with cards, captions, post text and thumbnails |
 | `promo` | product (two 9:16 scenes each), motion (4 s push), assemble (joined, soft transitions, the brand end card; no intro, `ASSEMBLE_INTRO=auto` adds it), uipop (a card with the offer), music, posttext | from 1-5 product photos: one 9:16 video ad, `promo_9x16.mp4`, with post text and `promo.txt` (the music credits) |

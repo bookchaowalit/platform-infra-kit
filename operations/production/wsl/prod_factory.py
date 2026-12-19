@@ -60,6 +60,7 @@ def step(
     follows=(),
     least=1,
     once=False,
+    share=True,
     carry=(),
     gather=False,
 ):
@@ -82,7 +83,7 @@ def step(
     plain glob, and the one file goes on, named after the factory."""
     return {"tool": tool, "makes": makes, "side": side, "on": on, "keep": list(keep),
             "env": dict(env or {}), "optional": optional or bool(needs), "note": note,
-            "needs": needs, "follows": tuple(follows), "least": least, "once": once,
+            "needs": needs, "follows": tuple(follows), "least": least, "once": once, "share": share,
             "carry": tuple(carry), "gather": gather}  # fmt: skip
 
 
@@ -222,6 +223,28 @@ FACTORIES = {
                  env={"BRIEF": "{LAYOUT_TITLE|TITLE}. {LAYOUT_SUB|SUB}. {LAYOUT_PRICE|PRICE}. {LAYOUT_CTA|CTA}"},
                  note="post text for each picture (its post and story share it), told the headline, price "
                  "and button"),
+        ],
+    },
+    "poster": {
+        "media": "image",
+        "does": "pictures into posters ready for a print shop: an A3 poster with 3 mm bleed and the "
+        "CMYK files (PDF, TIFF, a proof), a picture of it framed on a wall to show the client, and "
+        "a 4:5 post of the same design",
+        "takes": "a picture per poster; TITLE, SUB, PRICE, CTA, INFO (date, place, contact) as prod "
+        "layout; LAYOUT_SIZE=A2,post or A4,post for another paper, LAYOUT_STYLE=frame|split|overlay",
+        "print": True,  # its PNG files are for a print shop, not the apps
+        "refuse": {"pages.txt": "every poster gets TITLE, SUB, PRICE, CTA and INFO (prod layout takes a pages.txt)",
+            "CAROUSEL": "one poster per picture (prod layout CAROUSEL=1 makes carousels)",
+            "LAYOUT_CAROUSEL": "one poster per picture (prod layout CAROUSEL=1 makes carousels)",
+        },
+        "requires": {("layout", "TITLE"): "TITLE='the headline' (as prod layout)"},
+        "most": ("layout", None, 1, {"layout": 30, "mockup": 20}),
+        "steps": [
+            step("layout", makes="{s}_*.*", env={"SIZE": "A3,post", "STYLE": "frame"},
+                 keep=("print/{s}_*",), note="an A3 poster (PNG, 3 mm bleed) and the print-shop files, "
+                 "and a 4:5 post of the same design"),
+            step("mockup", side=True, once="layout", share=False, keep=("{s}_frame.jpg",), env={"ON": "frame"},
+                 note="each design framed on a living-room wall, to show the client"),
         ],
     },
     "graphic": {
@@ -687,9 +710,8 @@ def factory(src, out):
                         if f.is_file() and not (out / f.name).exists():
                             shutil.copy2(f, out / f.name)
                             kept.append(out / f.name)
-                        for twin in twins.get(
-                            stem, ()
-                        ):  # the story gets the post's text, under its name
+                        for twin in twins.get(stem, ()) if st["share"] else ():
+                            # the story gets the post's text, under its name
                             dest = out / (twin + f.name[len(stem) :])
                             if f.is_file() and not dest.exists():
                                 shutil.copy2(f, dest)
@@ -793,6 +815,16 @@ def factory(src, out):
             out / moved.get(f.name, f.name) for f in kept if f.suffix.lower() in VIDEO
         ]
         for final in finals + clips:
+            if (
+                FACTORIES[name].get("print")
+                and final.suffix.lower() == ".png"
+                and not SOCIAL_SHAPE.search(final.stem)
+            ):
+                # a print poster (A3, with bleed: layout writes print sizes as PNG) is not for the apps
+                report.append(
+                    f"{final.name}: a print file, not checked against the social apps"
+                )
+                continue
             _code, text = run(
                 "qc", final, None, {k: v for k, v in os.environ.items() if k != "ONLY"}
             )
@@ -814,6 +846,7 @@ def factory(src, out):
         print(f"made {final.name}")
 
 
+SOCIAL_SHAPE = re.compile(r"_(9x16|4x5|1x1|16x9)$")  # a finished file the apps take
 SHAPES = (("9x16", 9 / 16), ("4x5", 4 / 5), ("1x1", 1.0), ("16x9", 16 / 9))
 
 

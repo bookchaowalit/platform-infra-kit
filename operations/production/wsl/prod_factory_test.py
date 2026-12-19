@@ -85,12 +85,17 @@ class FakeTools:
                 "screen": [f"{s}_screen.mp4", f"{s}_zooms.txt", f"{s}_check.jpg"],
                 "uipop": [f"{s}_ui.mp4", f"{s}_check.jpg"],
                 "voiceover": [f"{s}_vo.mp4", f"{s}_vo.srt", f"{s}_vo.wav"],
+                "mockup": [f"{s}_frame.jpg", "mockup_sheet.jpg"],
                 "layout": [
                     f"{s}_post.jpg",
                     f"{s}_story.jpg",
                     f"print/{s}_A4_print.pdf",
                 ],
             }[tool]
+            if tool == "layout" and "A3" in env.get(
+                "SIZE", ""
+            ):  # a print size is a PNG
+                made = [f"{s}_A3.png" if n.endswith("_story.jpg") else n for n in made]
             for name in made:
                 (out / name).parent.mkdir(exist_ok=True)
                 (out / name).write_text(tool)
@@ -647,6 +652,67 @@ class PromoTest(unittest.TestCase):
         tools = FakeTools()
         with self.assertRaises(SystemExit):  # 6 photos x 2 scenes > 10
             self.go(self.ENV, tools=tools, shape="9x16")
+        self.assertEqual(tools.calls, [])
+
+
+class PosterTest(unittest.TestCase):
+    tearDown, go = FactoryTest.tearDown, FactoryTest.go  # not its tests
+
+    def setUp(self):
+        FactoryTest.setUp(self)
+        for f in ("talk.mp4", "talk.txt"):
+            (self.src / f).unlink()
+        (self.src / "concert.jpg").write_text("p")
+
+    def test_a_poster_with_its_print_files_and_a_framed_preview(self):
+        seen = []
+        tools = FakeTools()
+
+        def run(tool, src, out, env):
+            seen.append((tool, env.get("SIZE"), env.get("ON")))
+            return tools(tool, src, out, env)
+
+        self.go(
+            {"FACTORY": "poster", "TITLE": "คอนเสิร์ต"},
+            tools=run,
+            shape=lambda f: "4x5" if "post" in f.name else "",
+        )
+        self.assertEqual([t for t, *_ in seen], ["layout", "mockup", "qc"])
+        self.assertEqual(seen[0][1], "A3,post")
+        self.assertEqual(seen[1][2], "frame")
+        made = {p.name for p in self.out.iterdir()}
+        self.assertTrue(any(n.endswith("_frame.jpg") for n in made), made)
+        self.assertTrue(any(n.endswith("_print.pdf") for n in made), made)
+        self.assertEqual(
+            [t for t, *_ in seen].count("qc"), 1
+        )  # the post; the print poster is not an app file
+        self.assertIn("a print file", (self.out / "qc.txt").read_text())
+
+    def test_the_frame_is_made_once_per_picture(self):
+        seen = []
+        tools = FakeTools()
+
+        def run(tool, src, out, env):
+            seen.append((tool, sorted(pathlib.Path(src).iterdir()) if out else []))
+            return tools(tool, src, out, env)
+
+        self.go({"FACTORY": "poster", "TITLE": "x"}, tools=run, shape="")
+        mockup = next(x for t, x in seen if t == "mockup")
+        self.assertEqual(len([f for f in mockup if f.suffix in (".jpg", ".png")]), 1)
+
+    def test_one_frame_per_picture_and_no_carousel(self):
+        self.go({"FACTORY": "poster", "TITLE": "x"}, shape="")
+        frames = [p.name for p in self.out.iterdir() if p.name.endswith("_frame.jpg")]
+        self.assertEqual(len(frames), 1, frames)
+        with self.assertRaises(SystemExit):
+            self.go(
+                {"FACTORY": "poster", "TITLE": "x", "LAYOUT_CAROUSEL": "1"}, shape=""
+            )
+
+    def test_no_title_stops_before_any_work(self):
+        tools = FakeTools()
+        with self.assertRaises(SystemExit):
+            self.go({"FACTORY": "poster"}, tools=tools, shape="")
         self.assertEqual(tools.calls, [])
 
 

@@ -298,7 +298,8 @@ ready to post; repurpose: plus article, newsletter, thumbnails; podcast; ad: pro
 posts, stories and moving clips with the price and button; videoad: product photos into 9:16 video
 ads with a card and music; promo: all of them joined into one ad with intro and outro; demo: a screen recording of software
 into a finished demo with zooms, cards, captions and thumbnails; graphic: a set of pictures into
-posts and stories in one colour look); `prod factory <name>
+posts and stories in one colour look; poster: print-ready A3 posters with the print-shop files and a
+framed preview); `prod factory <name>
 <project>` runs one as a job (MCP `prod_factories`).
 How-to, tools and example jobs: `platform-infra-kit` repo, `operations/production/README.md`.
 
