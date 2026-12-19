@@ -57,6 +57,22 @@ class HashtagTest(unittest.TestCase):
         self.assertEqual(self.tags("tiktok", " ".join(f"#t{i}" for i in range(8))), [])
 
 
+class VersionTest(unittest.TestCase):
+    def test_the_latest_version_is_by_number(self):
+        import tempfile
+
+        m = load()
+        with tempfile.TemporaryDirectory() as tmp:
+            for v, text in (("v999", "old"), ("v1000", "new")):
+                d = pathlib.Path(tmp, "launch", "posttext", v)
+                d.mkdir(parents=True)
+                (d / "clip_youtube.txt").write_text(f"title\n{text}")
+            m.RENDERS = tmp
+            tjob, out = m.posttext_files("launch/posttext", "clip", "launch/posttext")
+        self.assertEqual(tjob, "launch/posttext/v1000")
+        self.assertEqual(out["youtube"][0], "new")
+
+
 class PosttextTest(unittest.TestCase):
     def test_posttext_asks_instagram_for_five_at_most(self):
         tree = ast.parse((HERE / "prod_posttext.py").read_text(encoding="utf-8"))
