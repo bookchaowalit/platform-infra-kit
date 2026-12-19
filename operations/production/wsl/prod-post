@@ -1064,7 +1064,10 @@ def posttext_files(job, stem, spec):
     if not re.search(r"/v\d{3,}$", tjob):
         base = os.path.join(RENDERS, tjob)
         versions = (
-            sorted(v for v in os.listdir(base) if re.match(r"^v\d{3,}$", v))
+            sorted(
+                (v for v in os.listdir(base) if re.match(r"^v\d{3,}$", v)),
+                key=lambda v: int(v[1:]),
+            )  # v1000 after v999
             if os.path.isdir(base)
             else []
         )
@@ -1118,7 +1121,10 @@ def thumb_file(job, stem, spec):
     if not re.search(r"/v\d{3,}$", tjob):
         base = os.path.join(RENDERS, tjob)
         versions = (
-            sorted(v for v in os.listdir(base) if re.match(r"^v\d{3,}$", v))
+            sorted(
+                (v for v in os.listdir(base) if re.match(r"^v\d{3,}$", v)),
+                key=lambda v: int(v[1:]),
+            )  # v1000 after v999
             if os.path.isdir(base)
             else []
         )

@@ -177,7 +177,7 @@ class Refused(Exception):
 def run(cmd, stdin=None):
     try:
         p = subprocess.run(
-            cmd, input=stdin, capture_output=True, text=True, timeout=TIMEOUT
+            cmd, input=stdin, capture_output=True, text=True, timeout=TIMEOUT, check=False
         )
     except FileNotFoundError:
         raise Refused(f"{cmd[0]} is not installed (prod update installs it)")

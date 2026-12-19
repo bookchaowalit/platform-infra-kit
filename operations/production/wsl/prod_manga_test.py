@@ -1,7 +1,7 @@
 """Tests for prod_manga.py without the GPU: reading the model's answers,
 manga.txt, wiping and setting the Thai.
 
-python3 -m unittest prod_manga_test"""
+python3 -m unittest prod_manga_test (the drawing tests need Pillow: skipped without it)"""
 
 import pathlib
 import sys
@@ -12,6 +12,18 @@ import zipfile
 HERE = pathlib.Path(__file__).parent
 sys.path.insert(0, str(HERE))
 import prod_manga as pm  # noqa: E402
+
+
+def _have_pil():
+    try:
+        import PIL  # noqa: F401
+
+        return True
+    except ImportError:
+        return False
+
+
+NEEDS_PIL = unittest.skipUnless(_have_pil(), "needs Pillow (the prod venv)")
 
 
 class ParseTest(unittest.TestCase):
@@ -67,6 +79,7 @@ class SetTest(unittest.TestCase):
     def test_printable(self):
         self.assertEqual(pm.printable("มาสายแล้ว… ต้องรีบ！ 先生"), "มาสายแล้ว... ต้องรีบ!")
 
+    @NEEDS_PIL
     def test_bubble_wipe_keeps_outline_and_art(self):
         import numpy as np
         from PIL import Image, ImageDraw
@@ -82,6 +95,7 @@ class SetTest(unittest.TestCase):
         self.assertEqual(tuple(a[25, 25]), (120, 140, 160))  # art in the corner kept
         self.assertTrue((a[150, 18:26] < 60).any())  # outline kept
 
+    @NEEDS_PIL
     def test_thai_stays_inside_a_round_bubble(self):
         import numpy as np
         from PIL import Image, ImageDraw
@@ -109,6 +123,7 @@ class SetTest(unittest.TestCase):
         nx, ny = (xs - 250) / 200, (ys - 200) / 150
         self.assertLess(float(np.max(nx**2 + ny**2)), 0.95)
 
+    @NEEDS_PIL
     def test_one_size_per_page(self):
         import numpy as np
         from PIL import Image, ImageDraw
@@ -154,6 +169,7 @@ class SetTest(unittest.TestCase):
             pm.parse_lines("1. สวัสดี\n2) ลาก่อน\n9. x", 2), {1: "สวัสดี", 2: "ลาก่อน"}
         )
 
+    @NEEDS_PIL
     def test_page_through(self):
         import numpy as np
         from PIL import Image, ImageDraw
