@@ -38,6 +38,9 @@
 #   prod selftest [ONLY=a,b] [KEEP=1]      run the quick tools on small made-up files on
 #                                          WSL and check the GPU libraries (about 2 min,
 #                                          no GPU queue); lists each check, ok or FAIL
+#   prod rights <job|project> [--json]     what a job used that is not yours: the models
+#                                          and their licences, the music credits, and
+#                                          what to confirm before it goes to a client
 #   prod cost [--days 30] [project] [--json]
 #                                          what the jobs cost, per project (a client): the
 #                                          power while they ran and the paid cloud tools,
@@ -1007,6 +1010,12 @@ HOOK
       [[ "$a" =~ ^(ONLY=[a-z0-9,]+|KEEP=[01])$ ]] || { echo "usage: prod selftest [ONLY=a,b] [KEEP=1]" >&2; exit 2; }
     done
     ssh "$HOST" "~/.local/bin/prod-ai selftest $*" ;;
+  rights)
+    [[ "${1:-}" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+){0,2}$ ]] || { echo "usage: prod rights <job|project> [--json]" >&2; exit 2; }
+    [ $# -le 2 ] && { [ $# -lt 2 ] || [ "$2" = --json ]; } || { echo "usage: prod rights <job|project> [--json]" >&2; exit 2; }
+    job="$(printf '%s' "$1" | tr 'A-Z_' 'a-z-')"   # as prod ai and prod factory name a job
+    shift
+    ssh "$HOST" "~/.local/bin/prod-ai rights $job $*" ;;   # every word checked above
   cost)
     args=""
     while [ $# -gt 0 ]; do

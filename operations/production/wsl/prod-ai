@@ -9,6 +9,8 @@
 #                                                      a 0-100 score for a job's work (prod_score.py)
 #   prod-ai selftest [ONLY=a,b] [KEEP=1]              the quick tools on made-up files, and the GPU
 #                                                      libraries (prod_selftest.py, about 2 min)
+#   prod-ai rights <job|project> [--json]            the models, licences and music credits a
+#                                                      job used, and what to confirm (prod_rights.py)
 #   prod-ai cost [--days 30] [PROJECT] [--json]      what the jobs cost per project: power
 #                                                      and paid cloud tools (prod_cost.py)
 #   prod-ai bench [ONLY=a,b] [AI=1] [KEEP=1] | history [CASE]
