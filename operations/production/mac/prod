@@ -1000,13 +1000,14 @@ HOOK
     ssh "$HOST" "~/.local/bin/prod-ai selftest $*" ;;
   bench)
     if [ "${1:-}" = history ]; then
-      [[ "${2:-x}" =~ ^[a-z0-9-]+$ ]] || [ -z "${2:-}" ] || { echo "usage: prod bench history [CASE]" >&2; exit 2; }
+      { [ $# -le 2 ] && [[ "${2:-x}" =~ ^[a-z0-9-]+$ ]]; } || { echo "usage: prod bench history [CASE]" >&2; exit 2; }
+      ssh "$HOST" "~/.local/bin/prod-ai bench history ${2:-}"   # checked above: letters, digits, -
     else
       for a in "$@"; do
         [[ "$a" =~ ^(ONLY=[a-z0-9,-]+|KEEP=[01]|AI=[01])$ ]] || { echo "usage: prod bench [ONLY=a,b] [AI=1] [KEEP=1] | prod bench history [CASE]" >&2; exit 2; }
       done
-    fi
-    ssh "$HOST" "~/.local/bin/prod-ai bench $*" ;;
+      ssh "$HOST" "~/.local/bin/prod-ai bench $*"   # every word checked above
+    fi ;;
   status)
     ssh "$HOST" "~/.local/bin/prod-status" ;;
   check)

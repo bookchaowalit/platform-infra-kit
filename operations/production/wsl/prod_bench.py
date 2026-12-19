@@ -49,7 +49,9 @@ WORSE = 5  # score points below the last run
 SLOWER = 1.5  # times as long as the last run (and SLOWER_S seconds more)
 SLOWER_S = 5
 
-# name, the prod-ai tool, input folder, settings
+# name, the prod-ai tool, input folder, settings. Nothing here loads a model on the GPU
+# (the bench does not wait for the GPU queue): captions reads its .srt, the demo
+# factory leaves out captions and posttext.
 CASES = [
     ("layout", "layout", "img", {"TITLE": "ทดสอบ|สองบรรทัด", "PRICE": "99.-", "CTA": "สั่งซื้อ"}),
     ("grade", "grade", "vid", {"LUT": "film"}),
@@ -60,7 +62,7 @@ CASES = [
     ("mockup", "mockup", "img", {"ON": "mug"}),
     ("factory-graphic", "factory", "set",
      {"FACTORY": "graphic", "TITLE": "ทดสอบ", "PRICE": "99.-", "SKIP": "posttext"}),
-    ("factory-demo", "factory", "vid", {"FACTORY": "demo", "SKIP": "posttext"}),
+    ("factory-demo", "factory", "vid", {"FACTORY": "demo", "SKIP": "posttext,captions"}),
 ]  # fmt: skip
 
 
@@ -164,10 +166,21 @@ def run_case(base, name, tool, folder, env, use_ai):
     )
     (base / f"{name}.score.log").write_text(s.stdout + s.stderr)
     try:
-        score = json.loads((out / "_score.json").read_text())["score"]
+        scored = json.loads((out / "_score.json").read_text())
+        score = scored["score"]
     except (OSError, ValueError, KeyError):
         score = None
-    return {"ok": True, "seconds": took, "score": score, "note": f"{len(made)} file(s)"}
+    if (
+        score is None
+    ):  # a run with no score cannot show a drop, and must not be the next one's base
+        return {
+            "ok": False,
+            "seconds": took,
+            "note": f"no score (prod score exit {s.returncode})",
+        }
+    # what was really scored: the GPU may have been busy, and the AI parts left out
+    return {"ok": True, "seconds": took, "score": score, "ai": bool(scored.get("ai")),
+            "note": f"{len(made)} file(s)" + ("" if scored.get("ai") or not use_ai else ", no AI (GPU busy)")}  # fmt: skip
 
 
 def show_history(case=None):
@@ -231,7 +244,7 @@ def cli(argv):
                 "code": code,
                 **got,
             }
-            prev = last_of([r for r in past if r.get("ai") == use_ai], name)
+            prev = last_of([r for r in past if r.get("ai") == row["ai"]], name)
             mark = judge(row, prev)
             bad += mark == "FAIL" or "worse" in mark
             rows.append(row)
