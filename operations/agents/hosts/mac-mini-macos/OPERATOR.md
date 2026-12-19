@@ -263,6 +263,10 @@ before | after, camera RAW to TIFF and JPEG.
 proxies, every cut found (list, contact sheet, clips), a green screen taken out (ProRes with transparency), a thing
 followed with a picture pinned to it (`BOX=`), layers from `<name>_layers.txt`, old video cleaned;
 `prod ai credits <project>` rolls end credits from a pushed `credits.txt`.
+`prod ai mix|master|eq|compressor|deesser|audioalign|foley|soundscape|midi <project>` are sound finishing tools
+(free, CPU): tracks mixed from `mix.txt` (music ducked under voice), a master (`STYLE=music|podcast|voice`, -1 dBTP),
+tone, dynamics, s sounds, recordings lined up (a camera video gets the recorder's sound), sounds laid on a video
+from `<name>_foley.txt`, an ambience bed that loops, melodies to and from MIDI.
 `prod ai menu <project> [THEME=light|dark]` makes a restaurant or cafe menu from a pushed `menu.txt` (`section ...`,
 `- name | price | description ★`, `note:`; free, CPU): A4 with the print-shop files, 4:5 posts and 9:16 stories.
 `prod ai infographic <project> [ASPECT=4:5|9:16|1:1|A4]` makes an infographic from each pushed `.txt` outline (`#` title,

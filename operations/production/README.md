@@ -1098,6 +1098,22 @@ Free, on the CPU (ffmpeg and OpenCV). Push the videos, then:
 | `prod ai restorevideo <project> [DENOISE=4] [COLOR=0.7] [SHARPEN=0.6]` | Old or poor video cleaned: the comb lines of tape video (measured; `DEINTERLACE=1\|0`), noise, flicker (`DEFLICKER=0`), banding (`DEBAND=0`) and faded or tinted colour. Bigger: `prod ai vupscale`. | `<name>_restored.mp4`, `<name>_compare.mp4` |
 | `prod ai credits <project> [ASPECT=16:9] [SECONDS=auto] [BG=#101010] [THEME=dark] [HOLD=3]` | Rolling end credits from a pushed `credits.txt`: `# title`, `## section`, `role \| name`, a line on its own, `logo: logo.png`, empty lines for gaps and `end: thanks for watching`, which stops in the middle, holds and fades. It moves whole pixels a frame, so it never judders. A sound file in the project plays under it. | `credits.mp4`, `credits_alpha.mov` (transparent, for Final Cut Pro), `credits_check.jpg` |
 
+### Sound finishing: mixing, mastering, EQ, dynamics, sync, foley, ambience, MIDI
+
+Free, on the CPU (ffmpeg, numpy and scipy). A video keeps its picture (copied as it is); only its sound changes.
+
+| Command | What it does | Output |
+|---|---|---|
+| `prod ai mix <project> [DUCK=10] [LUFS=-14]` | The project's sound files mixed into one track. A `mix.txt` sets each track, a line each: `voice.wav \| role=voice`, `music.mp3 \| role=music \| gain=-8 \| loop \| fade=2`, `door.wav \| start=12.5 \| pan=0.6` (gain dB, pan -1 to 1, start and fades in seconds, `cut=start-end`). Music dips `DUCK` dB while a voice track speaks. | `mix.wav` (24-bit), `mix.mp3`, `mix.txt` (each track's level) |
+| `prod ai master <project> [STYLE=music\|podcast\|voice] [LUFS=-14] [WIDTH=1]` | A finished track made ready to publish: tone, glue compression, stereo width (music), loudness (`-14` for YouTube, Spotify and social, `-16` for podcasts), peaks under -1 dBTP checked at 4x the sample rate. | `<name>_master.wav` and `.mp3` (a video: `_master.mp4`), `<name>_ab.mp3` (10 s before, a beep, 10 s after) |
+| `prod ai eq <project> [EQ=voice] [BANDS=100:-3:1,3000:+2:1.5] [HIGHPASS=80] [LOWPASS=]` | Tone: presets voice, warm, bright, bass, demud, telephone, flat, and your own bands (Hz:dB:Q). | `<name>_eq.wav` (a video: `.mp4`), `<name>_eq_spectrum.png` (before grey, after yellow) |
+| `prod ai compressor <project> [PRESET=voice\|music\|gentle\|heavy]` | Loud and quiet parts closer together; the level is kept. `THRESHOLD`, `RATIO`, `ATTACK`, `RELEASE`, `KNEE` set it by hand. | `<name>_comp.wav`; the loudness range before and after is printed |
+| `prod ai deesser <project> [AMOUNT=0.6] [FREQ=0.5]` | Sharp s, ch and sh sounds softened. | `<name>_deess.wav`; how much quieter the sharpest s sounds got |
+| `prod ai audioalign <project> [REF=name] [SOUND=name]` | Recordings of the same moment lined up (a camera and a recorder, several mics), found by cross-correlation; a recorder whose clock runs a little fast or slow is stretched to match (`DRIFT=0`: not). When the reference is a video, it gets the recorder's sound. | `<name>_aligned.wav` each, `align.txt` (offsets, how sure, drift), `<video>_synced.mp4` |
+| `prod ai foley <project> [AUTO=cuts] [WHOOSH=whoosh.wav]` | Sounds laid on a video at set times, under its own sound, from `<name>_foley.txt`: `2.5 \| door.wav \| gain=-3 \| pan=0.4`. `AUTO=cuts` puts the whoosh at every cut. Make the sounds with `prod sfx`. | `<name>_foley.mp4`, `<name>_foley.txt` |
+| `prod ai soundscape <project> [SCENE=rain,wind] [SECONDS=60] [LUFS=-24] [SEED=1]` | An ambience bed of any length that loops without a seam: built-in rain, wind, ocean, stream, fire, night, city and room (simple synthetic sounds), and your files from a `soundscape.txt`: `cafe.wav \| gain=-12` loops under, `bird.wav \| every=5-12 \| pan=random` plays now and then. | `soundscape.wav`, `soundscape.mp3`, `soundscape.txt` |
+| `prod ai midi <project> [BPM=120] [QUANT=0\|16] [PROGRAM=0]` | A hummed, sung or played melody (one note at a time) written as `<name>.mid` for GarageBand, Logic or any DAW; a pushed `.mid` played back; a `melody.txt` (`BPM 100`, `C4/4 E4/8 G4/8 r/4 C4+E4+G4/2.`) made into MIDI. No new packages. | `<name>.mid`, `<name>_notes.txt`, `<name>_preview.wav` |
+
 ### Menus: a restaurant or cafe menu for print and for posting
 
 `prod push baansuan menu.txt dish1.jpg dish2.jpg`, then `prod ai menu baansuan`:

@@ -32,6 +32,20 @@ TIMEOUT = 300  # seconds a tool may take
 
 # name, input folder, settings, files it must write (globs)
 CHECKS = [
+    ("mix", "aud", {}, ["mix.wav", "mix.mp3", "mix.txt"]),
+    ("master", "aud", {}, ["voice_master.wav", "voice_ab.mp3"]),
+    ("eq", "aud", {}, ["voice_eq.wav", "voice_eq_spectrum.png"]),
+    ("compressor", "aud", {}, ["voice_comp.wav"]),
+    ("deesser", "aud", {}, ["voice_deess.wav"]),
+    ("audioalign", "sync", {}, ["align.txt", "b_aligned.wav", "a_synced.mp4"]),
+    ("foley", "fol", {}, ["a_foley.mp4", "a_foley.txt"]),
+    (
+        "soundscape",
+        "aud",
+        {"SCENE": "rain,wind", "SECONDS": "6"},
+        ["soundscape.wav", "soundscape.mp3"],
+    ),
+    ("midi", "mid", {}, ["jingle.mid", "jingle_preview.wav", "jingle_notes.txt"]),
     ("proxy", "vid", {}, ["a_proxy.mp4", "proxy.txt"]),
     ("scenes", "vid", {}, ["a_scenes.txt", "a_scenes.jpg"]),
     ("chromakey", "key", {}, ["a_key.mov", "a_key_check.jpg"]),
@@ -113,6 +127,10 @@ def make_inputs(base):
         "stick",
         "card",
         "info",
+        "mid",
+        "fol",
+        "sync",
+        "aud",
         "cred",
         "comp",
         "key",
@@ -150,6 +168,29 @@ def make_inputs(base):
     shutil.copy(base / "img/logo.png", base / "comp/a_over.png")
     (base / "cred/credits.txt").write_text(
         "# ทดสอบ\n\n## ทีมงาน\nกำกับ | บุ๊ค\n\nend: ขอบคุณที่รับชม\n", encoding="utf-8"
+    )
+    ff("-f", "lavfi", "-i", "sine=f=220:d=4", "-f", "lavfi", "-i", "sine=f=3300:d=4",
+       "-filter_complex", "[0][1]amix=inputs=2,volume='0.5+0.4*sin(6*t)':eval=frame", str(base / "aud/voice.wav"))  # fmt: skip
+    ff(
+        "-f",
+        "lavfi",
+        "-i",
+        "anoisesrc=d=12:c=pink:a=0.4:seed=7",
+        "-af",
+        "lowpass=f=3000",
+        str(base / "sync/rec.wav"),
+    )
+    ff("-f", "lavfi", "-i", "testsrc2=s=320x240:r=25:d=10", "-ss", "2", "-i", str(base / "sync/rec.wav"),
+       "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
+       str(base / "sync/a.mp4"))  # fmt: skip
+    shutil.move(base / "sync/rec.wav", base / "sync/b.wav")
+    shutil.copy(base / "vid/a.mp4", base / "fol/a.mp4")
+    ff("-f", "lavfi", "-i", "sine=f=900:d=0.3", str(base / "fol/ding.wav"))
+    (base / "fol/a_foley.txt").write_text(
+        "1 | ding.wav\n2.5 | ding.wav | gain=-6 | pan=0.5\n", encoding="utf-8"
+    )
+    (base / "mid/jingle_melody.txt").write_text(
+        "BPM 110\nC4/8 E4/8 G4/4 C5/2\n", encoding="utf-8"
     )
     (base / "menu/menu.txt").write_text(
         "# ร้านทดสอบ\nsection อาหาร\n- ข้าวผัด | 60 | ทดสอบ ★\n- ต้มยำ | 80\nnote: ราคารวม VAT\n",
