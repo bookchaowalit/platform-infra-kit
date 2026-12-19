@@ -80,15 +80,22 @@ def script_for(video):
 
 
 def probe(path):
-    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=codec_type",
-                        "-of", "json", str(path)], capture_output=True, text=True, check=False)  # fmt: skip
+    """(seconds, has sound): the picture's own length when there is one (its sound can run longer)."""
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries",
+                        "format=duration:stream=codec_type,duration", "-of", "json", str(path)],
+                       capture_output=True, text=True, check=False)  # fmt: skip
     try:
         info = json.loads(r.stdout or "{}")
         duration = float(info["format"]["duration"])
     except (KeyError, ValueError, json.JSONDecodeError):
         fail(f"{pathlib.Path(path).name}: cannot read its length")
-    sound = any(s.get("codec_type") == "audio" for s in info.get("streams", []))
-    return duration, sound
+    streams = info.get("streams", [])
+    picture = next((x for x in streams if x.get("codec_type") == "video"), None)
+    try:
+        duration = float(picture["duration"]) if picture else duration
+    except (KeyError, TypeError, ValueError):
+        pass  # some containers give the length only for the whole file
+    return duration, any(x.get("codec_type") == "audio" for x in streams)
 
 
 def length(video_s, voice_s, s):
@@ -127,7 +134,10 @@ def shift_srt(text, seconds):
         t = max(0, round(((h * 60 + mi) * 60 + se) * 1000 + ms + seconds * 1000))
         return f"{t // 3600000:02d}:{t // 60000 % 60:02d}:{t // 1000 % 60:02d},{t % 1000:03d}"
 
-    return STAMP.sub(move, text)
+    # only the timing lines: a time inside what is said stays as written
+    return "\n".join(
+        STAMP.sub(move, line) if "-->" in line else line for line in text.split("\n")
+    )
 
 
 def read_all(jobs, folder):
@@ -137,7 +147,9 @@ def read_all(jobs, folder):
     texts, said = folder / "in", folder / "voice"
     texts.mkdir()
     said.mkdir()
-    for n, (_video, script) in enumerate(jobs, 1):  # prod tts cuts a name at a dot: numbered
+    for n, (_video, script) in enumerate(
+        jobs, 1
+    ):  # prod tts cuts a name at a dot: numbered
         shutil.copy(script, texts / f"vo{n:03d}.txt")
     env = {k: v for k, v in os.environ.items() if k not in ("TXTFILES", "START", "MIX")}
     r = subprocess.run([str(TTS_PY), str(HERE / "prod_tts.py"), "tts", str(texts), str(said)],
@@ -152,10 +164,17 @@ def voiceover(src, out):
 
     src, out = pathlib.Path(src), pathlib.Path(out)
     s = settings()
-    videos = [v for v in inputs(src, VIDEO) if not v.stem.endswith("_vo")]
+    found = inputs(src, VIDEO)
+    stems = {
+        v.stem for v in found
+    }  # app_vo.mp4 is a result only when app.* is here too
+    videos = [v for v in found if not (v.stem.endswith("_vo") and v.stem[:-3] in stems)]
     same = sorted({v.stem for v in videos if sum(w.stem == v.stem for w in videos) > 1})
     if same:  # demo.mov and demo.mp4 would both make demo_vo.mp4
-        fail("two videos share a name, rename one: " + ", ".join(v.name for v in videos if v.stem in same))
+        fail(
+            "two videos share a name, rename one: "
+            + ", ".join(v.name for v in videos if v.stem in same)
+        )
     jobs = [(v, script_for(v)) for v in videos]
     left = [v.name for v, script in jobs if script is None]
     jobs = [(v, script) for v, script in jobs if script is not None]

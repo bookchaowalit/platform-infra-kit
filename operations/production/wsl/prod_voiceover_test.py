@@ -62,6 +62,12 @@ class TimingTest(unittest.TestCase):
         moved = vo.shift_srt(srt, 0.5)
         self.assertIn("00:00:00,500 --> 00:00:01,750", moved)
         self.assertIn("00:01:00,400 --> 00:01:00,600", moved)
+        said = vo.shift_srt(
+            "1\n00:00:01,000 --> 00:00:02,000\nเริ่ม 00:00:59.900 ตรงเวลา\n", 0.5
+        )
+        self.assertIn(
+            "เริ่ม 00:00:59.900 ตรงเวลา", said
+        )  # a time in the words is not moved
 
     def test_bad_settings_stop(self):
         for env in ({"MIX": "loud"}, {"START": "x"}, {"ORIGINAL": "5"}):
@@ -94,6 +100,21 @@ class FfmpegTest(unittest.TestCase):
             total, sound = vo.probe(d / "o.mp4")
             self.assertTrue(sound)
             self.assertAlmostEqual(total, 4.0, delta=0.1)
+            run(
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=red:s=320x240:d=2",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=220:duration=5",
+                "-r",
+                "30",
+                str(d / "long.mp4"),
+            )  # sound longer than picture
+            picture, _ = vo.probe(d / "long.mp4")
+            self.assertAlmostEqual(picture, 2.0, delta=0.1)  # fmt: skip
 
 
 if __name__ == "__main__":
