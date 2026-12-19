@@ -1069,6 +1069,21 @@ said, timed to the video: `prod ai captions` uses it instead of Whisper, so the
 captions spell the words as the script does. Videos without a script are left
 out. `VOICE`, `SPEED`, `SEED` as `prod tts`.
 
+### Photo tools: HDR, panorama, focus stack, culling, retouching, RAW
+
+Free, on the CPU (OpenCV, `rawpy` for RAW). Push the pictures, then:
+
+| Command | What it does | Output |
+|---|---|---|
+| `prod ai hdr <project> [GROUP=auto\|3]` | Bracketed shots (dark, normal, bright) into one picture with detail in the shadows and the sky. Hand-held shots are lined up first (AlignMTB), then fused (Mertens). `GROUP=3` makes one picture from every three in name order. | `hdr.jpg` (or `hdr_01.jpg` ...) |
+| `prod ai panorama <project> [MODE=panorama\|scans]` | Overlapping shots (about a third each) stitched into one wide picture, the black edges cut off. `MODE=scans` is for flat things shot from above (documents, walls). | `panorama.jpg` |
+| `prod ai focusstack <project> [ALIGN=1]` | Shots focused at different depths into one picture sharp from front to back (product and macro photos): each pixel from the shot where it is sharpest. | `focusstack.jpg` |
+| `prod ai cull <project> [BLUR=100] [SAME=6]` | Sorts a shoot. Near-duplicates keep only the sharpest. Blurred, too dark (`DARK=25`) and too bright (`BRIGHT=235`) shots go apart. Nothing is deleted: the folders hold links. | `keep/`, `blurred/`, `duplicates/`, `dark/`, `bright/`, `cull.txt` (each file's sharpness and brightness) |
+| `prod ai retouch <project> [STRENGTH=0.8]` | Each picture's white balance, exposure and contrast set by itself, a light denoise and sharpening (`DENOISE=0`, `WB=0` to leave either alone). | `<name>_retouch.jpg`, a before / after `<name>_compare.jpg` |
+| `prod ai raw <project> [WB=camera\|auto] [BRIGHT=1.0]` | Camera RAW files (CR2, CR3, NEF, ARW, DNG, RAF, ORF, RW2 ...) developed with LibRaw. | `<name>.tif` (16-bit), `<name>.jpg` |
+
+To fix old photos, chain them: `prod ai retouch`, then `prod ai face`, then `prod ai upscale`.
+
 ### Menus: a restaurant or cafe menu for print and for posting
 
 `prod push baansuan menu.txt dish1.jpg dish2.jpg`, then `prod ai menu baansuan`:
