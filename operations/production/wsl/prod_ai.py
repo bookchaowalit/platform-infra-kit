@@ -71,6 +71,10 @@
   prod-ai voiceover <input> <out> a Thai voice-over read from <name>_vo.txt (or vo.txt)
                                   by prod tts, laid over each video (prod_voiceover.py;
                                   START, MIX, ORIGINAL, TAIL, VOICE, SPEED)
+  prod-ai mograph <input> <out>   motion graphics from mograph.txt (title, words, number,
+                                  price, lower third, button, logo), on a gradient or over
+                                  each pushed picture or video (prod_mograph.py; ASPECT, BG,
+                                  ACCENT, INK, DIM, FPS, ALPHA, TITLE, PRICE, CTA)
   prod-ai uipop   <input> <out>   phone-screen pop-ups over video (notification, AirDrop
                                   style pop-up, copy menu, folder) at the times in
                                   <name>_ui.txt or ui.txt (prod_uipop.py; THEME, ACCENT,
@@ -1570,6 +1574,7 @@ TOOLS = {
     "sfx": lambda src, out: __import__("prod_sfx").sfx(src, out),
     "stable": lambda src, out: __import__("prod_stable").stable(src, out),
     "uipop": lambda src, out: __import__("prod_uipop").uipop(src, out),
+    "mograph": lambda src, out: __import__("prod_mograph").mograph(src, out),
     "voiceover": lambda src, out: __import__("prod_voiceover").voiceover(src, out),
     "factory": lambda src, out: __import__("prod_factory").factory(src, out),
     "dub": lambda src, out: __import__("prod_dub").dub(src, out),

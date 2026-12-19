@@ -57,6 +57,18 @@ CAPS = {
         "gpu",
         None,
     ),
+    "mograph": (
+        "prod ai mograph <project> [ASPECT=9:16] [BG=gradient|#hex] [TITLE='..|..'] [PRICE=..] [CTA=..]",
+        (
+            "motion graphics from mograph.txt (title, words, counting number, struck price, lower third, "
+            "button, logo) on a gradient or footage, plus a transparent layer for Final Cut Pro"
+        ),
+        "video",
+        [T, P, V],
+        ["mograph.mp4 or <name>_mograph.mp4", "mograph_alpha.mov", "mograph_check.jpg"],
+        "cpu",
+        None,
+    ),
     "uipop": (
         "prod ai uipop <project> [THEME=light|dark] [MOTION=lively|soft]",
         "phone-screen cards (notification, AirDrop-style pop-up with a pointer click, copy menu with a highlight sweep, folder) animated over video at the times in <name>_ui.txt",

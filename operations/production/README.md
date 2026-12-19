@@ -1067,6 +1067,51 @@ said, timed to the video: `prod ai captions` uses it instead of Whisper, so the
 captions spell the words as the script does. Videos without a script are left
 out. `VOICE`, `SPEED`, `SEED` as `prod tts`.
 
+### Motion graphics: moving text, a price, a button and the logo
+
+`prod push sale mograph.txt [footage...]`, then `prod ai mograph sale`. Each line of
+`mograph.txt` is one scene; the scenes play one after another:
+
+```
+3    title   ลดราคาใหญ่ | ทุกชิ้นในร้าน
+2.5  words   สด ใหม่ ทุกวัน
+2.5  number  50% | ส่วนลดสูงสุด
+3    price   390.- | 590.-
+3    lower   คุณเอ | เจ้าของร้าน
+3    cta     สั่งเลย | LINE @shop
+2.5  logo    ร้านของเรา
+```
+
+- A line is `[seconds] KIND text`, parts split by `|`. Leave out the seconds and the
+  scene gets a length that fits its kind. `@top`, `@middle` or `@bottom` at the end
+  moves a scene, and `#` starts a comment.
+- **What each kind does:**
+  - `title`: the headline rises in line by line under a bar that grows.
+  - `words`: the words pop in one by one (split by `|`, else by spaces).
+  - `number`: a number counts up inside a ring that draws itself. `50%`, `1,200+` and
+    `฿99.50` all keep their shape.
+  - `price`: the old price (the second part) is struck through, then the new one
+    springs in on a badge.
+  - `lower`: a name and a role slide in at the bottom left.
+  - `cta`: a button grows, then gently pulses.
+  - `logo`: the brand logo springs in with a light sweeping across it. With no logo,
+    its words are shown big.
+- **Without a script:** `TITLE='headline|sub'`, `PRICE='new|old'` and `CTA='button|line'`
+  make the scenes, followed by the logo when the brand kit has one.
+- **The background:**
+  - With nothing else pushed, you get one `mograph.mp4` on a dark gradient made from
+    the accent colour. `BG=#101820` gives a plain colour.
+  - Each pushed picture (slow zoom) or video gets its own `<name>_mograph.mp4`, dimmed by
+    `DIM=0.35`. A video keeps its sound, and holds its last frame when it is shorter than
+    the scenes.
+- **Look:** the brand kit gives the font, the accent colour and the logo (`BRAND=`); Thai
+  falls back to Kanit. `ACCENT=#FFC83D` and `INK=#FFFFFF` override the colours.
+  `ASPECT=9:16`, `1:1`, `4:5` or `16:9`, and `FPS=30`.
+- **`mograph_alpha.mov`:** the graphics alone with transparency (ProRes 4444), to lay
+  over your own footage in Final Cut Pro (`ALPHA=0`: not made).
+- **`mograph_check.jpg`:** one frame of each scene.
+- **Cost:** free, on the CPU. 20 s at 9:16 takes about 25 s.
+
 ### Phone-screen pop-ups over video (digital / iOS core)
 
 `prod push day day.mp4 day_ui.txt`, then `prod ai uipop day`: `day_ui.mp4` with
