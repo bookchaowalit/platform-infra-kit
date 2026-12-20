@@ -63,6 +63,13 @@ class Hub(unittest.TestCase):
             [e["event"] for e in events], ["project", "project", "project"]
         )
 
+    def test_names_follow_job_names(self):
+        h = self.hub
+        self.run_cli(h.project_cli, "add", "Acme_Studio")
+        self.assertIn("acme-studio", h.load_projects())
+        self.run_cli(h.project_cli, "set", "ACME_studio", "status=review")
+        self.assertEqual(h.load_projects()["acme-studio"]["status"], "review")
+
     def test_bad_values(self):
         h = self.hub
         with self.assertRaises(SystemExit):

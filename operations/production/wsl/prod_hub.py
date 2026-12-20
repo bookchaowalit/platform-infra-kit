@@ -13,7 +13,9 @@ A project's status is one of: brief, production, review, delivered, paid, cancel
 """
 
 import argparse
+import contextlib
 import datetime as dt
+import fcntl
 import json
 import os
 import pathlib
@@ -134,6 +136,23 @@ def save_projects(data, path=None):
     os.replace(tmp, path)  # a whole file or the old one, never half
 
 
+@contextlib.contextmanager
+def locked():
+    """One change to projects.json at a time (two shells or the Mac and WSL at once)."""
+    STATE.mkdir(parents=True, exist_ok=True)
+    with open(STATE / "projects.lock", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+
+
+def norm(name):
+    """A project's name as prod names its jobs: Acme_Studio is acme-studio."""
+    return name.strip().lower().replace("_", "-")
+
+
 def check_value(key, value):
     if key == "status" and value not in STATUSES:
         fail(f"status must be one of {', '.join(STATUSES)}")
@@ -198,10 +217,7 @@ def project_show(name, data, root=None):
     }  # fmt: skip
 
 
-def project_cli(argv):
-    if not argv or argv[0] not in ("add", "set", "list", "show"):
-        fail("usage: prod project add|set|list|show (see prod-ai project --help)")
-    cmd, rest = argv[0], argv[1:]
+def project_change(cmd, rest):
     data = load_projects()
     if cmd == "add":
         ap = argparse.ArgumentParser(prog="prod-ai project add")
@@ -211,6 +227,7 @@ def project_cli(argv):
         ap.add_argument("--price", default="")
         ap.add_argument("--note", default="")
         a = ap.parse_args(rest)
+        a.name = norm(a.name)
         if not NAME.fullmatch(a.name):
             fail(
                 "a project name: letters, digits, . _ - (the same name as its jobs: prod run <name>/...)"
@@ -246,7 +263,20 @@ def project_cli(argv):
         save_projects(data)
         audit("project", project=name, change=" ".join(changes))
         print(f"{name}: {' '.join(changes)}")
-    elif cmd == "list":
+
+
+def project_cli(argv):
+    if not argv or argv[0] not in ("add", "set", "list", "show"):
+        fail("usage: prod project add|set|list|show (see prod-ai project --help)")
+    cmd, rest = argv[0], argv[1:]
+    if cmd in ("set", "show") and rest:
+        rest = [norm(rest[0]), *rest[1:]]
+    if cmd in ("add", "set"):
+        with locked():  # read, change and write as one step
+            project_change(cmd, rest)
+        return
+    data = load_projects()
+    if cmd == "list":
         show_all = "--all" in rest
         rows = []
         for name, p in data.items():
@@ -412,8 +442,9 @@ def models_cli(argv):
     if a.unused:
         old = [(n, s) for n, s, u in disk if u and (now - u) / 86400 > a.unused]
         if old:
-            print(f"\nNot used for {a.unused} days ({human(sum(s for _n, s in old))}; a tool downloads its model again "
-                  f"when it needs it, so these can go, by hand):")  # fmt: skip
+            print(f"\nNot used for {a.unused} days ({human(sum(s for _n, s in old))}). These may go, by hand; a "
+                  "Hugging Face model downloads again when a tool needs it, the others come back with ai-setup "
+                  "(run it on WSL before the tool):")  # fmt: skip
             for n, s in old:
                 print(f"  {human(s):>9}  {n}")
         else:

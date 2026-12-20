@@ -387,7 +387,7 @@ def clean(env, s, what, days, keep, yes):
     if not yes:
         print("Nothing deleted. Run the same command with --yes to delete these.")
         return
-    for _, target, _, where in plan:
+    for rule, target, size, where in plan:  # each one logged as it goes: a stop half-way leaves a true record
         if where == "R2":
             rclone(env, "purge", f"r2art:{BUCKET}/{target}")
         else:
@@ -396,7 +396,7 @@ def clean(env, s, what, days, keep, yes):
                 sys.exit(f"refusing to delete outside ~/art: {target}")
             shutil.rmtree(real)
             remove_empty_parents(real)
-    audit("clean", items=len(plan), wsl_bytes=wsl, r2_bytes=r2_total, rules=" ".join(what or []) or "default")
+        audit("clean", target=target.replace(HOME, "~"), where=where, bytes=size, rule=rule)
     print("deleted.")
 
 
