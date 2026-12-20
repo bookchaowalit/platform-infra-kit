@@ -80,6 +80,8 @@ def parse(text, pictures, name="webtoon.txt"):
         if line == "---":
             scene = True
             continue
+        if re.fullmatch(r"page\s*:?[\d\s]*", line, re.IGNORECASE):
+            continue  # a printed page break (prod ai comicpage): the strip has no pages
         if line in pictures:
             panels.append({"file": line, "scene": scene, "lines": []})
             scene = False

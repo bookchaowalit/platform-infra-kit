@@ -315,6 +315,21 @@ any job):
 | `motionad` | product (9:16 scene), motion (10 s push), mograph (headline, struck old price and the new one on a badge, button, logo; a pushed `mograph.txt` sets the scenes; `DIM=0.2`), music (from the library), posttext | from product photos: 9:16 video ads with motion graphics instead of a phone card, for Reels and TikTok; needs `PROMPT` and `TITLE='headline\|sub'`, with `PRICE='new\|old'` and `CTA='button\|line'` |
 | `videoad` | product (9:16 scene), motion (8 s push), uipop (a card with the offer), music (from the library), posttext | from product photos: short 9:16 video ads ready for Reels and TikTok, with post text; `<name>_NN.txt` names each ad's track and its source, for the credits |
 | `ad` | product (4:5 scene), motion (9:16 push, side), layout (post and story), posttext | from product photos: ad posts and stories with the headline, price and button, a moving clip of each scene, post text |
+| `campaign` | htmlad (side, from the pushed picture: HTML5 display ads in the standard sizes, `URL=` the landing page), product (4:5 scene), motion (9:16, side), layout (post, story and a 16:9 banner), posttext | from product photos: one campaign for every channel; needs `PROMPT` and `TITLE` |
+| `3dproduct` | model3d (`.glb`, `.usdz`, `.stl`), product3d (studio shots and a turntable), optimize3d (a light web copy), arview (a web page that turns and opens in AR) | from a product photo: a 3D product set; at most 5 photos |
+| `realestate` | retouch, optimize (web copies), layout (post and story with the headline and price), contactsheet | from property photos: a listing set (`TITLE` needed; a floor plan: `prod ai floorplan`) |
+
+**Kits** run each tool once on the project's files as a whole (a deck from `slides.md`, a book from
+`book.md`), each into its own folder of the job; a tool whose file was not pushed is left out and named
+in `<kit>.txt`:
+
+| Kit | Tools (the file each needs) | Makes |
+|---|---|---|
+| `course` | slides (`slides.md`), worksheet (`*worksheet*.txt`), ebook (`book.md`) | a course's deck, worksheets with keys and its book |
+| `presentation` | slides (`slides.md`), chart (`.csv`), infographic (`infographic.txt`) | a deck with its charts, a dashboard page and an infographic |
+| `uiux` | tokens (always), wireframe (`wireframe.txt`), prototype (screen pictures and `flow.txt`) | a UI/UX hand-over: tokens and a style guide, wireframes, prototypes |
+| `corporate` | brandguide (`logo.png`), stationery (`stationery.txt`), namecard (`namecard.txt`), brochure (`brochure.md`), slides (`slides.md`) | a company's document set in its brand |
+| `comic` | webtoon and comicpage (panels and a script `.txt` with `page:` lines) | one comic for Webtoon and for print |
 
 `prod factory ad shop PROMPT='on a marble counter, morning light' TITLE='ผงรสส้ม|ดื่มง่าย' PRICE='199.-'
 CTA='สั่งซื้อ LINE @shop'` makes two scenes per photo, each as a post and a story. `SIZE` and
@@ -1192,7 +1207,7 @@ Blender in the background (`~/.local/bin/blender`); renders use Cycles on the GP
 | `prod ai uv <project> [METHOD=smart\|lightmap\|cube]` | New UVs, the layout as a picture, a checker copy rendered to show stretching. | `<name>_uv.glb`, `<name>_uv_uv.png`, `<name>_uv_checker.glb` and renders |
 | `prod ai material <project> [PRESET=gold] [COLOR=#hex]` | gold, silver, chrome, copper, plastic, matte, ceramic, rubber, glass or clay, in any colour; glTF keeps it. | `<name>_<preset>.glb`, `<name>_<preset>.jpg` |
 | `prod ai light3d <project> [LIGHT=studio\|...\|all] [ASPECT=1:1] [BG=]` | Renders under studio, soft, dramatic, top, neon or outdoor light, transparent or on a backdrop. | `<name>_<light>_<view>.png`, `light3d.jpg` |
-| `prod ai product3d <project> [BG=#hex] [ASPECT=4:5,9:16] [TURN=1]` | Product shots on a seamless backdrop (default: a tint of the brand colour): front, 3/4, side, top, close, and a 5 s turntable. | `<name>_<aspect>_<view>.png`, `<name>_turntable.mp4`, `product3d.jpg` |
+| `prod ai product3d <project> [BG=#hex] [ASPECT=4:5,9:16] [TURN=1]` | Product shots on a seamless backdrop (default: a tint of the brand colour): front, 3/4, side, top, close, and a 5 s turntable. | `<name>_<aspect>_<view>.png`, `<name>_studio_turntable.mp4`, `product3d.jpg` |
 | `prod ai physics <project> [COUNT=6] [SECONDS=4] [BOUNCE=0.35]` | Copies of the model dropped onto a floor, bouncing and settling (rigid bodies). Slow: `--night` for long ones. | `<name>_drop.mp4` |
 | `prod ai export3d <project> [TO=glb,fbx,obj,stl,ply,usdz]` | The model in other formats (an OBJ gets its textures beside it). | `<name>.<ext>`, `export3d.txt` |
 | `prod ai texture <project> [SIZE=2048] [NORMAL=2]` | A photo of a surface into a seamless PBR material: albedo (shading taken out), OpenGL normal map, roughness, height, and a preview on a sphere and a cube. | `<name>_albedo.png`, `_normal.png`, `_roughness.png`, `_height.png`, `_preview.png` |
@@ -1217,7 +1232,7 @@ Free, on the CPU. Pictures of pages come from the headless Chromium on WSL (Play
 | `prod ai tokens <project>` | Design tokens from the brand kit (or `tokens.txt`: `primary:`, `secondary:`, `font:`, `heading:`, `radius:`, `base:`): colour scales 50-900 with the brand colour at 500, neutral and status colours, a type scale, spacing, radius, shadows, a dark theme whose accent reads at 4.5:1. | `tokens.json` (W3C design tokens), `tokens.css`, `tailwind.tokens.js`, `styleguide.html` (+ `.png`, contrast for each colour) |
 | `prod ai wireframe <project>` | Grey wireframes from `wireframe.txt`: `# Screen`, then one component a line (`nav:`, `hero:`, `title:`, `text:`, `image:`, `cards:`, `list:`, `form:`, `button:`, `tabs:`, `search:`, `table:`, `footer:`, `note:`); `label -> Screen` is a link. Links to missing screens stop it. | `prototype.html` (click through), `<screen>_phone.png`, `<screen>_desktop.png`, `flow.txt` |
 | `prod ai prototype <project>` | A clickable prototype from finished screen pictures (name order; the first is the start) and `flow.txt`: `home.png 10,80,90,92 -> cart.png` (a box in % of the picture). | `prototype/index.html`, `prototype.zip` |
-| `prod ai htmlad <project> TITLE='..' [PRICE=] [CTA=] [URL=] [SIZES=]` | HTML5 banner ads from a product picture in 300x250, 336x280, 728x90, 970x250, 160x600, 300x600, 320x50, 320x100, 468x60: animated, `clickTag` for Google Ads, the words shrunk to fit (it stops if they cannot), each zip under 150 KB. | `<size>.zip`, `<size>.png` (backup), `ads.html`, `htmlad.txt` |
+| `prod ai htmlad <project> TITLE='..' [PRICE=] [CTA=] [URL=] [SIZES=]` | HTML5 banner ads from a product picture in 300x250, 336x280, 728x90, 970x250, 160x600, 300x600, 320x50, 320x100, 468x60: animated, `clickTag` for Google Ads, the words shrunk to fit (it stops if they cannot), each zip under 150 KB. | `<product>_<size>.zip`, `<product>_<size>.png` (backup), `<product>_ads.html`, `<product>_htmlad.txt` (one set per pushed product) |
 | `prod ai story <project>` | An interactive story from `story.txt`: `title:`, `# passage`, text, `![](picture.jpg)`, `[[choice -> passage]]`. The first passage starts it; one with no choices is an ending. | `story.html` (one file, offline), `story.twee` (Twine), `story_map.txt` |
 | `prod ai arview <project> [TITLE=] [TEXT=] [LINK='https://..\|Buy']` | A web page per 3D model: it turns in the browser and opens in AR on Android and iPhone (model-viewer 3.5, a USDZ made here, a poster render). | `ar/<name>/` (`index.html`, `model.glb`, `model.usdz`, `poster.jpg`), `ar.zip`, `arview.txt` |
 

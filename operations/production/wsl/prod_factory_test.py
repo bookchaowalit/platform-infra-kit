@@ -1571,8 +1571,61 @@ class RecipeTest(unittest.TestCase):
         with redirect_stdout(buf):
             pf.describe(as_json=True)
         rows = json.loads(buf.getvalue())
-        self.assertEqual([r["name"] for r in rows], list(pf.FACTORIES))
+        self.assertEqual([r["name"] for r in rows], [*pf.FACTORIES, *pf.KITS])
         self.assertTrue(all(r["cmd"].startswith("prod factory ") for r in rows))
+
+
+class KitTest(unittest.TestCase):
+    def test_kits_name_real_tools(self):
+        tools = {e["name"] for e in pt.registry()}
+        for name, kit in pf.KITS.items():
+            self.assertNotIn(name, pf.FACTORIES)
+            for tool, pattern, whole, note in kit["steps"]:
+                self.assertIn(tool, tools, f"{name}: {tool}")
+                self.assertTrue(pattern and note)
+                self.assertIsInstance(whole, bool)
+
+    def test_kit_runs_what_was_pushed_and_says_what_was_left(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src, out = pathlib.Path(tmp) / "in", pathlib.Path(tmp) / "out"
+            src.mkdir()
+            out.mkdir()
+            (src / "worksheet.txt").write_text(
+                "title: W\nq: 1+1 | 2\n", encoding="utf-8"
+            )
+            calls = []
+
+            def fake_run(tool, target, dest, env):
+                calls.append((tool, pathlib.Path(target).name, env.get("THEME")))
+                return 0, "ok"
+
+            with (
+                mock.patch.object(pf, "run", fake_run),
+                mock.patch.dict(
+                    os.environ, {"FACTORY": "course", "SLIDES_THEME": "dark"}
+                ),
+                redirect_stdout(StringIO()),
+            ):
+                pf.factory(src, out)
+            self.assertEqual(calls, [("worksheet", "worksheet.txt", None)])
+            report = (out / "course.txt").read_text()
+            self.assertIn("left out\tslides: no slides.md", report)
+
+    def test_kit_with_nothing_pushed_stops(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = pathlib.Path(tmp)
+            with (
+                mock.patch.dict(os.environ, {"FACTORY": "presentation"}),
+                self.assertRaises(SystemExit),
+                redirect_stdout(StringIO()),
+            ):
+                pf.factory(src, src)
+
+    def test_new_factories_name_real_tools(self):
+        tools = {e["name"] for e in pt.registry()}
+        for name in ("campaign", "3dproduct", "realestate"):
+            for s in pf.FACTORIES[name]["steps"]:
+                self.assertIn(s["tool"], tools, f"{name}: {s['tool']}")
 
 
 if __name__ == "__main__":

@@ -75,6 +75,7 @@ def step(
     same=None,
     script=True,
     media_extras=True,
+    tree=False,
 ):
     """One step of a recipe. makes: the file names it makes for an input <s>
     (a glob; several matches = several files go on). side: its results are
@@ -99,7 +100,7 @@ def step(
             "env": dict(env or {}), "optional": optional or bool(needs), "note": note,
             "needs": needs, "follows": tuple(follows), "least": least, "once": once, "share": share,
             "carry": tuple(carry), "gather": gather,
-            "fixed": dict(fixed or {}), "same": tuple(same or ()), "script": script, "media_extras": media_extras}  # fmt: skip
+            "fixed": dict(fixed or {}), "same": tuple(same or ()), "script": script, "media_extras": media_extras, "tree": tree}  # fmt: skip
 
 
 # a fixed translation <name>_<lang>.srt goes with the video under its name in the chain
@@ -573,7 +574,253 @@ FACTORIES = {
                  note="show notes as an article and a newsletter"),
         ],
     },
+    "campaign": {
+        "media": "image",
+        "does": "product photos into a campaign for every channel: the product in a new scene, a 4:5 post, a "
+        "9:16 story and a 16:9 banner with the headline, price and button, HTML5 display ads in the standard "
+        "sizes (clickTag, under 150 KB), a moving 9:16 clip of each scene, post text for each platform",
+        "takes": "product photos (a cut-out PNG makes the best display ads); PROMPT='the scene', TITLE, SUB, "
+        "PRICE, CTA (as prod layout) and URL (where the display ads go)",
+        "requires": {("product", "PROMPT"): "PROMPT='the scene' (as prod ai product)",
+                     ("layout", "TITLE"): "TITLE='the headline' (as prod layout)"},
+        "refuse": {
+            "pages.txt": "each design gets TITLE, SUB, PRICE and CTA (prod layout takes a pages.txt)",
+            "CAROUSEL": "one post, story and banner per scene (prod layout makes carousels)",
+            "LAYOUT_CAROUSEL": "one post, story and banner per scene (prod layout makes carousels)",
+        },
+        "most": ("product", "COUNT", 2, {"motion": 20, "layout": 30}),
+        "steps": [
+            step("htmlad", side=True, on="input", keep=("{s}_[0-9]*x[0-9]*.zip", "{s}_[0-9]*x[0-9]*.png", "{s}_[0-9]*x[0-9]*/*", "{s}_ads.html", "{s}_htmlad.txt"),
+                 same=[(k, "layout") for k in ("TITLE", "PRICE", "CTA")], tree=True,
+                 note="HTML5 display ads in the standard sizes from the pushed product picture (clickTag, under 150 KB)"),
+            step("product", makes="{s}_scene_*.png", env={"ASPECT": "4:5", "SIZE": "0.45"},
+                 note="the product in a new scene, small enough to leave room for the words"),
+            step("motion", side=True, keep=("{s}_*.mp4",), env={"MOVE": "push", "ASPECT": "9:16"},
+                 note="each scene as a moving 9:16 clip (Reels, TikTok)"),
+            step("layout", makes="{s}_*.*", env={"SIZE": "post,story,wide"}, keep=("print/{s}_*",),
+                 note="a 4:5 post, a 9:16 story and a 16:9 banner with the words and the brand kit"),
+            step("posttext", side=True, keep=POSTTEXT, once="layout",
+                 env={"BRIEF": "{LAYOUT_TITLE|TITLE}. {LAYOUT_SUB|SUB}. {LAYOUT_PRICE|PRICE}. {LAYOUT_CTA|CTA}"},
+                 note="post text for each scene, told the headline, price and button"),
+        ],
+    },
+    "3dproduct": {
+        "media": "image",
+        "does": "a product photo into a 3D product set: the model (.glb, .usdz, .stl), studio product shots "
+        "and a turntable in post and story shapes, a light web copy, and a web page where it turns and "
+        "opens in AR on phones",
+        "takes": "one photo per product (the whole product, plain background); MODEL3D_ENGINE=hunyuan for a "
+        "cleaner shape (not for the EU, UK or South Korea), PRODUCT3D_ASPECT=4:5,9:16, ARVIEW_LINK='https://..|Buy'",
+        "most": ("model3d", None, 1, {"product3d": 5}),  # a few minutes a model, about 11 a set of shots
+        "steps": [
+            step("model3d", makes="{s}.glb", keep=("{s}.glb", "{s}.usdz", "{s}.stl", "{s}_turntable.mp4", "{s}_preview.jpg"),
+                 note="the 3D model from the photo, a quick turntable and the cut-out it saw"),
+            step("product3d", side=True, keep=("{s}_*.png", "{s}_*.mp4", "product3d.jpg"),
+                 note="studio product shots (front, 3/4, side, top, close) and a turntable"),
+            step("optimize3d", makes="{s}_opt.glb", keep=("optimize3d.txt",),
+                 note="a light copy for the web and AR (the AR page shows it)"),
+            step("arview", side=True, keep=("ar/*", "ar/*/*", "ar.zip", "arview.txt"), tree=True,
+                 note="a web page where the model turns and opens in AR (put ar/ on an https site)"),
+        ],
+    },
+    "realestate": {
+        "media": "image",
+        "does": "property photos into a listing set: every photo retouched, a 4:5 post and a 9:16 story of "
+        "each with the headline and price, web-sized copies for the listing site, and a numbered contact "
+        "sheet (a floor plan: prod ai floorplan)",
+        "takes": "the property's photos; TITLE (e.g. 'บ้านเดี่ยว 3 ห้องนอน'), SUB, PRICE, CTA, INFO (as prod "
+        "layout); RETOUCH_STRENGTH=0.8",
+        "requires": {("layout", "TITLE"): "TITLE='the listing headline' (as prod layout)"},
+        "refuse": {
+            "pages.txt": "every photo gets TITLE, SUB, PRICE and CTA (prod layout takes a pages.txt)",
+            "CAROUSEL": "a post and a story per photo (prod layout CAROUSEL=1 makes carousels)",
+            "LAYOUT_CAROUSEL": "a post and a story per photo (prod layout CAROUSEL=1 makes carousels)",
+        },
+        "most": ("retouch", None, 1, {"layout": 30}),
+        "steps": [
+            step("retouch", makes="{s}_retouch.jpg", keep=("{s}_compare.jpg",), note="each photo retouched"),
+            step("optimize", side=True, keep=("{s}.webp", "{s}_web.jpg", "optimize.txt"), env={"FOR": "web"},
+                 note="web-sized copies for the listing site"),
+            step("layout", side=True, keep=("{s}_*.jpg",), env={"SIZE": "post,story", "STYLE": "overlay"},
+                 note="a 4:5 post and a 9:16 story of each photo with the headline and price"),
+            step("contactsheet", side=True, on="input", keep=("contactsheet.pdf", "contactsheet_*.jpg", "contactsheet.txt"),
+                 note="numbered pages of every photo, for the owner to choose from"),
+        ],
+    },
 }  # fmt: skip
+
+# Kits: sets of work made from the project's text files and pictures as a whole (decks, books,
+# worksheets, wireframes): each step runs once on the files its pattern finds, into its own folder.
+# (tool, pattern, whole, note): whole runs the tool on the folder when the pattern finds a file.
+KITS = {
+    "course": {
+        "does": "a course's material: a slide deck from slides.md, worksheets with answer keys from "
+        "worksheet.txt files, and a course book (EPUB, print PDF, store cover) from book.md",
+        "takes": "slides.md (prod howto slides), worksheet.txt (prod howto worksheet), book.md (prod howto "
+        "ebook); any of them; SLIDES_THEME=dark, EBOOK_SIZE=A4",
+        "steps": [
+            (
+                "slides",
+                "slides.md",
+                False,
+                "a deck: editable .pptx, .pdf and a picture a slide",
+            ),
+            (
+                "worksheet",
+                "*worksheet*.txt",
+                False,
+                "each worksheet and its answer key",
+            ),
+            ("ebook", "book.md", False, "the course book: EPUB, print PDF and a cover"),
+        ],
+    },
+    "presentation": {
+        "does": "a presentation set: the deck from slides.md in the brand look, a chart (PNG, SVG) of each "
+        ".csv with a dashboard page, and an infographic from infographic.txt",
+        "takes": "slides.md, .csv files (prod howto chart), infographic.txt (prod howto infographic); "
+        "SLIDES_ASPECT=16:9, CHART_ASPECT=16:9",
+        "steps": [
+            ("slides", "slides.md", False, "the deck: .pptx, .pdf, a picture a slide"),
+            ("chart", "*.csv", True, "charts for the slides and a dashboard page"),
+            ("infographic", "infographic.txt", False, "an infographic"),
+        ],
+    },
+    "uiux": {
+        "does": "a UI/UX hand-over: design tokens and a style guide from the brand kit, wireframes of every "
+        "screen with a clickable prototype from wireframe.txt, and a prototype from finished screen pictures "
+        "with flow.txt",
+        "takes": "wireframe.txt (prod howto wireframe); tokens.txt to set colours; screen pictures and flow.txt "
+        "(prod howto prototype) for the finished-design prototype",
+        "steps": [
+            ("tokens", "*", True, "tokens (JSON, CSS, Tailwind) and a style guide"),
+            (
+                "wireframe",
+                "wireframe.txt",
+                False,
+                "wireframes and a clickable prototype",
+            ),
+            (
+                "prototype",
+                "flow.txt",
+                True,
+                "a clickable prototype from the screen pictures",
+            ),
+        ],
+    },
+    "corporate": {
+        "does": "a company's document set in its brand: a brand guideline, letterhead (PDF and Word), envelope "
+        "and email signature, name cards for print, a tri-fold brochure and a company-profile deck",
+        "takes": "logo.png (or a brand kit), stationery.txt, namecard.txt, brochure.md, slides.md: any of them "
+        "(prod howto stationery, namecard, brochure, slides)",
+        "steps": [
+            (
+                "brandguide",
+                "logo.png|kit",
+                True,
+                "the brand guideline (a pushed logo.png or the brand kit)",
+            ),
+            (
+                "stationery",
+                "stationery.txt",
+                True,
+                "letterhead, envelope and email signature",
+            ),
+            ("namecard", "namecard.txt", True, "name cards with the print-shop files"),
+            (
+                "brochure",
+                "brochure.md",
+                True,
+                "a tri-fold brochure with the print-shop files",
+            ),
+            ("slides", "slides.md", False, "the company-profile deck"),
+        ],
+    },
+    "comic": {
+        "does": "a comic for screen and print from one script: the Webtoon strip cut for Webtoon Canvas, "
+        "and printed pages (B5, Thai bubbles, print-shop files)",
+        "takes": "the panels and a script .txt as prod ai webtoon takes, with page: lines for the printed pages "
+        "(prod howto comicpage)",
+        "steps": [
+            (
+                "webtoon",
+                "*.txt",
+                True,
+                "the vertical strip, its pieces, a thumbnail and a reader page",
+            ),
+            ("comicpage", "*.txt", True, "printed pages, PDF and print-shop files"),
+        ],
+    },
+}
+
+
+def brand_kit_set():
+    """A brand kit is set: BRAND names one, or ~/art/brand/default exists."""
+    root = (
+        pathlib.Path(os.environ.get("PROD_ROOT", str(pathlib.Path.home() / "art")))
+        / "brand"
+    )
+    name = (
+        os.environ.get("BRANDGUIDE_BRAND", "").strip()
+        or os.environ.get("BRAND", "").strip()
+        or "default"
+    )
+    return (root / name).is_dir()
+
+
+def run_kit(name, src, out):
+    """A kit: each step once on the files its pattern finds (or the folder), into out/<tool>/."""
+    kit = KITS[name]
+    folder = src if src.is_dir() else src.parent
+    skip = {x.strip() for x in os.environ.get("SKIP", "").split(",") if x.strip()}
+    bad = sorted(skip - {t for t, *_r in kit["steps"]})
+    if bad:
+        fail(f"SKIP: {', '.join(bad)} is not a step of {name}")
+    print(
+        f"kit {name}: {' -> '.join(t for t, *_r in kit['steps'] if t not in skip)}",
+        flush=True,
+    )
+    made, left = [], []
+    for tool, pattern, whole, note in kit["steps"]:
+        if tool in skip:
+            continue
+        pattern, _, alt = pattern.partition("|")
+        found = sorted(
+            p
+            for p in folder.glob(pattern)
+            if p.is_file() and not p.name.startswith((".", "_"))
+        )
+        if not found and alt == "kit" and brand_kit_set():
+            found = [folder]  # no logo pushed, but the brand kit has one
+        if not found:
+            left.append(f"{tool}: no {pattern}")
+            print(f"\n== {tool}: no {pattern} pushed, left out", flush=True)
+            continue
+        dest = out / tool
+        dest.mkdir(parents=True, exist_ok=True)
+        env = os.environ.copy()
+        prefix = tool.upper() + "_"
+        env.update(
+            {k[len(prefix) :]: v for k, v in os.environ.items() if k.startswith(prefix)}
+        )  # SLIDES_THEME=dark
+        for target in [folder] if whole else found:
+            code, text = run(tool, target, dest, env)
+            if code:
+                last = text.strip().splitlines()[-1] if text.strip() else f"exit {code}"
+                fail(f"{name}: {tool} stopped on {target.name}: {last}")
+        made.append(f"{tool}\t{note}\t{tool}/")
+    if not made:
+        fail(
+            f"{name}: nothing to make; push one of: "
+            + ", ".join(pat for _t, pat, *_r in kit["steps"])
+        )
+    (out / f"{name}.txt").write_text(
+        "\n".join(made + [f"left out\t{x}" for x in left]) + "\n", encoding="utf-8"
+    )
+    print(
+        f"\nkit {name}: made {', '.join(m.split(chr(9))[0] for m in made)}"
+        + (f"; left out {', '.join(left)}" if left else ""),
+        flush=True,
+    )
 
 
 LEAVES_OUT_OWN = {
@@ -589,7 +836,7 @@ SHEET_TOOLS = {
 }  # they write <tool>_sheet.jpg or <tool>.jpg
 
 
-BUILT_IN = frozenset(FACTORIES)
+BUILT_IN = frozenset(FACTORIES)  # a recipe may take a kit's name: the recipe then wins
 RECIPES = (
     pathlib.Path(os.environ.get("PROD_ROOT", str(pathlib.Path.home() / "art")))
     / "recipes"
@@ -819,7 +1066,7 @@ def recipe():
             fail(f"recipe {RECIPES / file}: {why}")
     if name not in FACTORIES:
         fail(
-            f"FACTORY must be one of {', '.join(FACTORIES)} (prod factory list): {name or '(none)'}"
+            f"FACTORY must be one of {', '.join([*FACTORIES, *KITS])} (prod factory list): {name or '(none)'}"
         )
     f = FACTORIES[name]
     skip = {s.strip() for s in os.environ.get("SKIP", "").split(",") if s.strip()}
@@ -945,6 +1192,11 @@ def factory(src, out):
     from prod_ai import inputs  # noqa: PLC0415 - the AI venv's module, only to run
 
     src, out = pathlib.Path(src), pathlib.Path(out)
+    wanted = os.environ.get("FACTORY", "").strip().lower()
+    use_recipes()  # the owner's recipe of the same name comes before a kit
+    if wanted in KITS and wanted not in FACTORIES:
+        run_kit(wanted, src, out)
+        return
     name, steps = recipe()
     kinds = FACTORIES[name]["media"].split(",")
     media = set().union(
@@ -1238,9 +1490,15 @@ def factory(src, out):
             for stem in items:
                 for pattern in st["keep"]:
                     for f in sorted(step_out.glob(pattern.format(s=glob.escape(stem)))):
-                        if f.is_file() and not (out / f.name).exists():
-                            shutil.copy2(f, out / f.name)
-                            kept.append(out / f.name)
+                        # tree: a file in a folder keeps its folder (300x250/index.html, ar/duck/...);
+                        # flat, every size's index.html would be one file
+                        dest = out / (
+                            f.relative_to(step_out) if st.get("tree") else f.name
+                        )
+                        if f.is_file() and not dest.exists():
+                            dest.parent.mkdir(parents=True, exist_ok=True)
+                            shutil.copy2(f, dest)
+                            kept.append(dest)
                         for twin in twins.get(stem, ()) if st["share"] else ():
                             # the story gets the post's text, under its name
                             dest = out / (twin + f.name[len(stem) :])
@@ -1320,9 +1578,11 @@ def factory(src, out):
             final = out / names[stem]
             shutil.copy2(f, final)
             finals.append(final)
-        moved = {}
+        moved, moved_path = {}, {}
         for f in kept:  # a side file made for a finished one takes its short name
-            new = out / renamed(f.name, names)
+            if f.parent != out:
+                continue  # inside a folder (ar/duck/model.glb): its page names it as it is
+            new = f.with_name(renamed(f.name, names))
             shape = shape_of(f) if f.suffix.lower() in VIDEO else ""
             if shape and not new.stem.endswith(
                 f"_{shape}"
@@ -1330,7 +1590,11 @@ def factory(src, out):
                 new = new.with_name(f"{new.stem}_{shape}{new.suffix}")
             if new != f and not new.exists():
                 f.rename(new)
-                moved[f.name] = new.name
+                moved_path[f] = new
+                if (
+                    f.parent == out
+                ):  # links in an article or post text name top-level files
+                    moved[f.name] = new.name
         for (
             f
         ) in out.iterdir():  # an article links its pictures by name: the links follow
@@ -1342,9 +1606,7 @@ def factory(src, out):
                 if fixed != text:
                     f.write_text(fixed, encoding="utf-8")
         report = []
-        clips = [
-            out / moved.get(f.name, f.name) for f in kept if f.suffix.lower() in VIDEO
-        ]
+        clips = [moved_path.get(f, f) for f in kept if f.suffix.lower() in VIDEO]
         for final in finals + clips:
             if final.suffix.lower() in MODELS:
                 report.append(
@@ -1437,6 +1699,11 @@ def describe(as_json=False):
                      "source": f.get("source", "built-in"),
                      "steps": [{"tool": s["tool"], "side": s["side"], "on": s["on"], "note": s["note"],
                                 "defaults": s["env"]} for s in f["steps"]]})  # fmt: skip
+    for name, k in KITS.items():
+        rows.append({"name": name, "does": k["does"], "takes": k["takes"], "cmd": f"prod factory {name} <project>",
+                     "source": "built-in", "kind": "kit",
+                     "steps": [{"tool": t, "side": True, "on": "input", "note": note, "defaults": {}}
+                               for t, _p, _w, note in k["steps"]]})  # fmt: skip
     if as_json:
         print(json.dumps(rows, ensure_ascii=False, indent=1))
         return

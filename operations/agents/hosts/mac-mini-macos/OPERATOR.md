@@ -375,7 +375,9 @@ with studio sound, pauses cut, subtitles to upload, thumbnails, title, descripti
 dubbed into another language in the speaker's voice, subtitles and post text in it; musicvideo: clips and pictures
 in one colour look cut to a pushed song's beat; printable: artwork into a digital-download pack to sell; motionad: product photos into 9:16 ads with motion
 graphics: headline, struck price, button, logo; gameasset: a picture of a character into a rigged, animated 3D model
-for game engines); `prod factory <name>
+for game engines; campaign: ad posts, stories, banners and HTML5 display ads; 3dproduct: a product photo into a 3D
+model, studio shots and an AR page; realestate: a property listing set; kits run tools on the whole project:
+course, presentation, uiux, corporate, comic); `prod factory <name>
 <project>` runs one as a job (MCP `prod_factories`). A new factory needs no code: write it as a recipe
 file (YAML, README "Your own recipes") and `prod recipe add <file.yaml>` checks it and keeps it on WSL.
 How-to, tools and example jobs: `platform-infra-kit` repo, `operations/production/README.md`.
