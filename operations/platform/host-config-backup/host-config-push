@@ -11,8 +11,14 @@ umask 077
 TARGET="${HOST_CONFIG_PUSH_TARGET:-hostcfgpush@192.168.152.10}"
 # Second way in, used only when the first cannot connect: beelink over Tailscale. The LAN way
 # stops when the Mac's Wi-Fi address is not the pinned 192.168.152.15 (a private Wi-Fi address
-# gets another one, and the Proxmox firewall drops SSH from it). Empty turns it off.
-FALLBACK="${HOST_CONFIG_PUSH_FALLBACK-hostcfgpush@beelink-me-mini-pve}"
+# gets another one, and the Proxmox firewall drops SSH from it). Empty turns it off. It is on by
+# itself only for the default target: with another HOST_CONFIG_PUSH_TARGET the archive (it holds
+# ~/.ssh and ~/.claude) never goes to beelink unless HOST_CONFIG_PUSH_FALLBACK names it.
+if [ -n "${HOST_CONFIG_PUSH_TARGET:-}" ]; then
+  FALLBACK="${HOST_CONFIG_PUSH_FALLBACK:-}"
+else
+  FALLBACK="${HOST_CONFIG_PUSH_FALLBACK-hostcfgpush@beelink-me-mini-pve}"
+fi
 KEY="${HOST_CONFIG_PUSH_KEY:-$HOME/.ssh/host-config-push_ed25519}"
 log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 

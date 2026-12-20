@@ -66,6 +66,8 @@ The Mac has no SSH server, so it sends its own archive (`~/.ssh` and
   same archive to `hostcfgpush@beelink-me-mini-pve` over Tailscale. This covers
   the Mac getting another Wi-Fi address than the pinned 192.168.152.15, which
   the Proxmox firewall drops. `HOST_CONFIG_PUSH_FALLBACK=` (empty) turns it off.
+  With a `HOST_CONFIG_PUSH_TARGET` of your own there is no second way unless
+  `HOST_CONFIG_PUSH_FALLBACK` names one, so the archive only goes where you sent it.
 - The hosts line `mac-mini push` makes `host-config-backup.sh` move it to
   `host-configs/mac-mini/` (root, 600) at 05:30, and fail (mail) if no archive
   arrived in the last 36 hours.
