@@ -746,6 +746,33 @@ CAPS = {
         "cpu",
         None,
     ),
+    "charsheet": (
+        "prod ai charsheet <project>",
+        "a character reference sheet (A3): the front, 3/4, side and back views on one floor and height lines, expressions and poses, the palette with codes, notes",
+        "image",
+        [P, T],
+        ["<name>_sheet.png", "<name>_sheet.pdf", "palette.txt"],
+        "cpu",
+        None,
+    ),
+    "comicpage": (
+        "prod ai comicpage <project> [SIZE=B5|A4|A5|US] [GUTTER=4] [FONT=mali] [LETTERS=1] [RTL=0]",
+        "printed comic or manga pages from panels and the webtoon script with page: lines: panel layouts, gutters, Thai bubbles; PDF and print-shop files",
+        "image",
+        [P, T],
+        ["<name>_p01.png", "<name>.pdf", "print/", "<name>.jpg"],
+        "cpu",
+        None,
+    ),
+    "floorplan": (
+        "prod ai floorplan <project> [GAP=5] [DPI=]",
+        "a floor plan made presentable from a plan picture and rooms.txt: each room coloured and named with its area, a legend, a north arrow and a scale bar",
+        "image",
+        [P, T],
+        ["floorplan.png", "floorplan.pdf", "rooms.csv"],
+        "cpu",
+        None,
+    ),
     "menu": (
         "prod ai menu <project> [THEME=light|dark] [COLUMNS=auto|1|2]",
         (

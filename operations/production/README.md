@@ -1221,6 +1221,16 @@ Free, on the CPU. Pictures of pages come from the headless Chromium on WSL (Play
 | `prod ai story <project>` | An interactive story from `story.txt`: `title:`, `# passage`, text, `![](picture.jpg)`, `[[choice -> passage]]`. The first passage starts it; one with no choices is an ending. | `story.html` (one file, offline), `story.twee` (Twine), `story_map.txt` |
 | `prod ai arview <project> [TITLE=] [TEXT=] [LINK='https://..\|Buy']` | A web page per 3D model: it turns in the browser and opens in AR on Android and iPhone (model-viewer 3.5, a USDZ made here, a poster render). | `ar/<name>/` (`index.html`, `model.glb`, `model.usdz`, `poster.jpg`), `ar.zip`, `arview.txt` |
 
+### Illustration, comics and architecture: charsheet, comicpage, floorplan
+
+Free, on the CPU.
+
+| Command | What it does | Output |
+|---|---|---|
+| `prod ai charsheet <project>` | A character reference sheet (A3 landscape). Pictures named `front`, `three-quarter` (or `34`), `side` and `back` stand on one floor at one scale, with height lines. Any other pictures (expressions, poses, props, up to 10) go in a row below. The palette is taken from the views. `character.txt` sets `name:`, `height:` and notes, one a line. A plain background is cut out. | `<name>_sheet.png`, `<name>_sheet.pdf`, `palette.txt` |
+| `prod ai comicpage <project> [SIZE=B5] [GUTTER=4] [LETTERS=1] [RTL=0]` | Printed comic or manga pages from the panels and the webtoon script, with `page:` lines (`page: 1 2 2` sets the panels in each row; otherwise a layout is picked for 1-9 panels). Panels are cropped to fill their frame. Thai bubbles are the same size in every panel. `RTL=1` reads right to left. | `<name>_p01.png` ..., `<name>.pdf`, `print/` (CMYK with bleed, proof), `<name>.jpg` |
+| `prod ai floorplan <project> [GAP=5]` | A presentable floor plan from a plan picture and `rooms.txt` (`ห้องนอน 1 \| 30,40 \| 12 ตร.ม.`: a point inside each room, in % of the plan). Each room is coloured by its kind and labelled at its roomiest point. `title:`, `north:` (degrees), and `metre:` (pixels in a metre) or `scale: 1:100` with `DPI=` add a title, a north arrow and a scale bar. A colour that leaks through a doorway stops the tool and names the room (raise `GAP`). | `floorplan.png`, `floorplan.pdf`, `rooms.csv` |
+
 ### Menus: a restaurant or cafe menu for print and for posting
 
 `prod push baansuan menu.txt dish1.jpg dish2.jpg`, then `prod ai menu baansuan`:
