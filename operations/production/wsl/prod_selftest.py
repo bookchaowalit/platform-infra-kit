@@ -32,6 +32,13 @@ TIMEOUT = 300  # seconds a tool may take
 
 # name, input folder, settings, files it must write (globs)
 CHECKS = [
+    ("storyboard", "pre", {}, ["storyboard.pdf", "shots.csv"]),
+    ("shotlist", "pre", {}, ["shotlist.csv", "callsheet.html"]),
+    ("optimize", "img", {}, ["photo.webp", "photo_web.jpg", "optimize.txt"]),
+    ("variants", "img", {"TITLES": "หนึ่ง||สอง"}, ["variants.jpg", "variants.txt"]),
+    ("abtest", "ab", {}, ["abtest.txt"]),
+    ("brandcheck", "img", {"PALETTE": "#000000"}, ["brandcheck.txt"]),
+    ("a11y", "img", {}, ["a11y.txt", "photo_colourblind.jpg"]),
     ("keyframe", "kf", {}, ["keyframes.mp4", "keyframes.json"]),
     (
         "logomotion",
@@ -185,6 +192,8 @@ def make_inputs(base):
         "stick",
         "card",
         "info",
+        "ab",
+        "pre",
         "pup",
         "kf",
         "bro",
@@ -275,6 +284,12 @@ def make_inputs(base):
        "-frames:v", "1", str(base / "pup/body.png"))  # fmt: skip
     ff("-f", "lavfi", "-i", "color=c=orange:s=400x600,format=rgba,geq=r=255:g=150:b=0:a='if(between(X,150,250)*between(Y,120,240),255,0)'",
        "-frames:v", "1", str(base / "pup/head.png"))  # fmt: skip
+    (base / "pre/shots.csv").write_text(
+        "shot,scene,location,seconds,size,angle,move,action,dialogue,text,sound,cast,props\n"
+        "1,1,ร้าน,3,wide,eye,static,หน้าร้าน,,,,,\n2,1,ร้าน,2,close,low,pan,ยิ้ม,สวัสดี,,,คน,แก้ว\n",
+        encoding="utf-8",
+    )
+    (base / "ab/abtest.txt").write_text("A 1200 36\nB 1180 51\n", encoding="utf-8")
     (base / "menu/menu.txt").write_text(
         "# ร้านทดสอบ\nsection อาหาร\n- ข้าวผัด | 60 | ทดสอบ ★\n- ต้มยำ | 80\nnote: ราคารวม VAT\n",
         encoding="utf-8",

@@ -133,6 +133,18 @@
                                   BG, ACCENT, MUSIC)
   prod-ai character2d <input> <out> a 2D character moved from its parts (prod_puppet.py; MOVE,
                                   SECONDS, BG)
+  prod-ai brief   <input> <out>   a creative brief and a prod plan from brief.txt (prod_preprod.py)
+  prod-ai storyboard <input> <out> storyboard pages from script.txt or shots.csv (prod_preprod.py;
+                                  ASPECT, PER_PAGE, KIND)
+  prod-ai shotlist <input> <out>  a shooting order and call sheet (prod_preprod.py; START, TAKES)
+  prod-ai optimize <input> <out>  files made small for web, email, LINE (prod_check.py; FOR, MAXKB,
+                                  MAXSIDE, MAXMB)
+  prod-ai variants <input> <out>  versions of a design to test (prod_check.py; TITLES, STYLES, SIZE)
+  prod-ai abtest  <input> <out>   which version won, tested properly (prod_check.py)
+  prod-ai brandcheck <input> <out> work checked against the brand kit (prod_check.py; PALETTE)
+  prod-ai a11y    <input> <out>   accessibility checks (prod_check.py; ALT)
+  prod-ai roi     <input> <out>   profit, return and baht per hour of a project (prod_check.py; DAYS,
+                                  PROJECT)
   prod-ai menu    <input> <out>   a restaurant or cafe menu from menu.txt: A4 with the print-shop
                                   files, and 4:5 and 9:16 pages to post (prod_menu.py; THEME,
                                   ACCENT, COLUMNS, PAPER)
@@ -1700,6 +1712,15 @@ TOOLS = {
     "kinetictext": lambda src, out: __import__("prod_keyframe").kinetictext(src, out),
     "explainer": lambda src, out: __import__("prod_keyframe").explainer(src, out),
     "character2d": lambda src, out: __import__("prod_puppet").character2d(src, out),
+    "brief": lambda src, out: __import__("prod_preprod").brief(src, out),
+    "storyboard": lambda src, out: __import__("prod_preprod").storyboard(src, out),
+    "shotlist": lambda src, out: __import__("prod_preprod").shotlist(src, out),
+    "optimize": lambda src, out: __import__("prod_check").optimize(src, out),
+    "variants": lambda src, out: __import__("prod_check").variants(src, out),
+    "abtest": lambda src, out: __import__("prod_check").abtest(src, out),
+    "brandcheck": lambda src, out: __import__("prod_check").brandcheck(src, out),
+    "a11y": lambda src, out: __import__("prod_check").a11y(src, out),
+    "roi": lambda src, out: __import__("prod_check").roi(src, out),
     "menu": lambda src, out: __import__("prod_menu").menu(src, out),
     "infographic": lambda src, out: __import__("prod_infographic").infographic(
         src, out
