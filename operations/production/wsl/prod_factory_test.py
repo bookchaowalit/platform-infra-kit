@@ -101,6 +101,18 @@ class FakeTools:
                 "mograph": [f"{s}_mograph.mp4", "mograph_check.jpg"],
                 "voiceover": [f"{s}_vo.mp4", f"{s}_vo.srt", f"{s}_vo.wav"],
                 "mockup": [f"{s}_frame.jpg", "mockup_sheet.jpg"],
+                "dub": [
+                    f"{s}_en.mp4",
+                    f"{s}_en.srt",
+                    f"{s}_en.txt",
+                    f"{s}_en_voice.wav",
+                    "dub.txt",
+                ],
+                "beatcut": [
+                    f"{pathlib.Path(src).name}_beatcut.mp4",
+                    "cuts.txt",
+                    "beats.txt",
+                ],
                 "brandguide": [
                     "brandguide.pdf",
                     "brandguide_01.png",
@@ -930,6 +942,32 @@ class ShopBrandTest(unittest.TestCase):
         )
         made = {p.name for p in self.out.rglob("*")}
         self.assertIn("signage.txt", made)
+
+
+class VideoFactoryTest(unittest.TestCase):
+    tearDown, go = FactoryTest.tearDown, FactoryTest.go
+
+    def setUp(self):
+        FactoryTest.setUp(self)
+
+    def test_youtube_cuts_then_writes_for_the_cut(self):
+        tools = FakeTools()
+        self.go({"FACTORY": "youtube"}, tools=tools)
+        order = [c[0] for c in tools.calls if c[0] != "qc"]
+        self.assertEqual(order, ["studio", "jumpcut", "subs", "thumb", "posttext"])
+        made = {p.name for p in self.out.iterdir()}
+        self.assertTrue(any(n.endswith(".srt") for n in made))
+
+    def test_localization_writes_in_the_dub_language(self):
+        tools = FakeTools()
+        self.go({"FACTORY": "localization", "DUB_TO": "ja"}, tools=tools)
+        self.assertEqual(
+            [c[0] for c in tools.calls if c[0] != "qc"], ["dub", "posttext"]
+        )
+        with mock.patch.dict(os.environ, {"FACTORY": "localization", "DUB_TO": "ja"}):
+            _name, steps = pf.recipe()
+            post = next(x for x in steps if x["tool"] == "posttext")
+            self.assertEqual(pf.step_env(post, steps)["TEXT_LANG"], "ja")
 
 
 class GameAssetTest(unittest.TestCase):

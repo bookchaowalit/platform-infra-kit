@@ -507,6 +507,52 @@ FACTORIES = {
                  note="YouTube thumbnails from the best frames"),
         ],
     },
+    "youtube": {
+        "media": "video",
+        "does": "a long video made ready for YouTube: studio sound, pauses and filler words cut, "
+        "subtitles to upload (SRT and VTT, not burned in), thumbnails from the best frames, and the "
+        "title, description and chapters",
+        "takes": "a long talking video (a lesson, a review, a vlog); a script <name>.txt helps the "
+        "spelling; STUDIO_MUSIC=keep keeps music under the voice, SKIP=jumpcut keeps every pause",
+        "steps": [
+            step("studio", makes="{s}_studio.*", optional=True, note="speech made studio-clean"),
+            step("jumpcut", makes="{s}_cut.*", optional=True, note="pauses and filler words cut"),
+            step("subs", side=True, keep=("{s}.srt", "{s}.vtt"), env={"BURN": "0"},
+                 note="subtitles of the cut video to upload (not burned in)"),
+            step("thumb", side=True, keep=("{s}_thumb[0-9].jpg", "{s}_thumbs.txt"),
+                 note="thumbnails from the best frames (THUMB_TITLE='..|..' for words on them)"),
+            step("posttext", side=True, keep=POSTTEXT, note="the YouTube title, description and chapters"),
+        ],
+    },
+    "localization": {
+        "media": "video,audio",
+        "does": "a video or recording dubbed into another language in the speaker's own voice over the "
+        "original music, with subtitles in that language and post text written in it",
+        "takes": "a video or recording of speech; DUB_TO=en (th, en, zh, ja, ko, es, fr, de ... as prod "
+        "ai dub); a fixed translation as <name>_<TO>.srt",
+        "steps": [
+            step("dub", makes="{s}_[a-z][a-z].*", env={"TO": "en"},
+                 keep=("{s}_[a-z][a-z].srt", "{s}_[a-z][a-z].txt"),
+                 note="the speech in the other language, in the speaker's voice, over the original music"),
+            step("posttext", side=True, keep=POSTTEXT, env={"TEXT_LANG": "{dub.TO}"},
+                 note="post text written in the dub's language"),
+        ],
+    },
+    "musicvideo": {
+        "media": "video,image",
+        "does": "clips and pictures cut to the beat of a pushed song: one colour look over every shot, "
+        "cut on the beat from bar to bar (the liveliest part of each clip), post text",
+        "takes": "clips and pictures and one song (an audio file); GRADE_LUT=film|teal-orange|.. for a "
+        "look (default: matched to the first shot), BEATCUT_LENGTH=60, BEATCUT_ASPECT=9:16, "
+        "BEATCUT_EVERY=auto",
+        "steps": [
+            step("grade", makes="{s}_graded.*", optional=True, env={"MATCH": "first"},
+                 note="one colour look over every clip and picture (matched to the first, or GRADE_LUT)"),
+            step("beatcut", makes="*_beatcut.mp4", gather=True,
+                 note="the shots cut to the song's beat, bar to bar"),
+            step("posttext", side=True, keep=POSTTEXT, note="post text"),
+        ],
+    },
     "podcast": {
         "media": "video,audio",
         "does": "a podcast episode cleaned and written up: studio sound at podcast loudness, "
