@@ -315,6 +315,21 @@ any job):
 | `motionad` | product (9:16 scene), motion (10 s push), mograph (headline, struck old price and the new one on a badge, button, logo; a pushed `mograph.txt` sets the scenes; `DIM=0.2`), music (from the library), posttext | from product photos: 9:16 video ads with motion graphics instead of a phone card, for Reels and TikTok; needs `PROMPT` and `TITLE='headline\|sub'`, with `PRICE='new\|old'` and `CTA='button\|line'` |
 | `videoad` | product (9:16 scene), motion (8 s push), uipop (a card with the offer), music (from the library), posttext | from product photos: short 9:16 video ads ready for Reels and TikTok, with post text; `<name>_NN.txt` names each ad's track and its source, for the credits |
 | `ad` | product (4:5 scene), motion (9:16 push, side), layout (post and story), posttext | from product photos: ad posts and stories with the headline, price and button, a moving clip of each scene, post text |
+| `campaign` | htmlad (side, from the pushed picture: HTML5 display ads in the standard sizes, `URL=` the landing page), product (4:5 scene), motion (9:16, side), layout (post, story and a 16:9 banner), posttext | from product photos: one campaign for every channel; needs `PROMPT` and `TITLE` |
+| `3dproduct` | model3d (`.glb`, `.usdz`, `.stl`), product3d (studio shots and a turntable), optimize3d (a light web copy), arview (a web page that turns and opens in AR) | from a product photo: a 3D product set; at most 5 photos |
+| `realestate` | retouch, optimize (web copies), layout (post and story with the headline and price), contactsheet | from property photos: a listing set (`TITLE` needed; a floor plan: `prod ai floorplan`) |
+
+**Kits** run each tool once on the project's files as a whole (a deck from `slides.md`, a book from
+`book.md`), each into its own folder of the job; a tool whose file was not pushed is left out and named
+in `<kit>.txt`:
+
+| Kit | Tools (the file each needs) | Makes |
+|---|---|---|
+| `course` | slides (`slides.md`), worksheet (`*worksheet*.txt`), ebook (`book.md`) | a course's deck, worksheets with keys and its book |
+| `presentation` | slides (`slides.md`), chart (`.csv`), infographic (`infographic.txt`) | a deck with its charts, a dashboard page and an infographic |
+| `uiux` | tokens (always), wireframe (`wireframe.txt`), prototype (screen pictures and `flow.txt`) | a UI/UX hand-over: tokens and a style guide, wireframes, prototypes |
+| `corporate` | brandguide (`logo.png`), stationery (`stationery.txt`), namecard (`namecard.txt`), brochure (`brochure.md`), slides (`slides.md`) | a company's document set in its brand |
+| `comic` | webtoon and comicpage (panels and a script `.txt` with `page:` lines) | one comic for Webtoon and for print |
 
 `prod factory ad shop PROMPT='on a marble counter, morning light' TITLE='ผงรสส้ม|ดื่มง่าย' PRICE='199.-'
 CTA='สั่งซื้อ LINE @shop'` makes two scenes per photo, each as a post and a story. `SIZE` and

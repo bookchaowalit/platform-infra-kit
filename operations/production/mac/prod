@@ -78,7 +78,9 @@
 #                                          demo, graphic, videoad, promo, poster,
 #                                          shop, brand, printable, motionad, gameasset,
 #                                          photoshoot, restaurant, event, youtube,
-#                                          localization, musicvideo);
+#                                          localization, musicvideo, campaign, 3dproduct,
+#                                          realestate; kits: course, presentation, uiux,
+#                                          corporate, comic);
 #                                          SKIP=step,step, <STEP>_<KEY>=value for one step
 #   prod tools [--json] [words...]         every tool: what it does, how to call it, what it
 #                                          takes and makes, GPU, CPU or cloud and its price
