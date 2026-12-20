@@ -24,11 +24,19 @@ class AbTest(unittest.TestCase):
                 pc.parse_ab(bad)
 
     def test_z_test(self):
-        _z, p = pc.two_proportions(200, 1000, 100, 1000)  # 20% vs 10%: clearly different
+        _z, p = pc.two_proportions(
+            200, 1000, 100, 1000
+        )  # 20% vs 10%: clearly different
         self.assertLess(p, 0.001)
         _z, p = pc.two_proportions(51, 1180, 36, 1200)  # 4.3% vs 3.0%: not yet
         self.assertGreater(p, 0.05)
         self.assertAlmostEqual(pc.two_proportions(5, 100, 5, 100)[1], 1.0)
+
+    def test_small_samples_use_fisher(self):
+        self.assertAlmostEqual(
+            pc.p_value(1, 1, 0, 10), 1 / 11, places=4
+        )  # not significant
+        self.assertLess(pc.p_value(200, 1000, 100, 1000), 0.001)  # large: the z-test
 
     def test_sample_size(self):
         n = pc.needed(0.10, 0.12)  # textbook: about 3,800 a group

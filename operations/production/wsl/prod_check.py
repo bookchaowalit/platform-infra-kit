@@ -106,7 +106,9 @@ def optimize(src, out):
     vids = files_of(src, VIDEO, ("_web",))
     if not pics and not vids:
         fail("optimize: push pictures or videos")
-    for f in pics:
+    from prod_photo import out_stems
+
+    for f, stem in zip(pics, out_stems(pics)):  # a.png and a.jpg get their own names
         with Image.open(f) as im:
             im = ImageOps.exif_transpose(im)
             alpha = im.mode in ("RGBA", "LA") or "transparency" in im.info
@@ -134,7 +136,20 @@ def optimize(src, out):
                 return b.getvalue()
 
             q, data = best_quality(enc, budget)
-            dest = out / f"{f.stem}{ext}"
+            shrunk = pic
+            while (
+                len(data) / 1024 > budget and min(shrunk.size) > 200
+            ):  # smaller, until it fits
+                shrunk = shrunk.resize(
+                    (round(shrunk.width * 0.85), round(shrunk.height * 0.85)),
+                    Image.LANCZOS,
+                )
+                q, data = best_quality(
+                    lambda q, p=shrunk, fmt=fmt: enc(q, p, fmt), budget
+                )
+            pic = shrunk
+            over = "  OVER the limit" if len(data) / 1024 > budget else ""
+            dest = out / f"{stem}{ext}"
             dest.write_bytes(data)
             ref = np.asarray(
                 pic.convert("L")
@@ -146,21 +161,20 @@ def optimize(src, out):
                 else float("nan")
             )
             rows.append(
-                f"{f.name}\t{kb(f):.0f}\t{dest.name}\t{len(data) / 1024:.0f}\t{q}\t{score:.3f}"
+                f"{f.name}\t{kb(f):.0f}\t{dest.name}\t{len(data) / 1024:.0f}{over}\t{q} ({pic.width}x{pic.height})\t{score:.3f}"
             )
         print(
-            f"{f.name}: {kb(f):.0f} KB -> WebP, AVIF, JPEG within {budget:.0f} KB",
+            f"{f.name}: {kb(f):.0f} KB -> WebP, AVIF, JPEG (limit {budget:.0f} KB)",
             flush=True,
         )
-    for f in vids:
+    for f, vstem in zip(vids, out_stems(vids)):
         info = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(f)],
                               capture_output=True, text=True, check=True).stdout.strip()  # fmt: skip
         dur = float(info or 0) or 1.0
         source = kb(f) * 8 / dur  # kb/s of the original
-        kbps = max(
-            300, min(int(max_mb * 8192 / dur) - 128, int(source * 0.7))
-        )  # never larger than the original
-        dest = out / f"{f.stem}_web.mp4"
+        # the limit and never larger than the original; 64 kb/s at the least
+        kbps = max(64, min(int(max_mb * 8192 / dur) - 128, int(source * 0.7)))
+        dest = out / f"{vstem}_web.mp4"
         scale = "scale='if(gte(iw,ih),min(1920,iw),-2)':'if(gte(iw,ih),-2,min(1920,ih))',scale=trunc(iw/2)*2:trunc(ih/2)*2"
         with tempfile.TemporaryDirectory() as tmp:
             log = pathlib.Path(tmp) / "pass"
@@ -187,7 +201,7 @@ def optimize(src, out):
             subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(f), *common, "-pass", "2", "-c:a", "aac", "-b:a", "128k",
                             "-movflags", "+faststart", str(dest)], check=True)  # fmt: skip
         rows.append(
-            f"{f.name}\t{kb(f):.0f}\t{dest.name}\t{kb(dest):.0f}\t{kbps} kb/s\t"
+            f"{f.name}\t{kb(f):.0f}\t{dest.name}\t{kb(dest):.0f}{'  OVER the limit' if kb(dest) > max_mb * 1024 else ''}\t{kbps} kb/s\t"
         )
         print(
             f"{f.name}: {kb(f) / 1024:.1f} MB -> {dest.name} {kb(dest) / 1024:.1f} MB",
@@ -230,8 +244,14 @@ def variants(src, out):
             fail(f"STYLES: overlay, split or frame: {s}")
     size = (os.environ.get("SIZE", "post") or "post").split(",")[0].strip()
     combos = [(t, s) for t in titles for s in styles]
-    if len(combos) > 12:
-        fail(f"{len(combos)} versions: at most 12 (fewer TITLES or STYLES)")
+    pics = files_of(src, IMAGE) or [
+        None
+    ]  # layout makes one per picture (or one page of text)
+    if len(combos) * len(pics) > 12:
+        fail(
+            f"{len(combos) * len(pics)} versions ({len(pics)} picture(s) x {len(titles)} title(s) x {len(styles)} style(s)): "
+            "at most 12; push fewer pictures or give fewer TITLES or STYLES"
+        )
     letters = "ABCDEFGHIJKL"
     t0 = time.time()
     rows, made = [], []
@@ -309,17 +329,47 @@ def two_proportions(s1, n1, s2, n2):
     return z, math.erfc(abs(z) / math.sqrt(2))
 
 
+def fisher(a, n1, c, n2):
+    """Two-sided p of Fisher's exact test: a acted of n1 against c acted of n2."""
+    total, acted = n1 + n2, a + c
+
+    def logp(x):  # hypergeometric: x of the acted in the first group
+        return (math.lgamma(acted + 1) - math.lgamma(x + 1) - math.lgamma(acted - x + 1)
+                + math.lgamma(total - acted + 1) - math.lgamma(n1 - x + 1) - math.lgamma(total - acted - n1 + x + 1)
+                - (math.lgamma(total + 1) - math.lgamma(n1 + 1) - math.lgamma(n2 + 1)))  # fmt: skip
+
+    lo, hi = max(0, acted - n2), min(acted, n1)
+    seen = logp(a)
+    return min(
+        1.0, sum(math.exp(logp(x)) for x in range(lo, hi + 1) if logp(x) <= seen + 1e-9)
+    )
+
+
+def p_value(s1, n1, s2, n2):
+    """Fisher's exact test when any expected count is under 5 (small samples), else the z-test."""
+    acted, total = s1 + s2, n1 + n2
+    expected = [n * acted / total for n in (n1, n2)] + [
+        n * (total - acted) / total for n in (n1, n2)
+    ]
+    if min(expected) < 5:
+        return fisher(s1, n1, s2, n2)
+    return two_proportions(s1, n1, s2, n2)[1]
+
+
 def needed(p1, p2, alpha=0.05, power=0.8):
     """People each version needs to show a difference from p1 to p2 (two-sided)."""
     if p1 == p2:
         return None
+    p1, p2 = (
+        min(0.995, max(0.005, v)) for v in (p1, p2)
+    )  # rates of 0% or 100% are not known that well
     za, zb = 1.959964, 0.841621
     pbar = (p1 + p2) / 2
     n = (
         za * math.sqrt(2 * pbar * (1 - pbar))
         + zb * math.sqrt(p1 * (1 - p1) + p2 * (1 - p2))
     ) ** 2 / (p1 - p2) ** 2
-    return math.ceil(n)
+    return max(30, math.ceil(n))  # under 30 a group, no rate can be trusted
 
 
 def parse_ab(text):
@@ -378,7 +428,7 @@ def abtest(src, out):
         if name == best[0]:
             lines.append(f"{name}\t{n}\t{s}\t{rate:.2%}\t(best)\t\t")
             continue
-        _z, p = two_proportions(best[2], best[1], s, n)
+        p = p_value(best[2], best[1], s, n)
         lift = (best[2] / best[1]) / rate - 1 if rate else float("inf")
         if p < 0.05:
             verdict = f"{best[0]} ดีกว่าจริง (มั่นใจ {100 * (1 - p):.1f}%)"
@@ -508,8 +558,15 @@ def brandcheck(src, out):
         frames = []
         if f.suffix.lower() in VIDEO:
             with tempfile.TemporaryDirectory() as tmp:
-                subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(f), "-vf", "fps=1/3,scale=960:-2", "-frames:v", "8",
-                                str(pathlib.Path(tmp) / "f%02d.png")], check=True)  # fmt: skip
+                from prod_audiofx import duration
+
+                length = duration(f) or 1.0
+                times = [length * (k + 0.5) / 8 for k in range(8)] + [
+                    max(0.0, length - 0.5)
+                ]  # the end card too
+                for k, at in enumerate(times):
+                    subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", f"{at:.2f}", "-i", str(f), "-frames:v", "1",
+                                    "-vf", "scale=960:-2", str(pathlib.Path(tmp) / f"f{k:02d}.png")], check=False)  # fmt: skip
                 frames = [
                     cv2.imread(str(p)) for p in sorted(pathlib.Path(tmp).glob("f*.png"))
                 ]

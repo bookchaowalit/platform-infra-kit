@@ -146,6 +146,11 @@ Answer with JSON only:
 
 
 def shots_from_script(script, kind, lang):
+    if len(script) > 9000:
+        fail(
+            f"script.txt is {len(script):,} characters: the model reads 9,000 at most. Split it into parts "
+            "(a project each) or push a shots.csv"
+        )
     from prod_posttext import ask, json_in, load_llm
 
     tok, model = load_llm()
@@ -154,7 +159,7 @@ def shots_from_script(script, kind, lang):
         ask(
             tok,
             model,
-            SPLIT.format(script=script[:9000], kind=kind, lang=lang),
+            SPLIT.format(script=script, kind=kind, lang=lang),
             words=3500,
         )
     )
@@ -328,13 +333,15 @@ def storyboard(src, out):
             if re.fullmatch(r"shot\d+", p.stem.lower()) and p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")}  # fmt: skip
     for start in range(0, len(shots), per):
         im = Image.new("RGB", (W, H), (255, 255, 255))
-        d = ImageDraw.Draw(im)
-        T.block(d, m, m, f"{title}  ·  storyboard  ·  {len(shots)} shots, {total:.0f} s  ·  {start // per + 1}/{(len(shots) - 1) // per + 1}",
+        T.block(ImageDraw.Draw(im), m, m, f"{title}  ·  storyboard  ·  {len(shots)} shots, {total:.0f} s  ·  {start // per + 1}/{(len(shots) - 1) // per + 1}",
                 mm(4, dpi), W - 2 * m, (40, 40, 46), bold=True)  # fmt: skip
         for j, s in enumerate(shots[start : start + per]):
             r, c = divmod(j, cols)
-            x = round(m + c * (cw + mm(6, dpi)))
-            y = round(m + mm(10, dpi) + r * (ch + mm(5, dpi)))
+            px = round(m + c * (cw + mm(6, dpi)))
+            py = round(m + mm(10, dpi) + r * (ch + mm(5, dpi)))
+            panel = Image.new("RGB", (round(cw), round(ch)), (255, 255, 255))
+            d = ImageDraw.Draw(panel)
+            x, y = 0, 0
             fh = round(min(ch * 0.58, cw / ratios[aspect]))
             fw = round(fh * ratios[aspect])
             key = int(s["shot"]) if s["shot"].isdigit() else None
@@ -342,8 +349,8 @@ def storyboard(src, out):
                 frame = fit_into(open_rgba(pics[key]).convert("RGB"), fw, fh)
             else:
                 frame = sketch(s["size"], s["angle"], fw, fh, s["move"])
-            im.paste(frame, (x, y))
-            d.rectangle((x, y, x + fw, y + fh), outline=(80, 80, 90), width=2)
+            panel.paste(frame, (x, y))
+            d.rectangle((x, y, x + fw - 1, y + fh - 1), outline=(80, 80, 90), width=2)
             head = f"{s['shot']}  ·  {SIZE_TH[s['size']]}  ·  {s['seconds']} s" + (
                 f"  ·  {s['move']}" if s["move"] != "static" else ""
             )
@@ -374,6 +381,7 @@ def storyboard(src, out):
                         (50, 50, 56),
                         most=2,
                     )
+            im.paste(panel, (px, py))
         pages.append(im)
     for i, p in enumerate(pages, 1):
         p.save(out / f"storyboard_{i:02d}.png")
@@ -627,6 +635,10 @@ def brief(src, out):
     notes = spec.read_text(encoding="utf-8-sig").strip()
     if len(notes) < 20:
         fail("brief.txt is too short to plan from")
+    if len(notes) > 6000:
+        fail(
+            f"brief.txt is {len(notes):,} characters: the model reads 6,000 at most; keep the facts that matter"
+        )
     lang = {"th": "Thai", "en": "English"}.get(
         os.environ.get("TEXT_LANG", "th"), "Thai"
     )
@@ -639,7 +651,7 @@ def brief(src, out):
         ask(
             tok,
             model,
-            BRIEF.format(notes=notes[:6000], tools=menu, lang=lang),
+            BRIEF.format(notes=notes, tools=menu, lang=lang),
             words=2500,
         )
     )
