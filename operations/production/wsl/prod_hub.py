@@ -201,10 +201,16 @@ def project_show(name, data, root=None):
     import prod_cost
 
     p = data[name]
-    runs, cloud = prod_cost.gather(3650, name)
+    runs, cloud = prod_cost.gather(
+        3650
+    )  # every project: the ledgers keep the name as it was pushed
+    runs = [x for x in runs if norm(x["project"]) == name]
+    cloud = [x for x in cloud if norm(x["project"]) == name]
+    for x in runs + cloud:
+        x["project"] = name  # Acme_Studio and acme-studio are one project
     cost = prod_cost.summary(runs, cloud, prod_cost.rates()).get(name, {})
     jobs = project_jobs(name, root)
-    events = [r for r in read_audit() if r.get("project") == name or str(r.get("job", "")).split("/")[0] == name
+    events = [r for r in read_audit() if norm(str(r.get("project", ""))) == name or norm(str(r.get("job", "")).split("/")[0]) == name
               or (r.get("job") and re.fullmatch(rf"\d{{4}}-\d{{2}}-\d{{2}}/{re.escape(name)}(/.*)?", str(r["job"])))]  # fmt: skip
     return {
         "name": name, **p, "days_left": days_left(p),
