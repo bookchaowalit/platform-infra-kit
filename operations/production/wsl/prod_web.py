@@ -863,7 +863,9 @@ def htmlad(src, out):
 
     src, out = pathlib.Path(src), pathlib.Path(out)
     root = src if src.is_dir() else src.parent
-    pics = [p for p in pictures(root) if p.stem.lower() != "logo"]
+    pics = [
+        p for p in pictures(src) if p.stem.lower() != "logo"
+    ]  # a named picture: that one only
     if not pics:
         fail("push a product picture (a cut-out PNG looks best)")
     title = os.environ.get("TITLE", "").strip()
@@ -946,7 +948,7 @@ def htmlad(src, out):
             rows.append(
                 f"{tag}\t{kb:.0f} KB\t{'backup ' + tag + '.png' if shot else 'no backup picture (no browser)'}{over}"
             )
-            cards += f'<figure><figcaption>{tag} · {kb:.0f} KB</figcaption><iframe src="{tag}/index.html" width="{w}" height="{h}" style="border:0"></iframe></figure>'
+            cards += f'<figure><figcaption>{tag} · {kb:.0f} KB</figcaption><iframe src="{urllib.parse.quote(tag)}/index.html" width="{w}" height="{h}" style="border:0"></iframe></figure>'
             if over:
                 fail(
                     f"{tag}: the words do not fit even at the smallest size; shorten TITLE or leave this size out"

@@ -613,12 +613,12 @@ FACTORIES = {
         "cleaner shape (not for the EU, UK or South Korea), PRODUCT3D_ASPECT=4:5,9:16, ARVIEW_LINK='https://..|Buy'",
         "most": ("model3d", None, 1, {"product3d": 5}),  # a few minutes a model, about 11 a set of shots
         "steps": [
-            step("model3d", makes="{s}.glb", keep=("{s}.usdz", "{s}.stl", "{s}_turntable.mp4", "{s}_preview.jpg"),
+            step("model3d", makes="{s}.glb", keep=("{s}.glb", "{s}.usdz", "{s}.stl", "{s}_turntable.mp4", "{s}_preview.jpg"),
                  note="the 3D model from the photo, a quick turntable and the cut-out it saw"),
             step("product3d", side=True, keep=("{s}_*.png", "{s}_*.mp4", "product3d.jpg"),
                  note="studio product shots (front, 3/4, side, top, close) and a turntable"),
-            step("optimize3d", side=True, keep=("{s}_opt.glb", "optimize3d.txt"),
-                 note="a light copy for the web and AR"),
+            step("optimize3d", makes="{s}_opt.glb", keep=("optimize3d.txt",),
+                 note="a light copy for the web and AR (the AR page shows it)"),
             step("arview", side=True, keep=("ar/*", "ar/*/*", "ar.zip", "arview.txt"), tree=True,
                  note="a web page where the model turns and opens in AR (put ar/ on an https site)"),
         ],
@@ -759,7 +759,12 @@ def brand_kit_set():
         pathlib.Path(os.environ.get("PROD_ROOT", str(pathlib.Path.home() / "art")))
         / "brand"
     )
-    return (root / (os.environ.get("BRAND", "").strip() or "default")).is_dir()
+    name = (
+        os.environ.get("BRANDGUIDE_BRAND", "").strip()
+        or os.environ.get("BRAND", "").strip()
+        or "default"
+    )
+    return (root / name).is_dir()
 
 
 def run_kit(name, src, out):
@@ -831,9 +836,7 @@ SHEET_TOOLS = {
 }  # they write <tool>_sheet.jpg or <tool>.jpg
 
 
-BUILT_IN = frozenset(FACTORIES) | frozenset(
-    KITS
-)  # a recipe may not take a kit's name either
+BUILT_IN = frozenset(FACTORIES)  # a recipe may take a kit's name: the recipe then wins
 RECIPES = (
     pathlib.Path(os.environ.get("PROD_ROOT", str(pathlib.Path.home() / "art")))
     / "recipes"
@@ -1189,8 +1192,10 @@ def factory(src, out):
     from prod_ai import inputs  # noqa: PLC0415 - the AI venv's module, only to run
 
     src, out = pathlib.Path(src), pathlib.Path(out)
-    if os.environ.get("FACTORY", "").strip().lower() in KITS:
-        run_kit(os.environ["FACTORY"].strip().lower(), src, out)
+    wanted = os.environ.get("FACTORY", "").strip().lower()
+    use_recipes()  # the owner's recipe of the same name comes before a kit
+    if wanted in KITS and wanted not in FACTORIES:
+        run_kit(wanted, src, out)
         return
     name, steps = recipe()
     kinds = FACTORIES[name]["media"].split(",")
