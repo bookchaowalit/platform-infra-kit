@@ -355,7 +355,7 @@ def iconset(src, out):
     out = pathlib.Path(out)
     src = pathlib.Path(src)
     project = src if src.is_dir() else src.parent
-    _name, _accent, logo, _font = brand_kit(project)
+    _name, _accent, logo, _font = brand_kit(project, guess=True)
     if (project / "icon.png").is_file():
         logo = open_rgba(project / "icon.png")
     if logo is None:

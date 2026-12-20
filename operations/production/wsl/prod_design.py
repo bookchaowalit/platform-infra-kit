@@ -125,7 +125,7 @@ def project_logo(project):
     return pics[0] if len(pics) == 1 else None
 
 
-def brand_kit(project=None):
+def brand_kit(project=None, guess=False):
     """(name, accent colour, logo RGBA or None, font path or None). A logo.png pushed into the
     project is used before the kit's; the colour comes from ACCENT, the kit, else the logo."""
     from PIL import Image
@@ -133,9 +133,11 @@ def brand_kit(project=None):
     import prod_layout as pl
 
     colour, logo_path, _corner, _size, font = pl.brand()
-    if project is not None:
-        found = project_logo(project)
-        if found is not None:
+    if (
+        project is not None
+    ):  # logo.png always; the only picture only for a tool whose input is the logo
+        found = project_logo(project) if guess else (pathlib.Path(project) / "logo.png")
+        if found is not None and found.is_file():
             logo_path = found
     raw = os.environ.get("ACCENT", "").strip()
     if raw:
@@ -303,7 +305,7 @@ def brandguide(src, out):
     out = pathlib.Path(out)
     src = pathlib.Path(src)
     project = src if src.is_dir() else src.parent
-    name, primary, logo, font = brand_kit(project)
+    name, primary, logo, font = brand_kit(project, guess=True)
     if logo is None:
         fail(
             "brandguide: no logo: set up a brand kit (prod brand <name> logo.png) or push logo.png"
