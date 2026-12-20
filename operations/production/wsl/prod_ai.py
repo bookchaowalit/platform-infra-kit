@@ -1839,11 +1839,21 @@ def main():
     if len(sys.argv) >= 2 and sys.argv[1] == "bench":
         __import__("prod_bench").cli(sys.argv[2:])
         return
-    if len(sys.argv) >= 2 and sys.argv[1] in ("project", "audit", "models"):
+    if len(sys.argv) >= 2 and sys.argv[1] in (
+        "project",
+        "audit",
+        "models",
+        "qa",
+        "insights",
+    ):
         hub = __import__("prod_hub")
-        {"project": hub.project_cli, "audit": hub.audit_cli, "models": hub.models_cli}[
-            sys.argv[1]
-        ](sys.argv[2:])
+        {
+            "project": hub.project_cli,
+            "audit": hub.audit_cli,
+            "models": hub.models_cli,
+            "qa": hub.qa_cli,
+            "insights": hub.insights_cli,
+        }[sys.argv[1]](sys.argv[2:])
         return
     if len(sys.argv) >= 2 and sys.argv[1] == "cost":
         __import__("prod_cost").cli(sys.argv[2:])

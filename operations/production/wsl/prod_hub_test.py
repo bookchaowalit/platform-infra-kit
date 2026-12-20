@@ -110,6 +110,31 @@ class Hub(unittest.TestCase):
         self.assertEqual(len(h.read_audit(60)), 2)
         self.assertEqual(len(h.read_audit(60, "post")), 1)
 
+    def test_qa_verdicts(self):
+        from PIL import Image
+
+        h = self.hub
+        job = self.base / "art/renders/acme/poster/v001"
+        job.mkdir(parents=True)
+        (job / "_job.env").write_text("TOOL=layout\n")
+        Image.new("RGB", (1080, 1350), "white").save(job / "poster_4x5.jpg")
+        r = h.qa_job(job, self.base / "art/renders")
+        self.assertEqual(r["verdict"], "NEEDS A LOOK")  # not scored, not shown to the client
+        self.assertTrue(any("not scored" in t for _l, t in r["ai_assisted"]))
+        h.audit("approve", job="acme/poster/v001", by="client", text="ok")
+        score = {"score": 80, "ai": True, "files": [{"file": "poster_4x5.jpg", "parts": {"tech": 5, "quality": 4}}]}
+        (job / "_score.json").write_text(json.dumps(score))
+        self.assertEqual(h.qa_job(job, self.base / "art/renders")["verdict"], "READY")
+        h.audit("changes", job="acme/poster/v001", by="client", text="bigger logo")
+        self.assertEqual(h.qa_job(job, self.base / "art/renders")["verdict"], "BLOCKED")
+
+    def test_insights_with_no_posts(self):
+        h = self.hub
+        info = h.insights(30, posts=[])
+        self.assertEqual((info["posts"], info["scored"], info["tips"]), (0, 0, []))
+        self.assertEqual(h.daypart(8), "morning (6-11)")
+        self.assertEqual(h.daypart(23), "night (20-6)")
+
     def test_models_on_disk(self):
         h = self.hub
         m = self.base / "models"

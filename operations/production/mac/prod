@@ -47,6 +47,11 @@
 #                                          approvals and posts (on WSL ~/.local/state/prod)
 #   prod audit [--days 30] [--kind share|approve|changes|post|unpost|clean|project]
 #                                          what was shared, approved, posted, deleted, changed
+#   prod qa <job|project>                  before delivery: platform checks, licences, the score's
+#                                          measured and AI parts, the client's decision: READY,
+#                                          NEEDS A LOOK or BLOCKED
+#   prod insights [--days 90]              what has worked in your posts: platform, day, time of
+#                                          day and tool, from prod post's scores
 #   prod models [--unused DAYS]            the AI models the tools use, their licences, and
 #                                          how much space each takes on WSL
 #   prod cost [--days 30] [project] [--json]
@@ -1131,6 +1136,23 @@ HOOK
       shift
     done
     ssh "$HOST" "~/.local/bin/prod-ai audit$args" ;;
+  qa)
+    [[ "${1:-}" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+){0,2}$ ]] || { echo "usage: prod qa <job|project> [--json]" >&2; exit 2; }
+    [ $# -le 2 ] && { [ $# -lt 2 ] || [ "$2" = --json ]; } || { echo "usage: prod qa <job|project> [--json]" >&2; exit 2; }
+    job="$(printf '%s' "$1" | tr 'A-Z_' 'a-z-')"; shift
+    ssh "$HOST" "~/.local/bin/prod-ai qa $job $*" ;;
+  insights)
+    args=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --days) [[ "${2:-}" =~ ^[0-9]{1,4}$ ]] || { echo "usage: prod insights [--days N] [--json]" >&2; exit 2; }
+                args+=" --days $2"; shift ;;
+        --json) args+=" --json" ;;
+        *) echo "usage: prod insights [--days N] [--json]" >&2; exit 2 ;;
+      esac
+      shift
+    done
+    ssh "$HOST" "~/.local/bin/prod-ai insights$args" ;;
   models)
     args=""
     while [ $# -gt 0 ]; do
