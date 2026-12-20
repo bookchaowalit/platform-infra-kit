@@ -285,7 +285,7 @@ def parse_pages(text, pics, name):
     title = ""
 
     def close():
-        if chunk:
+        if any(c.strip() for c in chunk):  # blank lines alone make no page
             _t, panels = wt.parse("\n".join(chunk), pics, name)
             pages.append((rows, panels))
 
@@ -507,6 +507,7 @@ def floorplan(src, out):
     with Image.open(plans[0]) as im:
         dpi_info = im.info.get("dpi", (0, 0))[0]
         plan = ImageOps.exif_transpose(im).convert("L")
+    first_w = plan.width  # metre: and the dpi are about the picture as pushed
     long_side = max(plan.size)
     if long_side > 4000:
         plan = plan.resize(
@@ -533,7 +534,7 @@ def floorplan(src, out):
         set(labels[0, :]) | set(labels[-1, :]) | set(labels[:, 0]) | set(labels[:, -1])
     )
     colour = np.full((*g.shape, 3), 255, np.uint8)
-    rows, used = ["room,area,share of the plan"], {}
+    rows, used = [["room", "area", "share of the plan"]], {}
     for i, r in enumerate(rooms):
         x = min(plan.width - 1, int(r["at"][0] / 100 * plan.width))
         y = min(plan.height - 1, int(r["at"][1] / 100 * plan.height))
@@ -551,11 +552,9 @@ def floorplan(src, out):
             )
         used[lab] = r["name"]
         mask = labels == lab
-        share = mask.mean()
-        if share > 0.6:
-            fail(
-                f"{r['name']}: the colour fills {share:.0%} of the plan, so it leaks; raise GAP"
-            )
+        share = (
+            mask.mean()
+        )  # a closed room may be most of the plan: leaks show at the edge
         c = room_colour(r["name"], i)
         colour[mask] = c
         _ys, _xs = np.nonzero(mask)
@@ -564,7 +563,7 @@ def floorplan(src, out):
             np.argmax(dist), dist.shape
         )  # the roomiest point: the label's place
         r.update(colour=c, centre=(cx, cy), room=dist.max())
-        rows.append(f"{r['name']},{r['area']},{share:.3f}")
+        rows.append([r["name"], r["area"], f"{share:.3f}"])
     # the plan's own lines over the colours
     lines = np.where(ink > 0, 40, 255).astype(np.uint8)
     shaded = (colour.astype(np.float32) * (lines[:, :, None] / 255.0)).astype(np.uint8)
@@ -589,7 +588,14 @@ def floorplan(src, out):
     # the frame: title, legend, north arrow, scale bar
     pad = round(60 * unit)
     panel_w = round(320 * unit)
-    W, Hh = art.width + panel_w + 3 * pad, art.height + 2 * pad
+    fl = pl.Face(reg, 20 * unit, fallback)
+    legend_h = sum(max(44 * unit, len(pl.wrap(r["name"] + (f"  {r['area']}" if r["area"] else ""), fl, panel_w - 44 * unit))
+                       * fl.size * 1.25 + 14 * unit) for r in rooms)  # fmt: skip
+    # tall enough for the title, the legend, the arrow and the scale bar, even beside a wide plan
+    W, Hh = (
+        art.width + panel_w + 3 * pad,
+        round(max(art.height + 2 * pad, 2 * pad + 160 * unit + legend_h + 300 * unit)),
+    )
     sheet = Image.new("RGB", (W, Hh), (255, 255, 255))
     sheet.paste(art, (pad, pad))
     d = ImageDraw.Draw(sheet)
@@ -624,8 +630,6 @@ def floorplan(src, out):
             44 * unit,
             len(pl.wrap(label, fl, panel_w - 44 * unit)) * fl.size * 1.25 + 14 * unit,
         )
-        if y > Hh - pad - 260 * unit:
-            fail("too many rooms for the legend beside the plan")
     # north arrow
     ang = math.radians(float(meta.get("north", "0") or 0))
     ax, ay, ar = px + 60 * unit, Hh - pad - 170 * unit, 46 * unit
@@ -648,7 +652,9 @@ def floorplan(src, out):
     )
     # scale bar: pixels in a metre from metre:, or scale: with the scan's dpi
     per_m = None
-    s = art.width / plan.width  # the plan may have been made smaller
+    s = (
+        art.width / first_w
+    )  # the plan may have been made smaller than the pushed picture
     if meta.get("metre"):
         per_m = float(meta["metre"]) * s
     elif meta.get("scale") and (os.environ.get("DPI") or dpi_info):
@@ -656,19 +662,28 @@ def floorplan(src, out):
         if not m:
             fail("scale: like 1:100")
         dpi = float(os.environ.get("DPI") or dpi_info)
-        per_m = (
-            dpi
-            / 0.0254
-            / int(m.group(1))
-            * (plan.width / Image.open(plans[0]).width)
-            * s
+        per_m = dpi / 0.0254 / int(m.group(1)) * s
+    fits = (
+        [
+            v
+            for v in (0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100)
+            if v * per_m <= panel_w * 0.9
+        ]
+        if per_m
+        else []
+    )
+    if per_m and not fits:
+        print(
+            "note: no scale bar (even 10 cm is wider than the space beside the plan)",
+            flush=True,
         )
+        per_m = None
     if per_m:
-        span = next(
-            v for v in (1, 2, 5, 10, 20, 50) if v * per_m >= panel_w * 0.35 or v == 50
-        )
+        span = fits[-1]  # the longest round length that fits beside the plan
+        span = f"{span:g}"
+        span_m = float(span)
         bx, by = px, Hh - pad - 40 * unit
-        seg = span * per_m / 2
+        seg = span_m * per_m / 2
         for k2 in range(2):
             d.rectangle(
                 (bx + k2 * seg, by, bx + (k2 + 1) * seg, by + 14 * unit),
@@ -699,7 +714,12 @@ def floorplan(src, out):
         )
     sheet.save(out / "floorplan.png")
     pd.save_pdf([sheet], out / "floorplan.pdf", 200)
-    (out / "rooms.csv").write_text("\n".join(rows) + "\n", encoding="utf-8")
+    import csv
+
+    with open(out / "rooms.csv", "w", encoding="utf-8", newline="") as f:
+        csv.writer(f).writerows(
+            rows
+        )  # names and areas with commas stay in their column
     print(
         f"{plans[0].name}: {len(rooms)} rooms coloured -> floorplan.png"
         + ("" if per_m else " (no scale bar: add metre: or scale: with DPI)"),
