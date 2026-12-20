@@ -381,7 +381,7 @@ def product3d(src, out):
     BG=#hex the backdrop (default: a light tint of the brand colour); LIGHT=studio (as light3d);
     ASPECT=4:5,9:16 the shapes; SAMPLES=64; TURN=1 also a 5 s turntable (TURN=0: none).
     Views: front, three-quarter, side, top and close.
-    Output: <name>_<aspect>_<view>.png, <name>_turntable.mp4 and product3d.jpg."""
+    Output: <name>_<aspect>_<view>.png, <name>_studio_turntable.mp4 and product3d.jpg."""
     out = pathlib.Path(out)
     from prod_design import brand_kit, tint
 
@@ -419,7 +419,7 @@ def product3d(src, out):
             stem = out / f"{name}_turn"
             blend({"op": "render", "in": str(f), "out": str(stem), "size": [864, 1080], "samples": max(12, samples // 6),
                    "light": look, "bg": bg, "views": [], "turntable": 150})  # fmt: skip
-            video(pathlib.Path(f"{stem}_frames"), out / f"{name}_turntable.mp4")
+            video(pathlib.Path(f"{stem}_frames"), out / f"{name}_studio_turntable.mp4")
         print(
             f"{f.name}: {len(views) * len(aspects)} shots{', a turntable' if turn else ''}",
             flush=True,

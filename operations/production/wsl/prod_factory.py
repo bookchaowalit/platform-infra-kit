@@ -590,7 +590,7 @@ FACTORIES = {
         },
         "most": ("product", "COUNT", 2, {"motion": 20, "layout": 30}),
         "steps": [
-            step("htmlad", side=True, on="input", keep=("[0-9]*x[0-9]*.zip", "[0-9]*x[0-9]*.png", "[0-9]*x[0-9]*/*", "ads.html", "htmlad.txt"),
+            step("htmlad", side=True, on="input", keep=("{s}_[0-9]*x[0-9]*.zip", "{s}_[0-9]*x[0-9]*.png", "{s}_[0-9]*x[0-9]*/*", "{s}_ads.html", "{s}_htmlad.txt"),
                  same=[(k, "layout") for k in ("TITLE", "PRICE", "CTA")], tree=True,
                  note="HTML5 display ads in the standard sizes from the pushed product picture (clickTag, under 150 KB)"),
             step("product", makes="{s}_scene_*.png", env={"ASPECT": "4:5", "SIZE": "0.45"},
@@ -713,7 +713,12 @@ KITS = {
         "takes": "logo.png (or a brand kit), stationery.txt, namecard.txt, brochure.md, slides.md: any of them "
         "(prod howto stationery, namecard, brochure, slides)",
         "steps": [
-            ("brandguide", "logo.png", True, "the brand guideline"),
+            (
+                "brandguide",
+                "logo.png|kit",
+                True,
+                "the brand guideline (a pushed logo.png or the brand kit)",
+            ),
             (
                 "stationery",
                 "stationery.txt",
@@ -748,6 +753,15 @@ KITS = {
 }
 
 
+def brand_kit_set():
+    """A brand kit is set: BRAND names one, or ~/art/brand/default exists."""
+    root = (
+        pathlib.Path(os.environ.get("PROD_ROOT", str(pathlib.Path.home() / "art")))
+        / "brand"
+    )
+    return (root / (os.environ.get("BRAND", "").strip() or "default")).is_dir()
+
+
 def run_kit(name, src, out):
     """A kit: each step once on the files its pattern finds (or the folder), into out/<tool>/."""
     kit = KITS[name]
@@ -764,11 +778,14 @@ def run_kit(name, src, out):
     for tool, pattern, whole, note in kit["steps"]:
         if tool in skip:
             continue
+        pattern, _, alt = pattern.partition("|")
         found = sorted(
             p
             for p in folder.glob(pattern)
             if p.is_file() and not p.name.startswith((".", "_"))
         )
+        if not found and alt == "kit" and brand_kit_set():
+            found = [folder]  # no logo pushed, but the brand kit has one
         if not found:
             left.append(f"{tool}: no {pattern}")
             print(f"\n== {tool}: no {pattern} pushed, left out", flush=True)
@@ -814,7 +831,9 @@ SHEET_TOOLS = {
 }  # they write <tool>_sheet.jpg or <tool>.jpg
 
 
-BUILT_IN = frozenset(FACTORIES)
+BUILT_IN = frozenset(FACTORIES) | frozenset(
+    KITS
+)  # a recipe may not take a kit's name either
 RECIPES = (
     pathlib.Path(os.environ.get("PROD_ROOT", str(pathlib.Path.home() / "art")))
     / "recipes"
@@ -1555,7 +1574,9 @@ def factory(src, out):
             shutil.copy2(f, final)
             finals.append(final)
         moved, moved_path = {}, {}
-        for f in kept:  # a side file made for a finished one takes its short name, in its own folder
+        for f in kept:  # a side file made for a finished one takes its short name
+            if f.parent != out:
+                continue  # inside a folder (ar/duck/model.glb): its page names it as it is
             new = f.with_name(renamed(f.name, names))
             shape = shape_of(f) if f.suffix.lower() in VIDEO else ""
             if shape and not new.stem.endswith(

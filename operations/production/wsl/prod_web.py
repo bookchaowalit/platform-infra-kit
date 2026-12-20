@@ -855,7 +855,8 @@ def htmlad(src, out):
     """HTML5 banner ads from a product picture: TITLE='..' (required), PRICE, CTA (default
     ซื้อเลย), URL (the landing page, the clickTag), SIZES=300x250,728x90,... (default all the
     common ones). Each size: a folder and a .zip (index.html, the picture, the logo; under
-    150 KB for Google Ads), and <size>.png as the backup picture. ads.html shows them all."""
+    150 KB for Google Ads), and <size>.png as the backup picture, all named <product>_<size>;
+    <product>_ads.html shows them all (ads_ads.html for several products)."""
     from PIL import Image
 
     import prod_design as pd
@@ -884,77 +885,82 @@ def htmlad(src, out):
         if not re.fullmatch(r"\d{2,4}x\d{2,4}", s):
             fail(f"SIZES: like 300x250,728x90 ({s})")
     _name, accent, logo, _font = pd.brand_kit(root)
-    with Image.open(pics[0]) as im:
-        prod = im.convert("RGBA")
+    from prod_photo import out_stems
+
     rows, cards = [], ""
-    for s in sizes:
-        w, h = (int(x) for x in s.split("x"))
-        d = out / s
-        d.mkdir(exist_ok=True)
-        p = prod.copy()
-        p.thumbnail((w * 2, h * 2))  # sharp on phones, small enough for the limit
-        has_alpha = p.getchannel("A").getextrema()[0] < 250
-        name = "product.png" if has_alpha else "product.jpg"
-        for q in (85, 75, 65, 55):
-            if has_alpha:
-                p.save(d / name, optimize=True)
-            else:
-                p.convert("RGB").save(d / name, quality=q)
-            if (d / name).stat().st_size < 110_000:
-                break
-            if has_alpha:
-                p.thumbnail((round(p.width * 0.8), round(p.height * 0.8)))
-        if logo is not None:
-            lg = logo.copy()
-            lg.thumbnail((w, h))
-            lg.save(d / "logo.png", optimize=True)
-        (d / "index.html").write_text(
-            ad_html(w, h, title, price, cta, url, accent, logo is not None, name),
-            encoding="utf-8",
-        )
-        with zipfile.ZipFile(out / f"{s}.zip", "w", zipfile.ZIP_DEFLATED) as z:
-            for f in sorted(d.iterdir()):
-                z.write(f, f.name)
-        kb = (out / f"{s}.zip").stat().st_size / 1024
-        if kb > 150:
-            fail(
-                f"{s}.zip is {kb:.0f} KB, over the 150 KB limit: push a smaller product picture"
+    for pic, stem in zip(
+        pics, out_stems(pics)
+    ):  # each product its own set: <product>_<size>
+        with Image.open(pic) as im:
+            prod = im.convert("RGBA")
+        for s in sizes:
+            w, h = (int(x) for x in s.split("x"))
+            tag = f"{stem}_{s}"
+            d = out / tag
+            d.mkdir(exist_ok=True)
+            p = prod.copy()
+            p.thumbnail((w * 2, h * 2))  # sharp on phones, small enough for the limit
+            has_alpha = p.getchannel("A").getextrema()[0] < 250
+            name = "product.png" if has_alpha else "product.jpg"
+            for q in (85, 75, 65, 55):
+                if has_alpha:
+                    p.save(d / name, optimize=True)
+                else:
+                    p.convert("RGB").save(d / name, quality=q)
+                if (d / name).stat().st_size < 110_000:
+                    break
+                if has_alpha:
+                    p.thumbnail((round(p.width * 0.8), round(p.height * 0.8)))
+            if logo is not None:
+                lg = logo.copy()
+                lg.thumbnail((w, h))
+                lg.save(d / "logo.png", optimize=True)
+            (d / "index.html").write_text(
+                ad_html(w, h, title, price, cta, url, accent, logo is not None, name),
+                encoding="utf-8",
             )
-        shot = shoot(
-            (d / "index.html").resolve().as_uri(),
-            out / f"{s}.png",
-            w,
-            h,
-            6000,
-            exact=True,
-        )
-        over = ""
-        if shot:
-            exe = chrome()
-            r = subprocess.run([exe, "--headless=new", "--no-sandbox", "--disable-gpu", f"--window-size={max(w, 800)},{max(h, 600)}",
-                                "--virtual-time-budget=3000", "--dump-dom", (d / "index.html").resolve().as_uri()],
-                               check=False, capture_output=True, text=True, timeout=120)  # fmt: skip
-            if 'data-overflow="1"' in r.stdout:
-                over = (
-                    " (the words do not fit even at the smallest size: shorten TITLE)"
+            with zipfile.ZipFile(out / f"{tag}.zip", "w", zipfile.ZIP_DEFLATED) as z:
+                for f in sorted(d.iterdir()):
+                    z.write(f, f.name)
+            kb = (out / f"{tag}.zip").stat().st_size / 1024
+            if kb > 150:
+                fail(
+                    f"{tag}.zip is {kb:.0f} KB, over the 150 KB limit: push a smaller product picture"
                 )
-        rows.append(
-            f"{s}\t{kb:.0f} KB\t{'backup ' + s + '.png' if shot else 'no backup picture (no browser)'}{over}"
-        )
-        cards += f'<figure><figcaption>{s} · {kb:.0f} KB</figcaption><iframe src="{s}/index.html" width="{w}" height="{h}" style="border:0"></iframe></figure>'
-        if over:
-            fail(
-                f"{s}: the words do not fit even at the smallest size; shorten TITLE or leave this size out"
+            shot = shoot(
+                (d / "index.html").resolve().as_uri(),
+                out / f"{tag}.png",
+                w,
+                h,
+                6000,
+                exact=True,
             )
-    (out / "ads.html").write_text(
-        f'<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Ads</title>'
-        f"<style>body{{font-family:{FONT_STACK};background:#f2f3f5;margin:0;padding:16px}}figure{{margin:0 0 24px;overflow-x:auto}}figcaption{{font-size:13px;color:#555;margin-bottom:6px}}</style>"
-        f"</head><body>{cards}</body></html>\n", encoding="utf-8")  # fmt: skip
-    (out / "htmlad.txt").write_text(
+            over = ""
+            if shot:
+                exe = chrome()
+                r = subprocess.run([exe, "--headless=new", "--no-sandbox", "--disable-gpu", f"--window-size={max(w, 800)},{max(h, 600)}",
+                                    "--virtual-time-budget=3000", "--dump-dom", (d / "index.html").resolve().as_uri()],
+                                   check=False, capture_output=True, text=True, timeout=120)  # fmt: skip
+                if 'data-overflow="1"' in r.stdout:
+                    over = " (the words do not fit even at the smallest size: shorten TITLE)"
+            rows.append(
+                f"{tag}\t{kb:.0f} KB\t{'backup ' + tag + '.png' if shot else 'no backup picture (no browser)'}{over}"
+            )
+            cards += f'<figure><figcaption>{tag} · {kb:.0f} KB</figcaption><iframe src="{tag}/index.html" width="{w}" height="{h}" style="border:0"></iframe></figure>'
+            if over:
+                fail(
+                    f"{tag}: the words do not fit even at the smallest size; shorten TITLE or leave this size out"
+                )
+    page = (f'<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Ads</title>'
+            f"<style>body{{font-family:{FONT_STACK};background:#f2f3f5;margin:0;padding:16px}}figure{{margin:0 0 24px;overflow-x:auto}}figcaption{{font-size:13px;color:#555;margin-bottom:6px}}</style>"
+            f"</head><body>{cards}</body></html>\n")  # fmt: skip
+    one = out_stems(pics)[0] if len(pics) == 1 else "ads"
+    (out / f"{one}_ads.html").write_text(page, encoding="utf-8")
+    (out / f"{one}_htmlad.txt").write_text(
         "\n".join(rows) + f"\nclickTag\t{url}\n", encoding="utf-8"
     )
     print(
-        f"{len(sizes)} ad sizes -> <size>.zip, <size>.png, ads.html (clickTag {url})",
+        f"{len(pics)} product(s) x {len(sizes)} ad sizes -> <product>_<size>.zip and .png, {one}_ads.html (clickTag {url})",
         flush=True,
     )
 
