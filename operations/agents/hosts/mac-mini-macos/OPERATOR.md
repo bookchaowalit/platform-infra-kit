@@ -352,7 +352,10 @@ posts and stories in one colour look; poster: print-ready A3 posters with the pr
 framed preview; shop: an online shop's white main picture, scenes and banners; brand: a logo into vector
 files, mockups, a brand guideline, app and web icons and a logo intro; photoshoot: a shoot retouched, web copies,
 a contact sheet and a cull report; restaurant: food photos retouched, the menu (print, posts, stories) and dish posts;
-event: posts, stories, an A3 poster, a roll-up and an A-frame sign from a key picture; printable: artwork into a digital-download pack to sell; motionad: product photos into 9:16 ads with motion
+event: posts, stories, an A3 poster, a roll-up and an A-frame sign from a key picture; youtube: a long video
+with studio sound, pauses cut, subtitles to upload, thumbnails, title, description and chapters; localization: a video
+dubbed into another language in the speaker's voice, subtitles and post text in it; musicvideo: clips and pictures
+in one colour look cut to a pushed song's beat; printable: artwork into a digital-download pack to sell; motionad: product photos into 9:16 ads with motion
 graphics: headline, struck price, button, logo; gameasset: a picture of a character into a rigged, animated 3D model
 for game engines); `prod factory <name>
 <project>` runs one as a job (MCP `prod_factories`). A new factory needs no code: write it as a recipe

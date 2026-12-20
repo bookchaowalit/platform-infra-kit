@@ -73,6 +73,8 @@ def step(
     gather=False,
     fixed=None,
     same=None,
+    script=True,
+    media_extras=True,
 ):
     """One step of a recipe. makes: the file names it makes for an input <s>
     (a glob; several matches = several files go on). side: its results are
@@ -97,9 +99,12 @@ def step(
             "env": dict(env or {}), "optional": optional or bool(needs), "note": note,
             "needs": needs, "follows": tuple(follows), "least": least, "once": once, "share": share,
             "carry": tuple(carry), "gather": gather,
-            "fixed": dict(fixed or {}), "same": tuple(same or ())}  # fmt: skip
+            "fixed": dict(fixed or {}), "same": tuple(same or ()), "script": script, "media_extras": media_extras}  # fmt: skip
 
 
+# a fixed translation <name>_<lang>.srt goes with the video under its name in the chain
+DUB_SRT = tuple(f"_{x}.srt" for x in ("th", "en", "zh", "ja", "ko", "ar", "da", "de", "el", "es", "fi", "fr", "he",
+                                       "hi", "it", "ms", "nl", "no", "pl", "pt", "ru", "sv", "sw", "tr"))  # fmt: skip
 ARTICLE = (
     "{s}_article.md",
     "{s}_article.html",
@@ -505,6 +510,54 @@ FACTORIES = {
             step("posttext", side=True, keep=POSTTEXT, follows=(".srt", ".vtt"), note="post text for each platform"),
             step("thumb", side=True, keep=("{s}_thumb[0-9].jpg", "{s}_thumbs.txt"),
                  note="YouTube thumbnails from the best frames"),
+        ],
+    },
+    "youtube": {
+        "media": "video",
+        "does": "a long video made ready for YouTube: studio sound, pauses and filler words cut, "
+        "subtitles to upload (SRT and VTT, not burned in), thumbnails from the best frames, and the "
+        "title, description and chapters",
+        "takes": "a long talking video (a lesson, a review, a vlog); a script <name>.txt helps the "
+        "spelling; STUDIO_MUSIC=keep keeps music under the voice, SKIP=jumpcut keeps every pause",
+        "steps": [
+            step("studio", makes="{s}_studio.*", optional=True, note="speech made studio-clean"),
+            step("jumpcut", makes="{s}_cut.*", optional=True, note="pauses and filler words cut"),
+            step("subs", side=True, keep=("{s}.srt", "{s}.vtt"), env={"BURN": "0"},
+                 note="subtitles of the cut video to upload (not burned in)"),
+            step("thumb", side=True, keep=("{s}_thumb[0-9].jpg", "{s}_thumbs.txt"),
+                 note="thumbnails from the best frames (THUMB_TITLE='..|..' for words on them)"),
+            step("posttext", side=True, keep=POSTTEXT, script=False,
+                 note="the YouTube title, description and chapters, timed on the cut video"),
+        ],
+    },
+    "localization": {
+        "media": "video",
+        "does": "a video or recording dubbed into another language in the speaker's own voice over the "
+        "original music, with subtitles in that language and post text written in it",
+        "takes": "a video of speech (a recording alone: prod ai dub); DUB_TO=en (th, en, zh, ja, ko, es, fr, de "
+        "... as prod ai dub); a fixed translation as <name>_<TO>.srt",
+        "steps": [
+            step("dub", makes="{s}_[a-z][a-z].*", env={"TO": "en"}, follows=DUB_SRT, media_extras=False, optional=True,
+                 keep=("{s}_[a-z][a-z].srt", "{s}_[a-z][a-z].txt"),
+                 note="the speech in the other language, in the speaker's voice, over the original music"),
+            step("posttext", side=True, keep=POSTTEXT, env={"TEXT_LANG": "{dub.TO}"},
+                 note="post text written in the dub's language"),
+        ],
+    },
+    "musicvideo": {
+        "media": "video,image",
+        "refuse": {"order.txt": "the shots go in name order (grade renames them; prod ai beatcut alone takes order.txt)"},
+        "does": "clips and pictures cut to the beat of a pushed song: one colour look over every shot, "
+        "cut on the beat from bar to bar (the liveliest part of each clip), post text",
+        "takes": "clips and pictures and one song (an audio file); the colours are matched to the first shot "
+        "(two shots at least); GRADE_LUT=film GRADE_MATCH= gives every shot that look instead; BEATCUT_LENGTH=60, "
+        "BEATCUT_ASPECT=9:16, BEATCUT_EVERY=auto",
+        "steps": [
+            step("grade", makes="{s}_graded.*", optional=True, env={"MATCH": "first"}, least=2,
+                 note="one colour look over every clip and picture (matched to the first, or GRADE_LUT)"),
+            step("beatcut", makes="*_beatcut.mp4", gather=True,
+                 note="the shots cut to the song's beat, bar to bar"),
+            step("posttext", side=True, keep=POSTTEXT, note="post text"),
         ],
     },
     "podcast": {
@@ -1107,14 +1160,24 @@ def factory(src, out):
                 for e in (
                     extras
                 ):  # a side step would take a background or a music track for work
-                    if not (st["side"] and e.suffix.lower() in MEDIA):
-                        link(e, step_in / e.name)
+                    if (
+                        st["side"] or not st.get("media_extras", True)
+                    ) and e.suffix.lower() in MEDIA:
+                        continue  # a background or a music track is not work for this step
+                    if (
+                        not st.get("script", True)
+                        and e.suffix.lower() == ".txt"
+                        and e.stem in pushed_stem.values()
+                    ):
+                        continue  # a step that hears the video itself gets no script
+                    link(e, step_in / e.name)
                 for (
                     stem
                 ) in items:  # the script follows the whole video, under its new name
                     script = scripts.get(origin.get(stem, stem))
                     if (
                         script
+                        and st.get("script", True)
                         and stem in whole
                         and not (step_in / f"{stem}.txt").exists()
                     ):
