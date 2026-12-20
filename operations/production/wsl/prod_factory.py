@@ -74,6 +74,7 @@ def step(
     fixed=None,
     same=None,
     script=True,
+    media_extras=True,
 ):
     """One step of a recipe. makes: the file names it makes for an input <s>
     (a glob; several matches = several files go on). side: its results are
@@ -98,7 +99,7 @@ def step(
             "env": dict(env or {}), "optional": optional or bool(needs), "note": note,
             "needs": needs, "follows": tuple(follows), "least": least, "once": once, "share": share,
             "carry": tuple(carry), "gather": gather,
-            "fixed": dict(fixed or {}), "same": tuple(same or ()), "script": script}  # fmt: skip
+            "fixed": dict(fixed or {}), "same": tuple(same or ()), "script": script, "media_extras": media_extras}  # fmt: skip
 
 
 # a fixed translation <name>_<lang>.srt goes with the video under its name in the chain
@@ -536,7 +537,7 @@ FACTORIES = {
         "takes": "a video of speech (a recording alone: prod ai dub); DUB_TO=en (th, en, zh, ja, ko, es, fr, de "
         "... as prod ai dub); a fixed translation as <name>_<TO>.srt",
         "steps": [
-            step("dub", makes="{s}_[a-z][a-z].*", env={"TO": "en"}, follows=DUB_SRT,
+            step("dub", makes="{s}_[a-z][a-z].*", env={"TO": "en"}, follows=DUB_SRT, media_extras=False, optional=True,
                  keep=("{s}_[a-z][a-z].srt", "{s}_[a-z][a-z].txt"),
                  note="the speech in the other language, in the speaker's voice, over the original music"),
             step("posttext", side=True, keep=POSTTEXT, env={"TEXT_LANG": "{dub.TO}"},
@@ -545,6 +546,7 @@ FACTORIES = {
     },
     "musicvideo": {
         "media": "video,image",
+        "refuse": {"order.txt": "the shots go in name order (grade renames them; prod ai beatcut alone takes order.txt)"},
         "does": "clips and pictures cut to the beat of a pushed song: one colour look over every shot, "
         "cut on the beat from bar to bar (the liveliest part of each clip), post text",
         "takes": "clips and pictures and one song (an audio file); the colours are matched to the first shot "
@@ -1158,8 +1160,17 @@ def factory(src, out):
                 for e in (
                     extras
                 ):  # a side step would take a background or a music track for work
-                    if not (st["side"] and e.suffix.lower() in MEDIA):
-                        link(e, step_in / e.name)
+                    if (
+                        st["side"] or not st.get("media_extras", True)
+                    ) and e.suffix.lower() in MEDIA:
+                        continue  # a background or a music track is not work for this step
+                    if (
+                        not st.get("script", True)
+                        and e.suffix.lower() == ".txt"
+                        and e.stem in pushed_stem.values()
+                    ):
+                        continue  # a step that hears the video itself gets no script
+                    link(e, step_in / e.name)
                 for (
                     stem
                 ) in items:  # the script follows the whole video, under its new name
