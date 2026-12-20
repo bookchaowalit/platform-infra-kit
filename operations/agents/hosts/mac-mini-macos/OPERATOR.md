@@ -277,6 +277,11 @@ dieline with artwork (`SIZE=WxDxH` mm), app and web icons, seamless patterns, sh
 layers moved by `keyframes.txt` (also as Lottie JSON), logo intros in six styles, Lottie for web and apps, kinetic
 typography from `text.txt`, an explainer from `explainer.txt` scenes and a narration, a 2D character moved from
 its layer PNGs (idle, wave, nod, talk with a voice, dance).
+`prod ai brief|storyboard|shotlist <project>` are pre-production (offline language model on the GPU, or a pushed
+`shots.csv` on the CPU): a creative brief and prod plan from `brief.txt`, storyboard pages and a shoot-day call
+sheet from `script.txt`; `prod ai optimize|variants|abtest|brandcheck|a11y|roi <project>` check and follow up
+(free, CPU): web-sized files, versions to test and the statistically sound winner, brand and accessibility
+checks, profit and baht per hour of a project.
 `prod ai menu <project> [THEME=light|dark]` makes a restaurant or cafe menu from a pushed `menu.txt` (`section ...`,
 `- name | price | description ★`, `note:`; free, CPU): A4 with the print-shop files, 4:5 posts and 9:16 stories.
 `prod ai infographic <project> [ASPECT=4:5|9:16|1:1|A4]` makes an infographic from each pushed `.txt` outline (`#` title,

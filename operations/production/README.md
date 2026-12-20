@@ -1151,6 +1151,29 @@ Free, on the CPU. Each writes an MP4 on a background, a transparent ProRes 4444 
 | `prod ai explainer <project> [ASPECT=16:9] [MUSIC=song.mp3]` | An explainer from `explainer.txt`, a scene a line: `4 \| heading \| picture.png \| point \| point` (seconds optional). Headings slide in, the picture pops, points follow, scenes fade; a narration (`narration.*` or the first sound file) stretches the scenes to its length, `MUSIC` lies under it. | `explainer.mp4`, `explainer_alpha.mov`, `explainer_check.jpg` |
 | `prod ai character2d <project> [MOVE=idle\|wave\|nod\|talk\|dance\|all] [SECONDS=4]` | A 2D character from its parts exported as full-canvas PNGs (`body.png`, `head.png`, `arm_l.png`, `arm_r.png`, `leg_l.png` ...): pivots at the neck, shoulders and hips are found (or set in `rig.txt`: `head pivot=540,700 parent=body`); `eyes_closed.png` blinks, `mouth_open.png` opens with a pushed voice for `talk`. | `char_<move>.mp4`, `_alpha.mov`, `.gif`, `char_rig.jpg` (the pivots) |
 
+### Pre-production: brief, storyboard, shot list
+
+The writing is done offline by Qwen3-4B (4-bit, GPU; the model `prod ai posttext` uses); it uses only what you give it and lists what is missing as questions. A pushed `shots.csv` skips the model, so storyboard and shotlist run on the CPU.
+
+| Command | What it does | Output |
+|---|---|---|
+| `prod ai brief <project>` | A creative brief from the client's notes in `brief.txt`: goal, audience, key message, tone, the things to make with the prod tool or factory for each, channels, order of work, how to measure it, risks, and the questions still to ask. | `brief.md`, `brief.json`, `plan.txt` (the prod commands) |
+| `prod ai storyboard <project> [ASPECT=16:9] [PER_PAGE=6]` | `script.txt` split into shots (or a pushed `shots.csv`: shot, scene, location, seconds, size, angle, move, action, dialogue, text, sound, cast, props), drawn as A4 storyboard pages: a framing sketch for each shot's size, angle and camera move, or a pushed `shot01.png`. | `storyboard.pdf`, `storyboard_01.png` ..., `shots.csv` (edit it in Excel and push it back) |
+| `prod ai shotlist <project> [START=09:00] [TAKES=3]` | The shots arranged for the shoot day: grouped by place and set-up, wide first, with cast, props, kit and times. | `shotlist.csv`, `callsheet.html` (print it or send it to the crew), `shotlist.txt` |
+
+### Checks and after publishing: optimize, variants, A/B tests, brand, accessibility, ROI
+
+Free, on the CPU.
+
+| Command | What it does | Output |
+|---|---|---|
+| `prod ai optimize <project> [FOR=web\|email\|line] [MAXKB=] [MAXMB=10]` | Pictures as WebP, AVIF and progressive JPEG at the best quality that fits the size (web 300 KB, email 200 KB, LINE 1 MB), videos as a two-pass MP4 that plays at once on a web page. | `<name>.webp`, `.avif`, `_web.jpg`, `_web.mp4`, `optimize.txt` (sizes and SSIM) |
+| `prod ai variants <project> TITLES='a\|\|b' [STYLES=overlay,split]` | Versions to test, laid out by `prod ai layout`, lettered A, B, C ... | `A_*.jpg` ..., `variants.jpg`, `variants.txt` |
+| `prod ai abtest <project>` | Which version won, from `abtest.txt` (`A 1200 36`: name, saw, acted): a two-proportion z-test; a win only at 95% confidence, else the audience each version still needs. | `abtest.txt` |
+| `prod ai brandcheck <project> [PALETTE=#hex,#hex]` | Pictures and videos against the brand kit: the share of strong colours far from the brand's (Delta E), the logo found or not, the logo within 4% of the edge. | `brandcheck.txt` (OK or WARN and why), `brandcheck.jpg` |
+| `prod ai a11y <project> [ALT=1]` | Pictures: colour-blind views (protanopia, deuteranopia, tritanopia) and the contrast of text-like strokes (WCAG 4.5:1). Videos: flashing over 3 a second (WCAG 2.3.1) and subtitles. `ALT=1` writes alt text with the vision model (GPU). | `<name>_colourblind.jpg`, `a11y.txt` |
+| `prod ai roi <project> [DAYS=90]` | Profit, return on money spent and baht per hour, from `roi.txt` (`income 15000`, `ads 1200`, `hours 9.5`) and the machine cost from `prod cost`. | `roi.txt` |
+
 ### Menus: a restaurant or cafe menu for print and for posting
 
 `prod push baansuan menu.txt dish1.jpg dish2.jpg`, then `prod ai menu baansuan`:
