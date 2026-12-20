@@ -31,6 +31,8 @@ MIN_FREE_GB (100), R2_WARN_GB (8), RECLAIM_WARN_GB (20).
 """
 
 import argparse
+import datetime as dt
+import json
 import os
 import re
 import shutil
@@ -352,6 +354,18 @@ def remove_empty_parents(path):
         parent = os.path.dirname(parent)
 
 
+
+def audit(event, **fields):
+    """One line in ~/.local/state/prod/audit.jsonl (prod audit); never stops the command."""
+    try:
+        path = os.path.expanduser("~/.local/state/prod/audit.jsonl")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        row = {"at": dt.datetime.now().astimezone().isoformat(timespec="seconds"), "event": event, **fields}
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
 def clean(env, s, what, days, keep, yes):
     r2 = r2_files(env)
     plan = plan_clean(r2, s, what, days, keep)
@@ -382,6 +396,7 @@ def clean(env, s, what, days, keep, yes):
                 sys.exit(f"refusing to delete outside ~/art: {target}")
             shutil.rmtree(real)
             remove_empty_parents(real)
+    audit("clean", items=len(plan), wsl_bytes=wsl, r2_bytes=r2_total, rules=" ".join(what or []) or "default")
     print("deleted.")
 
 

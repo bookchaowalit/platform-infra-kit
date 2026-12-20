@@ -41,6 +41,14 @@
 #   prod rights <job|project> [--json]     what a job used that is not yours: the models
 #                                          and their licences, the music credits, and
 #                                          what to confirm before it goes to a client
+#   prod project add <name> [--client C] [--due YYYY-MM-DD] [--price BAHT] [--note TEXT]
+#   prod project set <name> status=brief|production|review|delivered|paid|cancelled [due=..] [price=..]
+#   prod project list [--all] | show <name>  projects with their due dates, jobs, cost, shares,
+#                                          approvals and posts (on WSL ~/.local/state/prod)
+#   prod audit [--days 30] [--kind share|approve|changes|post|unpost|clean|project]
+#                                          what was shared, approved, posted, deleted, changed
+#   prod models [--unused DAYS]            the AI models the tools use, their licences, and
+#                                          how much space each takes on WSL
 #   prod cost [--days 30] [project] [--json]
 #                                          what the jobs cost, per project (a client): the
 #                                          power while they ran and the paid cloud tools,
@@ -1104,6 +1112,35 @@ HOOK
     job="$(printf '%s' "$1" | tr 'A-Z_' 'a-z-')"   # as prod ai and prod factory name a job
     shift
     ssh "$HOST" "~/.local/bin/prod-ai rights $job $*" ;;   # every word checked above
+  project)
+    [[ "${1:-}" =~ ^(add|set|list|show)$ ]] || { echo "usage: prod project add|set|list|show ..." >&2; exit 2; }
+    ssh "$HOST" "~/.local/bin/prod-ai project $(printf '%q ' "$@")" ;;   # each word quoted for the far shell
+  audit)
+    args=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --days) [[ "${2:-}" =~ ^[0-9]{1,4}$ ]] || { echo "usage: prod audit [--days N] [--kind K] [--json]" >&2; exit 2; }
+                args+=" --days $2"; shift ;;
+        --kind) [[ "${2:-}" =~ ^[a-z]{2,12}$ ]] || { echo "usage: prod audit [--days N] [--kind K] [--json]" >&2; exit 2; }
+                args+=" --kind $2"; shift ;;
+        --json) args+=" --json" ;;
+        *) echo "usage: prod audit [--days N] [--kind K] [--json]" >&2; exit 2 ;;
+      esac
+      shift
+    done
+    ssh "$HOST" "~/.local/bin/prod-ai audit$args" ;;
+  models)
+    args=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --unused) [[ "${2:-}" =~ ^[0-9]{1,4}$ ]] || { echo "usage: prod models [--unused DAYS] [--json]" >&2; exit 2; }
+                  args+=" --unused $2"; shift ;;
+        --json) args+=" --json" ;;
+        *) echo "usage: prod models [--unused DAYS] [--json]" >&2; exit 2 ;;
+      esac
+      shift
+    done
+    ssh "$HOST" "~/.local/bin/prod-ai models$args" ;;
   cost)
     args=""
     while [ $# -gt 0 ]; do
