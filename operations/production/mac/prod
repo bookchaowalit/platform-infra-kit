@@ -581,6 +581,10 @@
 #   prod score posts [--days N]            how each published post did at about 2 days old
 #                                          against your earlier posts on that platform
 #                                          (0-100, 50 = usual), with the job's AI score beside it
+#   prod polish <project>[/<shot>[/vNNN]]   Gemini (agy, on this Mac) rewrites the Thai post text of a
+#                                          posttext job so it reads natural; numbers, links, hashtags
+#                                          and @names kept, else that file is kept; the result is a
+#                                          new version (prod post --posttext uses it), the old stays
 #   prod post <project|social job> [--to ig,tiktok,fb,yt] [--file STEM|--carousel A,B|all|--story]
 #             [--caption TEXT|--caption-file FILE|--posttext JOB] [--title TEXT] [--thumb N]
 #             [--at 'YYYY-MM-DD HH:MM'|--now] [--private] [--ai] [--yes]
@@ -1446,6 +1450,58 @@ EOF
         echo "scoring $job"
         ssh "$HOST" "~/.local/bin/prod-ai score ~/art/renders/$job$args" ;;
     esac ;;
+  polish)
+    job="${1:?usage: prod polish <project>[/<shot>[/vNNN]]  (Gemini rewrites the Thai post text; default shot: posttext)}"
+    [[ "$job" == */* ]] || job="$job/posttext"
+    job="$(printf '%s' "$job" | tr 'A-Z_' 'a-z-')"
+    [[ "$job" =~ ^$part/$part(/v[0-9]{3,})?$ ]] || { echo "job must look like project/shot or project/shot/v001" >&2; exit 2; }
+    src="$(ssh "$HOST" "~/.local/bin/prod-versions --resolve $job")" || exit 1
+    tool="${THAI_POLISH:-$HOME/.claude/plugins/marketplaces/solo-empire/plain-writing/scripts/thai_polish.py}"
+    [ -f "$tool" ] || { echo "thai_polish.py not found ($tool): update the solo-empire plugin (git pull) or set THAI_POLISH" >&2; exit 1; }
+    { command -v agy >/dev/null || [ -x "$HOME/.local/bin/agy" ]; } || { echo "agy (Antigravity) is not installed on this Mac" >&2; exit 1; }
+    work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
+    mkdir -p "$work/in" "$work/out"
+    rsync -a --include='*_tiktok.txt' --include='*_instagram.txt' --include='*_facebook.txt' \
+      --include='*_youtube.txt' --exclude='*' "$HOST:art/renders/$src/" "$work/in/" \
+      || { echo "could not copy the post text of $src" >&2; exit 1; }
+    shopt -s nullglob
+    files=("$work"/in/*.txt)
+    [ ${#files[@]} -gt 0 ] || { echo "$src has no post text (*_tiktok.txt, *_instagram.txt, *_facebook.txt, *_youtube.txt)" >&2; exit 1; }
+    changed=0 log=""
+    # Post text goes out in public: it is sent to Google (agy) as post text, nothing else of the job.
+    echo "Gemini (agy) polishes the Thai post text of $src; each file takes about half a minute"
+    for f in "${files[@]}"; do
+      name="$(basename "$f")"
+      if ! grep -q '[ก-๙]' "$f"; then log+="$name: no Thai, kept"$'\n'; continue; fi
+      out="$work/out/$name"
+      PATH="$HOME/.local/bin:$PATH" python3 "$tool" "$f" --public --type post --out "$out" >"$work/rc.txt" 2>&1
+      rc=$?
+      if [ "$rc" = 3 ]; then cat "$work/rc.txt" >&2; echo "stopped: agy did not answer" >&2; exit 1; fi
+      if [ "$rc" != 0 ]; then log+="$name: kept, a number or link would be lost ($(grep -m1 'หายไป' "$work/rc.txt" | cut -c1-120))"$'\n'; rm -f "$out"; continue; fi
+      # Hashtags and @names stay exactly as they were.
+      if [ "$(grep -o '[#@][^[:space:]#@]*' "$f" | sort -u)" != "$(grep -o '[#@][^[:space:]#@]*' "$out" | sort -u)" ]; then
+        log+="$name: kept, the hashtags or @names would change"$'\n'; rm -f "$out"; continue
+      fi
+      # YouTube: the first line is the title, then the description.
+      if [[ "$name" == *_youtube.txt ]] && [ -z "$(head -1 "$out" | tr -d '[:space:]')" ]; then
+        log+="$name: kept, the title line would be empty"$'\n'; rm -f "$out"; continue
+      fi
+      if cmp -s "$f" "$out"; then log+="$name: already fine"$'\n'; rm -f "$out"; continue; fi
+      changed=$((changed + 1)); log+="$name: polished ($(grep -m1 'คะแนน' "$work/rc.txt" | cut -c1-60))"$'\n'
+    done
+    printf '%s' "$log"
+    [ "$changed" -gt 0 ] || { echo "nothing changed: no new version"; exit 0; }
+    base="${src%/v*}"
+    new="$(ssh "$HOST" "set -e; b=\$HOME/art/renders/$base; n=\$(ls -d \"\$b\"/v[0-9]* | sed 's|.*/v||' | sort -n | tail -1); \
+v=\$(printf 'v%03d' \$((10#\$n + 1))); cp -a \"\$HOME/art/renders/$src\" \"\$b/\$v\"; rm -f \"\$b/\$v\"/_score.*; echo $base/\$v")" \
+      || { echo "could not make a new version of $base" >&2; exit 1; }
+    printf 'polished from %s by prod polish (Gemini through agy), %s\n%s' "$src" "$(date '+%Y-%m-%d %H:%M')" "$log" > "$work/out/polish.txt"
+    rsync -a "$work/out/" "$HOST:art/renders/$new/" || { echo "could not copy the polished text to $new" >&2; exit 1; }
+    for f in "$work"/out/*_*.txt; do
+      echo "== $(basename "$f")"; echo "-- before"; head -3 "$work/in/$(basename "$f")"; echo "-- after"; head -3 "$f"
+    done
+    echo "new version: $new (the original stays as $src)"
+    echo "read it, then: prod post ${base%%/*} --posttext $base   (uses the latest version, $new)" ;;
   post)
     sub="${1:-}"
     case "$sub" in
