@@ -405,7 +405,7 @@ def product3d(src, out):
         ["three-quarter", 35, 16],
         ["side", 90, 8],
         ["top", 20, 55],
-        ["close", 25, 12],
+        ["close", 25, 12, 0.55],
     ]
     t0 = time.time()
     shots = []
@@ -453,6 +453,36 @@ def physics(src, out):
     print(f"done in {time.time() - t0:.0f}s", flush=True)
 
 
+def copy_model(f, dest):
+    """Copies a model file; an OBJ also takes its .mtl files and the textures they name,
+    which keep their names (the files point at each other by name)."""
+    shutil.copy(f, dest)
+    if f.suffix.lower() != ".obj":
+        return
+    for line in f.read_text(errors="replace").splitlines():
+        if not line.startswith("mtllib "):
+            continue
+        mtl = f.parent / line[7:].strip()
+        if not mtl.is_file():
+            continue
+        shutil.copy(mtl, dest.parent / mtl.name)
+        for row in mtl.read_text(errors="replace").splitlines():
+            parts = row.split()
+            if (
+                parts
+                and parts[0].startswith(("map_", "bump", "disp", "norm"))
+                and len(parts) > 1
+            ):
+                rel = parts[-1].replace("\\", "/")
+                tex = (mtl.parent / rel).resolve()
+                if tex.is_file() and mtl.parent.resolve() in tex.parents:
+                    to = dest.parent / tex.relative_to(mtl.parent.resolve())
+                    to.parent.mkdir(
+                        parents=True, exist_ok=True
+                    )  # textures/ kept as it was
+                    shutil.copy(tex, to)
+
+
 def export3d(src, out):
     """Each model written as TO=glb,fbx,obj,stl,ply,usdz (any of them).
     Output: <name>.<ext> for each, and export3d.txt (sizes)."""
@@ -471,7 +501,7 @@ def export3d(src, out):
         same = [t for t in to if f".{t}" == f.suffix.lower()]
         targets = [t for t in to if t not in same]
         for t in same:  # already in that format: copied as it is
-            shutil.copy(f, out / f"{name}.{t}")
+            copy_model(f, out / f"{name}.{t}")
         if targets:
             blend(
                 {"op": "convert", "in": str(f), "out": str(out / name), "to": targets}

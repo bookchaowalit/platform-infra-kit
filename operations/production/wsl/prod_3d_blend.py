@@ -29,7 +29,7 @@ def done(**kw):
 # ---------- models in and out ----------
 
 
-def load(path):
+def load(path, bake=True):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     ext = os.path.splitext(path)[1].lower()
     if ext in (".glb", ".gltf"):
@@ -49,6 +49,8 @@ def load(path):
     meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]
     if not meshes:
         sys.exit(f"no mesh in {os.path.basename(path)}")
+    if not bake:
+        return meshes
     # parents and scales baked in: a file in centimetres under a 0.01 node would otherwise
     # be 100 times larger inside its own object than it looks (and a voxel remesh would explode)
     select(meshes)
@@ -206,23 +208,26 @@ def op_lod():
 def op_uv():
     objs = load(job["in"])
     method = job.get("method", "smart")
+    base = "lightmap" if method == "lightmap" else "prod_uv"
+    used = {lay.name for o in objs for lay in o.data.uv_layers}
+    uvname, k = base, 2
+    while uvname in used:
+        uvname, k = f"{base}_{k}", k + 1
     kept = []
     for o in objs:
         had = len(o.data.uv_layers) > 0
-        layer = o.data.uv_layers.new(
-            name="lightmap" if method == "lightmap" else "prod_uv"
-        )
+        layer = o.data.uv_layers.new(name=uvname)
         o.data.uv_layers.active = layer  # unwrapped and drawn
         if not had:
             layer.active_render = True  # the only UVs: the model uses them
         else:
             kept.append(o.name)
+        if method == "lightmap":
+            continue  # packed below, every object into one map
         select([o])
         bpy.ops.object.mode_set(mode="EDIT")
         bpy.ops.mesh.select_all(action="SELECT")
-        if method == "lightmap":
-            bpy.ops.uv.lightmap_pack(PREF_CONTEXT="ALL_FACES", PREF_MARGIN_DIV=0.2)
-        elif method == "cube":
+        if method == "cube":
             bpy.ops.uv.cube_project(cube_size=1.0)
         else:
             bpy.ops.uv.smart_project(
@@ -232,6 +237,10 @@ def op_uv():
     select(objs)
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
+    if (
+        method == "lightmap"
+    ):  # one map for the whole scene: no two faces on the same spot
+        bpy.ops.uv.lightmap_pack(PREF_CONTEXT="ALL_FACES", PREF_MARGIN_DIV=0.2)
     bpy.ops.uv.select_all(action="SELECT")
     bpy.ops.object.mode_set(mode="OBJECT")
     polys = []
@@ -253,7 +262,7 @@ def op_uv():
         tex = mat.node_tree.nodes.new("ShaderNodeTexImage")
         tex.image = img
         uvmap = mat.node_tree.nodes.new("ShaderNodeUVMap")
-        uvmap.uv_map = "lightmap" if method == "lightmap" else "prod_uv"
+        uvmap.uv_map = uvname
         mat.node_tree.links.new(
             uvmap.outputs["UV"], tex.inputs["Vector"]
         )  # the checker shows the new UVs
@@ -265,7 +274,7 @@ def op_uv():
             o.data.materials.clear()
             o.data.materials.append(mat)
         save(job["out"] + "_checker.glb", objs)
-    done(faces=faces(objs), kept=kept)
+    done(faces=faces(objs), kept=kept, uv=uvname)
 
 
 def op_retopo():
@@ -534,23 +543,37 @@ def setup_render(objs, look, bg, w, h, samples):
     return pivot, height, cam
 
 
-def aim(cam, angle, elevation, height, aspect):
-    """Places the camera so the model (at most 1 unit across, `height` tall) fits the frame with
-    a margin, whatever its shape: the sensor fits the frame's longer side."""
-    half = (
-        cam.data.sensor_width / 2 / cam.data.lens
-    )  # tan of half the angle on the longer side
-    tan_w = half if aspect >= 1 else half * aspect
-    tan_h = half / aspect if aspect >= 1 else half
-    dist = max(0.62 / tan_w, height * 0.62 / tan_h) + 0.5  # + half the model's depth
+def aim(cam, angle, elevation, height, aspect, objs=None, zoom=1.0, spin=False):
+    """Places the camera so every corner of the models' boxes (as they stand now; spin: at
+    any turn, for a turntable) is inside the frame with a margin; zoom < 1 moves in closer."""
+    bpy.context.view_layer.update()
+    if objs:
+        pts = [o.matrix_world @ Vector(c) for o in objs for c in o.bound_box]
+    else:
+        pts = [
+            Vector((x, y, z))
+            for x in (-0.5, 0.5)
+            for y in (-0.5, 0.5)
+            for z in (0, height)
+        ]
+    if spin:
+        pts = [Vector((math.hypot(p.x, p.y) * math.cos(t), math.hypot(p.x, p.y) * math.sin(t), p.z))
+               for p in pts for t in [k * math.pi / 12 for k in range(24)]]  # fmt: skip
+    half = cam.data.sensor_width / 2 / cam.data.lens  # the sensor fits the longer side
+    tan_w = (half if aspect >= 1 else half * aspect) * 0.88  # a margin round the model
+    tan_h = (half / aspect if aspect >= 1 else half) * 0.88
     a, e = math.radians(angle), math.radians(elevation)
+    back = Vector((math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)))
     target = Vector((0, 0, height / 2))
-    cam.location = (
-        target
-        + Vector((math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)))
-        * dist
-    )
-    cam.rotation_euler = (target - cam.location).to_track_quat("-Z", "Y").to_euler()
+    quat = (-back).to_track_quat("-Z", "Y")
+    right, up = quat @ Vector((1, 0, 0)), quat @ Vector((0, 1, 0))
+    dist = 0.5
+    for p in pts:
+        rel = p - target
+        z = rel.dot(back)
+        dist = max(dist, z + abs(rel.dot(right)) / tan_w, z + abs(rel.dot(up)) / tan_h)
+    cam.location = target + back * dist * zoom
+    cam.rotation_euler = quat.to_euler()
 
 
 def op_render():
@@ -566,21 +589,26 @@ def op_render():
         job.get("samples", 64),
     )
     scene = bpy.context.scene
-    for name, angle, elev in job.get(
+    for view in job.get(
         "views", [["front", 0, 12], ["three-quarter", 35, 18], ["side", 90, 10]]
     ):
+        name, angle, elev = view[:3]
+        zoom = (
+            view[3] if len(view) > 3 else 1.0
+        )  # a close-up: nearer than the whole model
         pivot.rotation_euler = (
             0,
             0,
             -math.radians(angle),
         )  # the model turns; camera and backdrop stay
-        aim(cam, 0, elev, height, w / h)
+        aim(cam, 0, elev, height, w / h, objs, zoom)
         scene.render.filepath = f"{job['out']}_{name}.png"
         bpy.ops.render.render(write_still=True)
         result["made"].append(os.path.basename(scene.render.filepath))
     frames = int(job.get("turntable", 0))
     if frames:
-        aim(cam, 25, 15, height, w / h)
+        pivot.rotation_euler = (0, 0, 0)
+        aim(cam, 25, 15, height, w / h, objs, spin=True)
         scene.cycles.samples = max(16, job.get("samples", 64) // 3)
         os.makedirs(job["out"] + "_frames", exist_ok=True)
         bpy.context.preferences.edit.keyframe_new_interpolation_type = (
@@ -620,6 +648,7 @@ def op_physics():
     bpy.ops.rigidbody.object_add()
     floor.rigid_body.type = "PASSIVE"
     floor.rigid_body.friction = 0.8
+    floor.rigid_body.restitution = 1.0  # the pieces' BOUNCE alone sets the bounce
     rng = random.Random(job.get("seed", 1))
     count = int(job.get("count", 6))
     pieces = []
@@ -708,9 +737,9 @@ def op_physics():
 
 
 def op_convert():
-    objs = load(job["in"])
+    objs = load(job["in"], bake=False)  # bones and animation kept as they are
     for ext in job["to"]:
-        save(f"{job['out']}.{ext}", objs)
+        save(f"{job['out']}.{ext}")  # every object: armatures and empties too
     done(faces=faces(objs))
 
 
@@ -749,8 +778,8 @@ def op_pbr():
     _pivot, height, cam = setup_render(
         objs, "studio", (40, 40, 44), 1600, 900, job.get("samples", 64)
     )
-    aim(cam, 20, 18, height, 16 / 9)
     cam.data.lens = 50
+    aim(cam, 20, 18, height, 16 / 9, objs)
     scene.render.filepath = job["out"] + "_preview.png"
     bpy.ops.render.render(write_still=True)
     result["made"].append(os.path.basename(scene.render.filepath))
