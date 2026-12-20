@@ -282,6 +282,10 @@ its layer PNGs (idle, wave, nod, talk with a voice, dance).
 sheet from `script.txt`; `prod ai optimize|variants|abtest|brandcheck|a11y|roi <project>` check and follow up
 (free, CPU): web-sized files, versions to test and the statistically sound winner, brand and accessibility
 checks, profit and baht per hour of a project.
+`prod ai optimize3d|lod|retopo|uv|material|light3d|product3d|physics|export3d|texture <project>` are 3D tools on
+Blender (headless, Cycles on the GPU): lighter models with Draco, levels of detail for game engines, clean quads
+with colours baked, UVs, material presets, lighting set-ups, product shots and a turntable on a seamless
+backdrop, a drop simulation video, format conversion, and a seamless PBR material from a photo.
 `prod ai menu <project> [THEME=light|dark]` makes a restaurant or cafe menu from a pushed `menu.txt` (`section ...`,
 `- name | price | description ★`, `note:`; free, CPU): A4 with the print-shop files, 4:5 posts and 9:16 stories.
 `prod ai infographic <project> [ASPECT=4:5|9:16|1:1|A4]` makes an infographic from each pushed `.txt` outline (`#` title,
