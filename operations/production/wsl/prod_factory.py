@@ -72,6 +72,7 @@ def step(
     carry=(),
     gather=False,
     fixed=None,
+    same=None,
 ):
     """One step of a recipe. makes: the file names it makes for an input <s>
     (a glob; several matches = several files go on). side: its results are
@@ -96,7 +97,7 @@ def step(
             "env": dict(env or {}), "optional": optional or bool(needs), "note": note,
             "needs": needs, "follows": tuple(follows), "least": least, "once": once, "share": share,
             "carry": tuple(carry), "gather": gather,
-            "fixed": dict(fixed or {})}  # fmt: skip
+            "fixed": dict(fixed or {}), "same": tuple(same or ())}  # fmt: skip
 
 
 ARTICLE = (
@@ -432,8 +433,8 @@ FACTORIES = {
             step("mockup", side=True, once="layout", share=False, keep=("{s}_frame.jpg",), env={"ON": "frame"},
                  note="the design framed on a wall, to show the client"),
             step("signage", side=True, on="input", keep=("{s}_*.jpg", "print/{s}_*", "signage.txt"),
-                 env={"SIGN": "rollup,aframe", "TITLE": "{layout.TITLE}", "SUB": "{layout.SUB}", "INFO": "{layout.INFO}",
-                      "CTA": "{layout.CTA}", "PRICE": "{layout.PRICE}"},
+                 env={"SIGN": "rollup,aframe"},
+                 same=[(k, "layout") for k in ("TITLE", "SUB", "INFO", "CTA", "PRICE", "STYLE")],
                  note="a roll-up banner and an A-frame sign at their real sizes, with the poster's words"),
         ],
     },
@@ -831,6 +832,16 @@ def step_env(s, steps):
     for key, value in os.environ.items():
         if key.startswith(own):
             env[key[len(own) :]] = value
+    for key, tool in s.get(
+        "same", ()
+    ):  # exactly what that step gets (line breaks kept), set or not
+        other = next((x for x in steps if x["tool"] == tool), None)
+        if other is not None:
+            value = step_env(other, steps).get(key)
+            if value is None:
+                env.pop(key, None)
+            else:
+                env[key] = value
     env.update(s.get("fixed", {}))  # what this step always gets
     for key in ("FACTORY", "SKIP"):
         env.pop(key, None)

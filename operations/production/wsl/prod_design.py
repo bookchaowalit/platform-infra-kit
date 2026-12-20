@@ -119,8 +119,7 @@ def project_logo(project):
     pics = [
         p
         for p in project.iterdir()
-        if p.suffix.lower() in (".png", ".webp", ".jpg", ".jpeg")
-        and not p.name.startswith((".", "_"))
+        if p.suffix.lower() in IMAGE and not p.name.startswith((".", "_"))
     ]
     return pics[0] if len(pics) == 1 else None
 

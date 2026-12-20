@@ -820,6 +820,11 @@ def grid(src, out):
 # ---------- contactsheet ----------
 
 
+def shown_name(f):
+    """The name a picture was pushed under (a factory step links it under a safe name)."""
+    return f.resolve().name if f.is_symlink() else f.name
+
+
 def contactsheet(src, out):
     """Numbered pages of the project's pictures with their file names, for a client to choose.
 
@@ -872,7 +877,7 @@ def contactsheet(src, out):
                 d,
                 x,
                 y + ph + mm(1, 200),
-                f"{n}  {f.name}",
+                f"{n}  {shown_name(f)}",
                 mm(2.4, 200),
                 cw,
                 (70, 70, 76),
@@ -883,7 +888,8 @@ def contactsheet(src, out):
         p.save(out / f"contactsheet_{i:02d}.jpg", quality=88)
     save_pdf(pages, out / "contactsheet.pdf", dpi=200)
     (out / "contactsheet.txt").write_text(
-        "".join(f"{i}\t{f.name}\n" for i, f in enumerate(files, 1)), encoding="utf-8"
+        "".join(f"{i}\t{shown_name(f)}\n" for i, f in enumerate(files, 1)),
+        encoding="utf-8",
     )
     print(
         f"contactsheet: {len(files)} pictures on {len(pages)} page(s) -> contactsheet.pdf in {time.time() - t0:.0f}s",
