@@ -537,13 +537,12 @@ def qa_job(folder, renders=None):
         else:
             ai.append(("WARN" if weak or total < 50 else "OK",
                        f"prod score {total}/100" + (" (with the AI look)" if s.get("ai") else " (measured only)")))  # fmt: skip
-        if not judged:
-            ai.append(
-                (
-                    "WARN",
-                    f"no AI look in the score (prod score {job} when the GPU is free), or look yourself",
-                )
-            )
+        looked = {f for f, _k, v in judged if v is not None}
+        unseen = [r["file"] for r in s.get("files", []) if r.get("kind") in ("picture", "video")
+                  and r["file"] not in looked]  # fmt: skip
+        if unseen:  # every picture and video needs the AI look, not just one of them
+            ai.append(("WARN", (f"no AI look for {', '.join(unseen[:4])}"
+                       f"{' ...' if len(unseen) > 4 else ''} (prod score {job} when the GPU is free), or look yourself")))  # fmt: skip
         for f, k, v in weak[:4]:
             ai.append(("WARN", f"{f}: {k} {v:.1f}/5"))
         for row in s.get("files", []):
@@ -581,7 +580,26 @@ def qa_job(folder, renders=None):
         e for e in events if e.get("event") in ("approve", "changes") and about_this(e)
     ]
     shared = [e for e in events if e.get("event") == "share" and about_this(e)]
-    if decisions:
+    page = (
+        folder / "_comments.txt"
+    )  # prod comments keeps the latest status in the job folder
+    status = (
+        next(
+            (
+                ln
+                for ln in page.read_text(encoding="utf-8").splitlines()
+                if ln.startswith("status:")
+            ),
+            "",
+        )
+        if page.is_file()
+        else ""
+    )
+    if not decisions and ("APPROVED" in status or "CHANGES" in status):
+        human.append(
+            ("OK" if "APPROVED" in status else "FAIL", status.replace("status: ", ""))
+        )
+    elif decisions:
         last = decisions[-1]
         human.append(("OK" if last["event"] == "approve" else "FAIL",
                       f"{'approved' if last['event'] == 'approve' else 'changes asked'} by {last.get('by', '?')} {last['at'][:10]}: {last.get('text', '')[:80]}"))  # fmt: skip
@@ -647,16 +665,14 @@ def qa_cli(argv):
 
 
 def daypart(hour):
+    if hour < 6 or hour >= 20:
+        return "night (20-6)"
     return (
         "morning (6-11)"
-        if 6 <= hour < 11
+        if hour < 11
         else "midday (11-15)"
         if hour < 15
         else "evening (15-20)"
-        if hour < 20
-        else "night (20-6)"
-        if hour >= 20 or hour < 6
-        else ""
     )
 
 
@@ -675,7 +691,12 @@ def tool_of(job, root=None):
         lines = (folder / "_job.env").read_text(encoding="utf-8").splitlines()
     except OSError:
         return "unknown"
-    env = dict(x.split("=", 1) for x in lines if "=" in x)
+    # _job.env: setting=TOOL=tts, setting=FACTORY=ad (and plain KEY=value lines)
+    env = dict(
+        x.removeprefix("setting=").split("=", 1)
+        for x in lines
+        if "=" in x.removeprefix("setting=")
+    )
     return env.get("FACTORY") or env.get("TOOL") or "unknown"
 
 

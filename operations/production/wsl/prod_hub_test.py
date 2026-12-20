@@ -156,6 +156,36 @@ class Hub(unittest.TestCase):
         self.assertEqual((info["posts"], info["scored"], info["tips"]), (0, 0, []))
         self.assertEqual(h.daypart(8), "morning (6-11)")
         self.assertEqual(h.daypart(23), "night (20-6)")
+        self.assertEqual(h.daypart(3), "night (20-6)")
+        self.assertEqual(h.daypart(12), "midday (11-15)")
+        job = self.base / "art/renders/x/y/v001"
+        job.mkdir(parents=True)
+        (job / "_job.env").write_text(
+            "name=x/y\nsetting=TOOL=layout\nsetting=FACTORY=ad\n"
+        )
+        self.assertEqual(h.tool_of("x/y/v001", self.base / "art"), "ad")
+
+    def test_qa_reads_the_comments_page_and_every_file_needs_a_look(self):
+        h = self.hub
+        root = self.base / "art/renders"
+        job = root / "shop/banner"
+        job.mkdir(parents=True)
+        (job / "_job.env").write_text("setting=TOOL=layout\n")
+        (job / "_comments.txt").write_text(
+            "Comments on shop/banner (1)\nstatus: ✏️ CHANGES REQUESTED by A 2026-12-01 10:00 (#1)\n"
+        )
+        score = {
+            "score": 70,
+            "ai": True,
+            "files": [
+                {"file": "a.jpg", "kind": "picture", "parts": {"quality": 4}},
+                {"file": "b.jpg", "kind": "picture", "parts": {"tech": 5}},
+            ],
+        }
+        (job / "_score.json").write_text(json.dumps(score))
+        r = h.qa_job(job, root)
+        self.assertEqual(r["verdict"], "BLOCKED")
+        self.assertTrue(any("b.jpg" in t for _l, t in r["ai_assisted"]))
 
     def test_models_on_disk(self):
         h = self.hub
