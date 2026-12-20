@@ -32,6 +32,8 @@ TIMEOUT = 300  # seconds a tool may take
 
 # name, input folder, settings, files it must write (globs)
 CHECKS = [
+    ("optimize3d", "m3d", {"TRIS": "100"}, ["cube_opt.glb", "optimize3d.txt"]),
+    ("export3d", "m3d", {"TO": "glb,stl"}, ["cube.glb", "cube.stl"]),
     ("storyboard", "pre", {}, ["storyboard.pdf", "shots.csv"]),
     ("shotlist", "pre", {}, ["shotlist.csv", "callsheet.html"]),
     ("optimize", "img", {}, ["photo.webp", "photo_web.jpg", "optimize.txt"]),
@@ -192,6 +194,7 @@ def make_inputs(base):
         "stick",
         "card",
         "info",
+        "m3d",
         "ab",
         "pre",
         "pup",
@@ -290,6 +293,11 @@ def make_inputs(base):
         encoding="utf-8",
     )
     (base / "ab/abtest.txt").write_text("A 1200 36\nB 1180 51\n", encoding="utf-8")
+    (base / "m3d/cube.obj").write_text(
+        "v -1 -1 -1\nv 1 -1 -1\nv 1 1 -1\nv -1 1 -1\nv -1 -1 1\nv 1 -1 1\nv 1 1 1\nv -1 1 1\n"
+        "f 1 2 3 4\nf 5 8 7 6\nf 1 5 6 2\nf 2 6 7 3\nf 3 7 8 4\nf 5 1 4 8\n",
+        encoding="utf-8",
+    )
     (base / "menu/menu.txt").write_text(
         "# ร้านทดสอบ\nsection อาหาร\n- ข้าวผัด | 60 | ทดสอบ ★\n- ต้มยำ | 80\nnote: ราคารวม VAT\n",
         encoding="utf-8",

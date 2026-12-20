@@ -1741,6 +1741,228 @@ GUIDES = {
         "hard": "ไม่มี",
         "check": "ใช้ตัวเลขบาทต่อชั่วโมงตั้งราคางานครั้งถัดไป",
     },
+    "optimize3d": {
+        "title": "ลดขนาดโมเดล 3D",
+        "what": "ทำโมเดลให้เบาสำหรับเว็บ AR และเกม: รวมจุดซ้ำ ลดสามเหลี่ยมเหลือ {TRIS} ย่อ texture ไม่เกิน {TEXMAX} px และบีบอัดแบบ Draco บอกขนาดก่อน-หลัง",
+        "defaults": {"TRIS": "20000", "TEXMAX": "1024"},
+        "keys": {
+            "TRIS": "จำนวนสามเหลี่ยมเป้าหมาย",
+            "RATIO": "หรือสัดส่วน 0-1",
+            "TEXMAX": "ด้านยาว texture สูงสุด",
+            "DRACO": "0 = ไม่บีบอัด (โปรแกรมดูที่ไม่รองรับ)",
+        },
+        "apps": [
+            [
+                "Blender",
+                [
+                    "เลือกโมเดล Add Modifier > Decimate",
+                    "ตั้ง Ratio แล้ว Apply",
+                    "File > Export > glTF เปิด Draco compression",
+                ],
+            ]
+        ],
+        "cli": "# ระบบสั่ง Blender แบบไม่มีหน้าจอ: weld, Decimate, ย่อภาพ, ส่งออก glTF + Draco",
+        "hard": "ลดมากเกินรูปทรงจะเหลี่ยม",
+        "check": "ดู optimize3d.txt แล้วเปิด .glb ในเว็บ gltf-viewer ดูรูปทรง",
+    },
+    "lod": {
+        "title": "LOD สำหรับเกม",
+        "what": "ทำโมเดลหลายระดับรายละเอียด ({LEVELS} ของสามเหลี่ยม) ตั้งชื่อ _LOD0 _LOD1 ... ในไฟล์เดียวให้ Unity, Unreal, Godot ใช้สลับตามระยะ พร้อมภาพเทียบแต่ละระดับ",
+        "defaults": {"LEVELS": "1,0.5,0.25,0.1"},
+        "keys": {
+            "LEVELS": "สัดส่วนสามเหลี่ยมแต่ละระดับ คั่นด้วยจุลภาค",
+            "FBX": "1 = ส่งออก .fbx ด้วย",
+        },
+        "apps": [
+            [
+                "Unity",
+                [
+                    "นำเข้าโมเดลแต่ละระดับ",
+                    "Add Component > LOD Group",
+                    "ลากโมเดลแต่ละระดับใส่ช่อง LOD 0-3",
+                ],
+            ]
+        ],
+        "cli": "# ระบบทำสำเนาและ Decimate ทีละระดับใน Blender ตั้งชื่อตามแบบ _LOD<n>",
+        "hard": "ไม่มี",
+        "check": "ดู <name>_lods.jpg ว่าระดับต่ำยังเห็นรูปทรงชัด",
+    },
+    "retopo": {
+        "title": "Retopology (ผิวโมเดลสี่เหลี่ยมเรียบ)",
+        "what": "สร้างผิวโมเดลใหม่เป็นสี่เหลี่ยมเรียงสวยราว {FACES} หน้า จากโมเดลสแกนหรือโมเดลจาก AI (รูโหว่ถูกปิด) แล้ว bake สีเดิมลง texture ใหม่ ใช้ต่อในการปั้น rig หรือเกมได้ดีขึ้น",
+        "defaults": {"FACES": "4000", "TEXTURE": "1024"},
+        "keys": {
+            "FACES": "จำนวนหน้าเป้าหมาย",
+            "TEXTURE": "ขนาด texture ที่ bake",
+            "BAKE": "0 = ไม่ bake สี",
+        },
+        "apps": [
+            [
+                "Blender",
+                [
+                    "Object Data > Remesh > Voxel ปิดรู",
+                    "Remesh > QuadriFlow ตั้งจำนวนหน้า (ในแอป)",
+                    "Bake Diffuse color จากโมเดลเดิม (Selected to Active)",
+                ],
+            ]
+        ],
+        "cli": "# ระบบใช้ Voxel Remesh (ขนาด voxel ตามจำนวนหน้า) และ Cycles bake ใน Blender",
+        "hard": "ชิ้นบางมากหรือรายละเอียดเล็กอาจหายเมื่อ FACES ต่ำ",
+        "check": "ดู <name>_retopo.jpg เทียบก่อน | หลัง",
+    },
+    "uv": {
+        "title": "UV Mapping",
+        "what": "คลี่ UV ใหม่แบบ {METHOD} ให้โมเดล ได้ภาพผัง UV และสำเนาที่ติดลายตารางหมากรุกพร้อมภาพเรนเดอร์ ดูว่ายืดตรงไหน",
+        "defaults": {"METHOD": "smart"},
+        "keys": {
+            "METHOD": "smart, lightmap (ไม่ซ้อนกัน สำหรับ bake แสง), cube (กล่อง อาคาร)",
+            "ANGLE": "มุมแบ่งเกาะ UV (smart)",
+        },
+        "apps": [
+            [
+                "Blender",
+                [
+                    "เข้า Edit Mode เลือกทั้งหมด",
+                    "UV > Smart UV Project",
+                    "UV > Export UV Layout",
+                ],
+            ]
+        ],
+        "cli": "# ระบบใช้ Smart UV Project / Lightmap Pack / Cube Projection ของ Blender",
+        "hard": "ไม่มี",
+        "check": "ดูภาพ checker ว่าสี่เหลี่ยมขนาดเท่ากันทั่วโมเดล",
+    },
+    "material": {
+        "title": "ใส่วัสดุให้โมเดล",
+        "what": "ใส่วัสดุแบบ {PRESET} (ทอง เงิน โครเมียม ทองแดง พลาสติก ด้าน เซรามิก ยาง แก้ว ดินเหนียว) เลือกสีได้ ส่งออก .glb ที่ใช้บนเว็บและ AR ได้ พร้อมภาพเรนเดอร์ 3 มุม",
+        "defaults": {"PRESET": "plastic"},
+        "keys": {
+            "PRESET": "gold, silver, chrome, copper, plastic, matte, ceramic, rubber, glass, clay",
+            "COLOR": "สี #RRGGBB",
+        },
+        "apps": [
+            [
+                "Blender",
+                [
+                    "เลือกโมเดล Material Properties > New",
+                    "ตั้ง Metallic, Roughness, Transmission",
+                    "Export glTF",
+                ],
+            ]
+        ],
+        "cli": "# ระบบตั้งค่า Principled BSDF ตามแบบที่เลือก (ค่าที่ glTF รองรับ)",
+        "hard": "ไม่มี",
+        "check": "ดู <name>_<preset>.jpg ว่าวัสดุดูสมจริง",
+    },
+    "light3d": {
+        "title": "จัดแสงโมเดล 3D",
+        "what": "เรนเดอร์โมเดลด้วยชุดไฟแบบ {LIGHT} (สตูดิโอ ไฟนุ่ม ไฟแข็งด้านข้าง ไฟบน นีออน กลางแจ้ง หรือทั้งหมด) 3 มุม พื้นใสหรือมีฉากหลัง",
+        "defaults": {"LIGHT": "studio", "ASPECT": "1:1", "SAMPLES": "96"},
+        "keys": {
+            "LIGHT": "studio, soft, dramatic, top, neon, outdoor, all",
+            "ASPECT": "1:1, 4:5, 9:16, 16:9",
+            "SAMPLES": "ความละเอียดของแสง",
+            "BG": "สีฉากหลัง (ไม่ใส่ = ใส)",
+        },
+        "apps": [
+            [
+                "Blender",
+                [
+                    "วางไฟ Area 3 ดวง: key, fill, rim",
+                    "ตั้งกล้องมุม 3/4",
+                    "Render ด้วย Cycles",
+                ],
+            ]
+        ],
+        "cli": "# ระบบวางไฟและกล้องตามขนาดโมเดล เรนเดอร์ด้วย Cycles บน GPU",
+        "hard": "ไม่มี",
+        "check": "ดู light3d.jpg เลือกชุดไฟ",
+    },
+    "product3d": {
+        "title": "ภาพโฆษณาสินค้า 3 มิติ",
+        "what": "ถ่ายภาพสินค้าจากโมเดล 3D บนฉากโค้งไร้รอยต่อสีแบรนด์: หน้า 3/4 ข้าง บน และใกล้ ขนาดโพสต์และสตอรี่ พร้อมวิดีโอหมุนรอบ 5 วินาที",
+        "defaults": {"ASPECT": "4:5,9:16", "SAMPLES": "128"},
+        "keys": {
+            "BG": "สีฉาก (ไม่ใส่ = สีแบรนด์อ่อน)",
+            "LIGHT": "ชุดไฟ (ตาม light3d)",
+            "ASPECT": "ขนาด คั่นด้วยจุลภาค",
+            "SAMPLES": "ความละเอียดของแสง",
+            "TURN": "0 = ไม่ทำวิดีโอหมุน",
+        },
+        "apps": [
+            [
+                "Blender",
+                [
+                    "วางสินค้าบนฉากโค้ง (cyclorama)",
+                    "จัดไฟสตูดิโอ ตั้งกล้องหลายมุม",
+                    "เรนเดอร์และทำ turntable",
+                ],
+            ]
+        ],
+        "cli": "# ระบบสร้างฉากโค้งและกล้องหลายมุมเอง เรนเดอร์ Cycles บน GPU",
+        "hard": "โมเดลจาก AI ด้านหลังเป็นการเดา ตรวจภาพมุมข้างก่อนส่ง",
+        "check": "ดู product3d.jpg และ turntable",
+    },
+    "physics": {
+        "title": "จำลองฟิสิกส์ (ของตกกระทบพื้น)",
+        "what": "ทำวิดีโอสินค้าหลายชิ้น ({COUNT} ชิ้น) ตกลงพื้น เด้ง และนิ่ง ด้วยการจำลองวัตถุแข็งใน Blender เหมาะทำคลิปโฆษณาสั้น",
+        "defaults": {"COUNT": "6", "SECONDS": "4", "BOUNCE": "0.35"},
+        "keys": {
+            "COUNT": "จำนวนชิ้น",
+            "SECONDS": "ความยาว",
+            "BOUNCE": "ความเด้ง 0-1",
+            "SEED": "ตัวเลขอื่นได้การตกแบบใหม่",
+            "ASPECT": "ขนาดวิดีโอ",
+            "FLOOR": "สีพื้น",
+        },
+        "apps": [
+            [
+                "Blender",
+                [
+                    "Object > Rigid Body > Add Active ให้สินค้า",
+                    "พื้นเป็น Passive",
+                    "Bake แล้ว Render Animation",
+                ],
+            ]
+        ],
+        "cli": "# ระบบตั้ง rigid body ใน Blender แล้วเรนเดอร์ทีละเฟรมด้วย Cycles",
+        "hard": "ใช้เวลานาน (หลายนาทีต่อวินาที) ใช้ --night สำหรับงานยาว",
+        "check": "ดูว่าชิ้นงานไม่ทะลุกัน",
+    },
+    "export3d": {
+        "title": "แปลงไฟล์ 3D",
+        "what": "แปลงโมเดลเป็น {TO}: GLB สำหรับเว็บ FBX สำหรับเกม OBJ STL สำหรับพิมพ์ 3 มิติ USDZ สำหรับ AR บน iPhone",
+        "defaults": {"TO": "glb,fbx,obj,stl,ply,usdz"},
+        "keys": {"TO": "นามสกุลที่ต้องการ คั่นด้วยจุลภาค"},
+        "apps": [
+            [
+                "Blender",
+                [
+                    "File > Import โมเดล",
+                    "File > Export เลือกรูปแบบ",
+                    "OBJ เลือก Path Mode: Copy เพื่อแนบ texture",
+                ],
+            ]
+        ],
+        "cli": "# ระบบนำเข้าและส่งออกด้วย Blender แบบไม่มีหน้าจอ",
+        "hard": "STL และ PLY ไม่เก็บ texture",
+        "check": "เปิดไฟล์ในโปรแกรมปลายทางดูว่า texture และขนาดถูก",
+    },
+    "texture": {
+        "title": "Texture PBR จากภาพถ่าย",
+        "what": "ทำภาพพื้นผิว (ไม้ หิน ผ้า อิฐ หนัง) ให้ต่อกันไร้รอย แล้วแยกเป็นชุด PBR: สี (ตัดเงาแสงออก) normal map ความหยาบ ความสูง ขนาด {SIZE} px พร้อมภาพตัวอย่างบนลูกบอลและกล่อง",
+        "defaults": {"SIZE": "2048", "NORMAL": "2"},
+        "keys": {"SIZE": "ขนาดภาพแต่ละชุด", "NORMAL": "ความลึกของ normal map 0.5-8"},
+        "apps": [
+            [
+                "Adobe Substance Sampler",
+                ["นำเข้าภาพพื้นผิว", "ใช้ Image to Material", "ปรับ Tiling ให้ต่อกันแล้ว Export"],
+            ]
+        ],
+        "cli": "# ระบบทำภาพต่อกันไร้รอย แล้วคำนวณ normal จากความสูง (Sobel) ด้วย OpenCV",
+        "hard": "ภาพที่มีเงาแรงหรือถ่ายเฉียงจะได้ผลไม่ดี ถ่ายตรงในแสงสม่ำเสมอ",
+        "check": "ดู <name>_preview.png ว่าลายต่อกันไม่มีรอย",
+    },
     "menu": {
         "title": "เมนูร้านอาหารหรือคาเฟ่ สำหรับพิมพ์และโพสต์",
         "what": "อ่านเมนูจาก menu.txt (หมวด รายการ ราคา คำอธิบาย เมนูแนะนำ ★) แล้วจัดเป็นเมนู A4 "

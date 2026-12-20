@@ -1180,6 +1180,23 @@ Free, on the CPU.
 | `prod ai a11y <project> [ALT=1]` | Pictures: colour-blind views (protanopia, deuteranopia, tritanopia) and the contrast of text-like strokes (WCAG 4.5:1). Videos: flashing over 3 a second (WCAG 2.3.1) and subtitles. `ALT=1` writes alt text with the vision model (GPU). | `<name>_colourblind.jpg`, `a11y.txt` |
 | `prod ai roi <project> [DAYS=90]` | Profit, return on money spent and baht per hour, from `roi.txt` (`income 15000`, `ads 1200`, `hours 9.5`) and the machine cost from `prod cost`. | `roi.txt` |
 
+### 3D: lighter models, LODs, retopology, UVs, materials, light, product shots, physics, formats, textures
+
+Blender in the background (`~/.local/bin/blender`); renders use Cycles on the GPU when there is one. Models: `.glb`, `.gltf`, `.fbx`, `.obj`, `.stl`, `.ply`, `.usdz` (`prod model3d` makes one from a picture).
+
+| Command | What it does | Output |
+|---|---|---|
+| `prod ai optimize3d <project> [TRIS=20000] [TEXMAX=1024] [DRACO=1]` | Duplicate points welded, triangles cut to `TRIS` (or `RATIO`), textures shrunk, Draco compression: for the web, AR and games. | `<name>_opt.glb`, `optimize3d.txt` |
+| `prod ai lod <project> [LEVELS=1,0.5,0.25,0.1] [FBX=1]` | Levels of detail named `_LOD0`, `_LOD1` ... as Unity's LOD Group and Unreal read them. | `<name>_LOD0.glb` ..., `<name>_lods.glb`, `<name>_lods.jpg`, `lod.txt` |
+| `prod ai retopo <project> [FACES=4000] [TEXTURE=1024] [BAKE=1]` | A scan or AI model rebuilt as even quads (a voxel remesh: even quads), its colours baked onto new UVs. | `<name>_retopo.glb`, `<name>_retopo.jpg` (before \| after), `retopo.txt` |
+| `prod ai uv <project> [METHOD=smart\|lightmap\|cube]` | New UVs, the layout as a picture, a checker copy rendered to show stretching. | `<name>_uv.glb`, `<name>_uv_uv.png`, `<name>_uv_checker.glb` and renders |
+| `prod ai material <project> [PRESET=gold] [COLOR=#hex]` | gold, silver, chrome, copper, plastic, matte, ceramic, rubber, glass or clay, in any colour; glTF keeps it. | `<name>_<preset>.glb`, `<name>_<preset>.jpg` |
+| `prod ai light3d <project> [LIGHT=studio\|...\|all] [ASPECT=1:1] [BG=]` | Renders under studio, soft, dramatic, top, neon or outdoor light, transparent or on a backdrop. | `<name>_<light>_<view>.png`, `light3d.jpg` |
+| `prod ai product3d <project> [BG=#hex] [ASPECT=4:5,9:16] [TURN=1]` | Product shots on a seamless backdrop (default: a tint of the brand colour): front, 3/4, side, top, close, and a 5 s turntable. | `<name>_<aspect>_<view>.png`, `<name>_turntable.mp4`, `product3d.jpg` |
+| `prod ai physics <project> [COUNT=6] [SECONDS=4] [BOUNCE=0.35]` | Copies of the model dropped onto a floor, bouncing and settling (rigid bodies). Slow: `--night` for long ones. | `<name>_drop.mp4` |
+| `prod ai export3d <project> [TO=glb,fbx,obj,stl,ply,usdz]` | The model in other formats (an OBJ gets its textures beside it). | `<name>.<ext>`, `export3d.txt` |
+| `prod ai texture <project> [SIZE=2048] [NORMAL=2]` | A photo of a surface into a seamless PBR material: albedo (shading taken out), OpenGL normal map, roughness, height, and a preview on a sphere and a cube. | `<name>_albedo.png`, `_normal.png`, `_roughness.png`, `_height.png`, `_preview.png` |
+
 ### Menus: a restaurant or cafe menu for print and for posting
 
 `prod push baansuan menu.txt dish1.jpg dish2.jpg`, then `prod ai menu baansuan`:

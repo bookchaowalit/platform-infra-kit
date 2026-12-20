@@ -145,6 +145,22 @@
   prod-ai a11y    <input> <out>   accessibility checks (prod_check.py; ALT)
   prod-ai roi     <input> <out>   profit, return and baht per hour of a project (prod_check.py; DAYS,
                                   PROJECT)
+  prod-ai optimize3d <input> <out> a model made light: fewer triangles, smaller textures (prod_3d.py;
+                                  TRIS, RATIO, TEXMAX, DRACO)
+  prod-ai lod     <input> <out>   levels of detail for game engines (prod_3d.py; LEVELS, FBX)
+  prod-ai retopo  <input> <out>   clean quads over a scan or AI model, colours baked (prod_3d.py; FACES,
+                                  TEXTURE, BAKE)
+  prod-ai uv      <input> <out>   new UVs with the layout and a checker render (prod_3d.py; METHOD, ANGLE)
+  prod-ai material <input> <out>  a material preset on a model (prod_3d.py; PRESET, COLOR)
+  prod-ai light3d <input> <out>   a model rendered under lighting set-ups (prod_3d.py; LIGHT, ASPECT,
+                                  SAMPLES, BG)
+  prod-ai product3d <input> <out> product shots and a turntable on a seamless backdrop (prod_3d.py;
+                                  BG, LIGHT, ASPECT, SAMPLES, TURN)
+  prod-ai physics <input> <out>   copies of a model dropped and bouncing, as a video (prod_3d.py; COUNT,
+                                  SECONDS, BOUNCE, SEED, ASPECT, FLOOR, SAMPLES)
+  prod-ai export3d <input> <out>  a model converted to other 3D formats (prod_3d.py; TO)
+  prod-ai texture <input> <out>   a seamless PBR material from a photo of a surface (prod_3d.py; SIZE,
+                                  NORMAL)
   prod-ai menu    <input> <out>   a restaurant or cafe menu from menu.txt: A4 with the print-shop
                                   files, and 4:5 and 9:16 pages to post (prod_menu.py; THEME,
                                   ACCENT, COLUMNS, PAPER)
@@ -1721,6 +1737,16 @@ TOOLS = {
     "brandcheck": lambda src, out: __import__("prod_check").brandcheck(src, out),
     "a11y": lambda src, out: __import__("prod_check").a11y(src, out),
     "roi": lambda src, out: __import__("prod_check").roi(src, out),
+    "optimize3d": lambda src, out: __import__("prod_3d").optimize3d(src, out),
+    "lod": lambda src, out: __import__("prod_3d").lod(src, out),
+    "retopo": lambda src, out: __import__("prod_3d").retopo(src, out),
+    "uv": lambda src, out: __import__("prod_3d").uv(src, out),
+    "material": lambda src, out: __import__("prod_3d").material(src, out),
+    "light3d": lambda src, out: __import__("prod_3d").light3d(src, out),
+    "product3d": lambda src, out: __import__("prod_3d").product3d(src, out),
+    "physics": lambda src, out: __import__("prod_3d").physics(src, out),
+    "export3d": lambda src, out: __import__("prod_3d").export3d(src, out),
+    "texture": lambda src, out: __import__("prod_3d").texture(src, out),
     "menu": lambda src, out: __import__("prod_menu").menu(src, out),
     "infographic": lambda src, out: __import__("prod_infographic").infographic(
         src, out
