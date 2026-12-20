@@ -68,6 +68,16 @@ class ColourTest(unittest.TestCase):
         self.assertLessEqual(pc.flashes(slow, 30), 1)
         self.assertEqual(pc.flashes([0.5] * 60, 30), 0)
 
+    def test_half_screen_flashing_counts(self):
+        f = np.zeros((60, 36, 64), np.float32)
+        f[0::2, :, :32] = 0.9  # the left half lights while the right is dark,
+        f[1::2, :, 32:] = 0.9  # then the other way: the whole frame's mean never moves
+        self.assertGreater(max(pc.flashes(r, 30) for r in pc.regions(f)), 3)
+        self.assertEqual(pc.flashes(f.mean(axis=(1, 2)), 30), 0)
+
+    def test_needed_never_divides_by_zero(self):
+        self.assertIsNone(pc.needed(0.0033, 0.0))  # both clamp to 0.5%
+
     def test_ssim(self):
         a = (np.random.default_rng(0).random((64, 64)) * 255).astype(np.uint8)
         self.assertAlmostEqual(pc.ssim(a, a), 1.0, places=6)

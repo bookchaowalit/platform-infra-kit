@@ -381,6 +381,26 @@ def storyboard(src, out):
                         (50, 50, 56),
                         most=2,
                     )
+            if ty > panel.height:  # more than the panel holds: say so where it is cut
+                mark = "… (ต่อใน shots.csv)"
+                face = T.face(mm(2.4, dpi))
+                mw = face.width(mark) + mm(2, dpi)
+                d.rectangle(
+                    (
+                        panel.width - mw,
+                        panel.height - mm(4, dpi),
+                        panel.width,
+                        panel.height,
+                    ),
+                    fill=(255, 255, 255),
+                )
+                face.draw(
+                    d,
+                    panel.width - mw + mm(1, dpi),
+                    panel.height - mm(1, dpi),
+                    mark,
+                    (200, 60, 45, 255),
+                )
             im.paste(panel, (px, py))
         pages.append(im)
     for i, p in enumerate(pages, 1):

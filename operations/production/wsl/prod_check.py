@@ -83,7 +83,7 @@ def optimize(src, out):
     MAXKB=        your own size limit for each picture; MAXSIDE= the longest side in pixels
     Pictures: WebP and AVIF (smallest, for websites) and a progressive JPEG (opens everywhere),
     each at the best quality that fits. Videos: an H.264 MP4 that starts playing at once on a
-    web page (faststart), at MB=10 or less (MAXMB=), 1080 px on the long side at most.
+    web page (faststart), at MB=10 or less (MAXMB=), 1920 px (1080p) on the long side at most.
     Output: <name>.webp, .avif, _web.jpg / <name>_web.mp4 and optimize.txt (sizes before and
     after, and SSIM: 0.98 or more looks the same as the original)."""
     import cv2
@@ -138,7 +138,7 @@ def optimize(src, out):
             q, data = best_quality(enc, budget)
             shrunk = pic
             while (
-                len(data) / 1024 > budget and min(shrunk.size) > 200
+                len(data) / 1024 > budget and min(shrunk.size) > 16
             ):  # smaller, until it fits
                 shrunk = shrunk.resize(
                     (round(shrunk.width * 0.85), round(shrunk.height * 0.85)),
@@ -173,7 +173,12 @@ def optimize(src, out):
         dur = float(info or 0) or 1.0
         source = kb(f) * 8 / dur  # kb/s of the original
         # the limit and never larger than the original; 64 kb/s at the least
-        kbps = max(64, min(int(max_mb * 8192 / dur) - 128, int(source * 0.7)))
+        audio_k = (
+            128 if max_mb * 8192 / dur > 600 else 48
+        )  # a tight budget: lighter sound
+        kbps = max(
+            32, min(int(max_mb * 8192 / dur * 0.95) - audio_k, int(source * 0.7))
+        )
         dest = out / f"{vstem}_web.mp4"
         scale = "scale='if(gte(iw,ih),min(1920,iw),-2)':'if(gte(iw,ih),-2,min(1920,ih))',scale=trunc(iw/2)*2:trunc(ih/2)*2"
         with tempfile.TemporaryDirectory() as tmp:
@@ -198,7 +203,7 @@ def optimize(src, out):
                 ],
                 check=True,
             )
-            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(f), *common, "-pass", "2", "-c:a", "aac", "-b:a", "128k",
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(f), *common, "-pass", "2", "-c:a", "aac", "-b:a", f"{audio_k}k",
                             "-movflags", "+faststart", str(dest)], check=True)  # fmt: skip
         rows.append(
             f"{f.name}\t{kb(f):.0f}\t{dest.name}\t{kb(dest):.0f}{'  OVER the limit' if kb(dest) > max_mb * 1024 else ''}\t{kbps} kb/s\t"
@@ -208,6 +213,11 @@ def optimize(src, out):
             flush=True,
         )
     (out / "optimize.txt").write_text("\n".join(rows) + "\n", encoding="utf-8")
+    over = [r.split("\t")[2] for r in rows[1:] if "OVER the limit" in r]
+    if over:
+        fail(
+            f"optimize: {len(over)} file(s) still over the limit ({', '.join(over)}); raise MAXKB / MAXMB or shorten the video"
+        )
     print(f"done in {time.time() - t0:.0f}s", flush=True)
 
 
@@ -363,6 +373,8 @@ def needed(p1, p2, alpha=0.05, power=0.8):
     p1, p2 = (
         min(0.995, max(0.005, v)) for v in (p1, p2)
     )  # rates of 0% or 100% are not known that well
+    if p1 == p2:
+        return None
     za, zb = 1.959964, 0.841621
     pbar = (p1 + p2) / 2
     n = (
@@ -495,8 +507,8 @@ def find_logo(cv2, np, img, logo):
         logo = (logo[:, :, :3] * a + 128 * (1 - a)).astype(np.uint8)
     lg = cv2.cvtColor(logo, cv2.COLOR_BGR2GRAY)
     best = (0.0, None)
-    for k in range(24):  # 6% to about 53% of the width, 10% apart
-        w = int(g.shape[1] * 0.06 * 1.1**k)
+    for k in range(31):  # 3% to about 52% of the width, 10% apart
+        w = int(g.shape[1] * 0.03 * 1.1**k)
         h = max(8, int(lg.shape[0] * w / lg.shape[1]))
         if w < 16 or w > g.shape[1] or h > g.shape[0]:
             continue
@@ -609,10 +621,10 @@ def brandcheck(src, out):
                     or bx + bw > W * (1 - m)
                     or by + bh > H * (1 - m)
                 ):
-                    notes.append("logo within 4% of the edge")
+                    if "logo within 4% of the edge" not in notes:
+                        notes.append("logo within 4% of the edge")
                     warn = True
                 cv2.rectangle(x, (bx, by), (bx + bw, by + bh), (60, 220, 60), 3)
-                break
         if logo_bgr is not None:
             notes.append("logo found" if found_any else "logo NOT found")
             warn |= not found_any
@@ -695,6 +707,21 @@ def flashes(lum, fps):
     return most
 
 
+def regions(frames):
+    """Brightness over time of the whole frame, its halves and its quarters: a flash that
+    covers a large part of the screen counts even when another part darkens as it lights."""
+    _t, h, w = frames.shape
+    parts = [
+        (0, h, 0, w),
+        (0, h, 0, w // 2),
+        (0, h, w // 2, w),
+        (0, h // 2, 0, w),
+        (h // 2, h, 0, w),
+    ]
+    parts += [(y, y + h // 2, x, x + w // 2) for y in (0, h // 2) for x in (0, w // 2)]
+    return [frames[:, y0:y1, x0:x1].mean(axis=(1, 2)) for y0, y1, x0, x1 in parts]
+
+
 def a11y(src, out):
     """Accessibility checks.
       pictures  how they look to people with colour-blindness (protanopia, deuteranopia,
@@ -711,14 +738,16 @@ def a11y(src, out):
     rows = []
     t0 = time.time()
     pics = files_of(src, IMAGE, ("_colourblind",))
-    for f in pics:
+    from prod_photo import out_stems
+
+    for f, stem in zip(pics, out_stems(pics)):
         with Image.open(f) as im:
             rgb = np.asarray(im.convert("RGB"))
         s = min(1.0, 700 / max(rgb.shape[:2]))
         small = cv2.resize(rgb, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
         views = [small] + [simulate(small, k) for k in CVD]
         Image.fromarray(np.hstack(views)).save(
-            out / f"{f.stem}_colourblind.jpg", quality=88
+            out / f"{stem}_colourblind.jpg", quality=88
         )
         g = cv2.cvtColor(small, cv2.COLOR_RGB2GRAY)
         # text-like: thin strokes found by a black-hat/top-hat; contrast of their ink to the ground
@@ -748,7 +777,7 @@ def a11y(src, out):
             )
         )
         rows.append(
-            f"{f.name}\tpicture\ttext-like contrast (an estimate; it matters only where there is text) {verdict}; colour-blind views in {f.stem}_colourblind.jpg"
+            f"{f.name}\tpicture\ttext-like contrast (an estimate; it matters only where there is text) {verdict}; colour-blind views in {stem}_colourblind.jpg"
         )
     for f in files_of(src, VIDEO):
         probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type:stream=r_frame_rate", "-of", "csv=p=0", str(f)],
@@ -756,14 +785,14 @@ def a11y(src, out):
         subs = "subtitle" in probe or f.with_suffix(".srt").is_file()
         raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(f), "-vf", "scale=64:36,format=gray", "-f", "rawvideo", "-"],
                              capture_output=True, check=True).stdout  # fmt: skip
-        lum = np.frombuffer(raw, np.uint8).reshape(-1, 64 * 36).mean(axis=1) / 255
+        grid = np.frombuffer(raw, np.uint8).reshape(-1, 36, 64).astype(np.float32) / 255
         fps = 30.0
         rates = re.findall(r"(\d+)/(\d+)", probe)
         for a, b in rates:
             if int(b) and int(a) / int(b) > 1:
                 fps = int(a) / int(b)
                 break
-        most = flashes(lum, fps)
+        most = max(flashes(region, fps) for region in regions(grid))
         flash = (
             f"{most} flashes in a second: FAIL (WCAG: 3 at most)"
             if most > 3
