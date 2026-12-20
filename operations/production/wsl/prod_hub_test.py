@@ -223,6 +223,7 @@ class Hub(unittest.TestCase):
         job = root / "acme/clip/v001"
         (job / "sub").mkdir(parents=True)
         (job / "_job.env").write_text("setting=TOOL=captions\n")
+        (job / "_job.log").write_text("done in 1s, 1 file(s):\n")
         (job / "clip.mp4").write_bytes(b"x")
         (job / "clip.srt").write_text("1\n")
         (job / "sub/logo.svg").write_text("<svg/>")
@@ -264,6 +265,7 @@ class Hub(unittest.TestCase):
         ar = root / "shop/ar/v001"
         (ar / "ar/duck").mkdir(parents=True)
         (ar / "_job.env").write_text("setting=TOOL=arview\n")
+        (ar / "_job.log").write_text("done in 1s, 1 file(s):\n")
         (ar / "ar/duck/index.html").write_text(
             '<model-viewer src="model.glb" ios-src="model.usdz"></model-viewer>'
         )
@@ -278,6 +280,7 @@ class Hub(unittest.TestCase):
         dated = root / "2026-12-01/shop"
         dated.mkdir(parents=True)
         (dated / "_job.env").write_text("setting=TOOL=layout\n")
+        (dated / "_job.log").write_text("done in 1s, 1 file(s):\n")
         (dated / "post.jpg").write_bytes(b"j")
         ok = {"verdict": "READY", "automated": [], "ai_assisted": [], "human": []}
         with mock.patch.object(

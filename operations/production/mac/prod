@@ -1156,7 +1156,8 @@ HOOK
   deliver)
     [[ "${1:-}" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+){0,2}$ ]] || { echo "usage: prod deliver <job|project> [--client 'name'] [--force]" >&2; exit 2; }
     job="$(printf '%s' "$1" | tr 'A-Z_' 'a-z-')"; shift
-    out="$(ssh "$HOST" "~/.local/bin/prod-ai deliver $job $(printf '%q ' "$@")")" || { echo "$out"; exit 1; }
+    extra=""; [ $# -eq 0 ] || extra="$(printf '%q ' "$@")"   # no options: no empty argument
+    out="$(ssh "$HOST" "~/.local/bin/prod-ai deliver $job $extra")" || { echo "$out"; exit 1; }
     echo "$out"
     zip="$(printf '%s\n' "$out" | sed -n 's/^ZIP //p' | tail -1)"
     if [ -n "$zip" ]; then

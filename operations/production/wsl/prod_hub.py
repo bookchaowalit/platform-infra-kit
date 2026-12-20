@@ -854,11 +854,12 @@ def job_stats(days=90):
         cloud
     ):  # paid cloud calls go on the tool's runs (a cloud job's name has no version)
         job = spend["job"]
+        # no version in its name: the run of that job that ended first after the spend paid it
+        later = sorted((run for run in runs if (run["job"] == job or run["job"].startswith(job + "/"))
+                        and run["time"] >= spend["time"]), key=lambda run: run["time"])  # fmt: skip
         tool = (
             tool_by_job.get(job)
-            or next(
-                (t for j, t in tool_by_job.items() if j.startswith(job + "/")), None
-            )
+            or (tool_by_job[later[0]["job"]] if later else None)
             or tool_of(job)
         )
         rows = groups.setdefault(tool, [])
@@ -933,6 +934,8 @@ def deliver_files(folder):
             continue
         if f.name in ("HOWTO.md", "steps.txt", "qc.txt") or f.suffix == ".log":
             continue
+        if f.stem.endswith(("_compare", "_check", "_mask")):
+            continue  # before | after and check pictures are for us, not the client
         ext = f.suffix.lower()
         if ext in SOURCE_EXT:
             sources.append(f)
@@ -970,11 +973,19 @@ def deliver(spec, client="", force=False, renders=None, dest_root=None):
         )
     if not folders:
         fail(f"no job {spec}")
-    empty = [str(f.relative_to(renders)) for f in folders if not deliver_files(f)[0]]
-    if empty:
+
+    def finished(f):  # prod-run writes "done in ..." once every file of the job is made
+        log = f / "_job.log"
+        return log.is_file() and "\ndone in " in "\n" + log.read_text(errors="replace")
+
+    unfinished = [str(f.relative_to(renders)) for f in folders if not finished(f)]
+    if unfinished and not force:
         fail(
-            f"nothing finished to hand over in {', '.join(empty)} (still in the queue, or it failed: prod status)"
+            f"not finished: {', '.join(unfinished)} (still running or queued, or it failed: prod status)"
         )
+    empty = [str(f.relative_to(renders)) for f in folders if not any(deliver_files(f))]
+    if empty:
+        fail(f"nothing to hand over in {', '.join(empty)}")
     project = norm(
         spec.split("/")[0]
         if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", spec.split("/")[0])
