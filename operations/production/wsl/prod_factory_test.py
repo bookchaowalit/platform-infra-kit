@@ -1604,9 +1604,9 @@ class KitTest(unittest.TestCase):
                 mock.patch.dict(
                     os.environ, {"FACTORY": "course", "SLIDES_THEME": "dark"}
                 ),
+                redirect_stdout(StringIO()),
             ):
-                with redirect_stdout(StringIO()):
-                    pf.factory(src, out)
+                pf.factory(src, out)
             self.assertEqual(calls, [("worksheet", "worksheet.txt", None)])
             report = (out / "course.txt").read_text()
             self.assertIn("left out\tslides: no slides.md", report)
@@ -1617,9 +1617,9 @@ class KitTest(unittest.TestCase):
             with (
                 mock.patch.dict(os.environ, {"FACTORY": "presentation"}),
                 self.assertRaises(SystemExit),
+                redirect_stdout(StringIO()),
             ):
-                with redirect_stdout(StringIO()):
-                    pf.factory(src, src)
+                pf.factory(src, src)
 
     def test_new_factories_name_real_tools(self):
         tools = {e["name"] for e in pt.registry()}
