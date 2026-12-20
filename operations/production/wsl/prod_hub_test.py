@@ -133,6 +133,22 @@ class Hub(unittest.TestCase):
         self.assertEqual(h.qa_job(job, self.base / "art/renders")["verdict"], "READY")
         h.audit("changes", job="acme/poster/v001", by="client", text="bigger logo")
         self.assertEqual(h.qa_job(job, self.base / "art/renders")["verdict"], "BLOCKED")
+        newer = (
+            self.base / "art/renders/acme/poster/v002"
+        )  # a new version starts without a decision
+        newer.mkdir()
+        (newer / "_job.env").write_text("TOOL=layout\n")
+        r2 = h.qa_job(newer, self.base / "art/renders")
+        self.assertTrue(any("not shown" in t for _l, t in r2["human"]))
+        os.utime(job / "_job.env", (0, 0))  # v001 made long ago, v002 now
+        h.audit(
+            "approve", job="acme/poster", by="client"
+        )  # the shot: its newest version then, v002
+        root = self.base / "art/renders"
+        self.assertTrue(
+            any("approved" in t for _l, t in h.qa_job(newer, root)["human"])
+        )
+        self.assertFalse(any("approved" in t for _l, t in h.qa_job(job, root)["human"]))
 
     def test_insights_with_no_posts(self):
         h = self.hub

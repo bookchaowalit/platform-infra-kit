@@ -480,13 +480,20 @@ def qa_job(folder, renders=None):
             auto.append(("FAIL", f"{f.name}: cannot be read"))
             fails += 1
             continue
+        tall_picture = f.suffix.lower() not in prod_qc.VIDEO and info.get(
+            "h", 0
+        ) > info.get("w", 1)
         for level, _where, text in prod_qc.judge(
             f, info, prod_qc.platforms_for(f, info)
         ):
+            if tall_picture and "takes shapes from 4:5" in text:
+                continue  # a 9:16 picture is a Story (prod post --story), not a feed post
             fails += level == "FAIL"
             warns += level == "WARN"
-            if level == "FAIL":
-                auto.append(("FAIL", f"{f.name}: {text}"))
+            if (
+                level == "FAIL" or warns <= 6
+            ):  # every FAIL, and the first WARNs with what they say
+                auto.append((level, f"{f.name}: {text}"))
     auto.insert(
         0,
         (
@@ -519,13 +526,24 @@ def qa_job(folder, renders=None):
             )
         )
         weak = [(f, k, v) for f, k, v in judged if v is not None and v < 2.5]
-        ai.append(
-            (
-                "WARN" if weak or s.get("score", 0) < 50 else "OK",
-                f"prod score {s.get('score')}/100"
-                + (" (with the AI look)" if s.get("ai") else " (measured only)"),
+        total = s.get("score")
+        if total is None:
+            ai.append(
+                (
+                    "WARN",
+                    "no score could be made for these files: look at them yourself",
+                )
             )
-        )
+        else:
+            ai.append(("WARN" if weak or total < 50 else "OK",
+                       f"prod score {total}/100" + (" (with the AI look)" if s.get("ai") else " (measured only)")))  # fmt: skip
+        if not judged:
+            ai.append(
+                (
+                    "WARN",
+                    f"no AI look in the score (prod score {job} when the GPU is free), or look yourself",
+                )
+            )
         for f, k, v in weak[:4]:
             ai.append(("WARN", f"{f}: {k} {v:.1f}/5"))
         for row in s.get("files", []):
@@ -533,18 +551,36 @@ def qa_job(folder, renders=None):
                 ai.append(("NOTE", f"{row['file']}: {note}"))
     else:
         ai.append(("WARN", f"not scored yet: prod score {job}"))
+    shot = re.sub(r"/v\d+$", "", job)
+
+    def made_at(v):
+        stamp = v / "_job.env" if (v / "_job.env").exists() else v
+        return dt.datetime.fromtimestamp(stamp.stat().st_mtime).astimezone()
+
+    versions = (
+        {v: made_at(v) for v in folder.parent.glob("v[0-9]*") if v.is_dir()}
+        if shot != job
+        else {}
+    )
+
+    def about_this(e):
+        name = str(e.get("job", "")).rstrip("/")
+        if name == job:
+            return True  # this very version
+        if shot == job or name != shot:
+            return False
+        # the shot named without a version meant its newest version at that moment
+        at = dt.datetime.fromisoformat(e["at"]) + dt.timedelta(
+            seconds=1
+        )  # the log keeps whole seconds
+        then = [v for v, t in versions.items() if t <= at]
+        return bool(then) and max(then, key=lambda v: versions[v]) == folder
+
+    events = read_audit()
     decisions = [
-        e
-        for e in read_audit()
-        if e.get("event") in ("approve", "changes")
-        and str(e.get("job", "")).startswith(job.split("/v0")[0])
+        e for e in events if e.get("event") in ("approve", "changes") and about_this(e)
     ]
-    shared = [
-        e
-        for e in read_audit()
-        if e.get("event") == "share"
-        and str(e.get("job", "")).startswith(job.split("/v0")[0])
-    ]
+    shared = [e for e in events if e.get("event") == "share" and about_this(e)]
     if decisions:
         last = decisions[-1]
         human.append(("OK" if last["event"] == "approve" else "FAIL",
@@ -589,7 +625,7 @@ def qa_cli(argv):
         fail(f"no job {a.job}")
     if a.json:
         print(json.dumps(reports, ensure_ascii=False, indent=1))
-        return
+        sys.exit(1 if any(r["verdict"] == "BLOCKED" for r in reports) else 0)
     for r in reports:
         print(f"{r['job']}: {r['verdict']}")
         for key, label in (
@@ -625,11 +661,22 @@ def daypart(hour):
 
 
 def tool_of(job, root=None):
-    f = pathlib.Path(root or ROOT) / "renders" / str(job or "") / "_score.json"
+    """The tool or factory that made a job: from its score, else its _job.env."""
+    folder = pathlib.Path(root or ROOT) / "renders" / str(job or "")
     try:
-        return json.loads(f.read_text(encoding="utf-8")).get("tool") or "?"
+        tool = json.loads((folder / "_score.json").read_text(encoding="utf-8")).get(
+            "tool"
+        )
+        if tool:
+            return tool
     except (OSError, ValueError):
-        return "?"
+        pass
+    try:
+        lines = (folder / "_job.env").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return "unknown"
+    env = dict(x.split("=", 1) for x in lines if "=" in x)
+    return env.get("FACTORY") or env.get("TOOL") or "unknown"
 
 
 def insights(days=90, posts=None, root=None, now=None):
@@ -662,9 +709,8 @@ def insights(days=90, posts=None, root=None, now=None):
         if len(solid) >= 2 and solid[0][2] - solid[-1][2] >= 10:
             out["tips"].append(f"{name}: {solid[0][0]} does best (median {solid[0][2]}, {solid[0][1]} posts), "
                                f"{solid[-1][0]} worst ({solid[-1][2]}, {solid[-1][1]} posts)")  # fmt: skip
-    if len(rows) >= 2:
-        span = (pps.when(rows[-1]["done"]) - pps.when(rows[0]["done"])).days or 1
-        out["per_week"] = round(len(rows) / span * 7, 1)
+    if rows:  # posts (not their platform parts) over the whole window asked for
+        out["per_week"] = round(len({r["id"] for r in rows}) / days * 7, 1)
     return out
 
 
@@ -680,7 +726,7 @@ def insights_cli(argv):
         print(json.dumps(info, ensure_ascii=False, indent=1))
         return
     print(f"last {a.days} days: {info['posts']} published post parts, {info['scored']} with a score"
-          + (f", about {info['per_week']} a week" if info.get("per_week") else ""))  # fmt: skip
+          + (f", about {info['per_week']} posts a week" if info.get("per_week") else ""))  # fmt: skip
     if info["scored"] < 6:
         print("too few scored posts to compare yet (a post is scored about 2 days after it goes out, "
               "against at least 3 earlier ones on its platform); keep posting and look again")  # fmt: skip
