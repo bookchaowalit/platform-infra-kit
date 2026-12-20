@@ -60,6 +60,13 @@ def models(src, skip=()):
     return files
 
 
+def named(files):
+    """(file, output name): chair.glb and chair.stl become chair_glb and chair_stl."""
+    from prod_photo import out_stems
+
+    return list(zip(files, out_stems(files)))
+
+
 def env_num(key, default, lo, hi, kind=float):
     raw = os.environ.get(key, "").strip()
     if not raw:
@@ -142,10 +149,10 @@ def optimize3d(src, out):
     draco = os.environ.get("DRACO", "1") != "0"
     rows = ["model\ttriangles\tsize KB"]
     t0 = time.time()
-    for f in models(src, ("_opt",)):
-        r = blend({"op": "optimize", "in": str(f), "out": str(out / f"{f.stem}_opt"), "target": 0 if ratio else target,
+    for f, name in named(models(src, ("_opt",))):
+        r = blend({"op": "optimize", "in": str(f), "out": str(out / f"{name}_opt"), "target": 0 if ratio else target,
                    "ratio": ratio or None, "texmax": texmax, "draco": draco})  # fmt: skip
-        dest = out / f"{f.stem}_opt.glb"
+        dest = out / f"{name}_opt.glb"
         rows.append(
             f"{f.name}\t{r['before']:,} -> {r['after']:,}\t{kb(f):,.0f} -> {kb(dest):,.0f}"
         )
@@ -172,12 +179,12 @@ def lod(src, out):
         fail("LEVELS: 1 to 6 shares, each 0-1")
     rows = []
     t0 = time.time()
-    for f in models(src, ("_LOD0", "_LOD1", "_LOD2", "_LOD3", "_lods")):
+    for f, name in named(models(src, ("_LOD0", "_LOD1", "_LOD2", "_LOD3", "_lods"))):
         r = blend(
             {
                 "op": "lod",
                 "in": str(f),
-                "out": str(out / f.stem),
+                "out": str(out / name),
                 "levels": levels,
                 "fbx": os.environ.get("FBX") == "1",
             }
@@ -185,10 +192,10 @@ def lod(src, out):
         with tempfile.TemporaryDirectory() as tmp:
             shots = []
             for i in range(len(levels)):
-                blend({"op": "render", "in": str(out / f"{f.stem}_LOD{i}.glb"), "out": str(pathlib.Path(tmp) / f"l{i}"),
+                blend({"op": "render", "in": str(out / f"{name}_LOD{i}.glb"), "out": str(pathlib.Path(tmp) / f"l{i}"),
                        "size": [480, 480], "samples": 16, "views": [["v", 30, 15]], "light": "studio"})  # fmt: skip
                 shots.append(pathlib.Path(tmp) / f"l{i}_v.png")
-            sheet(shots, out / f"{f.stem}_lods.jpg")
+            sheet(shots, out / f"{name}_lods.jpg")
         counts = ", ".join(f"LOD{i} {c:,}" for i, c in enumerate(r["counts"]))
         rows.append(f"{f.name}: {counts} triangles")
         print(rows[-1], flush=True)
@@ -209,24 +216,24 @@ def retopo(src, out):
     bake = os.environ.get("BAKE", "1") != "0"
     rows = []
     t0 = time.time()
-    for f in models(src, ("_retopo",)):
+    for f, name in named(models(src, ("_retopo",))):
         r = blend(
             {
                 "op": "retopo",
                 "in": str(f),
-                "out": str(out / f"{f.stem}_retopo"),
+                "out": str(out / f"{name}_retopo"),
                 "target": faces,
                 "texture": tex,
                 "bake": bake,
             }
         )
         with tempfile.TemporaryDirectory() as tmp:
-            for tag, path in (("a", f), ("b", out / f"{f.stem}_retopo.glb")):
+            for tag, path in (("a", f), ("b", out / f"{name}_retopo.glb")):
                 blend({"op": "render", "in": str(path), "out": str(pathlib.Path(tmp) / tag), "size": [640, 640], "samples": 24,
                        "views": [["v", 30, 15]], "light": "studio"})  # fmt: skip
             sheet(
                 [pathlib.Path(tmp) / "a_v.png", pathlib.Path(tmp) / "b_v.png"],
-                out / f"{f.stem}_retopo.jpg",
+                out / f"{name}_retopo.jpg",
             )
         rows.append(f"{f.name}: {r['before']:,} -> {r['after']:,} faces ({r['how']})")
         print(rows[-1], flush=True)
@@ -261,23 +268,21 @@ def uv(src, out):
         fail("METHOD must be smart, lightmap or cube")
     angle = env_num("ANGLE", 66, 1, 89)
     t0 = time.time()
-    for f in models(src, ("_uv", "_uv_checker")):
+    for f, name in named(models(src, ("_uv", "_uv_checker"))):
         blend(
             {
                 "op": "uv",
                 "in": str(f),
-                "out": str(out / f"{f.stem}_uv"),
+                "out": str(out / f"{name}_uv"),
                 "method": method,
                 "angle": angle,
                 "checker": True,
             }
         )
-        draw_uv(out / f"{f.stem}_uv_uv.json", out / f"{f.stem}_uv_uv.png")
-        blend({"op": "render", "in": str(out / f"{f.stem}_uv_checker.glb"), "out": str(out / f"{f.stem}_uv_checker"),
+        draw_uv(out / f"{name}_uv_uv.json", out / f"{name}_uv_uv.png")
+        blend({"op": "render", "in": str(out / f"{name}_uv_checker.glb"), "out": str(out / f"{name}_uv_checker"),
                "size": [800, 800], "samples": 24, "views": [["front", 0, 12], ["back", 180, 12]]})  # fmt: skip
-        print(
-            f"{f.name}: {method} UVs -> {f.stem}_uv.glb, {f.stem}_uv_uv.png", flush=True
-        )
+        print(f"{f.name}: {method} UVs -> {name}_uv.glb, {name}_uv_uv.png", flush=True)
     print(f"done in {time.time() - t0:.0f}s", flush=True)
 
 
@@ -306,8 +311,8 @@ def material(src, out):
         colour_env("COLOR", "#000000") if os.environ.get("COLOR", "").strip() else None
     )
     t0 = time.time()
-    for f in models(src, tuple(f"_{p}" for p in presets)):
-        stem = out / f"{f.stem}_{preset}"
+    for f, name in named(models(src, tuple(f"_{p}" for p in presets))):
+        stem = out / f"{name}_{preset}"
         blend(
             {
                 "op": "material",
@@ -358,13 +363,13 @@ def light3d(src, out):
     bg = colour_env("BG", "#000000") if os.environ.get("BG", "").strip() else None
     t0 = time.time()
     shots = []
-    for f in models(src):
+    for f, name in named(models(src)):
         for look in chosen:
-            r = blend({"op": "render", "in": str(f), "out": str(out / f"{f.stem}_{look}"), "size": list(SIZES[aspect]),
+            r = blend({"op": "render", "in": str(f), "out": str(out / f"{name}_{look}"), "size": list(SIZES[aspect]),
                        "samples": samples, "light": look, "bg": bg})  # fmt: skip
-            shots.append(out / f"{f.stem}_{look}_three-quarter.png")
+            shots.append(out / f"{name}_{look}_three-quarter.png")
             print(
-                f"{f.name}: {look} light ({r['device']}) -> {f.stem}_{look}_*.png",
+                f"{f.name}: {look} light ({r['device']}) -> {name}_{look}_*.png",
                 flush=True,
             )
     sheet(shots, out / "light3d.jpg")
@@ -404,17 +409,17 @@ def product3d(src, out):
     ]
     t0 = time.time()
     shots = []
-    for f in models(src):
+    for f, name in named(models(src)):
         for a in aspects:
             tag = a.replace(":", "x")
-            blend({"op": "render", "in": str(f), "out": str(out / f"{f.stem}_{tag}"), "size": list(SIZES[a]), "samples": samples,
+            blend({"op": "render", "in": str(f), "out": str(out / f"{name}_{tag}"), "size": list(SIZES[a]), "samples": samples,
                    "light": look, "bg": bg, "views": views})  # fmt: skip
-            shots.append(out / f"{f.stem}_{tag}_three-quarter.png")
+            shots.append(out / f"{name}_{tag}_three-quarter.png")
         if turn:
-            stem = out / f"{f.stem}_turn"
+            stem = out / f"{name}_turn"
             blend({"op": "render", "in": str(f), "out": str(stem), "size": [864, 1080], "samples": max(12, samples // 6),
                    "light": look, "bg": bg, "views": [], "turntable": 150})  # fmt: skip
-            video(pathlib.Path(f"{stem}_frames"), out / f"{f.stem}_turntable.mp4")
+            video(pathlib.Path(f"{stem}_frames"), out / f"{name}_turntable.mp4")
         print(
             f"{f.name}: {len(views) * len(aspects)} shots{', a turntable' if turn else ''}",
             flush=True,
@@ -434,15 +439,15 @@ def physics(src, out):
     if aspect not in SIZES:
         fail(f"ASPECT must be one of {', '.join(SIZES)}")
     t0 = time.time()
-    for f in models(src):
-        stem = out / f"{f.stem}_drop"
+    for f, name in named(models(src)):
+        stem = out / f"{name}_drop"
         r = blend({"op": "physics", "in": str(f), "out": str(stem), "count": count, "seconds": seconds,
                    "bounce": env_num("BOUNCE", 0.35, 0, 1), "seed": int(env_num("SEED", 1, 0, 1e6, int)),
                    "size": list(SIZES[aspect]), "floor": colour_env("FLOOR", "#ebebee"),
                    "samples": int(env_num("SAMPLES", 32, 4, 512, int))}, timeout=14400)  # fmt: skip
-        video(pathlib.Path(f"{stem}_frames"), out / f"{f.stem}_drop.mp4")
+        video(pathlib.Path(f"{stem}_frames"), out / f"{name}_drop.mp4")
         print(
-            f"{f.name}: {r['pieces']} copies, {r['frames']} frames ({r['device']}) -> {f.stem}_drop.mp4",
+            f"{f.name}: {r['pieces']} copies, {r['frames']} frames ({r['device']}) -> {name}_drop.mp4",
             flush=True,
         )
     print(f"done in {time.time() - t0:.0f}s", flush=True)
@@ -462,11 +467,18 @@ def export3d(src, out):
         if t not in allowed:
             fail(f"TO: {', '.join(allowed)}")
     rows = []
-    for f in models(src):
-        targets = [t for t in to if f".{t}" != f.suffix.lower()]
-        blend({"op": "convert", "in": str(f), "out": str(out / f.stem), "to": targets})
+    for f, name in named(models(src)):
+        same = [t for t in to if f".{t}" == f.suffix.lower()]
+        targets = [t for t in to if t not in same]
+        for t in same:  # already in that format: copied as it is
+            shutil.copy(f, out / f"{name}.{t}")
+        if targets:
+            blend(
+                {"op": "convert", "in": str(f), "out": str(out / name), "to": targets}
+            )
+        targets = same + targets
         for t in targets:
-            p = out / f"{f.stem}.{t}"
+            p = out / f"{name}.{t}"
             rows.append(f"{f.name}\t{p.name}\t{kb(p):,.0f} KB")
         print(f"{f.name} -> {', '.join(targets)}", flush=True)
     (out / "export3d.txt").write_text("\n".join(rows) + "\n", encoding="utf-8")
@@ -535,7 +547,7 @@ def texture(src, out):
     if not files:
         fail("texture: push a photo of a surface, taken square on, in even light")
     t0 = time.time()
-    for f in files:
+    for f, name in named(files):
         with Image.open(f) as im:
             im = im.convert("RGB")
         side = min(im.size)
@@ -556,13 +568,13 @@ def texture(src, out):
             ("roughness", rough),
             ("height", height),
         ):
-            p = out / f"{f.stem}_{key}.png"
+            p = out / f"{name}_{key}.png"
             data = (np.clip(arr, 0, 1) * 255).round().astype(np.uint8)
             Image.fromarray(data).save(p)
             names[key] = str(p)
-        blend({"op": "pbr", "maps": names, "out": str(out / f.stem), "samples": 64})
+        blend({"op": "pbr", "maps": names, "out": str(out / name), "samples": 64})
         print(
-            f"{f.name}: {size} px seamless PBR maps -> {f.stem}_albedo/normal/roughness/height.png, {f.stem}_preview.png",
+            f"{f.name}: {size} px seamless PBR maps -> {name}_albedo/normal/roughness/height.png, {name}_preview.png",
             flush=True,
         )
     print(f"done in {time.time() - t0:.0f}s", flush=True)

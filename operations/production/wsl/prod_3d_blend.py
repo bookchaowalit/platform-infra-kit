@@ -52,6 +52,9 @@ def load(path):
     # parents and scales baked in: a file in centimetres under a 0.01 node would otherwise
     # be 100 times larger inside its own object than it looks (and a voxel remesh would explode)
     select(meshes)
+    bpy.ops.object.make_single_user(
+        object=True, obdata=True
+    )  # a mesh shared by two nodes
     bpy.ops.object.parent_clear(type="CLEAR_KEEP_TRANSFORM")
     bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
     return meshes
@@ -203,7 +206,17 @@ def op_lod():
 def op_uv():
     objs = load(job["in"])
     method = job.get("method", "smart")
+    kept = []
     for o in objs:
+        had = len(o.data.uv_layers) > 0
+        layer = o.data.uv_layers.new(
+            name="lightmap" if method == "lightmap" else "prod_uv"
+        )
+        o.data.uv_layers.active = layer  # unwrapped and drawn
+        if not had:
+            layer.active_render = True  # the only UVs: the model uses them
+        else:
+            kept.append(o.name)
         select([o])
         bpy.ops.object.mode_set(mode="EDIT")
         bpy.ops.mesh.select_all(action="SELECT")
@@ -239,6 +252,11 @@ def op_uv():
         mat.use_nodes = True
         tex = mat.node_tree.nodes.new("ShaderNodeTexImage")
         tex.image = img
+        uvmap = mat.node_tree.nodes.new("ShaderNodeUVMap")
+        uvmap.uv_map = "lightmap" if method == "lightmap" else "prod_uv"
+        mat.node_tree.links.new(
+            uvmap.outputs["UV"], tex.inputs["Vector"]
+        )  # the checker shows the new UVs
         mat.node_tree.links.new(
             tex.outputs["Color"],
             mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"],
@@ -247,7 +265,7 @@ def op_uv():
             o.data.materials.clear()
             o.data.materials.append(mat)
         save(job["out"] + "_checker.glb", objs)
-    done(faces=faces(objs))
+    done(faces=faces(objs), kept=kept)
 
 
 def op_retopo():
@@ -310,6 +328,10 @@ def op_retopo():
         img.pack()
         how += ", colour baked"
     save(job["out"] + ".glb", [new])
+    save(
+        job["out"] + ".obj", [new]
+    )  # glTF holds triangles only: OBJ and FBX keep the quads
+    save(job["out"] + ".fbx", [new])
     done(before=len(src.data.polygons), after=len(new.data.polygons), how=how)
 
 
@@ -355,6 +377,16 @@ def op_material():
                         link
                     )  # a preset colour replaces the texture
                 bsdf.inputs["Base Color"].default_value = (*colour, 1.0)
+            for socket in (
+                "Metallic",
+                "Roughness",
+                "Transmission Weight",
+                "Coat Weight",
+            ):
+                for link in list(bsdf.inputs[socket].links):
+                    m.node_tree.links.remove(
+                        link
+                    )  # the preset's value, not the old map's
             bsdf.inputs["Metallic"].default_value = metal
             bsdf.inputs["Roughness"].default_value = rough
             bsdf.inputs["Transmission Weight"].default_value = trans
@@ -503,8 +535,14 @@ def setup_render(objs, look, bg, w, h, samples):
 
 
 def aim(cam, angle, elevation, height, aspect):
-    """Places the camera so the model (1 unit across, `height` tall) fills the frame."""
-    dist = 2.6 / min(1.0, aspect) * (0.85 if aspect < 1 else 1.0)
+    """Places the camera so the model (at most 1 unit across, `height` tall) fits the frame with
+    a margin, whatever its shape: the sensor fits the frame's longer side."""
+    half = (
+        cam.data.sensor_width / 2 / cam.data.lens
+    )  # tan of half the angle on the longer side
+    tan_w = half if aspect >= 1 else half * aspect
+    tan_h = half / aspect if aspect >= 1 else half
+    dist = max(0.62 / tan_w, height * 0.62 / tan_h) + 0.5  # + half the model's depth
     a, e = math.radians(angle), math.radians(elevation)
     target = Vector((0, 0, height / 2))
     cam.location = (
@@ -659,7 +697,9 @@ def op_physics():
     )
     os.makedirs(job["out"] + "_frames", exist_ok=True)
     scene.frame_set(scene.frame_start)
-    bpy.ops.ptcache.bake_all(bake=True)  # the fall worked out first; the render reads it
+    bpy.ops.ptcache.bake_all(
+        bake=True
+    )  # the fall worked out first; the render reads it
     scene.render.use_persistent_data = True
     scene.render.image_settings.file_format = "PNG"
     scene.render.filepath = os.path.join(job["out"] + "_frames", "")
