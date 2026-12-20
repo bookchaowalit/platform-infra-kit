@@ -269,6 +269,15 @@ def character2d(src, out):
             if k == "body"
             else ("head" if k in SPECIAL and "head" in parts else "body"),
         )
+    for k in parts:  # a part may not be its own ancestor
+        seen, cur = {k}, parents.get(k)
+        while cur:
+            if cur in seen:
+                fail(
+                    f"rig.txt: {k} and {cur} are each other's parents; one of them must be the root"
+                )
+            seen.add(cur)
+            cur = parents.get(cur)
     bg = os.environ.get("BG", "#ffffff").strip() or "#ffffff"
     if not re.fullmatch(r"#[0-9A-Fa-f]{6}", bg):
         fail(f"BG must be #RRGGBB: {bg}")

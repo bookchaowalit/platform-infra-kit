@@ -350,7 +350,9 @@ def render(doc, project, out, stem, fonts, audio=None):
     for i in range(n):
         t = i / fps
         props = [(name, frame_props(tr, name, t)) for name in doc["order"]]
-        key = [(nm, tuple(round(v, 2) for v in p.values())) for nm, p in props]
+        key = [
+            (nm, tuple(round(v, 4) for v in p.values())) for nm, p in props
+        ]  # fine: a slow zoom still moves
         if key != last_props:
             frame = Image.new("RGBA", (W, H), (0, 0, 0, 0))
             for name, p in props:
@@ -813,7 +815,7 @@ def kinetictext(src, out):
         wps = count / max(0.5, length - 0.6 * len(marked) - 1.0)
     size = round(min(W, H) * (0.11 if style == "stack" else 0.085))
     face = fonts.face(size, True)
-    text = [f"size {W}x{H} fps 30 length {length:.2f} bg {bg}"]
+    text = ["HEADER"]  # the length is known once every line is placed
     t = 0.3
     stack_y = []
     for li, row in enumerate(marked):
@@ -857,6 +859,8 @@ def kinetictext(src, out):
                     f"{end + 0.2:.2f} {nm} opacity=0 ease=in",
                 ]
         t = end + 0.25
+    length = max(length if audio is not None else 0.0, t + 0.5)
+    text[0] = f"size {W}x{H} fps 30 length {length:.2f} bg {bg}"
     script = "\n".join(text) + "\n"
     if style == "stack":  # each finished line moves up by a line height per later line
         script = stack_shift(script, stack_y, size * 1.6)
@@ -969,7 +973,15 @@ def explainer(src, out):
     narration = next(
         (p for p in sounds if p.stem.lower() == "narration"), None
     ) or next((p for p in sounds if p.name != music_name), None)
-    durations = [s[0] or max(3.0, 1.6 + 0.9 * len(s[3])) for s in scenes]
+    # a scene is long enough for its points to come in and be read before it fades
+    durations = [
+        max(
+            s[0] or 0,
+            1.6 + 0.9 * len(s[3]),
+            3.0 if s[0] is None else 1.2 + 0.5 * len(s[3]),
+        )
+        for s in scenes
+    ]
     if narration is not None:
         from prod_audiofx import duration
 
@@ -992,7 +1004,7 @@ def explainer(src, out):
         if pic:
             if not (project / pic).is_file():
                 fail(f"explainer: {pic} is not in the project")
-            lines.append(f"layer p{i} = {pic}")
+            lines.append(f'layer p{i} = "{pic}"')  # a name with spaces stays one
             px, py = (W * 0.75, H * 0.52) if wide else (W / 2, H * 0.36)
             from PIL import Image
 
