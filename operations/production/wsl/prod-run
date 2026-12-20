@@ -396,5 +396,7 @@ gpu_end=$(date +%s)   # prod cost: the upload after this is not this job's GPU t
 # before anything leaves this machine (R2, review links, pull, post)
 "$HOME/.local/bin/prod-nometa" "$out" ||
   echo "location data: some files could not be cleaned (prod-nometa --check $out)"
+# the job's own record that it is finished: made, scored and cleaned (prod deliver waits for it)
+echo "done in $(( $(date +%s) - start ))s, $n file(s)" >>"$log"
 set_state uploading
 "$HOME/.local/bin/art-upload" "$out" || echo "kept locally at $out (upload failed or skipped)"
