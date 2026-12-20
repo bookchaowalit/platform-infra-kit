@@ -107,6 +107,22 @@
   prod-ai soundscape <input> <out> an ambience bed that loops (prod_soundscape.py; SCENE, SECONDS,
                                   LUFS, SEED, LOOP)
   prod-ai midi    <input> <out>   melodies to and from MIDI (prod_midi.py; BPM, QUANT, PROGRAM)
+  prod-ai brandguide <input> <out> a brand guideline PDF (prod_design.py; BRAND_NAME, TAGLINE, ACCENT)
+  prod-ai moodboard <input> <out> pictures as a moodboard with their palette (prod_design.py;
+                                  TITLE, WORDS, SIZE, COLORS)
+  prod-ai catalog <input> <out>   a product catalog from catalog.txt (prod_design.py; COLS, ACCENT)
+  prod-ai brochure <input> <out>  a tri-fold brochure from brochure.md (prod_design.py; ACCENT)
+  prod-ai stationery <input> <out> letterhead, envelope, email signature (prod_design.py)
+  prod-ai packaging <input> <out> a box dieline with artwork and a 3D preview (prod_assets.py; SIZE)
+  prod-ai iconset <input> <out>   app and website icons from a logo (prod_assets.py; BG, PAD)
+  prod-ai pattern <input> <out>   a seamless pattern from motifs (prod_assets.py; LAYOUT, TILE, SCALE,
+                                  BG, SEED, PHOTO)
+  prod-ai signage <input> <out>   shop signs at real sizes, print-ready (prod_assets.py; SIGN and
+                                  prod ai layout's TITLE, SUB, PRICE, CTA, STYLE)
+  prod-ai grid    <input> <out>   layout grids and a type scale (prod_assets.py; GRID, BASE, SCALE)
+  prod-ai contactsheet <input> <out> numbered pages of pictures to choose from (prod_assets.py;
+                                  COLS, ROWS, TITLE)
+  prod-ai restorephoto <input> <out> old photos restored (prod_assets.py; STRENGTH, COLOR, FACE)
   prod-ai menu    <input> <out>   a restaurant or cafe menu from menu.txt: A4 with the print-shop
                                   files, and 4:5 and 9:16 pages to post (prod_menu.py; THEME,
                                   ACCENT, COLUMNS, PAPER)
@@ -1656,6 +1672,18 @@ TOOLS = {
     "foley": lambda src, out: __import__("prod_audiofx").foley(src, out),
     "soundscape": lambda src, out: __import__("prod_soundscape").soundscape(src, out),
     "midi": lambda src, out: __import__("prod_midi").midi(src, out),
+    "brandguide": lambda src, out: __import__("prod_design").brandguide(src, out),
+    "moodboard": lambda src, out: __import__("prod_design").moodboard(src, out),
+    "catalog": lambda src, out: __import__("prod_design").catalog(src, out),
+    "brochure": lambda src, out: __import__("prod_design").brochure(src, out),
+    "stationery": lambda src, out: __import__("prod_design").stationery(src, out),
+    "packaging": lambda src, out: __import__("prod_assets").packaging(src, out),
+    "iconset": lambda src, out: __import__("prod_assets").iconset(src, out),
+    "pattern": lambda src, out: __import__("prod_assets").pattern(src, out),
+    "signage": lambda src, out: __import__("prod_assets").signage(src, out),
+    "grid": lambda src, out: __import__("prod_assets").grid(src, out),
+    "contactsheet": lambda src, out: __import__("prod_assets").contactsheet(src, out),
+    "restorephoto": lambda src, out: __import__("prod_assets").restorephoto(src, out),
     "menu": lambda src, out: __import__("prod_menu").menu(src, out),
     "infographic": lambda src, out: __import__("prod_infographic").infographic(
         src, out

@@ -267,6 +267,12 @@ followed with a picture pinned to it (`BOX=`), layers from `<name>_layers.txt`, 
 (free, CPU): tracks mixed from `mix.txt` (music ducked under voice), a master (`STYLE=music|podcast|voice`, -1 dBTP),
 tone, dynamics, s sounds, recordings lined up (a camera video gets the recorder's sound), sounds laid on a video
 from `<name>_foley.txt`, an ambience bed that loops, melodies to and from MIDI.
+`prod ai brandguide|moodboard|catalog|brochure|stationery <project>` make brand and print documents (free, CPU):
+a brand guideline PDF, a moodboard with its palette, a catalog from `catalog.txt`, a tri-fold brochure from
+`brochure.md`, letterhead (PDF and Word), envelope and email signature from `stationery.txt`;
+`prod ai packaging|iconset|pattern|signage|grid|contactsheet|restorephoto <project>` make design assets: a box
+dieline with artwork (`SIZE=WxDxH` mm), app and web icons, seamless patterns, shop signs at real sizes
+(`SIGN=rollup,banner,...`), layout grids and a type scale, contact sheets, old photos restored.
 `prod ai menu <project> [THEME=light|dark]` makes a restaurant or cafe menu from a pushed `menu.txt` (`section ...`,
 `- name | price | description ★`, `note:`; free, CPU): A4 with the print-shop files, 4:5 posts and 9:16 stories.
 `prod ai infographic <project> [ASPECT=4:5|9:16|1:1|A4]` makes an infographic from each pushed `.txt` outline (`#` title,
