@@ -119,10 +119,16 @@ class Hub(unittest.TestCase):
         (job / "_job.env").write_text("TOOL=layout\n")
         Image.new("RGB", (1080, 1350), "white").save(job / "poster_4x5.jpg")
         r = h.qa_job(job, self.base / "art/renders")
-        self.assertEqual(r["verdict"], "NEEDS A LOOK")  # not scored, not shown to the client
+        self.assertEqual(
+            r["verdict"], "NEEDS A LOOK"
+        )  # not scored, not shown to the client
         self.assertTrue(any("not scored" in t for _l, t in r["ai_assisted"]))
         h.audit("approve", job="acme/poster/v001", by="client", text="ok")
-        score = {"score": 80, "ai": True, "files": [{"file": "poster_4x5.jpg", "parts": {"tech": 5, "quality": 4}}]}
+        score = {
+            "score": 80,
+            "ai": True,
+            "files": [{"file": "poster_4x5.jpg", "parts": {"tech": 5, "quality": 4}}],
+        }
         (job / "_score.json").write_text(json.dumps(score))
         self.assertEqual(h.qa_job(job, self.base / "art/renders")["verdict"], "READY")
         h.audit("changes", job="acme/poster/v001", by="client", text="bigger logo")
