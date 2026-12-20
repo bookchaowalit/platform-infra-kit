@@ -779,6 +779,15 @@ CAPS = {
         "cpu",
         None,
     ),
+    "feed": (
+        "prod ai feed <project> [ADS=1] [SIZE=post] [STYLE=overlay]",
+        "one design made into many versions from feed.csv (picture, headline, price, button, size, style, colour per row), and HTML5 ads with ADS=1",
+        "image",
+        [P, T],
+        ["<id>_<size>.jpg", "<id>_ads/", "feed_sheet.jpg", "feed_report.csv"],
+        "cpu",
+        None,
+    ),
     "menu": (
         "prod ai menu <project> [THEME=light|dark] [COLUMNS=auto|1|2]",
         (

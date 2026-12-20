@@ -1248,6 +1248,12 @@ Free, on the CPU.
 | `prod ai comicpage <project> [SIZE=B5] [GUTTER=4] [LETTERS=1] [RTL=0]` | Printed comic or manga pages from the panels and the webtoon script, with `page:` lines (`page: 1 2 2` sets the panels in each row; otherwise a layout is picked for 1-9 panels). Panels are cropped to fill their frame. Thai bubbles are the same size in every panel. `RTL=1` reads right to left. | `<name>_p01.png` ..., `<name>.pdf`, `print/` (CMYK with bleed, proof), `<name>.jpg` |
 | `prod ai floorplan <project> [GAP=5]` | A presentable floor plan from a plan picture and `rooms.txt` (`ห้องนอน 1 \| 30,40 \| 12 ตร.ม.`: a point inside each room, in % of the plan). Each room is coloured by its kind and labelled at its roomiest point. `title:`, `north:` (degrees), and `metre:` (pixels in a metre) or `scale: 1:100` with `DPI=` add a title, a north arrow and a scale bar. A colour that leaks through a doorway stops the tool and names the room (raise `GAP`). | `floorplan.png`, `floorplan.pdf`, `rooms.csv` |
 
+### Many versions from a sheet: feed
+
+`prod ai feed <project> [ADS=1]` makes one design in many versions from a pushed `feed.csv`, one row per version: `id,image,title,sub,price,cta,info,size,style,accent,url` (only `image` and `title` are needed; `size` joins layout sizes with `+`, e.g. `post+story`; an empty cell takes the job's own setting). Use it for many products, languages, prices or headlines at once. Every row is checked before work starts; a row that cannot be made stops only itself. `ADS=1` also makes each row's HTML5 display ads (`url` is the clickTag).
+
+Output: `<id>_<size>.jpg` (print files for paper sizes), `<id>_ads/`, `feed_sheet.jpg` (every version, labelled) and `feed_report.csv` (ok, WARN when a headline was shrunk to fit, or FAILED with why).
+
 ### Menus: a restaurant or cafe menu for print and for posting
 
 `prod push baansuan menu.txt dish1.jpg dish2.jpg`, then `prod ai menu baansuan`:

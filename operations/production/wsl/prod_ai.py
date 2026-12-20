@@ -180,6 +180,8 @@
                                   FONT, LETTERS, RTL)
   prod-ai floorplan <input> <out> a coloured floor plan with legend, north arrow, scale (prod_art.py;
                                   rooms.txt, GAP, DPI)
+  prod-ai feed    <input> <out>   many versions of a design from feed.csv (prod_feed.py; ADS=1, and
+                                  the layout settings as defaults)
   prod-ai menu    <input> <out>   a restaurant or cafe menu from menu.txt: A4 with the print-shop
                                   files, and 4:5 and 9:16 pages to post (prod_menu.py; THEME,
                                   ACCENT, COLUMNS, PAPER)
@@ -1779,6 +1781,7 @@ TOOLS = {
     "charsheet": lambda src, out: __import__("prod_art").charsheet(src, out),
     "comicpage": lambda src, out: __import__("prod_art").comicpage(src, out),
     "floorplan": lambda src, out: __import__("prod_art").floorplan(src, out),
+    "feed": lambda src, out: __import__("prod_feed").feed(src, out),
     "menu": lambda src, out: __import__("prod_menu").menu(src, out),
     "infographic": lambda src, out: __import__("prod_infographic").infographic(
         src, out

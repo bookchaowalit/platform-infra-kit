@@ -297,6 +297,8 @@ design tokens and a style guide from the brand kit, grey wireframes with a click
 `prod ai charsheet|comicpage|floorplan <project>` are illustration, comics and architecture (free, CPU): a
 character reference sheet, printed comic or manga pages with Thai bubbles from the webtoon script with `page:`
 lines, and a coloured floor plan with names, areas, legend, north arrow and scale bar from `rooms.txt`.
+`prod ai feed <project> [ADS=1]` makes many versions of one design (posts, stories, banners, HTML5 ads) from a `feed.csv`,
+one row per version: picture, headline, price, button, size, style, colour, link.
 `prod ai menu <project> [THEME=light|dark]` makes a restaurant or cafe menu from a pushed `menu.txt` (`section ...`,
 `- name | price | description ★`, `note:`; free, CPU): A4 with the print-shop files, 4:5 posts and 9:16 stories.
 `prod ai infographic <project> [ASPECT=4:5|9:16|1:1|A4]` makes an infographic from each pushed `.txt` outline (`#` title,
