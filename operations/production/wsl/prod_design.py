@@ -835,13 +835,18 @@ def catalog(src, out):
                         )
                     else:
                         missing.append(it["image"])
+                price_w = (
+                    T.face(mm(4.6), True).width(it["price"]) + mm(3)
+                    if it["price"]
+                    else 0
+                )
                 ty = T.block(
                     d,
                     x,
                     y + ph + mm(2.5),
                     it["name"],
                     mm(4.6),
-                    cellw - mm(22),
+                    max(cellw * 0.35, cellw - price_w),
                     dark,
                     bold=True,
                     most=2,
@@ -1177,9 +1182,11 @@ def stationery(src, out):
         doc.add_paragraph("")
         doc.save(out / "letterhead.docx")
     # email signature: inline styles only (mail programs drop style sheets)
+    from html import escape as esc
+
     c = hex_of(accent)
     rows = "".join(
-        f"<div>{v}</div>"
+        f"<div>{esc(v)}</div>"
         for v in (
             person.get("phone"),
             person.get("email"),
@@ -1190,9 +1197,9 @@ def stationery(src, out):
     )
     html = (f'<table cellpadding="0" cellspacing="0" style="font-family:Arial,sans-serif;font-size:13px;color:#333">'
             f'<tr><td style="border-left:4px solid {c};padding-left:12px">'
-            f'<div style="font-size:16px;font-weight:bold;color:#111">{person.get("name", "")}</div>'
-            f'<div style="color:{c}">{person.get("role", "")}</div>'
-            f'<div style="font-weight:bold;margin-top:6px">{company}</div>{rows}</td></tr></table>\n')  # fmt: skip
+            f'<div style="font-size:16px;font-weight:bold;color:#111">{esc(person.get("name", ""))}</div>'
+            f'<div style="color:{c}">{esc(person.get("role", ""))}</div>'
+            f'<div style="font-weight:bold;margin-top:6px">{esc(company)}</div>{rows}</td></tr></table>\n')  # fmt: skip
     (out / "signature.html").write_text(html, encoding="utf-8")
     sheet([lh, env], out / "stationery_sheet.jpg")
     word = (

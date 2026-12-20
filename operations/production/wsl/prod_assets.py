@@ -391,7 +391,7 @@ def iconset(src, out):
     )
     for s in ICON_SIZES["android"]:
         square_icon(logo, s, bg, pad).save(icons / f"android-{s}.png")
-    square_icon(logo, 512, solid, 0.17 + pad * 0.5).save(
+    square_icon(logo, 512, solid, 0.22 + pad * 0.5).save(
         icons / "maskable-512.png"
     )  # inside the safe circle
     for s in ICON_SIZES["ios"]:
@@ -422,7 +422,7 @@ def iconset(src, out):
     shown = [
         square_icon(logo, 256, bg, pad),
         square_icon(logo, 256, solid, pad),
-        square_icon(logo, 256, solid, 0.17 + pad * 0.5),
+        square_icon(logo, 256, solid, 0.22 + pad * 0.5),
     ]
     canvas = Image.new("RGB", (256 * 3 + 80, 296), (210, 210, 214))
     for i, im in enumerate(shown):
@@ -524,7 +524,9 @@ def pattern(src, out):
                 x, y = round(cx + dx - im.width / 2), round(cy + dy - im.height / 2)
                 if -im.width < x < T and -im.height < y < T:
                     layer = Image.new("RGBA", (T, T), (0, 0, 0, 0))
-                    layer.paste(im, (x, y), im)
+                    layer.paste(
+                        im, (x, y)
+                    )  # copied as it is: its own transparency kept once
                     tile.alpha_composite(layer)
 
     size = T * scale
@@ -554,7 +556,8 @@ def pattern(src, out):
         tile.paste(top, (0, 0))
         tile.paste(ImageOps.flip(top), (0, T // 2))
     else:
-        n = max(1, round(1 / scale / 1.4))
+        n = max(2, round(1 / scale / 1.4))
+        n += n % 2  # an even count: the half step lines up again where the tile repeats
         step = T / n
         k = 0
         for i in range(n):
@@ -607,7 +610,7 @@ def signage(src, out):
 
     SIGN=rollup   one or more, comma-separated: rollup (85x200 cm), xstand (60x160),
                   banner (300x100, vinyl), aframe (A1), poster (A2), window (60x90),
-                  tabletent (10x21 cm, both sides the same), shelf (10x7 cm, shelf talker)
+                  tabletent (10x15 cm a side, printed 10x30 and folded), shelf (10x7 cm, shelf talker)
     TITLE, SUB, PRICE, CTA, INFO, STYLE: as prod ai layout
     Output per sign: <name>_<sign>.jpg (the design) and print/<name>_<sign>_print.pdf (CMYK,
     3 mm bleed, crop marks), and signage.txt (sizes and dpi)."""
@@ -670,6 +673,7 @@ def signage(src, out):
                 "FIT": "mirror",
                 "BLEED": "3",
                 "DPI": str(max(150, dpi)),
+                "ONLY": "",  # the designs made above, whatever ONLY picked
             }
             old = {k: os.environ.get(k) for k in env}
             os.environ.update(env)
@@ -682,7 +686,11 @@ def signage(src, out):
                         os.environ.pop(k, None)
                     else:
                         os.environ[k] = v
-        rows.append(f"{sign}\t{wmm / 10:g}x{hmm / 10:g} cm\t{dpi}\t{wpx}x{hpx}")
+        sheet_h = hmm * (2 if sign == "tabletent" else 1)
+        folded = ", folded in two" if sign == "tabletent" else ""
+        rows.append(
+            f"{sign}\t{wmm / 10:g}x{sheet_h / 10:g} cm{folded}\t{dpi}\t{wpx}x{hpx}"
+        )
     (out / "signage.txt").write_text("\n".join(rows) + "\n", encoding="utf-8")
     print(
         f"signage: {', '.join(names)} -> <name>_<sign>.jpg, print/ in {time.time() - t0:.0f}s",
@@ -937,9 +945,9 @@ def restorephoto(src, out):
         mask = scratches(cv2, np, gray, strength)
         filled = cv2.inpaint(img, mask, 5, cv2.INPAINT_TELEA)
         spread = img.max(axis=2).astype(int) - img.min(axis=2).astype(int)
-        mono = (
-            float(spread.mean()) < 6
-        )  # black and white: the three channels nearly equal
+        # black and white: nearly every pixel has three equal channels (a little colour, as on a
+        # hand-tinted photo, counts as colour)
+        mono = float(np.percentile(spread, 99)) < 12
         res = cv2.fastNlMeansDenoisingColored(filled, None, 4, 4, 7, 21)
         if colour and not mono:
             res = gray_world(res, 0.8)
