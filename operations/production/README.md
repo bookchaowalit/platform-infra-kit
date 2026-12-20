@@ -114,6 +114,8 @@ prod storage                        # space used on WSL, in R2 and on the Mac
 prod clean [frames|local|inbox|versions|mac] [--days N] [--keep N] [--yes]
                                     # list what can go; deletes only with --yes (see below)
 prod restore <job>                  # copy a cleaned job (or its frames) back to WSL from R2
+prod polish <project>[/<shot>[/vNNN]] # Gemini (agy, this Mac) rewrites the Thai post text of a posttext
+                                    # job; numbers, links, hashtags, @names kept; new version
 prod post <project|social job> [--to ig,tiktok,fb,yt] [--caption TEXT|--caption-file FILE|--posttext JOB]
           [--title TEXT] [--thumb N] [--at 'YYYY-MM-DD HH:MM'|--now] [--private] [--ai] [--file STEM]
           [--carousel A,B,...|all] [--story] [--yes]
