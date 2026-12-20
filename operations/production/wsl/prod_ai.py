@@ -175,6 +175,11 @@
                                   CTA, URL, SIZES)
   prod-ai story   <input> <out>   an interactive story page from story.txt (prod_web.py)
   prod-ai arview  <input> <out>   an AR web page per 3D model (prod_web.py; TITLE, TEXT, LINK, POSTER)
+  prod-ai charsheet <input> <out> a character reference sheet (prod_art.py; character.txt: name, height, notes)
+  prod-ai comicpage <input> <out> printed comic pages with Thai bubbles (prod_art.py; SIZE, GUTTER,
+                                  FONT, LETTERS, RTL)
+  prod-ai floorplan <input> <out> a coloured floor plan with legend, north arrow, scale (prod_art.py;
+                                  rooms.txt, GAP, DPI)
   prod-ai menu    <input> <out>   a restaurant or cafe menu from menu.txt: A4 with the print-shop
                                   files, and 4:5 and 9:16 pages to post (prod_menu.py; THEME,
                                   ACCENT, COLUMNS, PAPER)
@@ -1771,6 +1776,9 @@ TOOLS = {
     "htmlad": lambda src, out: __import__("prod_web").htmlad(src, out),
     "story": lambda src, out: __import__("prod_web").story(src, out),
     "arview": lambda src, out: __import__("prod_web").arview(src, out),
+    "charsheet": lambda src, out: __import__("prod_art").charsheet(src, out),
+    "comicpage": lambda src, out: __import__("prod_art").comicpage(src, out),
+    "floorplan": lambda src, out: __import__("prod_art").floorplan(src, out),
     "menu": lambda src, out: __import__("prod_menu").menu(src, out),
     "infographic": lambda src, out: __import__("prod_infographic").infographic(
         src, out
