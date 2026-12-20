@@ -188,7 +188,9 @@ def loudness_track(path, fps, frames):
             for i in range(frames)
         ]
     )
-    top = np.percentile(rms, 95) or 1.0
+    top = float(np.percentile(rms, 95))
+    if top < 1e-4:  # silence: the mouth stays shut
+        return np.zeros(frames)
     return np.clip(rms / top, 0, 1)
 
 
@@ -274,7 +276,7 @@ def character2d(src, out):
         while cur:
             if cur in seen:
                 fail(
-                    f"rig.txt: {k} and {cur} are each other's parents; one of them must be the root"
+                    f"rig.txt: the parents go round in a circle through {k} and {cur}; one part must have no parent (usually body)"
                 )
             seen.add(cur)
             cur = parents.get(cur)

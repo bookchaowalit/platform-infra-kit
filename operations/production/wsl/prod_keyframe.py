@@ -675,7 +675,8 @@ def logomotion(src, out):
             doc["bg"] = bg
             stem = f"logo_{st}"
             render(doc, work, out, stem, fonts)
-            write_lottie(doc, work, out, stem, fonts)
+            if st != "wipe":  # a wipe is a mask, not carried in the Lottie export
+                write_lottie(doc, work, out, stem, fonts)
             run("-i", out / f"{stem}_alpha.mov", "-vf",
                 f"fps=15,scale={min(640, W)}:-2:flags=lanczos,split[a][b];[a]palettegen=reserve_transparent=1[p];[b][p]paletteuse",
                 out / f"{stem}.gif")  # fmt: skip
@@ -714,6 +715,10 @@ def lottie(src, out):
     style = os.environ.get("STYLE", "pop").strip().lower() or "pop"
     if style not in STYLES:
         fail(f"STYLE must be one of {', '.join(STYLES)}")
+    if style == "wipe":
+        fail(
+            "lottie: STYLE=wipe needs a mask, which this Lottie export does not write; use pop, slide, spin, drop or fade"
+        )
     from PIL import Image
 
     with tempfile.TemporaryDirectory() as tmp, Image.open(project / "logo.png") as im:
@@ -812,13 +817,16 @@ def kinetictext(src, out):
         from prod_audiofx import duration
 
         length = max(2.0, duration(audio))
-        wps = count / max(0.5, length - 0.6 * len(marked) - 1.0)
+        wps = count / max(
+            0.5, length - 0.3 - 0.85 * len(marked) - 0.5
+        )  # starts, line ends and gaps
     size = round(min(W, H) * (0.11 if style == "stack" else 0.085))
     face = fonts.face(size, True)
     text = ["HEADER"]  # the length is known once every line is placed
     t = 0.3
-    stack_y = []
+    starts, homes = [], {}
     for li, row in enumerate(marked):
+        starts.append(t)
         words = [w for w, _m in row]
         pos = word_layout(words, face, W * 0.84, size * 0.25)
         nlines = pos[-1][0] + 1 if pos else 1
@@ -832,6 +840,7 @@ def kinetictext(src, out):
             text.append(f'layer {name} = text "{w}" size={size} color={colour_} bold')
             cx = (W - widths[ln]) / 2 + x + face.width(w) / 2
             cy = top + ln * size * 1.25
+            homes[name] = (li, cy)
             if style == "pop":
                 text += [f"0 {name} x={cx:.0f} y={cy:.0f} scale=0 opacity=0", f"{t:.2f} {name} scale=0 opacity=0",
                          f"{t + 0.18:.2f} {name} scale=1.15 opacity=1 ease=out", f"{t + 0.3:.2f} {name} scale=1 ease=inout"]  # fmt: skip
@@ -845,13 +854,7 @@ def kinetictext(src, out):
         end = t + 0.6
         names = [f"w{li}_{k}" for k in range(len(row))]
         if style == "stack":
-            stack_y.append(names)
-            if li + 1 < len(marked):  # this line rises and dims when the next one comes
-                for nm in names:
-                    text += [
-                        f"{end - 0.05:.2f} {nm} opacity=1",
-                        f"{end + 0.3:.2f} {nm} y=-=0 opacity=0.35 ease=out",
-                    ]
+            pass  # the climbing is keyed below, once every line's start is known
         elif li + 1 < len(marked):
             for nm in names:
                 text += [
@@ -860,10 +863,16 @@ def kinetictext(src, out):
                 ]
         t = end + 0.25
     length = max(length if audio is not None else 0.0, t + 0.5)
-    text[0] = f"size {W}x{H} fps 30 length {length:.2f} bg {bg}"
+    text[0] = f'size {W}x{H} fps 30 length {length:.2f} bg "{bg}"'
+    if style == "stack":  # when line j comes, every older line climbs to j - i steps up
+        step = size * 1.6
+        for name, (li, cy) in homes.items():
+            for j in range(li + 1, len(marked)):
+                up = j - li
+                fade = 0.35 if up < 3 else 0.0
+                text += [f"{starts[j] - 0.05:.2f} {name} y={cy - step * (up - 1):.0f}",
+                         f"{starts[j] + 0.3:.2f} {name} y={cy - step * up:.0f} opacity={fade} ease=out"]  # fmt: skip
     script = "\n".join(text) + "\n"
-    if style == "stack":  # each finished line moves up by a line height per later line
-        script = stack_shift(script, stack_y, size * 1.6)
     try:
         doc = parse(script)
     except ValueError as e:
@@ -872,28 +881,6 @@ def kinetictext(src, out):
     n = render(doc, project, out, "kinetic", fonts, audio)
     print(f"kinetictext: {count} words in {len(marked)} line(s), {style}, {n / 30:.1f}s -> kinetic.mp4, kinetic_alpha.mov "
           f"in {time.time() - t0:.0f}s", flush=True)  # fmt: skip
-
-
-def stack_shift(script, groups, step):
-    """Replace the y=-=0 placeholders: a line that is k lines old sits k * step higher."""
-    lines = script.splitlines()
-    ys = {}
-    for ln in lines:
-        m = re.match(r"0 (w\d+_\d+) x=\S+ y=(\S+)", ln)
-        if m:
-            ys[m.group(1)] = float(m.group(2))
-    out = []
-    for ln in lines:
-        m = re.match(r"(\S+) (w(\d+)_\d+) y=-=0 (.*)", ln)
-        if m:
-            name, li = m.group(2), int(m.group(3))
-            older = len(groups) - 1 - li
-            out.append(
-                f"{m.group(1)} {name} y={ys[name] - step * max(1, older):.0f} {m.group(4)}"
-            )
-        else:
-            out.append(ln)
-    return "\n".join(out) + "\n"
 
 
 # ---------- explainer ----------
@@ -987,9 +974,12 @@ def explainer(src, out):
 
         total = duration(narration) + 0.5
         k = total / sum(durations)
-        durations = [d * k for d in durations]
+        least = [1.2 + 0.5 * len(sc[3]) for sc in scenes]
+        durations = [
+            max(d * k, m) for d, m in zip(durations, least)
+        ]  # the video may run past the voice
     wide = W > H
-    lines = [f"size {W}x{H} fps 30 length {sum(durations):.2f} bg {bg}"]
+    lines = [f'size {W}x{H} fps 30 length {sum(durations):.2f} bg "{bg}"']
     t = 0.0
     u = min(W, H)
     for i, ((_s, head, pic, points), d) in enumerate(zip(scenes, durations)):
