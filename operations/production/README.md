@@ -3617,6 +3617,22 @@ reviewer's decision, seen by prod-comments), `post` and `unpost` (a part publish
 scheduled one cancelled), `clean` (files deleted with `--yes`, how many and how much) and
 `project` (a project added or changed).
 
+`prod qa <job|project>` is the check before delivery, in three kinds, and one verdict (READY, NEEDS A
+LOOK, BLOCKED; exit 1 when blocked):
+
+- automated: every file against the platforms' rules (as `prod qc`), the measured parts of its
+  `prod score` (sharpness, sound, format), the models whose licence needs checking (`prod rights`)
+- AI-assisted: the AI parts of its score (how it looks, framing, whether it follows the brief or
+  script) and their notes; "not scored yet" when `prod score` has not run
+- human: the client's decision on the review link (`prod share`, `prod comments`): approved,
+  changes asked, or waiting
+
+and it lists what to confirm before delivery (the files and voices are yours to use, the music).
+
+`prod insights [--days 90]` groups the published posts' scores (`prod post`'s, 50 = your usual)
+by platform, day of the week, time of day and the tool that made them, and names the groups that
+did best and worst when each has 3 posts or more and they are 10 points apart.
+
 `prod models [--unused DAYS]` lists the models the tools use with their licences (! = check
 before paid work) and the space each model folder takes on WSL with when it was last used;
 `--unused 60` names the ones not used for 60 days (a tool downloads its model again when it

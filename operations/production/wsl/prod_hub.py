@@ -455,3 +455,311 @@ def models_cli(argv):
                 print(f"  {human(s):>9}  {n}")
         else:
             print(f"\nevery model folder was used in the last {a.unused} days")
+
+
+# ---------- qa: the checks before delivery, in three kinds ----------
+
+AI_PARTS = {"quality", "framing", "brief", "speech", "script", "follows"}
+
+
+def qa_job(folder, renders=None):
+    """One job's gate: automated checks (files, measured score parts, licences), AI-assisted
+    parts of its score, and the human decision on its review link; a verdict from all three."""
+    import prod_qc
+    import prod_rights
+
+    renders = pathlib.Path(renders or ROOT / "renders")
+    job = str(folder.relative_to(renders))
+    auto, ai, human = [], [], []
+    files = [f for f in prod_qc.files_in(folder) if not f.name.startswith("_")]
+    fails = warns = 0
+    for f in files:
+        try:
+            info = prod_qc.measured(f)
+        except Exception:  # noqa: BLE001 - a damaged file is a finding, not a crash
+            auto.append(("FAIL", f"{f.name}: cannot be read"))
+            fails += 1
+            continue
+        tall_picture = f.suffix.lower() not in prod_qc.VIDEO and info.get(
+            "h", 0
+        ) > info.get("w", 1)
+        for level, _where, text in prod_qc.judge(
+            f, info, prod_qc.platforms_for(f, info)
+        ):
+            if tall_picture and "takes shapes from 4:5" in text:
+                continue  # a 9:16 picture is a Story (prod post --story), not a feed post
+            fails += level == "FAIL"
+            warns += level == "WARN"
+            if (
+                level == "FAIL" or warns <= 6
+            ):  # every FAIL, and the first WARNs with what they say
+                auto.append((level, f"{f.name}: {text}"))
+    auto.insert(
+        0,
+        (
+            "OK" if not fails else "FAIL",
+            f"{len(files)} file(s) checked for the platforms: {fails} FAIL, {warns} WARN",
+        ),
+    )
+    rights = prod_rights.report(folder, renders)
+    flagged = [m for m in rights["made_with"] if m["licence"].startswith("!")]
+    for m in flagged:
+        auto.append(("WARN", f"licence to check: {m['model']} ({m['tool']})"))
+    if not flagged:
+        auto.append(("OK", "no model with a licence to check"))
+    score_file = folder / "_score.json"
+    if score_file.is_file():
+        s = json.loads(score_file.read_text(encoding="utf-8"))
+        measured, judged = [], []
+        for row in s.get("files", []):
+            for k, v in (row.get("parts") or {}).items():
+                (judged if k in AI_PARTS else measured).append((row["file"], k, v))
+        low = [(f, k, v) for f, k, v in measured if v is not None and v < 2.5]
+        auto.append(
+            (
+                "WARN" if low else "OK",
+                "measured: "
+                + (
+                    ", ".join(f"{f} {k} {v:.1f}/5" for f, k, v in low[:4])
+                    or "sharpness, sound and format all fine"
+                ),
+            )
+        )
+        weak = [(f, k, v) for f, k, v in judged if v is not None and v < 2.5]
+        total = s.get("score")
+        if total is None:
+            ai.append(
+                (
+                    "WARN",
+                    "no score could be made for these files: look at them yourself",
+                )
+            )
+        else:
+            ai.append(("WARN" if weak or total < 50 else "OK",
+                       f"prod score {total}/100" + (" (with the AI look)" if s.get("ai") else " (measured only)")))  # fmt: skip
+        looked = {f for f, _k, v in judged if v is not None}
+        unseen = [r["file"] for r in s.get("files", []) if r.get("kind") in ("picture", "video")
+                  and r["file"] not in looked]  # fmt: skip
+        if unseen:  # every picture and video needs the AI look, not just one of them
+            ai.append(("WARN", (f"no AI look for {', '.join(unseen[:4])}"
+                       f"{' ...' if len(unseen) > 4 else ''} (prod score {job} when the GPU is free), or look yourself")))  # fmt: skip
+        for f, k, v in weak[:4]:
+            ai.append(("WARN", f"{f}: {k} {v:.1f}/5"))
+        for row in s.get("files", []):
+            for note in (row.get("notes") or [])[:2]:
+                ai.append(("NOTE", f"{row['file']}: {note}"))
+    else:
+        ai.append(("WARN", f"not scored yet: prod score {job}"))
+    shot = re.sub(r"/v\d+$", "", job)
+
+    def made_at(v):
+        stamp = v / "_job.env" if (v / "_job.env").exists() else v
+        return dt.datetime.fromtimestamp(stamp.stat().st_mtime).astimezone()
+
+    versions = (
+        {v: made_at(v) for v in folder.parent.glob("v[0-9]*") if v.is_dir()}
+        if shot != job
+        else {}
+    )
+
+    def about_this(e):
+        name = str(e.get("job", "")).rstrip("/")
+        if name == job:
+            return True  # this very version
+        if shot == job or name != shot:
+            return False
+        # the shot named without a version meant its newest version at that moment
+        at = dt.datetime.fromisoformat(e["at"]) + dt.timedelta(
+            seconds=1
+        )  # the log keeps whole seconds
+        then = [v for v, t in versions.items() if t <= at]
+        return bool(then) and max(then, key=lambda v: versions[v]) == folder
+
+    events = read_audit()
+    decisions = [
+        e for e in events if e.get("event") in ("approve", "changes") and about_this(e)
+    ]
+    shared = [e for e in events if e.get("event") == "share" and about_this(e)]
+    page = (
+        folder / "_comments.txt"
+    )  # prod comments keeps the latest status in the job folder
+    status = (
+        next(
+            (
+                ln
+                for ln in page.read_text(encoding="utf-8").splitlines()
+                if ln.startswith("status:")
+            ),
+            "",
+        )
+        if page.is_file()
+        else ""
+    )
+    if not decisions and ("APPROVED" in status or "CHANGES" in status):
+        human.append(
+            ("OK" if "APPROVED" in status else "FAIL", status.replace("status: ", ""))
+        )
+    elif decisions:
+        last = decisions[-1]
+        human.append(("OK" if last["event"] == "approve" else "FAIL",
+                      f"{'approved' if last['event'] == 'approve' else 'changes asked'} by {last.get('by', '?')} {last['at'][:10]}: {last.get('text', '')[:80]}"))  # fmt: skip
+    elif shared:
+        human.append(
+            (
+                "WARN",
+                f"shared {shared[-1]['at'][:10]}, no decision yet (prod comments {job})",
+            )
+        )
+    else:
+        human.append(("WARN", f"not shown to the client yet (prod share {job})"))
+    levels = [lv for lv, _t in auto + ai + human]
+    verdict = (
+        "BLOCKED"
+        if "FAIL" in levels
+        else ("NEEDS A LOOK" if "WARN" in levels else "READY")
+    )
+    return {
+        "job": job,
+        "verdict": verdict,
+        "automated": auto,
+        "ai_assisted": ai,
+        "human": human,
+        "confirm": rights["confirm"],
+    }
+
+
+def qa_cli(argv):
+    import prod_rights
+
+    ap = argparse.ArgumentParser(
+        prog="prod-ai qa",
+        description="the checks before delivery: automated, AI-assisted, human",
+    )
+    ap.add_argument("job")
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    reports = [qa_job(f) for f in prod_rights.job_folder(a.job)]
+    if not reports:
+        fail(f"no job {a.job}")
+    if a.json:
+        print(json.dumps(reports, ensure_ascii=False, indent=1))
+        sys.exit(1 if any(r["verdict"] == "BLOCKED" for r in reports) else 0)
+    for r in reports:
+        print(f"{r['job']}: {r['verdict']}")
+        for key, label in (
+            ("automated", "automated checks"),
+            ("ai_assisted", "AI-assisted"),
+            ("human", "human approval"),
+        ):
+            print(f"  {label}:")
+            for level, text in r[key]:
+                print(f"    {level:<5} {text}")
+        print("  confirm before delivery:")
+        for c in r["confirm"]:
+            print(f"    - {c}")
+    if any(r["verdict"] == "BLOCKED" for r in reports):
+        sys.exit(1)
+
+
+# ---------- insights: what has worked in the posts ----------
+
+
+def daypart(hour):
+    if hour < 6 or hour >= 20:
+        return "night (20-6)"
+    return (
+        "morning (6-11)"
+        if hour < 11
+        else "midday (11-15)"
+        if hour < 15
+        else "evening (15-20)"
+    )
+
+
+def tool_of(job, root=None):
+    """The tool or factory that made a job: from its score, else its _job.env."""
+    folder = pathlib.Path(root or ROOT) / "renders" / str(job or "")
+    try:
+        tool = json.loads((folder / "_score.json").read_text(encoding="utf-8")).get(
+            "tool"
+        )
+        if tool:
+            return tool
+    except (OSError, ValueError):
+        pass
+    try:
+        lines = (folder / "_job.env").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return "unknown"
+    # _job.env: setting=TOOL=tts, setting=FACTORY=ad (and plain KEY=value lines)
+    env = dict(
+        x.removeprefix("setting=").split("=", 1)
+        for x in lines
+        if "=" in x.removeprefix("setting=")
+    )
+    return env.get("FACTORY") or env.get("TOOL") or "unknown"
+
+
+def insights(days=90, posts=None, root=None, now=None):
+    """Scored post parts grouped by platform, day of the week, time of day and the tool that made
+    them: the groups that did best and worst, with enough posts to say so."""
+    import statistics
+
+    import prod_post_score as pps
+
+    now = now or dt.datetime.now().astimezone()
+    rows = [r for r in pps.post_rows(posts if posts is not None else pps.read_posts(), root)
+            if pps.when(r["done"]) and pps.when(r["done"]) >= now - dt.timedelta(days=days)]  # fmt: skip
+    scored = [r for r in rows if r["score"] is not None]
+    out = {"posts": len(rows), "scored": len(scored), "groups": {}, "tips": []}
+    keys = {
+        "platform": lambda r: r["platform"],
+        "weekday": lambda r: pps.when(r["done"]).astimezone().strftime("%A"),
+        "time of day": lambda r: daypart(pps.when(r["done"]).astimezone().hour),
+        "made with": lambda r: tool_of(r["job"], root),
+    }
+    for name, key in keys.items():
+        groups = {}
+        for r in scored:
+            groups.setdefault(key(r), []).append(r["score"])
+        out["groups"][name] = sorted(
+            ((g, len(v), round(statistics.median(v))) for g, v in groups.items()),
+            key=lambda x: -x[2],
+        )
+        solid = [g for g in out["groups"][name] if g[1] >= 3]
+        if len(solid) >= 2 and solid[0][2] - solid[-1][2] >= 10:
+            out["tips"].append(f"{name}: {solid[0][0]} does best (median {solid[0][2]}, {solid[0][1]} posts), "
+                               f"{solid[-1][0]} worst ({solid[-1][2]}, {solid[-1][1]} posts)")  # fmt: skip
+    if rows:  # posts (not their platform parts) over the whole window asked for
+        out["per_week"] = round(len({r["id"] for r in rows}) / days * 7, 1)
+    return out
+
+
+def insights_cli(argv):
+    ap = argparse.ArgumentParser(
+        prog="prod-ai insights", description="what has worked in the posts"
+    )
+    ap.add_argument("--days", type=int, default=90)
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    info = insights(a.days)
+    if a.json:
+        print(json.dumps(info, ensure_ascii=False, indent=1))
+        return
+    print(f"last {a.days} days: {info['posts']} published post parts, {info['scored']} with a score"
+          + (f", about {info['per_week']} posts a week" if info.get("per_week") else ""))  # fmt: skip
+    if info["scored"] < 6:
+        print("too few scored posts to compare yet (a post is scored about 2 days after it goes out, "
+              "against at least 3 earlier ones on its platform); keep posting and look again")  # fmt: skip
+        return
+    for name, groups in info["groups"].items():
+        print(f"\n{name} (median score, 50 = your usual):")
+        for g, n, med in groups:
+            print(f"  {med:>3}  {g}  ({n} post{'s' if n != 1 else ''})")
+    print(
+        "\nwhat stands out:"
+        if info["tips"]
+        else "\nno group stands out yet (3 posts or more, 10 points apart)"
+    )
+    for t in info["tips"]:
+        print(f"  - {t}")

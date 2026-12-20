@@ -17,6 +17,8 @@
 #                                                      their jobs, cost, shares, approvals (prod_hub.py)
 #   prod-ai audit [--days 30] [--kind K] [--json]     what was shared, approved, posted, deleted, changed
 #   prod-ai models [--unused DAYS] [--json]           the models the tools use (licences) and on disk
+#   prod-ai qa <job|project> [--json]                 before delivery: automated checks, AI-assisted, human approval
+#   prod-ai insights [--days 90] [--json]             what has worked in the posts (platform, day, time, tool)
 #   prod-ai bench [ONLY=a,b] [AI=1] [KEEP=1] | history [CASE]
 #                                                      the same made-up work through tools and factories,
 #                                                      scored and compared with the last run (prod_bench.py)

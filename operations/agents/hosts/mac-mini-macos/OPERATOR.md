@@ -355,7 +355,9 @@ scores, how the posts did; `--cost` adds the internal cost, not for the client) 
 cloud tools, in baht; estimates); `prod project add|set|list|show` keeps each client job's record (client, due date,
 price, status; `show` adds its jobs, cost, shares, approvals and posts), `prod audit [--days 30]` lists what
 was shared, approved, posted, deleted or changed, `prod models [--unused 60]` the models with their licences
-and the space they take; `prod bench [AI=1]` runs the same made-up work through 7 tools
+and the space they take; `prod qa <job|project>` checks a job before delivery (automated, AI-assisted,
+the client's approval: READY, NEEDS A LOOK or BLOCKED); `prod insights` shows which platform, day, time and
+tool did best in the posts; `prod bench [AI=1]` runs the same made-up work through 7 tools
 and 2 factories, scores it and names any case that got worse or slower than last time (run it after a tool
 change; `prod bench history`); `prod selftest` runs the quick tools
 on small made-up files and checks the GPU libraries (about 2 min, ok or FAIL each).

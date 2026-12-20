@@ -110,6 +110,83 @@ class Hub(unittest.TestCase):
         self.assertEqual(len(h.read_audit(60)), 2)
         self.assertEqual(len(h.read_audit(60, "post")), 1)
 
+    def test_qa_verdicts(self):
+        from PIL import Image
+
+        h = self.hub
+        job = self.base / "art/renders/acme/poster/v001"
+        job.mkdir(parents=True)
+        (job / "_job.env").write_text("TOOL=layout\n")
+        Image.new("RGB", (1080, 1350), "white").save(job / "poster_4x5.jpg")
+        r = h.qa_job(job, self.base / "art/renders")
+        self.assertEqual(
+            r["verdict"], "NEEDS A LOOK"
+        )  # not scored, not shown to the client
+        self.assertTrue(any("not scored" in t for _l, t in r["ai_assisted"]))
+        h.audit("approve", job="acme/poster/v001", by="client", text="ok")
+        score = {
+            "score": 80,
+            "ai": True,
+            "files": [{"file": "poster_4x5.jpg", "parts": {"tech": 5, "quality": 4}}],
+        }
+        (job / "_score.json").write_text(json.dumps(score))
+        self.assertEqual(h.qa_job(job, self.base / "art/renders")["verdict"], "READY")
+        h.audit("changes", job="acme/poster/v001", by="client", text="bigger logo")
+        self.assertEqual(h.qa_job(job, self.base / "art/renders")["verdict"], "BLOCKED")
+        newer = (
+            self.base / "art/renders/acme/poster/v002"
+        )  # a new version starts without a decision
+        newer.mkdir()
+        (newer / "_job.env").write_text("TOOL=layout\n")
+        r2 = h.qa_job(newer, self.base / "art/renders")
+        self.assertTrue(any("not shown" in t for _l, t in r2["human"]))
+        os.utime(job / "_job.env", (0, 0))  # v001 made long ago, v002 now
+        h.audit(
+            "approve", job="acme/poster", by="client"
+        )  # the shot: its newest version then, v002
+        root = self.base / "art/renders"
+        self.assertTrue(
+            any("approved" in t for _l, t in h.qa_job(newer, root)["human"])
+        )
+        self.assertFalse(any("approved" in t for _l, t in h.qa_job(job, root)["human"]))
+
+    def test_insights_with_no_posts(self):
+        h = self.hub
+        info = h.insights(30, posts=[])
+        self.assertEqual((info["posts"], info["scored"], info["tips"]), (0, 0, []))
+        self.assertEqual(h.daypart(8), "morning (6-11)")
+        self.assertEqual(h.daypart(23), "night (20-6)")
+        self.assertEqual(h.daypart(3), "night (20-6)")
+        self.assertEqual(h.daypart(12), "midday (11-15)")
+        job = self.base / "art/renders/x/y/v001"
+        job.mkdir(parents=True)
+        (job / "_job.env").write_text(
+            "name=x/y\nsetting=TOOL=layout\nsetting=FACTORY=ad\n"
+        )
+        self.assertEqual(h.tool_of("x/y/v001", self.base / "art"), "ad")
+
+    def test_qa_reads_the_comments_page_and_every_file_needs_a_look(self):
+        h = self.hub
+        root = self.base / "art/renders"
+        job = root / "shop/banner"
+        job.mkdir(parents=True)
+        (job / "_job.env").write_text("setting=TOOL=layout\n")
+        (job / "_comments.txt").write_text(
+            "Comments on shop/banner (1)\nstatus: ✏️ CHANGES REQUESTED by A 2026-12-01 10:00 (#1)\n"
+        )
+        score = {
+            "score": 70,
+            "ai": True,
+            "files": [
+                {"file": "a.jpg", "kind": "picture", "parts": {"quality": 4}},
+                {"file": "b.jpg", "kind": "picture", "parts": {"tech": 5}},
+            ],
+        }
+        (job / "_score.json").write_text(json.dumps(score))
+        r = h.qa_job(job, root)
+        self.assertEqual(r["verdict"], "BLOCKED")
+        self.assertTrue(any("b.jpg" in t for _l, t in r["ai_assisted"]))
+
     def test_models_on_disk(self):
         h = self.hub
         m = self.base / "models"
