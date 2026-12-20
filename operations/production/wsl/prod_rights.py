@@ -40,6 +40,7 @@ FONT = (
     "SIL Open Font License 1.1 (Kanit); the kit's font: its own licence",
 )
 FAL = ("a model on fal.ai (paid)", "the model's terms on fal.ai")
+NOTO = ("Noto Serif Thai and Noto Sans Thai fonts", "SIL Open Font License 1.1")
 TTS = (
     "F5-TTS-THAI (Thai voice)",
     (
@@ -95,6 +96,10 @@ MODELS = {
     "menu": [FONT],
     "sticker": [("BiRefNet (cut-out)", "MIT"), ("Mali, Itim, Sarabun and Kanit fonts (Google Fonts)", "SIL Open Font License 1.1")],
     "i2v": [FAL], "lipsync": [FAL],
+    "ebook": [NOTO, FONT], "magazine": [NOTO, FONT], "worksheet": [NOTO, FONT], "chart": [FONT],
+    "tokens": [FONT], "htmlad": [FONT], "charsheet": [FONT], "floorplan": [FONT],
+    "comicpage": [("Mali, Itim, Sarabun and Kanit fonts (Google Fonts)", "SIL Open Font License 1.1")],
+    "arview": [("model-viewer 3.5 (Google, loaded from jsDelivr)", "Apache-2.0")],
 }  # fmt: skip
 
 

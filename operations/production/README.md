@@ -3582,6 +3582,31 @@ your rates in `~/.config/prod/cost.json` on WSL, e.g. `{"kwh_thb": 4.2,
 "gpu_w": 280}` (keys `kwh_thb`, `gpu_w`, `cpu_w`, `usd_thb`), to match the bill.
 Put the cost of a job next to its price when quoting.
 
+### Projects, the audit log and the models
+
+`prod project` keeps each client job's record on WSL (`~/.local/state/prod/projects.json`):
+
+```
+prod project add acme --client "ร้าน ACME" --due 2027-01-31 --price 15000
+prod project set acme status=review          # brief, production, review, delivered, paid, cancelled
+prod project list                            # open ones, the nearest due first (LATE when past)
+prod project show acme                       # jobs, machine cost, price left over, shares, approvals, posts
+```
+
+Use the project's name as its jobs' first part (`prod run acme/poster ...`, `prod ai ... acme`), so
+`show` finds them and `prod cost` counts them.
+
+`prod audit [--days 30] [--kind K]` lists what was done that matters later, from
+`~/.local/state/prod/audit.jsonl`: `share` (a review link made), `approve` and `changes` (a
+reviewer's decision, seen by prod-comments), `post` and `unpost` (a part published or a
+scheduled one cancelled), `clean` (files deleted with `--yes`, how many and how much) and
+`project` (a project added or changed).
+
+`prod models [--unused DAYS]` lists the models the tools use with their licences (! = check
+before paid work) and the space each model folder takes on WSL with when it was last used;
+`--unused 60` names the ones not used for 60 days (a tool downloads its model again when it
+needs it; nothing is deleted).
+
 ### Benchmark: is the work still as good and as fast?
 
 `prod bench` runs the same made-up work every time (selftest's videos, logo,

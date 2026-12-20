@@ -352,7 +352,10 @@ be allowed, as the Thai voice model), its music credits and what to confirm befo
 `prod report <project> [--days 30] [--cost]` writes a client report in Thai (one HTML page: the work made with pictures and
 scores, how the posts did; `--cost` adds the internal cost, not for the client) to `~/Production/reports/<project>/`;
 `prod cost [--days 30] [project]` shows what the jobs cost per project (power while they ran and paid
-cloud tools, in baht; estimates); `prod bench [AI=1]` runs the same made-up work through 7 tools
+cloud tools, in baht; estimates); `prod project add|set|list|show` keeps each client job's record (client, due date,
+price, status; `show` adds its jobs, cost, shares, approvals and posts), `prod audit [--days 30]` lists what
+was shared, approved, posted, deleted or changed, `prod models [--unused 60]` the models with their licences
+and the space they take; `prod bench [AI=1]` runs the same made-up work through 7 tools
 and 2 factories, scores it and names any case that got worse or slower than last time (run it after a tool
 change; `prod bench history`); `prod selftest` runs the quick tools
 on small made-up files and checks the GPU libraries (about 2 min, ok or FAIL each).

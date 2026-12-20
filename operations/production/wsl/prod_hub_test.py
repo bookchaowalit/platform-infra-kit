@@ -1,0 +1,136 @@
+"""Tests for prod_hub.py: projects, the audit log and the model list (in a temporary state folder)."""
+
+import contextlib
+import datetime as dt
+import io
+import json
+import os
+import pathlib
+import tempfile
+import unittest
+
+
+class Hub(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        base = pathlib.Path(self.tmp.name)
+        os.environ["PROD_STATE"] = str(base / "state")
+        os.environ["PROD_ROOT"] = str(base / "art")
+        os.environ["PROD_MODELS"] = str(base / "models")
+        import importlib
+
+        import prod_hub
+
+        self.hub = importlib.reload(prod_hub)
+        self.base = base
+
+    def tearDown(self):
+        for k in ("PROD_STATE", "PROD_ROOT", "PROD_MODELS"):
+            os.environ.pop(k, None)
+        self.tmp.cleanup()
+
+    def run_cli(self, fn, *argv):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            fn(list(argv))
+        return buf.getvalue()
+
+    def test_project_life(self):
+        h = self.hub
+        self.run_cli(
+            h.project_cli,
+            "add",
+            "acme",
+            "--client",
+            "ร้าน ACME",
+            "--due",
+            "2099-01-01",
+            "--price",
+            "15000",
+        )
+        self.run_cli(h.project_cli, "set", "acme", "status=review")
+        data = h.load_projects()
+        self.assertEqual(data["acme"]["status"], "review")
+        self.assertEqual(data["acme"]["price"], 15000.0)
+        self.assertEqual([x[1] for x in data["acme"]["history"]], ["brief", "review"])
+        out = self.run_cli(h.project_cli, "list")
+        self.assertIn("acme", out)
+        self.run_cli(h.project_cli, "set", "acme", "status=paid")
+        self.assertNotIn("acme", self.run_cli(h.project_cli, "list"))
+        self.assertIn("acme", self.run_cli(h.project_cli, "list", "--all"))
+        events = h.read_audit()
+        self.assertEqual(
+            [e["event"] for e in events], ["project", "project", "project"]
+        )
+
+    def test_names_follow_job_names(self):
+        h = self.hub
+        self.run_cli(h.project_cli, "add", "Acme_Studio")
+        self.assertIn("acme-studio", h.load_projects())
+        self.run_cli(h.project_cli, "set", "ACME_studio", "status=review")
+        self.assertEqual(h.load_projects()["acme-studio"]["status"], "review")
+
+    def test_bad_values(self):
+        h = self.hub
+        with self.assertRaises(SystemExit):
+            self.run_cli(h.project_cli, "add", "bad name!")
+        self.run_cli(h.project_cli, "add", "x")
+        for kv in ("status=done", "due=tomorrow", "price=-5", "colour=red"):
+            with self.assertRaises(SystemExit):
+                self.run_cli(h.project_cli, "set", "x", kv)
+        with self.assertRaises(SystemExit):
+            self.run_cli(h.project_cli, "add", "x")
+
+    def test_show_collects_jobs_and_events(self):
+        h = self.hub
+        self.run_cli(h.project_cli, "add", "shop", "--price", "9000")
+        (self.base / "art/renders/2026-12-20/shop").mkdir(parents=True)
+        (self.base / "art/renders/shop/poster/v001").mkdir(parents=True)
+        h.audit("share", job="shop/poster/v001", hours=72)
+        h.audit("approve", job="2026-12-20/shop", by="ลูกค้า")
+        h.audit("share", job="other/x", hours=1)
+        info = json.loads(self.run_cli(h.project_cli, "show", "shop", "--json"))
+        self.assertEqual(len(info["jobs"]), 2)
+        self.assertEqual(len(info["shares"]), 1)
+        self.assertEqual(len(info["approvals"]), 1)
+        self.assertEqual(info["profit_thb"], 9000.0)
+
+    def test_audit_days_and_kind(self):
+        h = self.hub
+        h.audit("post", job="a", platform="ig")
+        old = {
+            "at": (dt.datetime.now().astimezone() - dt.timedelta(days=40)).isoformat(
+                timespec="seconds"
+            ),
+            "event": "clean",
+        }
+        with open(h.STATE / "audit.jsonl", "a") as f:
+            f.write(json.dumps(old) + "\nnot json\n")
+        self.assertEqual(len(h.read_audit(30)), 1)
+        self.assertEqual(len(h.read_audit(60)), 2)
+        self.assertEqual(len(h.read_audit(60, "post")), 1)
+
+    def test_models_on_disk(self):
+        h = self.hub
+        m = self.base / "models"
+        (m / "whisper").mkdir(parents=True)
+        (m / "whisper/w.bin").write_bytes(b"x" * 2048)
+        (m / "huggingface/hub/models--org--name").mkdir(parents=True)
+        (m / "huggingface/hub/models--org--name/a").write_bytes(b"y" * 100)
+        elsewhere = self.base / "shared.bin"
+        elsewhere.write_bytes(b"z" * 5000)
+        (m / "huggingface/hub/models--org--name/link").symlink_to(
+            elsewhere
+        )  # a blob kept in another cache
+        (m / "huggingface/hub/models--org--name/link2").symlink_to(
+            elsewhere
+        )  # counted once
+        rows = {n: s for n, s, _u in h.on_disk()}
+        self.assertEqual(rows["whisper"], 2048)
+        self.assertEqual(rows["hf: org/name"], 5100)
+        out = self.run_cli(h.models_cli, "--unused", "1")
+        self.assertIn("Whisper large-v3", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

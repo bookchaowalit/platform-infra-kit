@@ -13,6 +13,10 @@
 #                                                      job used, and what to confirm (prod_rights.py)
 #   prod-ai cost [--days 30] [PROJECT] [--json]      what the jobs cost per project: power
 #                                                      and paid cloud tools (prod_cost.py)
+#   prod-ai project add|set|list|show ...             projects: client, due date, price, status,
+#                                                      their jobs, cost, shares, approvals (prod_hub.py)
+#   prod-ai audit [--days 30] [--kind K] [--json]     what was shared, approved, posted, deleted, changed
+#   prod-ai models [--unused DAYS] [--json]           the models the tools use (licences) and on disk
 #   prod-ai bench [ONLY=a,b] [AI=1] [KEEP=1] | history [CASE]
 #                                                      the same made-up work through tools and factories,
 #                                                      scored and compared with the last run (prod_bench.py)
