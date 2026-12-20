@@ -1845,6 +1845,8 @@ def main():
         "models",
         "qa",
         "insights",
+        "deliver",
+        "jobstats",
     ):
         hub = __import__("prod_hub")
         {
@@ -1853,6 +1855,8 @@ def main():
             "models": hub.models_cli,
             "qa": hub.qa_cli,
             "insights": hub.insights_cli,
+            "deliver": hub.deliver_cli,
+            "jobstats": hub.jobstats_cli,
         }[sys.argv[1]](sys.argv[2:])
         return
     if len(sys.argv) >= 2 and sys.argv[1] == "cost":

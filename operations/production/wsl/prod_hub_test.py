@@ -8,6 +8,7 @@ import os
 import pathlib
 import tempfile
 import unittest
+from unittest import mock
 
 
 class Hub(unittest.TestCase):
@@ -186,6 +187,115 @@ class Hub(unittest.TestCase):
         r = h.qa_job(job, root)
         self.assertEqual(r["verdict"], "BLOCKED")
         self.assertTrue(any("b.jpg" in t for _l, t in r["ai_assisted"]))
+
+    def test_kind_stats(self):
+        h = self.hub
+        data = {
+            "a": {"status": "paid", "price": 2000, "hours": 2, "kind": "shortclips"},
+            "b": {
+                "status": "delivered",
+                "price": 1000,
+                "hours": 1,
+                "kind": "shortclips",
+            },
+            "c": {
+                "status": "review",
+                "price": 9000,
+                "hours": 1,
+                "kind": "shortclips",
+            },  # not finished
+            "d": {"status": "paid", "price": 600, "kind": "posts"},  # no hours
+        }
+        rows = h.kind_stats(data, cost_of=lambda n: 100.0)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["projects"], 2)
+        self.assertEqual(rows[0]["baht_per_hour"], 925)  # (1900/2 + 900/1) / 2
+        with self.assertRaises(SystemExit):
+            h.check_value("hours", "-1")
+        with self.assertRaises(SystemExit):
+            h.check_value("kind", "two words")
+
+    def test_deliver_package_and_block(self):
+        import zipfile
+
+        h = self.hub
+        root = self.base / "art/renders"
+        job = root / "acme/clip/v001"
+        (job / "sub").mkdir(parents=True)
+        (job / "_job.env").write_text("setting=TOOL=captions\n")
+        (job / "_job.log").write_text("done in 1s, 1 file(s):\n")
+        (job / "clip.mp4").write_bytes(b"x")
+        (job / "clip.srt").write_text("1\n")
+        (job / "sub/logo.svg").write_text("<svg/>")
+        (job / "_score.json").write_text("{}")
+        (job / "HOWTO.md").write_text("x")
+        finals, sources = h.deliver_files(job)
+        self.assertEqual([f.name for f in finals], ["clip.mp4"])
+        self.assertEqual(sorted(f.name for f in sources), ["clip.srt", "logo.svg"])
+        out = self.base / "deliveries"
+        with mock.patch.object(
+            h,
+            "qa_job",
+            lambda f, r: {
+                "job": "acme/clip/v001",
+                "verdict": "BLOCKED",
+                "automated": [("FAIL", "x")],
+                "ai_assisted": [],
+                "human": [],
+            },
+        ):
+            with self.assertRaises(SystemExit):
+                h.deliver("acme/clip", dest_root=out, renders=root)
+            self.assertFalse(any(out.rglob("*.zip")))
+            _dest, zpath, blocked = h.deliver(
+                "acme/clip", "Client", force=True, dest_root=out, renders=root
+            )
+        self.assertEqual(blocked, ["acme/clip/v001"])
+        names = zipfile.ZipFile(zpath).namelist()
+        self.assertTrue(any(n.endswith("final/acme_clip_v001/clip.mp4") for n in names))
+        self.assertTrue(
+            any(n.endswith("source/acme_clip_v001/sub/logo.svg") for n in names)
+        )
+        self.assertTrue(any(n.endswith("LICENCES.txt") for n in names))
+        self.assertEqual(h.read_audit()[-1]["event"], "deliver")
+
+    def test_deliver_pages_dated_jobs_and_empty(self):
+        h = self.hub
+        root = self.base / "art/renders"
+        ar = root / "shop/ar/v001"
+        (ar / "ar/duck").mkdir(parents=True)
+        (ar / "_job.env").write_text("setting=TOOL=arview\n")
+        (ar / "_job.log").write_text("done in 1s, 1 file(s):\n")
+        (ar / "ar/duck/index.html").write_text(
+            '<model-viewer src="model.glb" ios-src="model.usdz"></model-viewer>'
+        )
+        (ar / "ar/duck/model.glb").write_bytes(b"g")
+        (ar / "ar/duck/model.usdz").write_bytes(b"u")
+        (ar / "other.glb").write_bytes(b"o")
+        finals, sources = h.deliver_files(ar)
+        self.assertEqual(
+            sorted(f.name for f in finals), ["index.html", "model.glb", "model.usdz"]
+        )
+        self.assertEqual([f.name for f in sources], ["other.glb"])
+        dated = root / "2026-12-01/shop"
+        dated.mkdir(parents=True)
+        (dated / "_job.env").write_text("setting=TOOL=layout\n")
+        (dated / "_job.log").write_text("done in 1s, 1 file(s):\n")
+        (dated / "post.jpg").write_bytes(b"j")
+        ok = {"verdict": "READY", "automated": [], "ai_assisted": [], "human": []}
+        with mock.patch.object(
+            h, "qa_job", lambda f, r: {**ok, "job": str(f.relative_to(r))}
+        ):
+            dest, _z, _b = h.deliver("shop", dest_root=self.base / "d", renders=root)
+            self.assertTrue((dest / "final/2026-12-01_shop/post.jpg").is_file())
+            queued = root / "shop/next/v001"
+            queued.mkdir(parents=True)
+            (queued / "_job.env").write_text("setting=TOOL=layout\n")
+            with self.assertRaises(SystemExit):  # nothing finished yet
+                h.deliver("shop/next", dest_root=self.base / "d", renders=root)
+        for bad in ("nan", "inf"):
+            with self.assertRaises(SystemExit):
+                h.check_value("hours", bad)
 
     def test_models_on_disk(self):
         h = self.hub

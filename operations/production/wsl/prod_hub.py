@@ -17,12 +17,14 @@ import contextlib
 import datetime as dt
 import fcntl
 import json
+import math
 import os
 import pathlib
 import re
 import sys
 import tempfile
 import time
+import urllib.parse
 
 STATE = pathlib.Path(
     os.environ.get("PROD_STATE", str(pathlib.Path.home() / ".local/state/prod"))
@@ -163,13 +165,22 @@ def check_value(key, value):
             fail("due: a date like 2027-01-31")
     if key == "price":
         try:
-            if float(value) < 0:
+            if not math.isfinite(float(value)) or float(value) < 0:
                 raise ValueError
         except ValueError:
             fail("price: a number of baht")
         return float(value)
-    if key not in ("status", "due", "price", "client", "note"):
-        fail("set: status=, due=, price=, client= or note=")
+    if key == "hours":
+        try:
+            if not math.isfinite(float(value)) or float(value) < 0:
+                raise ValueError
+        except ValueError:
+            fail("hours: your own hours on it, a number")
+        return float(value)
+    if key == "kind" and not NAME.fullmatch(value):
+        fail("kind: one word for the type of work (shortclips, posts, slides ...)")
+    if key not in ("status", "due", "price", "client", "note", "kind"):
+        fail("set: status=, due=, price=, hours=, kind=, client= or note=")
     return value
 
 
@@ -272,8 +283,11 @@ def project_change(cmd, rest):
 
 
 def project_cli(argv):
-    if not argv or argv[0] not in ("add", "set", "list", "show"):
-        fail("usage: prod project add|set|list|show (see prod-ai project --help)")
+    if not argv or argv[0] not in ("add", "set", "list", "show", "stats"):
+        fail("usage: prod project add|set|list|show|stats (see prod-ai project --help)")
+    if argv[0] == "stats":
+        project_stats(load_projects(), "--json" in argv)
+        return
     cmd, rest = argv[0], argv[1:]
     if cmd in ("set", "show") and rest:
         rest = [norm(rest[0]), *rest[1:]]
@@ -763,3 +777,305 @@ def insights_cli(argv):
     )
     for t in info["tips"]:
         print(f"  - {t}")
+
+
+# ---------- what each kind of work really takes ----------
+
+
+def kind_stats(data, cost_of=None):
+    """Per kind of work (project kind=): projects, median price, owner hours, machine cost and
+    baht per hour of the owner's time, from the paid and delivered projects with price and hours."""
+    import statistics
+
+    import prod_cost
+
+    if cost_of is None:
+        runs, cloud = prod_cost.gather(3650)
+        totals = {}
+        for name, row in prod_cost.summary(runs, cloud, prod_cost.rates()).items():
+            totals[norm(name)] = totals.get(norm(name), 0.0) + row["total_thb"]
+        cost_of = lambda n: totals.get(n, 0.0)  # noqa: E731
+    groups = {}
+    for name, pr in data.items():
+        if (
+            pr.get("status") not in ("delivered", "paid")
+            or pr.get("price") is None
+            or not pr.get("hours")
+        ):
+            continue
+        groups.setdefault(pr.get("kind") or "(no kind)", []).append(
+            (pr["price"], pr["hours"], cost_of(name))
+        )
+    out = []
+    for kind, rows in sorted(groups.items()):
+        per_hour = [(price - cost) / hours for price, hours, cost in rows]
+        out.append({"kind": kind, "projects": len(rows), "price": round(statistics.median(r[0] for r in rows)),
+                    "hours": round(statistics.median(r[1] for r in rows), 1),
+                    "machine_thb": round(statistics.median(r[2] for r in rows), 1),
+                    "baht_per_hour": round(statistics.median(per_hour))})  # fmt: skip
+    return sorted(out, key=lambda r: -r["baht_per_hour"])
+
+
+def project_stats(data, as_json=False):
+    rows = kind_stats(data)
+    if as_json:
+        print(json.dumps(rows, ensure_ascii=False, indent=1))
+        return
+    if not rows:
+        print("no delivered or paid project has price= and hours= yet: after a job, "
+              "prod project set <name> status=paid hours=3.5 kind=shortclips")  # fmt: skip
+        return
+    print(
+        f"{'kind':<16} {'projects':>8} {'price':>8} {'hours':>6} {'machine':>8} {'baht/hour':>10}  (medians)"
+    )
+    for r in rows:
+        print(
+            f"{r['kind']:<16} {r['projects']:>8} {r['price']:>8,} {r['hours']:>6} {r['machine_thb']:>8,.0f} {r['baht_per_hour']:>10,}"
+        )
+
+
+def job_stats(days=90):
+    """Per tool or factory: how many runs, median and slowest machine minutes, cost per run."""
+    import statistics
+
+    import prod_cost
+
+    runs, cloud = prod_cost.gather(days)
+    r = prod_cost.rates()
+    groups, tool_by_job = {}, {}
+    for run in runs:
+        tool = run.get("tool") or tool_of(
+            run["job"]
+        )  # runs.tsv names it since 2026-12-20; older: the folder
+        tool_by_job[run["job"]] = tool
+        kwh = run["seconds"] / 3600 * (r["gpu_w"] if run["gpu"] else r["cpu_w"]) / 1000
+        groups.setdefault(tool, []).append([run["seconds"] / 60, kwh * r["kwh_thb"]])
+    for spend in (
+        cloud
+    ):  # paid cloud calls go on the tool's runs (a cloud job's name has no version)
+        job = spend["job"]
+        # no version in its name: the run of that job that ended first after the spend paid it
+        later = sorted((run for run in runs if (run["job"] == job or run["job"].startswith(job + "/"))
+                        and run["time"] >= spend["time"]), key=lambda run: run["time"])  # fmt: skip
+        tool = (
+            tool_by_job.get(job)
+            or (tool_by_job[later[0]["job"]] if later else None)
+            or tool_of(job)
+        )
+        rows = groups.setdefault(tool, [])
+        if not rows:
+            rows.append([0.0, 0.0])
+        rows[-1][1] += spend["usd"] * r["usd_thb"]
+    out = []
+    for tool, rows in groups.items():
+        mins = sorted(m for m, _c in rows)
+        out.append({"tool": tool, "runs": len(rows), "median_min": round(statistics.median(mins), 1),
+                    "slowest_min": round(mins[-1], 1), "baht_per_run": round(statistics.mean(c for _m, c in rows), 2)})  # fmt: skip
+    return sorted(out, key=lambda x: -x["runs"])
+
+
+def jobstats_cli(argv):
+    ap = argparse.ArgumentParser(
+        prog="prod-ai jobstats", description="machine time and cost per tool or factory"
+    )
+    ap.add_argument("--days", type=int, default=90)
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    rows = job_stats(a.days)
+    if a.json:
+        print(json.dumps(rows, ensure_ascii=False, indent=1))
+        return
+    if not rows:
+        print(f"no runs in the last {a.days} days")
+        return
+    print(
+        f"{'tool or factory':<18} {'runs':>5} {'median':>8} {'slowest':>8} {'baht/run':>9}  (machine minutes; your own time is not here)"
+    )
+    for x in rows:
+        print(
+            f"{x['tool']:<18} {x['runs']:>5} {x['median_min']:>8} {x['slowest_min']:>8} {x['baht_per_run']:>9}"
+        )
+
+
+# ---------- deliver: the hand-over package ----------
+
+SOURCE_EXT = {".svg": "vector, opens in Illustrator, Affinity, Figma, Inkscape", ".pptx": "slides, opens in PowerPoint, Keynote, Google Slides",
+              ".docx": "Word document", ".psd": "Photoshop layers", ".eps": "vector for print shops", ".srt": "subtitles, editable text",
+              ".vtt": "subtitles for the web", ".cube": "colour look (LUT) for Final Cut, Premiere, DaVinci", ".fbx": "3D with bones, for Unity, Unreal, Blender",
+              ".glb": "3D for the web, AR and game engines", ".usdz": "3D for iPhone AR", ".stl": "3D printing", ".blend": "Blender scene",
+              ".twee": "story, opens in Twine", ".csv": "table, opens in Excel or Sheets", ".mid": "MIDI notes", ".mov": "video with transparency (ProRes)",
+              ".tif": "print-shop file (CMYK)", ".json": "data, Lottie animation or design tokens", ".css": "web styles", ".md": "text (Markdown)",
+              ".epub": "e-book"}  # fmt: skip
+FINAL_EXT = {
+    ".mp4",
+    ".jpg",
+    ".jpeg",
+    ".png",
+    ".webp",
+    ".gif",
+    ".pdf",
+    ".mp3",
+    ".wav",
+    ".zip",
+    ".avif",
+}
+
+
+def deliver_files(folder):
+    """(finals, sources) in a job folder: what the client posts or prints, and what they can edit."""
+    finals, sources = [], []
+    for f in sorted(folder.rglob("*")):
+        rel = f.relative_to(folder)
+        if (
+            not f.is_file()
+            or any(part.startswith(("_", ".")) for part in rel.parts)
+            or "factory-" in str(rel)
+        ):
+            continue
+        if f.name in ("HOWTO.md", "steps.txt", "qc.txt") or f.suffix == ".log":
+            continue
+        if f.stem.endswith(("_compare", "_check", "_mask")):
+            continue  # before | after and check pictures are for us, not the client
+        ext = f.suffix.lower()
+        if ext in SOURCE_EXT:
+            sources.append(f)
+        elif ext in FINAL_EXT or ext == ".html":
+            finals.append(f)
+    # a page (a Webtoon reader, an AR page, a prototype) goes with the files it shows
+    for page in [f for f in finals if f.suffix.lower() == ".html"]:
+        text = page.read_text(encoding="utf-8", errors="replace")
+        for name in re.findall(r'(?:src|href|ios-src|poster)="([^":#?]+)"', text):
+            shown = (page.parent / urllib.parse.unquote(name)).resolve()
+            for f in list(sources):
+                if f.resolve() == shown:
+                    sources.remove(f)
+                    finals.append(f)
+    return sorted(set(finals)), sources
+
+
+def deliver(spec, client="", force=False, renders=None, dest_root=None):
+    """The package for the client: finals, editable sources, licences, the QA result and a note,
+    in ~/art/deliveries/<project>/<date>/ and a zip beside it."""
+    import shutil
+    import zipfile
+
+    import prod_rights
+
+    renders = pathlib.Path(renders or ROOT / "renders")
+    folders = prod_rights.job_folder(spec, renders) if (renders / spec).exists() else []
+    if (
+        "/" not in spec
+    ):  # a project's dated jobs too (<date>/<name>), as prod project show counts them
+        folders += sorted(
+            d
+            for d in renders.glob(f"[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/{spec}")
+            if (d / "_job.env").is_file()
+        )
+    if not folders:
+        fail(f"no job {spec}")
+
+    def finished(f):  # prod-run writes "done in ..." once every file of the job is made
+        log = f / "_job.log"
+        return log.is_file() and "\ndone in " in "\n" + log.read_text(errors="replace")
+
+    unfinished = [str(f.relative_to(renders)) for f in folders if not finished(f)]
+    if unfinished and not force:
+        fail(
+            f"not finished: {', '.join(unfinished)} (still running or queued, or it failed: prod status)"
+        )
+    empty = [str(f.relative_to(renders)) for f in folders if not any(deliver_files(f))]
+    if empty:
+        fail(f"nothing to hand over in {', '.join(empty)}")
+    project = norm(
+        spec.split("/")[0]
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", spec.split("/")[0])
+        else spec.split("/")[1]
+    )
+    stamp = dt.date.today().isoformat()
+    tag = re.sub(r"[^\w.-]+", "_", spec.strip("/"))
+    dest = (
+        pathlib.Path(dest_root or ROOT / "deliveries") / project / f"{stamp}_{tag}"
+    )  # one job's package never replaces another's
+    if dest.exists():
+        shutil.rmtree(dest)
+    dest.mkdir(parents=True)
+    note, licences, checks, blocked = [], [], [], []
+    for folder in folders:
+        qa = qa_job(folder, renders)
+        if qa["verdict"] == "BLOCKED":
+            blocked.append(qa["job"])
+        checks.append(f"{qa['job']}: {qa['verdict']}")
+        checks += [
+            f"  {lv:<5} {t}"
+            for part in ("automated", "ai_assisted", "human")
+            for lv, t in qa[part]
+        ]
+        finals, sources = deliver_files(folder)
+        name = qa["job"].replace("/", "_")
+        for kind, files in (("final", finals), ("source", sources)):
+            for f in files:
+                to = dest / kind / name / f.relative_to(folder)
+                to.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(f, to)
+        r = prod_rights.report(folder, renders)
+        licences.append(f"{qa['job']}")
+        licences += [f"  {m['model']}: {m['licence']}" for m in r["made_with"]] or [
+            "  made without AI models"
+        ]
+        licences += [f"  music: {c}" for c in r["credits"]]
+        note.append(
+            (qa["job"], len(finals), sorted({f.suffix.lower() for f in sources}))
+        )
+    if blocked and not force:
+        shutil.rmtree(dest)
+        fail(
+            f"not delivered: {', '.join(blocked)} BLOCKED by prod qa (fix it, or --force to hand it over anyway)"
+        )
+    confirm = []
+    for folder in folders:  # what every job needs confirmed, once each
+        for c in prod_rights.report(folder, renders)["confirm"]:
+            if c not in confirm:
+                confirm.append(c)
+    (dest / "LICENCES.txt").write_text("What the work was made with and under which licence\n\n" + "\n".join(licences)
+                                       + "\n\nThe client confirms:\n" + "\n".join(f"- {c}" for c in confirm) + "\n", encoding="utf-8")  # fmt: skip
+    (dest / "QA.txt").write_text("\n".join(checks) + "\n", encoding="utf-8")
+    lines = [f"ส่งมอบงาน / Delivery: {project}" + (f" สำหรับ {client}" if client else ""), f"วันที่ / Date: {stamp}", "",
+             "final/   ไฟล์พร้อมใช้ (โพสต์ พิมพ์ หรือเปิดดู) / ready to post, print or show",
+             "source/  ไฟล์ที่แก้ต่อได้ / editable files", ""]  # fmt: skip
+    for job, n, exts in note:
+        lines.append(f"{job}: {n} final file(s)")
+        lines += [f"  {e}  {SOURCE_EXT[e]}" for e in exts]
+    lines += ["", "LICENCES.txt  สิทธิ์การใช้งาน โมเดล ฟอนต์ เพลง / licences, fonts, music credits",
+              "QA.txt        ผลตรวจก่อนส่ง / checks before delivery"]  # fmt: skip
+    (dest / "README.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    zpath = (
+        dest.parent / f"{project}-{tag}-{stamp}.zip"
+        if tag != project
+        else dest.parent / f"{project}-{stamp}.zip"
+    )
+    with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in sorted(dest.rglob("*")):
+            if f.is_file():
+                z.write(f, f.relative_to(dest.parent))
+    audit("deliver", project=project, job=spec, files=sum(1 for f in dest.rglob("*") if f.is_file()), zip=str(zpath.name),
+          forced=bool(blocked))  # fmt: skip
+    return dest, zpath, blocked
+
+
+def deliver_cli(argv):
+    ap = argparse.ArgumentParser(
+        prog="prod-ai deliver", description="the hand-over package for a client"
+    )
+    ap.add_argument("job")
+    ap.add_argument("--client", default="")
+    ap.add_argument(
+        "--force", action="store_true", help="hand over even when prod qa says BLOCKED"
+    )
+    a = ap.parse_args(argv)
+    dest, zpath, blocked = deliver(a.job, a.client, a.force)
+    files = sum(1 for f in dest.rglob("*") if f.is_file())
+    print(
+        f"{files} files in {dest}"
+        + (f" (handed over BLOCKED: {', '.join(blocked)})" if blocked else "")
+    )
+    print(f"ZIP {zpath}")

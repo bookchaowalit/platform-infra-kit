@@ -77,8 +77,16 @@ def read_runs(path):
         if len(f) < 5:
             continue
         try:
-            rows.append({"time": dt.datetime.fromisoformat(f[0]).replace(tzinfo=None), "job": f[1],
-                         "project": f[2] or project_of(f[1]), "seconds": int(f[3]), "gpu": f[4] != "0"})  # fmt: skip
+            rows.append(
+                {
+                    "time": dt.datetime.fromisoformat(f[0]).replace(tzinfo=None),
+                    "job": f[1],
+                    "project": f[2] or project_of(f[1]),
+                    "seconds": int(f[3]),
+                    "gpu": f[4] != "0",
+                    "tool": f[6] if len(f) > 6 else "",
+                }
+            )  # fmt: skip - column 7 (2026-12-20 on): the tool
         except ValueError:
             continue
     return rows

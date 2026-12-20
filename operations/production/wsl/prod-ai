@@ -19,6 +19,9 @@
 #   prod-ai models [--unused DAYS] [--json]           the models the tools use (licences) and on disk
 #   prod-ai qa <job|project> [--json]                 before delivery: automated checks, AI-assisted, human approval
 #   prod-ai insights [--days 90] [--json]             what has worked in the posts (platform, day, time, tool)
+#   prod-ai deliver <job|project> [--client C] [--force]  the hand-over package: finals, editable sources,
+#                                                      licences, QA, a note; a zip in ~/art/deliveries
+#   prod-ai jobstats [--days 90] [--json]             machine minutes and baht per run, per tool or factory
 #   prod-ai bench [ONLY=a,b] [AI=1] [KEEP=1] | history [CASE]
 #                                                      the same made-up work through tools and factories,
 #                                                      scored and compared with the last run (prod_bench.py)

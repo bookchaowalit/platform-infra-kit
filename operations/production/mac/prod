@@ -43,6 +43,8 @@
 #                                          what to confirm before it goes to a client
 #   prod project add <name> [--client C] [--due YYYY-MM-DD] [--price BAHT] [--note TEXT]
 #   prod project set <name> status=brief|production|review|delivered|paid|cancelled [due=..] [price=..]
+#   prod project set <name> status=paid hours=3.5 kind=shortclips   your own hours and the type of work
+#   prod project stats                     baht per hour of your time per type of work (paid projects)
 #   prod project list [--all] | show <name>  projects with their due dates, jobs, cost, shares,
 #                                          approvals and posts (on WSL ~/.local/state/prod)
 #   prod audit [--days 30] [--kind share|approve|changes|post|unpost|clean|project]
@@ -50,6 +52,12 @@
 #   prod qa <job|project>                  before delivery: platform checks, licences, the score's
 #                                          measured and AI parts, the client's decision: READY,
 #                                          NEEDS A LOOK or BLOCKED
+#   prod deliver <job|project> [--client 'name'] [--force]
+#                                          the hand-over package for the client: final files,
+#                                          editable sources (SVG, PPTX, SRT, GLB ...), LICENCES.txt,
+#                                          QA.txt and a README, zipped into ~/Production/deliveries/
+#                                          (stops when prod qa says BLOCKED, unless --force)
+#   prod jobstats [--days 90]              machine minutes and cost per run of each tool and factory
 #   prod insights [--days 90]              what has worked in your posts: platform, day, time of
 #                                          day and tool, from prod post's scores
 #   prod models [--unused DAYS]            the AI models the tools use, their licences, and
@@ -1124,7 +1132,7 @@ HOOK
     shift
     ssh "$HOST" "~/.local/bin/prod-ai rights $job $*" ;;   # every word checked above
   project)
-    [[ "${1:-}" =~ ^(add|set|list|show)$ ]] || { echo "usage: prod project add|set|list|show ..." >&2; exit 2; }
+    [[ "${1:-}" =~ ^(add|set|list|show|stats)$ ]] || { echo "usage: prod project add|set|list|show|stats ..." >&2; exit 2; }
     ssh "$HOST" "~/.local/bin/prod-ai project $(printf '%q ' "$@")" ;;   # each word quoted for the far shell
   audit)
     args=""
@@ -1145,6 +1153,30 @@ HOOK
     [ $# -le 2 ] && { [ $# -lt 2 ] || [ "$2" = --json ]; } || { echo "usage: prod qa <job|project> [--json]" >&2; exit 2; }
     job="$(printf '%s' "$1" | tr 'A-Z_' 'a-z-')"; shift
     ssh "$HOST" "~/.local/bin/prod-ai qa $job $*" ;;
+  deliver)
+    [[ "${1:-}" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+){0,2}$ ]] || { echo "usage: prod deliver <job|project> [--client 'name'] [--force]" >&2; exit 2; }
+    job="$(printf '%s' "$1" | tr 'A-Z_' 'a-z-')"; shift
+    extra=""; [ $# -eq 0 ] || extra="$(printf '%q ' "$@")"   # no options: no empty argument
+    out="$(ssh "$HOST" "~/.local/bin/prod-ai deliver $job $extra")" || { echo "$out"; exit 1; }
+    echo "$out"
+    zip="$(printf '%s\n' "$out" | sed -n 's/^ZIP //p' | tail -1)"
+    if [ -n "$zip" ]; then
+      mkdir -p "$HOME/Production/deliveries"
+      scp -q "$HOST:$zip" "$HOME/Production/deliveries/" && echo "copied to ~/Production/deliveries/$(basename "$zip")" \
+        && open -R "$HOME/Production/deliveries/$(basename "$zip")"
+    fi ;;
+  jobstats)
+    args=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --days) [[ "${2:-}" =~ ^[0-9]{1,4}$ ]] || { echo "usage: prod jobstats [--days N] [--json]" >&2; exit 2; }
+                args+=" --days $2"; shift ;;
+        --json) args+=" --json" ;;
+        *) echo "usage: prod jobstats [--days N] [--json]" >&2; exit 2 ;;
+      esac
+      shift
+    done
+    ssh "$HOST" "~/.local/bin/prod-ai jobstats$args" ;;
   insights)
     args=""
     while [ $# -gt 0 ]; do
