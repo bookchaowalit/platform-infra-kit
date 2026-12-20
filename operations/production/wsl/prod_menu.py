@@ -376,6 +376,18 @@ def menu(src, out):
     src, out = pathlib.Path(src), pathlib.Path(out)
     folder = src if src.is_dir() else src.parent
     script = folder / "menu.txt"
+    if (
+        not script.is_file()
+    ):  # in a factory, a menu pushed with a dish comes as <name>_menu.txt
+        own = sorted(folder.glob("*_menu.txt"))
+        if own:
+            script = own[0]
+            if len(own) > 1:  # a restaurant has one menu
+                print(
+                    f"menu: {len(own)} menu files; {own[0].name} is used, not "
+                    f"{', '.join(o.name for o in own[1:])} (push one menu.txt)",
+                    flush=True,
+                )
     if not script.is_file():
         fail("push menu.txt (see prod howto menu)")
     title, sub, sections, notes = parse(script.read_text(encoding="utf-8-sig"))

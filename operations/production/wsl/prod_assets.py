@@ -355,7 +355,7 @@ def iconset(src, out):
     out = pathlib.Path(out)
     src = pathlib.Path(src)
     project = src if src.is_dir() else src.parent
-    _name, _accent, logo, _font = brand_kit(project)
+    _name, _accent, logo, _font = brand_kit(project, guess=True)
     if (project / "icon.png").is_file():
         logo = open_rgba(project / "icon.png")
     if logo is None:
@@ -396,11 +396,11 @@ def iconset(src, out):
     )  # inside the safe circle
     for s in ICON_SIZES["ios"]:
         square_icon(logo, s, solid, pad).convert("RGB").save(
-            icons / "ios" / f"icon-{s}.png"
+            icons / "ios" / f"ios-{s}.png"
         )
     mac = [square_icon(logo, s, bg, pad) for s in ICON_SIZES["macos"]]
     for s, im in zip(ICON_SIZES["macos"], mac):
-        im.save(icons / "macos" / f"icon-{s}.png")
+        im.save(icons / "macos" / f"macos-{s}.png")
     mac[-1].save(icons / "icon.icns")
     for s in ICON_SIZES["windows"]:
         square_icon(logo, s, bg, pad).save(icons / "windows" / f"tile-{s}.png")
@@ -820,6 +820,11 @@ def grid(src, out):
 # ---------- contactsheet ----------
 
 
+def shown_name(f):
+    """The name a picture was pushed under (a factory step links it under a safe name)."""
+    return f.resolve().name if f.is_symlink() else f.name
+
+
 def contactsheet(src, out):
     """Numbered pages of the project's pictures with their file names, for a client to choose.
 
@@ -872,7 +877,7 @@ def contactsheet(src, out):
                 d,
                 x,
                 y + ph + mm(1, 200),
-                f"{n}  {f.name}",
+                f"{n}  {shown_name(f)}",
                 mm(2.4, 200),
                 cw,
                 (70, 70, 76),
@@ -883,7 +888,8 @@ def contactsheet(src, out):
         p.save(out / f"contactsheet_{i:02d}.jpg", quality=88)
     save_pdf(pages, out / "contactsheet.pdf", dpi=200)
     (out / "contactsheet.txt").write_text(
-        "".join(f"{i}\t{f.name}\n" for i, f in enumerate(files, 1)), encoding="utf-8"
+        "".join(f"{i}\t{shown_name(f)}\n" for i, f in enumerate(files, 1)),
+        encoding="utf-8",
     )
     print(
         f"contactsheet: {len(files)} pictures on {len(pages)} page(s) -> contactsheet.pdf in {time.time() - t0:.0f}s",

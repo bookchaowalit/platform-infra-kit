@@ -111,7 +111,20 @@ def palette(pixels, k=6):
     return sorted(cols, key=lambda x: luminance(x[0]))
 
 
-def brand_kit(project=None):
+def project_logo(project):
+    """logo.png in the project, else its only picture (a logo pushed as cafe.png), else None."""
+    project = pathlib.Path(project)
+    if (project / "logo.png").is_file():
+        return project / "logo.png"
+    pics = [
+        p
+        for p in project.iterdir()
+        if p.suffix.lower() in IMAGE and not p.name.startswith((".", "_"))
+    ]
+    return pics[0] if len(pics) == 1 else None
+
+
+def brand_kit(project=None, guess=False):
     """(name, accent colour, logo RGBA or None, font path or None). A logo.png pushed into the
     project is used before the kit's; the colour comes from ACCENT, the kit, else the logo."""
     from PIL import Image
@@ -119,8 +132,12 @@ def brand_kit(project=None):
     import prod_layout as pl
 
     colour, logo_path, _corner, _size, font = pl.brand()
-    if project is not None and (pathlib.Path(project) / "logo.png").is_file():
-        logo_path = pathlib.Path(project) / "logo.png"
+    if (
+        project is not None
+    ):  # logo.png always; the only picture only for a tool whose input is the logo
+        found = project_logo(project) if guess else (pathlib.Path(project) / "logo.png")
+        if found is not None and found.is_file():
+            logo_path = found
     raw = os.environ.get("ACCENT", "").strip()
     if raw:
         if not re.fullmatch(r"#[0-9A-Fa-f]{6}", raw):
@@ -287,7 +304,7 @@ def brandguide(src, out):
     out = pathlib.Path(out)
     src = pathlib.Path(src)
     project = src if src.is_dir() else src.parent
-    name, primary, logo, font = brand_kit(project)
+    name, primary, logo, font = brand_kit(project, guess=True)
     if logo is None:
         fail(
             "brandguide: no logo: set up a brand kit (prod brand <name> logo.png) or push logo.png"
