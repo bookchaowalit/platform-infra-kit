@@ -293,6 +293,18 @@ class Hub(unittest.TestCase):
             (queued / "_job.env").write_text("setting=TOOL=layout\n")
             with self.assertRaises(SystemExit):  # nothing finished yet
                 h.deliver("shop/next", dest_root=self.base / "d", renders=root)
+        older = (
+            root / "shop/old/v001"
+        )  # before prod-run logged "done in": HOWTO.md says it finished
+        older.mkdir(parents=True)
+        (older / "_job.env").write_text("setting=TOOL=layout\n")
+        (older / "_job.log").write_text("layout: 1 file\n")
+        (older / "HOWTO.md").write_text("x")
+        (older / "a.jpg").write_bytes(b"j")
+        with mock.patch.object(
+            h, "qa_job", lambda f, r: {**ok, "job": str(f.relative_to(r))}
+        ):
+            h.deliver("shop/old", dest_root=self.base / "d", renders=root)
         for bad in ("nan", "inf"):
             with self.assertRaises(SystemExit):
                 h.check_value("hours", bad)

@@ -376,6 +376,7 @@ else
   echo "how-to guide not written; see $log"
 fi
 echo "done in $(( $(date +%s) - start ))s, $n file(s):"
+echo "done in $(( $(date +%s) - start ))s, $n file(s)" >>"$log"   # the job's own record that it finished (prod deliver)
 (cd "$out" && find . -maxdepth 2 -type f ! -name '_*' ! -path './frames/*' -exec ls -lh {} + | awk '{print "  " $NF "  " $5}' | sed 's|  \./|  |')
 [ ! -d "$out/frames" ] || echo "  frames/  $(find "$out/frames" -maxdepth 1 -name '*.png' | wc -l) PNG, $(du -sh "$out/frames" | cut -f1)"
 # Score the work while the GPU is still this job's (prod_score.py; SCORE=0: not).

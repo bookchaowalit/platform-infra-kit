@@ -974,9 +974,12 @@ def deliver(spec, client="", force=False, renders=None, dest_root=None):
     if not folders:
         fail(f"no job {spec}")
 
-    def finished(f):  # prod-run writes "done in ..." once every file of the job is made
+    def finished(f):
+        """prod-run writes "done in ..." to _job.log when every file is made (from 2026-12-20);
+        an older job shows it by HOWTO.md, which prod-run writes only after the job succeeded."""
         log = f / "_job.log"
-        return log.is_file() and "\ndone in " in "\n" + log.read_text(errors="replace")
+        done = log.is_file() and "\ndone in " in "\n" + log.read_text(errors="replace")
+        return done or (f / "HOWTO.md").is_file()
 
     unfinished = [str(f.relative_to(renders)) for f in folders if not finished(f)]
     if unfinished and not force:
