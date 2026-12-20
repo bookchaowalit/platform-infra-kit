@@ -11,12 +11,12 @@ which holds every chart. ASPECT=1:1 (16:9, 4:5, 9:16); THEME=light (dark).
 import colorsys
 import csv
 import html
+import itertools
 import math
 import os
 import pathlib
 import re
 import sys
-import itertools
 
 SIZES = {
     "1:1": (1080, 1080),
@@ -94,6 +94,8 @@ def read_options(path):
                 fail(f"{path.name} line {n}: type:, title:, unit:, source: or note:")
             opts[m.group(1).lower()] = m.group(2).strip()
     kind = opts.get("type", "").lower()
+    if kind:
+        opts["type"] = kind
     if kind and kind not in TYPES:
         fail(f"{path.name}: type must be one of {', '.join(TYPES)}")
     return opts
@@ -122,18 +124,15 @@ def pick_type(labels, series):
 def nice_ticks(lo, hi, count=5):
     """Round axis steps covering lo..hi (0 included)."""
     lo, hi = min(lo, 0.0), max(hi, 0.0)
-    if hi == lo:
+    if hi - lo <= 1e-12 * max(1.0, abs(hi), abs(lo)):
         hi = lo + 1
     raw = (hi - lo) / count
     mag = 10 ** math.floor(math.log10(raw))
     step = next(m * mag for m in (1, 2, 2.5, 5, 10) if m * mag >= raw)
-    start = math.floor(lo / step) * step
-    ticks = []
-    v = start
-    while v < hi + step * 0.999:
-        ticks.append(round(v, 10))
-        v += step
-    return ticks
+    first = math.floor(lo / step)
+    last = math.ceil(hi / step - 1e-9)
+    digits = max(0, 3 - math.floor(math.log10(step)))
+    return [round(k * step, digits) for k in range(first, last + 1)]
 
 
 def fmt(v, unit="", short=False):
@@ -224,7 +223,9 @@ class Canvas:
     def png(self, dest, ss=2):
         from PIL import Image, ImageDraw
 
-        im = Image.new("RGBA", (self.w * ss, self.h * ss), (*self.bg, 255))
+        im = Image.new(
+            "RGB", (self.w * ss, self.h * ss), self.bg
+        )  # RGB + an RGBA pen: fills blend
         d = ImageDraw.Draw(im, "RGBA")  # see-through fills blend
         for op in self.ops:
             k = op[0]
@@ -421,10 +422,16 @@ def tick_labels(ticks):
         if top >= 1e4
         else (1, "")
     )
+    step = (
+        min((abs(b - a) for a, b in itertools.pairwise(ticks) if b != a), default=1)
+        / div
+    )
+    places = max(0, -math.floor(math.log10(step) + 1e-9)) if step < 1 else 0
+    places += 1 if round(step * 10**places, 6) % 1 else 0  # a 2.5 step
     out = []
     for v in ticks:
         x = v / div
-        s = f"{x:,.2f}".rstrip("0").rstrip(".") if x != int(x) else f"{int(x):,}"
+        s = f"{x:,.{places}f}" if places else f"{round(x):,}"
         out.append(s + (tag if v else ""))
     return out
 
@@ -495,10 +502,12 @@ def bars(cv, kind, labels, series, box, pal, unit, theme, u):
         lo, hi = min(vals + [0]), max(vals + [0])
     size = 24 * u
     plot_bottom = y1 - 2 * size * 1.3 - 16 * u
+    drawn = len(cv.ops)
     pos, aw = axis(cv, lo, hi, (x0, y0, x1, plot_bottom), unit, theme, u)
     slot = (x1 - x0 - aw) / n
     fitted = labels_fit(cv, labels, slot, size)
     if fitted is None:  # long names read better as a bar list
+        del cv.ops[drawn:]  # the axis drawn for upright bars goes
         return hbars(
             cv,
             "hbar" if kind == "bar" else kind,
@@ -582,7 +591,8 @@ def hbars(cv, kind, labels, series, box, pal, unit, theme, u):
     vals = [v or 0 for _s, vs in series for v in vs]
     if kind == "stacked":
         tot = [sum(max(0, s[1][i] or 0) for s in series) for i in range(n)]
-        lo, hi = 0, max(tot + [0])
+        neg = [sum(min(0, s[1][i] or 0) for s in series) for i in range(n)]
+        lo, hi = min(neg + [0]), max(tot + [0])  # negative parts stack to the left
     else:
         lo, hi = min(vals + [0]), max(vals + [0])
     vw = cv.width(fmt(hi, unit, True), 24 * u) + 20 * u
@@ -609,11 +619,15 @@ def hbars(cv, kind, labels, series, box, pal, unit, theme, u):
                 anchor="r",
             )
         if kind == "stacked":
-            acc = 0.0
+            acc, down = 0.0, 0.0
             for k, (_name, vs) in enumerate(series):
-                v = max(0, vs[i] or 0)
-                cv.rect(pos(acc), gy, pos(acc + v), gy + bh, pal[k])
-                acc += v
+                v = vs[i] or 0
+                base = acc if v >= 0 else down
+                cv.rect(pos(base), gy, pos(base + v), gy + bh, pal[k])
+                if v >= 0:
+                    acc += v
+                else:
+                    down += v
             cv.text(
                 pos(acc) + 12 * u,
                 gy + bh / 2 + 9 * u,

@@ -341,6 +341,22 @@ class Setter:
                 )
             elif kind == "pic":
                 out += self.picture(picture_path(root, text), extra, width, most_h)
+            elif kind == "cap":
+                out += self.text(
+                    text,
+                    width,
+                    self.pt * 0.82,
+                    colour=(110, 110, 118),
+                    after=self.pt * 0.6,
+                )
+            elif kind == "lead":
+                out += self.text(
+                    text,
+                    width,
+                    self.pt * 1.15,
+                    colour=(70, 70, 76),
+                    after=self.pt * 0.7,
+                )
             elif kind == "break":
                 out.append(Item(0, lambda d, x, y: None, top=True))
         return out
@@ -375,7 +391,15 @@ def flow(items, frames):
             y = 0.0
             continue
         if not fits_alone and y == 0:
-            fail("a picture or line is taller than a whole page column")
+            tries = getattr(it, "tries", 0) + 1
+            if (
+                tries > 2
+            ):  # two fresh columns in a row were too short: a full one is too
+                fail("a picture or line is taller than a whole page column")
+            it.tries = tries
+            frame = next(frames)  # a short column (under an opener): try the next one
+            used.append(frame)
+            continue
         y += it.before if y > 0 else 0
         d, x, fy = frame[0], frame[1], frame[2]
         it.paint(d, x, fy + y)
@@ -489,6 +513,7 @@ figure { margin: 1.2em 0; text-align: center; }
 figure img { max-width: 100%; height: auto; }
 figcaption { font-size: .85em; color: #666; margin-top: .4em; }
 .cover { margin: 0; padding: 0; text-align: center; }
+hr.pb { border: 0; margin: 0; page-break-after: always; break-after: page; }
 .cover img { max-width: 100%; max-height: 100%; }
 """
 
@@ -509,6 +534,8 @@ def body_html(blocks, pics):
                 out.append("<ul>")
                 in_list = True
             out.append(f"<li>{t}</li>")
+        elif kind == "break":
+            out.append('<hr class="pb"/>')
         elif kind == "quote":
             out.append(f"<blockquote><p>{t}</p></blockquote>")
         elif kind == "pic":
@@ -920,6 +947,8 @@ def magazine(src, out):
             k = next(i for i, b in enumerate(bs) if b[0] == "pic")
             hero = bs.pop(k)
         lead = bs.pop(0)[1] if bs and bs[0][0] == "p" else ""
+        if hero and hero[2]:  # its caption stays with the article, first in the text
+            bs.insert(0, ("cap", hero[2], None))
         page = Image.new("RGB", (W, H), "white")
         d = ImageDraw.Draw(page)
         y = margin
@@ -932,16 +961,27 @@ def magazine(src, out):
                 (0, 0),
             )
             y = hh + 7 * mm
-        for it in setter.text(
+        head = setter.text(
             ctitle, W - 2 * margin, pt * 2.6, bold=True, colour=accent, gap=1.25
-        ):
+        )
+        if y + sum(it.h for it in head) > H - margin - 40 * mm:
+            fail(f"the article title is too long for its opening page: {ctitle}")
+        for it in head:
             it.paint(d, margin, y)
             y += it.h
+        lead_items = (
+            setter.text(lead, W - 2 * margin, pt * 1.3, colour=(70, 70, 76), gap=1.5)
+            if lead
+            else []
+        )
+        if lead and y + 2 * mm + sum(it.h for it in lead_items) > H - margin - 40 * mm:
+            bs.insert(
+                0, ("lead", lead, None)
+            )  # too long for the opener: it starts the columns
+            lead = ""
         if lead:
             y += 2 * mm
-            for it in setter.text(
-                lead, W - 2 * margin, pt * 1.3, colour=(70, 70, 76), gap=1.5
-            ):
+            for it in lead_items:
                 it.paint(d, margin, y)
                 y += it.h
         y += 5 * mm
@@ -1137,6 +1177,10 @@ def worksheet_pages(meta, items, root, key, accent, paths):
     def writing_lines(n, answer=""):
         step = s.px(12) * 2.0
         res = []
+        said = (
+            s.wrap(answer, s.face(12), width - s.px(12) * 2.2) if key and answer else []
+        )
+        n = max(n, len(said))  # the whole answer is written, never cut
         for k in range(n):
 
             def paint(d, x, y, k=k):
@@ -1146,9 +1190,9 @@ def worksheet_pages(meta, items, root, key, accent, paths):
                         fill=rule,
                         width=2,
                     )
-                if key and k == 0 and answer:
+                if k < len(said):
                     s.face(12).draw(
-                        d, x + s.px(12) * 1.8, y + step * 0.72, answer, (*red, 255)
+                        d, x + s.px(12) * 1.8, y + step * 0.72, said[k], (*red, 255)
                     )
 
             res.append(line_item(step, paint))

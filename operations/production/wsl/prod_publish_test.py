@@ -129,6 +129,16 @@ class Chart(unittest.TestCase):
         )
         self.assertEqual(pc.tick_labels([0, 1, 2]), ["0", "1", "2"])
 
+    def test_tiny_and_flat_ranges(self):
+        self.assertEqual(pc.tick_labels(pc.nice_ticks(0, 0.001))[1], "0.0002")
+        self.assertGreater(len(pc.nice_ticks(0, 1e-12)), 1)
+
+    def test_type_in_capitals(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = pathlib.Path(tmp) / "d.txt"
+            f.write_text("type: LINE\n", encoding="utf-8")
+            self.assertEqual(pc.read_options(f)["type"], "line")
+
     def test_fmt(self):
         self.assertEqual(pc.fmt(24500, "บาท", True), "24.5k บาท")
         self.assertEqual(pc.fmt(12.5, "%"), "12.5%")
