@@ -61,7 +61,9 @@ def read_feed(path, pictures):
     rows = list(csv.DictReader(io.StringIO(text)))
     if not rows:
         fail(f"{path.name} has no rows (a header line, then one row per version)")
-    head = [h.strip().lower() for h in (rows[0].keys() if rows else [])]
+    head = [
+        h.strip().lower() for h in (rows[0].keys() if rows else []) if h is not None
+    ]  # None: extra cells, said per line below
     unknown = [h for h in head if h and h not in COLUMNS]
     if unknown:
         fail(
@@ -74,8 +76,14 @@ def read_feed(path, pictures):
     sizes_ok = set(pl.SCREEN) | set(pl.PAPER) | {f"{k}-l" for k in pl.PAPER}
     out, seen = [], set()
     for n, raw in enumerate(rows, 2):
-        row = {k.strip().lower(): (v or "").strip() for k, v in raw.items() if k}
         where = f"{path.name} line {n}"
+        if (
+            None in raw
+        ):  # more cells than columns: a value with a comma not in quotes ("1,290")
+            fail(
+                f'{where}: more cells than columns; put a value holding a comma in quotes, e.g. "1,290"'
+            )
+        row = {k.strip().lower(): (v or "").strip() for k, v in raw.items() if k}
         if not row.get("image") or not row.get("title"):
             fail(f"{where}: image and title are needed")
         if row["image"] not in pictures:
@@ -84,16 +92,19 @@ def read_feed(path, pictures):
             re.sub(r"[^\w฀-๿-]+", "-", pathlib.Path(row["image"]).stem).strip("-_")
             or "row"
         )
+        if stem.lower().startswith(("layout", "logo")):
+            stem = f"img-{stem}"  # names layout and htmlad keep for themselves
         rid = (
             row.get("id") or f"{stem}-{n - 1:03d}"
         )  # "My Product.jpg" -> My-Product-001
-        if (
-            not re.fullmatch(r"[\w฀-๿-]{1,60}", rid)
-            or rid.startswith("_")
+        reserved = (
+            rid.startswith("_")
             or rid.lower().startswith("layout")
-        ):
+            or rid.lower() == "logo"
+        )
+        if not re.fullmatch(r"[\w฀-๿-]{1,60}", rid) or reserved:
             fail(
-                f"{where}: id may hold letters, digits, - and _ only, not start with _ or 'layout': {rid}"
+                f"{where}: id may hold letters, digits, - and _ only, and not start with _ or 'layout' or be 'logo': {rid}"
             )
         if rid.lower() in seen:
             fail(f"{where}: id {rid} is used twice")
@@ -198,13 +209,20 @@ def feed(src, out):
                         if dest.suffix in (".jpg", ".png") and dest.parent == out:
                             thumbs.append((row["id"], dest))
             if ads and not why:
-                ad_dir = out / f"{row['id']}_ads"
-                ad_dir.mkdir(exist_ok=True)
+                ad_tmp = (
+                    pathlib.Path(tmp) / "ads"
+                )  # made aside: a failed ad never reaches the job folder
+                ad_tmp.mkdir()
                 why = with_env({"TITLE": row["title"].replace("|", " "), "PRICE": row.get("price") or None,
                                 "CTA": row.get("cta") or None, "URL": row.get("url") or None,
                                 "ACCENT": row.get("accent") or None},  # the row's colour on its ads too
-                               prod_web.htmlad, str(pic), str(ad_dir))  # fmt: skip
+                               prod_web.htmlad, str(pic), str(ad_tmp))  # fmt: skip
                 if not why:
+                    import shutil
+
+                    shutil.copytree(
+                        ad_tmp, out / f"{row['id']}_ads", dirs_exist_ok=True
+                    )
                     files.append(f"{row['id']}_ads/")
         status = (
             f"FAILED: {why}"
@@ -252,6 +270,10 @@ def feed(src, out):
         f"{len(rows) - len(failed)} of {len(rows)} versions made in {time.time() - t0:.0f}s -> feed_sheet.jpg, feed_report.csv",
         flush=True,
     )
+    if failed and len(failed) == len(rows):
+        fail(
+            f"no row was made ({', '.join(r[0] for r in failed[:5])} ...): feed_report.csv says why"
+        )
     if failed:  # said plainly, but the job still ends well: the rows that were made get uploaded
         print(
             f"NOT MADE: {len(failed)} row(s): {', '.join(r[0] for r in failed)} (feed_report.csv says why)",

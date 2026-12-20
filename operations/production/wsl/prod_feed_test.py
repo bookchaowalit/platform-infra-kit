@@ -37,6 +37,8 @@ class Feed(unittest.TestCase):
             "image,title\na.png,\n",
             "id,image,title\n_sale,a.png,Hi\n",
             "id,image,title\nlayout-x,a.png,Hi\n",
+            "image,title,price\na.png,Hi,1,290\n",
+            "id,image,title\nlogo,a.png,Hi\n",
         ]
         for text in cases:
             with self.assertRaises(SystemExit, msg=text):
@@ -47,6 +49,13 @@ class Feed(unittest.TestCase):
             self.sheet("image,title\nMy Product.jpg,Hi\n"), {"My Product.jpg"}
         )
         self.assertEqual(rows[0]["id"], "My-Product-001")
+        rows = pf.read_feed(
+            self.sheet("image,title\nlayout-ref.png,Hi\nlogo.png,Yo\n"),
+            {"layout-ref.png", "logo.png"},
+        )
+        self.assertEqual(
+            [r["id"] for r in rows], ["img-layout-ref-001", "img-logo-002"]
+        )
 
     def test_settings_come_back(self):
         import os
