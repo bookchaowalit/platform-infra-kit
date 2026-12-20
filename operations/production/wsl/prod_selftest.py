@@ -32,6 +32,7 @@ TIMEOUT = 300  # seconds a tool may take
 
 # name, input folder, settings, files it must write (globs)
 CHECKS = [
+    ("feed", "feed", {}, ["feed_report.csv", "feed_sheet.jpg"]),
     ("tokens", "tok", {}, ["tokens.json", "tokens.css", "styleguide.html"]),
     ("wireframe", "wf", {}, ["prototype.html", "flow.txt"]),
     ("story", "story", {}, ["story.html", "story.twee", "story_map.txt"]),
@@ -201,6 +202,7 @@ def make_inputs(base):
         "stick",
         "card",
         "info",
+        "feed",
         "story",
         "wf",
         "tok",
@@ -330,6 +332,13 @@ def make_inputs(base):
     (base / "story/story.txt").write_text(
         "# A\nhello\n[[on -> B]]\n# B\nthe end\n", encoding="utf-8"
     )
+    (base / "feed/feed.csv").write_text(
+        "image,title,price,size\nlogo.png,Hello,99.-,square\nlogo.png,สวัสดี,,post\n",
+        encoding="utf-8",
+    )
+    shutil.copy(
+        base / "img/logo.png", base / "feed/logo.png"
+    )  # the product picture of the rows
     (base / "menu/menu.txt").write_text(
         "# ร้านทดสอบ\nsection อาหาร\n- ข้าวผัด | 60 | ทดสอบ ★\n- ต้มยำ | 80\nnote: ราคารวม VAT\n",
         encoding="utf-8",
