@@ -1114,6 +1114,30 @@ Free, on the CPU (ffmpeg, numpy and scipy). A video keeps its picture (copied as
 | `prod ai soundscape <project> [SCENE=rain,wind] [SECONDS=60] [LUFS=-24] [SEED=1]` | An ambience bed of any length that loops without a seam: built-in rain, wind, ocean, stream, fire, night, city and room (simple synthetic sounds), and your files from a `soundscape.txt`: `cafe.wav \| gain=-12` loops under, `bird.wav \| every=5-12 \| pan=random` plays now and then. | `soundscape.wav`, `soundscape.mp3`, `soundscape.txt` |
 | `prod ai midi <project> [BPM=120] [QUANT=0\|16] [PROGRAM=0]` | A hummed, sung or played melody (one note at a time) written as `<name>.mid` for GarageBand, Logic or any DAW; a pushed `.mid` played back; a `melody.txt` (`BPM 100`, `C4/4 E4/8 G4/8 r/4 C4+E4+G4/2.`) made into MIDI. No new packages. | `<name>.mid`, `<name>_notes.txt`, `<name>_preview.wav` |
 
+### Brand and print documents: guideline, moodboard, catalog, brochure, stationery
+
+Free, on the CPU, in the brand look (prod brand); Thai text breaks between words.
+
+| Command | What it does | Output |
+|---|---|---|
+| `prod ai brandguide <project> [BRAND_NAME='..'] [TAGLINE='..']` | A brand guideline from the kit or a pushed `logo.png`: the logo on light, brand and dark backgrounds, its clear space and smallest size, what not to do with it, the colours (main, secondary, accent, dark, light) with HEX, RGB, a rough CMYK, tints and which text colour reads on each, the type sizes, and a post and a name card as examples. | `brandguide.pdf`, `brandguide_01.png` ..., `brand_colors.css`, `brand_colors.json` |
+| `prod ai moodboard <project> [TITLE='..'] [WORDS='a, b'] [SIZE=wide\|A3\|square] [COLORS=6]` | The pictures in columns with their main colours (k-means) and HEX codes. | `moodboard.jpg` (and `.pdf` for A3), `palette.txt`, `palette.css` |
+| `prod ai catalog <project> [COLS=2\|3]` | A product catalog from `catalog.txt`: `# title`, `sub:`, `info:`, `## section`, `- name \| price \| description \| picture.jpg \| code`. A cover from the first picture, a page per section's 6 (or 12) products, page numbers. | `catalog.pdf`, `catalog_01.png` ..., `catalog_sheet.jpg`, `print/` (CMYK, 3 mm bleed) |
+| `prod ai brochure <project>` | A tri-fold A4 brochure (roll fold) from `brochure.md`: six panels split by `---` in reading order (1 cover, 2-4 inside, 5 the flap seen on opening, 6 the back), each with `# heading`, `sub:`, lines (`- ` for points) and `image:`. The folding-in panel is 3 mm narrower. | `brochure_outside.png`, `brochure_inside.png`, `brochure_preview.jpg` (folds dashed), `brochure.pdf`, `print/` |
+| `prod ai stationery <project>` | From `stationery.txt` (the `namecard.txt` lines): an A4 letterhead, a Word template with the same header and footer (Sarabun font), a DL envelope and an email signature. | `letterhead.pdf`, `letterhead.docx`, `envelope_dl.pdf`, `signature.html` |
+
+### Design assets: box, icons, patterns, signs, grids, contact sheets, old photos
+
+| Command | What it does | Output |
+|---|---|---|
+| `prod ai packaging <project> [SIZE=60x40x120]` | A straight tuck-end box (width x depth x height, mm): the dieline with cut lines red and folds dashed blue, the artwork `front.png`, `back.png`, `left.png`, `right.png`, `top.png`, `bottom.png` on its panels (missing ones in the brand colour, the logo on the front), 3 mm bleed. Print it at full size and fold a sample before ordering. | `box_dieline.svg` and `.pdf`, `box_flat.png`, `box_print.pdf` (CMYK), `box_mockup.jpg` |
+| `prod ai iconset <project> [BG=#hex\|none] [PAD=0.12]` | Every icon from one logo (best 1024 px): favicon, Apple touch, Android (and maskable, inside the safe circle), iOS and App Store, macOS (`.icns`), Windows tiles, a web manifest and the `<head>` lines. | `icons/`, `icons_sheet.jpg` |
+| `prod ai pattern <project> [LAYOUT=halfdrop] [TILE=1200] [SCALE=0.35]` | A seamless pattern from motifs (PNG with transparency): grid, halfdrop, brick, mirror or scatter (`SEED`). `PHOTO=1` makes each photo a seamless texture instead. | `pattern_tile.png`, `pattern_preview.jpg` (3 x 3), `pattern_A3.png` |
+| `prod ai signage <project> SIGN=rollup,banner [TITLE=..] [PRICE=..]` | Shop signs at their real sizes, laid out by `prod ai layout` and made print-ready at the resolution sign shops use: rollup 85x200 cm, xstand 60x160, banner 300x100 (vinyl), aframe A1, poster A2, window 60x90, tabletent 10x21, shelf 10x7. | `<name>_<sign>.jpg`, `print/`, `signage.txt` |
+| `prod ai grid <project> [GRID=post,story,web] [BASE=16] [SCALE=major-third]` | Layout grids (columns, gutters, margins, baseline) for post, story, square, wide, web, mobile and A4, and a type scale in the brand font. | `grid_<name>.png` (transparent) and `.svg`, `grids.txt`, `typescale.png`, `typescale.css` |
+| `prod ai contactsheet <project> [COLS=4] [ROWS=5]` | Numbered A4 pages of the pictures with their file names, for a client to answer with numbers. | `contactsheet.pdf`, `contactsheet_01.jpg` ..., `contactsheet.txt` |
+| `prod ai restorephoto <project> [STRENGTH=0.6] [COLOR=1] [FACE=0]` | Old photos: scratches, cracks and dust found and filled, faded colour and contrast brought back, a colour cast and noise taken off; a black and white photo stays so. `FACE=1` sharpens faces too (`prod ai face`, GPU). | `<name>_restored.jpg`, `<name>_mask.png`, `<name>_compare.jpg` |
+
 ### Menus: a restaurant or cafe menu for print and for posting
 
 `prod push baansuan menu.txt dish1.jpg dish2.jpg`, then `prod ai menu baansuan`:

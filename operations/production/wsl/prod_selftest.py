@@ -32,6 +32,48 @@ TIMEOUT = 300  # seconds a tool may take
 
 # name, input folder, settings, files it must write (globs)
 CHECKS = [
+    (
+        "brandguide",
+        "img",
+        {"BRAND_NAME": "ทดสอบ"},
+        ["brandguide.pdf", "brand_colors.css"],
+    ),
+    ("moodboard", "img", {"TITLE": "ทดสอบ"}, ["moodboard.jpg", "palette.txt"]),
+    ("catalog", "cat", {}, ["catalog.pdf", "catalog_01.png"]),
+    (
+        "brochure",
+        "bro",
+        {},
+        ["brochure_outside.png", "brochure_inside.png", "brochure.pdf"],
+    ),
+    ("stationery", "card", {}, ["letterhead.pdf", "letterhead.docx", "signature.html"]),
+    (
+        "packaging",
+        "img",
+        {"SIZE": "50x30x80"},
+        ["box_dieline.pdf", "box_print.pdf", "box_mockup.jpg"],
+    ),
+    (
+        "iconset",
+        "img",
+        {},
+        ["icons/favicon.ico", "icons/android-512.png", "icons/site.webmanifest"],
+    ),
+    ("pattern", "img", {"TILE": "400"}, ["pattern_tile.png", "pattern_preview.jpg"]),
+    (
+        "signage",
+        "img",
+        {"SIGN": "shelf", "TITLE": "ทดสอบ"},
+        ["signage.txt", "*_shelf.jpg"],
+    ),
+    (
+        "grid",
+        "img",
+        {"GRID": "post"},
+        ["grid_post.png", "typescale.png", "typescale.css"],
+    ),
+    ("contactsheet", "img", {}, ["contactsheet.pdf", "contactsheet.txt"]),
+    ("restorephoto", "img", {}, ["photo_restored.jpg", "photo_compare.jpg"]),
     ("mix", "aud", {}, ["mix.wav", "mix.mp3", "mix.txt"]),
     ("master", "aud", {}, ["voice_master.wav", "voice_ab.mp3"]),
     ("eq", "aud", {}, ["voice_eq.wav", "voice_eq_spectrum.png"]),
@@ -127,6 +169,8 @@ def make_inputs(base):
         "stick",
         "card",
         "info",
+        "bro",
+        "cat",
         "mid",
         "fol",
         "sync",
@@ -191,6 +235,14 @@ def make_inputs(base):
     )
     (base / "mid/jingle_melody.txt").write_text(
         "BPM 110\nC4/8 E4/8 G4/4 C5/2\n", encoding="utf-8"
+    )
+    (base / "cat/catalog.txt").write_text(
+        "# ทดสอบ\n## หมวด\n- สินค้า | 99.- | คำอธิบาย | photo.jpg | A-1\n- สินค้าสอง | 199.-\n",
+        encoding="utf-8",
+    )
+    shutil.copy(base / "img/photo.jpg", base / "cat/photo.jpg")
+    (base / "bro/brochure.md").write_text(
+        "# ปก\nsub: ทดสอบ\n---\n## ข้างใน\n- ข้อหนึ่ง\n", encoding="utf-8"
     )
     (base / "menu/menu.txt").write_text(
         "# ร้านทดสอบ\nsection อาหาร\n- ข้าวผัด | 60 | ทดสอบ ★\n- ต้มยำ | 80\nnote: ราคารวม VAT\n",
