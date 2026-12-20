@@ -167,6 +167,14 @@
   prod-ai worksheet <input> <out> a worksheet and its answer key from worksheet.txt (prod_publish.py)
   prod-ai chart   <input> <out>   charts (PNG, SVG) and a dashboard page from .csv files (prod_chart.py;
                                   ASPECT, THEME, TITLE)
+  prod-ai tokens  <input> <out>   design tokens and a style guide from the brand kit (prod_web.py;
+                                  tokens.txt: primary, secondary, font, heading, radius, base)
+  prod-ai wireframe <input> <out> wireframes and a clickable prototype from wireframe.txt (prod_web.py)
+  prod-ai prototype <input> <out> a clickable prototype from screen pictures and flow.txt (prod_web.py)
+  prod-ai htmlad  <input> <out>   HTML5 banner ads in the standard sizes (prod_web.py; TITLE, PRICE,
+                                  CTA, URL, SIZES)
+  prod-ai story   <input> <out>   an interactive story page from story.txt (prod_web.py)
+  prod-ai arview  <input> <out>   an AR web page per 3D model (prod_web.py; TITLE, TEXT, LINK, POSTER)
   prod-ai menu    <input> <out>   a restaurant or cafe menu from menu.txt: A4 with the print-shop
                                   files, and 4:5 and 9:16 pages to post (prod_menu.py; THEME,
                                   ACCENT, COLUMNS, PAPER)
@@ -1757,6 +1765,12 @@ TOOLS = {
     "magazine": lambda src, out: __import__("prod_publish").magazine(src, out),
     "worksheet": lambda src, out: __import__("prod_publish").worksheet(src, out),
     "chart": lambda src, out: __import__("prod_chart").chart(src, out),
+    "tokens": lambda src, out: __import__("prod_web").tokens(src, out),
+    "wireframe": lambda src, out: __import__("prod_web").wireframe(src, out),
+    "prototype": lambda src, out: __import__("prod_web").prototype(src, out),
+    "htmlad": lambda src, out: __import__("prod_web").htmlad(src, out),
+    "story": lambda src, out: __import__("prod_web").story(src, out),
+    "arview": lambda src, out: __import__("prod_web").arview(src, out),
     "menu": lambda src, out: __import__("prod_menu").menu(src, out),
     "infographic": lambda src, out: __import__("prod_infographic").infographic(
         src, out

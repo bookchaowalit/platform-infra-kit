@@ -32,6 +32,10 @@ TIMEOUT = 300  # seconds a tool may take
 
 # name, input folder, settings, files it must write (globs)
 CHECKS = [
+    ("tokens", "tok", {}, ["tokens.json", "tokens.css", "styleguide.html"]),
+    ("wireframe", "wf", {}, ["prototype.html", "flow.txt"]),
+    ("story", "story", {}, ["story.html", "story.twee", "story_map.txt"]),
+    ("arview", "m3d", {"POSTER": "0"}, ["ar.zip", "arview.txt"]),
     ("ebook", "book", {}, ["book.epub", "book_A5.pdf", "book_cover.jpg"]),
     ("worksheet", "ws", {}, ["worksheet.pdf", "worksheet_key.pdf", "worksheet.png"]),
     ("chart", "chart", {}, ["sales.png", "sales.svg", "dashboard.html"]),
@@ -197,6 +201,9 @@ def make_inputs(base):
         "stick",
         "card",
         "info",
+        "story",
+        "wf",
+        "tok",
         "chart",
         "ws",
         "book",
@@ -314,6 +321,14 @@ def make_inputs(base):
     )
     (base / "chart/sales.csv").write_text(
         "month,sales\nJan,10\nFeb,14\nMar,12\nApr,18\n", encoding="utf-8"
+    )
+    (base / "tok/tokens.txt").write_text("primary: #e2541c\n", encoding="utf-8")
+    (base / "wf/wireframe.txt").write_text(
+        "# Home\nnav: Home -> Home | Shop -> Shop\nhero: Hi | there | Go -> Shop\n# Shop\ncards: 2\n",
+        encoding="utf-8",
+    )
+    (base / "story/story.txt").write_text(
+        "# A\nhello\n[[on -> B]]\n# B\nthe end\n", encoding="utf-8"
     )
     (base / "menu/menu.txt").write_text(
         "# ร้านทดสอบ\nsection อาหาร\n- ข้าวผัด | 60 | ทดสอบ ★\n- ต้มยำ | 80\nnote: ราคารวม VAT\n",
