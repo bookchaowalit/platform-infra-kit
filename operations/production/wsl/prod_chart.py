@@ -124,7 +124,7 @@ def pick_type(labels, series):
 def nice_ticks(lo, hi, count=5):
     """Round axis steps covering lo..hi (0 included)."""
     lo, hi = min(lo, 0.0), max(hi, 0.0)
-    if hi - lo <= 1e-12 * max(1.0, abs(hi), abs(lo)):
+    if hi == lo:  # all zero
         hi = lo + 1
     raw = (hi - lo) / count
     mag = 10 ** math.floor(math.log10(raw))
@@ -650,7 +650,9 @@ def hbars(cv, kind, labels, series, box, pal, unit, theme, u):
                     pal[k],
                     min(8 * u, bh * 0.2) if m == 1 else 0,
                 )
-                tx = pos(v) + 12 * u if v >= 0 else pos(v) - 12 * u
+                tx = (
+                    pos(v) + 12 * u if v >= 0 else pos(0) + 12 * u
+                )  # a loss: its number right of zero
                 cv.text(
                     tx,
                     by + bh / 2 + 9 * u,
@@ -658,7 +660,7 @@ def hbars(cv, kind, labels, series, box, pal, unit, theme, u):
                     24 * u,
                     theme["ink"],
                     True,
-                    "l" if v >= 0 else "r",
+                    "l",
                 )
 
 

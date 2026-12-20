@@ -180,7 +180,8 @@ def font_paths(choice):
 class Item:
     """One unbreakable piece of a flow: a line of text or a picture."""
 
-    def __init__(self, h, paint, keep=False, before=0.0, top=False):
+    def __init__(self, h, paint, keep=False, before=0.0, top=False, opener=False):
+        self.opener = opener  # part of a chapter opening: never left alone on its page
         self.h, self.paint, self.keep, self.before, self.top = (
             h,
             paint,
@@ -370,6 +371,7 @@ def flow(items, frames):
     used.append(frame)
     y = 0.0
     i = 0
+    openers_only = False
     while i < len(items):
         it = items[i]
         if it.top:  # a page break: a new frame unless this one is still empty
@@ -385,16 +387,18 @@ def flow(items, frames):
             j += 1
             need += items[j].h + items[j].before
         fits_alone = it.h <= frame[4] + 0.5
-        if y > 0 and y + min(need, frame[4]) > frame[4] + 0.5:
+        if (
+            y > 0
+            and y + min(need, frame[4]) > frame[4] + 0.5
+            and not (openers_only and y + it.h <= frame[4] + 0.5)
+        ):
             frame = next(frames)
             used.append(frame)
             y = 0.0
             continue
         if not fits_alone and y == 0:
             tries = getattr(it, "tries", 0) + 1
-            if (
-                tries > 2
-            ):  # two fresh columns in a row were too short: a full one is too
+            if tries > 8:  # past every short column and full ones too
                 fail("a picture or line is taller than a whole page column")
             it.tries = tries
             frame = next(frames)  # a short column (under an opener): try the next one
@@ -403,6 +407,7 @@ def flow(items, frames):
         y += it.before if y > 0 else 0
         d, x, fy = frame[0], frame[1], frame[2]
         it.paint(d, x, fy + y)
+        openers_only = it.opener if y == 0 else openers_only and it.opener
         y += it.h
         i += 1
     return used
@@ -762,7 +767,7 @@ def ebook(src, out):
         items = []
         if ctitle:
             items.append(
-                Item(H * 0.18, lambda d, x, y: None)
+                Item(H * 0.18, lambda d, x, y: None, opener=True)
             )  # chapters start lower down
             items += setter.text(
                 ctitle,
@@ -774,6 +779,8 @@ def ebook(src, out):
                 keep=True,
                 gap=1.3,
             )
+            for it in items:
+                it.opener = True
         items += setter.blocks(bs, root, W - inner - outer, (H - top - bottom) * 0.5)
         start = len(pages) + 1
         flow(items, frames(ctitle))
@@ -1075,6 +1082,8 @@ def parse_worksheet(text):
     for n, raw in enumerate(text.replace("\r\n", "\n").split("\n"), 1):
         s = raw.strip()
         if not s or s.startswith("#"):
+            if not s:
+                prev = ""  # a blank line ends a matching set
             continue
         m = re.match(r"^(\w+)\s*:\s*(.*)$", s)
         if not m:
