@@ -1208,6 +1208,19 @@ Free, on the CPU. Body text is set in Noto Serif or Sans Thai (`FONT=brand` for 
 | `prod ai worksheet <project>` | A worksheet from `worksheet.txt`: `title:`, `subject:`, `level:`, `name: 1` (name, class, date line), `note:`, `section:`, and questions `q:` (short), `long:`, `mc: question \| a; *b; c`, `tf: statement \| T`, `fill: ... [answer] ...`, `match: left = right` (lines in a row form a set, the right side shuffled), `pic: file.jpg \| question \| answer`. | `worksheet.pdf`, `worksheet_key.pdf` (answers in red), `worksheet.png` |
 | `prod ai chart <project> [ASPECT=1:1] [THEME=light]` | A chart from each `.csv` (header row; labels, then one column per series). `<name>.txt` sets `type:` (bar, hbar, stacked, line, area, pie, donut; otherwise dates make a line, shares of 100 a pie, the rest bars), `title:`, `unit:`, `source:`, `note:`. Long category names switch to a bar list. `kpi.txt` (`label \| value \| change`) adds number tiles to the dashboard. | `<name>.png`, `<name>.svg`, `dashboard.html` (every chart, phone and desktop), `chart.txt` |
 
+### Web, UI/UX, interactive and AR: tokens, wireframe, prototype, htmlad, story, arview
+
+Free, on the CPU. Pictures of pages come from the headless Chromium on WSL (Playwright's copy); without it the pages are still made.
+
+| Command | What it does | Output |
+|---|---|---|
+| `prod ai tokens <project>` | Design tokens from the brand kit (or `tokens.txt`: `primary:`, `secondary:`, `font:`, `heading:`, `radius:`, `base:`): colour scales 50-900 with the brand colour at 500, neutral and status colours, a type scale, spacing, radius, shadows, a dark theme whose accent reads at 4.5:1. | `tokens.json` (W3C design tokens), `tokens.css`, `tailwind.tokens.js`, `styleguide.html` (+ `.png`, contrast for each colour) |
+| `prod ai wireframe <project>` | Grey wireframes from `wireframe.txt`: `# Screen`, then one component a line (`nav:`, `hero:`, `title:`, `text:`, `image:`, `cards:`, `list:`, `form:`, `button:`, `tabs:`, `search:`, `table:`, `footer:`, `note:`); `label -> Screen` is a link. Links to missing screens stop it. | `prototype.html` (click through), `<screen>_phone.png`, `<screen>_desktop.png`, `flow.txt` |
+| `prod ai prototype <project>` | A clickable prototype from finished screen pictures (name order; the first is the start) and `flow.txt`: `home.png 10,80,90,92 -> cart.png` (a box in % of the picture). | `prototype/index.html`, `prototype.zip` |
+| `prod ai htmlad <project> TITLE='..' [PRICE=] [CTA=] [URL=] [SIZES=]` | HTML5 banner ads from a product picture in 300x250, 336x280, 728x90, 970x250, 160x600, 300x600, 320x50, 320x100, 468x60: animated, `clickTag` for Google Ads, the words shrunk to fit (it stops if they cannot), each zip under 150 KB. | `<size>.zip`, `<size>.png` (backup), `ads.html`, `htmlad.txt` |
+| `prod ai story <project>` | An interactive story from `story.txt`: `title:`, `# passage`, text, `![](picture.jpg)`, `[[choice -> passage]]`. The first passage starts it; one with no choices is an ending. | `story.html` (one file, offline), `story.twee` (Twine), `story_map.txt` |
+| `prod ai arview <project> [TITLE=] [TEXT=] [LINK='https://..\|Buy']` | A web page per 3D model: it turns in the browser and opens in AR on Android and iPhone (model-viewer 3.5, a USDZ made here, a poster render). | `ar/<name>/` (`index.html`, `model.glb`, `model.usdz`, `poster.jpg`), `ar.zip`, `arview.txt` |
+
 ### Menus: a restaurant or cafe menu for print and for posting
 
 `prod push baansuan menu.txt dish1.jpg dish2.jpg`, then `prod ai menu baansuan`:

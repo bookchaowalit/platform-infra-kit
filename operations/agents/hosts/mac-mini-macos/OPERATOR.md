@@ -290,6 +290,10 @@ backdrop, a drop simulation video, format conversion, and a seamless PBR materia
 store cover from `book.md`, an A4 magazine with print-shop files from `magazine.md`, a worksheet and its answer
 key from `worksheet.txt`; `prod ai chart <project>` makes charts (PNG, SVG) in the brand look from `.csv` files
 and a `dashboard.html` with number tiles from `kpi.txt`.
+`prod ai tokens|wireframe|prototype|htmlad|story|arview <project>` are web, UI/UX and interactive (free, CPU):
+design tokens and a style guide from the brand kit, grey wireframes with a clickable prototype from
+`wireframe.txt`, a prototype from screen pictures and `flow.txt`, HTML5 banner ads in the standard sizes
+(clickTag, under 150 KB), an interactive story from `story.txt`, and AR pages for 3D models.
 `prod ai menu <project> [THEME=light|dark]` makes a restaurant or cafe menu from a pushed `menu.txt` (`section ...`,
 `- name | price | description ★`, `note:`; free, CPU): A4 with the print-shop files, 4:5 posts and 9:16 stories.
 `prod ai infographic <project> [ASPECT=4:5|9:16|1:1|A4]` makes an infographic from each pushed `.txt` outline (`#` title,
