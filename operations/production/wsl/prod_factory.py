@@ -73,6 +73,7 @@ def step(
     gather=False,
     fixed=None,
     same=None,
+    script=True,
 ):
     """One step of a recipe. makes: the file names it makes for an input <s>
     (a glob; several matches = several files go on). side: its results are
@@ -97,9 +98,12 @@ def step(
             "env": dict(env or {}), "optional": optional or bool(needs), "note": note,
             "needs": needs, "follows": tuple(follows), "least": least, "once": once, "share": share,
             "carry": tuple(carry), "gather": gather,
-            "fixed": dict(fixed or {}), "same": tuple(same or ())}  # fmt: skip
+            "fixed": dict(fixed or {}), "same": tuple(same or ()), "script": script}  # fmt: skip
 
 
+# a fixed translation <name>_<lang>.srt goes with the video under its name in the chain
+DUB_SRT = tuple(f"_{x}.srt" for x in ("th", "en", "zh", "ja", "ko", "ar", "da", "de", "el", "es", "fi", "fr", "he",
+                                       "hi", "it", "ms", "nl", "no", "pl", "pt", "ru", "sv", "sw", "tr"))  # fmt: skip
 ARTICLE = (
     "{s}_article.md",
     "{s}_article.html",
@@ -521,17 +525,18 @@ FACTORIES = {
                  note="subtitles of the cut video to upload (not burned in)"),
             step("thumb", side=True, keep=("{s}_thumb[0-9].jpg", "{s}_thumbs.txt"),
                  note="thumbnails from the best frames (THUMB_TITLE='..|..' for words on them)"),
-            step("posttext", side=True, keep=POSTTEXT, note="the YouTube title, description and chapters"),
+            step("posttext", side=True, keep=POSTTEXT, script=False,
+                 note="the YouTube title, description and chapters, timed on the cut video"),
         ],
     },
     "localization": {
-        "media": "video,audio",
+        "media": "video",
         "does": "a video or recording dubbed into another language in the speaker's own voice over the "
         "original music, with subtitles in that language and post text written in it",
-        "takes": "a video or recording of speech; DUB_TO=en (th, en, zh, ja, ko, es, fr, de ... as prod "
-        "ai dub); a fixed translation as <name>_<TO>.srt",
+        "takes": "a video of speech (a recording alone: prod ai dub); DUB_TO=en (th, en, zh, ja, ko, es, fr, de "
+        "... as prod ai dub); a fixed translation as <name>_<TO>.srt",
         "steps": [
-            step("dub", makes="{s}_[a-z][a-z].*", env={"TO": "en"},
+            step("dub", makes="{s}_[a-z][a-z].*", env={"TO": "en"}, follows=DUB_SRT,
                  keep=("{s}_[a-z][a-z].srt", "{s}_[a-z][a-z].txt"),
                  note="the speech in the other language, in the speaker's voice, over the original music"),
             step("posttext", side=True, keep=POSTTEXT, env={"TEXT_LANG": "{dub.TO}"},
@@ -542,11 +547,11 @@ FACTORIES = {
         "media": "video,image",
         "does": "clips and pictures cut to the beat of a pushed song: one colour look over every shot, "
         "cut on the beat from bar to bar (the liveliest part of each clip), post text",
-        "takes": "clips and pictures and one song (an audio file); GRADE_LUT=film|teal-orange|.. for a "
-        "look (default: matched to the first shot), BEATCUT_LENGTH=60, BEATCUT_ASPECT=9:16, "
-        "BEATCUT_EVERY=auto",
+        "takes": "clips and pictures and one song (an audio file); the colours are matched to the first shot "
+        "(two shots at least); GRADE_LUT=film GRADE_MATCH= gives every shot that look instead; BEATCUT_LENGTH=60, "
+        "BEATCUT_ASPECT=9:16, BEATCUT_EVERY=auto",
         "steps": [
-            step("grade", makes="{s}_graded.*", optional=True, env={"MATCH": "first"},
+            step("grade", makes="{s}_graded.*", optional=True, env={"MATCH": "first"}, least=2,
                  note="one colour look over every clip and picture (matched to the first, or GRADE_LUT)"),
             step("beatcut", makes="*_beatcut.mp4", gather=True,
                  note="the shots cut to the song's beat, bar to bar"),
@@ -1161,6 +1166,7 @@ def factory(src, out):
                     script = scripts.get(origin.get(stem, stem))
                     if (
                         script
+                        and st.get("script", True)
                         and stem in whole
                         and not (step_in / f"{stem}.txt").exists()
                     ):
