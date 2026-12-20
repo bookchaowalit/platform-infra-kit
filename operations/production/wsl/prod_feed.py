@@ -12,10 +12,11 @@ empty take the job's own settings (SIZE=post STYLE=overlay ACCENT ... as prod ai
 ADS=1 also makes HTML5 display ads of each row (prod ai htmlad; `url` is its clickTag).
 
 Every row is checked before any work starts (pictures pushed, sizes, styles, colours, ids).
-A row whose words do not fit stops only that row; the others are made, and the report
-names it (the job then ends with an error so it is not missed).
+A row that cannot be made (a broken picture, words that do not fit an ad) stops only that
+row; the others are made and uploaded, and NOT MADE and feed_report.csv name it.
 Output: <id>_<size>.jpg (and print files for paper sizes), <id>_ads/ with ADS=1,
-feed_sheet.jpg (every version, labelled), feed_report.csv (id, files, status).
+feed_sheet.jpg (every version, labelled;
+feed_sheet_01.jpg ... past 48), feed_report.csv (id, files, status).
 """
 
 import contextlib
@@ -79,9 +80,21 @@ def read_feed(path, pictures):
             fail(f"{where}: image and title are needed")
         if row["image"] not in pictures:
             fail(f"{where}: picture not pushed: {row['image']}")
-        rid = row.get("id") or f"{pathlib.Path(row['image']).stem}-{n - 1:03d}"
-        if not re.fullmatch(r"[\w฀-๿-]{1,60}", rid):
-            fail(f"{where}: id may hold letters, digits, - and _ only: {rid}")
+        stem = (
+            re.sub(r"[^\w฀-๿-]+", "-", pathlib.Path(row["image"]).stem).strip("-_")
+            or "row"
+        )
+        rid = (
+            row.get("id") or f"{stem}-{n - 1:03d}"
+        )  # "My Product.jpg" -> My-Product-001
+        if (
+            not re.fullmatch(r"[\w฀-๿-]{1,60}", rid)
+            or rid.startswith("_")
+            or rid.lower().startswith("layout")
+        ):
+            fail(
+                f"{where}: id may hold letters, digits, - and _ only, not start with _ or 'layout': {rid}"
+            )
         if rid.lower() in seen:
             fail(f"{where}: id {rid} is used twice")
         seen.add(rid.lower())
@@ -118,6 +131,8 @@ def with_env(values, fn, *args):
         return ""
     except SystemExit as e:
         return str(e.code or "stopped")
+    except Exception as e:  # noqa: BLE001 - a broken picture stops its row, not the whole sheet
+        return f"{type(e).__name__}: {e}"
     finally:
         for k, v in old.items():
             if v is None:
@@ -152,7 +167,6 @@ def feed(src, out):
     }
     rows = read_feed(sheet, pictures)
     ads = os.environ.get("ADS", "0") == "1"
-    logo = root / "logo.png"
     t0 = time.time()
     report, thumbs = [["id", "files", "status"]], []
     for row in rows:
@@ -163,8 +177,7 @@ def feed(src, out):
             made.mkdir()
             pic = work / f"{row['id']}{pathlib.Path(row['image']).suffix.lower()}"
             pic.symlink_to((root / row["image"]).resolve())
-            if logo.is_file():
-                (work / "logo.png").symlink_to(logo.resolve())
+            # a pushed logo.png is not linked in: layout would make it one more product picture
             values = {"TITLE": row["title"], "SUB": row.get("sub") or None, "PRICE": row.get("price") or None,
                       "CTA": row.get("cta") or None, "INFO": row.get("info") or None, "CAROUSEL": "0"}  # fmt: skip
             if row["sizes"]:
@@ -182,13 +195,14 @@ def feed(src, out):
                         dest.parent.mkdir(parents=True, exist_ok=True)
                         dest.write_bytes(f.read_bytes())
                         files.append(str(dest.relative_to(out)))
-                        if dest.suffix == ".jpg" and dest.parent == out:
+                        if dest.suffix in (".jpg", ".png") and dest.parent == out:
                             thumbs.append((row["id"], dest))
             if ads and not why:
                 ad_dir = out / f"{row['id']}_ads"
                 ad_dir.mkdir(exist_ok=True)
                 why = with_env({"TITLE": row["title"].replace("|", " "), "PRICE": row.get("price") or None,
-                                "CTA": row.get("cta") or None, "URL": row.get("url") or None},
+                                "CTA": row.get("cta") or None, "URL": row.get("url") or None,
+                                "ACCENT": row.get("accent") or None},  # the row's colour on its ads too
                                prod_web.htmlad, str(pic), str(ad_dir))  # fmt: skip
                 if not why:
                     files.append(f"{row['id']}_ads/")
@@ -201,20 +215,23 @@ def feed(src, out):
         print(f"{row['id']}: {status if why else ', '.join(files)}", flush=True)
     with open(out / "feed_report.csv", "w", encoding="utf-8", newline="") as f:
         csv.writer(f).writerows(report)
-    if thumbs:  # every version side by side, labelled with its id
-        import prod_layout as pl
+    import prod_layout as pl
 
-        face = pl.Face(str(pl.kanit("Kanit-Regular.ttf")), 26, None)
-        cell, cols = 300, 6
-        h = 420
-        rows_n = (len(thumbs) + cols - 1) // cols
+    face = pl.Face(str(pl.kanit("Kanit-Regular.ttf")), 26, None)
+    cell, cols, h, per = 300, 6, 420, 48  # every version, labelled, 48 to a sheet
+    pages = [thumbs[i : i + per] for i in range(0, len(thumbs), per)]
+    for p, page in enumerate(pages, 1):
+        rows_n = (len(page) + cols - 1) // cols
         sheet_im = Image.new(
             "RGB", (cols * (cell + 16) + 16, rows_n * (h + 56) + 16), (36, 36, 40)
         )
         d = ImageDraw.Draw(sheet_im)
-        for k, (rid, path) in enumerate(thumbs[:300]):
-            with Image.open(path) as im:
-                im = im.convert("RGB")
+        for k, (rid, path) in enumerate(page):
+            try:
+                with Image.open(path) as im:
+                    im = im.convert("RGB")
+            except OSError:
+                continue
             im.thumbnail((cell, h))
             x, y = 16 + (k % cols) * (cell + 16), 16 + (k // cols) * (h + 56)
             sheet_im.paste(im, (x + (cell - im.width) // 2, y))
@@ -222,7 +239,8 @@ def feed(src, out):
             while face.width(label) > cell and len(label) > 4:
                 label = label[:-2]
             face.draw(d, x, y + h + 36, label, (220, 220, 226, 255))
-        sheet_im.save(out / "feed_sheet.jpg", quality=86)
+        name = "feed_sheet.jpg" if len(pages) == 1 else f"feed_sheet_{p:02d}.jpg"
+        sheet_im.save(out / name, quality=86)
     failed = [r for r in report[1:] if r[2].startswith("FAILED")]
     warned = [r[0] for r in report[1:] if r[2].startswith("WARN")]
     if warned:
@@ -234,7 +252,8 @@ def feed(src, out):
         f"{len(rows) - len(failed)} of {len(rows)} versions made in {time.time() - t0:.0f}s -> feed_sheet.jpg, feed_report.csv",
         flush=True,
     )
-    if failed:
-        fail(
-            f"{len(failed)} row(s) not made: {', '.join(r[0] for r in failed)} (feed_report.csv says why)"
+    if failed:  # said plainly, but the job still ends well: the rows that were made get uploaded
+        print(
+            f"NOT MADE: {len(failed)} row(s): {', '.join(r[0] for r in failed)} (feed_report.csv says why)",
+            flush=True,
         )

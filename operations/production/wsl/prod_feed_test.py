@@ -35,10 +35,18 @@ class Feed(unittest.TestCase):
             "image,title,colour\na.png,Hi,red\n",
             "image\na.png\n",
             "image,title\na.png,\n",
+            "id,image,title\n_sale,a.png,Hi\n",
+            "id,image,title\nlayout-x,a.png,Hi\n",
         ]
         for text in cases:
             with self.assertRaises(SystemExit, msg=text):
                 pf.read_feed(self.sheet(text), {"a.png"})
+
+    def test_ids_from_picture_names(self):
+        rows = pf.read_feed(
+            self.sheet("image,title\nMy Product.jpg,Hi\n"), {"My Product.jpg"}
+        )
+        self.assertEqual(rows[0]["id"], "My-Product-001")
 
     def test_settings_come_back(self):
         import os
@@ -56,6 +64,10 @@ class Feed(unittest.TestCase):
         self.assertIn(
             "stopped here",
             pf.with_env({}, lambda: (_ for _ in ()).throw(SystemExit("stopped here"))),
+        )
+        self.assertIn(
+            "OSError",
+            pf.with_env({}, lambda: (_ for _ in ()).throw(OSError("broken picture"))),
         )
         os.environ.pop("SUB")
 
