@@ -3631,6 +3631,22 @@ LOOK, BLOCKED; exit 1 when blocked):
 
 and it lists what to confirm before delivery (the files and voices are yours to use, the music).
 
+`prod deliver <job|project> [--client 'name']` makes the hand-over package and copies its zip to
+`~/Production/deliveries/` on the Mac:
+
+- `final/` holds what the client posts, prints or shows.
+- `source/` holds what they can edit: SVG, PPTX, DOCX, SRT/VTT, LUT, GLB/FBX/USDZ, Lottie and token JSON, Twine.
+- `LICENCES.txt` lists the models, fonts and music credits and what the client confirms.
+- `QA.txt` holds the `prod qa` result.
+- `README.txt` (Thai and English) says what each file is for.
+
+It stops when `prod qa` says BLOCKED (`--force` hands it over anyway, written in the audit log).
+
+`prod jobstats [--days 90]` gives machine minutes (median and slowest) and baht per run for each tool and
+factory. After a job, `prod project set <name> status=paid hours=3.5 kind=shortclips` records your own
+hours and the type of work, and `prod project stats` gives the median price, your hours, the machine
+cost and **baht per hour of your time** per type of work. Set your prices from that.
+
 `prod insights [--days 90]` groups the published posts' scores (`prod post`'s, 50 = your usual)
 by platform, day of the week, time of day and the tool that made them, and names the groups that
 did best and worst when each has 3 posts or more and they are 10 points apart.

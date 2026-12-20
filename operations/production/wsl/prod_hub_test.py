@@ -8,6 +8,7 @@ import os
 import pathlib
 import tempfile
 import unittest
+from unittest import mock
 
 
 class Hub(unittest.TestCase):
@@ -186,6 +187,76 @@ class Hub(unittest.TestCase):
         r = h.qa_job(job, root)
         self.assertEqual(r["verdict"], "BLOCKED")
         self.assertTrue(any("b.jpg" in t for _l, t in r["ai_assisted"]))
+
+    def test_kind_stats(self):
+        h = self.hub
+        data = {
+            "a": {"status": "paid", "price": 2000, "hours": 2, "kind": "shortclips"},
+            "b": {
+                "status": "delivered",
+                "price": 1000,
+                "hours": 1,
+                "kind": "shortclips",
+            },
+            "c": {
+                "status": "review",
+                "price": 9000,
+                "hours": 1,
+                "kind": "shortclips",
+            },  # not finished
+            "d": {"status": "paid", "price": 600, "kind": "posts"},  # no hours
+        }
+        rows = h.kind_stats(data, cost_of=lambda n: 100.0)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["projects"], 2)
+        self.assertEqual(rows[0]["baht_per_hour"], 925)  # (1900/2 + 900/1) / 2
+        with self.assertRaises(SystemExit):
+            h.check_value("hours", "-1")
+        with self.assertRaises(SystemExit):
+            h.check_value("kind", "two words")
+
+    def test_deliver_package_and_block(self):
+        import zipfile
+
+        h = self.hub
+        root = self.base / "art/renders"
+        job = root / "acme/clip/v001"
+        (job / "sub").mkdir(parents=True)
+        (job / "_job.env").write_text("setting=TOOL=captions\n")
+        (job / "clip.mp4").write_bytes(b"x")
+        (job / "clip.srt").write_text("1\n")
+        (job / "sub/logo.svg").write_text("<svg/>")
+        (job / "_score.json").write_text("{}")
+        (job / "HOWTO.md").write_text("x")
+        finals, sources = h.deliver_files(job)
+        self.assertEqual([f.name for f in finals], ["clip.mp4"])
+        self.assertEqual(sorted(f.name for f in sources), ["clip.srt", "logo.svg"])
+        out = self.base / "deliveries"
+        with mock.patch.object(
+            h,
+            "qa_job",
+            lambda f, r: {
+                "job": "acme/clip/v001",
+                "verdict": "BLOCKED",
+                "automated": [("FAIL", "x")],
+                "ai_assisted": [],
+                "human": [],
+            },
+        ):
+            with self.assertRaises(SystemExit):
+                h.deliver("acme/clip", dest_root=out, renders=root)
+            self.assertFalse(any(out.rglob("*.zip")))
+            _dest, zpath, blocked = h.deliver(
+                "acme/clip", "Client", force=True, dest_root=out, renders=root
+            )
+        self.assertEqual(blocked, ["acme/clip/v001"])
+        names = zipfile.ZipFile(zpath).namelist()
+        self.assertTrue(any(n.endswith("final/acme_clip_v001/clip.mp4") for n in names))
+        self.assertTrue(
+            any(n.endswith("source/acme_clip_v001/sub/logo.svg") for n in names)
+        )
+        self.assertTrue(any(n.endswith("LICENCES.txt") for n in names))
+        self.assertEqual(h.read_audit()[-1]["event"], "deliver")
 
     def test_models_on_disk(self):
         h = self.hub
