@@ -1197,6 +1197,17 @@ Blender in the background (`~/.local/bin/blender`); renders use Cycles on the GP
 | `prod ai export3d <project> [TO=glb,fbx,obj,stl,ply,usdz]` | The model in other formats (an OBJ gets its textures beside it). | `<name>.<ext>`, `export3d.txt` |
 | `prod ai texture <project> [SIZE=2048] [NORMAL=2]` | A photo of a surface into a seamless PBR material: albedo (shading taken out), OpenGL normal map, roughness, height, and a preview on a sphere and a cube. | `<name>_albedo.png`, `_normal.png`, `_roughness.png`, `_height.png`, `_preview.png` |
 
+### Publishing, teaching and data: ebook, magazine, worksheet, chart
+
+Free, on the CPU. Body text is set in Noto Serif or Sans Thai (`FONT=brand` for the kit's font); Thai lines break between words, and nothing is cut: long text takes more pages.
+
+| Command | What it does | Output |
+|---|---|---|
+| `prod ai ebook <project> [SIZE=A5] [FONT=serif] [PT=11]` | A book from `book.md` (or the only `.md`): `title:`, `subtitle:`, `author:`, `publisher:`, `isbn:`, `lang:` at the top, then `#` chapters, `##` headings, paragraphs, `-` lists, `>` quotes, `![caption](picture.jpg)` and `---` for a new page. A pushed `cover.jpg` is the cover; otherwise one is drawn in the brand colour. | `<name>.epub` (EPUB 3 with a table of contents), `<name>_A5.pdf` (print: title page, chapters on right-hand pages, page numbers, running heads), `<name>_cover.jpg` (1600 x 2560), `ebook.txt` |
+| `prod ai magazine <project> [COLUMNS=2] [PT=9.5]` | A magazine from `magazine.md`: `title:` and `issue:`, then each article as `# title`, its first paragraph as the lead, text, `##`, `>` and pictures. The cover is a pushed `cover.jpg` or the first picture, with the masthead and up to four cover lines. | `magazine.pdf` (A4, even page count), `print/` (CMYK, bleed, proof), `magazine.jpg` |
+| `prod ai worksheet <project>` | A worksheet from `worksheet.txt`: `title:`, `subject:`, `level:`, `name: 1` (name, class, date line), `note:`, `section:`, and questions `q:` (short), `long:`, `mc: question \| a; *b; c`, `tf: statement \| T`, `fill: ... [answer] ...`, `match: left = right` (lines in a row form a set, the right side shuffled), `pic: file.jpg \| question \| answer`. | `worksheet.pdf`, `worksheet_key.pdf` (answers in red), `worksheet.png` |
+| `prod ai chart <project> [ASPECT=1:1] [THEME=light]` | A chart from each `.csv` (header row; labels, then one column per series). `<name>.txt` sets `type:` (bar, hbar, stacked, line, area, pie, donut; otherwise dates make a line, shares of 100 a pie, the rest bars), `title:`, `unit:`, `source:`, `note:`. Long category names switch to a bar list. `kpi.txt` (`label \| value \| change`) adds number tiles to the dashboard. | `<name>.png`, `<name>.svg`, `dashboard.html` (every chart, phone and desktop), `chart.txt` |
+
 ### Menus: a restaurant or cafe menu for print and for posting
 
 `prod push baansuan menu.txt dish1.jpg dish2.jpg`, then `prod ai menu baansuan`:

@@ -161,6 +161,12 @@
   prod-ai export3d <input> <out>  a model converted to other 3D formats (prod_3d.py; TO)
   prod-ai texture <input> <out>   a seamless PBR material from a photo of a surface (prod_3d.py; SIZE,
                                   NORMAL)
+  prod-ai ebook   <input> <out>   an EPUB, a print PDF and a store cover from book.md (prod_publish.py;
+                                  SIZE, FONT, PT, TITLE, AUTHOR)
+  prod-ai magazine <input> <out>  a magazine (A4) from magazine.md (prod_publish.py; COLUMNS, PT, FONT)
+  prod-ai worksheet <input> <out> a worksheet and its answer key from worksheet.txt (prod_publish.py)
+  prod-ai chart   <input> <out>   charts (PNG, SVG) and a dashboard page from .csv files (prod_chart.py;
+                                  ASPECT, THEME, TITLE)
   prod-ai menu    <input> <out>   a restaurant or cafe menu from menu.txt: A4 with the print-shop
                                   files, and 4:5 and 9:16 pages to post (prod_menu.py; THEME,
                                   ACCENT, COLUMNS, PAPER)
@@ -1747,6 +1753,10 @@ TOOLS = {
     "physics": lambda src, out: __import__("prod_3d").physics(src, out),
     "export3d": lambda src, out: __import__("prod_3d").export3d(src, out),
     "texture": lambda src, out: __import__("prod_3d").texture(src, out),
+    "ebook": lambda src, out: __import__("prod_publish").ebook(src, out),
+    "magazine": lambda src, out: __import__("prod_publish").magazine(src, out),
+    "worksheet": lambda src, out: __import__("prod_publish").worksheet(src, out),
+    "chart": lambda src, out: __import__("prod_chart").chart(src, out),
     "menu": lambda src, out: __import__("prod_menu").menu(src, out),
     "infographic": lambda src, out: __import__("prod_infographic").infographic(
         src, out
