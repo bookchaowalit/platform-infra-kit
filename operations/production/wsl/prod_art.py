@@ -61,7 +61,7 @@ def cut_out(img):
 
     im = img.convert("RGBA")
     a = np.asarray(im).astype(np.int16)
-    if (a[:, :, 3] < 250).mean() > 0.02:
+    if (a[:, :, 3] < 250).any():  # the picture's own transparency, however little
         return im
     _h, _w = a.shape[:2]
     corners = np.concatenate([a[:8, :8, :3].reshape(-1, 3), a[:8, -8:, :3].reshape(-1, 3),
@@ -285,7 +285,9 @@ def parse_pages(text, pics, name):
     title = ""
 
     def close():
-        if any(c.strip() for c in chunk):  # blank lines alone make no page
+        if any(
+            c.strip() and not c.strip().startswith("#") for c in chunk
+        ):  # blanks and comments make no page
             _t, panels = wt.parse("\n".join(chunk), pics, name)
             pages.append((rows, panels))
 
@@ -496,7 +498,7 @@ def floorplan(src, out):
 
     src, out = pathlib.Path(src), pathlib.Path(out)
     root = src if src.is_dir() else src.parent
-    plans = [p for p in pictures(root)]
+    plans = [src] if src.is_file() else pictures(root)  # a named picture is the plan
     if not plans:
         fail("push the plan picture and rooms.txt")
     if not (root / "rooms.txt").is_file():
@@ -699,8 +701,7 @@ def floorplan(src, out):
             f"{span} m",
             (30, 30, 36, 255),
         )
-        if meta.get("scale"):
-            fs.draw(d, bx, by + 44 * unit, meta["scale"], (110, 110, 116, 255))
+        # no "1:100" printed: the bar stays right at any print size, a ratio would not
     if logo is not None:
         lg = logo.copy()
         lg.thumbnail((panel_w * 0.6, 80 * unit))
