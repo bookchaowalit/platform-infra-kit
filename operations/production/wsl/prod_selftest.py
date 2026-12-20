@@ -32,6 +32,9 @@ TIMEOUT = 300  # seconds a tool may take
 
 # name, input folder, settings, files it must write (globs)
 CHECKS = [
+    ("ebook", "book", {}, ["book.epub", "book_A5.pdf", "book_cover.jpg"]),
+    ("worksheet", "ws", {}, ["worksheet.pdf", "worksheet_key.pdf", "worksheet.png"]),
+    ("chart", "chart", {}, ["sales.png", "sales.svg", "dashboard.html"]),
     ("optimize3d", "m3d", {"TRIS": "100"}, ["cube_opt.glb", "optimize3d.txt"]),
     ("export3d", "m3d", {"TO": "glb,stl"}, ["cube.glb", "cube.stl"]),
     ("storyboard", "pre", {}, ["storyboard.pdf", "shots.csv"]),
@@ -194,6 +197,9 @@ def make_inputs(base):
         "stick",
         "card",
         "info",
+        "chart",
+        "ws",
+        "book",
         "m3d",
         "ab",
         "pre",
@@ -297,6 +303,17 @@ def make_inputs(base):
         "v -1 -1 -1\nv 1 -1 -1\nv 1 1 -1\nv -1 1 -1\nv -1 -1 1\nv 1 -1 1\nv 1 1 1\nv -1 1 1\n"
         "f 1 2 3 4\nf 5 8 7 6\nf 1 5 6 2\nf 2 6 7 3\nf 3 7 8 4\nf 5 1 4 8\n",
         encoding="utf-8",
+    )
+    (base / "book/book.md").write_text(
+        "title: ทดสอบ\nauthor: prod\n\n# บทที่ 1\n\nย่อหน้าแรกของหนังสือ\n\n## หัวข้อ\n\n- ข้อหนึ่ง\n\n# บทที่ 2\n\nจบ\n",
+        encoding="utf-8",
+    )
+    (base / "ws/worksheet.txt").write_text(
+        "title: ใบงาน\nq: 1+1 | 2\nmc: สีฟ้า | *blue; red\ntf: ฟ้าสีฟ้า | T\nfill: ฟ้า [สีฟ้า]\nmatch: a = ก\nmatch: b = ข\n",
+        encoding="utf-8",
+    )
+    (base / "chart/sales.csv").write_text(
+        "month,sales\nJan,10\nFeb,14\nMar,12\nApr,18\n", encoding="utf-8"
     )
     (base / "menu/menu.txt").write_text(
         "# ร้านทดสอบ\nsection อาหาร\n- ข้าวผัด | 60 | ทดสอบ ★\n- ต้มยำ | 80\nnote: ราคารวม VAT\n",

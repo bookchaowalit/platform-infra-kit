@@ -286,6 +286,10 @@ checks, profit and baht per hour of a project.
 Blender (headless, Cycles on the GPU): lighter models with Draco, levels of detail for game engines, clean quads
 with colours baked, UVs, material presets, lighting set-ups, product shots and a turntable on a seamless
 backdrop, a drop simulation video, format conversion, and a seamless PBR material from a photo.
+`prod ai ebook|magazine|worksheet <project>` are publishing and teaching (free, CPU): an EPUB, a print PDF and a
+store cover from `book.md`, an A4 magazine with print-shop files from `magazine.md`, a worksheet and its answer
+key from `worksheet.txt`; `prod ai chart <project>` makes charts (PNG, SVG) in the brand look from `.csv` files
+and a `dashboard.html` with number tiles from `kpi.txt`.
 `prod ai menu <project> [THEME=light|dark]` makes a restaurant or cafe menu from a pushed `menu.txt` (`section ...`,
 `- name | price | description ★`, `note:`; free, CPU): A4 with the print-shop files, 4:5 posts and 9:16 stories.
 `prod ai infographic <project> [ASPECT=4:5|9:16|1:1|A4]` makes an infographic from each pushed `.txt` outline (`#` title,
