@@ -746,7 +746,7 @@ def catalog(src, out):
     cols = int(float(os.environ.get("COLS", "2") or 2))
     if cols not in (2, 3):
         fail("COLS must be 2 or 3")
-    rows = 3 if cols == 2 else 4
+    rows = 3
     name, accent, logo, _font = brand_kit(project)
     W, H = mm(210), mm(297)
     T = Type()
@@ -788,6 +788,11 @@ def catalog(src, out):
     cellw = (W - 2 * margin - (cols - 1) * mm(6)) / cols
     top = margin + mm(16)
     cellh = (H - top - margin - mm(10) - (rows - 1) * mm(6)) / rows
+    # room under each picture: a name of two lines, a description of three and the code
+    text_h = (
+        mm(2.5) + mm(4.6) * 1.35 * 2 + mm(3.2) * 1.35 * 3 + mm(0.5) + mm(2.6) * 1.35
+    )
+    photo_h = round(max(cellh * 0.35, cellh - text_h))
     missing = []
     for section, items in sections:
         for start in range(0, len(items), cols * rows):
@@ -812,7 +817,7 @@ def catalog(src, out):
                 r, c = divmod(j, cols)
                 x = round(margin + c * (cellw + mm(6)))
                 y = round(top + r * (cellh + mm(6)))
-                ph = round(cellh * 0.6)
+                ph = photo_h
                 d.rectangle((x, y, round(x + cellw), y + ph), fill=(242, 241, 238))
                 if it["image"]:
                     p = project / it["image"]
@@ -964,7 +969,14 @@ def brochure(src, out):
                 d, x + pad, y, p["title"] or name, mm(9), w - 2 * pad, ink, bold=True
             )
             if p["sub"]:
-                T.block(d, x + pad, y + mm(1), p["sub"], mm(4.5), w - 2 * pad, ink)
+                y = T.block(d, x + pad, y + mm(1), p["sub"], mm(4.5), w - 2 * pad, ink)
+            for line in p["body"]:  # the cover's own lines, under the title
+                text = line.removeprefix("- ")
+                y = T.block(d, x + pad, y + mm(1), text, mm(3.4), w - 2 * pad, ink)
+            if y > H - pad - mm(14):
+                fail(
+                    "brochure: the cover has more text than fits above the logo; shorten it"
+                )
             if logo is not None:
                 lg = readable(logo, accent)
                 s = mm(12) / lg.height

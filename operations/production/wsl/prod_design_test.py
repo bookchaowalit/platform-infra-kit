@@ -80,6 +80,15 @@ class BoxTest(unittest.TestCase):
         self.assertAlmostEqual(p["bottom"][0], p["back"][0])
         self.assertAlmostEqual(h, p["bottom_tuck"][1] + p["bottom_tuck"][3])
 
+    def test_the_glue_flap_folds(self):
+        p, size = pa.box_panels(60, 40, 120)
+        x = p["front"][0]
+        svg = pa.dieline_svg(p, size)
+        self.assertIn(
+            f'x1="{x}" y1="{p["front"][1]}" x2="{x}" y2="{p["front"][1] + 120}" stroke="#1f5fd6"',
+            svg,
+        )
+
     def test_dieline_folds_and_cuts(self):
         p, size = pa.box_panels(60, 40, 120)
         svg = pa.dieline_svg(p, size)

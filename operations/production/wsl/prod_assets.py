@@ -75,7 +75,7 @@ def box_panels(w, d, h, glue=15.0):
     y0 = d + tuck  # room for the top lid and its tuck
     x = 0.0
     p = {}
-    p["glue"] = (x, y0 + 2, glue, h - 4)
+    p["glue"] = (x, y0, glue, h)  # full height: its edge on the front is one fold
     x += glue
     for name, width in (("front", w), ("right", d), ("back", w), ("left", d)):
         p[name] = (x, y0, width, h)
@@ -173,12 +173,22 @@ def packaging(src, out):
             if (project / f"{side}{ext}").is_file():
                 art[side] = open_rgba(project / f"{side}{ext}").convert("RGB")
                 break
-    for pname, (x, y, pw, ph) in panels.items():
-        box = (mm(x), mm(y), mm(x + pw + 2 * bleed), mm(y + ph + 2 * bleed))
+
+    def paint(pname, grow):
+        x, y, pw, ph = panels[pname]
+        g = bleed if grow else 0.0  # the sheet's (0, 0) is the bleed's corner
+        box = (
+            mm(x + bleed - g),
+            mm(y + bleed - g),
+            mm(x + bleed + pw + g),
+            mm(y + bleed + ph + g),
+        )
         bw, bh = box[2] - box[0], box[3] - box[1]
-        side = pname if pname in art else None
-        if side:
-            flat.paste(fit_into(art[side], bw, bh), box[:2])
+        if pname in art:
+            pic = fit_into(art[pname], mm(pw + 2 * bleed), mm(ph + 2 * bleed))
+            if not grow:  # the panel's own part of the same picture
+                pic = pic.crop((mm(bleed), mm(bleed), mm(bleed) + bw, mm(bleed) + bh))
+            flat.paste(pic, box[:2])
         else:
             flat.paste(
                 Image.new(
@@ -186,6 +196,11 @@ def packaging(src, out):
                 ),
                 box[:2],
             )
+
+    for pname in panels:  # bleed past the outer edges
+        paint(pname, True)
+    for pname in panels:  # each panel's own area wins over a neighbour's bleed
+        paint(pname, False)
     if "front" not in art and logo is not None:
         from prod_design import readable
 
@@ -316,7 +331,9 @@ def square_icon(logo, size, bg, pad):
     lg = logo.resize(
         (max(1, round(logo.width * s)), max(1, round(logo.height * s))), Image.LANCZOS
     )
-    canvas.paste(lg, ((size - lg.width) // 2, (size - lg.height) // 2), lg)
+    canvas.alpha_composite(
+        lg, ((size - lg.width) // 2, (size - lg.height) // 2)
+    )  # alpha kept as it is
     return canvas
 
 
@@ -575,7 +592,11 @@ SIGNS = {  # name: (width mm, height mm, dpi): large prints are seen from far, s
     "aframe": (594, 841, 150),
     "poster": (420, 594, 200),
     "window": (600, 900, 150),
-    "tabletent": (100, 210, 300),
+    "tabletent": (
+        100,
+        150,
+        300,
+    ),  # one face; the sheet is two faces, 100x300 mm, folded
     "shelf": (100, 70, 300),
 }
 
@@ -635,10 +656,16 @@ def signage(src, out):
                 from PIL import Image
 
                 with Image.open(p) as im:
-                    im.convert("RGB").save(dest, quality=92, dpi=(dpi, dpi))
-                    im.convert("RGB").save(pdir / f"{stem}.png", dpi=(dpi, dpi))
+                    face = im.convert("RGB")
+                if sign == "tabletent":  # both sides read the same once folded
+                    two = Image.new("RGB", (face.width, face.height * 2))
+                    two.paste(face.rotate(180), (0, 0))
+                    two.paste(face, (0, face.height))
+                    face = two
+                face.save(dest, quality=92, dpi=(dpi, dpi))
+                face.save(pdir / f"{stem}.png", dpi=(dpi, dpi))
             env = {
-                "SIZE": f"{wmm}x{hmm}mm",
+                "SIZE": f"{wmm}x{hmm * (2 if sign == 'tabletent' else 1)}mm",
                 "ORIENT": "auto",
                 "FIT": "mirror",
                 "BLEED": "3",
@@ -721,8 +748,6 @@ def grid(src, out):
         svg = [
             f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}">\n'
         ]
-        for y in range(margin, H - margin, baseline):
-            d.line((margin, y, W - margin, y), fill=(0, 170, 255, 40))
         for i in range(cols):
             x = margin + i * (col + gutter)
             d.rectangle(
@@ -730,6 +755,11 @@ def grid(src, out):
             )
             svg.append(
                 f'<rect x="{x:.1f}" y="{margin}" width="{col:.1f}" height="{H - 2 * margin}" fill="#ff285a" fill-opacity="0.18"/>\n'
+            )
+        for y in range(margin, H - margin, baseline):
+            d.line((margin, y, W - margin, y), fill=(0, 170, 255, 70))
+            svg.append(
+                f'<line x1="{margin}" y1="{y}" x2="{W - margin}" y2="{y}" stroke="#00aaff" stroke-opacity="0.3" stroke-width="1"/>\n'
             )
         d.rectangle(
             (margin, margin, W - margin, H - margin),
@@ -906,10 +936,10 @@ def restorephoto(src, out):
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         mask = scratches(cv2, np, gray, strength)
         filled = cv2.inpaint(img, mask, 5, cv2.INPAINT_TELEA)
+        spread = img.max(axis=2).astype(int) - img.min(axis=2).astype(int)
         mono = (
-            float(np.abs(img[:, :, 0].astype(int) - img[:, :, 2].astype(int)).mean())
-            < 6
-        )
+            float(spread.mean()) < 6
+        )  # black and white: the three channels nearly equal
         res = cv2.fastNlMeansDenoisingColored(filled, None, 4, 4, 7, 21)
         if colour and not mono:
             res = gray_world(res, 0.8)
