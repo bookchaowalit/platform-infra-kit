@@ -258,6 +258,42 @@ class Hub(unittest.TestCase):
         self.assertTrue(any(n.endswith("LICENCES.txt") for n in names))
         self.assertEqual(h.read_audit()[-1]["event"], "deliver")
 
+    def test_deliver_pages_dated_jobs_and_empty(self):
+        h = self.hub
+        root = self.base / "art/renders"
+        ar = root / "shop/ar/v001"
+        (ar / "ar/duck").mkdir(parents=True)
+        (ar / "_job.env").write_text("setting=TOOL=arview\n")
+        (ar / "ar/duck/index.html").write_text(
+            '<model-viewer src="model.glb" ios-src="model.usdz"></model-viewer>'
+        )
+        (ar / "ar/duck/model.glb").write_bytes(b"g")
+        (ar / "ar/duck/model.usdz").write_bytes(b"u")
+        (ar / "other.glb").write_bytes(b"o")
+        finals, sources = h.deliver_files(ar)
+        self.assertEqual(
+            sorted(f.name for f in finals), ["index.html", "model.glb", "model.usdz"]
+        )
+        self.assertEqual([f.name for f in sources], ["other.glb"])
+        dated = root / "2026-12-01/shop"
+        dated.mkdir(parents=True)
+        (dated / "_job.env").write_text("setting=TOOL=layout\n")
+        (dated / "post.jpg").write_bytes(b"j")
+        ok = {"verdict": "READY", "automated": [], "ai_assisted": [], "human": []}
+        with mock.patch.object(
+            h, "qa_job", lambda f, r: {**ok, "job": str(f.relative_to(r))}
+        ):
+            dest, _z, _b = h.deliver("shop", dest_root=self.base / "d", renders=root)
+            self.assertTrue((dest / "final/2026-12-01_shop/post.jpg").is_file())
+            queued = root / "shop/next/v001"
+            queued.mkdir(parents=True)
+            (queued / "_job.env").write_text("setting=TOOL=layout\n")
+            with self.assertRaises(SystemExit):  # nothing finished yet
+                h.deliver("shop/next", dest_root=self.base / "d", renders=root)
+        for bad in ("nan", "inf"):
+            with self.assertRaises(SystemExit):
+                h.check_value("hours", bad)
+
     def test_models_on_disk(self):
         h = self.hub
         m = self.base / "models"

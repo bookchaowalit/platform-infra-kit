@@ -17,12 +17,14 @@ import contextlib
 import datetime as dt
 import fcntl
 import json
+import math
 import os
 import pathlib
 import re
 import sys
 import tempfile
 import time
+import urllib.parse
 
 STATE = pathlib.Path(
     os.environ.get("PROD_STATE", str(pathlib.Path.home() / ".local/state/prod"))
@@ -163,14 +165,14 @@ def check_value(key, value):
             fail("due: a date like 2027-01-31")
     if key == "price":
         try:
-            if float(value) < 0:
+            if not math.isfinite(float(value)) or float(value) < 0:
                 raise ValueError
         except ValueError:
             fail("price: a number of baht")
         return float(value)
     if key == "hours":
         try:
-            if float(value) < 0:
+            if not math.isfinite(float(value)) or float(value) < 0:
                 raise ValueError
         except ValueError:
             fail("hours: your own hours on it, a number")
@@ -838,13 +840,31 @@ def job_stats(days=90):
 
     import prod_cost
 
-    runs, _cloud = prod_cost.gather(days)
+    runs, cloud = prod_cost.gather(days)
     r = prod_cost.rates()
-    groups = {}
+    groups, tool_by_job = {}, {}
     for run in runs:
-        tool = tool_of(run["job"])
+        tool = run.get("tool") or tool_of(
+            run["job"]
+        )  # runs.tsv names it since 2026-12-20; older: the folder
+        tool_by_job[run["job"]] = tool
         kwh = run["seconds"] / 3600 * (r["gpu_w"] if run["gpu"] else r["cpu_w"]) / 1000
-        groups.setdefault(tool, []).append((run["seconds"] / 60, kwh * r["kwh_thb"]))
+        groups.setdefault(tool, []).append([run["seconds"] / 60, kwh * r["kwh_thb"]])
+    for spend in (
+        cloud
+    ):  # paid cloud calls go on the tool's runs (a cloud job's name has no version)
+        job = spend["job"]
+        tool = (
+            tool_by_job.get(job)
+            or next(
+                (t for j, t in tool_by_job.items() if j.startswith(job + "/")), None
+            )
+            or tool_of(job)
+        )
+        rows = groups.setdefault(tool, [])
+        if not rows:
+            rows.append([0.0, 0.0])
+        rows[-1][1] += spend["usd"] * r["usd_thb"]
     out = []
     for tool, rows in groups.items():
         mins = sorted(m for m, _c in rows)
@@ -884,7 +904,7 @@ SOURCE_EXT = {".svg": "vector, opens in Illustrator, Affinity, Figma, Inkscape",
               ".glb": "3D for the web, AR and game engines", ".usdz": "3D for iPhone AR", ".stl": "3D printing", ".blend": "Blender scene",
               ".twee": "story, opens in Twine", ".csv": "table, opens in Excel or Sheets", ".mid": "MIDI notes", ".mov": "video with transparency (ProRes)",
               ".tif": "print-shop file (CMYK)", ".json": "data, Lottie animation or design tokens", ".css": "web styles", ".md": "text (Markdown)",
-              ".epub": "e-book", ".html": "web page"}  # fmt: skip
+              ".epub": "e-book"}  # fmt: skip
 FINAL_EXT = {
     ".mp4",
     ".jpg",
@@ -916,9 +936,18 @@ def deliver_files(folder):
         ext = f.suffix.lower()
         if ext in SOURCE_EXT:
             sources.append(f)
-        elif ext in FINAL_EXT:
+        elif ext in FINAL_EXT or ext == ".html":
             finals.append(f)
-    return finals, sources
+    # a page (a Webtoon reader, an AR page, a prototype) goes with the files it shows
+    for page in [f for f in finals if f.suffix.lower() == ".html"]:
+        text = page.read_text(encoding="utf-8", errors="replace")
+        for name in re.findall(r'(?:src|href|ios-src|poster)="([^":#?]+)"', text):
+            shown = (page.parent / urllib.parse.unquote(name)).resolve()
+            for f in list(sources):
+                if f.resolve() == shown:
+                    sources.remove(f)
+                    finals.append(f)
+    return sorted(set(finals)), sources
 
 
 def deliver(spec, client="", force=False, renders=None, dest_root=None):
@@ -930,16 +959,32 @@ def deliver(spec, client="", force=False, renders=None, dest_root=None):
     import prod_rights
 
     renders = pathlib.Path(renders or ROOT / "renders")
-    folders = prod_rights.job_folder(spec, renders)
+    folders = prod_rights.job_folder(spec, renders) if (renders / spec).exists() else []
+    if (
+        "/" not in spec
+    ):  # a project's dated jobs too (<date>/<name>), as prod project show counts them
+        folders += sorted(
+            d
+            for d in renders.glob(f"[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/{spec}")
+            if (d / "_job.env").is_file()
+        )
     if not folders:
         fail(f"no job {spec}")
+    empty = [str(f.relative_to(renders)) for f in folders if not deliver_files(f)[0]]
+    if empty:
+        fail(
+            f"nothing finished to hand over in {', '.join(empty)} (still in the queue, or it failed: prod status)"
+        )
     project = norm(
         spec.split("/")[0]
         if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", spec.split("/")[0])
         else spec.split("/")[1]
     )
     stamp = dt.date.today().isoformat()
-    dest = pathlib.Path(dest_root or ROOT / "deliveries") / project / stamp
+    tag = re.sub(r"[^\w.-]+", "_", spec.strip("/"))
+    dest = (
+        pathlib.Path(dest_root or ROOT / "deliveries") / project / f"{stamp}_{tag}"
+    )  # one job's package never replaces another's
     if dest.exists():
         shutil.rmtree(dest)
     dest.mkdir(parents=True)
@@ -975,7 +1020,11 @@ def deliver(spec, client="", force=False, renders=None, dest_root=None):
         fail(
             f"not delivered: {', '.join(blocked)} BLOCKED by prod qa (fix it, or --force to hand it over anyway)"
         )
-    confirm = prod_rights.report(folders[0], renders)["confirm"]
+    confirm = []
+    for folder in folders:  # what every job needs confirmed, once each
+        for c in prod_rights.report(folder, renders)["confirm"]:
+            if c not in confirm:
+                confirm.append(c)
     (dest / "LICENCES.txt").write_text("What the work was made with and under which licence\n\n" + "\n".join(licences)
                                        + "\n\nThe client confirms:\n" + "\n".join(f"- {c}" for c in confirm) + "\n", encoding="utf-8")  # fmt: skip
     (dest / "QA.txt").write_text("\n".join(checks) + "\n", encoding="utf-8")
@@ -988,7 +1037,11 @@ def deliver(spec, client="", force=False, renders=None, dest_root=None):
     lines += ["", "LICENCES.txt  สิทธิ์การใช้งาน โมเดล ฟอนต์ เพลง / licences, fonts, music credits",
               "QA.txt        ผลตรวจก่อนส่ง / checks before delivery"]  # fmt: skip
     (dest / "README.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    zpath = dest.parent / f"{project}-{stamp}.zip"
+    zpath = (
+        dest.parent / f"{project}-{tag}-{stamp}.zip"
+        if tag != project
+        else dest.parent / f"{project}-{stamp}.zip"
+    )
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
         for f in sorted(dest.rglob("*")):
             if f.is_file():

@@ -256,11 +256,15 @@ finish() {
   # prod cost: one line per run that got its turn, done, failed or cancelled; kept
   # beside cloud.tsv, so it stays when the job's folder is cleaned away.
   if [ "$started" = 1 ] && [ -n "${start:-}" ]; then
-    local runfor="" kv
-    for kv in "${settings[@]}"; do [[ "$kv" != PROJECT=* ]] || runfor="${kv#PROJECT=}"; done
+    local runfor="" kv runtool=""
+    for kv in "${settings[@]}"; do
+      [[ "$kv" != PROJECT=* ]] || runfor="${kv#PROJECT=}"
+      [[ "$kv" != TOOL=* ]] || [ -n "$runtool" ] || runtool="${kv#TOOL=}"
+      [[ "$kv" != FACTORY=* ]] || runtool="${kv#FACTORY=}"  # a factory names the work better than TOOL=factory
+    done
     mkdir -p "$HOME/.local/state/prod"
-    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -Iseconds)" "${out#"$ROOT/renders/"}" \
-      "${runfor:-${project:-$name}}" "$(( ${gpu_end:-$(date +%s)} - start ))" "${GPU:-1}" "$rc" \
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -Iseconds)" "${out#"$ROOT/renders/"}" \
+      "${runfor:-${project:-$name}}" "$(( ${gpu_end:-$(date +%s)} - start ))" "${GPU:-1}" "$rc" "$runtool" \
       >>"$HOME/.local/state/prod/runs.tsv" || true
   fi
   # Never got the GPU: drop what was written for it, so the folder can go.
