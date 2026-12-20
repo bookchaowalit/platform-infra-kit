@@ -376,7 +376,6 @@ else
   echo "how-to guide not written; see $log"
 fi
 echo "done in $(( $(date +%s) - start ))s, $n file(s):"
-echo "done in $(( $(date +%s) - start ))s, $n file(s)" >>"$log"   # the job's own record that it finished (prod deliver)
 (cd "$out" && find . -maxdepth 2 -type f ! -name '_*' ! -path './frames/*' -exec ls -lh {} + | awk '{print "  " $NF "  " $5}' | sed 's|  \./|  |')
 [ ! -d "$out/frames" ] || echo "  frames/  $(find "$out/frames" -maxdepth 1 -name '*.png' | wc -l) PNG, $(du -sh "$out/frames" | cut -f1)"
 # Score the work while the GPU is still this job's (prod_score.py; SCORE=0: not).
@@ -397,5 +396,7 @@ gpu_end=$(date +%s)   # prod cost: the upload after this is not this job's GPU t
 # before anything leaves this machine (R2, review links, pull, post)
 "$HOME/.local/bin/prod-nometa" "$out" ||
   echo "location data: some files could not be cleaned (prod-nometa --check $out)"
+# the job's own record that it is finished: made, scored and cleaned (prod deliver waits for it)
+echo "done in $(( $(date +%s) - start ))s, $n file(s)" >>"$log"
 set_state uploading
 "$HOME/.local/bin/art-upload" "$out" || echo "kept locally at $out (upload failed or skipped)"
