@@ -32,6 +32,22 @@ TIMEOUT = 300  # seconds a tool may take
 
 # name, input folder, settings, files it must write (globs)
 CHECKS = [
+    ("keyframe", "kf", {}, ["keyframes.mp4", "keyframes.json"]),
+    (
+        "logomotion",
+        "img",
+        {"STYLE": "pop"},
+        ["logo_pop.mp4", "logo_pop.json", "logo_pop.gif"],
+    ),
+    ("lottie", "kf", {}, ["keyframes.json", "keyframes_lottie.html"]),
+    (
+        "kinetictext",
+        "img",
+        {"TEXT": "ทดสอบ *ข้อความ* เคลื่อนไหว"},
+        ["kinetic.mp4", "kinetic_alpha.mov"],
+    ),
+    ("explainer", "kf", {}, ["explainer.mp4"]),
+    ("character2d", "pup", {"SECONDS": "1"}, ["char_idle.mp4", "char_rig.jpg"]),
     (
         "brandguide",
         "img",
@@ -169,6 +185,8 @@ def make_inputs(base):
         "stick",
         "card",
         "info",
+        "pup",
+        "kf",
         "bro",
         "cat",
         "mid",
@@ -244,6 +262,19 @@ def make_inputs(base):
     (base / "bro/brochure.md").write_text(
         "# ปก\nsub: ทดสอบ\n---\n## ข้างใน\n- ข้อหนึ่ง\n", encoding="utf-8"
     )
+    shutil.copy(base / "img/logo.png", base / "kf/logo.png")
+    (base / "kf/keyframes.txt").write_text(
+        'size 640x360 fps 15 length 1.5\nlayer logo = logo.png\nlayer t = text "ทดสอบ" size=40\n'
+        "0 logo scale=0\n0.8 logo scale=0.3 ease=back\n0.5 t y=80% opacity=0\n1 t opacity=1\n",
+        encoding="utf-8",
+    )
+    (base / "kf/explainer.txt").write_text(
+        "1 | หัวข้อ | logo.png | ข้อหนึ่ง\n1 | ฉากสอง\n", encoding="utf-8"
+    )
+    ff("-f", "lavfi", "-i", "color=c=blue:s=400x600,format=rgba,geq=r=0:g=0:b=255:a='if(between(X,150,250)*between(Y,250,550),255,0)'",
+       "-frames:v", "1", str(base / "pup/body.png"))  # fmt: skip
+    ff("-f", "lavfi", "-i", "color=c=orange:s=400x600,format=rgba,geq=r=255:g=150:b=0:a='if(between(X,150,250)*between(Y,120,240),255,0)'",
+       "-frames:v", "1", str(base / "pup/head.png"))  # fmt: skip
     (base / "menu/menu.txt").write_text(
         "# ร้านทดสอบ\nsection อาหาร\n- ข้าวผัด | 60 | ทดสอบ ★\n- ต้มยำ | 80\nnote: ราคารวม VAT\n",
         encoding="utf-8",

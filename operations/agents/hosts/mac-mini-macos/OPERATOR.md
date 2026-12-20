@@ -273,6 +273,10 @@ a brand guideline PDF, a moodboard with its palette, a catalog from `catalog.txt
 `prod ai packaging|iconset|pattern|signage|grid|contactsheet|restorephoto <project>` make design assets: a box
 dieline with artwork (`SIZE=WxDxH` mm), app and web icons, seamless patterns, shop signs at real sizes
 (`SIGN=rollup,banner,...`), layout grids and a type scale, contact sheets, old photos restored.
+`prod ai keyframe|logomotion|lottie|kinetictext|explainer|character2d <project>` are animation tools (free, CPU):
+layers moved by `keyframes.txt` (also as Lottie JSON), logo intros in six styles, Lottie for web and apps, kinetic
+typography from `text.txt`, an explainer from `explainer.txt` scenes and a narration, a 2D character moved from
+its layer PNGs (idle, wave, nod, talk with a voice, dance).
 `prod ai menu <project> [THEME=light|dark]` makes a restaurant or cafe menu from a pushed `menu.txt` (`section ...`,
 `- name | price | description ★`, `note:`; free, CPU): A4 with the print-shop files, 4:5 posts and 9:16 stories.
 `prod ai infographic <project> [ASPECT=4:5|9:16|1:1|A4]` makes an infographic from each pushed `.txt` outline (`#` title,

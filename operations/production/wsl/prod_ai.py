@@ -123,6 +123,16 @@
   prod-ai contactsheet <input> <out> numbered pages of pictures to choose from (prod_assets.py;
                                   COLS, ROWS, TITLE)
   prod-ai restorephoto <input> <out> old photos restored (prod_assets.py; STRENGTH, COLOR, FACE)
+  prod-ai keyframe <input> <out>  layers animated by keyframes.txt; also Lottie (prod_keyframe.py)
+  prod-ai logomotion <input> <out> a logo animation (prod_keyframe.py; STYLE, TAGLINE, ASPECT, BG, HOLD,
+                                  OUTRO)
+  prod-ai lottie  <input> <out>   Lottie JSON for web and apps (prod_keyframe.py; STYLE)
+  prod-ai kinetictext <input> <out> kinetic typography from text.txt (prod_keyframe.py; STYLE, WPS,
+                                  ASPECT, BG, COLOR, ACCENT)
+  prod-ai explainer <input> <out> an explainer from scenes in explainer.txt (prod_keyframe.py; ASPECT,
+                                  BG, ACCENT, MUSIC)
+  prod-ai character2d <input> <out> a 2D character moved from its parts (prod_puppet.py; MOVE,
+                                  SECONDS, BG)
   prod-ai menu    <input> <out>   a restaurant or cafe menu from menu.txt: A4 with the print-shop
                                   files, and 4:5 and 9:16 pages to post (prod_menu.py; THEME,
                                   ACCENT, COLUMNS, PAPER)
@@ -1684,6 +1694,12 @@ TOOLS = {
     "grid": lambda src, out: __import__("prod_assets").grid(src, out),
     "contactsheet": lambda src, out: __import__("prod_assets").contactsheet(src, out),
     "restorephoto": lambda src, out: __import__("prod_assets").restorephoto(src, out),
+    "keyframe": lambda src, out: __import__("prod_keyframe").keyframe(src, out),
+    "logomotion": lambda src, out: __import__("prod_keyframe").logomotion(src, out),
+    "lottie": lambda src, out: __import__("prod_keyframe").lottie(src, out),
+    "kinetictext": lambda src, out: __import__("prod_keyframe").kinetictext(src, out),
+    "explainer": lambda src, out: __import__("prod_keyframe").explainer(src, out),
+    "character2d": lambda src, out: __import__("prod_puppet").character2d(src, out),
     "menu": lambda src, out: __import__("prod_menu").menu(src, out),
     "infographic": lambda src, out: __import__("prod_infographic").infographic(
         src, out

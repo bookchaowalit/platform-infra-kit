@@ -1138,6 +1138,19 @@ Free, on the CPU, in the brand look (prod brand); Thai text breaks between words
 | `prod ai contactsheet <project> [COLS=4] [ROWS=5]` | Numbered A4 pages of the pictures with their file names, for a client to answer with numbers. | `contactsheet.pdf`, `contactsheet_01.jpg` ..., `contactsheet.txt` |
 | `prod ai restorephoto <project> [STRENGTH=0.6] [COLOR=1] [FACE=0]` | Old photos: scratches, cracks and dust found and filled, faded colour and contrast brought back, a colour cast and noise taken off; a black and white photo stays so. `FACE=1` sharpens faces too (`prod ai face`, GPU). | `<name>_restored.jpg`, `<name>_mask.png`, `<name>_compare.jpg` |
 
+### Animation: keyframes, logo intros, Lottie, kinetic text, explainers, 2D characters
+
+Free, on the CPU. Each writes an MP4 on a background, a transparent ProRes 4444 `.mov` for Final Cut Pro and a check sheet.
+
+| Command | What it does | Output |
+|---|---|---|
+| `prod ai keyframe <project>` | Layers moved by a pushed `keyframes.txt`: a header (`size 1080x1920 fps 30 length 4 bg #101010`), layers (`layer logo = logo.png`, `layer t = text "สวัสดี" size=120 color=#ffffff bold width=900`, `layer box = rect 600x120 color=#ff5a36 radius=60`) and time lines (`0.6 logo scale=1.1 opacity=1 ease=back`) setting x, y (px or %), scale, rot, opacity and reveal; what a line leaves out keeps its value; eases linear, in, out, inout, back, bounce. A sound file plays under the MP4. | `keyframes.mp4`, `keyframes_alpha.mov`, `keyframes_check.jpg`, `keyframes.json` (Lottie), `keyframes_lottie.html` |
+| `prod ai logomotion <project> [STYLE=pop] [TAGLINE='..'] [ASPECT=16:9] [OUTRO=1]` | A logo intro from `logo.png` (or the brand kit): pop, slide, wipe, spin, drop, fade, or `all`. | `logo_<style>.mp4`, `_alpha.mov`, `.gif`, `.json` (Lottie) |
+| `prod ai lottie <project> [STYLE=pop]` | Lottie JSON for websites (lottie-web), iOS and Android, from a `keyframes.txt` or a `logo.png`. Pictures are embedded; every value is keyed per frame. `reveal` is not carried (that layer shows whole). | `<name>.json`, `<name>_lottie.html` |
+| `prod ai kinetictext <project> [STYLE=pop\|slide\|stack] [WPS=2.5] [ASPECT=9:16]` | Kinetic typography from `text.txt` (a line per screen) or `TEXT='..\|..'`: each word pops, slides or stacks in; Thai breaks between words; words written `*like this*` take the `ACCENT` colour; a pushed voice sets the length and plays under it. | `kinetic.mp4`, `kinetic_alpha.mov`, `kinetic_check.jpg` |
+| `prod ai explainer <project> [ASPECT=16:9] [MUSIC=song.mp3]` | An explainer from `explainer.txt`, a scene a line: `4 \| heading \| picture.png \| point \| point` (seconds optional). Headings slide in, the picture pops, points follow, scenes fade; a narration (`narration.*` or the first sound file) stretches the scenes to its length, `MUSIC` lies under it. | `explainer.mp4`, `explainer_alpha.mov`, `explainer_check.jpg` |
+| `prod ai character2d <project> [MOVE=idle\|wave\|nod\|talk\|dance\|all] [SECONDS=4]` | A 2D character from its parts exported as full-canvas PNGs (`body.png`, `head.png`, `arm_l.png`, `arm_r.png`, `leg_l.png` ...): pivots at the neck, shoulders and hips are found (or set in `rig.txt`: `head pivot=540,700 parent=body`); `eyes_closed.png` blinks, `mouth_open.png` opens with a pushed voice for `talk`. | `char_<move>.mp4`, `_alpha.mov`, `.gif`, `char_rig.jpg` (the pivots) |
+
 ### Menus: a restaurant or cafe menu for print and for posting
 
 `prod push baansuan menu.txt dish1.jpg dish2.jpg`, then `prod ai menu baansuan`:
