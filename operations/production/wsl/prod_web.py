@@ -171,6 +171,8 @@ def build_tokens(accent, over, font_name):
         semantic[name] = (round(r * 255), round(g * 255), round(b * 255))
     p_scale, s_scale = ladder(primary), ladder(secondary)
     p_scale[500] = primary  # the brand colour itself, exactly
+    if "secondary" in over:
+        s_scale[500] = secondary  # a given secondary too
     dark_primary = next(
         (
             p_scale[k]
@@ -433,6 +435,10 @@ def parse_wireframe(text):
     if not screens:
         fail("wireframe.txt has no # screens")
     names = [s for s, _c in screens]
+    ids = [slug(x) for x in names]
+    clash = sorted({x for x, i in zip(names, ids) if ids.count(i) > 1})
+    if clash and not {x for x in names if names.count(x) > 1}:
+        fail(f"screen names too alike (they make the same link): {', '.join(clash)}")
     dupes = {x for x in names if names.count(x) > 1}
     if dupes:
         fail(f"two screens share a name: {', '.join(sorted(dupes))}")
@@ -587,7 +593,8 @@ section, h2, p, .cards, .list, .form, .tabs, .search, .tablewrap, .lines, .ph, .
 .foot { margin-top: 32px; padding: 20px; border-top: 1px solid #dde0e5; color: #6b717c; font-size: 14px; }
 .note { background: #fff4b8; border-left: 4px solid #e2b600; padding: 8px 12px; font-size: 13px; margin-top: 12px; }
 a.go { outline: 2px dashed transparent; } body:not(.shot) a.go:hover { outline-color: #3b82f6; }
-@media (max-width: 640px) { .nav nav { display: none; } .burger { display: block; } .hero { grid-template-columns: 1fr; } }
+@media (max-width: 640px) { .nav { flex-wrap: wrap; } .nav nav { margin-left: 0; width: 100%; overflow-x: auto; white-space: nowrap; }
+  .hero { grid-template-columns: 1fr; } }
 """
 
 
@@ -634,7 +641,7 @@ def wireframe(src, out):
                     page.as_uri() + "#" + slug(s),
                     out / f"{slug(s)}_{tag}.png",
                     w,
-                    2400,
+                    9000,  # cut to the page's own length after
                     800,
                     crop_bg=(236, 238, 241),
                 ):
@@ -668,7 +675,7 @@ def parse_flow(text, names):
         if not s or s.startswith("#"):
             continue
         m = re.match(
-            r"^(\S+)\s+([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*->\s*(\S+)$",
+            r"^(.+?)\s+([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*->\s*(.+?)$",
             s,
         )
         if not m:
@@ -709,6 +716,9 @@ def prototype(src, out):
         fail("push flow.txt: picture.png x0,y0,x1,y1 -> other.png, one link a line")
     dest = out / "prototype"
     dest.mkdir(exist_ok=True)
+    from prod_photo import out_stems
+
+    stems = dict(zip(pics, out_stems(pics)))
     secs = ""
     for i, p in enumerate(pics):
         with Image.open(p) as im:
@@ -717,11 +727,11 @@ def prototype(src, out):
                 im = im.resize(
                     (1600, round(im.height * 1600 / im.width)), Image.LANCZOS
                 )
-            im.save(dest / f"{p.stem}.jpg", quality=88)
+            im.save(dest / f"{stems[p]}.jpg", quality=88)
         spots = "".join(f'<a class="hot" href="#{slug(t)}" style="left:{x0}%;top:{y0}%;width:{x1 - x0}%;height:{y1 - y0}%"></a>'
                         for x0, y0, x1, y1, t in flow.get(p.name, []))  # fmt: skip
         secs += (f'<section class="scr{" first" if i == 0 else ""}" id="{slug(p.name)}"><div class="wrap">'
-                 f'<img src="{html.escape(p.stem)}.jpg" alt="{html.escape(p.stem)}">{spots}</div></section>')  # fmt: skip
+                 f'<img src="{html.escape(stems[p])}.jpg" alt="{html.escape(p.stem)}">{spots}</div></section>')  # fmt: skip
     page = f"""<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Prototype</title><style>* {{ box-sizing: border-box; }} body {{ margin: 0; background: #1d1f24; font-family: {FONT_STACK}; }}
 .scr {{ display: none; padding: 16px; }} .scr:target, .scr.first:not(.hidden) {{ display: block; }}
@@ -798,9 +808,13 @@ def ad_html(w, h, title, price, cta, url, accent, has_logo, product):
   var t = document.querySelector('.title'), box = document.querySelector('.text'), s = {max(11, min(h * 0.16, w * 0.09, 34)):.0f};
   var p = document.querySelector('.price'); var c = document.querySelector('.cta');
   c.style.fontSize = Math.max(10, Math.min({h * 0.13:.0f}, {w * 0.06:.0f}, 18)) + 'px';
+  var ad = document.getElementById('ad'), cs = parseFloat(c.style.fontSize);
+  function inside(e) {{ var a = ad.getBoundingClientRect(), r = e.getBoundingClientRect();
+                        return r.left >= a.left - 1 && r.right <= a.right + 1 && r.top >= a.top - 1 && r.bottom <= a.bottom + 1; }}
   function fits() {{ return box.scrollWidth <= box.clientWidth + 1 && box.scrollHeight <= box.clientHeight + 1 &&
-                     document.getElementById('ad').scrollHeight <= {h + 1}; }}
-  do {{ t.style.fontSize = s + 'px'; if (p) p.style.fontSize = Math.round(s * .8) + 'px'; s -= 1; }} while (!fits() && s >= 9);
+                     ad.scrollHeight <= {h + 1} && ad.scrollWidth <= {w + 1} && inside(c) && c.scrollWidth <= c.clientWidth + 1; }}
+  do {{ t.style.fontSize = s + 'px'; if (p) p.style.fontSize = Math.round(s * .8) + 'px';
+       c.style.fontSize = Math.min(cs, Math.max(9, s * .9)) + 'px'; s -= 1; }} while (!fits() && s >= 9);
   if (!fits()) document.body.setAttribute('data-overflow', '1');
 }})();
 </script></body></html>
@@ -1064,6 +1078,11 @@ go(START);
         body += "".join(f"\n[[{lab}->{t}]]" for lab, t in p["choices"])
         twee += [f":: {name}", body, ""]
     (out / "story.twee").write_text("\n".join(twee), encoding="utf-8")
+    for p in passages.values():  # the pictures the .twee names, beside it
+        for pic in p["pics"]:
+            dest = out / pic
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(root / pic, dest)
     rows = [
         f"{n} -> {', '.join(t for _l, t in p['choices']) or '(ending)'}"
         for n, p in passages.items()
