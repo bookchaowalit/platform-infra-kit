@@ -350,7 +350,9 @@ ads with a card and music; promo: all of them joined into one ad with intro and 
 into a finished demo with zooms, cards, captions and thumbnails; graphic: a set of pictures into
 posts and stories in one colour look; poster: print-ready A3 posters with the print-shop files and a
 framed preview; shop: an online shop's white main picture, scenes and banners; brand: a logo into vector
-files and mockups; printable: artwork into a digital-download pack to sell; motionad: product photos into 9:16 ads with motion
+files, mockups, a brand guideline, app and web icons and a logo intro; photoshoot: a shoot retouched, web copies,
+a contact sheet and a cull report; restaurant: food photos retouched, the menu (print, posts, stories) and dish posts;
+event: posts, stories, an A3 poster, a roll-up and an A-frame sign from a key picture; printable: artwork into a digital-download pack to sell; motionad: product photos into 9:16 ads with motion
 graphics: headline, struck price, button, logo; gameasset: a picture of a character into a rigged, animated 3D model
 for game engines); `prod factory <name>
 <project>` runs one as a job (MCP `prod_factories`). A new factory needs no code: write it as a recipe

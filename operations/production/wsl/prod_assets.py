@@ -396,11 +396,11 @@ def iconset(src, out):
     )  # inside the safe circle
     for s in ICON_SIZES["ios"]:
         square_icon(logo, s, solid, pad).convert("RGB").save(
-            icons / "ios" / f"icon-{s}.png"
+            icons / "ios" / f"ios-{s}.png"
         )
     mac = [square_icon(logo, s, bg, pad) for s in ICON_SIZES["macos"]]
     for s, im in zip(ICON_SIZES["macos"], mac):
-        im.save(icons / "macos" / f"icon-{s}.png")
+        im.save(icons / "macos" / f"macos-{s}.png")
     mac[-1].save(icons / "icon.icns")
     for s in ICON_SIZES["windows"]:
         square_icon(logo, s, bg, pad).save(icons / "windows" / f"tile-{s}.png")

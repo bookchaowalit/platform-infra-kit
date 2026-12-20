@@ -101,6 +101,41 @@ class FakeTools:
                 "mograph": [f"{s}_mograph.mp4", "mograph_check.jpg"],
                 "voiceover": [f"{s}_vo.mp4", f"{s}_vo.srt", f"{s}_vo.wav"],
                 "mockup": [f"{s}_frame.jpg", "mockup_sheet.jpg"],
+                "brandguide": [
+                    "brandguide.pdf",
+                    "brandguide_01.png",
+                    "brand_colors.css",
+                ],
+                "iconset": [
+                    "icons/favicon.ico",
+                    "icons/ios/ios-180.png",
+                    "icons_sheet.jpg",
+                ],
+                "logomotion": [
+                    "logo_pop.mp4",
+                    "logo_pop.gif",
+                    "logo_pop.json",
+                    "logo_pop_check.jpg",
+                ],
+                "cull": ["cull.txt"],
+                "retouch": [f"{s}_retouch.jpg", f"{s}_compare.jpg"],
+                "optimize": [f"{s}.webp", f"{s}_web.jpg", "optimize.txt"],
+                "contactsheet": [
+                    "contactsheet.pdf",
+                    "contactsheet_01.jpg",
+                    "contactsheet.txt",
+                ],
+                "menu": [
+                    "menu_a4_01.png",
+                    "menu_post_01_4x5.jpg",
+                    "menu_a4_01_print.pdf",
+                ],
+                "signage": [
+                    f"{s}_rollup.jpg",
+                    f"{s}_aframe.jpg",
+                    f"print/{s}_rollup_print.pdf",
+                    "signage.txt",
+                ],
                 "vector": [f"{s}.svg", f"{s}.pdf", f"{s}.eps", f"{s}_check.png"],
                 "rmbg": [f"{s}_cutout.png"],
                 "upscale": [f"{s}_x4.png"],
@@ -849,11 +884,52 @@ class ShopBrandTest(unittest.TestCase):
         tools = FakeTools()
         self.go({"FACTORY": "brand"}, tools=tools, shape="")
         self.assertEqual(
-            [c[0] for c in tools.calls], ["vector", "mockup"]
+            [c[0] for c in tools.calls if c[0] != "qc"],
+            ["vector", "mockup", "brandguide", "iconset", "logomotion"],
         )  # the logo: a print file, no qc
-        made = {p.name for p in self.out.iterdir()}
-        self.assertIn("bottle_brand_frame.jpg", made)
-        self.assertIn("bottle_brand.png", made)
+        made = {p.name for p in self.out.rglob("*")}
+        for name in (
+            "bottle_brand_frame.jpg",
+            "bottle_brand.png",
+            "brandguide.pdf",
+            "favicon.ico",
+            "logo_pop.mp4",
+        ):
+            self.assertIn(name, made)
+
+    def test_photoshoot_retouches_and_keeps_the_delivery(self):
+        tools = FakeTools()
+        self.go({"FACTORY": "photoshoot"}, tools=tools, shape="")
+        self.assertEqual(
+            [c[0] for c in tools.calls if c[0] != "qc"],
+            ["cull", "retouch", "optimize", "contactsheet"],
+        )
+        made = {p.name for p in self.out.rglob("*")}
+        for name in ("cull.txt", "contactsheet.pdf", "optimize.txt"):
+            self.assertIn(name, made)
+
+    def test_restaurant_menu_only_with_a_menu(self):
+        tools = FakeTools()
+        self.go({"FACTORY": "restaurant", "TITLE": "x"}, tools=tools, shape="")
+        self.assertNotIn(
+            "menu", [c[0] for c in tools.calls]
+        )  # no menu.txt pushed: left out
+        (self.src / "menu.txt").write_text("section a\n- b | 1\n")
+        tools = FakeTools()
+        for f in self.out.iterdir():
+            if f.is_file():
+                f.unlink()
+        self.go({"FACTORY": "restaurant", "TITLE": "x"}, tools=tools, shape="")
+        self.assertIn("menu", [c[0] for c in tools.calls])
+
+    def test_event_makes_signs(self):
+        tools = FakeTools()
+        self.go({"FACTORY": "event", "TITLE": "x"}, tools=tools, shape="")
+        self.assertEqual(
+            [c[0] for c in tools.calls if c[0] != "qc"], ["layout", "mockup", "signage"]
+        )
+        made = {p.name for p in self.out.rglob("*")}
+        self.assertIn("signage.txt", made)
 
 
 class GameAssetTest(unittest.TestCase):

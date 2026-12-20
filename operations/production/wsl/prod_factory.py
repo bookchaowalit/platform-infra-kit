@@ -347,9 +347,9 @@ FACTORIES = {
     },
     "brand": {
         "media": "image",
-        "does": "a logo into a small brand package: vector files that scale without blur (SVG, "
-        "PDF, EPS) and the logo shown on a white and a black t-shirt, a tote, a mug, a framed "
-        "poster and a phone screen",
+        "does": "a logo into a brand package: vector files that scale without blur (SVG, PDF, EPS), the logo "
+        "on a white and a black t-shirt, a tote, a mug, a framed poster and a phone screen, a brand guideline "
+        "PDF (logo use, colours, type), app and website icons, and a logo intro (MP4, transparent MOV, GIF, Lottie)",
         "takes": "a logo (PNG, best on a transparent or plain background); MOCKUP_ON= picks the "
         "things (prod mockup lists them), VECTOR_COLORS=3 the colours of the vector",
         "print": True,  # the logo is passed on as it was: not an app file
@@ -359,6 +359,80 @@ FACTORIES = {
             step("mockup", side=True, on="input", keep=("{s}_*.jpg",),
                  env={"ON": "shirt,shirt-black,tote,mug,frame,phone"},
                  note="the logo on a white and a black t-shirt, a tote, a mug, a frame and a phone"),
+            step("brandguide", side=True, on="input",
+                 keep=("brandguide.pdf", "brandguide_*.png", "brand_colors.css", "brand_colors.json"),
+                 note="a brand guideline: logo use, colours (HEX, RGB, CMYK), type and examples"),
+            step("iconset", side=True, on="input", keep=("icons/*", "icons/*/*", "icons_sheet.jpg"),
+                 note="app and website icons: favicon, Apple, Android, iOS, macOS, Windows"),
+            step("logomotion", side=True, on="input",
+                 keep=("logo_pop.mp4", "logo_pop_alpha.mov", "logo_pop.gif", "logo_pop.json"), env={"STYLE": "pop"},
+                 note="a logo intro: MP4, a transparent MOV for Final Cut Pro, a GIF and Lottie"),
+        ],
+    },
+    "photoshoot": {
+        "media": "image",
+        "does": "a photo shoot made ready to deliver: every photo retouched (white balance, exposure, a light "
+        "denoise and sharpening, a before | after of each), web-sized WebP and JPEG copies, a numbered "
+        "contact sheet for the client to choose from, and a report of blurred, too dark and near-duplicate shots",
+        "takes": "the shoot's photos (JPEG, PNG; camera RAW: prod ai raw first); RETOUCH_STRENGTH=0.8, "
+        "OPTIMIZE_FOR=web|email|line, CONTACTSHEET_TITLE='the client'",
+        "most": ("retouch", None, 1, {"retouch": 300}),
+        "steps": [
+            step("cull", side=True, on="input", keep=("cull.txt",),
+                 note="a report of blurred, too dark, too bright and near-duplicate shots (nothing is removed)"),
+            step("retouch", makes="{s}_retouch.jpg", keep=("{s}_compare.jpg",),
+                 note="each photo retouched, with a before | after"),
+            step("optimize", side=True, keep=("{s}.webp", "{s}_web.jpg", "optimize.txt"), env={"FOR": "web"},
+                 note="web-sized WebP and JPEG copies (300 KB, 2000 px)"),
+            step("contactsheet", side=True, keep=("contactsheet.pdf", "contactsheet_*.jpg", "contactsheet.txt"),
+                 note="numbered A4 pages for the client to choose from"),
+        ],
+    },
+    "restaurant": {
+        "media": "image",
+        "does": "a restaurant or cafe's set: the food photos retouched, the menu from menu.txt (A4 for print "
+        "with the print-shop files, 4:5 posts and 9:16 stories), and a 4:5 post and 9:16 story of each dish "
+        "with the headline and price",
+        "takes": "food photos and a menu.txt (as prod ai menu); TITLE (the post headline), PRICE, CTA "
+        "(as prod layout); MENU_THEME=light|dark",
+        "requires": {("layout", "TITLE"): "TITLE='the headline' (as prod layout)"},
+        "refuse": {
+            "pages.txt": "every post gets TITLE, SUB, PRICE and CTA (prod layout takes a pages.txt)",
+            "CAROUSEL": "a post and a story per dish (prod layout CAROUSEL=1 makes carousels)",
+            "LAYOUT_CAROUSEL": "a post and a story per dish (prod layout CAROUSEL=1 makes carousels)",
+        },
+        "most": ("retouch", None, 1, {"layout": 30}),
+        "steps": [
+            step("retouch", makes="{s}_retouch.jpg", note="each food photo retouched"),
+            step("menu", side=True, needs=("_menu.txt", "menu.txt"), once="retouch",
+                 keep=("menu_*.png", "menu_*.jpg", "menu_*.pdf", "menu_*.tif", "menu.txt"),
+                 note="the menu: A4 with the print-shop files, 4:5 posts and 9:16 stories"),
+            step("layout", side=True, keep=("{s}_*.jpg",), env={"SIZE": "post,story", "STYLE": "overlay"},
+                 note="a 4:5 post and a 9:16 story of each dish"),
+        ],
+    },
+    "event": {
+        "media": "image",
+        "does": "an event's print and social set from its key picture: 4:5 posts, 9:16 stories and an A3 "
+        "poster (print-shop files), the poster framed on a wall for the client, and a roll-up banner and "
+        "an A-frame sign at their real sizes with print files",
+        "takes": "a key picture per design; TITLE (the event), SUB, INFO (date, place), CTA, PRICE (as prod "
+        "layout); SIGNAGE_SIGN=rollup,aframe,banner,... for other signs",
+        "print": True,
+        "requires": {("layout", "TITLE"): "TITLE='the event' (as prod layout)"},
+        "refuse": {
+            "pages.txt": "every design gets TITLE, SUB, INFO and CTA (prod layout takes a pages.txt)",
+            "CAROUSEL": "one design per picture (prod layout CAROUSEL=1 makes carousels)",
+            "LAYOUT_CAROUSEL": "one design per picture (prod layout CAROUSEL=1 makes carousels)",
+        },
+        "most": ("layout", None, 1, {"layout": 10}),
+        "steps": [
+            step("layout", makes="{s}_*.*", env={"SIZE": "post,story,A3", "STYLE": "overlay"},
+                 keep=("print/{s}_*",), note="4:5 posts, 9:16 stories and an A3 poster with print-shop files"),
+            step("mockup", side=True, once="layout", share=False, keep=("{s}_frame.jpg",), env={"ON": "frame"},
+                 note="the design framed on a wall, to show the client"),
+            step("signage", side=True, on="input", keep=("{s}_*.jpg", "print/{s}_*", "signage.txt"),
+                 env={"SIGN": "rollup,aframe"}, note="a roll-up banner and an A-frame sign at their real sizes"),
         ],
     },
     "poster": {

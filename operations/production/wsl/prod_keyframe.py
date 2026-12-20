@@ -623,7 +623,9 @@ def logomotion(src, out):
 
     out = pathlib.Path(out)
     project = project_of(src)
-    logo = project / "logo.png"
+    from prod_design import project_logo
+
+    logo = project_logo(project) or project / "logo.png"
     with tempfile.TemporaryDirectory() as tmp:
         work = pathlib.Path(tmp)
         if not logo.is_file():
