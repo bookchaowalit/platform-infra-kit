@@ -27,6 +27,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.parse
 import zipfile
 
 from prod_ai import IMAGE
@@ -113,6 +114,8 @@ def shoot(url, dest, w, h, wait_ms=1500, crop_bg=None, exact=False):
         box = ImageChops.difference(im, Image.new("RGB", im.size, crop_bg)).getbbox()
         if box:
             im.crop((0, 0, im.width, min(im.height, box[3] + 24))).save(dest)
+            if box[3] >= im.height - 2:
+                return "cut"  # the page goes on past the window
     return True
 
 
@@ -196,7 +199,17 @@ def build_tokens(accent, over, font_name):
 
 
 def tokens_json(t):
-    col = lambda c: {"$value": hexc(c), "$type": "color"}  # noqa: E731
+    """Design tokens in the DTCG 2025.10 format: colours and sizes as objects, not CSS text."""
+    col = lambda c: {
+        "$type": "color",
+        "$value": {
+            "colorSpace": "srgb",
+            "components": [round(v / 255, 4) for v in c],
+            "hex": hexc(c),
+        },
+    }  # noqa: E731
+    dim = lambda v: {"$type": "dimension", "$value": {"value": v, "unit": "px"}}  # noqa: E731
+    shadows = {"sm": (1, 2, 0.08), "md": (4, 12, 0.10), "lg": (12, 32, 0.14)}
     return {
         "color": {
             "primary": {str(k): col(v) for k, v in t["primary"].items()},
@@ -205,22 +218,15 @@ def tokens_json(t):
             **{k: col(v) for k, v in t["semantic"].items()},
             "on-primary": col(t["on_primary"]),
         },
-        "font": {
-            k: {"$value": [v, *FONT_STACK.split(", ")], "$type": "fontFamily"}
-            for k, v in t["font"].items()
-        },
-        "size": {
-            k: {"$value": f"{v}px", "$type": "dimension"} for k, v in t["size"].items()
-        },
-        "space": {
-            k: {"$value": f"{v}px", "$type": "dimension"} for k, v in t["space"].items()
-        },
-        "radius": {
-            k: {"$value": f"{v}px", "$type": "dimension"}
-            for k, v in t["radius"].items()
-        },
-        "shadow": {k: {"$value": v, "$type": "shadow"} for k, v in t["shadow"].items()},
-    }
+        "font": {k: {"$type": "fontFamily", "$value": [v, *FONT_STACK.replace("'", "").split(", ")]} for k, v in t["font"].items()},
+        "size": {k: dim(v) for k, v in t["size"].items()},
+        "space": {k: dim(v) for k, v in t["space"].items()},
+        "radius": {k: dim(v) for k, v in t["radius"].items()},
+        "shadow": {k: {"$type": "shadow", "$value": {
+            "color": {"colorSpace": "srgb", "components": [0, 0, 0], "alpha": a, "hex": "#000000"},
+            "offsetX": {"value": 0, "unit": "px"}, "offsetY": {"value": y, "unit": "px"},
+            "blur": {"value": b, "unit": "px"}, "spread": {"value": 0, "unit": "px"}}} for k, (y, b, a) in shadows.items()},
+    }  # fmt: skip
 
 
 def tokens_css(t):
@@ -387,6 +393,15 @@ def tokens(src, out):
 
 # ---------- wireframe ----------
 
+LINKED = (
+    "nav",
+    "hero",
+    "cards",
+    "list",
+    "form",
+    "button",
+    "tabs",
+)  # where 'label -> Screen' is a link
 COMPONENTS = (
     "nav",
     "hero",
@@ -446,9 +461,9 @@ def parse_wireframe(text):
         {
             link_of(a)[1]
             for _s, comps in screens
-            for _k, args in comps
+            for k, args in comps
             for a in args
-            if link_of(a)[1] and link_of(a)[1] not in names
+            if k in LINKED and link_of(a)[1] and link_of(a)[1] not in names
         }
     )
     if bad:
@@ -631,35 +646,47 @@ def wireframe(src, out):
     (out / "prototype.html").write_text(
         prototype_page(title, screens), encoding="utf-8"
     )
-    shots = 0
+    shots, cut = 0, []
     with tempfile.TemporaryDirectory() as tmp:
         page = pathlib.Path(tmp) / "p.html"
         page.write_text(prototype_page(title, screens, shot=True), encoding="utf-8")
         for s, _c in screens:
             for tag, w in (("phone", 390), ("desktop", 1440)):
-                if shoot(
+                got = shoot(
                     page.as_uri() + "#" + slug(s),
                     out / f"{slug(s)}_{tag}.png",
                     w,
                     9000,  # cut to the page's own length after
                     800,
                     crop_bg=(236, 238, 241),
-                ):
-                    shots += 1
+                )
+                shots += bool(got)
+                if got == "cut":
+                    cut.append(f"{s} ({tag})")
     targets = {}
     for s, comps in screens:
         targets[s] = sorted(
-            {link_of(x)[1] for _k, args in comps for x in args if link_of(x)[1]}
+            {
+                link_of(x)[1]
+                for k, args in comps
+                for x in args
+                if k in LINKED and link_of(x)[1]
+            }
         )
     reached = {t for ts in targets.values() for t in ts} | {screens[0][0]}
     lonely = [s for s, _c in screens if s not in reached]
     rows = [f"{s} -> {', '.join(ts) or '(no links)'}" for s, ts in targets.items()]
     if lonely:
         rows.append(f"nothing leads to: {', '.join(lonely)}")
+    if cut:
+        rows.append(
+            f"pictures cut at 9000 px (the screen is longer; prototype.html shows it all): {', '.join(cut)}"
+        )
     (out / "flow.txt").write_text("\n".join(rows) + "\n", encoding="utf-8")
     print(
         f"{f.name}: {len(screens)} screens -> prototype.html, {shots} pictures"
-        + (f"; nothing leads to {', '.join(lonely)}" if lonely else ""),
+        + (f"; nothing leads to {', '.join(lonely)}" if lonely else "")
+        + (f"; pictures cut at 9000 px: {', '.join(cut)}" if cut else ""),
         flush=True,
     )
 
@@ -719,6 +746,9 @@ def prototype(src, out):
     from prod_photo import out_stems
 
     stems = dict(zip(pics, out_stems(pics)))
+    ids = {
+        p.name: k for k, p in enumerate(pics)
+    }  # s0, s1 ...: no two pictures share an id
     secs = ""
     for i, p in enumerate(pics):
         with Image.open(p) as im:
@@ -728,10 +758,10 @@ def prototype(src, out):
                     (1600, round(im.height * 1600 / im.width)), Image.LANCZOS
                 )
             im.save(dest / f"{stems[p]}.jpg", quality=88)
-        spots = "".join(f'<a class="hot" href="#{slug(t)}" style="left:{x0}%;top:{y0}%;width:{x1 - x0}%;height:{y1 - y0}%"></a>'
+        spots = "".join(f'<a class="hot" href="#s{ids[t]}" style="left:{x0}%;top:{y0}%;width:{x1 - x0}%;height:{y1 - y0}%"></a>'
                         for x0, y0, x1, y1, t in flow.get(p.name, []))  # fmt: skip
-        secs += (f'<section class="scr{" first" if i == 0 else ""}" id="{slug(p.name)}"><div class="wrap">'
-                 f'<img src="{html.escape(stems[p])}.jpg" alt="{html.escape(p.stem)}">{spots}</div></section>')  # fmt: skip
+        secs += (f'<section class="scr{" first" if i == 0 else ""}" id="s{i}"><div class="wrap">'
+                 f'<img src="{html.escape(urllib.parse.quote(stems[p]))}.jpg" alt="{html.escape(p.stem)}">{spots}</div></section>')  # fmt: skip
     page = f"""<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Prototype</title><style>* {{ box-sizing: border-box; }} body {{ margin: 0; background: #1d1f24; font-family: {FONT_STACK}; }}
 .scr {{ display: none; padding: 16px; }} .scr:target, .scr.first:not(.hidden) {{ display: block; }}
@@ -1074,7 +1104,9 @@ go(START);
     ]
     for name, p in passages.items():
         body = "\n".join(p["lines"]).strip()
-        body += "".join(f"\n![]({x})" for x in p["pics"])
+        body += "".join(
+            f'\n<img src="{html.escape(x)}">' for x in p["pics"]
+        )  # Harlowe shows HTML pictures
         body += "".join(f"\n[[{lab}->{t}]]" for lab, t in p["choices"])
         twee += [f":: {name}", body, ""]
     (out / "story.twee").write_text("\n".join(twee), encoding="utf-8")
