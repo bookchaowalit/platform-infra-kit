@@ -1,0 +1,39 @@
+# Paperclip pilot (rootless podman, user unit on fedora). Not part of Docker, the CI runners or the registry.
+# Reach it from the Mac: ssh -N -L 3100:127.0.0.1:3100 fedora-ts, then http://localhost:3100
+# No AI login, home folder, Docker socket or empire token is given to it on purpose.
+[Unit]
+Description=Paperclip agent dashboard (pilot)
+
+[Container]
+# v2026.1214.0, commit 39ab339c; this digest carries the upstream build attestation (the release tag does not)
+Image=ghcr.io/paperclipai/paperclip@sha256:055b90b70c12420d620551a9fe48e6d39c9935fa41abda7e8c39a52c612c4f6c
+ContainerName=paperclip
+Volume=paperclip-data:/paperclip
+# This machine only: before the first admin is claimed, anyone who can open the page could claim it.
+PublishPort=127.0.0.1:3100:3100
+# Internet through Wi-Fi only: keeps agents in here away from our own machines. Do not remove (README, Rules).
+Network=pasta:-4,--outbound-if4,wlp1s0,--map-guest-addr,none,--no-map-gw
+DNS=1.1.1.1
+DNS=9.9.9.9
+Environment=PAPERCLIP_DEPLOYMENT_MODE=authenticated
+Environment=PAPERCLIP_DEPLOYMENT_EXPOSURE=private
+Environment=PAPERCLIP_PUBLIC_URL=http://localhost:3100
+Environment=PAPERCLIP_AUTH_RATE_LIMIT_ENABLED=true
+Environment=PAPERCLIP_TELEMETRY_DISABLED=1
+Environment=DO_NOT_TRACK=1
+Environment=PAPERCLIP_UPDATE_CHECK=0
+# Kept in Infisical /homelab, handed over by push-keys.sh
+Secret=paperclip-better-auth-secret,type=env,target=BETTER_AUTH_SECRET
+Secret=paperclip-tool-signing-secret,type=env,target=PAPERCLIP_TOOL_ACTION_SIGNING_SECRET
+PidsLimit=1024
+PodmanArgs=--memory=3500m --cpus=3
+NoNewPrivileges=true
+StopTimeout=90
+
+[Service]
+Restart=on-failure
+TimeoutStartSec=300
+TimeoutStopSec=120
+
+[Install]
+WantedBy=default.target
