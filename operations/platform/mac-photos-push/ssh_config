@@ -1,0 +1,16 @@
+# ssh settings of the nightly photo copy (com.bookchaowalit.mac-photos-push) only: beelink over the home
+# LAN, or over Tailscale when the LAN way does not answer. The LAN way stops when the Mac's Wi-Fi address
+# is not the pinned 192.168.152.15 (a private Wi-Fi address gets another one, and the Proxmox firewall
+# drops SSH from it). The first HostName that applies is used.
+# Install to ~/.config/mac-photos-push/ssh_config.
+# Source of truth: platform-infra-kit operations/platform/mac-photos-push/.
+Match originalhost beelink-photos exec "/usr/bin/nc -z -G 5 192.168.152.10 22"
+    HostName 192.168.152.10
+Host beelink-photos
+    HostName beelink-me-mini-pve
+    User macphotos
+    IdentityFile ~/.ssh/mac-photos_ed25519
+    IdentitiesOnly yes
+    BatchMode yes
+    ConnectTimeout 20
+    ServerAliveInterval 30
