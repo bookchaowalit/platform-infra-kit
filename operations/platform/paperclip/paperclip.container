@@ -1,6 +1,6 @@
 # Paperclip pilot (rootless podman, user unit on fedora). Not part of Docker, the CI runners or the registry.
 # Reach it from the Mac: ssh -N -L 3100:127.0.0.1:3100 fedora-ts, then http://localhost:3100
-# No AI login, home folder, Docker socket or empire token is given to it on purpose.
+# No gh login, home folder, Docker socket or empire token is given to it on purpose.
 [Unit]
 Description=Paperclip agent dashboard (pilot)
 
@@ -13,7 +13,8 @@ Volume=paperclip-data:/paperclip
 Volume=%h/.config/paperclip/codex-requirements.toml:/etc/codex/requirements.toml:ro,Z
 # This machine only: before the first admin is claimed, anyone who can open the page could claim it.
 PublishPort=127.0.0.1:3100:3100
-# Internet through Wi-Fi only: keeps agents in here away from our own machines. Do not remove (README, Rules).
+# Internet through Wi-Fi only, and no address of the tailnet or of fedora itself in here. Machines on the LAN are
+# blocked by egress.nft (ExecStartPost below). Do not remove either (README, Rules).
 Network=pasta:-4,--outbound-if4,wlp1s0,--map-guest-addr,none,--no-map-gw
 DNS=1.1.1.1
 DNS=9.9.9.9
@@ -37,6 +38,8 @@ NoNewPrivileges=true
 StopTimeout=90
 
 [Service]
+# Blocks the LAN, the tailnet and other private ranges from inside the container. If it fails, the unit fails.
+ExecStartPost=/bin/sh -c 'exec podman unshare nsenter -n -t "$$(podman inspect -f "{{.State.Pid}}" paperclip)" /usr/sbin/nft -f %h/.config/paperclip/egress.nft'
 Restart=on-failure
 TimeoutStartSec=300
 TimeoutStopSec=120
