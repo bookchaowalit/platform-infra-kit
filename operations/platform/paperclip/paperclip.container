@@ -9,6 +9,8 @@ Description=Paperclip agent dashboard (pilot)
 Image=ghcr.io/paperclipai/paperclip@sha256:055b90b70c12420d620551a9fe48e6d39c9935fa41abda7e8c39a52c612c4f6c
 ContainerName=paperclip
 Volume=paperclip-data:/paperclip
+# Codex cannot use the ChatGPT account's connected apps (mail and so on). Do not remove (README, Rules).
+Volume=%h/.config/paperclip/codex-requirements.toml:/etc/codex/requirements.toml:ro,Z
 # This machine only: before the first admin is claimed, anyone who can open the page could claim it.
 PublishPort=127.0.0.1:3100:3100
 # Internet through Wi-Fi only: keeps agents in here away from our own machines. Do not remove (README, Rules).
@@ -18,6 +20,10 @@ DNS=9.9.9.9
 Environment=PAPERCLIP_DEPLOYMENT_MODE=authenticated
 Environment=PAPERCLIP_DEPLOYMENT_EXPOSURE=private
 Environment=PAPERCLIP_PUBLIC_URL=http://localhost:3100
+# The Mac's tailnet name (tailscale serve there), for the owner's phone
+Environment=PAPERCLIP_ALLOWED_HOSTNAMES=mac-mini-macos.tailcb0ac1.ts.net
+# The owner's account exists; nobody else signs up
+Environment=PAPERCLIP_AUTH_DISABLE_SIGN_UP=true
 Environment=PAPERCLIP_AUTH_RATE_LIMIT_ENABLED=true
 Environment=PAPERCLIP_TELEMETRY_DISABLED=1
 Environment=DO_NOT_TRACK=1

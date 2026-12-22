@@ -7,15 +7,20 @@ otherwise build. It owns no goals or tasks: those stay in the Tasks and Goals AP
 - Rootless podman user unit on fedora, apart from Docker, the CI runners and the registry.
 - Open it on the Mac at <http://localhost:3100>; launchd job `com.bookchaowalit.paperclip-tunnel` keeps an SSH
   tunnel up. The port is bound to fedora's loopback only.
+- On the owner's phone (Tailscale on): <https://mac-mini-macos.tailcb0ac1.ts.net>, served by the Mac with
+  `tailscale serve --bg --https=443 http://127.0.0.1:3100` (undo: `tailscale serve --https=443 off`). Never `funnel`.
+- Sign-up is closed; the owner's account is the only one.
 - Data (database, hourly dumps kept 7 days) is in the podman volume `paperclip-data`. There is no copy
   off this machine yet: keep nothing in it that matters.
 
 ## Rules
 
 - Keep the `Network=` and `DNS=` lines: they keep agents in the container away from our own machines.
-- No AI login, `gh` login, home folder, Docker socket or empire token goes in until the owner says so. When a
-  Codex agent is added, set `dangerouslyBypassApprovalsAndSandbox` to `false` (the default is on) and use an
-  account with no mail or other apps connected (upstream advisory GHSA-gqqj-85qm-8qhf).
+- `codex-requirements.toml` is mounted read-only at `/etc/codex/requirements.toml`: Codex cannot use the apps
+  connected to the ChatGPT account, such as Gmail (upstream advisory GHSA-gqqj-85qm-8qhf). Keep it; after an image
+  update check `podman exec -u node paperclip codex features list` still shows `apps` false.
+- The owner connected an OpenAI subscription on 2026-12-22. No `gh` login, home folder, Docker socket or empire
+  token goes in until the owner says so.
 - Never switch to `local_trusted` mode (GHSA-x8hx-rhr2-9rf7).
 - The existing agent jobs (`agent-tasks`, `agent-automerge`) stay in charge; give Paperclip no task they can
   also pick up.
@@ -26,6 +31,8 @@ otherwise build. It owns no goals or tasks: those stay in the Tasks and Goals AP
 secret ensure /homelab PAPERCLIP_BETTER_AUTH_SECRET
 secret ensure /homelab PAPERCLIP_TOOL_SIGNING_SECRET
 secret run --from /homelab:PAPERCLIP_BETTER_AUTH_SECRET,PAPERCLIP_TOOL_SIGNING_SECRET -- bash push-keys.sh
+ssh fedora-ts mkdir -p .config/paperclip
+scp codex-requirements.toml fedora-ts:.config/paperclip/
 scp paperclip.container fedora-ts:.config/containers/systemd/
 ssh fedora-ts 'systemctl --user daemon-reload && systemctl --user restart paperclip'
 ```
