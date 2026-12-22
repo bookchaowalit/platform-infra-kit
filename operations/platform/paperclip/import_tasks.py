@@ -14,6 +14,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
 BASE = "http://localhost:3100"
 COMPANY = "a06c261e-f9ed-4193-b51e-85ce221c1db5"
@@ -80,7 +81,7 @@ def approved_key():
 
 
 def main():
-    tasks = sorted(json.load(open(sys.argv[1])), key=lambda t: t["id"])
+    tasks = sorted(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")), key=lambda t: t["id"])
     names = sorted({t["project"] for t in tasks})
     if sys.argv[2:] != ["--apply"]:
         say(f"would copy {len(tasks)} tasks into {len(names)} projects")
