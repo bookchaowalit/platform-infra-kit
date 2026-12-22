@@ -4,6 +4,10 @@
 tasks, budgets, approvals. Pilot since 2026-12-22, to see whether it can replace the dashboards we would
 otherwise build. It owns no goals or tasks: those stay in the Tasks and Goals APIs.
 
+On 2026-12-22 the open tasks were copied in as unassigned backlog with `import_tasks.py` (label
+`empire-task=<number>`; tasks with the same title become one). The copies do not follow later changes.
+Budgets count dollars only: an agent on a subscription never reaches one.
+
 - Rootless podman user unit on fedora, apart from Docker, the CI runners and the registry.
 - Open it on the Mac at <http://localhost:3100>; launchd job `com.bookchaowalit.paperclip-tunnel` keeps an SSH
   tunnel up. The port is bound to fedora's loopback only.
