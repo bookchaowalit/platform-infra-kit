@@ -19,9 +19,10 @@ Budgets count dollars only: an agent on a subscription never reaches one.
 
 ## Rules
 
-- Keep the `Network=`, `DNS=` and `ExecStartPost=` lines and `egress.nft`: they keep agents in the container away
-  from our own machines. `Network=` leaves it only the Wi-Fi way out; `egress.nft` refuses every private address
-  (the LAN, the tailnet) inside the container's own network namespace, where the container cannot change it.
+- Keep `paperclip.pod` (its `Network=`, `--dns` and `ExecStartPost=` lines), the `Pod=` line and `egress.nft`: they
+  keep agents in the container away from our own machines. `Network=` leaves only the Wi-Fi way out; `egress.nft`
+  refuses every private address (the LAN, the tailnet) in the pod's network namespace, where the container cannot
+  change it. The rules load before Paperclip starts; if they do not load, it does not start.
 - `codex-requirements.toml` is mounted read-only at `/etc/codex/requirements.toml`: Codex cannot use the apps
   connected to the ChatGPT account, such as Gmail (upstream advisory GHSA-gqqj-85qm-8qhf). Keep it; after an image
   update check `podman exec -u node paperclip codex features list` still shows `apps` false.
@@ -39,8 +40,8 @@ secret ensure /homelab PAPERCLIP_TOOL_SIGNING_SECRET
 secret run --from /homelab:PAPERCLIP_BETTER_AUTH_SECRET,PAPERCLIP_TOOL_SIGNING_SECRET -- bash push-keys.sh
 ssh fedora-ts mkdir -p .config/paperclip
 scp codex-requirements.toml egress.nft fedora-ts:.config/paperclip/
-scp paperclip.container fedora-ts:.config/containers/systemd/
-ssh fedora-ts 'systemctl --user daemon-reload && systemctl --user restart paperclip'
+scp paperclip.pod paperclip.container fedora-ts:.config/containers/systemd/
+ssh fedora-ts 'systemctl --user daemon-reload && systemctl --user stop paperclip && systemctl --user restart paperclip-pod && systemctl --user start paperclip'
 ```
 
 On the Mac, copy the plist to `~/Library/LaunchAgents/` and run
@@ -58,7 +59,7 @@ ssh fedora-ts 'podman exec -u node paperclip bash -c "for t in 100.71.56.105/22 
 
 ## Remove
 
-On fedora: `systemctl --user stop paperclip`, delete the unit file and `~/.config/paperclip/`, then
+On fedora: `systemctl --user stop paperclip paperclip-pod`, delete the two unit files and `~/.config/paperclip/`, then
 `systemctl --user daemon-reload`, `podman volume rm paperclip-data` and
 `podman secret rm paperclip-better-auth-secret paperclip-tool-signing-secret`.
 

@@ -1,0 +1,18 @@
+# The network of the Paperclip pilot. It is a unit of its own so that the block on our own machines (egress.nft) is
+# loaded before Paperclip starts: paperclip.container joins this pod, and systemd starts it only after this unit,
+# its ExecStartPost included, came up. If the rules do not load, this unit fails and Paperclip does not start.
+[Unit]
+Description=Paperclip pilot network (internet only)
+
+[Pod]
+PodName=paperclip-pod
+# This machine only: before the first admin is claimed, anyone who can open the page could claim it.
+PublishPort=127.0.0.1:3100:3100
+# Internet through Wi-Fi only, and no address of the tailnet or of fedora itself in here. Machines on the LAN are
+# blocked by egress.nft (ExecStartPost below). Do not remove either (README, Rules).
+Network=pasta:-4,--outbound-if4,wlp1s0,--map-guest-addr,none,--no-map-gw
+PodmanArgs=--infra-name=paperclip-infra --dns=1.1.1.1 --dns=9.9.9.9
+
+[Service]
+# Blocks the LAN, the tailnet and other private ranges in the pod's network namespace, before anything else runs in it.
+ExecStartPost=/bin/sh -c 'exec podman unshare nsenter -n -t "$$(podman inspect -f "{{.State.Pid}}" paperclip-infra)" /usr/sbin/nft -f %h/.config/paperclip/egress.nft'

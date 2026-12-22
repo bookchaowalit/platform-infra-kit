@@ -11,13 +11,9 @@ ContainerName=paperclip
 Volume=paperclip-data:/paperclip
 # Codex cannot use the ChatGPT account's connected apps (mail and so on). Do not remove (README, Rules).
 Volume=%h/.config/paperclip/codex-requirements.toml:/etc/codex/requirements.toml:ro,Z
-# This machine only: before the first admin is claimed, anyone who can open the page could claim it.
-PublishPort=127.0.0.1:3100:3100
-# Internet through Wi-Fi only, and no address of the tailnet or of fedora itself in here. Machines on the LAN are
-# blocked by egress.nft (ExecStartPost below). Do not remove either (README, Rules).
-Network=pasta:-4,--outbound-if4,wlp1s0,--map-guest-addr,none,--no-map-gw
-DNS=1.1.1.1
-DNS=9.9.9.9
+# The port, the network and the block on our own machines are in paperclip.pod, which is up, rules loaded, before
+# this container starts. Do not remove (README, Rules).
+Pod=paperclip.pod
 Environment=PAPERCLIP_DEPLOYMENT_MODE=authenticated
 Environment=PAPERCLIP_DEPLOYMENT_EXPOSURE=private
 Environment=PAPERCLIP_PUBLIC_URL=http://localhost:3100
@@ -38,8 +34,6 @@ NoNewPrivileges=true
 StopTimeout=90
 
 [Service]
-# Blocks the LAN, the tailnet and other private ranges from inside the container. If it fails, the unit fails.
-ExecStartPost=/bin/sh -c 'exec podman unshare nsenter -n -t "$$(podman inspect -f "{{.State.Pid}}" paperclip)" /usr/sbin/nft -f %h/.config/paperclip/egress.nft'
 Restart=on-failure
 TimeoutStartSec=300
 TimeoutStopSec=120

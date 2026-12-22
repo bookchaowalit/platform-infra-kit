@@ -1,4 +1,4 @@
-# Loaded into the Paperclip container's own network namespace by the unit's ExecStartPost.
+# Loaded into the Paperclip pod's network namespace by paperclip.pod (ExecStartPost), before Paperclip starts.
 # Agents in the container may reach the internet, never our own machines: the LAN, the tailnet,
 # other private ranges. The container has no CAP_NET_ADMIN, so nothing inside can change this.
 table inet paperclip_egress {
