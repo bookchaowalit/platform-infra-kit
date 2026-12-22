@@ -493,9 +493,9 @@ Claude Code here also runs hook `~/.claude/hooks/session_hooks.py` (hub `infra/s
 - Pull requests an agent left open are merged by a launchd job here (`agent_automerge.py`,
   `com.bookchaowalit.agent-automerge`, hourly; log `~/Library/Logs/agent-automerge.log`; install with
   `agent_automerge.py --install-schedule`): only personal repos, as soon as it is ready (no
-  waiting time unless `AUTOMERGE_IDLE_HOURS` is set above 0; a draft, a `hold` label, or a checkout of its branch
-  still being worked on, here or on WSL, makes it wait, and so does a change in the last 30 minutes when the
-  other machine cannot say), every check passed, no change
+  waiting time unless `AUTOMERGE_IDLE_HOURS` is set above 0; a draft, a `hold` label, or unfinished work in a
+  checkout of its branch used in the last 30 minutes, here or on WSL, makes it wait; the exact rules are in the
+  script's docstring), every check passed, no change
   request, and a Codex review of the diff with no findings; it looks again just before merging. A change to
   UI files also needs an AI look at its design-floor screenshots (every page at phone and desktop width,
   before and after; a headless Claude Code that may only read): it merges only on `UI OK`, and the
@@ -529,12 +529,12 @@ Claude Code here also runs hook `~/.claude/hooks/session_hooks.py` (hub `infra/s
 - Planned roadmap tasks start by themselves: a launchd job (`agent_tasks.py`, `com.bookchaowalit.agent-tasks`,
   every 2 h; log `~/Library/Logs/agent-tasks.log`; install with `agent_tasks.py --install-schedule`) takes one
   planned task of `repository-catalog/roadmaps/*.yaml` a run (no daily limit unless
-  `AGENT_TASKS_PER_DAY` is set), has a headless Claude Code do it
+  `AGENT_TASKS_PER_DAY` is above 0), has a headless Claude Code do it
   on `agents/task-<id>` and opens an agent pull request that the job above merges once it passes. It leaves
   company repos, tasks that decide for you (classify, archive, pricing, publish, deploy, domains, keys, legal,
   outreach) and repos where 3 agent pull requests are stuck (a conflict, a failed check, changes asked for in a
   review, or reported as held by the merge job and not changed since; ready ones do not count). The owner's own
-  tasks (`agent:claude`) come first and are not held back by open pull requests. Look first: `agent_tasks.py --dry-run`. Off:
+  tasks (`agent:claude`) come first and are not held back by other tasks' open pull requests. Look first: `agent_tasks.py --dry-run`. Off:
   `AGENT_TASKS=off`.
 - Checks that only shape how work is done (long job, PR check, done check) soften themselves: when
   60% or more of at least 5 stops in 14 days were sent again anyway, that check is off for 28 days and
