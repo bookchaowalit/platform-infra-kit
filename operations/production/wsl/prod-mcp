@@ -201,8 +201,9 @@ def resolve(job):
     return out.splitlines()[-1].strip()
 
 
-def post_argv(a):
-    """prod-post arguments from tool arguments; caption goes on stdin."""
+def post_argv(a, job=None):
+    """prod-post arguments from tool arguments; caption goes on stdin. job: the exact
+    job when the caller already has it, else a["job"] is looked up."""
     unknown = set(a) - set(POST_ARGS)
     if unknown:
         raise Refused(f"unknown arguments: {', '.join(sorted(unknown))}")
@@ -218,7 +219,7 @@ def post_argv(a):
         bad = [p for p in a["to"].replace(" ", "").split(",") if p and p not in PLATFORMS]
         if bad:
             raise Refused(f"unknown platforms: {', '.join(bad)} (ig, fb, yt, tiktok)")
-    argv = [resolve(a["job"])]
+    argv = [job or resolve(a["job"])]
     for k in ("to", "file", "title", "thumb", "posttext", "at"):
         if a.get(k):
             argv += [f"--{k}", a[k].strip() if k != "title" else a[k]]
