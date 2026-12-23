@@ -512,7 +512,7 @@ def terminal_jobs():
                 words = f.read().decode(errors="replace").split("\0")
         except OSError:
             continue  # ended meanwhile
-        if not any(w.endswith("prod-run") for w in words):
+        if not any(w.endswith(("prod-run", "art-render")) for w in words):
             continue  # another program got the number of a job that was killed
         out[key] = {w[len("PROJECT="):] for w in words if w.startswith("PROJECT=")}
     return out
