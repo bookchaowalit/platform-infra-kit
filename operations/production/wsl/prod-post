@@ -328,7 +328,7 @@ def account(platform):
         t = load("meta-token.json") or {}
         return str(t.get("ig_id" if platform == "instagram" else "page_id") or "")
     t = load(f"{platform}-token.json") or {}
-    return str(t.get("open_id") or t.get("name") or "")
+    return str(t.get("id") or t.get("name") or "")
 
 
 def google_access():
@@ -540,7 +540,14 @@ def auth_youtube():
         headers={"Authorization": f"Bearer {out['access_token']}"},
     ).get("items", [])
     name = clean(ch[0]["snippet"]["title"], 80) if ch else "(no channel)"
-    save("youtube-token.json", {"refresh_token": out["refresh_token"], "name": name})
+    save(
+        "youtube-token.json",
+        {
+            "refresh_token": out["refresh_token"],
+            "name": name,
+            "id": ch[0].get("id", "") if ch else "",
+        },
+    )
     print(f"connected YouTube channel {name}")
 
 
@@ -608,6 +615,7 @@ def auth_tiktok():
             "expires_at": int(time.time()) + int(out.get("expires_in", 86400)),
             "name": name,
             "username": clean(user.get("username"), 60),
+            "id": clean(user.get("open_id"), 100),
         },
     )
     print(f"connected TikTok {name}")

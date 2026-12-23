@@ -483,7 +483,9 @@ def ad_start(camp, budget):
     live = pp.graph("GET", f"{b['adset_id']}?fields=lifetime_budget,daily_budget", a["token"])
     if pp.num(live.get("lifetime_budget")) != b["budget"] * 100 or pp.num(live.get("daily_budget")):
         raise Fail("งบใน Ads Manager ถูกแก้ไม่ตรงกับที่นี่ เปิดจาก Ads Manager แทน")
-    whole = pp.graph("GET", f"{b['id']}?fields=daily_budget,lifetime_budget,adsets%7Bid%7D", a["token"])
+    whole = pp.graph("GET", f"{b['id']}?fields=account_id,daily_budget,lifetime_budget,adsets%7Bid%7D", a["token"])
+    if f"act_{whole.get('account_id')}" != a["account"]:
+        raise Fail("แอดนี้อยู่ในบัญชีโฆษณาอื่น ไม่ใช่บัญชีที่เชื่อมอยู่ตอนนี้")
     sets = [x.get("id") for x in (whole.get("adsets") or {}).get("data") or []]
     if sets != [b["adset_id"]] or pp.num(whole.get("lifetime_budget")) or pp.num(whole.get("daily_budget")):
         raise Fail("แคมเปญนี้ถูกแก้ใน Ads Manager (มีชุดโฆษณาหรืองบอื่นเพิ่ม) เปิดจาก Ads Manager แทน")
@@ -639,17 +641,21 @@ def sale_check(f):
              "idempotency_key": f"studio:{secrets.token_urlsafe(18)}"}, channel, f.get("from_ad") == "1")
 
 
+def twins(body):
+    """Ledger rows of the same day and amount."""
+    return [r for r in sales(body["revenue_date"])
+            if r["day"] == body["revenue_date"] and float(r["amount"]) == body["amount"]]
+
+
 def sale_confirm(sale, problem=""):
     """The confirm page. The ledger takes one key once, so pressing again never doubles."""
     body, _, from_ad = sale
-    pid = secrets.token_hex(8)
-    with S.lock:
-        S.plans[pid] = (time.time(), "sale", sale)
-    twin = []
+    pid, twin = secrets.token_hex(8), []
     with contextlib.suppress(Fail):
-        twin = [r for r in sales(body["revenue_date"])
-                if r["day"] == body["revenue_date"] and float(r["amount"]) == body["amount"]]
-    note = f"<div class='note err'>{esc(problem)}<br>กดยืนยันซ้ำได้ รายการนี้จะไม่ถูกบันทึกสองครั้ง</div>" if problem else ""
+        twin = twins(body)
+    with S.lock:
+        S.plans[pid] = (time.time(), "sale", (sale, {r["id"] for r in twin}))
+    note = f"<div class='note err'>{esc(problem)}</div>" if problem else ""
     if twin:
         note += ("<div class='note err'>มียอดเท่ากันในวันเดียวกันอยู่แล้ว: "
                  + esc(", ".join(short(r.get("source_name"), 60) for r in twin[:3])) + "</div>")
@@ -661,11 +667,13 @@ def sale_confirm(sale, problem=""):
 
 
 def sale_save(pid):
-    sale = take_plan(pid, "sale")
+    sale, seen = take_plan(pid, "sale")
     try:
+        if any(r["id"] not in seen for r in twins(sale[0])):  # e.g. saved in another tab
+            return sale_confirm(sale, "มียอดเท่ากันเพิ่งถูกบันทึก ดูก่อนว่าเป็นรายการเดียวกันหรือไม่")
         out = ledger("POST", "/revenue", sale[0])
     except Fail as e:
-        return sale_confirm(sale, str(e))
+        return sale_confirm(sale, f"{e} กดยืนยันซ้ำได้ รายการนี้จะไม่ถูกบันทึกสองครั้ง")
     sale_tag(out["revenue"]["id"], sale[1], sale[2])
     return "/sales", "บันทึกลงสมุดรายรับแล้ว"
 
@@ -1086,7 +1094,7 @@ def new_post(q):
 <fieldset class='wide'><legend>ลงที่ไหน</legend>{''.join(checks)}</fieldset>
 <label><span>ไฟล์ที่ใช้</span><select name='file'>{options([(s, s) for s in stems])}</select></label>
 <label><span>เวลา</span><select name='when'><option value='at'>ตั้งเวลา</option>
-<option value='now'>ลงเลย (ภายใน 4 นาทีหลังยืนยัน)</option></select></label>
+<option value='now'>ลงเลย (ภายใน 5 นาทีหลังยืนยัน)</option></select></label>
 <label><span>วันและเวลา (ไทย)</span><input type='datetime-local' name='at' value='{soon}'></label>
 <label><span>ชื่อคลิป YouTube (ไม่ใส่ก็ได้)</span><input name='title' maxlength='100'></label>
 <div class='wide'><label class='check'><input type='checkbox' name='private' value='1'>ส่วนตัว (YouTube และ TikTok)</label>
@@ -1113,7 +1121,9 @@ def make_plan(f, many):
             a["at"] = dt.datetime.fromisoformat(f.get("at", "")).strftime("%Y-%m-%d %H:%M")
         except ValueError:
             raise Fail("ใส่วันและเวลาก่อน") from None
-    argv, caption = mcp.post_argv(a)
+    if not pp.JOB_RE.match(a["job"]):
+        raise Fail("เลือกชุดไฟล์ก่อน")
+    argv, caption = mcp.post_argv(a, a["job"])
     code, out = mcp.run([mcp.POST_BIN, *argv], stdin=caption)
     if code:
         raise Fail(short(out[out.find("not possible"):] if "not possible" in out else out, 700))
@@ -1122,7 +1132,7 @@ def make_plan(f, many):
         S.plans = {k: v for k, v in S.plans.items() if time.time() - v[0] < 1800}
         S.plans[pid] = (time.time(), "post", (argv, caption, now, {p: pp.account(p) for p in to}))
     names = ", ".join(f"{pp.PLATFORMS[p][0]} ({pp.connected(p)[0]})" for p in to)
-    when = "ภายใน 4 นาทีหลังกดยืนยัน" if now else a["at"] + " น."
+    when = "ภายใน 5 นาทีหลังกดยืนยัน" if now else a["at"] + " น."
     return page("/posts", "ยืนยันโพสต์", f"""<div class='card'><p><b>ลงที่ {esc(names)}</b><br>เวลา {esc(when)}</p>
 <pre>{esc(out)}</pre></div><div class='tools' style='margin-top:16px'>
 {button('/posts/send', 'ยืนยัน ลงโพสต์นี้', plan=pid)}<a class='btn quiet' href='/posts/new'>กลับไปแก้</a></div>""")
@@ -1141,7 +1151,7 @@ def send_plan(pid):
     if any(pp.account(p) != was for p, was in accounts.items()):
         raise Fail("บัญชีที่เชื่อมไว้เปลี่ยนไปหลังหน้ายืนยัน ทำใหม่อีกครั้ง")
     if now:  # queued for prod-post's own timer, so closing this page never cuts an upload
-        at = (dt.datetime.now(pp.BKK) + dt.timedelta(minutes=3)).strftime("%Y-%m-%d %H:%M")
+        at = (dt.datetime.now(pp.BKK) + dt.timedelta(minutes=4)).strftime("%Y-%m-%d %H:%M")
         argv = [*argv, "--at", at]
     code, out = mcp.run([mcp.POST_BIN, *argv, "--yes"], stdin=caption)
     if code:
@@ -1446,10 +1456,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def callback(self, q):
         with S.lock:
-            flow, S.flow = S.flow, None
+            flow = S.flow
+            right = bool(flow) and time.time() - flow[1] < 900 and hmac.compare_digest(
+                flow[0].encode(), q.get("state", "").encode())
+            if right:
+                S.flow = None
         try:
-            if not flow or time.time() - flow[1] > 900 or not hmac.compare_digest(
-                    flow[0].encode(), q.get("state", "").encode()):
+            if not right:
                 raise Fail("คำตอบนี้ไม่ตรงกับการเชื่อมที่เริ่มจากหน้านี้ กดเชื่อมใหม่")
             if not q.get("code"):
                 raise Fail("Meta ไม่อนุญาต: " + pp.clean(q.get("error_description") or q.get("error")))
