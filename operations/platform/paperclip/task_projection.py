@@ -3,7 +3,7 @@
 import json
 import re
 from collections import Counter, defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 STATUSES = {
@@ -36,7 +36,7 @@ def timestamp(value):
         return None
     try:
         parsed = datetime.fromisoformat(value)
-        return parsed.astimezone(timezone.utc) if parsed.tzinfo is not None else None
+        return parsed.astimezone(UTC) if parsed.tzinfo is not None else None
     except (ValueError, OverflowError):
         return None
 
@@ -304,7 +304,7 @@ def print_projection(path, priorities):
         with path.open("rb") as source:
             raw = source.read(4 * 1024 * 1024 + 1)
         require(len(raw) <= 4 * 1024 * 1024, "fixture exceeds 4 MiB")
-        result = plan_projection(json.loads(raw), datetime.now(timezone.utc), priorities)
+        result = plan_projection(json.loads(raw), datetime.now(UTC), priorities)
     except ProjectionError as exc:
         raise SystemExit(f"projection unavailable: {exc}") from None
     except (OSError, ValueError, TypeError, KeyError, AttributeError):

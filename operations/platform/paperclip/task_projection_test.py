@@ -4,7 +4,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from import_tasks import PRIORITY
@@ -16,7 +16,7 @@ TASK = "20000000-0000-4000-8000-000000000002"
 ISSUE = "30000000-0000-4000-8000-000000000003"
 OTHER = "40000000-0000-4000-8000-000000000004"
 PROJECT = "50000000-0000-4000-8000-000000000005"
-NOW = datetime(2026, 12, 23, 14, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 23, 14, 0, tzinfo=UTC)
 NUMBER = 901
 
 
@@ -235,7 +235,7 @@ class ProjectionTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             path = Path(temp_dir) / "input.json"
             script = Path(__file__).with_name("import_tasks.py")
-            path.write_text(json.dumps(fixture(datetime.now(timezone.utc))), encoding="utf-8")
+            path.write_text(json.dumps(fixture(datetime.now(UTC))), encoding="utf-8")
             run = subprocess.run([sys.executable, str(script), "--plan-projection", str(path)],
                                  capture_output=True, text=True, timeout=5, check=True)
             self.assertEqual(json.loads(run.stdout)["counts"]["adopt"], 1)
