@@ -130,6 +130,7 @@ prod score posts [--days N]        # how each post did at 2 days old vs your ear
 prod post channels|list [--days N]|cancel <post-id>
 prod post stats [--days N] [<post-id>]  # views, likes, comments of published posts
 prod post auth meta|youtube|tiktok  # connect an account (the owner, once)
+prod studio                         # one page: posts, ads, sales and results (see below)
 prod ls [n]                         # latest jobs
 prod pull [job]                     # copy output to ~/Production/<same path> (default: latest)
 ```
@@ -3115,6 +3116,42 @@ prod post stats                                         # views and likes, last 
   (every minute) sends what is due and alerts the phone (`📣` with the link,
   `⚠️` with the error). `prod post cancel <id>` drops the parts not sent yet;
   a published post is deleted in the app.
+
+### One page for posts, ads, sales and results (`prod studio`)
+
+```bash
+prod studio          # on the Mac: opens the page; Ctrl-C (or 2 hours unused) stops it
+```
+
+`wsl/prod-studio` serves a page (Thai) on WSL's 127.0.0.1:8768, reached through SSH:
+
+- **Overview**: 7, 30 or 90 days: sales, ad spend, sales per baht of ads, views and
+  engagement, a chart, a table per channel, and the best posts.
+- **Posts**: pick a `prod social` job, write the text, choose platforms and a time. It runs
+  the same checks as `prod post`, shows the plan, and sends only after the confirm page.
+  Everything goes through `prod-post.timer`, so closing the page never cuts an upload.
+  Below it: what is on each account, also posts made in the apps.
+- **Ads**: every Meta campaign (Facebook + Instagram) with spend, views and clicks, a pause
+  button, and a boost of a Page post (people in Thailand, chosen ages, for engagement).
+  A boost is made **off**; a second page names the total before it starts. No boost may cost
+  more than `PROD_ADS_MAX` baht (default 1000), only boosts made here can be started here, and
+  one whose budget was changed in Ads Manager is refused. TikTok, Google, LINE, Shopee and
+  other ads are typed in or pasted as CSV (`date,platform,campaign,spend,impressions,clicks`).
+- **Sales**: income from the CRM ledger; mark which channel a sale came from and whether an ad
+  brought it. A new sale is written to the ledger, which stays the only record of money.
+
+Connecting ads: press the button on the Ads page. It uses the app in `meta.env`, which needs the
+Marketing API product; its return address is `http://localhost:8768/callback/ads` (allowed by
+itself while the app is in development mode). The sign-in lasts about 60 days. An app that uses
+Facebook Login for Business takes `META_ADS_CONFIG_ID=<id>` in `meta.env`. When Meta says the
+beneficiary or payer is missing (Thailand), put the verified identity's number under the Ads
+page's advertiser settings.
+
+Facebook lists posts made in the app only with the `pages_read_user_content` permission; without
+it the page shows the ones sent by `prod post`. Numbers are read every 6 hours by
+`prod-studio-sync.timer` (`systemctl --user enable --now prod-studio-sync.timer`, once) and by
+the page's button, and kept in `~/.local/state/prod/studio.db`; TikTok gives its 100 newest
+videos, the others 50. Tests: `python3 operations/production/wsl/prod_studio_test.py`.
 
 ### Posting from any Claude session (prod-mcp)
 
