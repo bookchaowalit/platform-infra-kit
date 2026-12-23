@@ -386,6 +386,8 @@ class Making(Base):
             {"files": {"../x.txt": "a"}},
             {"files": {"x.sh": "a"}},
             {"when": "25:00"},
+            {"tool": "layout", "prompt": "", "name": "v002"},
+            {"tool": "layout", "prompt": "", "name": "a..b"},
             {"extra": 1},
         ):
             args = {**ok, "files": {"note.txt": "n"}, **change}
@@ -452,6 +454,12 @@ class Making(Base):
         (self.home / "active").write_text(
             "prod-cafe--menu.service loaded active running x\n"
         )
+        self.assertTrue(
+            self.call("prod_run", project="cafe", tool="video", files={"new.txt": "x"})[
+                1
+            ]
+        )
+        self.assertFalse((self.home / "art/inbox/cafe/new.txt").exists())
         for tool in ("menu", "slides"):
             self.assertTrue(
                 self.call(

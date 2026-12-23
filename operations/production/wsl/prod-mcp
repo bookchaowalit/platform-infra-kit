@@ -28,6 +28,7 @@ because the owner types the sign-in. Nothing secret passes through here.
 """
 
 import base64
+import fcntl
 import hashlib
 import json
 import os
@@ -508,8 +509,9 @@ def check_free(project, files, job):
         path = os.path.join(folder, name)
         if os.path.exists(path):
             with open(path, "rb") as f:
-                if f.read() != text.encode():
-                    changed.append(name)
+                if f.read() == text.encode():
+                    continue
+        changed.append(name)  # a new file counts too: some tools read every .txt of the project
     busy = live_units(f"prod-{job.split('/')[0]}--*.service") if changed else []
     if busy:
         raise Refused(f"{', '.join(changed)} may be read by a job of {project} that waits or runs: "
@@ -559,6 +561,8 @@ def run_argv(a):
         raise Refused("give tool or factory, one of them")
     prompt = text_arg(a, "prompt")
     name = text_arg(a, "name", re.compile(PART), "the shot: small letters, digits, . _ -")
+    if name and (".." in name or re.fullmatch(r"v\d+", name)):
+        raise Refused("name: no '..', and not a version number like v002")
     when = text_arg(a, "when", re.compile(r"first|night|([01]?\d|2[0-3]):[0-5]\d"), "first, night or HH:MM")
     files = a.get("files") or {}
     check_files(files)
@@ -623,8 +627,19 @@ def tool_run(a):
     argv, files, project, job = run_argv(a)
     if not os.path.isfile(MAC_PROD):
         raise Refused("the prod command is not installed on WSL: prod update installs it")
-    check_free(project, files, job)
-    write_files(project, files)
+    os.makedirs(PLANS, mode=0o700, exist_ok=True)
+    with open(os.path.join(PLANS, "run.lock"), "w") as lock:  # one start at a time, over all sessions
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        check_free(project, files, job)
+        write_files(project, files)
+        code, out = start(argv)
+    if code != 0:
+        return out or "prod did not start the job", True
+    return f"{out}\n\njob: {job}\nFollow it with prod_status, then prod_result.".strip(), False
+
+
+def start(argv):
+    """The Mac's prod with these arguments, run here."""
     with tempfile.TemporaryDirectory(prefix="prod-mcp-") as tmp:
         shim = os.path.join(tmp, "ssh")
         with open(shim, "w") as f:
@@ -632,10 +647,7 @@ def tool_run(a):
         os.chmod(shim, 0o700)
         env = {**os.environ, "PATH": f"{tmp}:{os.environ.get('PATH', '/usr/bin:/bin')}",
                "PROD_HOST": "wsl", "RSYNC_RSH": shim}
-        code, out = run(["bash", MAC_PROD, *argv], stdin="", env=env)
-    if code != 0:
-        return out or "prod did not start the job", True
-    return f"{out}\n\njob: {job}\nFollow it with prod_status, then prod_result.".strip(), False
+        return run(["bash", MAC_PROD, *argv], stdin="", env=env)
 
 
 def last_run(rel):
@@ -647,7 +659,8 @@ def last_run(rel):
         return None
     for r in reversed(rows):
         if len(r) >= 6 and r[1] == rel:
-            return f"done in {r[3]}s" if r[5] == "0" else f"failed (exit {r[5]})"
+            ends = {"0": f"done in {r[3]}s", "143": "stopped (cancelled)"}
+            return ends.get(r[5], f"failed (exit {r[5]})")
     return None
 
 
@@ -664,7 +677,9 @@ def job_arg(a):
 def tool_status(a):
     if not a.get("job"):
         code, out = run([STATUS_BIN])
-        _, latest = run([VERSIONS_BIN, "--latest", "10"])
+        code2, latest = run([VERSIONS_BIN, "--latest", "10"])
+        if code2 != 0:
+            return f"{out}\n\nlatest jobs: cannot be read: {latest}", True
         lines = [f"{j}  {last_run(j) or 'running or stopped'}" for j in latest.splitlines() if j.strip()]
         return f"{out}\n\nlatest jobs:\n" + ("\n".join(lines) or "none"), code != 0
     job = job_arg(a)
