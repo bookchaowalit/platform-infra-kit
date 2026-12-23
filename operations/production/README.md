@@ -3116,6 +3116,27 @@ prod post stats                                         # views and likes, last 
   `⚠️` with the error). `prod post cancel <id>` drops the parts not sent yet;
   a published post is deleted in the app.
 
+### Making things from an AI (prod-mcp)
+
+The same MCP server (`wsl/prod-mcp`, registered as in the next section) lets an AI start jobs,
+follow them and look at what came out:
+
+| Tool | What it does |
+|---|---|
+| `prod_run` | Starts one tool or factory as a job: `project`, `tool` or `factory`, `prompt`, `settings` (KEY to value), `files` (text files to write first), `inputs`, `name`, `when` (`first`, `night`, `HH:MM`). Returns the job name |
+| `prod_status` | The queue and the 10 latest jobs; with `job`, its state and the end of its log |
+| `prod_result` | A job's files, score and licence warnings; with `file`, a text file, or a small preview of a picture or of a video's last second |
+| `prod_cancel` | Stops a job that waits or runs |
+
+- It runs the Mac's own `prod` command, which `prod-install` keeps on WSL as
+  `~/.local/share/prod/mac-prod`, so a job starts with the same checks as from the terminal.
+- It never spends money: the paid tools (`i2v`, `lipsync`, `talk`, `prod ai sfx`, `prod ai lora`)
+  and `CLOUD` settings are refused, and every job gets `CLOUD_MAX=0.0001`, which stops
+  any fal.ai call. `sfx` and `lora` here are the free ones on the GPU.
+- `prod run` (own scripts), `fetch`, `voice`, sharing with a client and deleting stay in a terminal.
+- Pictures, video and sound are still pushed with `prod push`; only text goes through `files`. A
+  text file that is replaced is kept in `~/.local/state/prod/mcp-replaced/<project>/`.
+
 ### Posting from any Claude session (prod-mcp)
 
 `wsl/prod-mcp` is an MCP server (stdio, standard library only) over `prod-post`,
