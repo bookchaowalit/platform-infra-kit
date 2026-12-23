@@ -7,11 +7,17 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import Mock, patch
+from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 
 from import_tasks import PRIORITY
 from task_projection import EXECUTION_FIELDS, iso, plan_projection
-from task_projection_live import apply_backlog_create, live_inspection, tasks_lookup
+from task_projection_live import (
+    RejectRedirects,
+    apply_backlog_create,
+    live_inspection,
+    tasks_lookup,
+)
 
 
 COMPANY = "10000000-0000-4000-8000-000000000001"
@@ -422,20 +428,30 @@ class LiveInspectionTest(unittest.TestCase):
             self.inspect()
 
     def test_tasks_reader_uses_get_and_does_not_follow_or_print_redirect(self):
-        with patch("task_projection_live.http.client.HTTPSConnection") as factory:
+        with patch("task_projection_live.build_opener") as factory:
             conn = factory.return_value
-            conn.getresponse.return_value.status = 302
+            conn.open.side_effect = HTTPError(
+                "https://example.test", 302, "fixture redirect", {}, None
+            )
             with self.assertRaisesRegex(ValueError, r"^GET returned HTTP 302$"):
                 tasks_lookup([NUMBER, NUMBER + 1], "fixture-credential")
-            args = conn.request.call_args.args
-            self.assertEqual(args[0], "GET")
+            request = conn.open.call_args.args[0]
+            self.assertEqual(request.get_method(), "GET")
             self.assertEqual(
-                parse_qs(urlsplit(args[1]).query),
+                parse_qs(urlsplit(request.full_url).query),
                 {"numbers": [str(NUMBER), str(NUMBER + 1)]},
             )
-            conn.request.assert_called_once()
-            conn.getresponse.return_value.read.assert_not_called()
-            conn.close.assert_called_once()
+            conn.open.assert_called_once()
+            redirects = next(
+                handler
+                for handler in factory.call_args.args
+                if isinstance(handler, RejectRedirects)
+            )
+            self.assertIsNone(
+                redirects.redirect_request(
+                    request, None, 302, "", {}, "https://elsewhere.test"
+                )
+            )
 
     def test_status_patch_never_calls_a_writer(self):
         (action,) = self.inspect()["actions"]

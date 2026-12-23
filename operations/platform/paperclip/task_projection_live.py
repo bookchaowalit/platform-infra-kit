@@ -3,8 +3,17 @@
 import http.client
 import json
 import os
+import ssl
 from datetime import UTC, datetime
+from urllib.error import HTTPError
 from urllib.parse import urlencode
+from urllib.request import (
+    HTTPSHandler,
+    HTTPRedirectHandler,
+    ProxyHandler,
+    Request,
+    build_opener,
+)
 from uuid import NAMESPACE_URL, uuid5
 
 from task_projection import (
@@ -24,17 +33,20 @@ MAX_RESPONSE = 4 * 1024 * 1024
 PAGE_SIZE = 50
 
 
-def request(connection, token, path, *, source_headers=None):
+def decode_response(response):
+    raw = response.read(MAX_RESPONSE + 1)
+    require(len(raw) <= MAX_RESPONSE, "response exceeded size limit")
+    return json.loads(raw)
+
+
+def request(connection, token, path):
     headers = {"Authorization": "Bearer " + token, "Accept": "application/json"}
-    headers.update(source_headers or {})
     try:
         connection.request("GET", path, headers=headers)
         response = connection.getresponse()
         if not 200 <= response.status < 300:
             raise ProjectionError(f"GET returned HTTP {response.status}")
-        raw = response.read(MAX_RESPONSE + 1)
-        require(len(raw) <= MAX_RESPONSE, "response exceeded size limit")
-        return json.loads(raw), {
+        return decode_response(response), {
             key.lower(): value for key, value in response.getheaders()
         }
     except (OSError, http.client.HTTPException, ValueError) as exc:
@@ -45,18 +57,37 @@ def request(connection, token, path, *, source_headers=None):
         connection.close()
 
 
+class RejectRedirects(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def tasks_lookup(numbers, token):
     query = urlencode([("numbers", number) for number in numbers])
-    response, _ = request(
-        http.client.HTTPSConnection(TASKS_HOST, timeout=15),
-        token,
-        f"{TASKS_BASE}?{query}",
-        source_headers={
+    read = Request(
+        f"https://{TASKS_HOST}{TASKS_BASE}?{query}",
+        headers={
+            "Authorization": "Bearer " + token,
+            "Accept": "application/json",
             "X-Empire-Channel": "dashboard",
             "X-Correlation-Id": "paperclip-task-projection",
         },
     )
-    return response
+    opener = build_opener(
+        ProxyHandler({}),
+        RejectRedirects(),
+        HTTPSHandler(context=ssl.create_default_context()),
+    )
+    try:
+        with opener.open(read, timeout=15) as response:
+            return decode_response(response)
+    except HTTPError as exc:
+        exc.close()
+        raise ProjectionError(f"GET returned HTTP {exc.code}") from None
+    except (OSError, http.client.HTTPException, ValueError) as exc:
+        if isinstance(exc, ProjectionError):
+            raise
+        raise ProjectionError("GET response unavailable") from None
 
 
 def issue_pages(read, root, label):
