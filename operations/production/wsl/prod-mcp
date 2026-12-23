@@ -406,7 +406,7 @@ def post_id(a, required):
 # ---------- making things: prod_run, prod_status, prod_result, prod_cancel ----------
 
 PROJECT_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,59}")
-JOB_RE = re.compile(rf"{PART}(/{PART})?")
+JOB_RE = re.compile(rf"{PART}/{PART}")  # never a prod-* service of the system itself
 KEY_RE = re.compile(r"[A-Z][A-Z0-9_]*")
 TEXT_FILE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.(txt|md|csv|srt|vtt)")
 TEXT_MAX = 200_000
@@ -491,6 +491,35 @@ def check_files(files):
         raise Refused(f"files: {TEXT_MAX // 1000} KB of text at most")
 
 
+def live_units(pattern):
+    """prod jobs that wait or run, by systemd unit name (prod-<project>--<shot>.service)."""
+    _, out = run([SYSTEMCTL, "--user", "list-units", pattern, "--state=active,activating,deactivating",
+                  "--plain", "--no-legend", "--no-pager"])
+    return [ln.split()[0] for ln in out.splitlines() if ln.startswith("prod-")]
+
+
+def check_free(project, files, job):
+    """A waiting job reads its files when it starts: they must not change under it."""
+    if live_units(unit_of(job)):
+        raise Refused(f"{job} already waits or runs: wait for it, cancel it, or give another name")
+    folder = os.path.join(INBOX, project)
+    changed = []
+    for name, text in files.items():
+        path = os.path.join(folder, name)
+        if os.path.exists(path):
+            with open(path, "rb") as f:
+                if f.read() != text.encode():
+                    changed.append(name)
+    busy = live_units(f"prod-{job.split('/')[0]}--*.service") if changed else []
+    if busy:
+        raise Refused(f"{', '.join(changed)} may be read by a job of {project} that waits or runs: "
+                      "wait for it, or use another file name")
+
+
+def unit_of(job):
+    return "prod-" + job.replace("/", "--") + ".service"
+
+
 def write_files(project, files):
     """Text files into the project's folder; a file that was there with other text is kept aside."""
     if not files:
@@ -567,15 +596,19 @@ def run_argv(a):
         raise Refused(f"{tool} names its own job ({slug}/{tool}): leave name out")
 
     if factory:
+        code, out = run(["python3", FACTORY_PY, "--json"])
+        if code != 0 or factory not in [f["name"] for f in json.loads(out)]:
+            raise Refused(f"no factory {factory} (prod_factories lists them)")
         argv = ["factory", factory, project]
     elif tool in DIRECT_TOOLS:
         argv = [tool, project]
     else:
         argv = ["ai", tool, project]
     if tool in PROMPT_TOOLS:
-        if not prompt:
+        if prompt:
+            argv.append(prompt)
+        elif tool not in ("gen", "video"):  # these two also read prompts from the project's .txt files
             raise Refused(f"{tool} needs a prompt")
-        argv.append(prompt)
     job = f"{slug}/{name or tool or factory}"
     if name:
         argv.append(job)
@@ -590,12 +623,13 @@ def tool_run(a):
     argv, files, project, job = run_argv(a)
     if not os.path.isfile(MAC_PROD):
         raise Refused("the prod command is not installed on WSL: prod update installs it")
+    check_free(project, files, job)
     write_files(project, files)
     with tempfile.TemporaryDirectory(prefix="prod-mcp-") as tmp:
         shim = os.path.join(tmp, "ssh")
         with open(shim, "w") as f:
             f.write(SSH_SHIM)
-        os.chmod(shim, 0o755)
+        os.chmod(shim, 0o700)
         env = {**os.environ, "PATH": f"{tmp}:{os.environ.get('PATH', '/usr/bin:/bin')}",
                "PROD_HOST": "wsl", "RSYNC_RSH": shim}
         code, out = run(["bash", MAC_PROD, *argv], stdin="", env=env)
@@ -621,7 +655,7 @@ def job_arg(a):
     job = text_arg(a, "job")
     if not job:
         raise Refused("job is needed, like shop/layout")
-    job = job.strip().lower().replace("_", "-")
+    job = job.strip()
     if "/" not in job or not SHORT_JOB.match(job) or ".." in job:
         raise Refused("job: project/shot, project/shot/v002 or YYYY-MM-DD/name")
     return job
@@ -636,24 +670,34 @@ def tool_status(a):
     job = job_arg(a)
     base = re.sub(r"/v\d{3,}$", "", job)
     dated = re.match(r"\d{4}-\d{2}-\d{2}/", base)
-    unit = "prod-" + (base.split("/")[1] if dated else base.replace("/", "--"))
-    _, active = run([SYSTEMCTL, "--user", "is-active", f"{unit}.service"])
-    live = active.split("\n")[0] in ("active", "activating", "deactivating")
+    unit = unit_of(base.split("/")[1] if dated else base)
     code, rel = run([VERSIONS_BIN, "--resolve", job])
+    rel = rel.splitlines()[-1].strip() if code == 0 and rel else None
+    _, newest = run([VERSIONS_BIN, "--resolve", base])
+    live = bool(live_units(unit)) and (job == base or rel == newest.splitlines()[-1].strip())
+    ended = last_run(rel) if rel else None
     lines = []
     if live:
         lines.append(f"{base}: waiting or running")
         _, queue = run([STATUS_BIN])
-        lines += [ln for ln in queue.splitlines() if ln.split(" ")[0] in (base, base.split("/")[1])]
-    if code == 0 and rel:
-        rel = rel.splitlines()[-1]
-        ended = last_run(rel)
-        if ended or not live:
-            lines.append(f"{rel}: {ended or 'no end recorded (stopped, or made before the list)'}")
+        lines += [ln for ln in queue.splitlines() if ln.split(" ")[0] == base]
+    if rel and (ended or not live):
+        lines.append(f"{rel}: {ended or 'no end recorded (stopped, or made before the list)'}")
     if not lines:
         raise Refused(f"no job {job}")
-    _, log = run(["journalctl", "--user", "-t", unit, "--no-pager", "-o", "cat", "-n", "25"])
+    log = "" if live and ended else job_log(rel, 25)  # ended and live: the next version has not begun
+    if not log and live:
+        _, log = run(["journalctl", "--user", "-t", unit[: -len(".service")], "--no-pager", "-o", "cat", "-n", "10"])
     return "\n".join(lines) + "\n\nlog:\n" + (log or "(empty)"), False
+
+
+def job_log(rel, n):
+    """The end of a version's own log."""
+    path = os.path.join(RENDERS, rel or "", "_job.log")
+    if not rel or not os.path.isfile(path):
+        return ""
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return "\n".join(f.read().splitlines()[-n:])
 
 
 def tool_result(a):
@@ -675,10 +719,8 @@ def tool_result(a):
     out = [f"{rel}: {last_run(rel) or 'not finished, or no end recorded'}", *files[:100]]
     if len(files) > 100:
         out.append(f"  ... and {len(files) - 100} more")
-    log = os.path.join(root, "_job.log")
-    if (last_run(rel) or "").startswith("failed") and os.path.isfile(log):
-        with open(log, encoding="utf-8", errors="replace") as f:
-            out += ["", "log:", *f.read().splitlines()[-15:]]
+    if (last_run(rel) or "").startswith("failed"):
+        out += ["", "log:", job_log(rel, 15)]
     score = os.path.join(root, "_score.txt")
     if os.path.isfile(score):
         with open(score, encoding="utf-8", errors="replace") as f:
@@ -724,9 +766,8 @@ def tool_cancel(a):
     job = text_arg(a, "job", JOB_RE, "the job name prod_run gave, like shop/layout")
     if not job:
         raise Refused("job is needed")
-    unit = "prod-" + job.replace("/", "--") + ".service"
-    _, active = run([SYSTEMCTL, "--user", "is-active", unit])
-    if active.split("\n")[0] not in ("active", "activating"):
+    unit = unit_of(job)
+    if not live_units(unit):
         raise Refused(f"{job} is not waiting or running")
     code, out = run([SYSTEMCTL, "--user", "stop", unit])
     return out or f"stopped {job}", code != 0
@@ -798,7 +839,7 @@ def handle(msg):
             text, err = call_tool(p.get("name"), p.get("arguments") or {})
         except Refused as e:
             text, err = str(e), True
-        except (OSError, subprocess.SubprocessError) as e:  # a bad call must not end the server
+        except (OSError, ValueError, subprocess.SubprocessError) as e:  # a bad call must not end the server
             text, err = f"{type(e).__name__}: {e}", True
         content = text if isinstance(text, list) else [{"type": "text", "text": text or "(no output)"}]
         result = {"content": content, "isError": err}

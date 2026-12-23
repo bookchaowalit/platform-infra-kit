@@ -77,7 +77,7 @@ class Base(unittest.TestCase):
             ".local/bin/prod-run": 'printf "%s\\n" "$@" > "$HOME/ran"; echo started',
             "prod-status": 'echo "no jobs waiting, scheduled or running"',
             "prod-ai": 'echo "  ! voice: check before paid work"',
-            "systemctl": 'echo "$*" >> "$LOG"; [ "$2" != is-active ] || cat "$HOME/active" 2>/dev/null || echo inactive',
+            "systemctl": 'echo "$*" >> "$LOG"; [ "$2" != list-units ] || cat "$HOME/active" 2>/dev/null || true',
         }
         for name, body in fakes.items():
             (t / name).write_text(f"#!/usr/bin/env bash\n{body}\n")
@@ -289,30 +289,59 @@ class Making(Base):
 
     def test_prompt_with_shell_characters_arrives_as_one_word(self):
         prompt = "ร้านกาแฟ $(touch pwned) 'a' \"b\"; echo x"
-        text, err = self.call("prod_run", project="Cafe_1", tool="gen", prompt=prompt,
-                              settings={"COUNT": 2}, when="night")
+        text, err = self.call(
+            "prod_run",
+            project="Cafe_1",
+            tool="gen",
+            prompt=prompt,
+            settings={"COUNT": 2},
+            when="night",
+        )
         self.assertFalse(err, text)
         self.assertIn("job: cafe-1/gen", text)
         ran = self.ran()
         self.assertEqual(ran[1:4], ["cafe-1/gen", "TOOL=gen", "PROJECT=Cafe_1"])
-        for want in (f"PROMPT={prompt}", "COUNT=2", "CLOUD_MAX=0.0001", "--night", "--detach"):
+        for want in (
+            f"PROMPT={prompt}",
+            "COUNT=2",
+            "CLOUD_MAX=0.0001",
+            "--night",
+            "--detach",
+        ):
             self.assertIn(want, ran)
         self.assertFalse(list(self.home.rglob("pwned")))
 
     def test_ai_tool_with_text_files_and_the_old_file_kept(self):
-        self.assertFalse(self.call("prod_run", project="cafe", tool="menu", files={"menu.txt": "a"})[1])
-        text, err = self.call("prod_run", project="cafe", tool="menu", files={"menu.txt": "b"})
+        self.assertFalse(
+            self.call("prod_run", project="cafe", tool="menu", files={"menu.txt": "a"})[
+                1
+            ]
+        )
+        text, err = self.call(
+            "prod_run", project="cafe", tool="menu", files={"menu.txt": "b"}
+        )
         self.assertFalse(err, text)
         self.assertIn("TOOL=menu", self.ran())
         self.assertIn("GPU=0", self.ran())
         self.assertEqual((self.home / "art/inbox/cafe/menu.txt").read_text(), "b")
-        self.assertEqual([p.read_text() for p in (self.home / "kept/cafe").iterdir()], ["a"])
+        self.assertEqual(
+            [p.read_text() for p in (self.home / "kept/cafe").iterdir()], ["a"]
+        )
 
     def test_factory_and_job_name(self):
         (self.home / "art/inbox/shoes").mkdir(parents=True)
-        text, err = self.call("prod_run", project="shoes", factory="ad", name="sale", settings={"TITLE": "ลด 50%"})
+        text, err = self.call(
+            "prod_run",
+            project="shoes",
+            factory="ad",
+            name="sale",
+            settings={"TITLE": "ลด 50%"},
+        )
         self.assertFalse(err, text)
-        self.assertEqual(self.ran()[1:5], ["shoes/sale", "TOOL=factory", "PROJECT=shoes", "FACTORY=ad"])
+        self.assertEqual(
+            self.ran()[1:5],
+            ["shoes/sale", "TOOL=factory", "PROJECT=shoes", "FACTORY=ad"],
+        )
         self.assertIn("TITLE=ลด 50%", self.ran())
 
     def test_a_project_without_files_is_an_error(self):
@@ -323,7 +352,9 @@ class Making(Base):
 
     @unittest.skipUnless(shutil.which("rsync"), "rsync")
     def test_tts_reads_the_given_script(self):
-        text, err = self.call("prod_run", project="talk1", tool="tts", files={"s.txt": "สวัสดี"})
+        text, err = self.call(
+            "prod_run", project="talk1", tool="tts", files={"s.txt": "สวัสดี"}
+        )
         self.assertFalse(err, text)
         self.assertIn("TXTFILES=s.txt", self.ran())
         self.assertEqual((self.home / "art/inbox/talk1/s.txt").read_text(), "สวัสดี")
@@ -331,14 +362,31 @@ class Making(Base):
     def test_paid_and_unsafe_calls_are_refused_and_write_nothing(self):
         ok = {"project": "p", "tool": "gen", "prompt": "x"}
         for change in (
-            {"tool": "i2v"}, {"tool": "lipsync"}, {"tool": "talk"}, {"tool": "lora-cloud"},
-            {"tool": "run"}, {"tool": "nope"}, {"factory": "ad"}, {"project": ".."},
-            {"project": "a;b"}, {"prompt": "--first"}, {"prompt": "GPU=0"},
-            {"settings": {"CLOUD": 1}}, {"settings": {"RMBG_CLOUD": 1}}, {"settings": {"CLOUD_MAX": 9}},
-            {"settings": {"LOCAL": 0}}, {"settings": {"BASH_ENV": "x.txt"}}, {"settings": {"PYTHONPATH": "x"}},
-            {"settings": {"BG": "/etc/passwd"}}, {"settings": {"BG": "~/.ssh/id"}},
-            {"settings": {"BG": "../other/a.png"}}, {"settings": {"A": "x\ny"}},
-            {"files": {"../x.txt": "a"}}, {"files": {"x.sh": "a"}}, {"when": "25:00"}, {"extra": 1},
+            {"tool": "i2v"},
+            {"tool": "lipsync"},
+            {"tool": "talk"},
+            {"tool": "lora-cloud"},
+            {"tool": "run"},
+            {"tool": "nope"},
+            {"factory": "ad"},
+            {"project": ".."},
+            {"project": "a;b"},
+            {"prompt": "--first"},
+            {"prompt": "GPU=0"},
+            {"settings": {"CLOUD": 1}},
+            {"settings": {"RMBG_CLOUD": 1}},
+            {"settings": {"CLOUD_MAX": 9}},
+            {"settings": {"LOCAL": 0}},
+            {"settings": {"BASH_ENV": "x.txt"}},
+            {"settings": {"PYTHONPATH": "x"}},
+            {"settings": {"BG": "/etc/passwd"}},
+            {"settings": {"BG": "~/.ssh/id"}},
+            {"settings": {"BG": "../other/a.png"}},
+            {"settings": {"A": "x\ny"}},
+            {"files": {"../x.txt": "a"}},
+            {"files": {"x.sh": "a"}},
+            {"when": "25:00"},
+            {"extra": 1},
         ):
             args = {**ok, "files": {"note.txt": "n"}, **change}
             self.assertTrue(self.call("prod_run", **args)[1], change)
@@ -352,19 +400,28 @@ class Making(Base):
         (d / "_job.log").write_text("x")
         (self.home / "secret.txt").write_text("no")
         (d / "link.txt").symlink_to(self.home / "secret.txt")
-        (self.home / "runs.tsv").write_text("t\tcafe/social/v002\tcafe\t12\t1\t0\tsocial\n")
+        (self.home / "runs.tsv").write_text(
+            "t\tcafe/social/v002\tcafe\t12\t1\t0\tsocial\n"
+        )
         text, err = self.call("prod_result", job="cafe/social")
         self.assertFalse(err, text)
         for want in ("done in 12s", "post.txt", "check before paid work"):
             self.assertIn(want, text)
         self.assertNotIn("_job.log", text)
-        self.assertEqual(self.call("prod_result", job="cafe/social", file="post.txt"), ("hello", False))
+        self.assertEqual(
+            self.call("prod_result", job="cafe/social", file="post.txt"),
+            ("hello", False),
+        )
         for bad in ("../../../../secret.txt", "link.txt", "/etc/passwd"):
-            self.assertTrue(self.call("prod_result", job="cafe/social", file=bad)[1], bad)
+            self.assertTrue(
+                self.call("prod_result", job="cafe/social", file=bad)[1], bad
+            )
         self.assertTrue(self.call("prod_result", job="../x")[1])
 
     def test_status_says_failed(self):
-        (self.home / "runs.tsv").write_text("t\tcafe/social/v002\tcafe\t3\t1\t1\tsocial\n")
+        (self.home / "runs.tsv").write_text(
+            "t\tcafe/social/v002\tcafe\t3\t1\t1\tsocial\n"
+        )
         text, err = self.call("prod_status", job="cafe/social")
         self.assertFalse(err, text)
         self.assertIn("failed (exit 1)", text)
@@ -377,10 +434,46 @@ class Making(Base):
     def test_cancel_stops_only_a_live_job(self):
         self.assertTrue(self.call("prod_cancel", job="cafe/gen")[1])
         self.assertNotIn("stop", self.logged())
-        (self.home / "active").write_text("active\n")
+        (self.home / "active").write_text(
+            "prod-cafe--gen.service loaded active running x\n"
+        )
         self.assertFalse(self.call("prod_cancel", job="cafe/gen")[1])
         self.assertIn("--user stop prod-cafe--gen.service", self.logged())
-        self.assertTrue(self.call("prod_cancel", job="--all")[1])
+        for bad in ("--all", "post-stats", "cafe"):
+            self.assertTrue(self.call("prod_cancel", job=bad)[1], bad)
+
+    def test_files_of_a_waiting_job_do_not_change(self):
+        self.assertFalse(
+            self.call("prod_run", project="cafe", tool="menu", files={"menu.txt": "a"})[
+                1
+            ]
+        )
+        (self.home / "ran").unlink()
+        (self.home / "active").write_text(
+            "prod-cafe--menu.service loaded active running x\n"
+        )
+        for tool in ("menu", "slides"):
+            self.assertTrue(
+                self.call(
+                    "prod_run", project="cafe", tool=tool, files={"menu.txt": "b"}
+                )[1]
+            )
+        self.assertEqual((self.home / "art/inbox/cafe/menu.txt").read_text(), "a")
+        self.assertIsNone(self.ran())
+
+    def test_small_things_codex_found(self):
+        self.assertTrue(self.call("prod_run", project="shop", factory="list")[1])
+        self.assertTrue(self.call("prod_result", job="cafe/social", file="a\0b")[1])
+        text, err = self.call(
+            "prod_run", project="shop", tool="gen", files={"prompts.txt": "a cat"}
+        )
+        self.assertFalse(err, text)
+        d = self.home / "art/renders/shop/spring_sale/v001"
+        d.mkdir(parents=True)
+        (d / "_job.log").write_text("this one")
+        self.assertIn(
+            "this one", self.call("prod_status", job="shop/spring_sale/v001")[0]
+        )
 
 
 if __name__ == "__main__":
