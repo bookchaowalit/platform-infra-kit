@@ -7,24 +7,51 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 STATUSES = {
-    "todo": "backlog", "in_progress": "in_progress", "blocked": "blocked",
-    "done": "done", "cancelled": "cancelled",
+    "todo": "backlog",
+    "in_progress": "in_progress",
+    "blocked": "blocked",
+    "done": "done",
+    "cancelled": "cancelled",
 }
-STATES = {"not_started", "ready", "running", "waiting", "failed", "skipped", "complete", "unknown"}
+STATES = {
+    "not_started",
+    "ready",
+    "running",
+    "waiting",
+    "failed",
+    "skipped",
+    "complete",
+    "unknown",
+}
 PRIVATE_TAGS = {"client", "company", "confidential", "private", "restricted"}
-EXECUTION_FIELDS = ("assigneeAgentId", "assigneeUserId", "checkoutRunId", "executionRunId")
-CLAIM_FIELDS = ("claimHolderAgentId", "claimHolderUserId", "claimHolderProfile", "claimLeaseExpiresAt")
+EXECUTION_FIELDS = (
+    "assigneeAgentId",
+    "assigneeUserId",
+    "checkoutRunId",
+    "executionRunId",
+)
+CLAIM_FIELDS = (
+    "claimHolderAgentId",
+    "claimHolderUserId",
+    "claimHolderProfile",
+    "claimLeaseExpiresAt",
+)
 FLOW_STAGES = (
-    ("start", "loop_runs", "Start"), ("session", "sessions", "Session"),
-    ("pull_request", "pull_requests", "Pull request"), ("ci", "ci", "CI"),
-    ("review", "reviews", "Review"), ("merge", "pull_requests", "Merge"),
+    ("start", "loop_runs", "Start"),
+    ("session", "sessions", "Session"),
+    ("pull_request", "pull_requests", "Pull request"),
+    ("ci", "ci", "CI"),
+    ("review", "reviews", "Review"),
+    ("merge", "pull_requests", "Merge"),
 )
 MAX_AGE = timedelta(minutes=2)
 PR_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/[1-9][0-9]*", re.ASCII)
 SESSION_URL = re.compile(r"https://claude\.ai/code/session_[a-zA-Z0-9]+")
 SAFE_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,95}")
 VERSION = re.compile(r"[1-9][0-9]{0,18}")
-IMPORT_MARKER = re.compile(r"^สำเนาจาก Solo Empire งาน #([1-9][0-9]*) \(สถานะตอนนำเข้า:", re.MULTILINE)
+IMPORT_MARKER = re.compile(
+    r"^สำเนาจาก Solo Empire งาน #([1-9][0-9]*) \(สถานะตอนนำเข้า:", re.MULTILINE
+)
 
 
 class ProjectionError(ValueError):
@@ -71,7 +98,10 @@ def index_issues(issues, company_id):
     for issue in issues:
         issue_id = issue.get("id")
         require(issue.get("companyId") == company_id, "Paperclip company mismatch")
-        require(canonical_uuid(issue_id) and issue_id not in seen, "invalid or repeated issue ID")
+        require(
+            canonical_uuid(issue_id) and issue_id not in seen,
+            "invalid or repeated issue ID",
+        )
         seen.add(issue_id)
         labels = issue.get("kvLabels") or {}
         if "empire-task" in labels:
@@ -101,10 +131,9 @@ def resolve_issue(number, task_id, policy, indexed):
             return None, "legacy_issue_unverified"
     elif labels["empire-task-uuid"] != task_id:
         return None, "identity_conflict"
-    if (
-        any(field not in issue or issue[field] is not None for field in EXECUTION_FIELDS)
-        or any(issue.get(field) is not None for field in CLAIM_FIELDS)
-    ):
+    if any(
+        field not in issue or issue[field] is not None for field in EXECUTION_FIELDS
+    ) or any(issue.get(field) is not None for field in CLAIM_FIELDS):
         return None, "paperclip_execution_or_assignment"
     return issue, None
 
@@ -129,7 +158,9 @@ def flow_lines(number, canonical_status, reports, now):
         or rows[0].get("task_status") != canonical_status
         or not source_ready(report, "tasks", number, now)
     ):
-        return ["Execution, run, session and PR: unknown (current correlated evidence unavailable)."]
+        return [
+            "Execution, run, session and PR: unknown (current correlated evidence unavailable)."
+        ]
     row = rows[0]
     stages = {item["stage"]: item for item in row.get("stages", [])}
     lines = []
@@ -137,7 +168,11 @@ def flow_lines(number, canonical_status, reports, now):
         stage = stages.get(name, {})
         observed = timestamp(stage.get("last_observed"))
         state = stage.get("state")
-        if state not in STATES or stage.get("source") != source or not source_ready(report, source, number, now):
+        if (
+            state not in STATES
+            or stage.get("source") != source
+            or not source_ready(report, source, number, now)
+        ):
             state = "unknown"
         if state == "running" and not fresh(observed, now):
             state = "stale" if observed is not None and observed <= now else "unknown"
@@ -160,7 +195,9 @@ def flow_lines(number, canonical_status, reports, now):
     return [*lines, "Provider, host, heartbeat, OpenBot thread and PR head: unknown."]
 
 
-def projection_body(task, item, policy, scoped_numbers, observed, reports, now, priorities):
+def projection_body(
+    task, item, policy, scoped_numbers, observed, reports, now, priorities
+):
     number = task["number"]
     blocked_by = item.get("blocked_by")
     blockers = "unknown"
@@ -198,37 +235,66 @@ def plan_projection(bundle, now, priorities):
     board = bundle["paperclip"]
     company = scope["company_id"]
     require(canonical_uuid(company), "invalid Paperclip company ID")
-    require(scope["workspace"] and canonical["workspace"] == scope["workspace"], "Tasks workspace mismatch")
-    require(board["company_id"] == company and board["complete"] is True, "Paperclip inventory incomplete or out of scope")
+    require(
+        scope["workspace"] and canonical["workspace"] == scope["workspace"],
+        "Tasks workspace mismatch",
+    )
+    require(
+        board["company_id"] == company and board["complete"] is True,
+        "Paperclip inventory incomplete or out of scope",
+    )
     require(canonical["complete"] is True, "Tasks inventory incomplete")
     observed = timestamp(canonical.get("as_of"))
-    require(fresh(observed, now) and fresh(timestamp(board.get("as_of")), now), "snapshot stale or unavailable")
-    require(len(board["issues"]) <= 2000 and len(canonical["items"]) <= 2000, "snapshot exceeds limit")
+    require(
+        fresh(observed, now) and fresh(timestamp(board.get("as_of")), now),
+        "snapshot stale or unavailable",
+    )
+    require(
+        len(board["issues"]) <= 2000 and len(canonical["items"]) <= 2000,
+        "snapshot exceeds limit",
+    )
     require(len(scope["tasks"]) <= 2000, "scope exceeds limit")
     projects = set()
     for project in board.get("projects", []):
         project_id = project.get("id")
-        require(canonical_uuid(project_id) and project.get("companyId") == company, "invalid Paperclip project")
+        require(
+            canonical_uuid(project_id) and project.get("companyId") == company,
+            "invalid Paperclip project",
+        )
         projects.add(project_id)
 
     allowed, canonical_rows = {}, {}
     for policy in scope["tasks"]:
         number = policy["number"]
-        require(type(number) is int and number > 0 and number not in allowed, "invalid or repeated scope number")
+        require(
+            type(number) is int and number > 0 and number not in allowed,
+            "invalid or repeated scope number",
+        )
         title = policy["title"]
-        require(isinstance(title, str) and 0 < len(title.strip()) <= 140 and title.isprintable(), "invalid approved title")
+        require(
+            isinstance(title, str)
+            and 0 < len(title.strip()) <= 140
+            and title.isprintable(),
+            "invalid approved title",
+        )
         require(canonical_uuid(policy["id"]), "invalid scope task UUID")
         allowed[number] = policy
     for item in canonical["items"]:
         number = item["number"]
-        require(type(number) is int and number > 0 and number not in canonical_rows, "invalid or repeated canonical number")
+        require(
+            type(number) is int and number > 0 and number not in canonical_rows,
+            "invalid or repeated canonical number",
+        )
         canonical_rows[number] = item
 
     reports = {}
     for report in bundle.get("flow", []):
         if report.get("workspace") == scope["workspace"]:
             number = report.get("task")
-            require(type(number) is int and number not in reports, "invalid or repeated flow report")
+            require(
+                type(number) is int and number not in reports,
+                "invalid or repeated flow report",
+            )
             reports[number] = report["response"]
     indexed = index_issues(board["issues"], company)
     scoped_numbers = set(allowed)
@@ -242,7 +308,11 @@ def plan_projection(bundle, now, priorities):
             reason = "canonical_unavailable"
         elif task.get("id") != policy["id"] or task.get("number") != number:
             reason = "canonical_identity_conflict"
-        elif task.get("archived_at") or not isinstance(task.get("tags"), list) or PRIVATE_TAGS.intersection(task["tags"]):
+        elif (
+            task.get("archived_at")
+            or not isinstance(task.get("tags"), list)
+            or PRIVATE_TAGS.intersection(task["tags"])
+        ):
             reason = "excluded"
         elif (
             type(task.get("version")) is not int
@@ -263,7 +333,9 @@ def plan_projection(bundle, now, priorities):
             counts[reason] += 1
             skipped.append({"task": number, "reason": reason})
             continue
-        body = projection_body(task, item, policy, scoped_numbers, observed, reports, now, priorities)
+        body = projection_body(
+            task, item, policy, scoped_numbers, observed, reports, now, priorities
+        )
         if issue is None:
             if policy.get("project_id") not in projects:
                 counts["project_unverified"] += 1
@@ -271,7 +343,14 @@ def plan_projection(bundle, now, priorities):
                 continue
             body["projectId"] = policy["project_id"]
             counts["missing"] += 1
-            actions.append({"task": number, "method": "POST", "path": f"/api/companies/{company}/issues", "body": body})
+            actions.append(
+                {
+                    "task": number,
+                    "method": "POST",
+                    "path": f"/api/companies/{company}/issues",
+                    "body": body,
+                }
+            )
             continue
         labels = issue["kvLabels"]
         if "empire-task-uuid" in labels:
@@ -285,17 +364,31 @@ def plan_projection(bundle, now, priorities):
                 counts["out_of_order"] += 1
                 skipped.append({"task": number, "reason": "out_of_order"})
                 continue
-        changes = {key: value for key, value in body.items() if key != "kvLabels" and issue.get(key) != value}
+        changes = {
+            key: value
+            for key, value in body.items()
+            if key != "kvLabels" and issue.get(key) != value
+        }
         if any(labels.get(key) != value for key, value in body["kvLabels"].items()):
             changes["kvLabels"] = body["kvLabels"]
         if not changes:
             counts["unchanged"] += 1
             continue
         counts["adopt" if "empire-task-uuid" not in labels else "drift"] += 1
-        actions.append({"task": number, "method": "PATCH", "path": f"/api/issues/{issue['id']}", "body": changes})
+        actions.append(
+            {
+                "task": number,
+                "method": "PATCH",
+                "path": f"/api/issues/{issue['id']}",
+                "body": changes,
+            }
+        )
     return {
-        "as_of": iso(observed), "counts": dict(counts), "canonical_statuses": dict(statuses),
-        "actions": actions, "skipped": skipped,
+        "as_of": iso(observed),
+        "counts": dict(counts),
+        "canonical_statuses": dict(statuses),
+        "actions": actions,
+        "skipped": skipped,
     }
 
 
@@ -308,5 +401,7 @@ def print_projection(path, priorities):
     except ProjectionError as exc:
         raise SystemExit(f"projection unavailable: {exc}") from None
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
-        raise SystemExit("projection unavailable: invalid or unreadable fixture") from None
+        raise SystemExit(
+            "projection unavailable: invalid or unreadable fixture"
+        ) from None
     print(json.dumps(result, ensure_ascii=False, indent=2))
