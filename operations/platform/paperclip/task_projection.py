@@ -24,13 +24,11 @@ STATES = {
     "unknown",
 }
 PRIVATE_TAGS = {"client", "company", "confidential", "private", "restricted"}
-EXECUTION_FIELDS = (
+ASSIGNMENT_FIELDS = (
     "assigneeAgentId",
     "assigneeUserId",
     "checkoutRunId",
     "executionRunId",
-)
-CLAIM_FIELDS = (
     "claimHolderAgentId",
     "claimHolderUserId",
     "claimHolderProfile",
@@ -123,6 +121,8 @@ def resolve_issue(number, task_id, policy, indexed):
             return None, "legacy_issue_missing"
         return None, None
     issue = next(iter(candidates.values()))
+    if policy.get("legacy_issue_id") not in (None, issue["id"]):
+        return None, "identity_conflict"
     labels = issue["kvLabels"]
     if labels.get("empire-task") != str(number):
         return None, "identity_conflict"
@@ -131,11 +131,13 @@ def resolve_issue(number, task_id, policy, indexed):
             return None, "legacy_issue_unverified"
     elif labels["empire-task-uuid"] != task_id:
         return None, "identity_conflict"
-    if any(
-        field not in issue or issue[field] is not None for field in EXECUTION_FIELDS
-    ) or any(issue.get(field) is not None for field in CLAIM_FIELDS):
+    if not assignment_clear(issue):
         return None, "paperclip_execution_or_assignment"
     return issue, None
+
+
+def assignment_clear(issue):
+    return all(field in issue and issue[field] is None for field in ASSIGNMENT_FIELDS)
 
 
 def source_ready(report, source, number, now):
@@ -333,6 +335,12 @@ def plan_projection(bundle, now, priorities):
             task, item, policy, scoped_numbers, reports, now, priorities
         )
         if issue is None:
+            if policy.get("create_if_missing") is not True:
+                counts["legacy_inventory_unverified"] += 1
+                skipped.append(
+                    {"task": number, "reason": "legacy_inventory_unverified"}
+                )
+                continue
             if policy.get("project_id") not in projects:
                 counts["project_unverified"] += 1
                 skipped.append({"task": number, "reason": "project_unverified"})

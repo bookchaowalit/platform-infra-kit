@@ -42,11 +42,13 @@ Run the checks with `python3 operations/platform/paperclip/task_projection_test.
 - `scope` lists the expected `workspace`, Paperclip `company_id` and approved `tasks`. Each task supplies its
   canonical `number`, UUID as `id`, reviewed display `title`, and an optional exact `legacy_issue_id`
   for an existing copy without a canonical UUID label. A missing issue requires an approved `project_id`
-  already present in the company's Paperclip project inventory.
+  already present in the company's Paperclip project inventory and `create_if_missing: true`. The
+  owner sets this flag only after checking the project for older copies, including cards with no
+  identity labels. If an older copy exists, record its exact issue ID instead.
 - `canonical` supplies the scope's `workspace`, `complete: true`, and Tasks API batch-read fields
   `as_of` and `items`. `paperclip` supplies `company_id`, `as_of`, `complete: true`, company `projects` and full `issues`.
   Both inventories must be complete for the chosen scope. A later collector must finish pagination and
-  read the issue's assignment and execution fields before setting this flag.
+  read the issue's assignment, execution and claim fields before proposing changes to that card.
 - `flow` is optional. Entries name `workspace` and `task` and supply the task-scoped `get_task_flow`
   result as `response`. Stale or missing evidence stays unknown. Freshness uses a two-minute fixture
   window. The Tasks API task status alone never supplies a session or run state.
@@ -76,7 +78,9 @@ task-scoped `get_task_flow` responses. Keep these inputs with the owner.
   Do not request instance-admin access or paste the approval URL or credentials into chat.
 - The collector looks up only approved task numbers, checks the returned UUIDs, and reads the
   corresponding issue labels and explicitly approved legacy issue IDs. It refuses incomplete
-  pagination, incorrect company IDs and stale canonical snapshots. Absent flow evidence stays unknown.
+  pagination, incorrect company IDs and stale canonical snapshots. Complete label search results
+  cover the requested labels only. Missing assignment or claim fields leave a card ineligible.
+  Absent flow evidence stays unknown.
 - The live CLI sends only GET requests. After the existing approval gate, an authorized single
   writer can call `apply_approved_backlog_task` for one task in the approved scope. It repeats
   inspection before every attempt, including retries. It creates only a missing, unassigned

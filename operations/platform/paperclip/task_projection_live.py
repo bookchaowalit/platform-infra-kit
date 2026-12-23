@@ -17,10 +17,9 @@ from urllib.request import (
 from uuid import NAMESPACE_URL, uuid5
 
 from task_projection import (
-    CLAIM_FIELDS,
-    EXECUTION_FIELDS,
     PRIVATE_TAGS,
     ProjectionError,
+    assignment_clear,
     canonical_uuid,
     iso,
     plan_projection,
@@ -261,8 +260,7 @@ def _submit_backlog_create(action, company, submit_single_writer):
         and row.get("projectId") == body["projectId"]
         and row.get("kvLabels", {}).get("empire-task-uuid") == task_id
         and row.get("kvLabels", {}).get("empire-task") == labels["empire-task"]
-        and all(field in row and row[field] is None for field in EXECUTION_FIELDS)
-        and not any(row.get(field) is not None for field in CLAIM_FIELDS),
+        and assignment_clear(row),
         "Paperclip create response needs owner reconciliation",
     )
     return row["id"]

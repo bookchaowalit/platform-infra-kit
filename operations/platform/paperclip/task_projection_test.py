@@ -11,7 +11,7 @@ from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 
 from import_tasks import PRIORITY
-from task_projection import EXECUTION_FIELDS, iso, plan_projection
+from task_projection import ASSIGNMENT_FIELDS, iso, plan_projection
 from task_projection_live import (
     RejectRedirects,
     apply_approved_backlog_task,
@@ -41,6 +41,7 @@ def fixture(now=NOW):
                     "title": "Approved fixture",
                     "legacy_issue_id": ISSUE,
                     "project_id": PROJECT,
+                    "create_if_missing": True,
                 }
             ],
         },
@@ -82,7 +83,7 @@ def fixture(now=NOW):
                     "title": "Old fixture title",
                     "status": "backlog",
                     "kvLabels": {"empire-task": str(NUMBER), "unrelated": "preserved"},
-                    **dict.fromkeys(EXECUTION_FIELDS),
+                    **dict.fromkeys(ASSIGNMENT_FIELDS),
                 }
             ],
         },
@@ -170,7 +171,7 @@ class ProjectionTest(unittest.TestCase):
             self.card = {
                 "id": ISSUE,
                 "companyId": COMPANY,
-                **dict.fromkeys(EXECUTION_FIELDS),
+                **dict.fromkeys(ASSIGNMENT_FIELDS),
             }
             self.bundle["paperclip"]["issues"].append(self.card)
         body = copy.deepcopy(action["body"])
@@ -191,7 +192,7 @@ class ProjectionTest(unittest.TestCase):
         self.assertIn(
             "Execution, run, session and PR: unknown", action["body"]["description"]
         )
-        self.assertFalse(any(field in action["body"] for field in EXECUTION_FIELDS))
+        self.assertFalse(any(field in action["body"] for field in ASSIGNMENT_FIELDS))
         self.assertNotRegex(
             json.dumps(result), "Raw fixture|unverified-host|example.test"
         )
@@ -214,6 +215,15 @@ class ProjectionTest(unittest.TestCase):
         self.apply_to_fixture(action)
         self.assertEqual(self.plan()["actions"], [])
         self.assertEqual(len(self.bundle["paperclip"]["issues"]), 1)
+
+    def test_missing_card_requires_explicit_reconciliation_of_legacy_inventory(self):
+        policy = self.bundle["scope"]["tasks"][0]
+        del policy["legacy_issue_id"]
+        del policy["create_if_missing"]
+        self.bundle["paperclip"]["issues"].clear()
+        result = self.plan()
+        self.assertEqual(result["counts"]["legacy_inventory_unverified"], 1)
+        self.assertEqual(result["actions"], [])
 
     def test_missing_card_waits_for_verified_project(self):
         self.bundle["scope"]["tasks"][0].pop("legacy_issue_id")
@@ -481,6 +491,13 @@ class LiveInspectionTest(unittest.TestCase):
         self.assertEqual(self.requests, [])
         self.bundle["paperclip"]["issues"][0]["checkoutRunId"] = "fixture-active-run"
         self.assertIsNone(self.apply(submit))
+        card = self.bundle["paperclip"]["issues"][0]
+        card["checkoutRunId"] = None
+        del card["claimLeaseExpiresAt"]
+        self.assertIsNone(self.apply(submit))
+        self.assertEqual(
+            self.inspect()["counts"]["paperclip_execution_or_assignment"], 1
+        )
         self.bundle["canonical"]["as_of"] = iso(NOW - timedelta(minutes=3))
         with self.assertRaisesRegex(ValueError, "snapshot stale"):
             self.apply(submit)
@@ -514,7 +531,7 @@ class LiveInspectionTest(unittest.TestCase):
                     **body,
                     "id": ISSUE,
                     "companyId": COMPANY,
-                    **dict.fromkeys(EXECUTION_FIELDS),
+                    **dict.fromkeys(ASSIGNMENT_FIELDS),
                 }
                 ledger[key] = row
                 raise TimeoutError("fixture: reply lost before the card is visible")
@@ -539,7 +556,7 @@ class LiveInspectionTest(unittest.TestCase):
             **action["body"],
             "id": ISSUE,
             "companyId": COMPANY,
-            **dict.fromkeys(EXECUTION_FIELDS),
+            **dict.fromkeys(ASSIGNMENT_FIELDS),
         }
         wrong["kvLabels"] = {"empire-task-uuid": OTHER}
         with self.assertRaisesRegex(ValueError, "owner reconciliation"):
