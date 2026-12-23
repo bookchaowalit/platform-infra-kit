@@ -5,7 +5,8 @@ tasks, budgets, approvals. Pilot since 2026-12-22, to see whether it can replace
 otherwise build. It owns no goals or tasks: those stay in the Tasks and Goals APIs.
 
 On 2026-12-22 the open tasks were copied in as unassigned backlog with `import_tasks.py` (label
-`empire-task=<number>`; tasks with the same title become one). The copies do not follow later changes.
+`empire-task=<number>`). The importer skips a number it finds and makes no updates. The copies do not
+follow later changes.
 Budgets count dollars only: an agent on a subscription never reaches one.
 
 - Rootless podman user unit on fedora, apart from Docker, the CI runners and the registry.
@@ -31,6 +32,34 @@ Budgets count dollars only: an agent on a subscription never reaches one.
 - Never switch to `local_trusted` mode (GHSA-x8hx-rhr2-9rf7).
 - The existing agent jobs (`agent-tasks`, `agent-automerge`) stay in charge; give Paperclip no task they can
   also pick up.
+
+## Preview task reconciliation with fixtures
+
+Run the existing importer entry point with `--plan-projection <fixture.json>`. It reads a local file and
+prints candidate issue requests, totals and skipped task numbers without connecting to either service.
+Run the checks with `python3 operations/platform/paperclip/task_projection_test.py` from the repository root.
+
+- `scope` lists the expected `workspace`, Paperclip `company_id` and approved `tasks`. Each task supplies its
+  canonical `number`, UUID as `id`, reviewed display `title`, and an optional exact `legacy_issue_id`
+  for an existing copy without a canonical UUID label. A missing issue requires an approved `project_id`
+  already present in the company's Paperclip project inventory.
+- `canonical` supplies the scope's `workspace`, `complete: true`, and Tasks API batch-read fields
+  `as_of` and `items`. `paperclip` supplies `company_id`, `as_of`, `complete: true`, company `projects` and full `issues`.
+  Both inventories must be complete for the chosen scope. A later collector must finish pagination and
+  read the issue's assignment and execution fields before setting this flag.
+- `flow` is optional. Entries name `workspace` and `task` and supply the task-scoped `get_task_flow`
+  result as `response`. Stale or missing evidence stays unknown. Freshness uses a two-minute fixture
+  window. The Tasks API task status alone never supplies a session or run state.
+- The planner uses canonical UUID, number, task version and observation time in issue labels. It skips
+  ambiguous matches and assigned or running cards. It replaces the legacy description with approved
+  display data when a card is adopted. Dependencies outside the approved scope appear as counts.
+- The preview for the pinned release uses company-scoped issue creation and issue-scoped updates.
+  It intentionally leaves assignment, execution policy and native blocker links out of the request.
+  Native status updates can have side effects on existing Paperclip work. This preview has no apply mode.
+  The fixture replay tests cover sequential recovery. Before a live writer can be enabled, use the
+  existing approval path to verify active leases/wakeups, serialized writes and recovery after an
+  uncertain POST. Live collection, scheduling and richer run/PR evidence depend on the approved
+  upstream routes and are outside this fixture command.
 
 ## Install or update
 

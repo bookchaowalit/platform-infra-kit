@@ -5,6 +5,7 @@ running it again adds only what is missing. Nothing is assigned, so no agent sta
 process: Paperclip asks its signed-in owner to approve it, and it is revoked at the end.
 
   python3 import_tasks.py <tasks.json> --dry-run | --apply
+  python3 import_tasks.py --plan-projection <fixture.json>
 """
 
 import http.client
@@ -108,6 +109,13 @@ def approved_key():
 
 
 def main():
+    if sys.argv[1:2] == ["--plan-projection"]:
+        from task_projection import print_projection
+
+        if len(sys.argv) != 3:
+            sys.exit("usage: import_tasks.py --plan-projection <fixture.json>")
+        print_projection(Path(sys.argv[2]), PRIORITY)
+        return
     loaded = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     tasks = sorted(loaded, key=lambda t: t["id"])
     names = sorted({t["project"] for t in tasks})
@@ -156,4 +164,5 @@ def main():
         say("key revoked")
 
 
-main()
+if __name__ == "__main__":
+    main()
