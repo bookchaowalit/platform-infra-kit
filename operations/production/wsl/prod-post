@@ -1071,11 +1071,8 @@ def send_post(p, alert):
         )
         try:
             # a post queued for one account must not go out on one connected later
-            # (a sign-in from before ids were kept left its name)
-            if t.get("account") and t["account"] not in (
-                account(t["platform"]),
-                connected(t["platform"])[0],
-            ):
+            # (a name from an older sign-in fails after a new one: names are not unique)
+            if t.get("account") and t["account"] != account(t["platform"]):
                 raise Fail("another account is connected now than when this was queued; post it again")
             SEND[t["platform"]](t, p)
             t["state"] = "published"
