@@ -65,6 +65,7 @@ class Base(unittest.TestCase):
             "PROD_TOOLS_PY": str(SERVER.parent / "prod_tools.py"),
             "PROD_FACTORY_PY": str(SERVER.parent / "prod_factory.py"),
             "PROD_MAC_SCRIPT": str(SERVER.parent.parent / "mac/prod"),
+            "PROD_JOB_STATE": str(t / "state"),
             "PROD_HERE_BIN": str(SERVER.parent / "prod-here"),
             "PROD_RUNS_TSV": str(t / "runs.tsv"),
             "PROD_MCP_KEPT": str(t / "kept"),
@@ -488,6 +489,26 @@ class Making(Base):
             )
         self.assertEqual((self.home / "art/inbox/cafe/menu.txt").read_text(), "a")
         self.assertIsNone(self.ran())
+
+    @unittest.skipUnless(os.path.isdir("/proc/self"), "/proc")
+    def test_job_started_in_a_terminal_counts(self):
+        state = self.home / "state"
+        state.mkdir()
+        p = subprocess.Popen(["sh", "-c", "sleep 30; :", "x", "PROJECT=cafe"])
+        self.addCleanup(p.wait)
+        self.addCleanup(p.kill)
+        for key, args in (
+            ("cafe--gen", {"tool": "gen"}),
+            ("client--article", {"tool": "video"}),
+        ):
+            (state / key).write_text(f"pid={p.pid}\n")
+            args = {"project": "cafe", "files": {"prompts.txt": "x"}, **args}
+            self.assertTrue(self.call("prod_run", **args)[1], key)
+            self.assertFalse((self.home / "art/inbox/cafe").exists())
+            (state / key).unlink()
+        (state / "cafe--gen").write_text("pid=999999999\n")
+        text, err = self.call("prod_run", project="cafe", tool="gen", prompt="x")
+        self.assertFalse(err, text)
 
     def test_small_things_codex_found(self):
         self.assertTrue(self.call("prod_run", project="shop", factory="list")[1])

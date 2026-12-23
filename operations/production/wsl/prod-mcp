@@ -51,6 +51,7 @@ MAC_PROD = os.environ.get("PROD_MAC_SCRIPT", f"{HOME}/.local/share/prod/mac-prod
 HERE_BIN = os.environ.get("PROD_HERE_BIN", f"{HOME}/.local/bin/prod-here")
 INBOX = os.path.expanduser(os.environ.get("PROD_ROOT", "~/art") + "/inbox")
 RUNS_TSV = os.environ.get("PROD_RUNS_TSV", f"{HOME}/.local/state/prod/runs.tsv")
+JOB_STATE = os.environ.get("PROD_JOB_STATE", f"{HOME}/.cache/prod/state")
 KEPT = os.environ.get("PROD_MCP_KEPT", f"{HOME}/.local/state/prod/mcp-replaced")
 RENDERS = os.path.expanduser(os.environ.get("PROD_ROOT", "~/art") + "/renders")
 PLANS = os.environ.get("PROD_MCP_STATE", f"{HOME}/.local/state/prod/mcp-plans")
@@ -496,9 +497,29 @@ def live_units(pattern):
     return [ln.split()[0] for ln in out.splitlines() if ln.startswith("prod-")]
 
 
+def terminal_jobs():
+    """Jobs started in a terminal without --detach have no systemd unit, only prod-run's state file:
+    {job key: its PROJECT= setting, or None}."""
+    out = {}
+    names = os.listdir(JOB_STATE) if os.path.isdir(JOB_STATE) else []
+    for key in names:
+        try:
+            with open(os.path.join(JOB_STATE, key), encoding="utf-8") as f:
+                pid = re.search(r"^pid=(\d+)$", f.read(), re.M)
+            if not pid:
+                continue
+            with open(f"/proc/{pid.group(1)}/cmdline", "rb") as f:
+                words = f.read().decode(errors="replace").split("\0")
+        except OSError:
+            continue  # ended meanwhile
+        out[key] = next((w[len("PROJECT="):] for w in words if w.startswith("PROJECT=")), None)
+    return out
+
+
 def check_free(project, files, job):
     """A waiting job reads its files when it starts: they must not change under it."""
-    if live_units(unit_of(job)):
+    terminal = terminal_jobs()
+    if live_units(unit_of(job)) or job.replace("/", "--") in terminal:
         raise Refused(f"{job} already waits or runs: wait for it, cancel it, or give another name")
     folder = os.path.join(INBOX, project)
     changed = []
@@ -509,7 +530,11 @@ def check_free(project, files, job):
                 if f.read() == text.encode():
                     continue
         changed.append(name)  # a new file counts too: some tools read every .txt of the project
-    busy = changed and any(reads_project(u, project) for u in live_units("prod-*.service"))
+    mine = f"{job.split('/')[0]}--"
+    busy = changed and (
+        any(reads_project(u, project) for u in live_units("prod-*.service"))
+        or any(k.startswith(mine) or p == project for k, p in terminal.items())
+    )
     if busy:
         raise Refused(f"{', '.join(changed)} may be read by a job of {project} that waits or runs: "
                       "wait for it, or use another file name")
