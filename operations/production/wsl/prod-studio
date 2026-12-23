@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """One page for the owner's social media: posts, ads, sales and how they did.
 
-  prod-studio KEY       serve http://localhost:8768/?k=KEY until Ctrl-C or 2 h idle
+  prod-studio           serve http://studio.localhost:8768/ until Ctrl-C or 2 h idle
   prod-studio --sync    for the timer: read every connected account's numbers, quietly
 
-The Mac's `prod studio` makes the key, forwards the port and opens the page.
+The Mac's `prod studio` makes the key, puts it in studio.key (read once, then deleted),
+forwards the port and opens the page with it.
 
   Overview   views, engagement, ad spend and sales of a period, per channel
   Posts      plan, schedule and cancel posts (through prod-post, same checks), and the
@@ -16,8 +17,9 @@ The Mac's `prod studio` makes the key, forwards the port and opens the page.
 Money: a boost is made switched off. Starting it is a second page that names the total,
 and no boost may cost more than PROD_ADS_MAX baht (default 1000). Only boosts made here
 can be started here; any campaign can be paused.
-Only 127.0.0.1 is served; every request needs the key (cookie, set from ?k=) and every
-form the page's own token. Sign-ins stay in ~/.config/prod/social/ (mode 600). Numbers
+Only 127.0.0.1 is served. The key opens the page once and is exchanged for a session
+cookie; every form also needs the page's own token. The page lives on studio.localhost,
+because a cookie of plain localhost would be sent to every other local server too. Sign-ins stay in ~/.config/prod/social/ (mode 600). Numbers
 are kept in ~/.local/state/prod/studio.db. Standard library only.
 """
 
@@ -46,6 +48,8 @@ import urllib.request
 HOME = os.path.expanduser("~")
 BIN = os.path.dirname(os.path.realpath(__file__))
 PORT = 8768
+SITE = "studio.localhost"
+KEY_FILE = f"{HOME}/.local/state/prod/studio.key"
 IDLE = 2 * 3600
 DB = os.environ.get("PROD_STUDIO_DB", f"{HOME}/.local/state/prod/studio.db")
 ADS_MAX = int(os.environ.get("PROD_ADS_MAX", "1000"))  # baht, whole life of one boost
@@ -70,6 +74,8 @@ STATES = {
     "failed": "ไม่สำเร็จ", "cancelled": "ยกเลิกแล้ว",
 }
 PERIODS = (7, 30, 90)
+ROWS_MAX = 500  # the ledger's page
+TOO_MANY = f"<div class='note err'>อ่านได้ {ROWS_MAX} รายการขายล่าสุด ยอดขายของช่วงนี้จึงอาจไม่ครบ</div>"
 
 
 def load_module(name, path):
@@ -477,6 +483,10 @@ def ad_start(camp, budget):
     live = pp.graph("GET", f"{b['adset_id']}?fields=lifetime_budget,daily_budget", a["token"])
     if pp.num(live.get("lifetime_budget")) != b["budget"] * 100 or pp.num(live.get("daily_budget")):
         raise Fail("งบใน Ads Manager ถูกแก้ไม่ตรงกับที่นี่ เปิดจาก Ads Manager แทน")
+    whole = pp.graph("GET", f"{b['id']}?fields=daily_budget,lifetime_budget,adsets%7Bid%7D", a["token"])
+    sets = [x.get("id") for x in (whole.get("adsets") or {}).get("data") or []]
+    if sets != [b["adset_id"]] or pp.num(whole.get("lifetime_budget")) or pp.num(whole.get("daily_budget")):
+        raise Fail("แคมเปญนี้ถูกแก้ใน Ads Manager (มีชุดโฆษณาหรืองบอื่นเพิ่ม) เปิดจาก Ads Manager แทน")
     if not b["started"]:  # the days count from the start, not from when it was made
         pp.graph("POST", b["adset_id"], a["token"],
                  {"end_time": str(int(time.time()) + b["days"] * 86400)})
@@ -524,6 +534,8 @@ def ad_rows(text):
         except (ValueError, AttributeError, TypeError):
             raise Fail(f"บรรทัด {n} อ่านไม่ได้: วันที่ต้องเป็น 2026-12-31 และแพลตฟอร์มเป็นหนึ่งใน "
                        + ", ".join(AD_PLATFORMS)) from None
+        if day > str(today()):
+            raise Fail(f"บรรทัด {n} เป็นวันที่ยังมาไม่ถึง")
         out.append((platform, name, name, day, nums[0], int(nums[1]), int(nums[2])))
     if not out:
         raise Fail("ไม่มีข้อมูลสักบรรทัด")
@@ -584,7 +596,7 @@ def guess_channel(row):
 
 def sales(since):
     """Ledger rows from that day on, newest first, with channel, guessed and from_ad."""
-    rows = ledger("GET", f"/revenue?since={since}&limit=500")["items"]
+    rows = ledger("GET", f"/revenue?since={since}&limit={ROWS_MAX}")["items"]
     with db() as c:
         tags = {r["sale"]: r for r in c.execute("SELECT * FROM sale_tags")}
     for r in rows:
@@ -604,7 +616,8 @@ def sale_tag(sale, channel, from_ad):
                   (int(sale), channel, 1 if from_ad else 0))
 
 
-def sale_add(f):
+def sale_check(f):
+    """(what goes to the ledger, channel, from an ad) of the form."""
     amount = str(f.get("amount", "")).replace(",", "").strip()
     if not re.fullmatch(r"\d{1,8}(\.\d{1,2})?", amount) or float(amount) <= 0:
         raise Fail("จำนวนเงินต้องเป็นตัวเลขมากกว่า 0")
@@ -620,13 +633,41 @@ def sale_add(f):
         day = dt.date.fromisoformat(f.get("day", "")).isoformat()
     except ValueError:
         raise Fail("วันที่ไม่ถูกต้อง") from None
-    if not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", f.get("once", "")):
-        raise Fail("โหลดหน้าใหม่แล้วลองอีกครั้ง")
-    out = ledger("POST", "/revenue", {
-        "source_type": f["type"], "source_name": f"{CHANNELS[channel]}: {name}",
-        "amount": float(amount), "currency": "THB", "revenue_date": day,
-        "received": f.get("received") == "1", "idempotency_key": f"studio:{f['once']}"})
-    sale_tag(out["revenue"]["id"], channel, f.get("from_ad") == "1")
+    return ({"source_type": f["type"], "source_name": f"{CHANNELS[channel]}: {name}",
+             "amount": float(amount), "currency": "THB", "revenue_date": day,
+             "received": f.get("received") == "1",
+             "idempotency_key": f"studio:{secrets.token_urlsafe(18)}"}, channel, f.get("from_ad") == "1")
+
+
+def sale_confirm(sale, problem=""):
+    """The confirm page. The ledger takes one key once, so pressing again never doubles."""
+    body, _, from_ad = sale
+    pid = secrets.token_hex(8)
+    with S.lock:
+        S.plans[pid] = (time.time(), "sale", sale)
+    twin = []
+    with contextlib.suppress(Fail):
+        twin = [r for r in sales(body["revenue_date"])
+                if r["day"] == body["revenue_date"] and float(r["amount"]) == body["amount"]]
+    note = f"<div class='note err'>{esc(problem)}<br>กดยืนยันซ้ำได้ รายการนี้จะไม่ถูกบันทึกสองครั้ง</div>" if problem else ""
+    if twin:
+        note += ("<div class='note err'>มียอดเท่ากันในวันเดียวกันอยู่แล้ว: "
+                 + esc(", ".join(short(r.get("source_name"), 60) for r in twin[:3])) + "</div>")
+    return page("/sales", "ยืนยันยอดขาย", f"""{note}<div class='card'><p style='font-size:20px;margin:0'>
+<b>{money(body['amount'])} บาท</b></p><p>{esc(body['source_name'])}<br>วันที่ {esc(body['revenue_date'])} ·
+{SOURCE_TYPES[body['source_type']]} · {'ได้รับเงินแล้ว' if body['received'] else 'ยังไม่ได้รับเงิน'}{' · มาจากแอด' if from_ad else ''}</p></div>
+<div class='tools' style='margin-top:16px'>{button('/sales/save', 'ยืนยัน บันทึกลงสมุดรายรับ', plan=pid)}
+<a class='btn quiet' href='/sales'>ไม่บันทึก</a></div>""")
+
+
+def sale_save(pid):
+    sale = take_plan(pid, "sale")
+    try:
+        out = ledger("POST", "/revenue", sale[0])
+    except Fail as e:
+        return sale_confirm(sale, str(e))
+    sale_tag(out["revenue"]["id"], sale[1], sale[2])
+    return "/sales", "บันทึกลงสมุดรายรับแล้ว"
 
 
 # --- numbers for the pages ----------------------------------------------------------
@@ -723,7 +764,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.6 ui-monospace,monos
 details{margin-top:12px}summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--s1)}
 svg{display:block;width:100%;height:auto}svg text{fill:var(--ink2);font-size:12px}
 .key{display:flex;gap:18px;margin-bottom:6px}.key i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px}
-.inline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.inline select{width:auto}
+.inline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.inline select{width:auto;max-width:100%}label.inline{min-width:0;max-width:100%}
 @media(max-width:600px){.tile b{font-size:22px}main{padding-top:16px}.tiles{grid-template-columns:1fr 1fr}
 .plot{overflow-x:auto;direction:rtl}.plot svg{width:920px;direction:ltr}
 .stack thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
@@ -830,7 +871,8 @@ def chart(days, sold, spent):
 
 class State:
     def __init__(self, key):
-        self.key = key
+        self.key = key  # opens the page once
+        self.session = secrets.token_urlsafe(32)  # the cookie it is exchanged for
         self.form = secrets.token_urlsafe(24)
         self.note = ""  # shown once; "!" first: a problem
         self.plans = {}  # id -> what the confirm page showed
@@ -912,6 +954,8 @@ def overview(q):
     body = [sync_line()]
     if away:
         body.append(f"<div class='note err'>{esc(away)}</div>")
+    if len(rows) >= ROWS_MAX:
+        body.append(TOO_MANY)
     body.append("<div class='tiles'>" + "".join(
         f"<div class='tile'><span>{a}</span><b>{b}</b><small>{c}</small></div>" for a, b, c in tiles) + "</div>")
     by_day = {}
@@ -992,20 +1036,26 @@ def posts_page(q):
     return page("/posts", "โพสต์", body, "<a class='btn' href='/posts/new'>สร้างโพสต์</a>")
 
 
+def folders(path):
+    try:
+        return [e.name for e in os.scandir(path) if e.is_dir()]
+    except OSError:
+        return []
+
+
 def social_jobs():
-    """[(project/social/v001, [files])] newest first."""
+    """[(job, [files])] newest first: every job with files in a post's shape."""
     out = []
-    root = pp.RENDERS
-    for project in os.listdir(root) if os.path.isdir(root) else []:
-        folder = os.path.join(root, project, "social")
-        for v in os.listdir(folder) if os.path.isdir(folder) else []:
-            d = os.path.join(folder, v)
-            job = f"{project}/social/{v}"
-            if pp.JOB_RE.match(job) and os.path.isdir(d):
+    for a in folders(pp.RENDERS):
+        for b in folders(os.path.join(pp.RENDERS, a)):
+            for job in (f"{a}/{b}", *(f"{a}/{b}/{v}" for v in folders(os.path.join(pp.RENDERS, a, b)))):
+                if not pp.JOB_RE.match(job):
+                    continue
+                d = os.path.join(pp.RENDERS, job)
                 files = sorted(f for f in os.listdir(d) if pp.FILE_RE.match(f))
                 if files:
                     out.append((os.path.getmtime(d), job, files))
-    return [(j, f) for _, j, f in sorted(out, reverse=True)]
+    return [(j, f) for _, j, f in sorted(out, reverse=True)[:200]]
 
 
 def new_post(q):
@@ -1070,8 +1120,8 @@ def make_plan(f, many):
     pid = secrets.token_hex(8)
     with S.lock:
         S.plans = {k: v for k, v in S.plans.items() if time.time() - v[0] < 1800}
-        S.plans[pid] = (time.time(), "post", (argv, caption, now))
-    names = ", ".join(pp.PLATFORMS[p][0] for p in to)
+        S.plans[pid] = (time.time(), "post", (argv, caption, now, {p: pp.account(p) for p in to}))
+    names = ", ".join(f"{pp.PLATFORMS[p][0]} ({pp.connected(p)[0]})" for p in to)
     when = "ภายใน 4 นาทีหลังกดยืนยัน" if now else a["at"] + " น."
     return page("/posts", "ยืนยันโพสต์", f"""<div class='card'><p><b>ลงที่ {esc(names)}</b><br>เวลา {esc(when)}</p>
 <pre>{esc(out)}</pre></div><div class='tools' style='margin-top:16px'>
@@ -1087,7 +1137,9 @@ def take_plan(pid, kind):
 
 
 def send_plan(pid):
-    argv, caption, now = take_plan(pid, "post")
+    argv, caption, now, accounts = take_plan(pid, "post")
+    if any(pp.account(p) != was for p, was in accounts.items()):
+        raise Fail("บัญชีที่เชื่อมไว้เปลี่ยนไปหลังหน้ายืนยัน ทำใหม่อีกครั้ง")
     if now:  # queued for prod-post's own timer, so closing this page never cuts an upload
         at = (dt.datetime.now(pp.BKK) + dt.timedelta(minutes=3)).strftime("%Y-%m-%d %H:%M")
         argv = [*argv, "--at", at]
@@ -1214,10 +1266,10 @@ def sales_page(q):
             f"<select name='channel' aria-label='ช่องทาง'>{first}{options(CHANNELS.items(), r['channel'])}</select>"
             f"<label class='check'><input type='checkbox' name='from_ad' value='1'{ad}>มาจากแอด</label>"
             f"<button class='quiet'>บันทึก</button>{'<small>เดาจากชื่อ</small>' if r['guessed'] else ''}</form>")))
-    if len(rows) >= 500:
-        body.append("<div class='note'>แสดงได้ 500 รายการล่าสุด ยอดรวมของช่วงนี้อาจไม่ครบ</div>")
+    if len(rows) >= ROWS_MAX:
+        body.append(TOO_MANY)
     body.append(f"""<details><summary>บันทึกยอดขายใหม่</summary>
-<form method='post' action='/sales/add' class='card form'>{hidden(once=secrets.token_urlsafe(18))}
+<form method='post' action='/sales/add' class='card form'>{hidden()}
 <label><span>ขายอะไร</span><input name='name' maxlength='200' required></label>
 <label><span>จำนวนเงิน (บาท)</span><input name='amount' inputmode='decimal' required></label>
 <label><span>วันที่</span><input type='date' name='day' value='{today()}' required></label>
@@ -1225,7 +1277,7 @@ def sales_page(q):
 <label><span>ประเภท</span><select name='type'>{options(SOURCE_TYPES.items())}</select></label>
 <div class='wide'><label class='check'><input type='checkbox' name='received' value='1' checked>ได้รับเงินแล้ว</label>
 <label class='check'><input type='checkbox' name='from_ad' value='1'>มาจากแอด</label></div>
-<div class='wide'><button>บันทึกลงสมุดรายรับ</button> <small>ลงในสมุดรายรับจริง (CRM) อย่ากรอกรายการที่มีอยู่แล้ว</small></div>
+<div class='wide'><button>ตรวจก่อนบันทึก</button> <small>ลงในสมุดรายรับจริง (CRM) อย่ากรอกรายการที่มีอยู่แล้ว</small></div>
 </form></details><h2>รายการ</h2>""")
     body.append(table((("รายการ", False), ("วันที่", False), ("จำนวน (บาท)", True), ("มาจากช่องทาง", False)),
                       out, "ไม่มียอดขายในช่วงนี้" if not away else "อ่านไม่ได้ตอนนี้"))
@@ -1305,8 +1357,9 @@ def act(path, f, many):
         note_set("advertiser", f.get("id", "").strip())
         return "/ads", "บันทึกแล้ว"
     if path == "/sales/add":
-        sale_add(f)
-        return "/sales", "บันทึกลงสมุดรายรับแล้ว"
+        return sale_confirm(sale_check(f))
+    if path == "/sales/save":
+        return sale_save(f.get("plan", ""))
     if path == "/sales/tag":
         sale_tag(f.get("id", ""), f.get("channel", ""), f.get("from_ad") == "1")
         days = f.get("days") if f.get("days") in map(str, PERIODS) else "30"
@@ -1329,7 +1382,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                      ("X-Frame-Options", "DENY"), ("X-Content-Type-Options", "nosniff"),
                      ("Content-Security-Policy",
                       ("default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; media-src 'self'; "
-                      "form-action 'self' https://www.facebook.com; base-uri 'none'; frame-ancestors 'none'")),
+                      f"form-action 'self' https://www.facebook.com http://localhost:{PORT}; base-uri 'none'; frame-ancestors 'none'")),
                      *extra):
             self.send_header(k, v)
         self.end_headers()
@@ -1342,13 +1395,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def go(self, url, extra=()):
         self.head(303, "text/plain", 0, (("Location", url), *extra))
 
+    def host(self):
+        return (self.headers.get("Host") or "").split(":")[0].lower()
+
     def allowed(self):
-        """The right host name (no DNS rebinding) and the key's cookie."""
-        if (self.headers.get("Host") or "").split(":")[0] not in ("localhost", "127.0.0.1"):
+        """The right host name (no DNS rebinding) and the session cookie."""
+        if self.host() != SITE:
             return False
         for part in (self.headers.get("Cookie") or "").split(";"):
             k, _, v = part.strip().partition("=")
-            if k == self.COOKIE and hmac.compare_digest(v.encode(), S.key.encode()):
+            if k == self.COOKIE and hmac.compare_digest(v.encode(), S.session.encode()):
                 return True
         return False
 
@@ -1360,11 +1416,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
         S.last = time.time()
         u = urllib.parse.urlsplit(self.path)
         q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
-        host = (self.headers.get("Host") or "").split(":")[0]
-        if u.path == "/" and "k" in q and host in ("localhost", "127.0.0.1"):
-            if not hmac.compare_digest(q["k"].encode(), S.key.encode()):
-                return self.send(403, "wrong key", "text/plain")
-            return self.go("/", (("Set-Cookie", f"{self.COOKIE}={S.key}; HttpOnly; SameSite=Lax; Path=/"),))
+        if self.host() in ("localhost", "127.0.0.1") and u.path == "/callback/ads":
+            # Meta sends the owner back to plain localhost; the cookie is on SITE
+            return self.go(f"http://{SITE}:{PORT}/callback/ads?{u.query}")
+        if u.path == "/" and "k" in q and self.host() == SITE and not self.allowed():
+            with S.lock:
+                right = bool(S.key) and hmac.compare_digest(q["k"].encode(), S.key.encode())
+                if right:
+                    S.key = ""
+            if not right:
+                return self.send(403, "wrong or used key: run prod studio again", "text/plain")
+            return self.go("/", (("Set-Cookie", f"{self.COOKIE}={S.session}; HttpOnly; SameSite=Lax; Path=/"),))
+        if u.path == "/" and "k" in q and self.allowed():
+            return self.go("/")
         if not self.allowed():
             return self.send(403, "Open this page with: prod studio", "text/plain")
         if u.path == "/callback/ads":
@@ -1471,15 +1535,23 @@ def main():
         for p in sync():
             print(f"note: {p}", file=sys.stderr)
         return
-    if len(sys.argv) != 2 or not re.fullmatch(r"[0-9a-f]{32,64}", sys.argv[1]):
-        sys.exit("usage: prod-studio KEY (32-64 hex; prod studio on the Mac makes it) | --sync")
-    S = State(sys.argv[1])
+    if len(sys.argv) != 1:
+        sys.exit("usage: prod-studio | prod-studio --sync")
+    try:  # a file, not an argument: every user of the machine can read arguments
+        with open(KEY_FILE, encoding="utf-8") as kf:
+            key = kf.read().strip()
+        os.unlink(KEY_FILE)
+    except OSError:
+        key = ""
+    if not re.fullmatch(r"[0-9a-f]{32,64}", key):
+        sys.exit("no key: start it on the Mac with prod studio")
+    S = State(key)
     try:
         srv = Server(("127.0.0.1", PORT), Handler)
     except OSError:
         sys.exit(f"port {PORT} is busy (another prod studio?)")
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    print(f"prod studio: open http://localhost:{PORT}/ (the Mac opens it); Ctrl-C to stop", flush=True)
+    print(f"prod studio: http://{SITE}:{PORT}/ (the Mac opens it); Ctrl-C to stop", flush=True)
     try:
         while time.time() - S.last < IDLE:
             time.sleep(2)

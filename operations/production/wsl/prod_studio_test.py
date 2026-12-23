@@ -48,6 +48,7 @@ class Base(unittest.TestCase):
         self.m = load(self.tmp.name)
         self.m.S = self.m.State(KEY)
         self.graph, self.budget, self.fail_on = [], None, None
+        self.adsets, self.camp = ["102"], {}
         self.m.pp.graph = self.fake_graph
         self.rows = [{"id": 1, "source_type": "service", "source_name": "Fastwork: logo", "amount": 1000.0,
                       "currency": "THB", "revenue_date": str(self.m.today()), "received": 1},
@@ -62,6 +63,8 @@ class Base(unittest.TestCase):
         self.opener = urllib.request.build_opener(NoRedirect)
 
     def fake_graph(self, method, path, token, form=None, host=None):
+        if method == "GET" and "adsets" in path:
+            return {"adsets": {"data": [{"id": x} for x in self.adsets]}, **self.camp}
         if method == "GET":
             return {"lifetime_budget": str(self.budget), "daily_budget": "0"}
         self.graph.append((path, form))
@@ -79,9 +82,9 @@ class Base(unittest.TestCase):
         r = urllib.request.Request(
             f"http://127.0.0.1:{self.srv.server_address[1]}{path}",
             data=urllib.parse.urlencode(data, doseq=True).encode() if data else None,
-            headers=dict(headers))
+            headers={"Host": "studio.localhost:8768", **dict(headers)})
         if cookie:
-            r.add_header("Cookie", f"prodstudio={KEY}")
+            r.add_header("Cookie", f"prodstudio={self.m.S.session}")
         try:
             with self.opener.open(r, timeout=10) as resp:
                 return resp.status, resp.read().decode("utf-8", "replace"), resp.headers
@@ -102,9 +105,17 @@ class Access(Base):
         self.assertEqual(self.req("/", cookie=False)[0], 403)
         self.assertEqual(self.req("/?k=" + "cd" * 16, cookie=False)[0], 403)
         self.assertEqual(self.req("/", headers={"Host": "evil.example"})[0], 403)
+        for host in ("localhost:8768", "127.0.0.1:8768"):  # their cookies reach other local servers
+            self.assertEqual(self.req("/", headers={"Host": host})[0], 403)
+            self.assertEqual(self.req(f"/?k={KEY}", cookie=False, headers={"Host": host})[0], 403)
         code, _, h = self.req(f"/?k={KEY}", cookie=False)
         self.assertEqual(code, 303)
         self.assertIn("HttpOnly", h["Set-Cookie"])
+        self.assertNotIn(KEY, h["Set-Cookie"])
+        self.assertEqual(self.req(f"/?k={KEY}", cookie=False)[0], 403)  # the key works once
+        self.assertEqual(self.req("/?k=", cookie=False)[0], 403)
+        code, _, h = self.req("/callback/ads?state=a&code=b", cookie=False, headers={"Host": "localhost:8768"})
+        self.assertEqual((code, h["Location"]), (303, "http://studio.localhost:8768/callback/ads?state=a&code=b"))
         self.assertEqual(self.req("/ads/advertiser", {"t": "wrong", "id": "1"})[0], 403)
         self.assertEqual(self.m.note_get("advertiser"), "")
 
@@ -156,6 +167,35 @@ class Posts(Base):
         self.form("/posts/send", plan=pid)
         self.assertEqual(len(self.ran), 2)
         self.assertIn("ใช้ไปแล้ว", self.req("/posts")[1])
+
+    def test_another_account_after_the_confirm_page_stops_it(self):
+        self.m.pp.save("meta-token.json", {"page_id": "55", "ig_id": "1", "ig_username": "a"})
+        _, body, _ = self.plan()
+        self.assertIn("@a", body)
+        self.m.pp.save("meta-token.json", {"page_id": "66", "ig_id": "2", "ig_username": "b"})
+        self.form("/posts/send", plan=re.search(r"name='plan' value='(\w+)'", body)[1])
+        self.assertEqual(len(self.ran), 1)
+
+    def test_a_queued_post_stays_with_its_account(self):
+        pp, sent = self.m.pp, []
+        pp.SEND = {"facebook": lambda t, p: sent.append(t["account"])}
+        pp.write_post, pp.audit = lambda p: None, lambda *a, **k: None
+        pp.save("meta-token.json", {"page_id": "66"})
+        states = []
+        for was in ("55", "66", None):  # None: queued before accounts were kept
+            t = {"platform": "facebook", "state": "queued", "path": "a.jpg", "account": was}
+            pp.send_post({"id": "1", "job": "j", "targets": [t]}, alert=False)
+            states.append(t["state"])
+        self.assertEqual(states, ["failed", "published", "published"])
+        self.assertEqual(sent, ["66", None])
+
+    def test_jobs_with_any_name_are_offered(self):
+        root = pathlib.Path(self.tmp.name, "art/renders")
+        for d, name in (("shop/launch/v001", "a_4x5.jpg"), ("2026-12-01/promo", "b_9x16.mp4"),
+                        ("shop/scene/v001", "frame.png")):
+            (root / d).mkdir(parents=True)
+            (root / d / name).write_bytes(b"x")
+        self.assertEqual({j for j, _ in self.m.social_jobs()}, {"shop/launch/v001", "2026-12-01/promo"})
 
     def test_now_goes_through_the_timer(self):
         _, body, _ = self.form("/posts/plan", job="shop/social/v001", to="tiktok", when="now")
@@ -216,6 +256,10 @@ class Ads(Base):
         self.form("/ads/start", plan=self.confirm())
         self.assertEqual(len(self.graph), done)
         self.budget = 30000
+        for self.adsets, self.camp in ((["102", "900"], {}), ([], {}), (["102"], {"daily_budget": "5000"})):
+            self.form("/ads/start", plan=self.confirm())  # something else in it could spend too
+            self.assertEqual(len(self.graph), done)
+        self.adsets, self.camp = ["102"], {}
         pid = self.confirm()
         self.form("/ads/start", plan=pid)
         self.form("/ads/start", plan=pid)
@@ -245,9 +289,13 @@ class Ads(Base):
             self.form("/ads/csv", csv=good)
         self.assertEqual([x["spend"] for x in self.m.ad_totals(day)], [1200.5])
         for bad in (head + f"{day},myspace,a,1,1,1", head + "31/12/2026,tiktok,a,1,1,1",
-                    head + f"{day},tiktok,a,-1,1,1", head + f"{day},tiktok,a,nan,1,1", "a,b\n1,2", ""):
+                    head + "2999-01-01,tiktok,a,1,1,1", head + f"{day},tiktok,a,-1,1,1", head + f"{day},tiktok,a,nan,1,1", "a,b\n1,2", ""):
             with self.assertRaises(self.m.Fail):
                 self.m.ad_rows(bad)
+
+
+SALE = {"name": "เสื้อ", "amount": "1,250.50", "channel": "instagram", "type": "product",
+        "day": "2026-12-20", "received": "1"}
 
 
 class Sales(Base):
@@ -265,15 +313,43 @@ class Sales(Base):
         r = self.m.sales("2026-01-01")[0]
         self.assertEqual((r["channel"], r["guessed"]), ("line", False))
 
-    def test_a_new_sale_goes_to_the_ledger(self):
-        f = {"name": "เสื้อ", "amount": "1,250.50", "channel": "instagram", "type": "product",
-             "day": "2026-12-20", "received": "1", "once": "k" * 24}
-        self.form("/sales/add", **f)
-        self.assertEqual(self.wrote[0]["amount"], 1250.5)
-        self.assertEqual(self.wrote[0]["idempotency_key"], "studio:" + "k" * 24)
-        for bad in ({"amount": "-1"}, {"amount": "0"}, {"channel": "x9"}, {"day": "soon"}, {"once": ""}):
-            self.form("/sales/add", **{**f, **bad})
-        self.assertEqual(len(self.wrote), 1)
+
+    def test_a_new_sale_goes_to_the_ledger_after_its_confirm_page(self):
+        body = self.form("/sales/add", **SALE)[1]
+        self.assertEqual(self.wrote, [])
+        self.assertIn("1,250.50 บาท", body)
+        pid = re.search(r"name='plan' value='(\w+)'", body)[1]
+        for _ in range(2):
+            self.form("/sales/save", plan=pid)
+        self.assertEqual([w["amount"] for w in self.wrote], [1250.5])
+        for bad in ({"amount": "-1"}, {"amount": "0"}, {"channel": "x9"}, {"day": "soon"}):
+            self.assertEqual(self.form("/sales/add", **{**SALE, **bad})[0], 303)
+
+    def test_a_lost_answer_is_tried_again_with_the_same_key(self):
+        keys, real = [], self.m.ledger
+
+        def lost(method, path, body=None):
+            if method == "POST":
+                keys.append(body["idempotency_key"])
+                if len(keys) == 1:
+                    raise self.m.Fail("ติดต่อไม่ได้")
+            return real(method, path, body)
+        self.m.ledger = lost
+        body = self.form("/sales/add", **SALE)[1]
+        body = self.form("/sales/save", plan=re.search(r"name='plan' value='(\w+)'", body)[1])[1]
+        self.assertIn("ติดต่อไม่ได้", body)
+        self.form("/sales/save", plan=re.search(r"name='plan' value='(\w+)'", body)[1])
+        self.assertEqual(len(keys), 2)
+        self.assertEqual(len(set(keys)), 1)
+
+    def test_the_same_amount_on_the_same_day_is_pointed_out(self):
+        f = {**SALE, "amount": "1000", "day": str(self.m.today())}
+        self.assertIn("อยู่แล้ว", self.form("/sales/add", **f)[1])
+
+    def test_a_full_page_of_sales_is_said_on_the_overview(self):
+        self.assertNotIn("อาจไม่ครบ", self.req("/")[1])
+        self.rows = self.rows[:1] * self.m.ROWS_MAX
+        self.assertIn("อาจไม่ครบ", self.req("/")[1])
 
     def test_ledger_away_does_not_hide_the_rest(self):
         def away(*a, **k):

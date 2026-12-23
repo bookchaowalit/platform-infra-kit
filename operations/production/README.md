@@ -3123,22 +3123,26 @@ prod post stats                                         # views and likes, last 
 prod studio          # on the Mac: opens the page; Ctrl-C (or 2 hours unused) stops it
 ```
 
-`wsl/prod-studio` serves a page (Thai) on WSL's 127.0.0.1:8768, reached through SSH:
+`wsl/prod-studio` serves a page (Thai) on WSL's 127.0.0.1:8768, reached through SSH at
+`http://studio.localhost:8768` (its own name, so its cookie is not sent to other local servers).
+The key in the opening link works once:
 
 - **Overview**: 7, 30 or 90 days: sales, ad spend, sales per baht of ads, views and
   engagement, a chart, a table per channel, and the best posts.
-- **Posts**: pick a `prod social` job, write the text, choose platforms and a time. It runs
+- **Posts**: pick a job with files in a post's shape (`prod social` makes them), write the text, choose platforms and a time. It runs
   the same checks as `prod post`, shows the plan, and sends only after the confirm page.
-  Everything goes through `prod-post.timer`, so closing the page never cuts an upload.
+  Everything goes through `prod-post.timer`, so closing the page never cuts an upload. A queued
+  post fails instead of going out when another account was connected in the meantime.
   Below it: what is on each account, also posts made in the apps.
 - **Ads**: every Meta campaign (Facebook + Instagram) with spend, views and clicks, a pause
   button, and a boost of a Page post (people in Thailand, chosen ages, for engagement).
   A boost is made **off**; a second page names the total before it starts. No boost may cost
   more than `PROD_ADS_MAX` baht (default 1000), only boosts made here can be started here, and
-  one whose budget was changed in Ads Manager is refused. TikTok, Google, LINE, Shopee and
+  one whose budget or ad sets were changed in Ads Manager is refused. TikTok, Google, LINE, Shopee and
   other ads are typed in or pasted as CSV (`date,platform,campaign,spend,impressions,clicks`).
 - **Sales**: income from the CRM ledger; mark which channel a sale came from and whether an ad
-  brought it. A new sale is written to the ledger, which stays the only record of money.
+  brought it. A new sale is written to the ledger, which stays the only record of money, after a
+  confirm page that warns of the same amount on the same day.
 
 Connecting ads: press the button on the Ads page. It uses the app in `meta.env`, which needs the
 Marketing API product; its return address is `http://localhost:8768/callback/ads` (allowed by

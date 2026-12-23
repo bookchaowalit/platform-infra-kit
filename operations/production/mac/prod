@@ -1622,13 +1622,15 @@ v=\$(printf 'v%03d' \$((10#\$n + 1))); cp -a \"\$HOME/art/renders/$src\" \"\$b/\
       echo "port 8768 is busy on this Mac (another prod studio?)" >&2; exit 1
     fi
     key="$(openssl rand -hex 24)"
+    # through a file, not an argument, which every user of that machine could read
+    printf '%s' "$key" | ssh "$HOST" 'umask 077; mkdir -p ~/.local/state/prod; cat > ~/.local/state/prod/studio.key'
     ( for _ in $(seq 1 30); do
         sleep 1
         if curl -s -o /dev/null "http://localhost:8768/x"; then
-          open "http://localhost:8768/?k=$key"; exit 0
+          open "http://studio.localhost:8768/?k=$key"; exit 0
         fi
       done ) &
-    ssh -t -o ExitOnForwardFailure=yes -L 8768:127.0.0.1:8768 "$HOST" "~/.local/bin/prod-studio $key" ;;
+    ssh -t -o ExitOnForwardFailure=yes -L 8768:127.0.0.1:8768 "$HOST" "~/.local/bin/prod-studio" ;;
   factory)
     fac="${1:-}"
     if [ "$fac" = list ] || [ -z "$fac" ]; then

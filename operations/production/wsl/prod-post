@@ -322,6 +322,15 @@ def connected(platform):
     )
 
 
+def account(platform):
+    """What stays the same for one account: its id, or its name where no id is kept."""
+    if platform in ("instagram", "facebook"):
+        t = load("meta-token.json") or {}
+        return str(t.get("ig_id" if platform == "instagram" else "page_id") or "")
+    t = load(f"{platform}-token.json") or {}
+    return str(t.get("open_id") or t.get("name") or "")
+
+
 def google_access():
     app = read_env("youtube.env", ["YT_CLIENT_ID", "YT_CLIENT_SECRET"])
     t = load("youtube-token.json")
@@ -1053,6 +1062,9 @@ def send_post(p, alert):
             flush=True,
         )
         try:
+            # a post queued for one account must not go out on one connected later
+            if t.get("account") and t["account"] != account(t["platform"]):
+                raise Fail("another account is connected now than when this was queued; post it again")
             SEND[t["platform"]](t, p)
             t["state"] = "published"
             done = " ".join(x for x in (t.get("url"), t.get("note")) if x)
@@ -1615,6 +1627,8 @@ def post(a):
         return
     if not kind:
         die("--yes needs --now or --at 'YYYY-MM-DD HH:MM'")
+    for t in plan:
+        t["account"] = account(t["platform"])
     p = {
         "id": now().strftime("%m%d%H%M") + secrets.token_hex(2),
         "made": now().isoformat(),
