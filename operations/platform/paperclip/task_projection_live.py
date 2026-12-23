@@ -212,32 +212,38 @@ def live_inspection(scope, lookup, read, now, priorities, flow=()):
     return result
 
 
-def apply_backlog_create(action, company, submit_single_writer):
-    """Submit a draft create via an existing authorized single-writer interface.
+def apply_approved_backlog_task(
+    number, scope, lookup, read, now, priorities, submit_single_writer, flow=()
+):
+    """Inspect current eligible cards before submitting a single approved create.
 
     A status PATCH cannot atomically check assignment and execution in the pinned
     Paperclip API. It must not use this path. The CLI never supplies a writer.
     """
     require(
+        type(number) is int
+        and any(task["number"] == number for task in scope["tasks"]),
+        "task outside approved scope",
+    )
+    inspection = live_inspection(scope, lookup, read, now, priorities, flow)
+    action = next((row for row in inspection["actions"] if row["task"] == number), None)
+    if action is None:
+        return None
+    return _submit_backlog_create(action, scope["company_id"], submit_single_writer)
+
+
+def _submit_backlog_create(action, company, submit_single_writer):
+    require(
         action["method"] == "POST", "existing issue changes need an atomic write guard"
     )
-    require(canonical_uuid(company), "invalid Paperclip company ID")
     path = f"/api/companies/{company}/issues"
     require(action["path"] == path, "create outside approved company")
     body = action["body"]
     require(
-        set(body)
-        == {"title", "description", "status", "priority", "projectId", "kvLabels"}
-        and body["status"] == "backlog"
-        and canonical_uuid(body["projectId"]),
-        "only an unassigned backlog create is eligible",
+        body["status"] == "backlog", "only an unassigned backlog create is eligible"
     )
     labels = body["kvLabels"]
     task_id = labels.get("empire-task-uuid")
-    require(
-        canonical_uuid(task_id) and labels.get("empire-task") == str(action["task"]),
-        "create lacks a canonical identity",
-    )
     key = str(uuid5(NAMESPACE_URL, f"solo-empire-paperclip:{company}:{task_id}"))
     row = submit_single_writer(
         path,

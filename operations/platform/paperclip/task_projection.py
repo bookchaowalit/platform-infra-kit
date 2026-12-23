@@ -195,9 +195,7 @@ def flow_lines(number, canonical_status, reports, now):
     return [*lines, "Provider, host, heartbeat, OpenBot thread and PR head: unknown."]
 
 
-def projection_body(
-    task, item, policy, scoped_numbers, observed, reports, now, priorities
-):
+def projection_body(task, item, policy, scoped_numbers, reports, now, priorities):
     number = task["number"]
     blocked_by = item.get("blocked_by")
     blockers = "unknown"
@@ -210,7 +208,6 @@ def projection_body(
         f"Source: Solo Empire Tasks API #{number}",
         f"Canonical status: {task['status']}",
         f"Canonical updated: {iso(timestamp(task['updated_at']))}",
-        f"Canonical observed: {iso(observed)}",
         f"Blocking tasks: {blockers}",
         "Paperclip shows a copy. Changes go through Solo Empire Tasks API.",
         *flow_lines(number, task["status"], reports, now),
@@ -224,7 +221,6 @@ def projection_body(
             "empire-task": str(number),
             "empire-task-uuid": task["id"],
             "empire-version": str(task["version"]),
-            "empire-observed-at": iso(observed),
         },
     }
 
@@ -334,7 +330,7 @@ def plan_projection(bundle, now, priorities):
             skipped.append({"task": number, "reason": reason})
             continue
         body = projection_body(
-            task, item, policy, scoped_numbers, observed, reports, now, priorities
+            task, item, policy, scoped_numbers, reports, now, priorities
         )
         if issue is None:
             if policy.get("project_id") not in projects:
@@ -342,6 +338,7 @@ def plan_projection(bundle, now, priorities):
                 skipped.append({"task": number, "reason": "project_unverified"})
                 continue
             body["projectId"] = policy["project_id"]
+            body["kvLabels"]["empire-observed-at"] = iso(observed)
             counts["missing"] += 1
             actions.append(
                 {
@@ -374,6 +371,7 @@ def plan_projection(bundle, now, priorities):
         if not changes:
             counts["unchanged"] += 1
             continue
+        changes["kvLabels"] = {**body["kvLabels"], "empire-observed-at": iso(observed)}
         counts["adopt" if "empire-task-uuid" not in labels else "drift"] += 1
         actions.append(
             {

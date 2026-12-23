@@ -77,12 +77,18 @@ task-scoped `get_task_flow` responses. Keep these inputs with the owner.
 - The collector looks up only approved task numbers, checks the returned UUIDs, and reads the
   corresponding issue labels and explicitly approved legacy issue IDs. It refuses incomplete
   pagination, incorrect company IDs and stale canonical snapshots. Absent flow evidence stays unknown.
-- The live CLI sends only GET requests. An isolated create primitive can be supplied an authorized
-  single-writer interface after the existing approval gate. It uses Paperclip's native create
-  idempotency key derived from company and task UUID, requires an unassigned Backlog card, and
-  checks the returned identity. It rejects existing-card PATCH requests: the pinned API's atomic
+- The live CLI sends only GET requests. After the existing approval gate, an authorized single
+  writer can call `apply_approved_backlog_task` for one task in the approved scope. It repeats
+  inspection before every attempt, including retries. It creates only a missing, unassigned
+  Backlog card in the verified company and project, and checks the returned identity. Paperclip's
+  native create idempotency key is derived from company and task UUID and retained for seven days.
+  The fresh identity lookup also catches a visible card after the key expires. The caller must
+  stop for owner reconciliation if a previous create remains uncertain beyond that window.
+  The helper rejects existing-card PATCH requests. The pinned API's atomic
   status precondition applies only to Backlog-to-Todo promotion and cannot also guard assignment.
   Do not enable card writes while the applicable single-writer and authorization checks are open.
+- The observation time on a card records the last projected change. Re-reading an unchanged task
+  does not produce a write solely to advance that timestamp.
 
 ## Install or update
 

@@ -14,7 +14,7 @@ from import_tasks import PRIORITY
 from task_projection import EXECUTION_FIELDS, iso, plan_projection
 from task_projection_live import (
     RejectRedirects,
-    apply_backlog_create,
+    apply_approved_backlog_task,
     live_inspection,
     tasks_lookup,
 )
@@ -199,6 +199,10 @@ class ProjectionTest(unittest.TestCase):
         self.assertEqual(self.card["kvLabels"]["unrelated"], "preserved")
         self.assertEqual(self.plan()["counts"]["unchanged"], 1)
         self.assertEqual(self.plan()["actions"], [])
+        self.bundle["canonical"]["as_of"] = iso(NOW + timedelta(seconds=5))
+        later = plan_projection(self.bundle, NOW + timedelta(seconds=5), PRIORITY)
+        self.assertEqual(later["counts"]["unchanged"], 1)
+        self.assertEqual(later["actions"], [])
 
     def test_missing_card_create_then_replay_uses_stable_uuid(self):
         self.bundle["scope"]["tasks"][0].pop("legacy_issue_id")
@@ -398,6 +402,17 @@ class LiveInspectionTest(unittest.TestCase):
         lookup.assert_called_once_with([NUMBER])
         return result
 
+    def apply(self, submit, number=NUMBER):
+        return apply_approved_backlog_task(
+            number,
+            self.scope,
+            Mock(return_value=self.bundle["canonical"]),
+            self.read_board,
+            lambda: NOW,
+            PRIORITY,
+            submit,
+        )
+
     def test_live_read_uses_exact_number_uuid_and_legacy_id(self):
         card = self.bundle["paperclip"]["issues"][0]
         card["identifier"] = "ABC-123"
@@ -454,10 +469,32 @@ class LiveInspectionTest(unittest.TestCase):
             )
 
     def test_status_patch_never_calls_a_writer(self):
-        (action,) = self.inspect()["actions"]
         submit = Mock()
         with self.assertRaisesRegex(ValueError, "atomic write guard"):
-            apply_backlog_create(action, COMPANY, submit)
+            self.apply(submit)
+        submit.assert_not_called()
+
+    def test_scope_and_current_state_are_checked_before_the_writer(self):
+        submit = Mock()
+        with self.assertRaisesRegex(ValueError, "outside approved scope"):
+            self.apply(submit, NUMBER + 1)
+        self.assertEqual(self.requests, [])
+        self.bundle["paperclip"]["issues"][0]["checkoutRunId"] = "fixture-active-run"
+        self.assertIsNone(self.apply(submit))
+        self.bundle["canonical"]["as_of"] = iso(NOW - timedelta(minutes=3))
+        with self.assertRaisesRegex(ValueError, "snapshot stale"):
+            self.apply(submit)
+        submit.assert_not_called()
+
+    def test_unverified_project_and_non_backlog_create_never_call_writer(self):
+        submit = Mock()
+        del self.scope["tasks"][0]["legacy_issue_id"]
+        self.bundle["paperclip"]["issues"].clear()
+        with self.assertRaisesRegex(ValueError, "unassigned backlog"):
+            self.apply(submit)
+        self.bundle["canonical"]["items"][0]["task"]["status"] = "todo"
+        self.scope["tasks"][0]["project_id"] = OTHER
+        self.assertIsNone(self.apply(submit))
         submit.assert_not_called()
 
     def test_same_create_request_results_in_one_card_and_second_read_has_no_action(
@@ -467,7 +504,6 @@ class LiveInspectionTest(unittest.TestCase):
         board = self.bundle["paperclip"]
         board["issues"].clear()
         self.bundle["canonical"]["items"][0]["task"]["status"] = "todo"
-        (action,) = self.inspect()["actions"]
         ledger = {}
 
         def submit(path, body):
@@ -481,11 +517,14 @@ class LiveInspectionTest(unittest.TestCase):
                     **dict.fromkeys(EXECUTION_FIELDS),
                 }
                 ledger[key] = row
-                board["issues"].append(row)
+                raise TimeoutError("fixture: reply lost before the card is visible")
             return ledger[key]
 
-        self.assertEqual(apply_backlog_create(action, COMPANY, submit), ISSUE)
-        self.assertEqual(apply_backlog_create(action, COMPANY, submit), ISSUE)
+        with self.assertRaises(TimeoutError):
+            self.apply(submit)
+        self.assertEqual(self.apply(submit), ISSUE)
+        board["issues"].extend(ledger.values())
+        self.assertIsNone(self.apply(submit))
         self.assertEqual(len(board["issues"]), 1)
         self.assertEqual(len(ledger), 1)
         self.assertEqual(self.inspect()["actions"], [])
@@ -504,7 +543,7 @@ class LiveInspectionTest(unittest.TestCase):
         }
         wrong["kvLabels"] = {"empire-task-uuid": OTHER}
         with self.assertRaisesRegex(ValueError, "owner reconciliation"):
-            apply_backlog_create(action, COMPANY, Mock(return_value=wrong))
+            self.apply(Mock(return_value=wrong))
 
 
 if __name__ == "__main__":
