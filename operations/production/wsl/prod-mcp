@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""MCP server for prod's social posting, so any Claude session can plan, send and
-follow posts on Instagram, a Facebook Page, YouTube and TikTok through prod-post.
+"""MCP server for prod, so an AI can start production jobs, follow them and look at the
+results, and plan, send and follow posts on Instagram, a Facebook Page, YouTube and TikTok.
 
 It speaks MCP over stdio (newline-delimited JSON-RPC 2.0), standard library only.
 Register it on the Mac once:
@@ -8,6 +8,12 @@ Register it on the Mac once:
   claude mcp add --scope user prod -- ssh -T -o BatchMode=yes wsl '~/.local/bin/prod-mcp'
 
 Tools:
+  prod_tools         every production tool
+  prod_factories     recipes that chain tools
+  prod_run           start one free tool or factory as a job (never a paid cloud call)
+  prod_status        the queue and the latest jobs, or one job's state and log
+  prod_result        a job's files, score and licence warnings, or one file (text, preview)
+  prod_cancel        stop a job that waits or runs
   prod_channels      which accounts are connected
   prod_jobs          social jobs that can be posted, with their files
   prod_post_plan     what a post would send where; nothing is sent; returns a plan_id
@@ -21,6 +27,8 @@ their explicit yes. Connecting an account (prod post auth ...) stays in a termin
 because the owner types the sign-in. Nothing secret passes through here.
 """
 
+import base64
+import fcntl
 import hashlib
 import json
 import os
@@ -28,11 +36,23 @@ import re
 import secrets
 import subprocess
 import sys
+import tempfile
 import time
 
 HOME = os.path.expanduser("~")
 POST_BIN = os.environ.get("PROD_POST_BIN", f"{HOME}/.local/bin/prod-post")
 VERSIONS_BIN = os.environ.get("PROD_VERSIONS_BIN", f"{HOME}/.local/bin/prod-versions")
+STATUS_BIN = os.environ.get("PROD_STATUS_BIN", f"{HOME}/.local/bin/prod-status")
+AI_BIN = os.environ.get("PROD_AI_BIN", f"{HOME}/.local/bin/prod-ai")
+SYSTEMCTL = os.environ.get("PROD_SYSTEMCTL", "systemctl")
+# the Mac's prod command, installed here by prod-install: prod_run starts jobs exactly as it does
+MAC_PROD = os.environ.get("PROD_MAC_SCRIPT", f"{HOME}/.local/share/prod/mac-prod")
+# stands in for ssh while that command runs, so its "ssh wsl <command>" runs here
+HERE_BIN = os.environ.get("PROD_HERE_BIN", f"{HOME}/.local/bin/prod-here")
+INBOX = os.path.expanduser(os.environ.get("PROD_ROOT", "~/art") + "/inbox")
+RUNS_TSV = os.environ.get("PROD_RUNS_TSV", f"{HOME}/.local/state/prod/runs.tsv")
+JOB_STATE = os.environ.get("PROD_JOB_STATE", f"{HOME}/.cache/prod/state")
+KEPT = os.environ.get("PROD_MCP_KEPT", f"{HOME}/.local/state/prod/mcp-replaced")
 RENDERS = os.path.expanduser(os.environ.get("PROD_ROOT", "~/art") + "/renders")
 PLANS = os.environ.get("PROD_MCP_STATE", f"{HOME}/.local/state/prod/mcp-plans")
 PLAN_TTL = 30 * 60
@@ -44,6 +64,11 @@ PLATFORMS = {"ig", "instagram", "fb", "facebook", "yt", "youtube", "tt", "tiktok
 PROTOCOL = "2025-06-18"
 
 INSTRUCTIONS = (
+    "Makes videos, pictures, sound, print and 3D on the owner's own machine. To make something: "
+    "pick a tool (prod_tools) or a factory (prod_factories), start it with prod_run, follow it "
+    "with prod_status, look at it with prod_result. prod_run never spends money; paid cloud "
+    "tools are started by the owner. Media files are pushed by the owner (prod push <project> "
+    "<files>); text files can be given to prod_run. Sharing a job with a client is the owner's call. "
     "Posts prod social jobs to Instagram, a Facebook Page, YouTube and TikTok. "
     "Publishing is the owner's call: call prod_post_plan, show the owner the whole plan "
     "(files, platforms, time, caption), and call prod_post_send only after the owner "
@@ -87,12 +112,73 @@ POST_ARGS = {
     "ai": {"type": "boolean", "description": "Label as AI-generated / altered content"},
 }
 
+RUN_ARGS = {
+    "project": {"type": "string", "description": "The folder of input files (prod push); a new "
+                "name is fine when only a prompt or files are given"},
+    "tool": {"type": "string", "description": "A name from prod_tools, e.g. gen, layout, captions, menu"},
+    "factory": {"type": "string", "description": "Instead of tool: a name from prod_factories"},
+    "prompt": {"type": "string", "description": "What to make, for gen, video, sfx (sound effects), "
+               "sketch and compose, and for tools with a PROMPT setting; Thai is fine"},
+    "settings": {"type": "object", "additionalProperties": {"type": ["string", "number", "boolean"]},
+                 "description": 'The tool\'s KEY=VALUE settings, e.g. {"ASPECT": "9:16", "COUNT": 2}'},
+    "files": {"type": "object", "additionalProperties": {"type": "string"},
+              "description": 'Text files to put into the project first, name -> text, e.g. '
+              '{"menu.txt": "..."} (.txt .md .csv .srt .vtt; one that is there is replaced)'},
+    "inputs": {"type": "array", "items": {"type": "string"},
+               "description": "For tts, burn, textcut and compose (lyrics): text files already in the project"},
+    "name": {"type": "string", "description": "Shot name of the job (default: the tool's name)"},
+    "when": {"type": "string", "description": "first (front of the queue), night (01:00-07:00) or HH:MM"},
+}
+
 TOOLS = [
+    {
+        "name": "prod_run",
+        "description": "Start one production tool or factory as a job on WSL and return its job "
+        "name; the job runs on by itself (seconds to an hour). Free tools only: nothing here "
+        "spends money, posts or shares. Each run makes a new version.",
+        "inputSchema": {"type": "object", "properties": RUN_ARGS, "required": ["project"]},
+        "annotations": {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False},
+    },
+    {
+        "name": "prod_status",
+        "description": "The queue and the 10 latest jobs; with job, whether it waits, runs, is "
+        "done or failed, and the end of its log.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"job": {"type": "string", "description": "project/shot, e.g. shop/layout"}},
+        },
+        "annotations": {"readOnlyHint": True},
+    },
+    {
+        "name": "prod_result",
+        "description": "What a job made: its files, its 0-100 score and licence warnings. With "
+        "file, that file: text as text, a picture or a video's last second as a small picture.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "job": {"type": "string", "description": "project/shot (latest) or project/shot/v002"},
+                "file": {"type": "string", "description": "A file name from the list"},
+            },
+            "required": ["job"],
+        },
+        "annotations": {"readOnlyHint": True},
+    },
+    {
+        "name": "prod_cancel",
+        "description": "Stop a job that waits or runs, whichever version runs now (check with "
+        "prod_status first): only one you started, or one the owner asked to stop.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"job": {"type": "string", "description": "As prod_run named it"}},
+            "required": ["job"],
+        },
+        "annotations": {"readOnlyHint": False, "destructiveHint": True},
+    },
     {
         "name": "prod_factories",
         "description": "The prod factories as JSON: recipes that chain tools into finished work "
-        "(short, repurpose, podcast, ad, demo, graphic, videoad, promo, poster, shop, brand, printable, motionad, gameasset), each step and its defaults. Run one from the Mac: "
-        "prod factory <name> <project>.",
+        "(short, repurpose, podcast, ad, demo, graphic, videoad, promo, poster, shop, brand, printable, motionad, gameasset), each step and its defaults. Run one with "
+        "prod_run (factory), or from the Mac: prod factory <name> <project>.",
         "inputSchema": {"type": "object", "properties": {}},
         "annotations": {"readOnlyHint": True},
     },
@@ -174,10 +260,11 @@ class Refused(Exception):
     pass
 
 
-def run(cmd, stdin=None):
+def run(cmd, stdin="", env=None):
     try:
         p = subprocess.run(
-            cmd, input=stdin, capture_output=True, text=True, timeout=TIMEOUT, check=False
+            cmd, input=stdin, capture_output=True, text=True, timeout=TIMEOUT, check=False,
+            env=env,
         )
     except FileNotFoundError:
         raise Refused(f"{cmd[0]} is not installed (prod update installs it)")
@@ -321,9 +408,428 @@ def post_id(a, required):
     return [pid]
 
 
+# ---------- making things: prod_run, prod_status, prod_result, prod_cancel ----------
+
+PROJECT_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,59}")
+JOB_RE = re.compile(rf"{PART}/{PART}")  # never a prod-* service of the system itself
+KEY_RE = re.compile(r"[A-Z][A-Z0-9_]*")
+TEXT_FILE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.(txt|md|csv|srt|vtt)")
+TEXT_MAX = 200_000
+READ_MAX = 20_000
+# prod commands beside "prod ai <tool>": the ones that take a prompt, and the ones that take files
+PROMPT_TOOLS = {"gen", "video", "sfx", "sketch", "compose"}
+INPUT_TOOLS = {"tts": (".txt",), "burn": (".srt", ".vtt"), "textcut": (".txt",), "compose": (".txt",)}
+OTHER_TOOLS = {"motion", "vector", "mockup", "layout", "print", "animate", "lora", "model3d", "rig", "social"}
+DIRECT_TOOLS = PROMPT_TOOLS | set(INPUT_TOOLS) | OTHER_TOOLS
+PAID_TOOLS = {"i2v", "lipsync", "talk", "lora-cloud"}
+# settings become environment variables of the job: none that change how a program starts,
+# where it looks, or whether it may spend
+KEY_DENY = {"TOOL", "PROJECT", "FACTORY", "LOCAL", "GPU", "ENV", "IFS", "PATH", "HOME", "SHELL", "USER",
+            "TMPDIR", "SHELLOPTS", "BASHOPTS", "PS4", "CDPATH", "GLOBIGNORE", "TXTFILES", "TEXTFILES",
+            "SUBFILES", "LYRICS"}
+KEY_DENY_START = ("PROD_", "LD_", "BASH_", "PYTHON", "PERL", "NODE_", "GIT_", "XDG_", "SSH_", "RSYNC_",
+                  "RCLONE_", "FAL_", "HF_", "AWS_", "INFISICAL_", "SYSTEMD_", "DBUS_", "FFREPORT")
+NO_SPEND = "CLOUD_MAX=0.0001"  # every fal.ai call costs more, so prod_cloud.py stops before it
+
+
+def ai_tools():
+    """The names prod ai takes, from the tool list (prod_tools.py), without the paid ones."""
+    code, out = run(["python3", TOOLS_PY, "--json"])
+    try:
+        rows = json.loads(out) if code == 0 else None
+    except json.JSONDecodeError:
+        rows = None
+    if not rows:
+        raise Refused("the tool list cannot be read (prod check shows what differs from main)")
+    names = {r["cmd"].split()[2] for r in rows if r["cmd"].startswith("prod ai ")}
+    return names - PAID_TOOLS - DIRECT_TOOLS
+
+
+def text_arg(a, key, pattern=None, what=""):
+    v = a.get(key)
+    if v is None or v == "":
+        return None
+    if not isinstance(v, str) or (pattern and not pattern.fullmatch(v)):
+        raise Refused(f"{key}: {what or 'text'}")
+    return v
+
+
+def setting_args(settings):
+    if not isinstance(settings, dict):
+        raise Refused('settings: an object like {"STYLE": "karaoke"}')
+    out = []
+    for k, v in settings.items():
+        if not KEY_RE.fullmatch(k) or k in KEY_DENY or k.startswith(KEY_DENY_START):
+            raise Refused(f"setting {k} is not allowed")
+        if "CLOUD" in k or k.endswith("_LOCAL"):
+            raise Refused(f"setting {k}: paid cloud work is started by the owner in a terminal")
+        if isinstance(v, bool):
+            v = "1" if v else "0"
+        if not isinstance(v, (str, int, float)):
+            raise Refused(f"setting {k}: text or a number")
+        v = str(v)
+        if re.search(r"[\n\r\0]", v):
+            raise Refused(f"setting {k}: no line breaks")
+        if re.match(r"\s*[/~]", v) or re.search(r"(^|[/,])\.\.(/|$)", v):
+            raise Refused(f"setting {k}: name a file of the project, not a path")
+        out.append(f"{k}={v}")
+    return out
+
+
+def check_files(files):
+    if not isinstance(files, dict):
+        raise Refused('files: an object like {"menu.txt": "the text"}')
+    total = 0
+    for name, text in files.items():
+        if not TEXT_FILE.fullmatch(name):
+            raise Refused(f"file {name}: letters, digits, . _ - and .txt, .md, .csv, .srt or .vtt")
+        if not isinstance(text, str):
+            raise Refused(f"file {name}: its text")
+        total += len(text.encode())
+    if total > TEXT_MAX:
+        raise Refused(f"files: {TEXT_MAX // 1000} KB of text at most")
+
+
+def live_units(pattern):
+    """prod jobs that wait or run, by systemd unit name (prod-<project>--<shot>.service)."""
+    _, out = run([SYSTEMCTL, "--user", "list-units", pattern, "--state=active,activating,deactivating",
+                  "--plain", "--no-legend", "--no-pager"])
+    return [ln.split()[0] for ln in out.splitlines() if ln.startswith("prod-")]
+
+
+def terminal_jobs():
+    """Jobs started in a terminal without --detach have no systemd unit, only prod-run's state file:
+    {job key: its PROJECT= settings}."""
+    out = {}
+    names = os.listdir(JOB_STATE) if os.path.isdir(JOB_STATE) else []
+    for key in names:
+        try:
+            with open(os.path.join(JOB_STATE, key), encoding="utf-8") as f:
+                pid = re.search(r"^pid=(\d+)$", f.read(), re.M)
+            if not pid:
+                continue
+            with open(f"/proc/{pid.group(1)}/cmdline", "rb") as f:
+                words = f.read().decode(errors="replace").split("\0")
+        except OSError:
+            continue  # ended meanwhile
+        if not any(w.endswith(("prod-run", "art-render")) for w in words):
+            continue  # another program got the number of a job that was killed
+        out[key] = {w[len("PROJECT="):] for w in words if w.startswith("PROJECT=")}
+    return out
+
+
+def check_free(project, files, job):
+    """A waiting job reads its files when it starts: they must not change under it."""
+    terminal = terminal_jobs()
+    if live_units(unit_of(job)) or job.replace("/", "--") in terminal:
+        raise Refused(f"{job} already waits or runs: wait for it, cancel it, or give another name")
+    folder = os.path.join(INBOX, project)
+    changed = []
+    for name, text in files.items():
+        path = os.path.join(folder, name)
+        if os.path.exists(path):
+            with open(path, "rb") as f:
+                if f.read() == text.encode():
+                    continue
+        changed.append(name)  # a new file counts too: some tools read every .txt of the project
+    mine = f"{job.split('/')[0]}--"
+    busy = changed and (
+        any(reads_project(u, project) for u in live_units("prod-*.service"))
+        or any(k.startswith(mine) or project in p for k, p in terminal.items())
+    )
+    if busy:
+        raise Refused(f"{', '.join(changed)} may be read by a job of {project} that waits or runs: "
+                      "wait for it, or use another file name")
+
+
+def reads_project(unit, project):
+    """By the job's name, or by a PROJECT= setting (a prompt that holds the word counts too: better
+    to wait once too often)."""
+    if unit.startswith(f"prod-{project.lower().replace('_', '-')}--"):
+        return True
+    _, line = run([SYSTEMCTL, "--user", "show", unit, "-p", "ExecStart", "--value"])
+    return project in re.findall(r"\bPROJECT=([A-Za-z0-9._-]+)", line)
+
+
+def unit_of(job):
+    return "prod-" + job.replace("/", "--") + ".service"
+
+
+def write_files(project, files):
+    """Text files into the project's folder; a file that was there with other text is kept aside."""
+    if not files:
+        return
+    folder = os.path.join(INBOX, project)
+    os.makedirs(folder, exist_ok=True)
+    for name, text in files.items():
+        path = os.path.join(folder, name)
+        data = text.encode()
+        if os.path.exists(path):
+            with open(path, "rb") as f:
+                old = f.read()
+            if old == data:
+                continue
+            keep = os.path.join(KEPT, project)
+            os.makedirs(keep, mode=0o700, exist_ok=True)
+            with open(os.path.join(keep, f"{time.time_ns()}-{name}"), "wb") as f:
+                f.write(old)
+        fd, tmp = tempfile.mkstemp(dir=folder, prefix=".mcp-")
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+
+
+def run_argv(a):
+    """The prod command line for prod_run's arguments: (argv, files to write first, job name)."""
+    unknown = set(a) - set(RUN_ARGS)
+    if unknown:
+        raise Refused(f"unknown arguments: {', '.join(sorted(unknown))}")
+    project = text_arg(a, "project", PROJECT_RE, "letters, digits, . _ - only")
+    if not project:
+        raise Refused("project is needed")
+    tool = text_arg(a, "tool", re.compile(PART), "a name from prod_tools")
+    factory = text_arg(a, "factory", re.compile(PART), "a name from prod_factories")
+    if bool(tool) == bool(factory):
+        raise Refused("give tool or factory, one of them")
+    prompt = text_arg(a, "prompt")
+    name = text_arg(a, "name", re.compile(PART), "the shot: small letters, digits, . _ -")
+    if name and (".." in name or re.fullmatch(r"v\d+", name)):
+        raise Refused("name: no '..', and not a version number like v002")
+    when = text_arg(a, "when", re.compile(r"first|night|([01]?\d|2[0-3]):[0-5]\d"), "first, night or HH:MM")
+    files = a.get("files") or {}
+    check_files(files)
+    inputs = a.get("inputs") or []
+    if not isinstance(inputs, list) or not all(
+        isinstance(n, str) and TEXT_FILE.fullmatch(n) for n in inputs
+    ):
+        raise Refused('inputs: names of text files in the project, like ["script.txt"]')
+    settings = setting_args(a.get("settings") or {})
+    slug = project.lower().replace("_", "-")
+
+    if tool in PAID_TOOLS:
+        raise Refused(f"{tool} costs money: the owner starts it in a terminal (prod tools {tool})")
+    if tool and tool not in DIRECT_TOOLS and tool not in ai_tools():
+        raise Refused(f"no tool {tool} here (prod_tools lists them; run, fetch and voice stay in a terminal)")
+    if prompt:
+        prompt = " ".join(prompt.split())
+        if tool in PROMPT_TOOLS:
+            if re.match(r"-|[A-Z][A-Z0-9_]*=", prompt) or prompt.endswith(".txt"):
+                raise Refused("prompt: plain words (not a setting, an option or a file name)")
+        else:
+            settings += setting_args({"PROMPT": prompt})
+    if inputs and tool not in INPUT_TOOLS:
+        raise Refused("inputs are for tts, burn, textcut and compose; other tools read the whole project")
+    if tool in INPUT_TOOLS:
+        ends = INPUT_TOOLS[tool]
+        inputs = inputs or [n for n in files if n.endswith(ends)]
+        if any(not n.endswith(ends) for n in inputs):
+            raise Refused(f"{tool} takes {' or '.join(ends)} files")
+        if not inputs and tool != "compose":
+            raise Refused(f"{tool} needs a text file: give files (new text) or inputs (names in the project)")
+        if tool == "compose" and len(inputs) > 1:
+            raise Refused("compose takes one lyrics file")
+    if name and tool in PROMPT_TOOLS | set(INPUT_TOOLS) | {"lora"}:
+        raise Refused(f"{tool} names its own job ({slug}/{tool}): leave name out")
+
+    if factory:
+        code, out = run(["python3", FACTORY_PY, "--json"])
+        if code != 0 or factory not in [f["name"] for f in json.loads(out)]:
+            raise Refused(f"no factory {factory} (prod_factories lists them)")
+        argv = ["factory", factory, project]
+    elif tool in DIRECT_TOOLS:
+        argv = [tool, project]
+    else:
+        argv = ["ai", tool, project]
+    if tool in PROMPT_TOOLS:
+        if prompt:
+            argv.append(prompt)
+        elif tool not in ("gen", "video"):  # these two also read prompts from the project's .txt files
+            raise Refused(f"{tool} needs a prompt")
+    job = f"{slug}/{name or tool or factory}"
+    if name:
+        argv.append(job)
+    argv += [os.path.join(INBOX, project, n) for n in inputs]
+    argv += [*settings, NO_SPEND]
+    if when:
+        argv += ["--at", when] if ":" in when else [f"--{when}"]
+    return argv, files, project, job
+
+
+def tool_run(a):
+    argv, files, project, job = run_argv(a)
+    if not os.path.isfile(MAC_PROD) or not os.access(HERE_BIN, os.X_OK):
+        raise Refused("the prod command is not installed on WSL: prod update installs it")
+    os.makedirs(PLANS, mode=0o700, exist_ok=True)
+    with open(os.path.join(PLANS, "run.lock"), "w") as lock:  # one start at a time, over all sessions
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        check_free(project, files, job)
+        write_files(project, files)
+        code, out = start(argv)
+    if code != 0:
+        return out or "prod did not start the job", True
+    return f"{out}\n\njob: {job}\nFollow it with prod_status, then prod_result.".strip(), False
+
+
+def start(argv):
+    """The Mac's prod with these arguments, run here."""
+    with tempfile.TemporaryDirectory(prefix="prod-mcp-") as tmp:
+        shim = os.path.join(tmp, "ssh")
+        os.symlink(HERE_BIN, shim)
+        env = {**os.environ, "PATH": f"{tmp}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+               "PROD_HOST": "wsl", "RSYNC_RSH": shim}
+        return run(["bash", MAC_PROD, *argv], stdin="", env=env)
+
+
+def last_run(rel):
+    """How a version ended, from prod-run's own list: 'done in 12s', 'failed (exit 1)' or None."""
+    try:
+        with open(RUNS_TSV, encoding="utf-8") as f:
+            rows = [r.rstrip("\n").split("\t") for r in f]
+    except FileNotFoundError:
+        return None
+    for r in reversed(rows):
+        if len(r) >= 6 and r[1] == rel:
+            ends = {"0": f"done in {r[3]}s", "143": "stopped (cancelled)"}
+            return ends.get(r[5], f"failed (exit {r[5]})")
+    return None
+
+
+def job_arg(a):
+    job = text_arg(a, "job")
+    if not job:
+        raise Refused("job is needed, like shop/layout")
+    job = job.strip()
+    if "/" not in job or not SHORT_JOB.match(job) or ".." in job:
+        raise Refused("job: project/shot, project/shot/v002 or YYYY-MM-DD/name")
+    return job
+
+
+def tool_status(a):
+    if not a.get("job"):
+        code, out = run([STATUS_BIN])
+        code2, latest = run([VERSIONS_BIN, "--latest", "10"])
+        if code2 != 0:
+            return f"{out}\n\nlatest jobs: cannot be read: {latest}", True
+        lines = [f"{j}  {last_run(j) or 'running or stopped'}" for j in latest.splitlines() if j.strip()]
+        return f"{out}\n\nlatest jobs:\n" + ("\n".join(lines) or "none"), code != 0
+    job = job_arg(a)
+    base = re.sub(r"/v\d{3,}$", "", job)
+    dated = re.match(r"\d{4}-\d{2}-\d{2}/", base)
+    unit = unit_of(base.split("/")[1] if dated else base)
+    code, rel = run([VERSIONS_BIN, "--resolve", job])
+    rel = rel.splitlines()[-1].strip() if code == 0 and rel else None
+    _, newest = run([VERSIONS_BIN, "--resolve", base])
+    live = bool(live_units(unit)) and (job == base or rel == newest.splitlines()[-1].strip())
+    ended = last_run(rel) if rel else None
+    lines = []
+    if live:
+        lines.append(f"{base}: waiting or running")
+        _, queue = run([STATUS_BIN])
+        lines += [ln for ln in queue.splitlines() if ln.split(" ")[0] == base]
+    if rel and (ended or not live):
+        lines.append(f"{rel}: {ended or 'no end recorded (stopped, or made before the list)'}")
+    if not lines:
+        raise Refused(f"no job {job}")
+    log = "" if live and ended else job_log(rel, 25)  # ended and live: the next version has not begun
+    if not log and live:
+        _, log = run(["journalctl", "--user", "-t", unit[: -len(".service")], "--no-pager", "-o", "cat", "-n", "10"])
+    return "\n".join(lines) + "\n\nlog:\n" + (log or "(empty)"), False
+
+
+def job_log(rel, n):
+    """The end of a version's own log."""
+    path = os.path.join(RENDERS, rel or "", "_job.log")
+    if not rel or not os.path.isfile(path):
+        return ""
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return "\n".join(f.read().splitlines()[-n:])
+
+
+def tool_result(a):
+    rel = resolve_any(job_arg(a))
+    root = os.path.realpath(os.path.join(RENDERS, rel))
+    name = text_arg(a, "file")
+    if name:
+        path = os.path.realpath(os.path.join(root, name))
+        if not path.startswith(root + os.sep) or not os.path.isfile(path):
+            raise Refused(f"no file {name} in {rel} (prod_result without file lists them)")
+        return show_file(path)
+    files = []
+    for d, dirs, names in os.walk(root):
+        dirs[:] = sorted(x for x in dirs if x not in ("frames", "_frames"))
+        for n in sorted(names):
+            if not n.startswith("_"):
+                p = os.path.join(d, n)
+                files.append(f"  {os.path.relpath(p, root)}  {os.path.getsize(p) / 1e6:.1f} MB")
+    out = [f"{rel}: {last_run(rel) or 'not finished, or no end recorded'}", *files[:100]]
+    if len(files) > 100:
+        out.append(f"  ... and {len(files) - 100} more")
+    if (last_run(rel) or "").startswith("failed"):
+        out += ["", "log:", job_log(rel, 15)]
+    score = os.path.join(root, "_score.txt")
+    if os.path.isfile(score):
+        with open(score, encoding="utf-8", errors="replace") as f:
+            out += ["", "score:", f.read(3000).strip()]
+    code, rights = run([AI_BIN, "rights", rel])
+    if code == 0:
+        warn = [ln.strip() for ln in rights.splitlines() if "!" in ln]
+        if warn:
+            out += ["", "check before paid work:", *warn]
+    out += ["", f"On the Mac: prod pull {rel}"]
+    return "\n".join(out), False
+
+
+def resolve_any(job):
+    code, out = run([VERSIONS_BIN, "--resolve", job])
+    if code != 0 or not out:
+        raise Refused(out or f"no job {job} on WSL")
+    return out.splitlines()[-1].strip()
+
+
+def show_file(path):
+    """A text file as text; a picture, or a frame of a video, as a small JPEG."""
+    ext = os.path.splitext(path)[1].lower()
+    if ext in (".txt", ".md", ".csv", ".srt", ".vtt", ".json"):
+        with open(path, encoding="utf-8", errors="replace") as f:
+            text = f.read(READ_MAX + 1)
+        return text[:READ_MAX] + ("\n... (cut)" if len(text) > READ_MAX else ""), False
+    if ext not in (".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".mov"):
+        raise Refused(f"no preview of {ext or 'this'} files: prod pull brings it to the Mac")
+    seek = ["-sseof", "-1"] if ext in (".mp4", ".mov") else []
+    cmd = ["-frames:v", "1", "-vf", "scale='min(960,iw)':'min(960,ih)':force_original_aspect_ratio=decrease",
+           "-f", "image2", "-c:v", "mjpeg", "-q:v", "5", "-"]
+    for start in ([seek, []] if seek else [[]]):
+        p = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", *start, "-i", path, *cmd],
+                           capture_output=True, stdin=subprocess.DEVNULL, timeout=60, check=False)
+        if p.returncode == 0 and p.stdout:
+            return [{"type": "image", "mimeType": "image/jpeg",
+                     "data": base64.b64encode(p.stdout).decode()}], False
+    raise Refused("the file could not be read as a picture")
+
+
+def tool_cancel(a):
+    job = text_arg(a, "job", JOB_RE, "the job name prod_run gave, like shop/layout")
+    if not job:
+        raise Refused("job is needed")
+    unit = unit_of(job)
+    if not live_units(unit):
+        raise Refused(f"{job} is not waiting or running")
+    code, out = run([SYSTEMCTL, "--user", "stop", unit])
+    return out or f"stopped {job}", code != 0
+
+
 def call_tool(name, a):
     if not isinstance(a, dict):
         raise Refused("arguments must be an object")
+    if name == "prod_run":
+        return tool_run(a)
+    if name == "prod_status":
+        return tool_status(a)
+    if name == "prod_result":
+        return tool_result(a)
+    if name == "prod_cancel":
+        return tool_cancel(a)
     if name == "prod_factories":
         code, out = run(["python3", FACTORY_PY, "--json"])
         return out, code != 0
@@ -366,7 +872,7 @@ def handle(msg):
         result = {
             "protocolVersion": asked,
             "capabilities": {"tools": {"listChanged": False}},
-            "serverInfo": {"name": "prod", "version": "1.0.0"},
+            "serverInfo": {"name": "prod", "version": "1.1.0"},
             "instructions": INSTRUCTIONS,
         }
     elif method == "ping":
@@ -379,7 +885,10 @@ def handle(msg):
             text, err = call_tool(p.get("name"), p.get("arguments") or {})
         except Refused as e:
             text, err = str(e), True
-        result = {"content": [{"type": "text", "text": text or "(no output)"}], "isError": err}
+        except (OSError, ValueError, subprocess.SubprocessError) as e:  # a bad call must not end the server
+            text, err = f"{type(e).__name__}: {e}", True
+        content = text if isinstance(text, list) else [{"type": "text", "text": text or "(no output)"}]
+        result = {"content": content, "isError": err}
     else:
         return {"jsonrpc": "2.0", "id": mid,
                 "error": {"code": -32601, "message": f"no method {method}"}}

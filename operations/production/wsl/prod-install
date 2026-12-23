@@ -14,6 +14,7 @@ Installs as the README's Install section does:
   wsl/*.py, wsl/gallery.html  ~/.local/share/prod/             644 (not *_test.py)
   wsl/mockups/*               ~/.local/share/prod/mockups/     644
   wsl/jobs/*.sh               ~/.local/share/prod/jobs/        755
+  mac/prod                    ~/.local/share/prod/mac-prod     644 (prod-mcp starts jobs with it)
   wsl/systemd/*               ~/.config/systemd/user/          644 (then daemon-reload)
 
 Replaced files go to ~/.local/state/prod/install-backup-<time>/ first. It
@@ -55,6 +56,8 @@ def target(rel):
     """Where a repository file is installed, and its mode; None: not installed."""
     p = pathlib.PurePosixPath(rel)
     parts = p.parts
+    if rel == "mac/prod":
+        return SHARE / "mac-prod", 0o644
     if parts[0] != "wsl" or "__pycache__" in parts:
         return None
     if len(parts) == 2:
@@ -92,7 +95,7 @@ def main(argv):
     commit = git("log", "-1", "--format=%h %cs %s", REF).strip()
     files = [
         ln.split("\t", 1)[1]
-        for ln in git("ls-tree", "-r", REF, "--", f"{BASE}/wsl").splitlines()
+        for ln in git("ls-tree", "-r", REF, "--", f"{BASE}/wsl", f"{BASE}/mac/prod").splitlines()
     ]
     same, differ, missing = [], [], []
     plan = []
