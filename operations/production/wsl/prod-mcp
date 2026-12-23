@@ -47,6 +47,8 @@ AI_BIN = os.environ.get("PROD_AI_BIN", f"{HOME}/.local/bin/prod-ai")
 SYSTEMCTL = os.environ.get("PROD_SYSTEMCTL", "systemctl")
 # the Mac's prod command, installed here by prod-install: prod_run starts jobs exactly as it does
 MAC_PROD = os.environ.get("PROD_MAC_SCRIPT", f"{HOME}/.local/share/prod/mac-prod")
+# stands in for ssh while that command runs, so its "ssh wsl <command>" runs here
+HERE_BIN = os.environ.get("PROD_HERE_BIN", f"{HOME}/.local/bin/prod-here")
 INBOX = os.path.expanduser(os.environ.get("PROD_ROOT", "~/art") + "/inbox")
 RUNS_TSV = os.environ.get("PROD_RUNS_TSV", f"{HOME}/.local/state/prod/runs.tsv")
 KEPT = os.environ.get("PROD_MCP_KEPT", f"{HOME}/.local/state/prod/mcp-replaced")
@@ -427,12 +429,6 @@ KEY_DENY = {"TOOL", "PROJECT", "FACTORY", "LOCAL", "GPU", "ENV", "IFS", "PATH", 
 KEY_DENY_START = ("PROD_", "LD_", "BASH_", "PYTHON", "PERL", "NODE_", "GIT_", "XDG_", "SSH_", "RSYNC_",
                   "RCLONE_", "FAL_", "HF_", "AWS_", "INFISICAL_", "SYSTEMD_", "DBUS_", "FFREPORT")
 NO_SPEND = "CLOUD_MAX=0.0001"  # every fal.ai call costs more, so prod_cloud.py stops before it
-SSH_SHIM = """#!/usr/bin/env bash
-# prod-mcp runs the Mac's prod on WSL: "ssh <host> <command>" runs the command here.
-while [[ "${1:-}" == -* ]]; do shift; done
-shift
-cd "$HOME" && exec bash -c "$*"
-"""
 
 
 def ai_tools():
@@ -635,7 +631,7 @@ def run_argv(a):
 
 def tool_run(a):
     argv, files, project, job = run_argv(a)
-    if not os.path.isfile(MAC_PROD):
+    if not os.path.isfile(MAC_PROD) or not os.access(HERE_BIN, os.X_OK):
         raise Refused("the prod command is not installed on WSL: prod update installs it")
     os.makedirs(PLANS, mode=0o700, exist_ok=True)
     with open(os.path.join(PLANS, "run.lock"), "w") as lock:  # one start at a time, over all sessions
@@ -652,9 +648,7 @@ def start(argv):
     """The Mac's prod with these arguments, run here."""
     with tempfile.TemporaryDirectory(prefix="prod-mcp-") as tmp:
         shim = os.path.join(tmp, "ssh")
-        with open(shim, "w") as f:
-            f.write(SSH_SHIM)
-        os.chmod(shim, 0o700)
+        os.symlink(HERE_BIN, shim)
         env = {**os.environ, "PATH": f"{tmp}:{os.environ.get('PATH', '/usr/bin:/bin')}",
                "PROD_HOST": "wsl", "RSYNC_RSH": shim}
         return run(["bash", MAC_PROD, *argv], stdin="", env=env)

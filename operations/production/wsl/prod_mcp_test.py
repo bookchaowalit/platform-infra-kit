@@ -65,6 +65,7 @@ class Base(unittest.TestCase):
             "PROD_TOOLS_PY": str(SERVER.parent / "prod_tools.py"),
             "PROD_FACTORY_PY": str(SERVER.parent / "prod_factory.py"),
             "PROD_MAC_SCRIPT": str(SERVER.parent.parent / "mac/prod"),
+            "PROD_HERE_BIN": str(SERVER.parent / "prod-here"),
             "PROD_RUNS_TSV": str(t / "runs.tsv"),
             "PROD_MCP_KEPT": str(t / "kept"),
             "PROD_STATUS_BIN": str(t / "prod-status"),
