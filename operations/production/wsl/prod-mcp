@@ -499,7 +499,7 @@ def live_units(pattern):
 
 def terminal_jobs():
     """Jobs started in a terminal without --detach have no systemd unit, only prod-run's state file:
-    {job key: its PROJECT= setting, or None}."""
+    {job key: its PROJECT= settings}."""
     out = {}
     names = os.listdir(JOB_STATE) if os.path.isdir(JOB_STATE) else []
     for key in names:
@@ -512,7 +512,9 @@ def terminal_jobs():
                 words = f.read().decode(errors="replace").split("\0")
         except OSError:
             continue  # ended meanwhile
-        out[key] = next((w[len("PROJECT="):] for w in words if w.startswith("PROJECT=")), None)
+        if not any(w.endswith("prod-run") for w in words):
+            continue  # another program got the number of a job that was killed
+        out[key] = {w[len("PROJECT="):] for w in words if w.startswith("PROJECT=")}
     return out
 
 
@@ -533,7 +535,7 @@ def check_free(project, files, job):
     mine = f"{job.split('/')[0]}--"
     busy = changed and (
         any(reads_project(u, project) for u in live_units("prod-*.service"))
-        or any(k.startswith(mine) or p == project for k, p in terminal.items())
+        or any(k.startswith(mine) or project in p for k, p in terminal.items())
     )
     if busy:
         raise Refused(f"{', '.join(changed)} may be read by a job of {project} that waits or runs: "
@@ -541,12 +543,12 @@ def check_free(project, files, job):
 
 
 def reads_project(unit, project):
-    """By the job's name, or by its PROJECT= setting (the first one: a prompt may hold the word)."""
+    """By the job's name, or by a PROJECT= setting (a prompt that holds the word counts too: better
+    to wait once too often)."""
     if unit.startswith(f"prod-{project.lower().replace('_', '-')}--"):
         return True
     _, line = run([SYSTEMCTL, "--user", "show", unit, "-p", "ExecStart", "--value"])
-    m = re.search(r" PROJECT=([A-Za-z0-9._-]+)", line)
-    return bool(m) and m.group(1) == project
+    return project in re.findall(r"\bPROJECT=([A-Za-z0-9._-]+)", line)
 
 
 def unit_of(job):

@@ -494,7 +494,9 @@ class Making(Base):
     def test_job_started_in_a_terminal_counts(self):
         state = self.home / "state"
         state.mkdir()
-        p = subprocess.Popen(["sh", "-c", "sleep 30; :", "x", "PROJECT=cafe"])
+        p = subprocess.Popen(
+            ["sh", "-c", "sleep 5; :", "prod-run", "PROJECT=old", "PROJECT=cafe"]
+        )
         self.addCleanup(p.wait)
         self.addCleanup(p.kill)
         for key, args in (
@@ -506,7 +508,7 @@ class Making(Base):
             self.assertTrue(self.call("prod_run", **args)[1], key)
             self.assertFalse((self.home / "art/inbox/cafe").exists())
             (state / key).unlink()
-        (state / "cafe--gen").write_text("pid=999999999\n")
+        (state / "cafe--gen").write_text(f"pid={os.getpid()}\n")  # not a prod-run
         text, err = self.call("prod_run", project="cafe", tool="gen", prompt="x")
         self.assertFalse(err, text)
 
