@@ -643,7 +643,7 @@ def sale_check(f):
 
 def twins(body):
     """Ledger rows of the same day and amount."""
-    return [r for r in sales(body["revenue_date"])
+    return [r for r in baht_sales(sales(body["revenue_date"]))
             if r["day"] == body["revenue_date"] and float(r["amount"]) == body["amount"]]
 
 
@@ -669,9 +669,11 @@ def sale_confirm(sale, problem=""):
 def sale_save(pid):
     sale, seen = take_plan(pid, "sale")
     try:
-        if any(r["id"] not in seen for r in twins(sale[0])):  # e.g. saved in another tab
+        with S.saving:
+            new = any(r["id"] not in seen for r in twins(sale[0]))  # e.g. saved in another tab
+            out = None if new else ledger("POST", "/revenue", sale[0])
+        if new:
             return sale_confirm(sale, "มียอดเท่ากันเพิ่งถูกบันทึก ดูก่อนว่าเป็นรายการเดียวกันหรือไม่")
-        out = ledger("POST", "/revenue", sale[0])
     except Fail as e:
         return sale_confirm(sale, f"{e} กดยืนยันซ้ำได้ รายการนี้จะไม่ถูกบันทึกสองครั้ง")
     sale_tag(out["revenue"]["id"], sale[1], sale[2])
@@ -889,6 +891,7 @@ class State:
         self.syncing = False
         self.last = time.time()
         self.lock = threading.Lock()
+        self.saving = threading.Lock()  # one sale at a time: check, then write
 
 
 S = None

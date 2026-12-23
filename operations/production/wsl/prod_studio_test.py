@@ -267,6 +267,21 @@ class Posts(Base):
         self.assertEqual(states, ["failed", "published", "published"])
         self.assertEqual(sent, ["66", None])
 
+    def test_an_older_sign_in_kept_only_the_name(self):
+        pp, sent = self.m.pp, []
+        pp.SEND = {"tiktok": lambda t, p: sent.append(t["account"])}
+        pp.write_post, pp.audit = lambda p: None, lambda *a, **k: None
+        pp.save("tiktok-token.json", {"id": "o1", "name": "@me"})
+        for was in ("@me", "o1", "@other", "o2"):
+            t = {
+                "platform": "tiktok",
+                "state": "queued",
+                "path": "a.mp4",
+                "account": was,
+            }
+            pp.send_post({"id": "1", "job": "j", "targets": [t]}, alert=False)
+        self.assertEqual(sent, ["@me", "o1"])
+
     def test_jobs_with_any_name_are_offered(self):
         root = pathlib.Path(self.tmp.name, "art/renders")
         for d, name in (
