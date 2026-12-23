@@ -611,6 +611,9 @@
 #   prod connect                           a page in the browser to connect Instagram + a
 #                                          Facebook Page, YouTube and TikTok with buttons
 #                                          (app keys typed into the page; Ctrl-C to stop)
+#   prod studio                            one page for social media: plan and schedule posts,
+#                                          ads (Meta, others by hand), sales per channel and
+#                                          how it all did (Ctrl-C to stop)
 # Transfers go over SSH (alias wsl); no cloud keys are kept on the Mac.
 set -euo pipefail
 HOST="${PROD_HOST:-wsl}"
@@ -1614,6 +1617,20 @@ v=\$(printf 'v%03d' \$((10#\$n + 1))); cp -a \"\$HOME/art/renders/$src\" \"\$b/\
         fi
       done ) &
     ssh -t -o ExitOnForwardFailure=yes "${fwd[@]}" "$HOST" "~/.local/bin/prod-connect $key" ;;
+  studio)
+    if lsof -nP -iTCP:8768 -sTCP:LISTEN >/dev/null 2>&1; then
+      echo "port 8768 is busy on this Mac (another prod studio?)" >&2; exit 1
+    fi
+    key="$(openssl rand -hex 24)"
+    # through a file, not an argument, which every user of that machine could read
+    printf '%s' "$key" | ssh "$HOST" 'umask 077; mkdir -p ~/.local/state/prod; cat > ~/.local/state/prod/studio.key'
+    ( for _ in $(seq 1 30); do
+        sleep 1
+        if curl -s -o /dev/null "http://localhost:8768/x"; then
+          open "http://studio.localhost:8768/?k=$key"; exit 0
+        fi
+      done ) &
+    ssh -t -o ExitOnForwardFailure=yes -L 8768:127.0.0.1:8768 "$HOST" "~/.local/bin/prod-studio" ;;
   factory)
     fac="${1:-}"
     if [ "$fac" = list ] || [ -z "$fac" ]; then

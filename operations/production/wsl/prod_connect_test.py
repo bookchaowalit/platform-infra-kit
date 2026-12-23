@@ -206,6 +206,7 @@ class SignIn(Base):
         self.assertIn("เชื่อมต่อแล้ว", body)
         saved = self.m.pp.load("tiktok-token.json")
         self.assertEqual((saved["name"], saved["username"]), ("@Book", ""))
+        self.assertEqual(self.m.pp.account("tiktok"), "o")  # the id, not the name
 
     def test_disconnect_keeps_the_old_file(self):
         self.m.pp.save(
