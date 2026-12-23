@@ -6,9 +6,12 @@ import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import Mock, patch
+from urllib.parse import parse_qs, urlsplit
 
 from import_tasks import PRIORITY
 from task_projection import EXECUTION_FIELDS, iso, plan_projection
+from task_projection_live import apply_backlog_create, live_inspection, tasks_lookup
 
 
 COMPANY = "10000000-0000-4000-8000-000000000001"
@@ -357,6 +360,135 @@ class ProjectionTest(unittest.TestCase):
                 check=True,
             )
             self.assertIn("would copy 0 tasks", run.stdout)
+
+
+class LiveInspectionTest(unittest.TestCase):
+    def setUp(self):
+        self.bundle = fixture()
+        self.scope = self.bundle["scope"]
+        self.root = f"/api/companies/{COMPANY}"
+        self.requests = []
+        self.expect = {"x-paperclip-has-more": "false"}
+
+    def read_board(self, route):
+        self.requests.append(route)
+        path = urlsplit(route).path
+        board = self.bundle["paperclip"]
+        if path == f"{self.root}/projects":
+            return board["projects"], {}
+        if path == f"/api/issues/{ISSUE}":
+            return board["issues"][0], {}
+        self.assertEqual(path, f"{self.root}/issues")
+        key, match = parse_qs(urlsplit(route).query)["kvLabel"][0].split("=")
+        return [
+            row for row in board["issues"] if row["kvLabels"].get(key) == match
+        ], self.expect
+
+    def inspect(self):
+        lookup = Mock(return_value=self.bundle["canonical"])
+        result = live_inspection(
+            self.scope, lookup, self.read_board, lambda: NOW, PRIORITY
+        )
+        lookup.assert_called_once_with([NUMBER])
+        return result
+
+    def test_live_read_uses_exact_number_uuid_and_legacy_id(self):
+        card = self.bundle["paperclip"]["issues"][0]
+        card["identifier"] = "ABC-123"
+        result = self.inspect()
+        self.assertEqual(
+            result["board_issues"], [{"issue": "ABC-123", "status": "backlog"}]
+        )
+        (action,) = result["actions"]
+        self.assertEqual(
+            (action["method"], action["body"]["status"]), ("PATCH", "blocked")
+        )
+        self.assertTrue(any("empire-task%3D" in path for path in self.requests))
+        self.assertTrue(any("empire-task-uuid%3D" in path for path in self.requests))
+        self.assertIn(f"/api/issues/{ISSUE}", self.requests)
+
+    def test_live_read_never_fetches_out_of_scope_card(self):
+        self.bundle["canonical"]["items"][0]["task"]["tags"] = ["client"]
+        result = self.inspect()
+        self.assertEqual(self.requests, [f"{self.root}/projects"])
+        self.assertEqual(result["counts"]["excluded"], 1)
+
+    def test_live_read_requires_complete_pages_and_task_lookup(self):
+        self.expect = {"x-paperclip-has-more": "true"}
+        with self.assertRaisesRegex(ValueError, "cursor did not advance"):
+            self.inspect()
+        self.bundle["canonical"]["items"].clear()
+        with self.assertRaisesRegex(ValueError, "lookup did not account"):
+            self.inspect()
+
+    def test_tasks_reader_uses_get_and_does_not_follow_or_print_redirect(self):
+        with patch("task_projection_live.http.client.HTTPSConnection") as factory:
+            conn = factory.return_value
+            conn.getresponse.return_value.status = 302
+            with self.assertRaisesRegex(ValueError, r"^GET returned HTTP 302$"):
+                tasks_lookup([NUMBER, NUMBER + 1], "fixture-credential")
+            args = conn.request.call_args.args
+            self.assertEqual(args[0], "GET")
+            self.assertEqual(
+                parse_qs(urlsplit(args[1]).query),
+                {"numbers": [str(NUMBER), str(NUMBER + 1)]},
+            )
+            conn.request.assert_called_once()
+            conn.getresponse.return_value.read.assert_not_called()
+            conn.close.assert_called_once()
+
+    def test_status_patch_never_calls_a_writer(self):
+        (action,) = self.inspect()["actions"]
+        submit = Mock()
+        with self.assertRaisesRegex(ValueError, "atomic write guard"):
+            apply_backlog_create(action, COMPANY, submit)
+        submit.assert_not_called()
+
+    def test_same_create_request_results_in_one_card_and_second_read_has_no_action(
+        self,
+    ):
+        del self.scope["tasks"][0]["legacy_issue_id"]
+        board = self.bundle["paperclip"]
+        board["issues"].clear()
+        self.bundle["canonical"]["items"][0]["task"]["status"] = "todo"
+        (action,) = self.inspect()["actions"]
+        ledger = {}
+
+        def submit(path, body):
+            self.assertEqual(path, f"{self.root}/issues")
+            key = body["idempotencyKey"]
+            if key not in ledger:
+                row = {
+                    **body,
+                    "id": ISSUE,
+                    "companyId": COMPANY,
+                    **dict.fromkeys(EXECUTION_FIELDS),
+                }
+                ledger[key] = row
+                board["issues"].append(row)
+            return ledger[key]
+
+        self.assertEqual(apply_backlog_create(action, COMPANY, submit), ISSUE)
+        self.assertEqual(apply_backlog_create(action, COMPANY, submit), ISSUE)
+        self.assertEqual(len(board["issues"]), 1)
+        self.assertEqual(len(ledger), 1)
+        self.assertEqual(self.inspect()["actions"], [])
+        self.assertEqual(self.inspect()["counts"]["unchanged"], 1)
+
+    def test_create_replayed_as_a_different_task_stops_for_reconciliation(self):
+        del self.scope["tasks"][0]["legacy_issue_id"]
+        self.bundle["paperclip"]["issues"].clear()
+        self.bundle["canonical"]["items"][0]["task"]["status"] = "todo"
+        (action,) = self.inspect()["actions"]
+        wrong = {
+            **action["body"],
+            "id": ISSUE,
+            "companyId": COMPANY,
+            **dict.fromkeys(EXECUTION_FIELDS),
+        }
+        wrong["kvLabels"] = {"empire-task-uuid": OTHER}
+        with self.assertRaisesRegex(ValueError, "owner reconciliation"):
+            apply_backlog_create(action, COMPANY, Mock(return_value=wrong))
 
 
 if __name__ == "__main__":

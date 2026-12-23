@@ -1,0 +1,274 @@
+"""Read live projection inputs without sending canonical content to Paperclip."""
+
+import http.client
+import json
+import os
+from datetime import UTC, datetime
+from urllib.parse import urlencode
+from uuid import NAMESPACE_URL, uuid5
+
+from task_projection import (
+    CLAIM_FIELDS,
+    EXECUTION_FIELDS,
+    PRIVATE_TAGS,
+    ProjectionError,
+    canonical_uuid,
+    iso,
+    plan_projection,
+    require,
+)
+
+TASKS_HOST = "gateway.bookchaowalit.com"
+TASKS_BASE = "/v1/empire-platform/v1/tasks/lookup"
+MAX_RESPONSE = 4 * 1024 * 1024
+PAGE_SIZE = 50
+
+
+def request(connection, token, path, *, source_headers=None):
+    headers = {"Authorization": "Bearer " + token, "Accept": "application/json"}
+    headers.update(source_headers or {})
+    try:
+        connection.request("GET", path, headers=headers)
+        response = connection.getresponse()
+        if not 200 <= response.status < 300:
+            raise ProjectionError(f"GET returned HTTP {response.status}")
+        raw = response.read(MAX_RESPONSE + 1)
+        require(len(raw) <= MAX_RESPONSE, "response exceeded size limit")
+        return json.loads(raw), {
+            key.lower(): value for key, value in response.getheaders()
+        }
+    except (OSError, http.client.HTTPException, ValueError) as exc:
+        if isinstance(exc, ProjectionError):
+            raise
+        raise ProjectionError("GET response unavailable") from None
+    finally:
+        connection.close()
+
+
+def tasks_lookup(numbers, token):
+    query = urlencode([("numbers", number) for number in numbers])
+    response, _ = request(
+        http.client.HTTPSConnection(TASKS_HOST, timeout=15),
+        token,
+        f"{TASKS_BASE}?{query}",
+        source_headers={
+            "X-Empire-Channel": "dashboard",
+            "X-Correlation-Id": "paperclip-task-projection",
+        },
+    )
+    return response
+
+
+def issue_pages(read, root, label):
+    after = None
+    for _ in range(40):
+        params = {
+            "kvLabel": label,
+            "limit": PAGE_SIZE,
+            "sortField": "id",
+            "sortDir": "asc",
+        }
+        if after:
+            params["afterId"] = after
+        rows, headers = read(f"{root}/issues?{urlencode(params)}")
+        require(
+            isinstance(rows, list),
+            "Paperclip issue collection returned an unexpected shape",
+        )
+        yield from rows
+        more = headers.get("x-paperclip-has-more")
+        require(
+            more in ("true", "false"),
+            "Paperclip did not confirm complete issue pagination",
+        )
+        if more == "false":
+            return
+        cursor = headers.get("x-paperclip-next-after-id")
+        require(
+            canonical_uuid(cursor) and (after is None or cursor > after),
+            "Paperclip issue cursor did not advance",
+        )
+        after = cursor
+    raise ProjectionError("Paperclip issue pagination exceeded the scope limit")
+
+
+def eligible_identity(policy, item):
+    task = item.get("task") or {}
+    tags = task.get("tags")
+    return (
+        item.get("outcome") == "found"
+        and task.get("id") == policy["id"]
+        and task.get("number") == policy["number"]
+        and not task.get("archived_at")
+        and isinstance(tags, list)
+        and not PRIVATE_TAGS.intersection(tags)
+    )
+
+
+def live_inspection(scope, lookup, read, now, priorities, flow=()):
+    company = scope["company_id"]
+    require(canonical_uuid(company), "invalid Paperclip company ID")
+    policies = scope["tasks"]
+    numbers = [policy["number"] for policy in policies]
+    require(0 < len(numbers) <= 100, "live scope must name 1–100 tasks")
+    require(
+        all(type(n) is int and n > 0 for n in numbers)
+        and len(set(numbers)) == len(numbers),
+        "live task numbers must be distinct positive integers",
+    )
+    for policy in policies:
+        require(canonical_uuid(policy["id"]), "invalid scope task UUID")
+        legacy = policy.get("legacy_issue_id")
+        require(legacy is None or canonical_uuid(legacy), "invalid legacy issue UUID")
+    canonical = lookup(numbers)
+    require(isinstance(canonical.get("items"), list), "unexpected Tasks API response")
+    returned = {item["number"]: item for item in canonical["items"]}
+    require(
+        len(returned) == len(canonical["items"]) and returned.keys() == set(numbers),
+        "Tasks API lookup did not account for the requested tasks",
+    )
+    root = f"/api/companies/{company}"
+    projects, _ = read(f"{root}/projects")
+    require(isinstance(projects, list), "unexpected Paperclip project response")
+    safe_projects = [
+        {"id": row["id"], "companyId": row["companyId"]} for row in projects
+    ]
+    found = {}
+    for policy in policies:
+        number = policy["number"]
+        if not eligible_identity(policy, returned[number]):
+            continue
+        for label in (f"empire-task={number}", f"empire-task-uuid={policy['id']}"):
+            for row in issue_pages(read, root, label):
+                issue_id = row.get("id")
+                require(canonical_uuid(issue_id), "invalid Paperclip issue ID")
+                require(
+                    row.get("companyId") == company,
+                    "Paperclip issue outside approved company",
+                )
+                found[issue_id] = row
+                require(len(found) <= 2000, "Paperclip scope exceeds issue limit")
+        if legacy := policy.get("legacy_issue_id"):
+            row, _ = read(f"/api/issues/{legacy}")
+            require(
+                row.get("id") == legacy and row.get("companyId") == company,
+                "legacy card outside approved identity",
+            )
+            found[legacy] = row
+    observed = now()
+    bundle = {
+        "scope": scope,
+        "canonical": {
+            "workspace": scope["workspace"],
+            "complete": True,
+            "as_of": canonical["as_of"],
+            "items": canonical["items"],
+        },
+        "paperclip": {
+            "company_id": company,
+            "complete": True,
+            "as_of": iso(observed),
+            "projects": safe_projects,
+            "issues": list(found.values()),
+        },
+        "flow": flow,
+    }
+    result = plan_projection(bundle, observed, priorities)
+    result["board_issues"] = [
+        {"issue": found[key].get("identifier"), "status": found[key].get("status")}
+        for key in sorted(found)
+    ]
+    return result
+
+
+def apply_backlog_create(action, company, submit_single_writer):
+    """Submit a draft create via an existing authorized single-writer interface.
+
+    A status PATCH cannot atomically check assignment and execution in the pinned
+    Paperclip API. It must not use this path. The CLI never supplies a writer.
+    """
+    require(
+        action["method"] == "POST", "existing issue changes need an atomic write guard"
+    )
+    require(canonical_uuid(company), "invalid Paperclip company ID")
+    path = f"/api/companies/{company}/issues"
+    require(action["path"] == path, "create outside approved company")
+    body = action["body"]
+    require(
+        set(body)
+        == {"title", "description", "status", "priority", "projectId", "kvLabels"}
+        and body["status"] == "backlog"
+        and canonical_uuid(body["projectId"]),
+        "only an unassigned backlog create is eligible",
+    )
+    labels = body["kvLabels"]
+    task_id = labels.get("empire-task-uuid")
+    require(
+        canonical_uuid(task_id) and labels.get("empire-task") == str(action["task"]),
+        "create lacks a canonical identity",
+    )
+    key = str(uuid5(NAMESPACE_URL, f"solo-empire-paperclip:{company}:{task_id}"))
+    row = submit_single_writer(
+        path,
+        {
+            **body,
+            "idempotencyKey": key,
+            "assigneeAgentId": None,
+            "assigneeUserId": None,
+        },
+    )
+    require(
+        row.get("companyId") == company
+        and canonical_uuid(row.get("id"))
+        and row.get("status") == "backlog"
+        and row.get("projectId") == body["projectId"]
+        and row.get("kvLabels", {}).get("empire-task-uuid") == task_id
+        and row.get("kvLabels", {}).get("empire-task") == labels["empire-task"]
+        and all(field in row and row[field] is None for field in EXECUTION_FIELDS)
+        and not any(row.get(field) is not None for field in CLAIM_FIELDS),
+        "Paperclip create response needs owner reconciliation",
+    )
+    return row["id"]
+
+
+def read_json_file(path):
+    with path.open("rb") as source:
+        raw = source.read(MAX_RESPONSE + 1)
+    require(len(raw) <= MAX_RESPONSE, "input file exceeded size limit")
+    return json.loads(raw)
+
+
+def inspect_from_file(path, priorities, flow_path=None):
+    try:
+        tasks_key = os.environ.get("EMPIRE_AUTOMATION_TOKEN_CLAUDE_TASK_READER")
+        board_key = os.environ.get("PAPERCLIP_API_KEY")
+        require(
+            tasks_key and board_key,
+            "approved Tasks reader and Paperclip board credentials are required",
+        )
+        scope = read_json_file(path)
+        flow = read_json_file(flow_path) if flow_path is not None else []
+        require(isinstance(flow, list) and len(flow) <= 100, "invalid task-flow export")
+
+        def read(route):
+            return request(
+                http.client.HTTPConnection("localhost", 3100, timeout=15),
+                board_key,
+                route,
+            )
+
+        result = live_inspection(
+            scope,
+            lambda numbers: tasks_lookup(numbers, tasks_key),
+            read,
+            lambda: datetime.now(UTC),
+            priorities,
+            flow,
+        )
+    except ProjectionError as exc:
+        raise SystemExit(f"live projection unavailable: {exc}") from None
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        raise SystemExit(
+            "live projection unavailable: invalid scope or response"
+        ) from None
+    print(json.dumps(result, ensure_ascii=False, indent=2))

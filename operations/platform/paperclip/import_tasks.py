@@ -6,6 +6,7 @@ process: Paperclip asks its signed-in owner to approve it, and it is revoked at 
 
   python3 import_tasks.py <tasks.json> --dry-run | --apply
   python3 import_tasks.py --plan-projection <fixture.json>
+  python3 import_tasks.py --inspect-projection <approved-scope.json> [<flow-export.json>]
 """
 
 import http.client
@@ -109,6 +110,16 @@ def approved_key():
 
 
 def main():
+    if sys.argv[1:2] == ["--inspect-projection"]:
+        from task_projection_live import inspect_from_file
+
+        if len(sys.argv) not in (3, 4):
+            sys.exit(
+                "usage: import_tasks.py --inspect-projection <approved-scope.json> [<flow-export.json>]"
+            )
+        evidence = Path(sys.argv[3]) if len(sys.argv) == 4 else None
+        inspect_from_file(Path(sys.argv[2]), PRIORITY, evidence)
+        return
     if sys.argv[1:2] == ["--plan-projection"]:
         from task_projection import print_projection
 

@@ -61,6 +61,29 @@ Run the checks with `python3 operations/platform/paperclip/task_projection_test.
   uncertain POST. Live collection, scheduling and richer run/PR evidence depend on the approved
   upstream routes and are outside this fixture command.
 
+## Inspect the approved board and Tasks API
+
+On the Mac with the existing Paperclip tunnel, use
+`python3 operations/platform/paperclip/import_tasks.py --inspect-projection <approved-scope.json>`.
+The scope file is the `scope` object described above. A second file can supply the optional list of
+task-scoped `get_task_flow` responses. Keep these inputs with the owner.
+
+- The inspection reads the fixed Tasks reader gateway with
+  `EMPIRE_AUTOMATION_TOKEN_CLAUDE_TASK_READER` and loopback Paperclip with `PAPERCLIP_API_KEY`.
+  Supply only already approved credentials in the local process environment. The command prints
+  neither a credential nor raw API bodies. Paperclip authorization uses its company-scoped board
+  CLI login on `http://localhost:3100`. The signed-in owner approves the challenge in the browser.
+  Do not request instance-admin access or paste the approval URL or credentials into chat.
+- The collector looks up only approved task numbers, checks the returned UUIDs, and reads the
+  corresponding issue labels and explicitly approved legacy issue IDs. It refuses incomplete
+  pagination, incorrect company IDs and stale canonical snapshots. Absent flow evidence stays unknown.
+- The live CLI sends only GET requests. An isolated create primitive can be supplied an authorized
+  single-writer interface after the existing approval gate. It uses Paperclip's native create
+  idempotency key derived from company and task UUID, requires an unassigned Backlog card, and
+  checks the returned identity. It rejects existing-card PATCH requests: the pinned API's atomic
+  status precondition applies only to Backlog-to-Todo promotion and cannot also guard assignment.
+  Do not enable card writes while the applicable single-writer and authorization checks are open.
+
 ## Install or update
 
 ```bash
