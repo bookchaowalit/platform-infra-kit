@@ -394,8 +394,8 @@ class LiveInspectionTest(unittest.TestCase):
         self.requests.append(route)
         path = urlsplit(route).path
         board = self.bundle["paperclip"]
-        if path == f"{self.root}/projects":
-            return board["projects"], {}
+        if path == f"/api/projects/{PROJECT}":
+            return board["projects"][0], {}
         if path == f"/api/issues/{ISSUE}":
             return board["issues"][0], {}
         self.assertEqual(path, f"{self.root}/issues")
@@ -475,7 +475,7 @@ class LiveInspectionTest(unittest.TestCase):
     def test_live_read_never_fetches_out_of_scope_card(self):
         self.bundle["canonical"]["items"][0]["task"]["tags"] = ["client"]
         result = self.inspect()
-        self.assertEqual(self.requests, [f"{self.root}/projects"])
+        self.assertEqual(self.requests, [])
         self.assertEqual(result["counts"]["excluded"], 1)
         self.assertEqual(result["reconciliation"], [{"task": NUMBER}])
 
@@ -574,8 +574,19 @@ class LiveInspectionTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unassigned backlog"):
             self.apply(submit)
         self.bundle["canonical"]["items"][0]["task"]["status"] = "todo"
-        self.scope["tasks"][0]["project_id"] = OTHER
+        del self.scope["tasks"][0]["project_id"]
         self.assertIsNone(self.apply(submit))
+        submit.assert_not_called()
+
+    def test_creation_reads_only_the_approved_project_and_rejects_wrong_company(self):
+        del self.scope["tasks"][0]["legacy_issue_id"]
+        self.bundle["paperclip"]["issues"].clear()
+        self.bundle["canonical"]["items"][0]["task"]["status"] = "todo"
+        self.bundle["paperclip"]["projects"][0]["companyId"] = OTHER
+        submit = Mock()
+        with self.assertRaisesRegex(ValueError, "project outside approved identity"):
+            self.apply(submit)
+        self.assertEqual(self.requests, [f"/api/projects/{PROJECT}"])
         submit.assert_not_called()
 
     def test_same_create_request_results_in_one_card_and_second_read_has_no_action(

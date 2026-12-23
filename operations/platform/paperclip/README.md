@@ -80,6 +80,7 @@ task-scoped `get_task_flow` responses. Keep these inputs with the owner.
   corresponding issue labels and explicitly approved legacy issue IDs. It refuses incomplete
   pagination, incorrect company IDs and stale canonical snapshots. Complete label search results
   cover the requested labels only. Missing assignment or claim fields leave a card ineligible.
+  Project lookups use the exact IDs approved for creation and check the returned company.
   Absent flow evidence stays unknown.
 - Use `reconciliation` to compare each verified task number and canonical status with the matched
   Paperclip identifier and status. Check `skipped` for the reason when no card could be verified.

@@ -150,6 +150,10 @@ def live_inspection(scope, lookup, read, now, priorities, flow=()):
         require(canonical_uuid(policy["id"]), "invalid scope task UUID")
         legacy = policy.get("legacy_issue_id")
         require(legacy is None or canonical_uuid(legacy), "invalid legacy issue UUID")
+        project_id = policy.get("project_id")
+        require(
+            project_id is None or canonical_uuid(project_id), "invalid project UUID"
+        )
     task_ids = {policy["id"] for policy in policies}
     legacy_ids = [
         policy["legacy_issue_id"]
@@ -170,16 +174,25 @@ def live_inspection(scope, lookup, read, now, priorities, flow=()):
         "Tasks API lookup did not account for the requested tasks",
     )
     root = f"/api/companies/{company}"
-    projects, _ = read(f"{root}/projects")
-    require(isinstance(projects, list), "unexpected Paperclip project response")
-    safe_projects = [
-        {"id": row["id"], "companyId": row["companyId"]} for row in projects
-    ]
+    safe_projects = {}
     found = {}
     for policy in policies:
         number = policy["number"]
         if not eligible_identity(policy, returned[number]):
             continue
+        project_id = policy.get("project_id")
+        if (
+            policy.get("create_if_missing") is True
+            and not policy.get("legacy_issue_id")
+            and project_id is not None
+            and project_id not in safe_projects
+        ):
+            project, _ = read(f"/api/projects/{project_id}")
+            require(
+                project.get("id") == project_id and project.get("companyId") == company,
+                "Paperclip project outside approved identity",
+            )
+            safe_projects[project_id] = {"id": project_id, "companyId": company}
         for label in (f"empire-task={number}", f"empire-task-uuid={policy['id']}"):
             for row in issue_pages(read, root, label):
                 issue_id = row.get("id")
@@ -210,7 +223,7 @@ def live_inspection(scope, lookup, read, now, priorities, flow=()):
             "company_id": company,
             "complete": True,
             "as_of": iso(board_started),
-            "projects": safe_projects,
+            "projects": list(safe_projects.values()),
             "issues": list(found.values()),
         },
         "flow": flow,
