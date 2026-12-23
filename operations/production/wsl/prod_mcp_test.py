@@ -77,7 +77,7 @@ class Base(unittest.TestCase):
             ".local/bin/prod-run": 'printf "%s\\n" "$@" > "$HOME/ran"; echo started',
             "prod-status": 'echo "no jobs waiting, scheduled or running"',
             "prod-ai": 'echo "  ! voice: check before paid work"',
-            "systemctl": 'echo "$*" >> "$LOG"; [ "$2" != list-units ] || cat "$HOME/active" 2>/dev/null || true',
+            "systemctl": 'echo "$*" >> "$LOG"; [ "$2" != show ] || echo "argv[]=prod-run ai.sh PROJECT=cafe TEST=1 ;"; [ "$2" != list-units ] || while read -r u rest; do [[ "$u" != $3 ]] || echo "$u $rest"; done 2>/dev/null < "$HOME/active" || true',
         }
         for name, body in fakes.items():
             (t / name).write_text(f"#!/usr/bin/env bash\n{body}\n")
@@ -460,6 +460,25 @@ class Making(Base):
             ]
         )
         self.assertFalse((self.home / "art/inbox/cafe/new.txt").exists())
+        # a job named for a client that reads this project counts, one of another project does not
+        (self.home / "active").write_text(
+            "prod-client--article.service loaded active running x\n"
+        )
+        self.assertTrue(
+            self.call("prod_run", project="cafe", tool="menu", files={"menu.txt": "b"})[
+                1
+            ]
+        )
+        self.assertIsNone(self.ran())
+        self.assertFalse(
+            self.call("prod_run", project="caf", tool="menu", files={"menu.txt": "b"})[
+                1
+            ]
+        )
+        (self.home / "ran").unlink()
+        (self.home / "active").write_text(
+            "prod-cafe--menu.service loaded active running x\n"
+        )
         for tool in ("menu", "slides"):
             self.assertTrue(
                 self.call(

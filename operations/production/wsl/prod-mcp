@@ -162,8 +162,8 @@ TOOLS = [
     },
     {
         "name": "prod_cancel",
-        "description": "Stop a job that waits or runs: only one you started, or one the owner "
-        "asked to stop.",
+        "description": "Stop a job that waits or runs, whichever version runs now (check with "
+        "prod_status first): only one you started, or one the owner asked to stop.",
         "inputSchema": {
             "type": "object",
             "properties": {"job": {"type": "string", "description": "As prod_run named it"}},
@@ -512,10 +512,16 @@ def check_free(project, files, job):
                 if f.read() == text.encode():
                     continue
         changed.append(name)  # a new file counts too: some tools read every .txt of the project
-    busy = live_units(f"prod-{job.split('/')[0]}--*.service") if changed else []
+    busy = changed and any(reads_project(u, project) for u in live_units("prod-*.service"))
     if busy:
         raise Refused(f"{', '.join(changed)} may be read by a job of {project} that waits or runs: "
                       "wait for it, or use another file name")
+
+
+def reads_project(unit, project):
+    """A job may have another name than the project it reads: its PROJECT= setting tells."""
+    _, line = run([SYSTEMCTL, "--user", "show", unit, "-p", "ExecStart", "--value"])
+    return bool(re.search(rf"\bPROJECT={re.escape(project)}(?![A-Za-z0-9._-])", line))
 
 
 def unit_of(job):
