@@ -81,6 +81,10 @@ task-scoped `get_task_flow` responses. Keep these inputs with the owner.
   pagination, incorrect company IDs and stale canonical snapshots. Complete label search results
   cover the requested labels only. Missing assignment or claim fields leave a card ineligible.
   Absent flow evidence stays unknown.
+- Use `reconciliation` to compare each verified task number and canonical status with the matched
+  Paperclip identifier and status. Check `skipped` for the reason when no card could be verified.
+  Assigned cards can be compared when their identity is unambiguous. A repeated task or legacy
+  issue UUID in the scope is rejected. A board read that takes over two minutes is rejected.
 - The live CLI sends only GET requests. After the existing approval gate, an authorized single
   writer can call `apply_approved_backlog_task` for one task in the approved scope. It repeats
   inspection before every attempt, including retries. It creates only a missing, unassigned

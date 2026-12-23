@@ -13,6 +13,7 @@ STATUSES = {
     "done": "done",
     "cancelled": "cancelled",
 }
+PAPERCLIP_STATUSES = {*STATUSES.values(), "todo", "in_review"}
 STATES = {
     "not_started",
     "ready",
@@ -46,6 +47,7 @@ MAX_AGE = timedelta(minutes=2)
 PR_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/[1-9][0-9]*", re.ASCII)
 SESSION_URL = re.compile(r"https://claude\.ai/code/session_[a-zA-Z0-9]+")
 SAFE_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,95}")
+ISSUE_IDENTIFIER = re.compile(r"[A-Za-z0-9-]{1,50}-[1-9][0-9]{0,18}", re.ASCII)
 VERSION = re.compile(r"[1-9][0-9]{0,18}")
 IMPORT_MARKER = re.compile(
     r"^สำเนาจาก Solo Empire งาน #([1-9][0-9]*) \(สถานะตอนนำเข้า:", re.MULTILINE
@@ -123,7 +125,7 @@ def resolve_issue(number, task_id, policy, indexed):
     issue = next(iter(candidates.values()))
     if policy.get("legacy_issue_id") not in (None, issue["id"]):
         return None, "identity_conflict"
-    labels = issue["kvLabels"]
+    labels = issue.get("kvLabels") or {}
     if labels.get("empire-task") != str(number):
         return None, "identity_conflict"
     if "empire-task-uuid" not in labels:
@@ -131,8 +133,6 @@ def resolve_issue(number, task_id, policy, indexed):
             return None, "legacy_issue_unverified"
     elif labels["empire-task-uuid"] != task_id:
         return None, "identity_conflict"
-    if not assignment_clear(issue):
-        return None, "paperclip_execution_or_assignment"
     return issue, None
 
 
@@ -297,8 +297,11 @@ def plan_projection(bundle, now, priorities):
     indexed = index_issues(board["issues"], company)
     scoped_numbers = set(allowed)
     actions, skipped, counts, statuses = [], [], Counter(), Counter()
+    reconciliation = []
     counts["excluded"] = len(canonical_rows.keys() - allowed.keys())
     for number, policy in sorted(allowed.items()):
+        comparison = {"task": number}
+        reconciliation.append(comparison)
         item = canonical_rows.get(number, {})
         task = item.get("task", {})
         reason = None
@@ -326,7 +329,21 @@ def plan_projection(bundle, now, priorities):
             skipped.append({"task": number, "reason": reason})
             continue
         statuses[task["status"]] += 1
+        comparison.update(canonical_status=task["status"], paperclip=None)
         issue, reason = resolve_issue(number, task["id"], policy, indexed)
+        if issue is not None:
+            board_status = issue.get("status")
+            if board_status not in PAPERCLIP_STATUSES:
+                board_status = None
+            comparison["paperclip"] = {
+                "issue": matches(ISSUE_IDENTIFIER, issue.get("identifier")),
+                "status": board_status,
+                "status_matches": (
+                    board_status == STATUSES[task["status"]] if board_status else None
+                ),
+            }
+            if not assignment_clear(issue):
+                reason = "paperclip_execution_or_assignment"
         if reason:
             counts[reason] += 1
             skipped.append({"task": number, "reason": reason})
@@ -393,6 +410,7 @@ def plan_projection(bundle, now, priorities):
         "as_of": iso(observed),
         "counts": dict(counts),
         "canonical_statuses": dict(statuses),
+        "reconciliation": reconciliation,
         "actions": actions,
         "skipped": skipped,
     }

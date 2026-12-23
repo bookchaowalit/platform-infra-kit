@@ -150,6 +150,18 @@ def live_inspection(scope, lookup, read, now, priorities, flow=()):
         require(canonical_uuid(policy["id"]), "invalid scope task UUID")
         legacy = policy.get("legacy_issue_id")
         require(legacy is None or canonical_uuid(legacy), "invalid legacy issue UUID")
+    task_ids = {policy["id"] for policy in policies}
+    legacy_ids = [
+        policy["legacy_issue_id"]
+        for policy in policies
+        if policy.get("legacy_issue_id")
+    ]
+    require(len(task_ids) == len(numbers), "live scope has repeated task UUIDs")
+    require(
+        len(set(legacy_ids)) == len(legacy_ids),
+        "live scope has repeated legacy issue UUIDs",
+    )
+    board_started = now()
     canonical = lookup(numbers)
     require(isinstance(canonical.get("items"), list), "unexpected Tasks API response")
     returned = {item["number"]: item for item in canonical["items"]}
@@ -197,18 +209,13 @@ def live_inspection(scope, lookup, read, now, priorities, flow=()):
         "paperclip": {
             "company_id": company,
             "complete": True,
-            "as_of": iso(observed),
+            "as_of": iso(board_started),
             "projects": safe_projects,
             "issues": list(found.values()),
         },
         "flow": flow,
     }
-    result = plan_projection(bundle, observed, priorities)
-    result["board_issues"] = [
-        {"issue": found[key].get("identifier"), "status": found[key].get("status")}
-        for key in sorted(found)
-    ]
-    return result
+    return plan_projection(bundle, observed, priorities)
 
 
 def apply_approved_backlog_task(

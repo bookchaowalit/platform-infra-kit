@@ -428,7 +428,18 @@ class LiveInspectionTest(unittest.TestCase):
         card["identifier"] = "ABC-123"
         result = self.inspect()
         self.assertEqual(
-            result["board_issues"], [{"issue": "ABC-123", "status": "backlog"}]
+            result["reconciliation"],
+            [
+                {
+                    "task": NUMBER,
+                    "canonical_status": "blocked",
+                    "paperclip": {
+                        "issue": "ABC-123",
+                        "status": "backlog",
+                        "status_matches": False,
+                    },
+                }
+            ],
         )
         (action,) = result["actions"]
         self.assertEqual(
@@ -438,11 +449,64 @@ class LiveInspectionTest(unittest.TestCase):
         self.assertTrue(any("empire-task-uuid%3D" in path for path in self.requests))
         self.assertIn(f"/api/issues/{ISSUE}", self.requests)
 
+    def test_matched_assigned_board_card_is_visible_but_ineligible_for_writes(self):
+        card = self.bundle["paperclip"]["issues"][0]
+        card.update(identifier="ABC-123", status="blocked", assigneeAgentId=OTHER)
+        result = self.inspect()
+        self.assertTrue(result["reconciliation"][0]["paperclip"]["status_matches"])
+        self.assertEqual(result["counts"]["paperclip_execution_or_assignment"], 1)
+        self.assertEqual(result["actions"], [])
+        card["status"] = "in_review"
+        view = self.inspect()["reconciliation"][0]["paperclip"]
+        self.assertEqual(view["status"], "in_review")
+        self.assertFalse(view["status_matches"])
+
+    def test_ambiguous_matches_never_claim_a_board_card_or_send_a_write(self):
+        original = self.bundle["paperclip"]["issues"][0]
+        second = {**original, "id": OTHER, "identifier": "ABC-124"}
+        original["identifier"] = "ABC-123"
+        self.bundle["paperclip"]["issues"].append(second)
+        result = self.inspect()
+        self.assertIsNone(result["reconciliation"][0]["paperclip"])
+        self.assertNotRegex(json.dumps(result), "ABC-123|ABC-124")
+        self.assertEqual(result["counts"]["identity_collision"], 1)
+        self.assertEqual(result["actions"], [])
+
     def test_live_read_never_fetches_out_of_scope_card(self):
         self.bundle["canonical"]["items"][0]["task"]["tags"] = ["client"]
         result = self.inspect()
         self.assertEqual(self.requests, [f"{self.root}/projects"])
         self.assertEqual(result["counts"]["excluded"], 1)
+        self.assertEqual(result["reconciliation"], [{"task": NUMBER}])
+
+    def test_live_scope_rejects_repeated_identity_before_reading(self):
+        first = self.scope["tasks"][0]
+        second = {**first, "number": NUMBER + 1}
+        self.scope["tasks"].append(second)
+        lookup = Mock()
+        with self.assertRaisesRegex(ValueError, "repeated task UUIDs"):
+            live_inspection(self.scope, lookup, self.read_board, lambda: NOW, PRIORITY)
+        second["id"] = OTHER
+        with self.assertRaisesRegex(ValueError, "repeated legacy issue UUIDs"):
+            live_inspection(self.scope, lookup, self.read_board, lambda: NOW, PRIORITY)
+        lookup.assert_not_called()
+        self.assertEqual(self.requests, [])
+
+    def test_board_reads_over_the_freshness_window_never_call_writer(self):
+        self.bundle["canonical"]["as_of"] = iso(NOW + timedelta(minutes=3))
+        clock = Mock(side_effect=[NOW, NOW + timedelta(minutes=3)])
+        submit = Mock()
+        with self.assertRaisesRegex(ValueError, "snapshot stale"):
+            apply_approved_backlog_task(
+                NUMBER,
+                self.scope,
+                Mock(return_value=self.bundle["canonical"]),
+                self.read_board,
+                clock,
+                PRIORITY,
+                submit,
+            )
+        submit.assert_not_called()
 
     def test_live_read_requires_complete_pages_and_task_lookup(self):
         self.expect = {"x-paperclip-has-more": "true"}
