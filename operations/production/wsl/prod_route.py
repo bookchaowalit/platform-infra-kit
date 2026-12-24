@@ -269,7 +269,7 @@ class PaidGate:
 
     @staticmethod
     def _stop(why):
-        sys.exit(f"cloud: not sent, {why}. Nothing was paid")
+        sys.exit(f"cloud: not sent, {why}. This call was not paid")
 
     def check(self, model, usd, left, variant=None, units=None):
         if off():
