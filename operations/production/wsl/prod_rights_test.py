@@ -160,13 +160,26 @@ class RightsTest(unittest.TestCase):
             rows[-1] |= {"job": f"p/cut/v{n:03d}", "rights": note}
         log = pathlib.Path(self.tmp.name, "used.jsonl")
         log.write_text("".join(json.dumps(r) + "\n" for r in rows))
-        with unittest.mock.patch.dict("os.environ", {"PROD_USED_LOG": str(log)}):
-            with unittest.mock.patch.object(
-                pr, "used_jobs", wraps=pr.used_jobs
-            ) as read:
-                music = pr.report(d, self.renders)["credits"]
+        with (
+            unittest.mock.patch.dict("os.environ", {"PROD_USED_LOG": str(log)}),
+            unittest.mock.patch.object(pr, "used_jobs", wraps=pr.used_jobs) as read,
+        ):
+            got = pr.report(d, self.renders)
+        music = got["credits"]
         self.assertEqual(read.call_count, 1)
         self.assertIn(song + " (if this job used the 1.mp4 made by p/cut/v001)", music)
+
+    def test_a_gap_in_a_note_is_still_to_confirm(self):
+        gap = (
+            "a file made by a/tts/v001, which is no longer here: what it was made with"
+        )
+        note = {"made_with": [], "credits": [], "confirm": [gap]}
+        d = self.job("c/layout/v001", {"TOOL": "layout", "PROJECT": "c"})
+        log = pathlib.Path(self.tmp.name, "used.jsonl")
+        row = {"at": 0, "project": "c", "file": "b.wav", "job": "b/loudness/v001"}
+        log.write_text(json.dumps({**row, "rights": note}))
+        with unittest.mock.patch.dict("os.environ", {"PROD_USED_LOG": str(log)}):
+            self.assertIn(gap, pr.report(d, self.renders)["confirm"])
 
     def test_the_engine_and_where_it_ran_come_from_the_settings(self):
         n = iter(range(100))
