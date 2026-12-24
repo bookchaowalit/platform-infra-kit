@@ -224,6 +224,12 @@ def op_asset():
     objs = shown_objects()
     if "color" in job:
         paint(bpy.data.objects, job["color"])
+    if "motion" in job:
+        import prod_act_blend as act
+
+        actor = act.at_rest(
+            objs
+        )  # its size is that of the model standing, not of a pose
     parts = collect(f"{name}_parts", objs)
     # each part is in the scene once, by <name>_parts; what a render hides is not measured
     for c in list(scene.collection.children):
@@ -242,6 +248,9 @@ def op_asset():
     elif "fit" in job:
         size = job["fit"] / max(1e-9, *(h - n for n, h in zip(lo, hi)))
     foot = Vector(((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2]))
+    if "motion" in job:
+        act.move(actor, job["motion"], job["frames"], job["fps"])
+        scene.frame_end = max(scene.frame_end, job["frames"])
     if "cloth" in job or "hair" in job:
         import prod_sim_blend as sim
 

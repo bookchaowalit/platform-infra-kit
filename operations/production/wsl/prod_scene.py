@@ -45,6 +45,13 @@ metres a second; settle: seconds it hangs before the shot (0 shows a sheet falli
 part, count, thick, lift (1 stands up, 0 lies down) and curl. They follow the model's own movement
 and the wind, not where a shot moves the model to.
 
+motion moves a model that has a skeleton (prod ai rig gives it one) as a person did: a .bvh from
+prod ai mocap or any other place. The bones may have other names and lengths:
+
+  hero:  {file: hero_rig.glb, height: 1.8, motion: dance.bvh}  # or {file: dance.bvh, start: 2, speed: 0.5}
+
+It replaces the model's own movement and holds its last pose; cloth and hair follow it.
+
 Changing one part: run it again. A part or shot whose inputs are the same as in an earlier
 version of the job is taken from there; only what the change touches is made again.
 
@@ -67,9 +74,10 @@ import unicodedata
 import urllib.parse
 
 from prod_3d import BLENDER, HERE, MODELS, env_num, fail
+from prod_retarget import read_bvh
 
 VERSION = 1  # part of every key: raise it when the same input would give another result
-SIM_VERSION = 1  # the same for cloth and hair
+SIM_VERSION = 1  # the same for cloth, hair and motion
 SHAPES = ("floor", "cube", "sphere", "cloth")
 HANGS = ("left", "top", "corners", "flat")
 SIDES = ("none", "front", "back", "left", "right")
@@ -89,7 +97,9 @@ KEYS = {
         "color",
         "cloth",
         "hair",
+        "motion",
     },
+    "motion": {"file", "start", "speed"},
     "sheet": {"shape", "size", "color", "hang", "over", "wind", "stiff", "settle"},
     "cloth": {"part", "pin", "wind", "stiff", "settle"},
     "hair": {
@@ -218,6 +228,30 @@ def read_hair(v, where):
     return out
 
 
+def read_motion(v, where, src):
+    v = table({"file": v} if isinstance(v, str) else v, where, KEYS["motion"])
+    name = str(v.get("file", ""))
+    if (
+        not name
+        or pathlib.PurePath(name).name != name
+        or not name.lower().endswith(".bvh")
+    ):
+        fail(
+            f"{where}: the name of a pushed .bvh (prod ai mocap makes one), not {name!r}"
+        )
+    if not (src / name).is_file():
+        fail(f"{where}: {name} is not in the project (prod push it)")
+    try:
+        read_bvh((src / name).read_text(encoding="utf-8", errors="replace"))
+    except (ValueError, IndexError, KeyError, TypeError) as e:
+        fail(f"{where}: {name} cannot be read as BVH ({e})")
+    return {
+        "file": name,
+        "start": number(v.get("start", 0), f"{where}.start", 0, 86400),
+        "speed": number(v.get("speed", 1), f"{where}.speed", 0.05, 20),
+    }
+
+
 def read_asset(v, where, src):
     if isinstance(v, dict) and v.get("shape") == "cloth":
         return read_sheet(v, where)
@@ -255,6 +289,10 @@ def read_asset(v, where, src):
         if "file" not in v:
             fail(f"{where}: cloth is for a model; a cloth of its own is shape: cloth")
         out["cloth"] = read_worn(v["cloth"], f"{where}.cloth")
+    if "motion" in v:
+        if "file" not in v:
+            fail(f"{where}: motion is for a model with a skeleton")
+        out["motion"] = read_motion(v["motion"], f"{where}.motion", src)
     if "hair" in v:
         if v.get("shape") == "floor":
             fail(f"{where}: a floor has no hair")
@@ -508,11 +546,11 @@ def parts_of(shot, assets):
 
 
 def simulated(a):
-    return a.get("shape") == "cloth" or "cloth" in a or "hair" in a
+    return a.get("shape") == "cloth" or "cloth" in a or "hair" in a or "motion" in a
 
 
 def sim_frames(spec, name):
-    """How many frames an asset's cloth and hair last: the longest shot that has it."""
+    """How many frames an asset's cloth, hair and motion last: the longest shot that has it."""
     part = f"assets/{name}"
     long = [
         frames_of(s, spec["fps"])
@@ -529,6 +567,9 @@ def keys_of(spec, src, passes, usd):
     for name, a in spec["assets"].items():
         content = model_hash(src, a["file"]) if "file" in a else None
         keys[f"assets/{name}"] = key("asset", a, content, spec["fps"])
+        if "motion" in a:
+            content = file_hash(src / a["motion"]["file"])
+            keys[f"assets/{name}"] = key(keys[f"assets/{name}"], content)
         if simulated(a):
             keys[f"assets/{name}"] = key(
                 keys[f"assets/{name}"], SIM_VERSION, sim_frames(spec, name)
@@ -841,6 +882,9 @@ def scene(src, out):
         }
         if "file" in a:
             order["file"] = str((src / a["file"]).resolve())
+        if "motion" in a:
+            path = str((src / a["motion"]["file"]).resolve())
+            order["motion"] = {**a["motion"], "file": path}
         if simulated(a):
             order["frames"] = sim_frames(spec, name)
         if "over" in a:
