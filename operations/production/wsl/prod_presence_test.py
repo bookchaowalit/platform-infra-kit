@@ -33,10 +33,14 @@ class Presence(unittest.TestCase):
             p = mock.patch.object(target, name, value)
             p.start()
             self.addCleanup(p.stop)
+        for repo in ("acme/site", "other/site"):
+            (self.root / "repos" / repo / ".git").mkdir(parents=True)
         pr.change_brand("acme", ["repos=acme/site"])
         pr.change_brand("other", ["repos=other/site"])
         pr.add_profile("acme-in", ["platform=linkedin", "brand=acme"])
-        pr.add_profile("acme-web", ["platform=website", "brand=acme", "url=https://acme.test/"])
+        pr.add_profile(
+            "acme-web", ["platform=website", "brand=acme", "url=https://acme.test/"]
+        )
 
     def file(self, rel, text="x"):
         f = self.root / rel
@@ -80,7 +84,9 @@ class Presence(unittest.TestCase):
         self.assertIn("SIZE=1584x396", got[-1]["what"])
 
     def test_a_face_is_never_made(self):
-        self.assertEqual([c["where"] for c in pr.find(pr.load(), "acme-in", "avatar")], ["owner"])
+        self.assertEqual(
+            [c["where"] for c in pr.find(pr.load(), "acme-in", "avatar")], ["owner"]
+        )
 
     def test_only_approved_public_assets_are_ready(self):
         f = self.file("inbox/a.png")
@@ -94,26 +100,114 @@ class Presence(unittest.TestCase):
         self.assertEqual(where(), "ready")
 
     def test_private_assets_are_never_offered(self):
-        key = pr.asset_add("drive:abcdefghij123", ["type=banner", "brand=acme", "visibility=restricted"])
+        key = pr.asset_add(
+            "drive:abcdefghij123",
+            ["type=banner", "brand=acme", "visibility=restricted"],
+        )
         pr.asset_approve(key[:12], [])
-        self.assertEqual([c["where"] for c in pr.find(pr.load(), "acme-in", "banner")], ["make"])
+        self.assertEqual(
+            [c["where"] for c in pr.find(pr.load(), "acme-in", "banner")], ["make"]
+        )
 
     def test_a_variant_keeps_its_brand(self):
         key = pr.asset_add("https://acme.test/a.png", ["type=banner", "brand=acme"])
         with self.assertRaises(SystemExit):
-            pr.asset_add("https://acme.test/b.png", ["type=banner", "brand=other", f"from={key[:12]}"])
-        small = pr.asset_add("https://acme.test/b.png", ["type=banner", "brand=acme", f"from={key[:12]}"])
+            pr.asset_add(
+                "https://acme.test/b.png",
+                ["type=banner", "brand=other", f"from={key[:12]}"],
+            )
+        small = pr.asset_add(
+            "https://acme.test/b.png", ["type=banner", "brand=acme", f"from={key[:12]}"]
+        )
         self.assertEqual(pr.load()["assets"][small]["from"], key)
 
     def test_site_check(self):
-        kinds = {"https://acme.test/": ("text/html", PAGE), "https://acme.test/i.png": ("image/png", b""),
-                 "https://acme.test/og.svg": ("image/svg+xml", b"")}
+        kinds = {
+            "https://acme.test/": ("text/html", PAGE),
+            "https://acme.test/i.png": ("image/png", b""),
+            "https://acme.test/og.svg": ("image/svg+xml", b""),
+        }
         pr.mark("acme-web", ["icon=skip"])
         with mock.patch.object(pr, "fetch", lambda u, limit=0: (*kinds[u], u)):
             self.assertEqual(pr.check(("acme-web",)), (["acme-web"], []))
         state = {i["item"]: i["state"] for i in self.row("acme-web")["items"]}
-        self.assertEqual(state, {"title": "have", "description": "have", "icon": "skip",
-                                 "share_image": "missing"})
+        self.assertEqual(
+            state,
+            {
+                "title": "have",
+                "description": "have",
+                "icon": "skip",
+                "share_image": "missing",
+            },
+        )
+
+    def test_a_page_cannot_point_at_this_machine_or_the_home_network(self):
+        def where(host, port):
+            return [(0, 0, 0, "", ("192.168.1.10", port))]
+
+        with (
+            mock.patch.object(pr.socket, "getaddrinfo", where),
+            mock.patch("urllib.request.build_opener") as opened,
+        ):
+            for url in ("file:///etc/hosts", "http://a.test/", "https://router.test/"):
+                self.assertEqual(pr.reads(url), "")
+            with self.assertRaises(ValueError):
+                pr.Outside().redirect_request(None, None, 302, "", {}, "https://a.test")
+        opened.assert_not_called()
+
+    def test_a_picture_that_times_out_is_left_as_it_was(self):
+        pr.mark("acme-web", ["icon=have"])
+
+        def fetch(url, limit=0):
+            if url == "https://acme.test/":
+                return "text/html", PAGE, url
+            raise OSError("timed out")
+
+        with mock.patch.object(pr, "fetch", fetch):
+            done, problems = pr.check()
+        self.assertEqual((done, len(problems)), (["acme-web"], 2))
+        state = {i["item"]: i["state"] for i in self.row("acme-web")["items"]}
+        self.assertEqual((state["icon"], state["share_image"]), ("have", "unknown"))
+
+    def test_a_changed_or_deleted_file_is_not_ready(self):
+        f = self.file("inbox/a.png")
+        key = pr.asset_add(str(f), ["type=banner", "brand=acme"])
+        pr.asset_approve(key[:12], ["visibility=public", "rights=own"])
+        f.write_text("another picture")
+        first = pr.find(pr.load(), "acme-in", "banner")[0]
+        self.assertEqual(first["where"], "changed")
+        with self.assertRaises(SystemExit):
+            pr.asset_approve(key[:12], [])
+        pr.asset_add(str(f), ["type=banner", "brand=acme"])
+        got = [c["where"] for c in pr.find(pr.load(), "acme-in", "banner")]
+        self.assertEqual(got, ["asset", "make"])
+        f.unlink()
+        got = [c["where"] for c in pr.find(pr.load(), "acme-in", "banner")]
+        self.assertEqual(got, ["make"])
+
+    def test_a_restricted_file_is_not_offered_as_another_type(self):
+        f = self.file("repos/acme/site/logo-cover.png")
+        pr.asset_add(str(f), ["type=logo", "brand=acme", "visibility=restricted"])
+        got = [c["where"] for c in pr.find(pr.load(), "acme-in", "banner")]
+        self.assertEqual(got, ["make"])
+
+    def test_only_finished_jobs_are_offered(self):
+        run = "art/renders/presence-acme-in/layout"
+        self.file(f"{run}/v002/cover.png")
+        self.assertEqual(len(pr.find(pr.load(), "acme-in", "banner")), 1)
+        self.file(f"{run}/v001/_job.log", "made\ndone in 9 s\n")
+        old = self.file(f"{run}/v001/cover.png")
+        dated = self.file("art/renders/2026-01-01/acme/cover.png")
+        self.file("art/renders/2026-01-01/acme/_job.log", "done in 3 s\n")
+        got = {c["what"] for c in pr.find(pr.load(), "acme-in", "banner")[:-1]}
+        self.assertEqual(got, {str(old), str(dated)})
+
+    def test_a_new_address_starts_from_nothing(self):
+        pr.mark("acme-web", ["title=have"])
+        pr.add_profile("acme-web", ["title=Acme"])
+        self.assertEqual(self.row("acme-web")["seen"], 1)
+        pr.add_profile("acme-web", ["url=https://new.test/"])
+        self.assertEqual(self.row("acme-web")["seen"], 0)
 
     def test_a_page_that_does_not_answer_changes_nothing(self):
         pr.mark("acme-web", ["title=have"])
@@ -126,7 +220,7 @@ class Presence(unittest.TestCase):
         for url in ("http://a.test", "file:///etc/passwd", "https://u:p@a.test"):
             with self.assertRaises(SystemExit):
                 pr.add_profile("bad", ["platform=website", "brand=acme", f"url={url}"])
-        for repo in ("/etc", "../x"):
+        for repo in ("/etc", "../x", ".", "acme", "acme/site/."):
             with self.assertRaises(SystemExit):
                 pr.change_brand("acme", [f"repos={repo}"])
 

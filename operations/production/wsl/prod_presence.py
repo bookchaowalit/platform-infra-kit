@@ -28,11 +28,13 @@ import argparse
 import datetime as dt
 import hashlib
 import html.parser
+import ipaddress
 import json
 import os
 import pathlib
 import re
 import shlex
+import socket
 import subprocess
 import urllib.error
 import urllib.parse
@@ -52,8 +54,20 @@ REPOS = pathlib.Path(
     )
 )
 SKIP_DIRS = {
-    "node_modules", ".git", ".next", ".venv", "venv", "dist", "build", "out", "coverage",
-    "test", "tests", "fixtures", "__pycache__", "vendor",
+    "node_modules",
+    ".git",
+    ".next",
+    ".venv",
+    "venv",
+    "dist",
+    "build",
+    "out",
+    "coverage",
+    "test",
+    "tests",
+    "fixtures",
+    "__pycache__",
+    "vendor",
 }
 PICTURES = (".png", ".jpg", ".jpeg", ".webp", ".svg")
 
@@ -61,21 +75,61 @@ PICTURES = (".png", ".jpg", ".jpeg", ".webp", ".svg")
 # "make" is a prod command; {p} is the profile's project. "" : only the owner can supply it.
 TYPES = {
     "avatar": ("รูปโปรไฟล์", ("profile", "avatar", "portrait"), PICTURES, ""),
-    "logo": ("โลโก้", ("logo", "icon-512"), PICTURES,
-             "prod gen {p} 'simple flat logo ...' COUNT=4 แล้ว prod vector {p} แล้ว prod ai iconset {p}"),
-    "banner": ("ภาพปก", ("banner", "cover"), PICTURES,
-               "prod layout {p} TITLE='..|..' SIZE={size} STYLE=split"),
-    "share": ("ภาพตอนแชร์ลิงก์", ("og", "og-image", "opengraph"), PICTURES,
-              "prod layout {p} TITLE='..|..' SIZE={size} STYLE=split"),
-    "gig": ("ภาพบริการ", ("gig", "service"), PICTURES, "prod layout {p} TITLE='..|..' CTA='..'"),
-    "case": ("ผลงาน / case study", ("case", "portfolio", "showcase"), (*PICTURES, ".pdf"),
-             "prod ai slides {p}"),
-    "screenshot": ("ภาพหน้าจอ", ("screenshot", "screen"), PICTURES, "prod mockup {p} ON=phone"),
-    "demo": ("วิดีโอสาธิต", ("demo", "walkthrough"), (".mp4", ".mov", ".webm"),
-             "prod factory demo {p}"),
-    "intro": ("วิดีโอแนะนำตัว", ("intro",), (".mp4", ".mov", ".webm"), "prod ai autoedit {p}"),
+    "logo": (
+        "โลโก้",
+        ("logo", "icon-512"),
+        PICTURES,
+        "prod gen {p} 'simple flat logo ...' COUNT=4 แล้ว prod vector {p} แล้ว prod ai iconset {p}",
+    ),
+    "banner": (
+        "ภาพปก",
+        ("banner", "cover"),
+        PICTURES,
+        "prod layout {p} TITLE='..|..' SIZE={size} STYLE=split",
+    ),
+    "share": (
+        "ภาพตอนแชร์ลิงก์",
+        ("og", "og-image", "opengraph"),
+        PICTURES,
+        "prod layout {p} TITLE='..|..' SIZE={size} STYLE=split",
+    ),
+    "gig": (
+        "ภาพบริการ",
+        ("gig", "service"),
+        PICTURES,
+        "prod layout {p} TITLE='..|..' CTA='..'",
+    ),
+    "case": (
+        "ผลงาน / case study",
+        ("case", "portfolio", "showcase"),
+        (*PICTURES, ".pdf"),
+        "prod ai slides {p}",
+    ),
+    "screenshot": (
+        "ภาพหน้าจอ",
+        ("screenshot", "screen"),
+        PICTURES,
+        "prod mockup {p} ON=phone",
+    ),
+    "demo": (
+        "วิดีโอสาธิต",
+        ("demo", "walkthrough"),
+        (".mp4", ".mov", ".webm"),
+        "prod factory demo {p}",
+    ),
+    "intro": (
+        "วิดีโอแนะนำตัว",
+        ("intro",),
+        (".mp4", ".mov", ".webm"),
+        "prod ai autoedit {p}",
+    ),
     "resume": ("เรซูเม่", ("resume", "cv"), (".pdf", ".docx"), ""),
-    "brandkit": ("ชุดแบรนด์", ("brand-guide", "brandguide"), (".pdf",), "prod ai brandguide {p}"),
+    "brandkit": (
+        "ชุดแบรนด์",
+        ("brand-guide", "brandguide"),
+        (".pdf",),
+        "prod ai brandguide {p}",
+    ),
     "text": ("ข้อความ", (), (), ""),
 }
 
@@ -111,30 +165,42 @@ PLATFORMS = {
     "upwork": ("Upwork", FREELANCE),
     "fiverr": ("Fiverr", FREELANCE),
     "contra": ("Contra", FREELANCE),
-    "linkedin": ("LinkedIn", {
-        **PERSON,
-        "banner": ("ภาพปก", "banner", 2, (1584, 396)),
-        "featured": ("ผลงานเด่น", "case", 2, None),
-        "experience": ("ประสบการณ์ล่าสุด", "text", 3, None),
-        "skills": ("ทักษะ", "text", 1, None),
-        "link": ("ลิงก์ไปเว็บหลัก", "text", 1, None),
-    }),
-    "github": ("GitHub", {
-        "avatar": ("รูปโปรไฟล์", "avatar", 2, (400, 400)),
-        "bio": ("คำแนะนำตัว", "text", 3, None),
-        "link": ("ลิงก์ไปเว็บหลัก", "text", 2, None),
-        "readme": ("หน้าแนะนำตัว (README)", "text", 3, None),
-        "pinned": ("โปรเจกต์ที่ปักหมุด", "text", 3, None),
-    }),
+    "linkedin": (
+        "LinkedIn",
+        {
+            **PERSON,
+            "banner": ("ภาพปก", "banner", 2, (1584, 396)),
+            "featured": ("ผลงานเด่น", "case", 2, None),
+            "experience": ("ประสบการณ์ล่าสุด", "text", 3, None),
+            "skills": ("ทักษะ", "text", 1, None),
+            "link": ("ลิงก์ไปเว็บหลัก", "text", 1, None),
+        },
+    ),
+    "github": (
+        "GitHub",
+        {
+            "avatar": ("รูปโปรไฟล์", "avatar", 2, (400, 400)),
+            "bio": ("คำแนะนำตัว", "text", 3, None),
+            "link": ("ลิงก์ไปเว็บหลัก", "text", 2, None),
+            "readme": ("หน้าแนะนำตัว (README)", "text", 3, None),
+            "pinned": ("โปรเจกต์ที่ปักหมุด", "text", 3, None),
+        },
+    ),
     "website": ("เว็บไซต์", SITE),
-    "saas": ("หน้าขาย SaaS", {
-        **SITE,
-        "pricing": ("ราคา", "text", 3, None),
-        "screenshots": ("ภาพหน้าจอสินค้า", "screenshot", 3, None),
-        "demo_video": ("วิดีโอสาธิต", "demo", 2, None),
-        "brand_kit": ("ชุดแบรนด์", "brandkit", 2, None),
-    }),
-    "facebook": ("Facebook Page", {**SOCIAL, "banner": ("ภาพปก", "banner", 2, (820, 312))}),
+    "saas": (
+        "หน้าขาย SaaS",
+        {
+            **SITE,
+            "pricing": ("ราคา", "text", 3, None),
+            "screenshots": ("ภาพหน้าจอสินค้า", "screenshot", 3, None),
+            "demo_video": ("วิดีโอสาธิต", "demo", 2, None),
+            "brand_kit": ("ชุดแบรนด์", "brandkit", 2, None),
+        },
+    ),
+    "facebook": (
+        "Facebook Page",
+        {**SOCIAL, "banner": ("ภาพปก", "banner", 2, (820, 312))},
+    ),
     "instagram": ("Instagram", SOCIAL),
     "tiktok": ("TikTok", SOCIAL),
     "threads": ("Threads", SOCIAL),
@@ -183,7 +249,9 @@ def web_link(url):
 
 def profile_of(data, name):
     if name not in data["profiles"]:
-        fail(f"no profile {name!r}; there are: {', '.join(sorted(data['profiles'])) or 'none'}")
+        fail(
+            f"no profile {name!r}; there are: {', '.join(sorted(data['profiles'])) or 'none'}"
+        )
     return data["profiles"][name]
 
 
@@ -202,8 +270,18 @@ def audit(p, today=None):
     for key, (label, kind, weight, size) in items_of(p).items():
         rec = p.get("items", {}).get(key, {})
         state = rec.get("state", "unknown")
-        items.append({"item": key, "label": label, "type": kind, "state": state, "size": size,
-                      "note": rec.get("note", ""), "at": rec.get("at", ""), "by": rec.get("by", "")})
+        items.append(
+            {
+                "item": key,
+                "label": label,
+                "type": kind,
+                "state": state,
+                "size": size,
+                "note": rec.get("note", ""),
+                "at": rec.get("at", ""),
+                "by": rec.get("by", ""),
+            }
+        )
         if state == "unknown":
             unknown.append(key)
             continue
@@ -217,18 +295,31 @@ def audit(p, today=None):
         else:
             missing.append(key)
     oldest = min(dates) if dates else ""
-    stale = bool(oldest) and (today - dt.datetime.fromisoformat(oldest)).days > STALE_DAYS
-    return {"platform": p["platform"], "brand": p["brand"], "url": p.get("url", ""),
-            "title": p.get("title") or PLATFORMS[p["platform"]][0],
-            "score": round(100 * got / total) if total else None,
-            "seen": seen, "of": len(items), "missing": missing, "unknown": unknown,
-            "oldest": oldest, "stale": stale, "items": items}
+    stale = (
+        bool(oldest) and (today - dt.datetime.fromisoformat(oldest)).days > STALE_DAYS
+    )
+    return {
+        "platform": p["platform"],
+        "brand": p["brand"],
+        "url": p.get("url", ""),
+        "title": p.get("title") or PLATFORMS[p["platform"]][0],
+        "score": round(100 * got / total) if total else None,
+        "seen": seen,
+        "of": len(items),
+        "missing": missing,
+        "unknown": unknown,
+        "oldest": oldest,
+        "stale": stale,
+        "items": items,
+    }
 
 
 def audits(data):
     """Every profile, the lowest score first; those nobody looked at last."""
     rows = [{"profile": k, **audit(p)} for k, p in data["profiles"].items()]
-    return sorted(rows, key=lambda r: (r["score"] is None, r["score"] or 0, r["profile"]))
+    return sorted(
+        rows, key=lambda r: (r["score"] is None, r["score"] or 0, r["profile"])
+    )
 
 
 def labels(row, keys):
@@ -266,19 +357,45 @@ class Head(html.parser.HTMLParser):
             self.title += text
 
 
+def outside(url):
+    """The address, when it is an https one on the internet. A page names its own pictures: it may not
+    make this machine open a file, or a service at home."""
+    u = urllib.parse.urlsplit(url)
+    if u.scheme != "https" or not u.hostname:
+        raise ValueError("not an https address")
+    for info in socket.getaddrinfo(u.hostname, u.port or 443):
+        if not ipaddress.ip_address(info[4][0].split("%")[0]).is_global:
+            raise ValueError("not an address on the internet")
+    return url
+
+
+class Outside(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return super().redirect_request(req, fp, code, msg, headers, outside(newurl))
+
+
 def fetch(url, limit=3_000_000):
     """(content type, bytes, the address it ended at)."""
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; prod-presence)"})
-    with urllib.request.urlopen(req, timeout=25) as r:
+    req = urllib.request.Request(
+        outside(url), headers={"User-Agent": "Mozilla/5.0 (compatible; prod-presence)"}
+    )
+    # ProxyHandler({}): a proxy would look the name up again, on its own network.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), Outside)
+    with opener.open(req, timeout=25) as r:
         return r.headers.get_content_type(), r.read(limit), r.geturl()
 
 
 def reads(url):
-    """The content type an address answers with, or "" when it does not answer."""
+    """The content type of a picture's address; "" when it is not there; None when that is not known
+    now (a timeout, a busy server)."""
     try:
         return fetch(url)[0]
-    except (OSError, ValueError):
+    except urllib.error.HTTPError as e:
+        return "" if e.code in (404, 410) else None
+    except ValueError:
         return ""
+    except OSError:
+        return None
 
 
 def check_site(p):
@@ -288,24 +405,42 @@ def check_site(p):
     head = Head()
     head.feed(body.decode("utf-8", "replace"))
     out = {
-        "title": ("have", head.title.strip()[:120]) if head.title.strip() else ("missing", ""),
-        "description": ("have", head.meta["description"][:160]) if head.meta.get("description")
+        "title": ("have", head.title.strip()[:120])
+        if head.title.strip()
+        else ("missing", ""),
+        "description": ("have", head.meta["description"][:160])
+        if head.meta.get("description")
         else ("missing", ""),
     }
     icon = urllib.parse.urljoin(at, head.icon or "/favicon.ico")
-    out["icon"] = ("have", icon) if reads(icon).startswith("image/") else ("missing", "")
+    if icon.startswith("data:image/"):
+        out["icon"] = ("have", "อยู่ในหน้าเว็บเอง")
+    else:
+        kind = reads(icon)
+        out["icon"] = (
+            None
+            if kind is None
+            else ("have", icon)
+            if kind.startswith("image/")
+            else ("missing", "")
+        )
     share = head.meta.get("og:image", "")
     if not share:
         out["share_image"] = ("missing", "ไม่มี og:image")
+        return out
+    share = urllib.parse.urljoin(at, share)
+    kind = reads(share)
+    if kind is None:
+        out["share_image"] = None
+    elif kind == "image/svg+xml":
+        out["share_image"] = (
+            "missing",
+            "เป็น SVG ซึ่ง Facebook, LINE และ X ไม่แสดง ต้องเป็น PNG หรือ JPG",
+        )
+    elif kind.startswith("image/"):
+        out["share_image"] = ("have", share)
     else:
-        share = urllib.parse.urljoin(at, share)
-        kind = reads(share)
-        if kind == "image/svg+xml":
-            out["share_image"] = ("missing", "เป็น SVG ซึ่ง Facebook, LINE และ X ไม่แสดง ต้องเป็น PNG หรือ JPG")
-        elif kind.startswith("image/"):
-            out["share_image"] = ("have", share)
-        else:
-            out["share_image"] = ("missing", "ลิงก์ภาพเปิดไม่ได้")
+        out["share_image"] = ("missing", "ลิงก์ภาพเปิดไม่ได้")
     return out
 
 
@@ -317,8 +452,13 @@ def check_github(p):
     user = urllib.parse.urlsplit(p["url"]).path.strip("/")
     if not re.fullmatch(r"[A-Za-z0-9-]{1,39}", user):
         raise ValueError("url: a user's page, https://github.com/<user>")
-    r = subprocess.run(["gh", "api", "graphql", "-f", f"query={GITHUB}", "-f", f"u={user}"],
-                       capture_output=True, text=True, timeout=60, check=False)
+    r = subprocess.run(
+        ["gh", "api", "graphql", "-f", f"query={GITHUB}", "-f", f"u={user}"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
     if r.returncode:
         raise ValueError("gh could not read the profile")
     u = json.loads(r.stdout)["data"]["user"]
@@ -328,7 +468,9 @@ def check_github(p):
         "bio": ("have", u["bio"][:160]) if u["bio"] else ("missing", ""),
         "link": ("have", u["websiteUrl"]) if u["websiteUrl"] else ("missing", ""),
         "readme": ("have", f"{size} bytes") if size else ("missing", ""),
-        "pinned": ("have", f"{pins} โปรเจกต์") if pins else ("missing", "ปักหมุดได้ 6 โปรเจกต์"),
+        "pinned": ("have", f"{pins} โปรเจกต์")
+        if pins
+        else ("missing", "ปักหมุดได้ 6 โปรเจกต์"),
     }
 
 
@@ -341,15 +483,24 @@ def check(names=()):
     for n in names:
         if profile_of(data, n)["platform"] not in CHECKS:
             fail(f"{n}: its page needs a sign-in or a look; use presence mark")
-    todo = {n: p for n, p in data["profiles"].items()
-            if (n in names if names else p["platform"] in CHECKS and p.get("url"))}
+    todo = {
+        n: p
+        for n, p in data["profiles"].items()
+        if (n in names if names else p["platform"] in CHECKS and p.get("url"))
+    }
     found, problems = {}, []
     for n, p in todo.items():
         try:
             if not p.get("url"):
                 raise ValueError("it has no url")
             found[n] = (p["url"], CHECKS[p["platform"]](p))
-        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:
+        except (
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError,
+            subprocess.SubprocessError,
+        ) as e:
             problems.append(f"{n}: could not be read, left as it was ({str(e)[:120]})")
     with hub.locked("presence.lock"):
         data = load()
@@ -357,10 +508,19 @@ def check(names=()):
             p = data["profiles"].get(n)
             if not p or p.get("url") != url:  # changed meanwhile
                 continue
-            for item, (state, note) in got.items():
+            for item, result in got.items():
+                if result is None:
+                    problems.append(f"{n}: {item} could not be read, left as it was")
+                    continue
+                state, note = result
                 if p["items"].get(item, {}).get("state") == "skip":
                     continue  # the owner said this one is not wanted
-                p["items"][item] = {"state": state, "note": note, "at": now(), "by": "check"}
+                p["items"][item] = {
+                    "state": state,
+                    "note": note,
+                    "at": now(),
+                    "by": "check",
+                }
         save(data)
     return list(found), problems
 
@@ -396,13 +556,37 @@ def named(file, kind):
 def walk(root, kind, limit=20):
     out = []
     for here, dirs, files in os.walk(root):
-        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
+        dirs[:] = sorted(
+            d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")
+        )
         for f in sorted(files):
             file = pathlib.Path(here) / f
             if named(file, kind) and not file.is_symlink():
                 out.append(file)
                 if len(out) >= limit:
                     return out
+    return out
+
+
+def is_clone(repo):
+    parts = repo.split("/")
+    good = all(re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._-]*", x) for x in parts)
+    return good and (REPOS / repo / ".git").exists()
+
+
+def finished_jobs(*projects):
+    """The newest finished run of each job of these projects."""
+    out = []
+    for project in projects:
+        for job in hub.project_jobs(project):
+            runs = sorted(job.glob("v[0-9][0-9][0-9]*"), reverse=True) or [job]
+            for run in runs:
+                log = run / "_job.log"
+                if log.is_file() and "\ndone in " in "\n" + log.read_text(
+                    errors="replace"
+                ):
+                    out.append(run)
+                    break
     return out
 
 
@@ -413,35 +597,74 @@ def find(data, name, item):
         fail(f"{name} has no item {item!r}: {', '.join(items_of(p))}")
     _, kind, _, need = items_of(p)[item]
     if kind == "text":
-        return [{"where": "write", "what": "ข้อความ: ร่างให้เจ้าของตรวจ แล้วเจ้าของใส่ในหน้าโปรไฟล์"}]
+        return [
+            {"where": "write", "what": "ข้อความ: ร่างให้เจ้าของตรวจ แล้วเจ้าของใส่ในหน้าโปรไฟล์"}
+        ]
     brand = data["brands"].get(p["brand"], {})
-    out, known = [], set()
-    mine = [(i, a) for i, a in data["assets"].items() if a["brand"] == p["brand"] and a["type"] == kind]
+    # A registered file is offered by its own record only, whatever type or brand that has.
+    out, known = [], {a["source"] for a in data["assets"].values()}
+    mine = [
+        (i, a)
+        for i, a in data["assets"].items()
+        if a["brand"] == p["brand"] and a["type"] == kind
+    ]
     for i, a in sorted(mine, key=lambda x: (not ready(x[1]), x[0])):
-        known.add(a["source"])
-        if a["visibility"] in ("private", "restricted"):
+        now_is = file_state(i, a)
+        if a["visibility"] in ("private", "restricted") or now_is == "gone":
             continue
-        out.append({"where": "ready" if ready(a) else "asset", "what": a["source"], "asset": i[:12],
-                    "size": a.get("size"), "fit": fits(a.get("size"), need)})
+        if now_is and any(
+            b["source"] == a["source"] and not file_state(j, b) for j, b in mine
+        ):
+            continue  # registered again since
+        out.append(
+            {
+                "where": now_is or ("ready" if ready(a) else "asset"),
+                "what": a["source"],
+                "asset": i[:12],
+                "size": a.get("size"),
+                "fit": fits(a.get("size"), need),
+            }
+        )
     places = []
     if brand.get("kit"):
         places.append(("kit", hub.ROOT / "brand" / brand["kit"]))
-    places.append(("job", hub.ROOT / "renders" / p["brand"]))
-    places += [("repo", REPOS / r) for r in brand.get("repos", [])]
+    project = f"presence-{name}"
+    places += [("job", j) for j in finished_jobs(p["brand"], project)]
+    places += [("repo", REPOS / r) for r in brand.get("repos", []) if is_clone(r)]
     for where, root in places:
         for f in walk(root, kind) if root.is_dir() else []:
-            if str(f) not in known:
+            if str(f.resolve()) not in known:
                 size = pixels(f)
-                out.append({"where": where, "what": str(f), "size": size, "fit": fits(size, need)})
+                out.append(
+                    {
+                        "where": where,
+                        "what": str(f),
+                        "size": size,
+                        "fit": fits(size, need),
+                    }
+                )
     make = TYPES[kind][3]
-    size = f"{need[0]}x{need[1]}" if need else "post"
-    out.append({"where": "make", "what": make.format(p=f"presence-{name}", size=size)} if make else
-               {"where": "owner", "what": "ต้องได้ไฟล์จริงจากเจ้าของ ไม่ให้ AI สร้างแทน"})
+    if not make:
+        out.append({"where": "owner", "what": "ต้องได้ไฟล์จริงจากเจ้าของ ไม่ให้ AI สร้างแทน"})
+        return out
+    make = make.format(p=project, size=f"{need[0]}x{need[1]}" if need else "post")
+    if not (hub.ROOT / "inbox" / project).is_dir():
+        make = f"prod push {project} <ไฟล์ตั้งต้น> แล้ว {make}"
+    out.append({"where": "make", "what": make})
     return out
 
 
-WHERE = {"ready": "พร้อมใช้", "asset": "มีในทะเบียน รออนุมัติ", "kit": "ชุดแบรนด์", "job": "งานที่ผลิตแล้ว",
-         "repo": "ใน repo", "make": "สร้างใหม่", "owner": "ขอจากเจ้าของ", "write": "เขียน"}
+WHERE = {
+    "ready": "พร้อมใช้",
+    "asset": "มีในทะเบียน รออนุมัติ",
+    "changed": "ไฟล์ถูกแก้หลังลงทะเบียน ต้องลงใหม่",
+    "kit": "ชุดแบรนด์",
+    "job": "งานที่ผลิตแล้ว",
+    "repo": "ใน repo",
+    "make": "สร้างใหม่",
+    "owner": "ขอจากเจ้าของ",
+    "write": "เขียน",
+}
 
 
 def place_line(c):
@@ -458,10 +681,27 @@ def ready(a):
     return a.get("approved") and a["visibility"] == "public"
 
 
+def digest(file):
+    with open(file, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def file_state(key, a):
+    """ "" while a local file is the one registered (its id is its sha256), else changed or gone."""
+    if not a["source"].startswith("/"):
+        return ""
+    try:
+        return "" if digest(a["source"]) == key else "changed"
+    except OSError:
+        return "gone"
+
+
 def asset_id(data, start):
     hits = [i for i in data["assets"] if i.startswith(start)] if len(start) >= 6 else []
     if len(hits) != 1:
-        fail(f"{'no' if not hits else 'more than one'} asset starts with {start!r} (6 characters or more)")
+        fail(
+            f"{'no' if not hits else 'more than one'} asset starts with {start!r} (6 characters or more)"
+        )
     return hits[0]
 
 
@@ -480,22 +720,31 @@ def asset_add(source, words):
         file = pathlib.Path(source).expanduser().resolve()
         if not file.is_file():
             fail(f"no file {source}")
-        with open(file, "rb") as f:
-            key = hashlib.file_digest(f, "sha256").hexdigest()
+        key = digest(file)
         source, size = str(file), pixels(file)
     with hub.locked("presence.lock"):
         data = load()
         if v.get("brand") not in data["brands"]:
-            fail(f"brand= one of {', '.join(sorted(data['brands'])) or '(none yet: presence brand <name>)'}")
+            fail(
+                f"brand= one of {', '.join(sorted(data['brands'])) or '(none yet: presence brand <name>)'}"
+            )
         if key in data["assets"]:
             fail(f"already there as {key[:12]}")
         parent = asset_id(data, v["from"]) if v.get("from") else ""
         if parent and data["assets"][parent]["brand"] != v["brand"]:
             fail("from= is an asset of another brand")
         data["assets"][key] = {
-            "source": source, "type": v["type"], "brand": v["brand"], "visibility": v["visibility"],
-            "rights": v.get("rights", ""), "title": v.get("title", ""), "from": parent,
-            "size": size, "approved": "", "added": now()}
+            "source": source,
+            "type": v["type"],
+            "brand": v["brand"],
+            "visibility": v["visibility"],
+            "rights": v.get("rights", ""),
+            "title": v.get("title", ""),
+            "from": parent,
+            "size": size,
+            "approved": "",
+            "added": now(),
+        }
         save(data)
     return key
 
@@ -506,11 +755,17 @@ def asset_approve(start, words):
         data = load()
         key = asset_id(data, start)
         a = data["assets"][key]
+        if file_state(key, a):
+            fail(
+                "the file is not the one registered any more: presence asset add it again"
+            )
         a.update(v)
         if a["visibility"] not in VISIBILITY:
             fail(f"visibility= one of {', '.join(VISIBILITY)}")
         if a["visibility"] == "public" and not a["rights"]:
-            fail("rights= first: who made it and may we use it (own, client-approved, licence name ...)")
+            fail(
+                "rights= first: who made it and may we use it (own, client-approved, licence name ...)"
+            )
         a["approved"] = now()
         save(data)
     hub.audit("asset", asset=key[:12], brand=a["brand"], visibility=a["visibility"])
@@ -529,8 +784,8 @@ def change_brand(name, words):
     if "repos" in v:
         v["repos"] = [r for r in v["repos"].split(",") if r]
         for r in v["repos"]:
-            if pathlib.PurePosixPath(r).is_absolute() or ".." in r.split("/"):
-                fail(f"repos: folders under {REPOS}, not {r!r}")
+            if not is_clone(r):
+                fail(f"repos: a repository's own folder under {REPOS}, not {r!r}")
     with hub.locked("presence.lock"):
         data = load()
         data["brands"].setdefault(name, {"title": name}).update(v)
@@ -548,11 +803,15 @@ def add_profile(name, words):
         p = data["profiles"].get(name, {"items": {}})
         if p.get("platform") and v.get("platform", p["platform"]) != p["platform"]:
             fail(f"{name} is on {p['platform']}; add another profile instead")
+        if p.get("url") and v.get("url", p["url"]) != p["url"]:
+            p["items"] = {}  # what was seen on the old page says nothing of the new one
         p.update(v)
         if p.get("platform") not in PLATFORMS:
             fail(f"platform= one of {', '.join(PLATFORMS)}")
         if p.get("brand") not in data["brands"]:
-            fail(f"brand= one of {', '.join(sorted(data['brands'])) or '(none yet: presence brand <name>)'}")
+            fail(
+                f"brand= one of {', '.join(sorted(data['brands'])) or '(none yet: presence brand <name>)'}"
+            )
         data["profiles"][name] = p
         save(data)
 
@@ -568,7 +827,12 @@ def mark(name, words):
         for item, state in v.items():
             if state not in STATES:
                 fail(f"{item}= one of {', '.join(STATES)}")
-            p["items"][item] = {"state": state, "note": notes[-1] if notes else "", "at": now(), "by": "look"}
+            p["items"][item] = {
+                "state": state,
+                "note": notes[-1] if notes else "",
+                "at": now(),
+                "by": "look",
+            }
         save(data)
 
 
@@ -586,19 +850,41 @@ def print_audit(rows):
 
 
 def cli(argv):
-    ap = argparse.ArgumentParser(prog="prod-ai presence", description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", nargs="?", default="audit",
-                    choices=("audit", "show", "brand", "add", "mark", "check", "find", "asset", "platforms"))
+    ap = argparse.ArgumentParser(
+        prog="prod-ai presence",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    ap.add_argument(
+        "cmd",
+        nargs="?",
+        default="audit",
+        choices=(
+            "audit",
+            "show",
+            "brand",
+            "add",
+            "mark",
+            "check",
+            "find",
+            "asset",
+            "platforms",
+        ),
+    )
     ap.add_argument("rest", nargs="*")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
-    rest, least = a.rest, {"show": 1, "brand": 1, "add": 1, "mark": 2, "find": 1, "asset": 1}
+    rest, least = (
+        a.rest,
+        {"show": 1, "brand": 1, "add": 1, "mark": 2, "find": 1, "asset": 1},
+    )
     if len(rest) < least.get(a.cmd, 0):
         fail(f"presence {a.cmd}: more words needed, see prod-ai presence --help")
     if a.cmd == "audit":
         rows = audits(load())
-        print(json.dumps(rows, ensure_ascii=False, indent=1)) if a.json else print_audit(rows)
+        print(
+            json.dumps(rows, ensure_ascii=False, indent=1)
+        ) if a.json else print_audit(rows)
     elif a.cmd == "show":
         r = audit(profile_of(load(), rest[0]))
         if a.json:
@@ -606,7 +892,9 @@ def cli(argv):
             return
         print_audit([{"profile": rest[0], **r}])
         for i in r["items"]:
-            print(f"  {MARK[i['state']]} {i['item']:<15} {i['label']}{'  ' + i['note'] if i['note'] else ''}")
+            print(
+                f"  {MARK[i['state']]} {i['item']:<15} {i['label']}{'  ' + i['note'] if i['note'] else ''}"
+            )
     elif a.cmd == "brand":
         change_brand(rest[0], rest[1:])
         print(f"brand {rest[0]} saved")
@@ -641,8 +929,10 @@ def cli(argv):
             print(f"{k}  {title}: {', '.join(items)}")
     elif rest[0] == "add" and len(rest) >= 2:
         key = asset_add(rest[1], rest[2:])
-        print(f"asset {key[:12]} added; not used anywhere until: presence asset approve {key[:12]} "
-              f"visibility=public rights={shlex.quote('...')}")
+        print(
+            f"asset {key[:12]} added; not used anywhere until: presence asset approve {key[:12]} "
+            f"visibility=public rights={shlex.quote('...')}"
+        )
     elif rest[0] == "approve" and len(rest) >= 2:
         print(f"asset {asset_approve(rest[1], rest[2:])[:12]} approved")
     elif rest[0] == "list":
@@ -652,8 +942,10 @@ def cli(argv):
             return
         for i, x in data["assets"].items():
             size = f" {x['size'][0]}x{x['size'][1]}" if x.get("size") else ""
-            print(f"{i[:12]}  {x['brand']}  {x['type']}  {x['visibility']}"
-                  f"  {'approved' if x['approved'] else 'not approved'}{size}  {x['source']}")
+            print(
+                f"{i[:12]}  {x['brand']}  {x['type']}  {x['visibility']}"
+                f"  {'approved' if x['approved'] else 'not approved'}{size}  {x['source']}"
+            )
         if not data["assets"]:
             print("no assets yet")
     else:
