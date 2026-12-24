@@ -176,9 +176,7 @@ class ImportTest(unittest.TestCase):
             pi, "paint", side_effect=lambda _u, m, _i, _f: m["name"]
         ):
             run(unreal)
-        unreal.GeometryCache.set_editor_property.assert_called_once_with(
-            "materials", ["red", "print"]
-        )
+        unreal.GeometryCache.set_editor_property.assert_not_called()
         unreal.log_warning.assert_called_once()
 
     def test_a_second_run_updates_what_is_ours(self):

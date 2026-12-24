@@ -125,9 +125,10 @@ def dress(unreal, mesh, a, folder):
     if hasattr(mesh, "material_slot_names"):
         slots = [str(n) for n in mesh.get_editor_property("material_slot_names")]
     elif len(ours) > 1:  # Unreal 5.2 and before do not tell them
-        unreal.log_warning(f"prod: {a['file']}: look whether its materials are right")
-    if len(ours) == 1 or not slots:
-        found = list(ours.values()) * (max(1, len(slots)) if len(ours) == 1 else 1)
+        unreal.log_warning(f"prod: {a['file']}: put its materials on by hand")
+        return
+    if len(ours) == 1:
+        found = list(ours.values()) * max(1, len(slots))
     else:
         there = list(mesh.get_editor_property("materials"))
         there += [None] * (len(slots) - len(there))

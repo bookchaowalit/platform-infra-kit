@@ -432,16 +432,14 @@ def leg(bones, got):
 
 
 def hips_rest(source, hips):
-    """How high the hips are when the source stands, in the numbers its motion uses. Some files draw
-    the skeleton with its hips at 0 and tell the height over the floor in the motion; others drawn
-    so never tell it."""
+    """How high the hips are when the source stands, in the numbers its motion uses: as the skeleton
+    is drawn, or over the floor (files drawn with the hips at 0 often do that). The first frame
+    says which."""
     bones = source["bones"]
     drawn = bones[hips]["head"][2]
     tall = drawn - min(min(b["head"][2], b["tail"][2]) for b in bones)
-    if drawn > tall / 2:
-        return drawn
-    usual = np.median(source["at"][:, hips, 2])
-    return drawn if abs(usual - drawn) <= abs(usual - tall) else tall
+    first = source["at"][0, hips, 2]
+    return drawn if abs(first - drawn) <= abs(first - tall) else tall
 
 
 def retarget(source, target, times):

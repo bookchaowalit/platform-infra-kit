@@ -72,7 +72,7 @@ def over_time(frames, look):
             raise SystemExit(
                 "the model's points change in number as it moves: cloth and hair need the same ones"
             )
-        got.append(first if np.allclose(now, first, atol=1e-6) else now)
+        got.append(first if np.allclose(now, first, rtol=0, atol=1e-6) else now)
     scene.frame_set(1)
     if all(x is first for x in got):
         got = got[:1]

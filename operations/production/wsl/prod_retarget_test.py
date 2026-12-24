@@ -191,6 +191,11 @@ class RetargetTest(unittest.TestCase):
         _out, move, _names = rt.retarget(source, body(), [0, 1 / 30])
         self.assertAlmostEqual(move[0][2], 0, places=3)
         self.assertAlmostEqual(move[1][2], 0.4, places=3)
+        root = np.array([[0, 0, 1.0], [0, 0, 0.9], [0, 0, 1.0]])  # over the floor
+        source = rt.read_bvh(rt.write_bvh(low, self.turns, root, 30))
+        _out, move, _names = rt.retarget(source, body(), [0, 1 / 30])
+        self.assertAlmostEqual(move[0][2], 0, places=3)
+        self.assertAlmostEqual(move[1][2], -0.1, places=3)
 
     def test_a_skeleton_without_legs(self):
         with self.assertRaises(ValueError):

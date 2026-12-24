@@ -47,8 +47,12 @@ def rig_of(o):
 def as_rendered():
     """What this file shows here is from now on what a render of it shows."""
     for o in bpy.data.objects:
-        if not o.hide_render:
-            o.hide_viewport = False
+        if o.type != "ARMATURE":  # (a skeleton moves its mesh, shown or not)
+            o.hide_viewport = o.hide_render
+        o.show_instancer_for_viewport = o.show_instancer_for_render
+        if o.instance_collection:
+            for c in (o.instance_collection, *o.instance_collection.children_recursive):
+                c.hide_viewport = c.hide_render
         for m in o.modifiers:
             m.show_viewport = m.show_render
             if m.type in ("SUBSURF", "MULTIRES"):
@@ -67,54 +71,45 @@ def own_mesh(o, now):
     return me
 
 
-def realize(objs, frames):
-    """objs with what collections and points show again and again as meshes of their own."""
+def realize(frames):
+    """What is shown again and again as meshes of its own: (the copies collections show, those a
+    mesh shows, the names of those meshes, whether an Alembic file alone can hold them)."""
     import prod_sim_blend as sim
 
-    scene, seen, moves, hosts = bpy.context.scene, {}, {}, set()
-
-    def note(k, o, matrix):
-        now = sim.points_of(o.data, matrix)
-        rows = moves.setdefault(k, [])
-        if not rows and k not in seen:
-            seen[k] = (o.original, matrix.determinant() < 0)
-        same = (
-            rows and len(rows[0]) == len(now) and np.allclose(rows[0], now, atol=1e-6)
-        )
-        rows.append(rows[0] if same else now)  # the first again, not a copy
-
+    scene, seen, moves = bpy.context.scene, {}, {}
     for f in range(1, frames + 1):
         scene.frame_set(f)
-        shown = bpy.context.evaluated_depsgraph_get().object_instances
-        for inst in shown:
-            o = inst.object
+        for inst in bpy.context.evaluated_depsgraph_get().object_instances:
+            o, by = inst.object, inst.parent
             if not inst.is_instance or o.type != "MESH" or not len(o.data.polygons):
                 continue
-            if o.hide_render or inst.parent.hide_render:
+            if o.hide_render or by.hide_render:
                 continue
-            hosts.add(inst.parent.name)
-            note(
-                (inst.parent.name, tuple(inst.persistent_id), o.name),
-                o,
-                inst.matrix_world,
+            k = (by.name, tuple(inst.persistent_id), o.name)
+            mirrored = inst.matrix_world.determinant() < 0
+            seen.setdefault(k, (o.original, by.type == "MESH", mirrored))
+            now = sim.points_of(o.data, inst.matrix_world)
+            rows = moves.setdefault(k, [])
+            same = (
+                rows
+                and len(rows[0]) == len(now)
+                and np.allclose(rows[0], now, rtol=0, atol=1e-6)
             )
-        for inst in shown:  # a mesh that shows copies: itself too, or they come twice
-            o = inst.object
-            if inst.is_instance or o.type != "MESH" or o.name not in hosts:
-                continue
-            if len(o.data.polygons):
-                note((o.name, (), o.name), o, inst.matrix_world)
+            rows.append(rows[0] if same else now)  # the first again, not a copy
     scene.frame_set(1)
-    out = [o for o in objs if o.name not in hosts]
+    ours, theirs, hosts, cache = [], [], set(), False
     for k, rows in moves.items():
-        if len(rows) != frames or len({len(r) for r in rows}) > 1:
-            raise SystemExit(
-                f"{k[0]}: its copies come and go: make them real in Blender"
-            )
-        source, mirrored = seen[k]
+        source, of_mesh, mirrored = seen[k]
+        if of_mesh:
+            hosts.add(k[0])
         me = own_mesh(source, bpy.context.evaluated_depsgraph_get())
-        if len(me.vertices) != len(rows[0]):
-            raise SystemExit(f"{k[0]}: its copies differ: make them real in Blender")
+        if len(rows) != frames or any(len(r) != len(me.vertices) for r in rows):
+            if not of_mesh:
+                raise SystemExit(
+                    f"{k[0]}: its copies come and go: make them real in Blender"
+                )
+            cache = True
+            continue
         if mirrored:
             me.flip_normals()
         new = bpy.data.objects.new(f"{k[2]}_copy", me)
@@ -122,8 +117,22 @@ def realize(objs, frames):
         if all(r is rows[0] for r in rows):
             rows = rows[:1]
         sim.play(new, np.stack(rows))
-        out.append(new)
-    return out
+        (theirs if of_mesh else ours).append(new)
+    return ours, theirs, hosts, cache
+
+
+def solid(o):
+    """What a mesh shows on its points, part of the mesh: an Alembic file takes only one of them."""
+    g = bpy.data.node_groups.new("solid", "GeometryNodeTree")
+    for way in ("INPUT", "OUTPUT"):
+        g.interface.new_socket("Geometry", in_out=way, socket_type="NodeSocketGeometry")
+    first, real, last = (
+        g.nodes.new(n)
+        for n in ("NodeGroupInput", "GeometryNodeRealizeInstances", "NodeGroupOutput")
+    )
+    g.links.new(first.outputs[0], real.inputs[0])
+    g.links.new(real.outputs[0], last.inputs[0])
+    o.modifiers.new("solid", "NODES").node_group = g
 
 
 def moves_alone(objs, frames):
@@ -337,11 +346,12 @@ def op_unreal_asset():
     root = next(iter(bpy.data.collections[name].objects))
     place = Matrix.LocRotScale(root.location, None, root.scale)
     objs = meshes(bpy.data.collections[f"{name}_parts"].objects)
-    objs = realize(objs, frames)
+    ours, theirs, hosts, cache = realize(frames)
+    objs += ours
     if not objs:
         raise SystemExit(f"{name}: there is no mesh to give to Unreal")
     slots = {}
-    for o in objs:
+    for o in objs + theirs:
         for m in [s.material for s in o.material_slots] or [None]:
             slots.setdefault(m.name if m else "none", m)
     looks = [material(m, job["out"], k) for k, m in enumerate(slots.values())]
@@ -350,11 +360,16 @@ def op_unreal_asset():
         if os.path.lexists(base + ext):
             os.unlink(base + ext)
     kind = False
-    if not moves_alone(objs, frames):
+    if not cache and not moves_alone(objs + theirs, frames):
         scene.frame_set(1)
-        kind = as_fbx(objs, place, base + ".fbx", frames)
+        kind = as_fbx(objs + theirs, place, base + ".fbx", frames)
     if not kind:
         scene.frame_set(1)
+        for o in theirs:
+            bpy.data.objects.remove(o)
+        for o in objs:
+            if o.name in hosts:
+                solid(o)
         # an Alembic file keeps the faces of a material by its name, in an order of its own
         for k, m in enumerate(slots.values()):
             looks[k]["slot"] = f"slot{k}"
