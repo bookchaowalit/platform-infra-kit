@@ -432,7 +432,9 @@ class Making(Base):
         (d / "link.png").symlink_to("/etc/passwd")
         cup = {"job": "pics/social", "file": "cup.png"}
         args = {"project": "cafe", "tool": "layout"}
-        self.assertTrue(self.call("prod_run", **args, use=[cup])[1])  # no end recorded yet
+        self.assertTrue(
+            self.call("prod_run", **args, use=[cup])[1]
+        )  # no end recorded yet
         runs = self.home / "runs.tsv"
         runs.write_text("t\tpics/social/v002\tpics\t3\t1\t1\tsocial\n")
         self.assertTrue(self.call("prod_run", **args, use=[cup])[1])  # it failed
@@ -459,6 +461,34 @@ class Making(Base):
         (inbox / "cup.png").write_bytes(b"the owner's")
         self.assertTrue(self.call("prod_run", **args, use=[cup])[1])
         self.assertEqual((inbox / "cup.png").read_bytes(), b"the owner's")
+        with self.assertRaises(self.m.Refused):  # it came after the check
+            self.m.copy_used("cafe", {"cup.png": str(d / "cup.png")})
+        self.assertEqual((inbox / "cup.png").read_bytes(), b"the owner's")
+        self.assertEqual(sorted(p.name for p in inbox.iterdir()), ["01.png", "cup.png"])
+        (inbox.parent / "linked").symlink_to(inbox)
+        self.assertTrue(
+            self.call(
+                "prod_run",
+                project="linked",
+                tool="layout",
+                use=[{**cup, "as": "9.png"}],
+            )[1]
+        )
+        self.assertFalse((inbox / "9.png").exists())
+        away = self.home / "away"
+        away.mkdir()
+        (away / "cup.png").write_bytes(b"other")
+        (d.parent / "v003").symlink_to(away)
+        runs.write_text(
+            runs.read_text() + "t\tpics/social/v003\tpics\t3\t1\t0\tsocial\n"
+        )
+        self.assertTrue(
+            self.call(
+                "prod_run",
+                **args,
+                use=[{"job": "pics/social/v003", "file": "cup.png", "as": "8.png"}],
+            )[1]
+        )
         (self.home / "active").write_text(
             "prod-cafe--menu.service loaded active running x\n"
         )
@@ -472,14 +502,21 @@ class Making(Base):
             'if [ "$1" = qa ]; then echo "cafe: BLOCKED"; exit 1; fi\n'
             '[ "$2" != bad ] || { echo "not delivered" >&2; exit 1; }\necho "ZIP /x.zip"\n'
         )
-        self.assertEqual(self.call("prod_qa", job="cafe/social"), ("cafe: BLOCKED", False))
+        self.assertEqual(
+            self.call("prod_qa", job="cafe/social"), ("cafe: BLOCKED", False)
+        )
         self.assertIn("qa|cafe/social/v002|", self.logged())
         text, err = self.call("prod_deliver", job="cafe", client="--force")
         self.assertFalse(err, text)
         self.assertIn("deliver|cafe|--client=--force|", self.logged())
         self.assertIn("Nothing was sent", text)
         self.assertTrue(self.call("prod_deliver", job="bad")[1])
-        for bad in ({"job": "--force"}, {"job": "../x"}, {}, {"job": "cafe", "force": True}):
+        for bad in (
+            {"job": "--force"},
+            {"job": "../x"},
+            {},
+            {"job": "cafe", "force": True},
+        ):
             self.assertTrue(self.call("prod_deliver", **bad)[1], bad)
             self.assertTrue(self.call("prod_qa", **bad)[1], bad)
 

@@ -165,12 +165,26 @@ class Hub(unittest.TestCase):
         r = h.qa_job(job, root)
         self.assertEqual(r["verdict"], "NEEDS A LOOK")
         self.assertFalse(any("Instagram" in t for _l, t in r["automated"]))
-        page.save(job / "logo.png")  # no print file of it: a word of warning, not a stop
+        page.save(
+            job / "logo.png"
+        )  # no print file of it: a word of warning, not a stop
         r = h.qa_job(job, root)
         self.assertEqual(r["verdict"], "NEEDS A LOOK")
         self.assertTrue(any("only if it is posted" in t for _l, t in r["automated"]))
-        Image.new("RGB", (1080, 1080), "white").save(job / "menu_4x5.jpg")
-        self.assertEqual(h.qa_job(job, root)["verdict"], "BLOCKED")  # made for a post
+
+    def test_qa_holds_pictures_made_for_a_post_to_the_rules(self):
+        import prod_qc
+
+        info = {"vcodec": "mjpeg", "w": 1080, "h": 1350, "size": 9 * prod_qc.MB}
+        old, prod_qc.located = prod_qc.located, lambda p: []
+        self.addCleanup(setattr, prod_qc, "located", old)
+        for name, level in (
+            ("menu_4x5.jpg", "FAIL"),
+            ("menu_post.jpg", "FAIL"),
+            ("menu.jpg", "WARN"),
+        ):
+            rows = prod_qc.judge_hand_over(self.base / name, info)
+            self.assertEqual([lv for lv, _w, _t in rows], [level], name)
 
     def test_qa_still_stops_a_print_file_with_a_position(self):
         import prod_qc
@@ -249,6 +263,16 @@ class Hub(unittest.TestCase):
             h.check_value("hours", "-1")
         with self.assertRaises(SystemExit):
             h.check_value("kind", "two words")
+
+    def test_deliver_leaves_out_links_to_other_places(self):
+        job = self.base / "art/renders/acme/doc/v001"
+        job.mkdir(parents=True)
+        other = self.base / "other.pdf"
+        other.write_text("another client's")
+        (job / "a.pdf").write_text("a")
+        (job / "b.pdf").symlink_to(other)
+        finals, _sources = self.hub.deliver_files(job)
+        self.assertEqual([f.name for f in finals], ["a.pdf"])
 
     def test_deliver_package_and_block(self):
         import zipfile

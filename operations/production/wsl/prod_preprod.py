@@ -686,11 +686,17 @@ def brief(src, out):
         if isinstance(d, dict):
             tool = str(d.get("tool", "")).replace("factory ", "").strip()
             if tool in factory_names():
-                plan.setdefault(f"prod factory {tool} <project>", []).append(str(d.get("item", "")))
+                plan.setdefault(f"prod factory {tool} <project>", []).append(
+                    str(d.get("item", ""))
+                )
             elif tool in names:
-                plan.setdefault(f"prod ai {tool} <project>", []).append(str(d.get("item", "")))
+                plan.setdefault(f"prod ai {tool} <project>", []).append(
+                    str(d.get("item", ""))
+                )
     (out / "plan.txt").write_text(
-        "".join(f"{cmd}    # {'; '.join(items)}\n" for cmd, items in plan.items()) if plan else "(no prod tool fits; see brief.md)\n",
+        "".join(f"{cmd}    # {'; '.join(items)}\n" for cmd, items in plan.items())
+        if plan
+        else "(no prod tool fits; see brief.md)\n",
         encoding="utf-8",
     )
     q = len(b.get("questions") or [])

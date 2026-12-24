@@ -37,6 +37,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import subprocess
 import sys
@@ -605,6 +606,8 @@ def check_free(project, files, job, used=None):
                 if f.read() == text.encode():
                     continue
         changed.append(name)  # a new file counts too: some tools read every .txt of the project
+    if used and os.path.islink(folder):
+        raise Refused(f"the folder of {project} is a link to another place: use another project")
     for name, source in (used or {}).items():
         path = os.path.join(folder, name)
         if same_file(source, path):
@@ -672,10 +675,11 @@ def copy_used(project, used):
         try:
             shutil.copyfile(source, tmp)
             os.chmod(tmp, 0o644)
-            os.replace(tmp, path)
-        except OSError:
+            os.link(tmp, path)  # fails when a prod push put a file there meanwhile: never over it
+        except FileExistsError:
+            raise Refused(f"{project} just got another {name}: give this one a new name with as")
+        finally:
             os.remove(tmp)
-            raise
 
 
 def run_argv(a):
@@ -884,7 +888,8 @@ def job_file(rel, name):
     """The path of a job's file; never one outside the job."""
     root = os.path.realpath(os.path.join(RENDERS, rel))
     path = os.path.realpath(os.path.join(root, name))
-    if not path.startswith(root + os.sep) or not os.path.isfile(path):
+    inside = root.startswith(os.path.realpath(RENDERS) + os.sep) and path.startswith(root + os.sep)
+    if not inside or not os.path.isfile(path):
         raise Refused(f"no file {name} in {rel} (prod_result without file lists them)")
     return path
 
@@ -914,7 +919,8 @@ def tool_deliver(a):
     code, out = run(argv)
     if code != 0:
         return out, True
-    return out + "\n\nNothing was sent. The owner gets the zip on the Mac with: prod deliver " + argv[2], False
+    again = " ".join(["prod deliver", argv[2], *(["--client", shlex.quote(client)] if client else [])])
+    return f"{out}\n\nNothing was sent. The owner gets the zip on the Mac with: {again}", False
 
 
 def resolve_any(job):

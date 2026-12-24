@@ -309,7 +309,14 @@ def judge(path, info, to):
 
 
 PRINT = re.compile(r"_(print|proof)\.\w+$")  # as prod print names its files
-ALWAYS = ("GPS position", "the device", "no picture")  # findings that count wherever a file goes
+ALWAYS = (
+    "GPS position",
+    "the device",
+    "no picture",
+)  # findings that count wherever a file goes
+
+
+POSTED = re.compile(r"_(post|story|square|wide)\.jpg$")  # as prod layout names a post
 
 
 def judge_hand_over(path, info):
@@ -318,7 +325,9 @@ def judge_hand_over(path, info):
     file (or the picture prod print made it from) is not held to a platform's rules at all."""
     path = pathlib.Path(path)
     rows = judge(path, info, platforms_for(path, info))
-    if path.suffix.lower() in VIDEO or SOCIAL.search(path.name):
+    if path.suffix.lower() in VIDEO or any(
+        named.search(path.name) for named in (SOCIAL, POSTED)
+    ):
         return rows
     printed = PRINT.search(path.name) or any(
         (folder / f"{path.stem}_print.{ext}").is_file()

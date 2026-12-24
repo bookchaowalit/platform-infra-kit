@@ -139,10 +139,10 @@ def save_projects(data, path=None):
 
 
 @contextlib.contextmanager
-def locked():
-    """One change to projects.json at a time (two shells or the Mac and WSL at once)."""
+def locked(name="projects.lock"):
+    """One change to projects.json, or one package, at a time (two shells or the Mac and WSL at once)."""
     STATE.mkdir(parents=True, exist_ok=True)
-    with open(STATE / "projects.lock", "w") as f:
+    with open(STATE / name, "w") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         try:
             yield
@@ -926,6 +926,9 @@ def deliver_files(folder):
         rel = f.relative_to(folder)
         if (
             not f.is_file()
+            or not f.resolve().is_relative_to(
+                folder.resolve()
+            )  # a link to another place
             or any(part.startswith(("_", ".")) for part in rel.parts)
             or "factory-" in str(rel)
         ):
@@ -1074,7 +1077,8 @@ def deliver_cli(argv):
         "--force", action="store_true", help="hand over even when prod qa says BLOCKED"
     )
     a = ap.parse_args(argv)
-    dest, zpath, blocked = deliver(a.job, a.client, a.force)
+    with locked("deliver.lock"):  # two at once would share one folder
+        dest, zpath, blocked = deliver(a.job, a.client, a.force)
     files = sum(1 for f in dest.rglob("*") if f.is_file())
     print(
         f"{files} files in {dest}"
