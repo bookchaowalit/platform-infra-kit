@@ -267,8 +267,9 @@ def card_for(task, projects, me, now):
 
 def sync(call, lookup, listing, me, exclude, apply, limit=MAX_CHANGES):
     counts, changed, skipped = Counter(), [], []
-    by_number = {}
+    by_number, titles = {}, set()
     for card in all_cards(call):
+        titles.add(card["title"])
         if (number := number_of(card)) is not None:
             by_number.setdefault(number, []).append(card)
     if not by_number:
@@ -307,7 +308,6 @@ def sync(call, lookup, listing, me, exclude, apply, limit=MAX_CHANGES):
 
     # the import made one card for many copies of the same alert: a title that has a card gets no second one
     fresh = []
-    titles = {card["title"] for cards in by_number.values() for card in cards}
     if exclude is not None:
         for task in listing():
             if task["number"] in by_number:
@@ -334,6 +334,9 @@ def sync(call, lookup, listing, me, exclude, apply, limit=MAX_CHANGES):
         task = tasks[number]
         if apply:
             card = call("GET", f"/issues/{card['id']}")
+            if number_of(card) != number:
+                skip(number, "card_not_ours")
+                continue
         change, reason = change_for(card, task, me, datetime.now(UTC))
         if change is None:
             skip(number, reason or "changed_meanwhile")

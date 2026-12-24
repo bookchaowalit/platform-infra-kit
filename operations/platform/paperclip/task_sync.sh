@@ -4,6 +4,13 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 store=(python3 "$HOME/.local/share/bookchaowalit/hub/infra/scripts/agent/secret.py")
+conf="$HOME/.config/paperclip-task-sync.conf"
+if [[ -r "$conf" ]]; then # the same settings by hand as from the timer
+  set -a
+  # shellcheck source=/dev/null
+  . "$conf"
+  set +a
+fi
 export PAPERCLIP_PORT="${PAPERCLIP_PORT:-3175}"
 
 if (exec 3<>"/dev/tcp/127.0.0.1/$PAPERCLIP_PORT") 2>/dev/null; then

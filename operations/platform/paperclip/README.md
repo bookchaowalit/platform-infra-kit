@@ -132,7 +132,7 @@ systemctl --user daemon-reload && systemctl --user enable --now paperclip-task-s
 ```
 
 New tasks get a card only when `PAPERCLIP_SYNC_EXCLUDE` (in `~/.config/paperclip-task-sync.conf`) holds the pattern of
-words that must stay out. Off: `systemctl --user disable --now paperclip-task-sync.timer`.
+words that must stay out, in quotes: `PAPERCLIP_SYNC_EXCLUDE="word|other"`. Off: `systemctl --user disable --now paperclip-task-sync.timer`.
 
 ## Install or update
 

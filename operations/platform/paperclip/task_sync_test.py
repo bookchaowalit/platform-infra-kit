@@ -188,6 +188,13 @@ class SyncTest(unittest.TestCase):
         counts = run(board, task(1, "done"))["counts"]
         self.assertEqual((counts, board.writes), ({"held_in_paperclip": 1}, []))
 
+    def test_the_label_changes_just_before_the_change(self):
+        board = Board(
+            card(1), before_read=lambda c: c["kvLabels"].update({"empire-task": "2"})
+        )
+        counts = run(board, task(1, "done"))["counts"]
+        self.assertEqual((counts, board.writes), ({"card_not_ours": 1}, []))
+
     def test_an_agent_on_the_changed_card_stops_the_run(self):
         change = {"status": "done", "kvLabels": {}}
         with self.assertRaises(t.SyncError):
