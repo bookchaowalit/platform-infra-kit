@@ -275,7 +275,11 @@ def plan_projection(bundle, now, priorities):
             and title.isprintable(),
             "invalid approved title",
         )
-        require(canonical_uuid(policy["id"]), "invalid scope task UUID")
+        require(
+            canonical_uuid(policy["id"])
+            and all(policy["id"] != other["id"] for other in allowed.values()),
+            "invalid or repeated scope task UUID",
+        )
         allowed[number] = policy
     for item in canonical["items"]:
         number = item["number"]
