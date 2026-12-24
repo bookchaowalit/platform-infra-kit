@@ -54,7 +54,10 @@ class Board:
             after = re.search(r"afterId=(\w+)", path)
             rows = [self.cards[k] for k in sorted(self.cards)]
             rows = [r for r in rows if not after or r["id"] > after[1]]
-            return copy.deepcopy(rows[: t.PAGE])
+            rows = copy.deepcopy(rows[: t.PAGE])
+            for row in rows:  # as the server does
+                row["description"] = row["description"][:1200]
+            return rows
         if path.endswith("/projects"):
             return [{"name": "demo", "id": "p1"}]
         if method == "GET":
@@ -136,6 +139,12 @@ class SyncTest(unittest.TestCase):
                 board = Board(card(1, **more))
                 self.assertEqual(run(board, task(1, "done"))["counts"], {reason: 1})
                 self.assertEqual(board.writes, [])
+
+    def test_a_long_text_is_read_in_full(self):
+        row = card(1)
+        row["description"] = "x" * 1500 + "\n" + row["description"]
+        board = Board(row)
+        self.assertEqual(run(board, task(1, "done"))["counts"], {"updated": 1})
 
     def test_a_missing_holder_field_counts_as_held(self):
         row = card(1)

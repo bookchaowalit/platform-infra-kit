@@ -6,6 +6,10 @@ here=$(cd "$(dirname "$0")" && pwd)
 store=(python3 "$HOME/.local/share/bookchaowalit/hub/infra/scripts/agent/secret.py")
 export PAPERCLIP_PORT="${PAPERCLIP_PORT:-3175}"
 
+if (exec 3<>"/dev/tcp/127.0.0.1/$PAPERCLIP_PORT") 2>/dev/null; then
+  echo "port $PAPERCLIP_PORT is in use: another run is going" >&2
+  exit 1
+fi
 ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 \
   -L "127.0.0.1:$PAPERCLIP_PORT:127.0.0.1:3100" fedora-ts &
 tunnel=$!
