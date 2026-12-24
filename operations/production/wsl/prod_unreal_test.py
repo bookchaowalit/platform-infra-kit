@@ -17,8 +17,8 @@ SCENE = {
     "assets": {
         "hero": {"file": "hero.fbx", "kind": "skeletal", "frames": 48, "materials": []},
         "cape": {"file": "cape.abc", "kind": "cache", "frames": 48, "materials": [
-            {"name": "red", "color": [1, 0, 0], "roughness": 0.5, "metallic": 0},
-            {"name": "print", "color": [1, 1, 1], "roughness": 0.5, "metallic": 0, "texture": "textures/a.png"}]},
+            {"slot": "slot0", "name": "red", "color": [1, 0, 0], "roughness": 0.5, "metallic": 0},
+            {"slot": "slot1", "name": "print", "color": [1, 1, 1], "roughness": 0.5, "metallic": 0, "texture": "textures/a.png"}]},
         "floor": {"file": "floor.fbx", "kind": "static", "frames": 48, "materials": []},
     },
     "lights": {"day": [
@@ -38,7 +38,11 @@ def stand_in(brought, there=(), stale=()):
     for name in ("StaticMesh", "SkeletalMesh", "GeometryCache", "AnimSequence"):
         methods = {
             "set_editor_property": mock.MagicMock(),
-            "get_editor_property": lambda self, _name: "bones",
+            "get_editor_property": lambda self, name: {
+                "skeleton": "bones",
+                "material_slot_names": ["slot1", "slot0"],
+                "materials": ["old", "old"],
+            }[name],
         }
         setattr(unreal, name, type(name, (), methods))
     tasks = []
@@ -49,7 +53,14 @@ def stand_in(brought, there=(), stale=()):
 
         def paths(_name):
             asset = task.destination_path.split("/")[-1]
-            return [("new", c) for c in brought.get(asset, [])]
+            only = (
+                task.options.mesh_type_to_import == unreal.FBXImportType.FBXIT_ANIMATION
+            )
+            return [
+                ("new", c)
+                for c in brought.get(asset, [])
+                if (c == "AnimSequence") == only
+            ]
 
         task.get_editor_property.side_effect = paths
         return task
@@ -138,13 +149,23 @@ class ImportTest(unittest.TestCase):
         spawned = unreal.get_editor_subsystem.return_value.spawn_actor_from_object
         self.assertEqual(spawned.call_count, 2)
 
-    def test_a_movement_that_is_not_listed_is_found_on_its_skeleton(self):
+    def test_another_movement_is_not_taken_when_the_new_one_is_missing(self):
         unreal, _tasks = stand_in(
             {**BROUGHT, "hero": ["SkeletalMesh"]}, stale=["AnimSequence"]
         )
         run(unreal)
-        unreal.log_error.assert_not_called()
-        self.assertIn(unreal.MovieSceneSkeletalAnimationTrack, self.tracks(unreal))
+        self.assertIn("without its movement", unreal.log_error.call_args.args[0])
+        self.assertNotIn(unreal.MovieSceneSkeletalAnimationTrack, self.tracks(unreal))
+
+    def test_materials_go_on_the_slot_of_their_name(self):
+        unreal, _tasks = stand_in(BROUGHT)
+        with mock.patch.object(
+            pi, "paint", side_effect=lambda _u, m, _i, _f: m["name"]
+        ):
+            run(unreal)
+        unreal.GeometryCache.set_editor_property.assert_called_once_with(
+            "materials", ["print", "red"]
+        )
 
     def test_a_second_run_updates_what_is_ours(self):
         level = "/Game/acme/Levels/s01"

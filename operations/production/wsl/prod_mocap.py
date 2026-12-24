@@ -483,7 +483,8 @@ def read_video(path, start, seconds):
         while len(raw := p.stdout.read(w * h * 3)) == w * h * 3:
             yield np.frombuffer(raw, np.uint8).reshape(h, w, 3)
         p.stdout.close()
-        p.wait()
+        if p.wait():
+            fail(f"{path.name} could not be read to its end: is the file damaged?")
 
     return frames, w, h, fps
 

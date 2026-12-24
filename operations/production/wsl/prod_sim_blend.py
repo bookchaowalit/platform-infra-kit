@@ -303,6 +303,7 @@ def wear(objs, spec, place, frames, fps):
     if o.data.shape_keys:
         o.shape_key_clear()
     o.modifiers.clear()
+    o.constraints.clear()
     o.parent = None
     o.matrix_world = Matrix()
     o.animation_data_clear()

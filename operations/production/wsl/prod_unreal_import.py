@@ -43,16 +43,39 @@ def main():
     unreal.log(f"prod: {len(made)} assets and {len(data['shots'])} shots are in {home}")
 
 
-def bring(unreal, name, a, folder):
-    """One file in; {"mesh": what stands in the level, "moves": its animation}."""
+def fetch(unreal, a, folder, name, options, want):
+    """One file in, and of what came in now the asset of the class we want (or None): the folder
+    may hold others from an earlier version."""
     task = unreal.AssetImportTask()
     task.filename = os.path.join(HERE, a["file"])
-    task.destination_path = folder
-    start, want = KINDS[a["kind"]]
-    task.destination_name = (
-        f"{start}_{name}"  # by kind: an asset cannot change its class
-    )
+    task.destination_path, task.destination_name = folder, name
     task.automated, task.replace_existing, task.save = True, True, True
+    task.options = options
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+    came = [
+        unreal.EditorAssetLibrary.load_asset(p)
+        for p in task.get_editor_property("imported_object_paths")
+    ]
+    return next((x for x in came if isinstance(x, getattr(unreal, want))), None)
+
+
+def movement(unreal, name, a, folder, mesh):
+    """The file's movement, brought in by itself so that it cannot be taken for another."""
+    o = unreal.FbxImportUI()
+    o.automated_import_should_detect_type = False
+    o.import_mesh, o.import_materials, o.import_textures = False, False, False
+    o.import_as_skeletal, o.import_animations = True, True
+    o.mesh_type_to_import = unreal.FBXImportType.FBXIT_ANIMATION
+    o.skeleton = mesh.get_editor_property("skeleton")
+    got = fetch(unreal, a, folder, f"A_{name}", o, "AnimSequence")
+    if got is None:
+        unreal.log_error(f"prod: {a['file']} came in without its movement")
+    return got
+
+
+def bring(unreal, name, a, folder):
+    """One file in; {"mesh": what stands in the level, "moves": its animation}."""
+    start, want = KINDS[a["kind"]]  # named by kind: an asset cannot change its class
     if a["kind"] == "cache":
         o = unreal.AbcImportSettings()
         o.import_type = unreal.AlembicImportType.GEOMETRY_CACHE
@@ -72,7 +95,7 @@ def bring(unreal, name, a, folder):
         o.automated_import_should_detect_type = False
         o.import_mesh, o.import_materials, o.import_textures = True, True, True
         o.import_as_skeletal = bones
-        o.import_animations = bones and a["frames"] > 1
+        o.import_animations = False
         o.mesh_type_to_import = (
             unreal.FBXImportType.FBXIT_SKELETAL_MESH
             if bones
@@ -80,40 +103,34 @@ def bring(unreal, name, a, folder):
         )
         if not bones:
             o.static_mesh_import_data.combine_meshes = True
-    task.options = o
-    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
-    out = {"mesh": None, "moves": None}
-    # only what came in now: the folder may hold an earlier version of another kind
-    came = [
-        unreal.EditorAssetLibrary.load_asset(p)
-        for p in task.get_editor_property("imported_object_paths")
-    ]
-    for x in came:
-        if isinstance(x, getattr(unreal, want)):
-            out["mesh"] = x
-        elif isinstance(x, unreal.AnimSequence):
-            out["moves"] = x
-    moving = a["kind"] == "skeletal" and a["frames"] > 1
-    if not moving:
-        out["moves"] = None
-    elif out["mesh"] is not None and out["moves"] is None:
-        # not every Unreal lists the movement with the mesh: it is the one on its skeleton
-        for path in unreal.EditorAssetLibrary.list_assets(folder, recursive=True):
-            x = unreal.EditorAssetLibrary.load_asset(path)
-            if isinstance(x, unreal.AnimSequence) and x.get_editor_property(
-                "skeleton"
-            ) == out["mesh"].get_editor_property("skeleton"):
-                out["moves"] = x
-        if out["moves"] is None:
-            unreal.log_error(f"prod: {a['file']} came in without its movement")
-    if out["mesh"] is None:
+    mesh = fetch(unreal, a, folder, f"{start}_{name}", o, want)
+    out = {"mesh": mesh, "moves": None}
+    if mesh is None:
         unreal.log_error(
             f"prod: {a['file']} did not come in (is its importer plugin on?)"
         )
+    elif a["kind"] == "skeletal" and a["frames"] > 1:
+        out["moves"] = movement(unreal, name, a, folder, mesh)
     elif a["kind"] == "cache":
-        slots = [paint(unreal, m, i, folder) for i, m in enumerate(a["materials"])]
-        out["mesh"].set_editor_property("materials", slots)
+        dress(unreal, mesh, a, folder)
     return out
+
+
+def dress(unreal, mesh, a, folder):
+    """Our materials on a cache, each on the slot of its name: the file has an order of its own."""
+    ours = {
+        m["slot"]: paint(unreal, m, i, folder) for i, m in enumerate(a["materials"])
+    }
+    slots = [str(n) for n in mesh.get_editor_property("material_slot_names")]
+    if len(ours) == 1:
+        found = list(ours.values()) * max(1, len(slots))
+    else:
+        there = list(mesh.get_editor_property("materials"))
+        there += [None] * (len(slots) - len(there))
+        found = [ours.get(n, old) for n, old in zip(slots, there)]
+        if not set(slots) & set(ours):
+            unreal.log_error(f"prod: {a['file']}: put its materials on by hand")
+    mesh.set_editor_property("materials", found)
 
 
 def paint(unreal, m, i, folder):

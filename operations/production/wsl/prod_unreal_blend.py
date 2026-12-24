@@ -44,6 +44,47 @@ def rig_of(o):
     return o.parent if o.parent and o.parent_type == "BONE" else None
 
 
+def realize(frames):
+    """What collections and points show again and again, as meshes of their own."""
+    import prod_sim_blend as sim
+
+    scene, seen, moves = bpy.context.scene, {}, {}
+    for f in range(1, frames + 1):
+        scene.frame_set(f)
+        for inst in bpy.context.evaluated_depsgraph_get().object_instances:
+            o = inst.object
+            if not inst.is_instance or o.type != "MESH" or not len(o.data.polygons):
+                continue
+            if o.hide_render or inst.parent.hide_render:
+                continue
+            k = (inst.parent.name, tuple(inst.persistent_id), o.name)
+            if f == 1:
+                seen[k] = (o.original, inst.matrix_world.determinant() < 0)
+            moves.setdefault(k, []).append(sim.points_of(o.data, inst.matrix_world))
+    scene.frame_set(1)
+    out = []
+    for k, rows in moves.items():
+        if k not in seen or len(rows) != frames or len({len(r) for r in rows}) > 1:
+            raise SystemExit(
+                f"{k[0]}: its copies come and go: make them real in Blender"
+            )
+        now = bpy.context.evaluated_depsgraph_get()
+        me = bpy.data.meshes.new_from_object(
+            seen[k][0].evaluated_get(now), preserve_all_data_layers=True, depsgraph=now
+        )
+        if len(me.vertices) != len(rows[0]):
+            raise SystemExit(f"{k[0]}: its copies differ: make them real in Blender")
+        if seen[k][1]:
+            me.flip_normals()
+        new = bpy.data.objects.new(f"{k[2]}_copy", me)
+        scene.collection.objects.link(new)
+        if all(np.allclose(r, rows[0], atol=1e-6) for r in rows):
+            rows = rows[:1]
+        sim.play(new, np.stack(rows))
+        out.append(new)
+    return out
+
+
 def moves_alone(objs, frames):
     """Whether something moves that no skeleton moves."""
     loose = [o for o in objs if not rig_of(o)]
@@ -109,7 +150,7 @@ def as_cache(objs, place, path, frames):
     for o in objs:
         o.select_set(True)
     bpy.ops.wm.alembic_export(filepath=path, start=1, end=frames, selected=True, flatten=True, global_scale=100.0,
-                              uvs=True, normals=True, face_sets=True, export_hair=False, export_particles=False,
+                              uvs=True, normals=True, face_sets=True, triangulate=True, export_hair=False, export_particles=False,
                               evaluation_mode="RENDER", as_background_job=False)  # fmt: skip
 
 
@@ -258,9 +299,12 @@ def op_unreal_asset():
     root = next(iter(bpy.data.collections[name].objects))
     place = Matrix.LocRotScale(root.location, None, root.scale)
     objs = meshes(bpy.data.collections[f"{name}_parts"].objects)
+    objs += realize(frames)
+    if not objs:
+        raise SystemExit(f"{name}: there is no mesh to give to Unreal")
     slots = {}
     for o in objs:
-        for m in o.data.materials:
+        for m in [s.material for s in o.material_slots] or [None]:
             slots.setdefault(m.name if m else "none", m)
     looks = [material(m, job["out"], k) for k, m in enumerate(slots.values())]
     base = os.path.join(job["out"], name)
@@ -273,6 +317,11 @@ def op_unreal_asset():
         kind = as_fbx(objs, place, base + ".fbx", frames)
     if not kind:
         scene.frame_set(1)
+        # an Alembic file keeps the faces of a material by its name, in an order of its own
+        for k, m in enumerate(slots.values()):
+            looks[k]["slot"] = f"slot{k}"
+            if m:
+                m.name = f"slot{k}"
         as_cache(objs, place, base + ".abc", frames)
         kind = "cache"
     b.done(kind=kind, materials=looks, frames=frames)
