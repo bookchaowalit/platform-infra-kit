@@ -86,6 +86,7 @@ MODELS = {
     "face": [("GFPGAN (faces)", "Apache-2.0")], "upscale": [("Real-ESRGAN", "BSD-3-Clause")],
     "vupscale": [("Real-ESRGAN video models", "BSD-3-Clause")], "smooth": [("RIFE v4.26", "MIT")],
     "animate": [("RIFE v4.26", "MIT")], "eyes": [("MediaPipe face landmarker", "Apache-2.0"), YUNET],
+    "mocap": [("MediaPipe BlazePose (OpenCV model zoo)", "Apache-2.0")],
     "blur": [YUNET, ("YOLOv9 plate finder (open-image-models)",
                      "MIT for its code; the weights' own licence is not stated (it may be GPL)")],
     "vector": [("VTracer", "MIT")],
