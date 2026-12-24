@@ -336,8 +336,9 @@ def hair_nodes(o, thick, material):
     o.modifiers.new("strands", "NODES").node_group = tree
 
 
-def grow_hair(name, objs, spec, place, frames, fps, rgba):
-    """Hair on the model, as an object of its own called <name>_hair."""
+def grow_hair(name, objs, spec, place, frames, fps, rgba, rig=None):
+    """Hair on the model, as an object of its own called <name>_hair. rig: a skeleton whose rest is
+    the model standing; a pose with a hand over the head would grow hair on the hand."""
     if "part" in spec:
         o, some = part_named(spec["part"], objs)
         if some is not None:
@@ -347,7 +348,8 @@ def grow_hair(name, objs, spec, place, frames, fps, rgba):
             e = o.evaluated_get(bpy.context.evaluated_depsgraph_get())
             return points_of(e.data, place @ e.matrix_world), triangles(e.data)
 
-        pts, tris = over_time(frames, skin)
+        look = skin
+        pts, tris = over_time(frames, look)
         if some is not None:
             if pts.shape[1] != len(o.data.vertices):
                 raise SystemExit(
@@ -355,12 +357,24 @@ def grow_hair(name, objs, spec, place, frames, fps, rgba):
                 )
             tris = tris[np.isin(tris, some).all(1)]
     else:
-        pts, tris = over_time(frames, lambda: body(place))
+
+        def look():
+            return body(place)
+
+        pts, tris = over_time(frames, look)
     whole, wtris = over_time(frames, lambda: body(place))
-    first = pts[0]
-    a, b, c = (first[tris[:, i]] for i in range(3))
-    normals = sim.unit(np.cross(b - a, c - a))
-    low, high = first[:, 2].min(), first[:, 2].max()
+    first = stands = pts[0]
+    if rig:
+        rig.data.pose_position = "REST"
+        stands, _same = look()
+        rig.data.pose_position = "POSE"
+
+    def out_of(p):
+        a, b, c = (p[tris[:, i]] for i in range(3))
+        return sim.unit(np.cross(b - a, c - a))
+
+    normals = out_of(first)
+    low, high = stands[:, 2].min(), stands[:, 2].max()
     line = low + spec["above"] * (high - low)
     bare = {"front": (0, -1), "back": (0, 1), "left": (1, 0), "right": (-1, 0)}.get(
         spec["bare"]
@@ -373,7 +387,7 @@ def grow_hair(name, objs, spec, place, frames, fps, rgba):
             ok &= ~((side > 0.25) & (middle[:, 2] < line + 0.72 * (high - line)))
         return ok
 
-    got = sim.scatter(first, tris, normals, spec["count"], 11, wanted)
+    got = sim.scatter(stands, tris, out_of(stands), spec["count"], 11, wanted)
     if got is None:
         raise SystemExit("no skin for the hair: a lower above, or another part")
     tri, weights = got

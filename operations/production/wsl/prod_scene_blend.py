@@ -259,8 +259,16 @@ def op_asset():
             objs = sim.wear(objs, job["cloth"], place, job["frames"], job["fps"])
         if "hair" in job:
             rgba = (*linear(job["hair"]["color"]), 1.0)
+            rig = actor if "motion" in job else None
             sim.grow_hair(
-                name, objs, job["hair"], place, job["frames"], job["fps"], rgba
+                name,
+                objs,
+                job["hair"],
+                place,
+                job["frames"],
+                job["fps"],
+                rgba,
+                rig,
             )
         for o in list(scene.collection.objects):  # the new ones, among the parts
             scene.collection.objects.unlink(o)
