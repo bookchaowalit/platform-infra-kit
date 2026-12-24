@@ -44,7 +44,8 @@ Run the checks with `python3 operations/platform/paperclip/task_projection_test.
   for an existing copy without a canonical UUID label. A missing issue requires an approved `project_id`
   already present in the company's Paperclip project inventory and `create_if_missing: true`. The
   owner sets this flag only after checking the project for older copies, including cards with no
-  identity labels. If an older copy exists, record its exact issue ID instead.
+  identity labels. If an older copy exists, record its exact issue ID instead. A card without
+  the `empire-task` label is refused even then: give it the label in Paperclip first.
 - `canonical` supplies the scope's `workspace`, `complete: true`, and Tasks API batch-read fields
   `as_of` and `items`. `paperclip` supplies `company_id`, `as_of`, `complete: true`, company `projects` and full `issues`.
   Both inventories must be complete for the chosen scope. A later collector must finish pagination and
@@ -138,7 +139,7 @@ words that must stay out. Off: `systemctl --user disable --now paperclip-task-sy
 secret ensure /homelab PAPERCLIP_BETTER_AUTH_SECRET
 secret ensure /homelab PAPERCLIP_TOOL_SIGNING_SECRET
 secret run --from /homelab:PAPERCLIP_BETTER_AUTH_SECRET,PAPERCLIP_TOOL_SIGNING_SECRET -- bash push-keys.sh
-ssh fedora-ts mkdir -p .config/paperclip
+ssh fedora-ts mkdir -p .config/paperclip .config/containers/systemd
 scp codex-requirements.toml egress.nft fedora-ts:.config/paperclip/
 scp paperclip.pod paperclip.container fedora-ts:.config/containers/systemd/
 ssh fedora-ts 'systemctl --user daemon-reload && systemctl --user stop paperclip && systemctl --user restart paperclip-pod && systemctl --user start paperclip'
