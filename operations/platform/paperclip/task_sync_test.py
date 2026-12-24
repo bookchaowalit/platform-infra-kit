@@ -1,0 +1,238 @@
+"""python3 -m unittest task_sync_test   (made-up data only, no network)"""
+
+import copy
+import re
+import unittest
+
+import task_sync as t
+
+ME = "owner-1"
+UID = "20000000-0000-4000-8000-%012d"
+
+
+def task(number, status="todo", version=2, **more):
+    return {
+        "id": UID % number,
+        "number": number,
+        "status": status,
+        "version": version,
+        "tags": [],
+        "archived_at": None,
+        "title": f"task {number}",
+        "description": "made up",
+        "project": "demo",
+        "priority": 2,
+        **more,
+    }
+
+
+def card(number, status="backlog", **more):
+    return {
+        **dict.fromkeys(t.ASSIGNMENT_FIELDS),
+        "id": f"{number:04}",
+        "identifier": f"T-{number}",
+        "status": status,
+        "title": f"task {number}",
+        "description": f"สำเนาจาก Solo Empire งาน #{number} (สถานะตอนนำเข้า: todo)",
+        "parentId": None,
+        "blocks": [],
+        "kvLabels": {"empire-task": str(number)},
+        **more,
+    }
+
+
+class Board:
+    """The few Paperclip calls the sync makes, with the server's own two status rules."""
+
+    def __init__(self, *cards, before_read=None):
+        self.cards = {c["id"]: c for c in cards}
+        self.writes = []
+        self.before_read = before_read or (lambda c: None)
+
+    def __call__(self, method, path, body=None):
+        if method == "GET" and "/issues?" in path:
+            after = re.search(r"afterId=(\w+)", path)
+            rows = [self.cards[k] for k in sorted(self.cards)]
+            rows = [r for r in rows if not after or r["id"] > after[1]]
+            rows = copy.deepcopy(rows[: t.PAGE])
+            for row in rows:  # as the server does
+                row["description"] = row["description"][:1200]
+            return rows
+        if path.endswith("/projects"):
+            return [{"name": "demo", "id": "p1"}]
+        if method == "GET":
+            self.before_read(self.cards[path.split("/")[-1]])
+            return copy.deepcopy(self.cards[path.split("/")[-1]])
+        self.writes.append((method, body))
+        if body["status"] == "blocked" and not body.get("unblockDescriptor"):
+            raise t.SyncError("422 blocked")
+        if body["status"] == "in_progress" and not body.get("assigneeUserId"):
+            raise t.SyncError("422 in_progress")
+        if method == "POST":
+            row = card(int(body["kvLabels"]["empire-task"]))
+            self.cards[row["id"]] = row
+        row = self.cards[row["id"] if method == "POST" else path.split("/")[-1]]
+        labels = {**row["kvLabels"], **body["kvLabels"]}
+        row.update({k: v for k, v in body.items() if k != "kvLabels"})
+        row["kvLabels"] = {k: v for k, v in labels.items() if v is not None}
+        return copy.deepcopy(row)
+
+
+def run(board, *tasks, new=(), exclude=None, apply=True, **more):
+    known = {x["number"]: x for x in tasks}
+
+    def lookup(numbers):
+        return {
+            "items": [
+                {"number": n, "outcome": "found", "task": known[n]}
+                if n in known
+                else {"number": n, "outcome": "not_found"}
+                for n in numbers
+            ]
+        }
+
+    return t.sync(board, lookup, lambda: list(new), ME, exclude, apply, **more)
+
+
+class SyncTest(unittest.TestCase):
+    def test_every_status_then_a_second_run_writes_nothing(self):
+        board = Board(*(card(n) for n in range(1, 6)))
+        states = ("todo", "blocked", "in_progress", "done", "cancelled")
+        tasks = [task(n, s) for n, s in enumerate(states, 1)]
+        self.assertEqual(run(board, *tasks)["counts"], {"right": 1, "updated": 4})
+        self.assertEqual(
+            [c["status"] for c in board.cards.values()],
+            ["backlog", "blocked", "in_progress", "done", "cancelled"],
+        )
+        self.assertTrue(all(c["assigneeAgentId"] is None for c in board.cards.values()))
+        writes = len(board.writes)
+        self.assertEqual(run(board, *tasks)["counts"], {"right": 5})
+        self.assertEqual(len(board.writes), writes)
+
+    def test_title_and_text_are_never_sent(self):
+        board = Board(card(1))
+        run(board, task(1, "done"))
+        self.assertFalse({"title", "description"} & set(board.writes[0][1]))
+
+    def test_dry_run_sends_nothing(self):
+        board = Board(card(1))
+        result = run(board, task(1, "done"), apply=False)
+        self.assertEqual((result["counts"], board.writes), ({"to_update": 1}, []))
+
+    def test_the_owner_lets_go_when_work_stops(self):
+        board = Board(card(1))
+        run(board, task(1, "in_progress"))
+        self.assertEqual(board.cards["0001"]["assigneeUserId"], ME)
+        run(board, task(1, "done", 3))
+        self.assertIsNone(board.cards["0001"]["assigneeUserId"])
+        self.assertNotIn(t.HELD, board.cards["0001"]["kvLabels"])
+
+    def test_a_card_moved_by_hand_is_let_go(self):
+        board = Board(card(1))
+        run(board, task(1, "in_progress"))
+        board.cards["0001"]["status"] = "done"
+        self.assertEqual(run(board, task(1, "done", 3))["counts"], {"updated": 1})
+        self.assertIsNone(board.cards["0001"]["assigneeUserId"])
+        self.assertEqual(run(board, task(1, "done", 3))["counts"], {"right": 1})
+
+    def test_a_holder_that_was_not_asked_for_stops_the_run(self):
+        change = {"status": "done", "kvLabels": {}}
+        with self.assertRaises(t.SyncError):
+            t.check({"status": "done", "assigneeUserId": "x"}, change)
+
+    def test_cards_in_use_are_left_alone(self):
+        for more, reason in (
+            ({"assigneeAgentId": "a"}, "held_in_paperclip"),
+            ({"assigneeUserId": ME}, "held_in_paperclip"),
+            ({"executionRunId": "r"}, "held_in_paperclip"),
+            ({"parentId": "x"}, "linked_in_paperclip"),
+            ({"blocks": [{"id": "x"}]}, "linked_in_paperclip"),
+        ):
+            with self.subTest(more):
+                board = Board(card(1, **more))
+                self.assertEqual(run(board, task(1, "done"))["counts"], {reason: 1})
+                self.assertEqual(board.writes, [])
+
+    def test_a_long_text_is_read_in_full(self):
+        row = card(1)
+        row["description"] = "x" * 1500 + "\n" + row["description"]
+        board = Board(row)
+        self.assertEqual(run(board, task(1, "done"))["counts"], {"updated": 1})
+
+    def test_a_missing_holder_field_counts_as_held(self):
+        row = card(1)
+        del row["executionRunId"]
+        counts = run(Board(row), task(1, "done"))["counts"]
+        self.assertEqual(counts, {"held_in_paperclip": 1})
+
+    def test_identity(self):
+        labels = {"empire-task": "1", "empire-task-uuid": UID % 9}
+        for rows, reason in (
+            ([card(1, kvLabels=labels)], "other_task"),
+            ([card(1, description="mine")], "card_not_ours"),
+            ([card(1), card(1, id="0002")], "two_cards"),
+        ):
+            with self.subTest(reason):
+                board = Board(*rows)
+                self.assertEqual(run(board, task(1, "done"))["counts"], {reason: 1})
+                self.assertEqual(board.writes, [])
+
+    def test_an_older_answer_does_not_undo_a_newer_one(self):
+        board = Board(card(1))
+        run(board, task(1, "done", 5))
+        counts = run(board, task(1, "blocked", 4))["counts"]
+        self.assertEqual(counts, {"older_than_the_card": 1})
+
+    def test_somebody_takes_the_card_just_before_the_change(self):
+        board = Board(card(1), before_read=lambda c: c.update(assigneeAgentId="a"))
+        counts = run(board, task(1, "done"))["counts"]
+        self.assertEqual((counts, board.writes), ({"held_in_paperclip": 1}, []))
+
+    def test_the_label_changes_just_before_the_change(self):
+        board = Board(
+            card(1), before_read=lambda c: c["kvLabels"].update({"empire-task": "2"})
+        )
+        counts = run(board, task(1, "done"))["counts"]
+        self.assertEqual((counts, board.writes), ({"card_not_ours": 1}, []))
+
+    def test_an_agent_on_the_changed_card_stops_the_run(self):
+        change = {"status": "done", "kvLabels": {}}
+        with self.assertRaises(t.SyncError):
+            t.check({"status": "done", "assigneeAgentId": "a"}, change)
+
+    def test_archived_and_private_tasks_stay_as_they_are(self):
+        private = next(iter(t.PRIVATE_TAGS))
+        for more in ({"archived_at": "2026-01-01"}, {"tags": [private]}):
+            counts = run(Board(card(1)), task(1, "done", **more))["counts"]
+            self.assertEqual(counts, {"excluded": 1})
+
+    def test_too_many_changes_stop_before_the_first(self):
+        board = Board(card(1), card(2))
+        with self.assertRaises(t.SyncError):
+            run(board, task(1, "done"), task(2, "done"), limit=1)
+        self.assertEqual(board.writes, [])
+
+    def test_more_than_one_page(self):
+        board = Board(*(card(n) for n in range(1, 251)))
+        result = run(board, *(task(n) for n in range(1, 251)))
+        self.assertEqual((result["cards"], result["counts"]), (250, {"right": 250}))
+
+    def test_new_tasks_need_the_exclude_pattern(self):
+        board = Board(card(1))
+        self.assertEqual(run(board, task(1), new=[task(2)])["counts"], {"right": 1})
+        new = [task(2, "in_progress"), task(3, "blocked"), task(4, title="Secretco x")]
+        pattern = re.compile("secretco", re.IGNORECASE)
+        result = run(board, task(1), new=new, exclude=pattern)
+        self.assertEqual(result["counts"], {"right": 1, "excluded": 1, "added": 2})
+        self.assertEqual(sorted(board.cards), ["0001", "0002", "0003"])
+
+    def test_a_gap_is_filled_but_copies_of_an_alert_are_not(self):
+        board = Board(card(1), card(9))
+        new = [task(1), task(5), task(6, title="task 1"), task(7, title="task 5")]
+        pattern = re.compile("secretco")
+        counts = run(board, task(1), task(9), new=new, exclude=pattern)["counts"]
+        self.assertEqual(counts, {"right": 2, "same_title_as_a_card": 2, "added": 1})
+
+
+if __name__ == "__main__":
+    unittest.main()
