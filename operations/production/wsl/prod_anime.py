@@ -73,6 +73,7 @@ from concurrent.futures import ThreadPoolExecutor
 import prod_scene as ps
 from prod_3d import fail
 from prod_scene import colour, number, table
+import itertools
 
 VERSION = 2  # part of every key: raise it when the same input would give another result
 PICTURES = {".png", ".webp", ".jpg", ".jpeg", ".tif", ".tiff"}
@@ -523,6 +524,28 @@ def drawing(sheet, frame):
     return 0
 
 
+def loudness(path, fps, frames, late=0.0):
+    """How loud the sound is on each frame, 0 to 1; it starts `late` seconds into the shot."""
+    import numpy as np
+
+    raw = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", str(path), "-map", "0:a:0", "-ac", "1",
+                          "-ar", "16000", "-f", "f32le", "-"], check=True, capture_output=True).stdout  # fmt: skip
+    x = np.frombuffer(raw, np.float32)
+    cuts = [max(0, round((i / fps - late) * 16000)) for i in range(frames + 1)]
+    rms = np.array(
+        [
+            np.sqrt((x[a:b] ** 2).mean()) if b > a and len(x) > a else 0.0
+            for a, b in itertools.pairwise(cuts)
+        ]
+    )
+    if rms.max() < 1e-3:  # silence: the mouth stays shut
+        return np.zeros(frames)
+    top = np.percentile(
+        rms[rms > rms.max() * 0.1], 90
+    )  # of the speech, not of the pauses
+    return np.clip(rms / top, 0, 1)
+
+
 def talk_sheet(loud, drawings, hold):
     """The sheet of a mouth: drawing 1 when it is quiet, the last one when it is loudest."""
     out = []
@@ -560,7 +583,6 @@ def blink_sheet(name, drawings, frames, fps):
 def hear(spec, src):
     """The sounds' part of the spec: how long a shot is, and the sheets of mouths and eyes."""
     from prod_audiofx import duration
-    from prod_puppet import loudness_track
 
     for name, s in spec["shots"].items():
         fps = spec["fps"]
@@ -578,12 +600,9 @@ def hear(spec, src):
         for n, u in s["use"]:
             _kind, part = u["part"].split("/")
             if "talk" in u:
-                late = round(s["sound_at"] * fps)
-                loud = [0.0] * late + [
-                    float(x) for x in loudness_track(path, fps, max(0, frames - late))
-                ]
+                loud = loudness(path, fps, frames, s["sound_at"])
                 u["sheet"] = talk_sheet(
-                    loud[:frames], drawings_of(spec["cels"][part]), u["hold"]
+                    loud, drawings_of(spec["cels"][part]), u["hold"]
                 )
             elif "blink" in u:  # both eyes of one face at the same time
                 u["sheet"] = blink_sheet(
@@ -1207,7 +1226,9 @@ class Shot:
             on, under = self.layers[up], self.parts[up]
             rest = np.linalg.inv(pose(on, under, 0, 0))  # `at` was given for that pose
             if on["wave"]:
-                y = (rest @ [*u["at"], 1])[1] / under.pics[0].shape[0]
+                y = (rest @ [*between(u, "at", ease(t, u["ease"])), 1])[1] / under.pics[
+                    0
+                ].shape[0]
                 late = f // on["hold"] * on["hold"] / self.spec["fps"]
                 carried = carried @ turn_about(
                     float(wind(np.float64(y), on, late)) * under.px, 0, 0, 1, 1
@@ -1468,22 +1489,28 @@ def make_shot(name, shot, spec, out, layers, src):
     for v in videos.values():
         v.close()
     if spec.get("voiced") and frames > 1:
-        add_sound(out / main, shot, src, frames / spec["fps"])
+        add_sound(out / main, [shot], src, spec["fps"])
     return files, {"frames": frames}
 
 
-def add_sound(video, shot, src, seconds):
-    """The shot's sound (or silence, so that the shots join) into its video."""
+def add_sound(video, shots, src, fps):
+    """The shots' sounds into their video, encoded once; silence where a shot has none."""
     part = video.with_suffix(".part.mp4")
-    if "sound" in shot:
-        given = ["-i", src / shot["sound"]]
-        late = round(shot["sound_at"] * 1000)
-        how = f"[1:a:0]aresample=48000,aformat=channel_layouts=stereo,adelay={late}:all=1,apad,atrim=0:{seconds:.6f}[a]"
-    else:
-        given = ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
-        how = f"[1:a:0]atrim=0:{seconds:.6f}[a]"
-    ps.ffmpeg("-i", video, *given, "-filter_complex", how, "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac",
-              "-b:a", "192k", "-movflags", "+faststart", part)  # fmt: skip
+    given, how = [], []
+    for i, shot in enumerate(shots):
+        seconds = ps.frames_of(shot, fps) / fps
+        if "sound" in shot:
+            given += ["-i", src / shot["sound"]]
+            late = f"adelay={round(shot['sound_at'] * 1000)}:all=1,"
+        else:
+            given += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
+            late = ""
+        how.append(f"[{i + 1}:a:0]aresample=48000,aformat=channel_layouts=stereo,{late}apad,"
+                   f"atrim=0:{seconds:.6f},asetpts=PTS-STARTPTS[a{i}]")  # fmt: skip
+    row = "".join(f"[a{i}]" for i in range(len(shots)))
+    how.append(f"{row}concat=n={len(shots)}:v=0:a=1[a]")
+    ps.ffmpeg("-i", video, *given, "-filter_complex", ";".join(how), "-map", "0:v", "-map", "[a]", "-c:v", "copy",
+              "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", part)  # fmt: skip
     part.replace(video)
 
 
@@ -1539,7 +1566,11 @@ def build(spec, src, out, project, layers):
         job.part(f"shots/{n}", lambda n=n, s=s: make_shot(n, s, spec, out, layers, src))
     moving = [n for n in spec["shots"] if job.parts[f"shots/{n}"]["frames"] > 1]
     if len(moving) > 1:
-        ps.join(moving, spec, out, f"{project}_anime")
+        voiced = spec.get("voiced", False)
+        ps.join(moving, spec, out, f"{project}_anime", mute=voiced)
+        if voiced:
+            shots = [spec["shots"][n] for n in moving]
+            add_sound(out / f"{project}_anime.mp4", shots, src, spec["fps"])
     counts = f"{len(spec['cels'])} cels, {len(spec['effects'])} effects, {len(spec['looks'])} looks, {len(spec['shots'])} shots"
     job.finish(counts, t0, [
         "To change a part: edit anime.yaml, or paint on cels/<name>/0001.png, push it to the project",

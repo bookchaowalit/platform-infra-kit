@@ -18,6 +18,7 @@ from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import prod_anime as pa
+import itertools
 
 try:
     import yaml  # noqa: F401
@@ -366,6 +367,32 @@ class PictureTest(unittest.TestCase):
                 ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(self.out / f)],
                 capture_output=True, text=True, check=True).stdout.split()  # fmt: skip
             self.assertEqual(kinds, ["video", "audio"], f)
+        times = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "packet=dts", "-of", "csv=p=0",
+             str(self.out / "acme_anime.mp4")], capture_output=True, text=True, check=True).stdout.split()  # fmt: skip
+        times = [int(x.strip(",")) for x in times]
+        self.assertTrue(
+            all(b - a <= 1024 and b > a for a, b in itertools.pairwise(times))
+        )
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg is not installed")
+    def test_how_loud_each_frame_is(self):
+        x = np.zeros(16000 * 10)
+        x[16000 : 16000 + 4800] = 0.4 * np.sin(
+            np.arange(4800) * 0.2
+        )  # 0.3 s in 10 s of silence
+        with wave.open(str(self.src / "v.wav"), "wb") as w:
+            w.setparams((1, 2, 16000, 0, "NONE", ""))
+            w.writeframes((x * 32767).astype("<i2").tobytes())
+        loud = pa.loudness(self.src / "v.wav", 60, 720)  # 2 s longer than the sound
+        on = np.nonzero(loud > 0.5)[0]
+        self.assertEqual((on[0], on[-1]), (60, 77))
+        self.assertEqual(
+            np.nonzero(pa.loudness(self.src / "v.wav", 60, 720, 0.5) > 0.5)[0][0], 90
+        )
+        self.assertEqual(
+            pa.loudness(self.src / "v.wav", 24, 48, 5).max(), 0
+        )  # it starts after the shot
 
     def test_the_shadow_is_away_from_the_light(self):
         text = ANIME.replace("preset: day", "preset: day, light: 90, rim: 1").replace(
