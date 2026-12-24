@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# prod-mcp runs the Mac's prod on WSL with this as its ssh: "ssh <host> <command>" runs the command here.
+while [[ "${1:-}" == -* ]]; do shift; done
+shift
+cd "$HOME" && exec bash -c "$*"

@@ -5,6 +5,7 @@ import pathlib
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import prod_rights as pr  # noqa: E402
@@ -65,6 +66,120 @@ class RightsTest(unittest.TestCase):
                 for m in pr.report(d, self.renders)["made_with"]
             )
         )
+
+    def test_what_a_used_file_was_made_with_goes_along(self):
+        self.job("voice/tts/v001", {"TOOL": "tts", "PROJECT": "voice"})
+        d = self.job("shop/layout/v001", {"TOOL": "layout", "PROJECT": "shop"})
+        log = pathlib.Path(self.tmp.name, "used.jsonl")
+        now = (d / "_job.env").stat().st_mtime
+
+        def flagged(*rows):
+            log.write_text("not json\n" + "".join(json.dumps(r) + "\n" for r in rows))
+            with unittest.mock.patch.dict("os.environ", {"PROD_USED_LOG": str(log)}):
+                r = pr.report(d, self.renders)
+            return any(m["licence"].startswith("!") for m in r["made_with"]), r
+
+        use = {
+            "at": now - 5,
+            "project": "shop",
+            "file": "v.mp3",
+            "job": "voice/tts/v001",
+        }
+        self.assertFalse(flagged()[0])
+        self.assertTrue(flagged(use)[0])
+        self.assertTrue(any("consent" in c for c in flagged(use)[1]["confirm"]))
+        self.assertFalse(flagged({**use, "project": "other"})[0])
+        self.assertFalse(flagged({**use, "at": now + 60})[0])  # it came after this job
+        back = {"at": 0, "project": "voice", "file": "x", "job": "shop/layout/v001"}
+        self.assertTrue(flagged(use, back)[0])  # no endless loop
+        kept = {"made_with": [{"tool": "tts", "model": "V", "licence": "! no"}]}
+        kept |= {"credits": [], "confirm": []}
+        bad, r = flagged({**use, "job": "voice/tts/v000", "rights": kept})
+        self.assertTrue(bad)  # prod clean took the job, its licence stays
+        self.assertIn(
+            "V (if this job used the v.mp3 made by voice/tts/v000)",
+            [m["model"] for m in r["made_with"]],
+        )
+        gone = flagged({**use, "job": "voice/tts/v000"})[1]["confirm"]
+        self.assertTrue(any("no longer here" in c for c in gone))
+
+    def test_files_reused_in_a_chain_name_this_jobs_own_files(self):
+        self.job("b/loudness/v001", {"TOOL": "loudness", "PROJECT": "b"})
+        self.job("a/tts/v002", {"TOOL": "tts", "PROJECT": "a"})
+        c = self.job("c/layout/v001", {"TOOL": "layout", "PROJECT": "c"})
+        voice = {
+            "tool": "tts",
+            "model": pr.report(self.renders / "a/tts/v002", self.renders)["made_with"][
+                0
+            ]["model"],
+        }
+        voice["licence"] = pr.report(self.renders / "a/tts/v002", self.renders)[
+            "made_with"
+        ][0]["licence"]
+        old = {
+            "made_with": [
+                {
+                    **voice,
+                    "name": voice["model"],
+                    "model": voice["model"]
+                    + " (if this job used the voice.wav made by a/tts/v001)",
+                }
+            ],
+            "credits": [],
+            "confirm": [],
+        }
+        log = pathlib.Path(self.tmp.name, "used.jsonl")
+        rows = [
+            {
+                "at": 0,
+                "project": "c",
+                "file": "edited.wav",
+                "job": "b/loudness/v001",
+                "rights": old,
+            },
+            {"at": 0, "project": "c", "file": "second.wav", "job": "a/tts/v002"},
+        ]
+        log.write_text("".join(json.dumps(r) + "\n" for r in rows))
+        with unittest.mock.patch.dict("os.environ", {"PROD_USED_LOG": str(log)}):
+            made = [m["model"] for m in pr.report(c, self.renders)["made_with"]]
+        # a/tts/v001 is cleaned away and b is not: only the note still knows the voice
+        self.assertIn(
+            voice["model"]
+            + " (if this job used the edited.wav made by b/loudness/v001; second.wav made by a/tts/v002)",
+            made,
+        )
+
+    def test_a_long_chain_reads_the_log_once(self):
+        song = "x: song track file: s.mp3 source: Pixabay"
+        note = {"made_with": [], "confirm": []}
+        note["credits"] = [song + pr.IF_USED + "old.mp4 made by z/z/v001)"]
+        rows = []
+        for n in range(1, 31):
+            d = self.job(f"p/cut/v{n:03d}", {"TOOL": "layout", "PROJECT": "p"})
+            rows.append({"at": 0, "project": "p", "file": f"{n}.mp4"})
+            rows[-1] |= {"job": f"p/cut/v{n:03d}", "rights": note}
+        log = pathlib.Path(self.tmp.name, "used.jsonl")
+        log.write_text("".join(json.dumps(r) + "\n" for r in rows))
+        with (
+            unittest.mock.patch.dict("os.environ", {"PROD_USED_LOG": str(log)}),
+            unittest.mock.patch.object(pr, "used_jobs", wraps=pr.used_jobs) as read,
+        ):
+            got = pr.report(d, self.renders)
+        music = got["credits"]
+        self.assertEqual(read.call_count, 1)
+        self.assertIn(song + " (if this job used the 1.mp4 made by p/cut/v001)", music)
+
+    def test_a_gap_in_a_note_is_still_to_confirm(self):
+        gap = (
+            "a file made by a/tts/v001, which is no longer here: what it was made with"
+        )
+        note = {"made_with": [], "credits": [], "confirm": [gap]}
+        d = self.job("c/layout/v001", {"TOOL": "layout", "PROJECT": "c"})
+        log = pathlib.Path(self.tmp.name, "used.jsonl")
+        row = {"at": 0, "project": "c", "file": "b.wav", "job": "b/loudness/v001"}
+        log.write_text(json.dumps({**row, "rights": note}))
+        with unittest.mock.patch.dict("os.environ", {"PROD_USED_LOG": str(log)}):
+            self.assertIn(gap, pr.report(d, self.renders)["confirm"])
 
     def test_the_engine_and_where_it_ran_come_from_the_settings(self):
         n = iter(range(100))

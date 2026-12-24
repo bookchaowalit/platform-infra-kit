@@ -130,6 +130,7 @@ prod score posts [--days N]        # how each post did at 2 days old vs your ear
 prod post channels|list [--days N]|cancel <post-id>
 prod post stats [--days N] [<post-id>]  # views, likes, comments of published posts
 prod post auth meta|youtube|tiktok  # connect an account (the owner, once)
+prod studio                         # one page: posts, ads, sales and results (see below)
 prod ls [n]                         # latest jobs
 prod pull [job]                     # copy output to ~/Production/<same path> (default: latest)
 ```
@@ -3116,6 +3117,72 @@ prod post stats                                         # views and likes, last 
   `⚠️` with the error). `prod post cancel <id>` drops the parts not sent yet;
   a published post is deleted in the app.
 
+### Making things from an AI (prod-mcp)
+
+The same MCP server (`wsl/prod-mcp`, registered as in the next section) lets an AI start jobs,
+follow them and look at what came out:
+
+| Tool | What it does |
+|---|---|
+| `prod_run` | Starts one tool or factory as a job: `project`, `tool` or `factory`, `prompt`, `settings` (KEY to value), `files` (text files to write first), `use` (files that finished jobs made), `inputs`, `name`, `when` (`first`, `night`, `HH:MM`). Returns the job name |
+| `prod_status` | The queue and the 10 latest jobs; with `job`, its state and the end of its log |
+| `prod_result` | A job's files, score and licence warnings; with `file`, a text file, or a small preview of a picture or of a video's last second |
+| `prod_cancel` | Stops a job that waits or runs |
+| `prod_qa` | `prod qa`: the checks before delivery and the verdict |
+| `prod_deliver` | `prod deliver` without `--force`: packs a zip on WSL; nothing is sent |
+
+- It runs the Mac's own `prod` command, which `prod-install` keeps on WSL as
+  `~/.local/share/prod/mac-prod`, so a job starts with the same checks as from the terminal.
+- It never spends money: the paid tools (`i2v`, `lipsync`, `talk`, `prod ai sfx`, `prod ai lora`)
+  and `CLOUD` settings are refused, and every job gets `CLOUD_MAX=0.0001`, which stops
+  any fal.ai call. `sfx` and `lora` here are the free ones on the GPU.
+- `prod run` (own scripts), `fetch`, `voice`, sharing with a client and deleting stay in a terminal.
+- The owner's own pictures, video and sound are still pushed with `prod push`; only text goes through
+  `files`. What another job made goes in with `use` (`[{"job": "cafe/gen", "file": "cup.png"}]`);
+  it never replaces another file of that name: `as` gives it a new one. `prod rights` and the
+  delivery note then name what that file was made with too (`~/.local/state/prod/used.jsonl`). A
+  text file that is replaced is kept in `~/.local/state/prod/mcp-replaced/<project>/`.
+
+### One page for posts, ads, sales and results (`prod studio`)
+
+```bash
+prod studio          # on the Mac: opens the page; Ctrl-C (or 2 hours unused) stops it
+```
+
+`wsl/prod-studio` serves a page (Thai) on WSL's 127.0.0.1:8768, reached through SSH at
+`http://studio.localhost:8768` (its own name, so its cookie is not sent to other local servers).
+The key in the opening link works once:
+
+- **Overview**: 7, 30 or 90 days: sales, ad spend, sales per baht of ads, views and
+  engagement, a chart, a table per channel, and the best posts.
+- **Posts**: pick a job with files in a post's shape (`prod social` makes them), write the text, choose platforms and a time. It runs
+  the same checks as `prod post`, shows the plan, and sends only after the confirm page.
+  Everything goes through `prod-post.timer`, so closing the page never cuts an upload. A queued
+  post fails instead of going out when another account was connected in the meantime.
+  Below it: what is on each account, also posts made in the apps.
+- **Ads**: every Meta campaign (Facebook + Instagram) with spend, views and clicks, a pause
+  button, and a boost of a Page post (people in Thailand, chosen ages, for engagement).
+  A boost is made **off**; a second page names the total before it starts. No boost may cost
+  more than `PROD_ADS_MAX` baht (default 1000), only boosts made here can be started here, and
+  one whose budget or ad sets were changed in Ads Manager is refused. TikTok, Google, LINE, Shopee and
+  other ads are typed in or pasted as CSV (`date,platform,campaign,spend,impressions,clicks`).
+- **Sales**: income from the CRM ledger; mark which channel a sale came from and whether an ad
+  brought it. A new sale is written to the ledger, which stays the only record of money, after a
+  confirm page that warns of the same amount on the same day.
+
+Connecting ads: press the button on the Ads page. It uses the app in `meta.env`, which needs the
+Marketing API product; its return address is `http://localhost:8768/callback/ads` (allowed by
+itself while the app is in development mode). The sign-in lasts about 60 days. An app that uses
+Facebook Login for Business takes `META_ADS_CONFIG_ID=<id>` in `meta.env`. When Meta says the
+beneficiary or payer is missing (Thailand), put the verified identity's number under the Ads
+page's advertiser settings.
+
+Facebook lists posts made in the app only with the `pages_read_user_content` permission; without
+it the page shows the ones sent by `prod post`. Numbers are read every 6 hours by
+`prod-studio-sync.timer` (`systemctl --user enable --now prod-studio-sync.timer`, once) and by
+the page's button, and kept in `~/.local/state/prod/studio.db`; TikTok gives its 100 newest
+videos, the others 50. Tests: `python3 operations/production/wsl/prod_studio_test.py`.
+
 ### Posting from any Claude session (prod-mcp)
 
 `wsl/prod-mcp` is an MCP server (stdio, standard library only) over `prod-post`,
@@ -3558,6 +3625,10 @@ lists, for each job:
   but it may be trained on from the F5-TTS weights, which are CC-BY-NC-4.0; its
   maker has not said) and `prod model3d ENGINE=hunyuan` (not for use in the EU,
   the UK or South Korea).
+  A file that `prod_run` took from another job (`use`) brings that job's models
+  along, noted when it was taken, so they stay after `prod clean`. A job does not
+  record which project files it read: the line names the file, and counts only
+  if the job used it.
 - music: the track and its source from the job's credits file.
 - confirm before it goes out: the pushed files (yours or the client's, with their
   OK in writing), a copied voice (the speaker's consent), a `!` licence, a paid
@@ -3628,7 +3699,9 @@ scheduled one cancelled), `clean` (files deleted with `--yes`, how many and how 
 `prod qa <job|project>` is the check before delivery, in three kinds, and one verdict (READY, NEEDS A
 LOOK, BLOCKED; exit 1 when blocked):
 
-- automated: every file against the platforms' rules (as `prod qc`), the measured parts of its
+- automated: every file against the platforms' rules (as `prod qc`; a print file and the picture it was
+  made from are not held to them, and another picture a platform would refuse is a WARN unless its
+  name says it is a post), the measured parts of its
   `prod score` (sharpness, sound, format), the models whose licence needs checking (`prod rights`)
 - AI-assisted: the AI parts of its score (how it looks, framing, whether it follows the brief or
   script) and their notes; "not scored yet" when `prod score` has not run

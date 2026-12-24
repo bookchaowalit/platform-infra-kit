@@ -210,7 +210,37 @@ def credits(folder):
     return out
 
 
-def report(folder, renders=None):
+IF_USED = " (if this job used the "
+
+
+def used_jobs(folder, project):
+    """The jobs whose files prod-mcp had put into this project (prod_run's use) before this job ran,
+    each with what it was made with as noted then, and the files. Which of them the job read is not
+    known (a tool reads the whole project folder), so the report names the files and says so."""
+    log = pathlib.Path(
+        os.environ.get("PROD_USED_LOG")
+        or pathlib.Path.home() / ".local/state/prod/used.jsonl"
+    )
+    env = folder / "_job.env"
+    if not project or not log.is_file() or not env.is_file():
+        return {}
+    ran, out = env.stat().st_mtime, {}
+    for line in log.read_text(encoding="utf-8").splitlines():
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if row.get("project") == project and row.get("at", 0) <= ran + 1:
+            noted, files = out.get(row["job"], (None, []))
+            name = row.get("file") or "a file"
+            out[row["job"]] = (
+                row.get("rights") or noted,
+                files + [name] * (name not in files),
+            )
+    return out
+
+
+def report(folder, renders=None, _above=()):
     renders = pathlib.Path(renders or ROOT / "renders")
     s = settings(folder)
     tools = tools_of(folder, s)
@@ -227,11 +257,42 @@ def report(folder, renders=None):
         confirm.append(
             "a voice copied from a real person (prod voice): that person's consent, for this use"
         )
+    music = credits(folder)
+    here = str(folder.relative_to(renders))
+    reused = {}  # (model, licence): through which files of this project it came
+    for job, (noted, files) in used_jobs(folder, s.get("PROJECT")).items():
+        if job == here or job in _above:
+            continue
+        there = (renders / job / "_job.env").is_file()
+        if not there and not noted:
+            confirm.append(
+                f"a file made by {job}, which is no longer here: what it was made with"
+            )
+            continue
+        # The note was taken when the file was, from a finished job: complete, and it saves
+        # going back through every job before that one.
+        before = noted or report(renders / job, renders, (*_above, here))
+        for m in before["made_with"]:
+            name = m.get("name", m["model"])
+            key = (name, m["licence"])
+            if key in seen:
+                continue  # this job's own tools
+            kept = reused.setdefault(key, {**m, "name": name, "through": {}})
+            kept["through"][job] = files
+        for c in before["credits"]:
+            c = f"{c.split(IF_USED)[0]}{IF_USED}{', '.join(files)} made by {job})"
+            music = music + [c] * (c not in music)
+        confirm += [c for c in before["confirm"] if c not in confirm]
+    for m in reused.values():
+        through = "; ".join(
+            f"{', '.join(files)} made by {job}"
+            for job, files in m.pop("through").items()
+        )
+        made.append({**m, "model": f"{m['name']}{IF_USED}{through})"})
     if any(m["licence"].startswith("!") for m in made):
         confirm.append("a licence marked ! above: read it before the work is sold")
     if any("(paid)" in m["model"] for m in made):
         confirm.append("the paid cloud model's terms on fal.ai for commercial use")
-    music = credits(folder)
     if ("music" in tools and not music) or any(
         "source: not recorded" in c for c in music
     ):

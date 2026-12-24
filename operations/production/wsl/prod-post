@@ -322,6 +322,15 @@ def connected(platform):
     )
 
 
+def account(platform):
+    """What stays the same for one account: its id, or its name where no id is kept."""
+    if platform in ("instagram", "facebook"):
+        t = load("meta-token.json") or {}
+        return str(t.get("ig_id" if platform == "instagram" else "page_id") or "")
+    t = load(f"{platform}-token.json") or {}
+    return str(t.get("id") or t.get("name") or "")
+
+
 def google_access():
     app = read_env("youtube.env", ["YT_CLIENT_ID", "YT_CLIENT_SECRET"])
     t = load("youtube-token.json")
@@ -531,7 +540,14 @@ def auth_youtube():
         headers={"Authorization": f"Bearer {out['access_token']}"},
     ).get("items", [])
     name = clean(ch[0]["snippet"]["title"], 80) if ch else "(no channel)"
-    save("youtube-token.json", {"refresh_token": out["refresh_token"], "name": name})
+    save(
+        "youtube-token.json",
+        {
+            "refresh_token": out["refresh_token"],
+            "name": name,
+            "id": ch[0].get("id", "") if ch else "",
+        },
+    )
     print(f"connected YouTube channel {name}")
 
 
@@ -599,6 +615,7 @@ def auth_tiktok():
             "expires_at": int(time.time()) + int(out.get("expires_in", 86400)),
             "name": name,
             "username": clean(user.get("username"), 60),
+            "id": clean(user.get("open_id"), 100),
         },
     )
     print(f"connected TikTok {name}")
@@ -1053,6 +1070,10 @@ def send_post(p, alert):
             flush=True,
         )
         try:
+            # a post queued for one account must not go out on one connected later
+            # (a name from an older sign-in fails after a new one: names are not unique)
+            if t.get("account") and t["account"] != account(t["platform"]):
+                raise Fail("another account is connected now than when this was queued; post it again")
             SEND[t["platform"]](t, p)
             t["state"] = "published"
             done = " ".join(x for x in (t.get("url"), t.get("note")) if x)
@@ -1615,6 +1636,8 @@ def post(a):
         return
     if not kind:
         die("--yes needs --now or --at 'YYYY-MM-DD HH:MM'")
+    for t in plan:
+        t["account"] = account(t["platform"])
     p = {
         "id": now().strftime("%m%d%H%M") + secrets.token_hex(2),
         "made": now().isoformat(),
