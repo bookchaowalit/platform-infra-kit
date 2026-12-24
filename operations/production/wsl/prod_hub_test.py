@@ -274,6 +274,17 @@ class Hub(unittest.TestCase):
         finals, _sources = self.hub.deliver_files(job)
         self.assertEqual([f.name for f in finals], ["a.pdf"])
 
+    def test_qa_and_deliver_see_the_same_jobs_and_no_links(self):
+        root = self.base / "art/renders"
+        for name in ("shop/menu/v001", "2026-12-01/shop", "other/doc/v001"):
+            (root / name).mkdir(parents=True)
+            (root / name / "_job.env").write_text("TOOL=menu\n")
+        got = [str(f.relative_to(root)) for f in self.hub.spec_folders("shop", root)]
+        self.assertEqual(sorted(got), ["2026-12-01/shop", "shop/menu/v001"])
+        (root / "shop/menu/v002").symlink_to(root / "other/doc/v001")
+        with self.assertRaises(SystemExit):
+            self.hub.spec_folders("shop/menu/v002", root)
+
     def test_deliver_package_and_block(self):
         import zipfile
 

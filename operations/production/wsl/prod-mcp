@@ -543,6 +543,8 @@ def used_files(use):
         if set(u) - {"job", "file", "as"}:
             raise Refused("use: job, file and as only")
         rel = resolve_any(job_arg(u))
+        if re.match(r"\d{4}-\d{2}-\d{2}/", rel):  # run again on its day, it writes over its own files
+            raise Refused(f"{rel}: only project/shot jobs, which keep every version, can be used")
         name = text_arg(u, "file")
         if not name:
             raise Refused("use: file is needed (prod_result lists them)")
@@ -888,7 +890,8 @@ def job_file(rel, name):
     """The path of a job's file; never one outside the job."""
     root = os.path.realpath(os.path.join(RENDERS, rel))
     path = os.path.realpath(os.path.join(root, name))
-    inside = root.startswith(os.path.realpath(RENDERS) + os.sep) and path.startswith(root + os.sep)
+    real = os.path.join(os.path.realpath(RENDERS), rel)  # a job that links to another one is not it
+    inside = root == real and path.startswith(root + os.sep)
     if not inside or not os.path.isfile(path):
         raise Refused(f"no file {name} in {rel} (prod_result without file lists them)")
     return path

@@ -498,7 +498,11 @@ def qa_job(folder, renders=None):
             "h", 0
         ) > info.get("w", 1)
         for level, _where, text in prod_qc.judge_hand_over(f, info):
-            if tall_picture and "takes shapes from 4:5" in text:
+            if (
+                tall_picture
+                and "takes shapes from 4:5" in text
+                and not f.name.endswith(("_post.jpg", "_4x5.jpg"))
+            ):
                 continue  # a 9:16 picture is a Story (prod post --story), not a feed post
             fails += level == "FAIL"
             warns += level == "WARN"
@@ -640,8 +644,26 @@ def qa_job(folder, renders=None):
     }
 
 
-def qa_cli(argv):
+def spec_folders(spec, renders):
+    """The job folders of a job or project, for prod qa and prod deliver alike."""
     import prod_rights
+
+    folders = prod_rights.job_folder(spec, renders) if (renders / spec).exists() else []
+    if (
+        "/" not in spec
+    ):  # a project's dated jobs too (<date>/<name>), as prod project show counts them
+        folders += sorted(
+            d
+            for d in renders.glob(f"[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/{spec}")
+            if (d / "_job.env").is_file()
+        )
+    for d in folders:  # a job that links to another place could be another client's
+        if d.resolve() != renders.resolve() / d.relative_to(renders):
+            fail(f"{d.relative_to(renders)} is a link to another place")
+    return folders
+
+
+def qa_cli(argv):
 
     ap = argparse.ArgumentParser(
         prog="prod-ai qa",
@@ -650,7 +672,7 @@ def qa_cli(argv):
     ap.add_argument("job")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
-    reports = [qa_job(f) for f in prod_rights.job_folder(a.job)]
+    reports = [qa_job(f) for f in spec_folders(a.job, ROOT / "renders")]
     if not reports:
         fail(f"no job {a.job}")
     if a.json:
@@ -963,15 +985,7 @@ def deliver(spec, client="", force=False, renders=None, dest_root=None):
     import prod_rights
 
     renders = pathlib.Path(renders or ROOT / "renders")
-    folders = prod_rights.job_folder(spec, renders) if (renders / spec).exists() else []
-    if (
-        "/" not in spec
-    ):  # a project's dated jobs too (<date>/<name>), as prod project show counts them
-        folders += sorted(
-            d
-            for d in renders.glob(f"[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/{spec}")
-            if (d / "_job.env").is_file()
-        )
+    folders = spec_folders(spec, renders)
     if not folders:
         fail(f"no job {spec}")
 
@@ -1058,10 +1072,14 @@ def deliver(spec, client="", force=False, renders=None, dest_root=None):
         if tag != project
         else dest.parent / f"{project}-{stamp}.zip"
     )
-    with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
+    part = zpath.with_suffix(
+        ".part"
+    )  # a Mac that still copies the last zip keeps a whole one
+    with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED) as z:
         for f in sorted(dest.rglob("*")):
             if f.is_file():
                 z.write(f, f.relative_to(dest.parent))
+    part.replace(zpath)
     audit("deliver", project=project, job=spec, files=sum(1 for f in dest.rglob("*") if f.is_file()), zip=str(zpath.name),
           forced=bool(blocked))  # fmt: skip
     return dest, zpath, blocked

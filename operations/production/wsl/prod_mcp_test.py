@@ -479,6 +479,8 @@ class Making(Base):
         away.mkdir()
         (away / "cup.png").write_bytes(b"other")
         (d.parent / "v003").symlink_to(away)
+        dated = {"job": "2026-12-24/cup", "file": "cup.png", "as": "7.png"}
+        self.assertTrue(self.call("prod_run", **args, use=[dated])[1])
         runs.write_text(
             runs.read_text() + "t\tpics/social/v003\tpics\t3\t1\t0\tsocial\n"
         )
