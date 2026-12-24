@@ -4,7 +4,9 @@
 tasks, budgets, approvals. Pilot since 2026-12-22, to see whether it can replace the dashboards we would
 otherwise build. It owns no goals or tasks: those stay in the Tasks and Goals APIs.
 
-On 2026-12-22 the open tasks were copied in as unassigned backlog. The copies do not follow later changes.
+On 2026-12-22 the open tasks were copied in as unassigned backlog with `import_tasks.py` (label
+`empire-task=<number>`). The importer skips a number it finds and makes no updates. The copies do not
+follow later changes.
 Budgets count dollars only: an agent on a subscription never reaches one.
 
 - Rootless podman user unit on fedora, apart from Docker, the CI runners and the registry.
@@ -31,6 +33,73 @@ Budgets count dollars only: an agent on a subscription never reaches one.
 - Never switch to `local_trusted` mode (GHSA-x8hx-rhr2-9rf7).
 - The existing agent jobs (`agent-tasks`, `agent-automerge`) stay in charge; give Paperclip no task they can
   also pick up.
+
+## Preview task reconciliation with fixtures
+
+Run the existing importer entry point with `--plan-projection <fixture.json>`. It reads a local file and
+prints candidate issue requests, totals and skipped task numbers without connecting to either service.
+Run the checks with `python3 operations/platform/paperclip/task_projection_test.py` from the repository root.
+
+- `scope` lists the expected `workspace`, Paperclip `company_id` and approved `tasks`. Each task supplies its
+  canonical `number`, UUID as `id`, reviewed display `title`, and an optional exact `legacy_issue_id`
+  for an existing copy without a canonical UUID label. A missing issue requires an approved `project_id`
+  already present in the company's Paperclip project inventory and `create_if_missing: true`. The
+  owner sets this flag only after checking the project for older copies, including cards with no
+  identity labels. If an older copy exists, record its exact issue ID instead. A card without
+  the `empire-task` label is refused even then: give it the label in Paperclip first.
+- `canonical` supplies the scope's `workspace`, `complete: true`, and Tasks API batch-read fields
+  `as_of` and `items`. `paperclip` supplies `company_id`, `as_of`, `complete: true`, company `projects` and full `issues`.
+  Both inventories must be complete for the chosen scope. A later collector must finish pagination and
+  read the issue's assignment, execution and claim fields before proposing changes to that card.
+- `flow` is optional. Entries name `workspace` and `task` and supply the task-scoped `get_task_flow`
+  result as `response`. Stale or missing evidence stays unknown. Freshness uses a two-minute fixture
+  window. The Tasks API task status alone never supplies a session or run state.
+- The planner uses canonical UUID, number, task version and observation time in issue labels. It skips
+  ambiguous matches and assigned or running cards. It replaces the legacy description with approved
+  display data when a card is adopted. Dependencies outside the approved scope appear as counts.
+- The preview for the pinned release uses company-scoped issue creation and issue-scoped updates.
+  It intentionally leaves assignment, execution policy and native blocker links out of the request.
+  Native status updates can have side effects on existing Paperclip work. This preview has no apply mode.
+  The fixture replay tests cover sequential recovery. Before a live writer can be enabled, use the
+  existing approval path to verify active leases/wakeups, serialized writes and recovery after an
+  uncertain POST. Live collection, scheduling and richer run/PR evidence depend on the approved
+  upstream routes and are outside this fixture command.
+
+## Inspect the approved board and Tasks API
+
+On the Mac with the existing Paperclip tunnel, use
+`python3 operations/platform/paperclip/import_tasks.py --inspect-projection <approved-scope.json>`.
+The scope file is the `scope` object described above. A second file can supply the optional list of
+task-scoped `get_task_flow` responses. Keep these inputs with the owner.
+
+- The inspection reads the fixed Tasks reader gateway with
+  `EMPIRE_AUTOMATION_TOKEN_CLAUDE_TASK_READER` and loopback Paperclip with `PAPERCLIP_API_KEY`.
+  Supply only already approved credentials in the local process environment. The command prints
+  neither a credential nor raw API bodies. Paperclip authorization uses its company-scoped board
+  CLI login on `http://localhost:3100`. The signed-in owner approves the challenge in the browser.
+  Do not request instance-admin access or paste the approval URL or credentials into chat.
+- The collector looks up only approved task numbers, checks the returned UUIDs, and reads the
+  corresponding issue labels and explicitly approved legacy issue IDs. It refuses incomplete
+  pagination, incorrect company IDs and stale canonical snapshots. Complete label search results
+  cover the requested labels only. Missing assignment or claim fields leave a card ineligible.
+  Project lookups use the exact IDs approved for creation and check the returned company.
+  Absent flow evidence stays unknown.
+- Use `reconciliation` to compare each verified task number and canonical status with the matched
+  Paperclip identifier and status. Check `skipped` for the reason when no card could be verified.
+  Assigned cards can be compared when their identity is unambiguous. A repeated task or legacy
+  issue UUID in the scope is rejected. A board read that takes over two minutes is rejected.
+- The live CLI sends only GET requests. After the existing approval gate, an authorized single
+  writer can call `apply_approved_backlog_task` for one task in the approved scope. It repeats
+  inspection before every attempt, including retries. It creates only a missing, unassigned
+  Backlog card in the verified company and project, and checks the returned identity. Paperclip's
+  native create idempotency key is derived from company and task UUID and retained for seven days.
+  The fresh identity lookup also catches a visible card after the key expires. The caller must
+  stop for owner reconciliation if a previous create remains uncertain beyond that window.
+  The helper rejects existing-card PATCH requests. The pinned API's atomic
+  status precondition applies only to Backlog-to-Todo promotion and cannot also guard assignment.
+  Do not enable card writes while the applicable single-writer and authorization checks are open.
+- The observation time on a card records the last projected change. Re-reading an unchanged task
+  does not produce a write solely to advance that timestamp.
 
 ## Install or update
 
