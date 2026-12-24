@@ -1250,7 +1250,7 @@ shots:
     camera: {at: [960, 540], to: [1000, 500], zoom: 1, zoom_to: 1.15}
     use:
       hill: {depth: 3}                              # far away: moves less than the camera
-      hero: {at: [960, 620], sheet: "1*40 2*4", wave: 6}   # drawing*frames
+      hero: {at: [960, 620], sheet: "1*40 2*4", wave: 6, cast: 0.5}  # drawing*frames
       rain: {}
 ```
 
@@ -1258,9 +1258,10 @@ shots:
   is in the job. All settings are in the docstring of `wsl/prod_anime.py`.
 - `cels/<name>/` has every drawing, and its lines (`line/`) and colours (`color/`) apart. Paint on
   one, push it and name it as that cel's file.
-- `layers/<shot>/` has each layer with the camera, light and shadow on it, transparent, for After
-  Effects, Final Cut Pro or DaVinci Resolve; `looks/<name>.cube` is the colour. Glow and vignette
-  are only in the finished video.
+- `layers/<shot>/` has each layer as the camera sees it, transparent, for After Effects, Final Cut
+  Pro or DaVinci Resolve. A character's shadow (`_shadow`), the shadow on the ground (`_cast`) and
+  the rim of light (`_light`) are layers of their own: set the two shadows to Multiply.
+  `00_background.png` goes under them all, `looks/<name>.cube` is the colour. Glow and vignette are only in the finished video.
 - `sheets/` is the time sheet as a table and as XDTS; `psd/` the middle frame in layers.
 - `anime.json` is the register, as in `prod ai scene`: a part whose inputs did not change is taken
   from an earlier version of the job.

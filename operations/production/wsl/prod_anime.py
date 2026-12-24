@@ -25,14 +25,15 @@ a time sheet and a camera. An anime.yaml (or the same text in anime.txt) names t
       camera: {at: [960, 540], to: [1000, 500], zoom: 1, zoom_to: 1.15, shake: 0}
       use:                 # back to front
         hill: {depth: 3}                   # 0 moves with the camera, 3 far away, -0.5 close by
-        hero: {at: [960, 620], sheet: "1*40 2*4", wave: 6}
+        hero: {at: [960, 620], sheet: "1*40 2*4", wave: 6, cast: 0.5}
         rain: {}
 
 In use: at/to (the picture's middle, pixels), turn/turn_to (degrees), scale/scale_to,
 opacity/opacity_to, depth, blur, flip, mode: normal|add|multiply, cel or effect (when the name
 is not the part's own), with: <layer> (moves with that layer), sheet (drawing*frames, 0 = none,
 it repeats), wave (pixels it sways in the wind; wave_from: bottom|top is the end that holds still),
-sway (degrees it swings; sway_seconds: 3), on (frames a wave or swing holds: 2).
+sway (degrees it swings; sway_seconds: 3), hold (frames a wave or swing holds: 2),
+cast (0-1: a shadow on the ground behind its feet, away from the light).
 
 Without an anime.yaml the pushed pictures are stacked (full ones at the back, cut-out ones in
 front) in a 4 s shot with a slow push-in, and the anime.yaml that says so is written.
@@ -40,7 +41,7 @@ front) in a 4 s shot with a slow push-in, and the anime.yaml that says so is wri
 Output: <shot>.png or <shot>.mp4, <project>_anime.mp4 when two or more shots move (and its
 timeline), and every part to edit: cels/<name>/ (each drawing, and its lines and colours apart),
 effects/<name>.mov, looks/<name>.cube, layers/<shot>/<nn>_<layer>.mov (transparent, stack them in
-order), psd/<shot>.psd (the middle frame in layers), sheets/<shot>.csv and .xdts (time sheet).
+order; <layer>_cast and <layer>_shadow with blend mode Multiply, <layer>_light is the rim), psd/<shot>.psd (the middle frame in layers), sheets/<shot>.csv and .xdts (time sheet).
 anime.json is the register: each part's version key and the shots that use it; anime.txt says it
 in words. A part whose inputs did not change is taken from an earlier version of the job.
 
@@ -56,6 +57,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -78,7 +80,8 @@ KEYS = {
     "camera": {"at", "to", "zoom", "zoom_to", "shake", "ease"},
     "shot": {"seconds", "look", "camera", "use"},
     "use": {"cel", "effect", "at", "to", "turn", "turn_to", "scale", "scale_to", "opacity", "opacity_to", "depth",
-            "blur", "flip", "mode", "with", "sheet", "wave", "wave_from", "sway", "sway_seconds", "on", "ease"},
+            "blur", "flip", "mode", "with", "sheet", "wave", "wave_from", "sway", "sway_seconds", "hold", "ease",
+            "cast"},
 }  # fmt: skip
 LOOK = {"light": 120, "shadow": "#8f86b8", "rim": 0.0, "rim_color": "#ffffff", "tint": "#ffffff", "brightness": 1.0,
         "contrast": 1.0, "saturation": 1.0, "bloom": 0.15, "vignette": 0.0}  # fmt: skip
@@ -227,9 +230,9 @@ def read_use(name, v, where, spec):
         if f"{k}_to" in v:
             out[f"{k}_to"] = number(v[f"{k}_to"], f"{where}.{k}_to", lo, hi)
     for k, d, lo, hi in (("depth", 0, -0.9, 1000), ("blur", 0, 0, 200), ("wave", 0, -500, 500), ("sway", 0, -180, 180),
-                         ("sway_seconds", 3, 0.1, 60)):  # fmt: skip
+                         ("sway_seconds", 3, 0.1, 60), ("cast", 0, 0, 1)):  # fmt: skip
         out[k] = number(v.get(k, d), f"{where}.{k}", lo, hi)
-    out["on"] = int(number(v.get("on", 2), f"{where}.on", 1, 24))
+    out["hold"] = int(number(v.get("hold", 2), f"{where}.hold", 1, 24))
     for k, d, allowed in (
         ("mode", "normal", MODES),
         ("ease", "soft", EASES),
@@ -241,7 +244,7 @@ def read_use(name, v, where, spec):
     if not isinstance(v.get("flip", False), bool):
         fail(f"{where}.flip: true or false")
     out["flip"] = v.get("flip", False)
-    if kind == "effect" and (bad := {"with", "wave", "sway", "sheet"} & set(v)):
+    if kind == "effect" and (bad := {"with", "wave", "sway", "sheet", "cast"} & set(v)):
         fail(f"{where}: {', '.join(sorted(bad))} is for a cel")
     if "with" in v:
         if "depth" in v:
@@ -279,8 +282,8 @@ def read_shot(v, where, spec):
     use = table(
         v.get("use", {n: {} for n in [*spec["cels"], *spec["effects"]]}), f"{where}.use"
     )
-    if not use:
-        fail(f"{where}: use at least one cel or effect")
+    if not 1 <= len(use) <= 200:
+        fail(f"{where}: use 1 to 200 cels and effects")
     # a list, not a table: the order is the stack, and a new order is another picture
     out["use"] = [[n, read_use(n, x, f"{where}.use.{n}", spec)] for n, x in use.items()]
     layers = dict(out["use"])
@@ -345,6 +348,9 @@ def first_anime(src):
         fail(
             "push pictures (a background, characters with a transparent background) or an anime.yaml"
         )
+    files.sort(
+        key=lambda f: [int(x) if x.isdigit() else x for x in re.split(r"(\d+)", f.name)]
+    )
     groups = {}
     for f in files:  # hero_01.png, hero_02.png: the drawings of one cel
         m = re.fullmatch(r"(.+?)[ _-]?\d{1,4}", f.stem)
@@ -455,8 +461,9 @@ def write_sheets(out, name, shot, frames, fps):
     (folder / f"{name}.csv").write_text(
         "".join(",".join(r) + "\n" for r in rows), encoding="utf-8"
     )
+    number = (re.findall(r"\d+", name) or ["1"])[-1][-4:]  # XDTS: a cut is a number
     sheet = {
-        "header": {"cut": name, "scene": "1"},
+        "header": {"cut": number, "scene": "1"},
         "timeTables": [{
             "duration": frames,
             "fields": [{"fieldId": 0, "tracks": [{"frames": t, "trackNo": i} for i, t in enumerate(tracks)]}],
@@ -551,17 +558,6 @@ def swap_colours(rgba, swaps, near):
     return out
 
 
-def over(top, under):
-    """Straight-alpha picture on another."""
-    import numpy as np
-
-    a = top[..., 3:] + under[..., 3:] * (1 - top[..., 3:])
-    rgb = top[..., :3] * top[..., 3:] + under[..., :3] * under[..., 3:] * (
-        1 - top[..., 3:]
-    )
-    return np.dstack([rgb / np.maximum(a, 1e-6), a])
-
-
 def make_cel(name, cel, src, out):
     import numpy as np
 
@@ -570,6 +566,8 @@ def make_cel(name, cel, src, out):
     files, size = [], None
     for i, f in enumerate(cel["files"], 1):
         pic = read_picture(src / f)
+        if max(pic.shape) > 16000:
+            fail(f"cels.{name}: {f} is larger than 16000 pixels")
         if size is None:
             size = pic.shape
         elif pic.shape != size:
@@ -584,7 +582,10 @@ def make_cel(name, cel, src, out):
                     flats = swap_colours(flats, cel["colors"], cel["near"])
                 if "line" in cel:
                     line[..., :3] = np.float32(cel["line"]) / 255
-                done = over(line, flats)
+                ink = line[..., 3:] / np.maximum(pic[..., 3:], 1e-6)
+                done = np.dstack(
+                    [flats[..., :3] * (1 - ink) + line[..., :3] * ink, pic[..., 3:]]
+                )
             write_picture(folder / "line" / f"{i:04d}.png", line)
             write_picture(folder / "color" / f"{i:04d}.png", flats)
             files += [f"cels/{name}/line/{i:04d}.png", f"cels/{name}/color/{i:04d}.png"]
@@ -618,7 +619,8 @@ class Effect:
         import numpy as np
 
         w, h = self.size
-        t = (frame % self.frames) / self.frames
+        frame %= self.frames
+        t = frame / self.frames
         mask = np.zeros((h, w), np.uint8)
         kind, e, u = self.e["kind"], self.e, self.unit
         two, sub = 2 * math.pi, 3  # sub: OpenCV draws in eighths of a pixel
@@ -843,7 +845,8 @@ def shifted(a, dx, dy):
 
 
 def lit(pic, shade, look, size):
-    """Cel shading from the outline: a band of shadow away from the light, a rim towards it."""
+    """Cel shading from the outline, as two layers over the drawing: a band of shadow away from
+    the light (to multiply) and a rim towards it."""
     import cv2
     import numpy as np
 
@@ -852,19 +855,32 @@ def lit(pic, shade, look, size):
     lx, ly = math.cos(ang), -math.sin(ang)  # towards the light; y is down
     d = size[1] * 0.022
     dark = np.clip(a - shifted(a, lx * d, ly * d), 0, 1)
-    dark = cv2.GaussianBlur(dark, (0, 0), size[1] / 700)[..., None] * shade
-    out = pic.copy()
-    out[..., :3] *= 1 - dark * (1 - np.float32(look["shadow"]) / 255)
-    if look["rim"]:
-        r = size[1] * 0.004
-        rim = np.clip(a - shifted(a, -lx * r, -ly * r), 0, 1)
-        rim = cv2.GaussianBlur(rim, (0, 0), size[1] / 1400)[..., None] * min(
-            1, look["rim"] * shade
-        )
-        out[..., :3] += (
-            np.float32(look["rim_color"]) / 255 * a[..., None] - out[..., :3]
-        ) * rim
-    return out
+    dark = np.minimum(cv2.GaussianBlur(dark, (0, 0), size[1] / 700), a) * shade
+    r = size[1] * 0.004
+    rim = np.clip(a - shifted(a, -lx * r, -ly * r), 0, 1)
+    rim = np.minimum(cv2.GaussianBlur(rim, (0, 0), size[1] / 1400), a) * min(
+        1, look["rim"] * shade
+    )
+    return painted(dark, look["shadow"]), painted(rim, look["rim_color"])
+
+
+def painted(alpha, rgb):
+    """One colour where alpha is."""
+    import numpy as np
+
+    return np.dstack([alpha[..., None] * (np.float32(rgb) / 255), alpha])
+
+
+def ground(pic, light, side):
+    """In a drawing's own pixels: the drawing laid on the ground behind its feet."""
+    import numpy as np
+
+    rows = np.nonzero(pic[..., 3].max(axis=1) > 0.5)[0]
+    feet = float(rows[-1]) if len(rows) else pic.shape[0]
+    lean = -math.cos(math.radians(light)) * 0.9 * side  # away from the light
+    return np.array(
+        [[1, -lean, lean * feet], [0, 0.28, 0.72 * feet], [0, 0, 1]], np.float64
+    )
 
 
 def finish(frame, look):
@@ -929,7 +945,7 @@ class Shot:
 
         u, cel = self.layers[name], self.parts[name]
         t = f / max(1, self.frames - 1)
-        held = f // u["on"] * u["on"] / self.spec["fps"]
+        held = f // u["hold"] * u["hold"] / self.spec["fps"]
         m = pose(u, cel, ease(t, u["ease"]), held)
         if up := u.get("with"):
             carried, depth = self.place(up, f)
@@ -943,8 +959,21 @@ class Shot:
     def layers(self):
         return dict(self.shot["use"])
 
+    def stack(self):
+        """[(label, blend mode)] back to front: a layer and the light that falls on it."""
+        out = []
+        for name, u in self.shot["use"]:
+            if u["cast"]:
+                out.append((f"{name} cast", "multiply"))
+            out.append((name, u["mode"]))
+            if getattr(self.parts[name], "shade", 0):
+                out.append((f"{name} shadow", "multiply"))
+                if self.look["rim"]:
+                    out.append((f"{name} light", "normal"))
+        return out
+
     def layer(self, name, f):
-        """One layer of one frame as the camera sees it, colour multiplied by alpha."""
+        """{label: picture} of one layer on one frame as the camera sees it, colour multiplied by alpha."""
         import cv2
         import numpy as np
 
@@ -954,63 +983,74 @@ class Shot:
             f / self.spec["fps"],
             self.shot["camera"],
         )
+        moved = ease(t, u["ease"])
+
+        def warp(pic, m):
+            return cv2.warpAffine(pic, m[:2], (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT,
+                                  borderValue=(0, 0, 0, 0))  # fmt: skip
+
+        got = {}
         if isinstance(part, Effect):
-            pic, m, depth, scale = (
-                part.draw(f),
-                np.eye(3),
-                u["depth"],
-                between(u, "scale", ease(t, u["ease"])),
-            )
-            x, y = between(u, "at", ease(t, u["ease"]))
+            pic, scale = part.draw(f), between(u, "scale", moved)
+            x, y = between(u, "at", moved)
             m = turn_about(
-                x,
-                y,
-                between(u, "turn", ease(t, u["ease"])),
-                scale * (-1 if u["flip"] else 1),
-                scale,
+                x, y, between(u, "turn", moved), scale * (-1 if u["flip"] else 1), scale
             )
             m = m @ turn_about(-w / 2, -h / 2, 0, 1, 1)
             # weather fills the frame wherever the camera is; one laid out by hand moves with it
-            fixed = depth == 0 and "to" not in u and u["at"] == [w / 2, h / 2]
+            fixed = u["depth"] == 0 and "to" not in u and u["at"] == [w / 2, h / 2]
             view = (
                 np.eye(3)
                 if fixed
-                else camera(c, ease(t, c["ease"]), sec, depth, self.size)
+                else camera(c, ease(t, c["ease"]), sec, u["depth"], self.size)
             )
+            m = view @ m
+            got[name] = pic if np.allclose(m, np.eye(3)) else warp(pic, m)
         else:
             d = drawing(u["sheet"], f)
             if not d:
-                return np.zeros((h, w, 4), np.float32)
+                return {}
             pic = part.pics[d - 1]
             if u["wave"]:
-                pic = waved(pic, u, f // u["on"] * u["on"] / self.spec["fps"], part.px)
+                pic = waved(
+                    pic, u, f // u["hold"] * u["hold"] / self.spec["fps"], part.px
+                )
             m, depth = self.place(name, f)
-            view = camera(c, ease(t, c["ease"]), sec, depth, self.size)
-        m = view @ m
-        if not np.allclose(m, np.eye(3)):
-            pic = cv2.warpAffine(pic, m[:2], (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT,
-                                 borderValue=(0, 0, 0, 0))  # fmt: skip
-        elif pic.shape[:2] != (h, w):
-            full = np.zeros((h, w, 4), np.float32)
-            y, x = min(h, pic.shape[0]), min(w, pic.shape[1])
-            full[:y, :x] = pic[:y, :x]
-            pic = full
-        if getattr(part, "shade", 0):
-            pic = lit(pic, part.shade, self.look, self.size)
-        if u["blur"]:
-            pic = cv2.GaussianBlur(pic, (0, 0), u["blur"])
-        return pic * np.float32(between(u, "opacity", ease(t, u["ease"])))
+            m = camera(c, ease(t, c["ease"]), sec, depth, self.size) @ m
+            got[name] = warp(pic, m)
+            if u["cast"]:
+                flat = warp(
+                    pic[..., 3],
+                    m @ ground(pic, self.look["light"], -1 if u["flip"] else 1),
+                )
+                flat = cv2.GaussianBlur(flat, (0, 0), h / 270) * u["cast"]
+                got[f"{name} cast"] = painted(flat, self.look["shadow"])
+            if part.shade:
+                got[f"{name} shadow"], got[f"{name} light"] = lit(
+                    got[name], part.shade, self.look, self.size
+                )
+        seen = np.float32(between(u, "opacity", moved))
+        for k, pic in got.items():
+            got[k] = (
+                cv2.GaussianBlur(pic, (0, 0), u["blur"]) if u["blur"] else pic
+            ) * seen
+        return got
 
     def frame(self, f):
-        """({layer: picture}, the finished frame)."""
+        """({label: picture}, the finished frame)."""
         import numpy as np
 
-        got, w, h = {}, *self.size
+        w, h = self.size
+        made = {}
+        for name, _u in self.shot["use"]:
+            made |= self.layer(name, f)
+        none = np.zeros((h, w, 4), np.float32)
+        got = {label: made.get(label, none) for label, _mode in self.stack()}
         done = np.empty((h, w, 3), np.float32)
         done[:] = np.float32(self.spec["background"]) / 255
-        for name, u in self.shot["use"]:
-            got[name] = self.layer(name, f)
-            done = stack(done, got[name], u["mode"])
+        for label, mode in self.stack():
+            if label in made:
+                done = stack(done, got[label], mode)
         return got, finish(np.clip(done, 0, 1), self.look)
 
 
@@ -1037,8 +1077,8 @@ class Video:
         path.parent.mkdir(parents=True, exist_ok=True)
         how = ["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", "-vendor", "apl0"] if alpha else [
             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "14", "-preset", "medium", "-movflags", "+faststart"]  # fmt: skip
-        color = ["-vf", "scale=out_color_matrix=bt709:out_range=tv", "-colorspace", "bt709", "-color_primaries", "bt709",
-                 "-color_trc", "bt709"]  # fmt: skip
+        color = ["-vf", ("scale=out_color_matrix=bt709:out_range=tv,"
+                 "setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709")]  # fmt: skip
         self.path = path
         self.p = subprocess.Popen(
             ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba" if alpha else "rgb24",
@@ -1076,7 +1116,7 @@ def write_psd(path, size, layers, merged):
         box = (
             (int(ys.min()), int(xs.min()), int(ys.max()) + 1, int(xs.max()) + 1)
             if len(ys)
-            else (0, 0, 0, 0)
+            else (0, 0, 1, 1)
         )
         cut = pic[box[0] : box[2], box[1] : box[3]]
         data = [struct.pack(">H", 0) + cut[..., i].tobytes() for i in (3, 0, 1, 2)]
@@ -1116,6 +1156,7 @@ def write_psd(path, size, layers, merged):
 
 
 def make_shot(name, shot, spec, out, layers):
+    import numpy as np
     from PIL import Image
 
     frames = ps.frames_of(shot, spec["fps"])
@@ -1130,11 +1171,16 @@ def make_shot(name, shot, spec, out, layers):
     )
     if frames > 1:
         videos[None] = Video(out / main, spec["size"], spec["fps"], False)
-        for i, (n, _u) in enumerate(shot["use"] if layers else [], 1):
-            f = f"layers/{name}/{i:02d}_{n}.mov"
+        for i, (n, _mode) in enumerate(made.stack() if layers else [], 1):
+            f = f"layers/{name}/{i:02d}_{n.replace(' ', '_')}.mov"
             videos[n] = Video(out / f, spec["size"], spec["fps"], True)
             files.append(f)
     middle = (frames - 1) // 2
+    w, h = spec["size"]
+    back = np.full((h, w, 4), [*spec["background"], 255], np.uint8)
+    if layers and frames > 1:
+        files.append(f"layers/{name}/00_background.png")
+        Image.fromarray(back).save(out / files[-1])
 
     def draw(f):
         got, done = made.frame(f)
@@ -1143,7 +1189,8 @@ def make_shot(name, shot, spec, out, layers):
 
     for f, (got, done) in enumerate(in_order(draw, frames)):
         if f == middle:
-            stackup = [(n, got[n], u["mode"]) for n, u in shot["use"]]
+            stackup = [("background", back, "normal")]
+            stackup += [(n, got[n], mode) for n, mode in made.stack()]
             write_psd(out / "psd" / f"{name}.psd", spec["size"], stackup, done)
         if frames == 1:
             Image.fromarray(done).save(out / main)
@@ -1171,6 +1218,14 @@ def anime(src, out):
         fail("a shot cannot be called <project>_anime: that is the joined video")
     out.mkdir(parents=True, exist_ok=True)
     (out / "anime.yaml").write_text(text, encoding="utf-8")
+    with tempfile.TemporaryDirectory() as tmp:
+        # a copy: a push while this runs must not end up under the key of what was there before
+        for f in {f for c in spec["cels"].values() for f in c["files"]}:
+            shutil.copyfile(src / f, pathlib.Path(tmp, f))
+        build(spec, pathlib.Path(tmp), out, project, layers)
+
+
+def build(spec, src, out, project, layers):
     job = ps.Register(out, "anime", project, spec, keys_of(spec, src, layers), parts_of)
     t0 = time.time()
 

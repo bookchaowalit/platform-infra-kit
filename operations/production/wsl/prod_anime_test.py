@@ -14,7 +14,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
-import prod_anime as pa  # noqa: E402
+import prod_anime as pa
 
 try:
     import yaml  # noqa: F401
@@ -253,14 +253,34 @@ class PictureTest(unittest.TestCase):
             self.assertAlmostEqual(np.nonzero(got > 0.5)[1].mean(), x - 0.5, delta=1)
 
     def test_the_shadow_is_away_from_the_light(self):
-        got = self.shot(
-            ANIME.replace("preset: day", "preset: day, light: 90, bloom: 0")
-        ).frame(0)[0]["hero"]
-        ys, _xs = np.nonzero(got[..., 3] > 0.99)
-        plain = self.shot(ANIME.replace(", shade: 0.5", "")).frame(0)[0]["hero"]
-        lost = plain[..., :3].sum(-1)[:, 160] - got[..., :3].sum(-1)[:, 160]
-        self.assertGreater(lost[ys.max() - 2], 0.02)
-        self.assertLess(abs(lost[ys.min() + 4]), 0.01)
+        text = ANIME.replace("preset: day", "preset: day, light: 90, rim: 1").replace(
+            "hero: {}}}", "hero: {cast: 0.5}}}"
+        )
+        s = self.shot(text)
+        self.assertEqual(
+            [n for n, _m in s.stack()],
+            ["bg", "hero cast", "hero", "hero shadow", "hero light"],
+        )
+        got = s.frame(0)[0]
+        ys, _xs = np.nonzero(got["hero"][..., 3] > 0.99)
+        shadow, light, cast = (
+            got[f"hero {k}"][:, 160, 3] for k in ("shadow", "light", "cast")
+        )
+        self.assertGreater(shadow[ys.max() - 2], 0.2)
+        self.assertLess(shadow[ys.min() + 4], 0.01)
+        self.assertGreater(light[ys.min() : ys.min() + 2].max(), 0.1)
+        self.assertLess(light[ys.max() - 4], 0.01)
+        on = np.nonzero(cast > 0.25)[
+            0
+        ]  # lying behind the feet, lower than the figure is tall
+        self.assertAlmostEqual(on.max(), ys.max(), delta=2)
+        self.assertLess(np.ptp(on), np.ptp(ys) * 0.4)
+
+    def test_no_drawing_no_shadow(self):
+        s = self.shot(ANIME.replace("hero: {}}}", 'hero: {sheet: "0", cast: 1}}}'))
+        got, done = s.frame(0)
+        self.assertEqual(max(got[k].max() for k in got if k.startswith("hero")), 0)
+        self.assertLess(np.ptp(done[..., 1]), 0.02)
 
     def test_effects_come_round(self):
         for kind in ("rain", "snow", "petals", "dust"):
@@ -289,6 +309,44 @@ class PictureTest(unittest.TestCase):
             self.assertEqual(
                 box[3] - box[1], np.ptp(np.nonzero(layers[1][1][..., 3])[0]) + 1
             )
+
+    def test_a_new_line_colour_keeps_the_edge(self):
+        h = np.zeros((400, 400, 4), np.uint8)
+        h[100:300, 100:300] = (0, 0, 0, 153)
+        h[103:297, 103:297] = (200, 40, 40, 255)
+        Image.fromarray(h).save(self.src / "h1.png")
+        self.shot(ANIME.replace("height: 90,", 'height: 90, line: "#000000",'))
+        x = np.asarray(Image.open(self.out / "cels/hero/0001.png"))
+        self.assertTrue(np.array_equal(x[..., 3], h[..., 3]))
+
+    def test_a_shot_and_its_files(self):
+        text = 'background: "#0000ff"\n' + ANIME.replace(
+            "hero: {}}}", 'hero: {hold: 3, sheet: "0"}}}'
+        )
+        spec = pa.read_anime(text, self.src)
+        for n, c in spec["cels"].items():
+            pa.make_cel(n, c, self.src, self.out)
+        pa.make_shot("c01", spec["shots"]["c01"], spec, self.out, True)
+        with Image.open(self.out / "psd/c01.psd") as im:
+            self.assertEqual(
+                [x[0] for x in im.layers], ["background", "bg", "hero", "hero shadow"]
+            )
+            self.assertEqual(im.layers[2][2], (0, 0, 1, 1))
+        self.assertIn('"cut": "01"', (self.out / "sheets/c01.xdts").read_text())
+
+    def test_speedlines_come_round(self):
+        e = pa.Effect(
+            pa.read_effect({"kind": "speedlines", "loop": 0.5}, "x"), [320, 180], 24
+        )
+        self.assertTrue(np.array_equal(e.draw(0), e.draw(12)))
+
+    def test_drawings_in_the_order_of_their_numbers(self):
+        for n in (1, 2, 10):
+            (self.src / f"walk_{n}.png").write_bytes((self.src / "h1.png").read_bytes())
+        spec = pa.read_anime(pa.first_anime(self.src), self.src)
+        self.assertEqual(
+            spec["cels"]["walk"]["files"], ["walk_1.png", "walk_2.png", "walk_10.png"]
+        )
 
     def test_first_anime(self):
         text = pa.first_anime(self.src)
