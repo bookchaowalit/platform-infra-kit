@@ -81,7 +81,7 @@ from prod_3d import BLENDER, HERE, MODELS, env_num, fail
 from prod_retarget import read_bvh
 
 VERSION = 1  # part of every key: raise it when the same input would give another result
-SIM_VERSION = 1  # the same for cloth, hair and motion
+SIM_VERSION = 2  # the same for cloth, hair and motion
 SHAPES = ("floor", "cube", "sphere", "cloth")
 HANGS = ("left", "top", "corners", "flat")
 SIDES = ("none", "front", "back", "left", "right")
@@ -826,7 +826,7 @@ class Register:
         print(total, flush=True)
 
 
-UNREAL_VERSION = 1
+UNREAL_VERSION = 2
 
 
 def unreal_name(project):

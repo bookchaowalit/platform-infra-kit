@@ -438,6 +438,8 @@ def hips_rest(source, hips):
     bones = source["bones"]
     drawn = bones[hips]["head"][2]
     tall = drawn - min(min(b["head"][2], b["tail"][2]) for b in bones)
+    if drawn > tall / 2:
+        return drawn
     usual = np.median(source["at"][:, hips, 2])
     return drawn if abs(usual - drawn) <= abs(usual - tall) else tall
 

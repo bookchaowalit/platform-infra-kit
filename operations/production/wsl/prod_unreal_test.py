@@ -38,6 +38,7 @@ def stand_in(brought, there=(), stale=()):
     for name in ("StaticMesh", "SkeletalMesh", "GeometryCache", "AnimSequence"):
         methods = {
             "set_editor_property": mock.MagicMock(),
+            "material_slot_names": (),
             "get_editor_property": lambda self, name: {
                 "skeleton": "bones",
                 "material_slot_names": ["slot1", "slot0"],
@@ -166,6 +167,19 @@ class ImportTest(unittest.TestCase):
         unreal.GeometryCache.set_editor_property.assert_called_once_with(
             "materials", ["print", "red"]
         )
+
+    def test_an_unreal_that_does_not_tell_slot_names(self):
+        unreal, _tasks = stand_in(BROUGHT)
+
+        del unreal.GeometryCache.material_slot_names
+        with mock.patch.object(
+            pi, "paint", side_effect=lambda _u, m, _i, _f: m["name"]
+        ):
+            run(unreal)
+        unreal.GeometryCache.set_editor_property.assert_called_once_with(
+            "materials", ["red", "print"]
+        )
+        unreal.log_warning.assert_called_once()
 
     def test_a_second_run_updates_what_is_ours(self):
         level = "/Game/acme/Levels/s01"

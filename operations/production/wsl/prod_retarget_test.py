@@ -181,6 +181,17 @@ class RetargetTest(unittest.TestCase):
         self.assertAlmostEqual(move[1][2], 0, places=3)
         self.assertAlmostEqual(move[1][0], 1, places=3)
 
+    def test_a_skeleton_drawn_standing_keeps_its_height_when_it_jumps(self):
+        low = [
+            {**b, "head": b["head"] - 0.2 * self.z, "tail": b["tail"] - 0.2 * self.z}
+            for b in body()
+        ]
+        root = np.array([[0, 0, 0.8], [0, 0, 1.2], [0, 0, 1.4]])
+        source = rt.read_bvh(rt.write_bvh(low, self.turns, root, 30))
+        _out, move, _names = rt.retarget(source, body(), [0, 1 / 30])
+        self.assertAlmostEqual(move[0][2], 0, places=3)
+        self.assertAlmostEqual(move[1][2], 0.4, places=3)
+
     def test_a_skeleton_without_legs(self):
         with self.assertRaises(ValueError):
             rt.roles(body()[:5])

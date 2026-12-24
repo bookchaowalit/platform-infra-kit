@@ -44,41 +44,82 @@ def rig_of(o):
     return o.parent if o.parent and o.parent_type == "BONE" else None
 
 
-def realize(frames):
-    """What collections and points show again and again, as meshes of their own."""
+def as_rendered():
+    """What this file shows here is from now on what a render of it shows."""
+    for o in bpy.data.objects:
+        if not o.hide_render:
+            o.hide_viewport = False
+        for m in o.modifiers:
+            m.show_viewport = m.show_render
+            if m.type in ("SUBSURF", "MULTIRES"):
+                m.levels = m.render_levels
+
+
+def own_mesh(o, now):
+    """A copy of an object's mesh as it is now, with the materials the object itself was given."""
+    ev = o.evaluated_get(now)  # (without the depsgraph the new mesh turns up empty)
+    me = bpy.data.meshes.new_from_object(
+        ev, preserve_all_data_layers=True, depsgraph=now
+    )
+    for i, s in enumerate(o.material_slots):
+        if s.link == "OBJECT" and i < len(me.materials):
+            me.materials[i] = s.material
+    return me
+
+
+def realize(objs, frames):
+    """objs with what collections and points show again and again as meshes of their own."""
     import prod_sim_blend as sim
 
-    scene, seen, moves = bpy.context.scene, {}, {}
+    scene, seen, moves, hosts = bpy.context.scene, {}, {}, set()
+
+    def note(k, o, matrix):
+        now = sim.points_of(o.data, matrix)
+        rows = moves.setdefault(k, [])
+        if not rows and k not in seen:
+            seen[k] = (o.original, matrix.determinant() < 0)
+        same = (
+            rows and len(rows[0]) == len(now) and np.allclose(rows[0], now, atol=1e-6)
+        )
+        rows.append(rows[0] if same else now)  # the first again, not a copy
+
     for f in range(1, frames + 1):
         scene.frame_set(f)
-        for inst in bpy.context.evaluated_depsgraph_get().object_instances:
+        shown = bpy.context.evaluated_depsgraph_get().object_instances
+        for inst in shown:
             o = inst.object
             if not inst.is_instance or o.type != "MESH" or not len(o.data.polygons):
                 continue
             if o.hide_render or inst.parent.hide_render:
                 continue
-            k = (inst.parent.name, tuple(inst.persistent_id), o.name)
-            if f == 1:
-                seen[k] = (o.original, inst.matrix_world.determinant() < 0)
-            moves.setdefault(k, []).append(sim.points_of(o.data, inst.matrix_world))
+            hosts.add(inst.parent.name)
+            note(
+                (inst.parent.name, tuple(inst.persistent_id), o.name),
+                o,
+                inst.matrix_world,
+            )
+        for inst in shown:  # a mesh that shows copies: itself too, or they come twice
+            o = inst.object
+            if inst.is_instance or o.type != "MESH" or o.name not in hosts:
+                continue
+            if len(o.data.polygons):
+                note((o.name, (), o.name), o, inst.matrix_world)
     scene.frame_set(1)
-    out = []
+    out = [o for o in objs if o.name not in hosts]
     for k, rows in moves.items():
-        if k not in seen or len(rows) != frames or len({len(r) for r in rows}) > 1:
+        if len(rows) != frames or len({len(r) for r in rows}) > 1:
             raise SystemExit(
                 f"{k[0]}: its copies come and go: make them real in Blender"
             )
-        now = bpy.context.evaluated_depsgraph_get()
-        me = bpy.data.meshes.new_from_object(
-            seen[k][0].evaluated_get(now), preserve_all_data_layers=True, depsgraph=now
-        )
+        source, mirrored = seen[k]
+        me = own_mesh(source, bpy.context.evaluated_depsgraph_get())
         if len(me.vertices) != len(rows[0]):
             raise SystemExit(f"{k[0]}: its copies differ: make them real in Blender")
-        if seen[k][1]:
+        if mirrored:
             me.flip_normals()
         new = bpy.data.objects.new(f"{k[2]}_copy", me)
         scene.collection.objects.link(new)
-        if all(np.allclose(r, rows[0], atol=1e-6) for r in rows):
+        if all(r is rows[0] for r in rows):
             rows = rows[:1]
         sim.play(new, np.stack(rows))
         out.append(new)
@@ -156,11 +197,7 @@ def as_cache(objs, place, path, frames):
 
 def plain(o, place):
     """A mesh of its own as it stands on frame 1, in centimetres."""
-    now = bpy.context.evaluated_depsgraph_get()
-    ev = o.evaluated_get(now)  # (without the depsgraph the new mesh turns up empty)
-    me = bpy.data.meshes.new_from_object(
-        ev, preserve_all_data_layers=True, depsgraph=now
-    )
+    me = own_mesh(o, bpy.context.evaluated_depsgraph_get())
     me.transform(place @ o.matrix_world)
     if (place @ o.matrix_world).determinant() < 0:
         me.flip_normals()
@@ -295,11 +332,12 @@ def op_unreal_asset():
     name, frames = job["asset"], job["frames"]
     bpy.ops.wm.open_mainfile(filepath=job["file"], load_ui=False)
     scene = bpy.context.scene
+    as_rendered()
     scene.frame_set(1)
     root = next(iter(bpy.data.collections[name].objects))
     place = Matrix.LocRotScale(root.location, None, root.scale)
     objs = meshes(bpy.data.collections[f"{name}_parts"].objects)
-    objs += realize(frames)
+    objs = realize(objs, frames)
     if not objs:
         raise SystemExit(f"{name}: there is no mesh to give to Unreal")
     slots = {}
