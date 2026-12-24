@@ -72,6 +72,12 @@ CHECKS = [
     ("explainer", "kf", {}, ["explainer.mp4"]),
     ("character2d", "pup", {"SECONDS": "1"}, ["char_idle.mp4", "char_rig.jpg"]),
     (
+        "anime",
+        "ani",
+        {},
+        ["c01.mp4", "layers/c01/*_rain.mov", "psd/c01.psd", "sheets/c01.xdts"],
+    ),
+    (
         "brandguide",
         "img",
         {"BRAND_NAME": "ทดสอบ"},
@@ -229,6 +235,7 @@ def make_inputs(base):
         "ab",
         "pre",
         "pup",
+        "ani",
         "kf",
         "bro",
         "cat",
@@ -248,6 +255,13 @@ def make_inputs(base):
            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
            str(base / "vid" / f"{name}.mp4"))  # fmt: skip
     shutil.copy(base / "vid/a.mp4", base / "cap/a.mp4")
+    ff("-f", "lavfi", "-i", "color=c=red@0.5:s=200x200,format=rgba", "-frames:v", "1", str(base / "ani/hero.png"))  # fmt: skip
+    (base / "ani/anime.yaml").write_text(
+        "size: 320x180\ncels: {hero: {file: hero.png, height: 90, shade: 0.5}}\n"
+        "effects: {rain: {kind: rain}}\n"
+        "shots: {c01: {seconds: 0.5, use: {hero: {wave: 4}, rain: {}}}}\n",
+        encoding="utf-8",
+    )
     (base / "cap/a.srt").write_text(
         "1\n00:00:00,200 --> 00:00:01,800\nสวัสดีครับ\n\n"
         "2\n00:00:02,000 --> 00:00:03,800\nthis is a test\n",

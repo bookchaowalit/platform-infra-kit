@@ -1224,6 +1224,48 @@ Free, on the CPU. Each writes an MP4 on a background, a transparent ProRes 4444 
 | `prod ai kinetictext <project> [STYLE=pop\|slide\|stack] [WPS=2.5] [ASPECT=9:16]` | Kinetic typography from `text.txt` (a line per screen) or `TEXT='..\|..'`: each word pops, slides or stacks in; Thai breaks between words; words written `*like this*` take the `ACCENT` colour; a pushed voice sets the length and plays under it. | `kinetic.mp4`, `kinetic_alpha.mov`, `kinetic_check.jpg` |
 | `prod ai explainer <project> [ASPECT=16:9] [MUSIC=song.mp3]` | An explainer from `explainer.txt`, a scene a line: `4 \| heading \| picture.png \| point \| point` (seconds optional). Headings slide in, the picture pops, points follow, scenes fade; a narration (`narration.*` or the first sound file) stretches the scenes to its length, `MUSIC` lies under it. | `explainer.mp4`, `explainer_alpha.mov`, `explainer_check.jpg` |
 | `prod ai character2d <project> [MOVE=idle\|wave\|nod\|talk\|dance\|all] [SECONDS=4]` | A 2D character from its parts exported as full-canvas PNGs (`body.png`, `head.png`, `arm_l.png`, `arm_r.png`, `leg_l.png` ...): pivots at the neck, shoulders and hips are found (or set in `rig.txt`: `head pivot=540,700 parent=body`); `eyes_closed.png` blinks, `mouth_open.png` opens with a pushed voice for `talk`. | `char_<move>.mp4`, `_alpha.mov`, `.gif`, `char_rig.jpg` (the pivots) |
+| `prod ai anime <project> [LAYERS=0] [FORCE=1]` | An anime shot from parts named in `anime.yaml` (see below). Change one part: only the shots that use it are made again. | `<shot>.mp4` or `.png`, `<project>_anime.mp4`, `cels/`, `effects/`, `looks/`, `layers/`, `psd/`, `sheets/`, `anime.json`, `anime.txt` |
+
+#### An anime shot in parts (`prod ai anime`)
+
+```yaml
+# anime.yaml, pushed with the pictures it names (pixels; the stack goes from back to front)
+size: 1920x1080
+fps: 24
+cels:
+  hill: {file: hill.png, fill: 1.2}                 # fills the frame 1.2 times: room for the camera
+  hero:
+    files: [hero_01.png, hero_02.png]               # drawings 1, 2 ... (transparent background)
+    height: 900
+    colors: {"#b03030": "#2f6fd0"}                  # another colour, its shading kept
+    shade: 0.6                                      # how much the look's light and shadow draw on it
+effects:
+  rain: {kind: rain}                                # rain snow petals dust speedlines
+looks:
+  dusk: {preset: sunset, light: 200}                # day sunset night cold
+shots:
+  c01:
+    seconds: 3
+    look: dusk
+    camera: {at: [960, 540], to: [1000, 500], zoom: 1, zoom_to: 1.15}
+    use:
+      hill: {depth: 3}                              # far away: moves less than the camera
+      hero: {at: [960, 620], sheet: "1*40 2*4", wave: 6}   # drawing*frames
+      rain: {}
+```
+
+- Without an `anime.yaml` the pushed pictures are stacked in a 4 s shot, and the file that says so
+  is in the job. All settings are in the docstring of `wsl/prod_anime.py`.
+- `cels/<name>/` has every drawing, and its lines (`line/`) and colours (`color/`) apart. Paint on
+  one, push it and name it as that cel's file.
+- `layers/<shot>/` has each layer with the camera, light and shadow on it, transparent, for After
+  Effects, Final Cut Pro or DaVinci Resolve; `looks/<name>.cube` is the colour. Glow and vignette
+  are only in the finished video.
+- `sheets/` is the time sheet as a table and as XDTS; `psd/` the middle frame in layers.
+- `anime.json` is the register, as in `prod ai scene`: a part whose inputs did not change is taken
+  from an earlier version of the job.
+- Not made: new poses, acting or lip movement. A new pose is a new drawing; `wave` and `sway` only
+  bend and swing the one there is.
 
 ### Pre-production: brief, storyboard, shot list
 

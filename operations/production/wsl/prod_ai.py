@@ -133,6 +133,8 @@
                                   BG, ACCENT, MUSIC)
   prod-ai character2d <input> <out> a 2D character moved from its parts (prod_puppet.py; MOVE,
                                   SECONDS, BG)
+  prod-ai anime   <input> <out>   an anime shot from cels, effects, looks and a camera (anime.yaml), only
+                                  what changed made again (prod_anime.py; LAYERS, FORCE)
   prod-ai brief   <input> <out>   a creative brief and a prod plan from brief.txt (prod_preprod.py)
   prod-ai storyboard <input> <out> storyboard pages from script.txt or shots.csv (prod_preprod.py;
                                   ASPECT, PER_PAGE, KIND)
@@ -1751,6 +1753,7 @@ TOOLS = {
     "kinetictext": lambda src, out: __import__("prod_keyframe").kinetictext(src, out),
     "explainer": lambda src, out: __import__("prod_keyframe").explainer(src, out),
     "character2d": lambda src, out: __import__("prod_puppet").character2d(src, out),
+    "anime": lambda src, out: __import__("prod_anime").anime(src, out),
     "brief": lambda src, out: __import__("prod_preprod").brief(src, out),
     "storyboard": lambda src, out: __import__("prod_preprod").storyboard(src, out),
     "shotlist": lambda src, out: __import__("prod_preprod").shotlist(src, out),

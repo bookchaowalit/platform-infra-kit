@@ -1,0 +1,311 @@
+"""Tests for prod_anime.py: python3 -m unittest prod_anime_test
+
+Reading anime.yaml, the time sheet, what is made again after a change, and (where numpy, OpenCV
+and Pillow are installed) the picture itself: colours, light, camera, and the PSD read back."""
+
+import contextlib
+import io
+import json
+import os
+import pathlib
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+import prod_anime as pa  # noqa: E402
+
+try:
+    import yaml  # noqa: F401
+
+    HAVE = True
+except ImportError:
+    HAVE = False
+try:
+    import cv2  # noqa: F401
+    import numpy as np
+    import scipy  # noqa: F401
+    from PIL import Image
+
+    PIX = HAVE
+except ImportError:
+    PIX = False
+
+ANIME = """
+size: 320x180
+cels:
+  bg: {file: bg.png, fill: 1}
+  hero: {files: [h1.png, h2.png], height: 90, shade: 0.5}
+effects:
+  rain: {kind: rain}
+looks:
+  day: {preset: day}
+  dusk: {preset: sunset}
+shots:
+  c01: {look: day, use: {bg: {depth: 3}, hero: {}}}
+  c02: {look: dusk, seconds: 1, use: {bg: {}, rain: {}}}
+"""
+
+
+@unittest.skipUnless(HAVE, "PyYAML is not installed")
+class AnimeTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.src = pathlib.Path(tmp.name, "acme")
+        self.src.mkdir()
+        self.jobs = pathlib.Path(tmp.name, "renders/acme/anime")
+        for f in ("bg.png", "h1.png", "h2.png"):
+            (self.src / f).write_text(f)
+        self.write(ANIME)
+
+    def write(self, text):
+        (self.src / "anime.yaml").write_text(text)
+
+    def run_job(self, version, **env):
+        """The parts made by this run."""
+        made = []
+
+        def make(kind):
+            def go(name, *args):
+                made.append(f"{kind}/{name}")
+                out = next(a for a in args if a == self.jobs / version)
+                (out / kind).mkdir(exist_ok=True)
+                (out / kind / name).write_text(version)
+                return [f"{kind}/{name}"], {"frames": 1}
+
+            return go
+
+        def cube(path, _look):
+            made.append(f"looks/{path.stem}")
+            path.parent.mkdir(exist_ok=True)
+            path.write_text("lut")
+
+        class Video:
+            def __init__(self, path, *_a):
+                made.append(f"effects/{path.stem}")
+                path.parent.mkdir(exist_ok=True)
+                path.write_text("fx")
+
+            def close(self):
+                pass
+
+        with (
+            mock.patch.object(pa, "make_cel", make("cels")),
+            mock.patch.object(pa, "make_shot", make("shots")),
+            mock.patch.object(pa, "write_cube", cube),
+            mock.patch.object(pa, "Video", Video),
+            mock.patch.object(
+                pa,
+                "Effect",
+                mock.Mock(return_value=mock.Mock(frames=0, e={"kind": "rain"})),
+            ),
+            mock.patch.dict(os.environ, env),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            pa.anime(self.src, self.jobs / version)
+        return made
+
+    def fails(self, text, words):
+        with (
+            self.assertRaises(SystemExit) as e,
+            contextlib.redirect_stderr(io.StringIO()) as err,
+        ):
+            pa.read_anime(text, self.src)
+        self.assertIn(words, f"{e.exception} {err.getvalue()}")
+
+    def test_only_what_a_change_touches_is_made_again(self):
+        self.assertEqual(len(self.run_job("v001")), 7)
+        self.assertEqual(self.run_job("v002"), [])
+        reg = json.loads((self.jobs / "v002/anime.json").read_text())["parts"]
+        self.assertEqual(reg["cels/bg"]["used_by"], ["c01", "c02"])
+        self.assertEqual(reg["looks/dusk"]["used_by"], ["c02"])
+        (self.src / "h2.png").write_text("another drawing")
+        self.assertEqual(self.run_job("v003"), ["cels/hero", "shots/c01"])
+        self.write(ANIME.replace("preset: sunset", "preset: night"))
+        self.assertEqual(self.run_job("v004"), ["looks/dusk", "shots/c02"])
+        self.write(ANIME)
+        self.assertEqual(self.run_job("v005"), [])
+        self.assertEqual(len(self.run_job("v006", FORCE="1")), 7)
+
+    def test_a_new_order_is_another_picture(self):
+        self.run_job("v001")
+        self.write(
+            ANIME.replace("{bg: {depth: 3}, hero: {}}", "{hero: {}, bg: {depth: 3}}")
+        )
+        self.assertEqual(self.run_job("v002"), ["shots/c01"])
+
+    def test_mistakes_are_named(self):
+        self.fails(ANIME.replace("h2.png", "h3.png"), "h3.png is not in the project")
+        self.fails(ANIME.replace("hero: {}}}", "hiro: {}}}"), "no cel or effect 'hiro'")
+        self.fails(ANIME.replace("hero: {}}}", 'hero: {sheet: "3"}}}'), "the cel has 2")
+        self.fails(
+            ANIME.replace("hero: {}}}", 'hero: {sheet: "1*0"}}}'), "drawing*frames"
+        )
+        self.fails(ANIME.replace("hero: {}}}", "hero: {with: hero}}}"), "circle")
+        self.fails(ANIME.replace("rain: {}", "rain: {wave: 3}"), "is for a cel")
+        self.fails(ANIME.replace("look: day", "look: [day]"), "no look")
+        self.fails(ANIME.replace("  rain:", "  hero:"), "one name")
+        self.fails(ANIME.replace("c02:", "c01:"), "c01 is there twice")
+
+    def test_the_sheet(self):
+        sheet = pa.read_sheet("1*2 2 0*2", "x", 2)
+        self.assertEqual(
+            [pa.drawing(sheet, f) for f in range(7)], [1, 1, 2, 0, 0, 1, 1]
+        )
+        spec = pa.read_anime(
+            ANIME.replace("hero: {}}}", 'hero: {sheet: "1*2 2 0*2"}}}'), self.src
+        )
+        with tempfile.TemporaryDirectory() as d:
+            pa.write_sheets(pathlib.Path(d), "c01", spec["shots"]["c01"], 5, 24)
+            rows = pathlib.Path(d, "sheets/c01.csv").read_text().splitlines()
+            head, body = pathlib.Path(d, "sheets/c01.xdts").read_text().split("\n", 1)
+        self.assertEqual(rows[0], "frame,seconds,bg,hero")
+        self.assertEqual([r.split(",")[3] for r in rows[1:]], ["1", "", "2", "x", ""])
+        self.assertEqual(head, "exchangeDigitalTimeSheet Save Data")
+        t = json.loads(body)["timeTables"][0]
+        self.assertEqual(t["duration"], 5)
+        self.assertEqual(
+            [x["frame"] for x in t["fields"][0]["tracks"][1]["frames"]], [0, 2, 3, 5]
+        )
+
+
+@unittest.skipUnless(PIX, "numpy, OpenCV, SciPy or Pillow is not installed")
+class PictureTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.src, self.out = (
+            pathlib.Path(tmp.name, "acme"),
+            pathlib.Path(tmp.name, "out"),
+        )
+        self.src.mkdir()
+        self.out.mkdir()
+        bg = np.zeros((180, 320, 4), np.uint8)
+        bg[:] = (40, 160, 60, 255)
+        Image.fromarray(bg).save(self.src / "bg.png")
+        h = np.zeros((400, 400, 4), np.uint8)
+        h[100:300, 100:300] = (0, 0, 0, 255)  # a black outline
+        h[103:297, 103:297] = (200, 40, 40, 255)  # a red square
+        h[200:297, 103:297] = (140, 28, 28, 255)  # its own shadow
+        Image.fromarray(h).save(self.src / "h1.png")
+        Image.fromarray(h[:, ::-1]).save(self.src / "h2.png")
+
+    def shot(self, text, name="c01", frames=1):
+        spec = pa.read_anime(text, self.src)
+        for n, c in spec["cels"].items():
+            pa.make_cel(n, c, self.src, self.out)
+        return pa.Shot(spec["shots"][name], spec, self.out, frames)
+
+    def test_colours_change_and_shading_stays(self):
+        spec = pa.read_anime(
+            ANIME.replace(
+                "height: 90,",
+                'height: 90, colors: {"#c82828": "#2850c8"}, line: "#ffffff",',
+            ),
+            self.src,
+        )
+        pa.make_cel("hero", spec["cels"]["hero"], self.src, self.out)
+        x = np.asarray(Image.open(self.out / "cels/hero/0001.png")).astype(int)
+        light, dark = x[150, 200], x[250, 200]
+        self.assertLess(abs(light[:3] - (0x28, 0x50, 0xC8)).max(), 12)
+        self.assertGreater(dark[2], dark[0] + 40)
+        self.assertLess(dark[:3].sum(), light[:3].sum() - 60)
+        self.assertGreater(x[101, 200][:3].min(), 200)  # the line is white
+        self.assertEqual(x[50, 50][3], 0)
+        flats = np.asarray(Image.open(self.out / "cels/hero/color/0001.png")).astype(
+            int
+        )
+        self.assertGreater(flats[101, 200][2], 150)  # and under it the colour goes on
+
+    def test_an_unchanged_cel_is_as_drawn(self):
+        self.shot(ANIME)
+        a, b = (
+            np.asarray(Image.open(p)).astype(int)
+            for p in (self.src / "h1.png", self.out / "cels/hero/0001.png")
+        )
+        self.assertLessEqual(abs(a - b).max(), 1)
+
+    def test_the_camera_and_depth(self):
+        still = self.shot(ANIME).frame(0)[0]["hero"][..., 3]
+        ys, xs = np.nonzero(still > 0.5)
+        self.assertAlmostEqual(xs.mean(), 159.5, delta=1)
+        self.assertAlmostEqual(np.ptp(ys), 45, delta=2)
+        moved = ANIME.replace(
+            "c01: {look: day,", "c01: {look: day, camera: {at: [180, 90]},"
+        )
+        near = self.shot(moved).frame(0)[0]["hero"][..., 3]
+        far = self.shot(moved.replace("hero: {}}}", "hero: {depth: 3}}}")).frame(0)[0][
+            "hero"
+        ][..., 3]
+        self.assertAlmostEqual(np.nonzero(near > 0.5)[1].mean(), 139.5, delta=1)
+        self.assertAlmostEqual(np.nonzero(far > 0.5)[1].mean(), 154.5, delta=1)
+
+    def test_a_layer_goes_with_another(self):
+        text = ANIME.replace(
+            "hero: {}}}",
+            "hero: {at: [100, 90], to: [200, 90]}, two: {cel: hero, at: [100, 40], with: hero}}}",
+        )
+        s = self.shot(text, frames=5)
+        for f, x in ((0, 100), (4, 200)):
+            got = s.frame(f)[0]["two"][..., 3]
+            self.assertAlmostEqual(np.nonzero(got > 0.5)[1].mean(), x - 0.5, delta=1)
+
+    def test_the_shadow_is_away_from_the_light(self):
+        got = self.shot(
+            ANIME.replace("preset: day", "preset: day, light: 90, bloom: 0")
+        ).frame(0)[0]["hero"]
+        ys, _xs = np.nonzero(got[..., 3] > 0.99)
+        plain = self.shot(ANIME.replace(", shade: 0.5", "")).frame(0)[0]["hero"]
+        lost = plain[..., :3].sum(-1)[:, 160] - got[..., :3].sum(-1)[:, 160]
+        self.assertGreater(lost[ys.max() - 2], 0.02)
+        self.assertLess(abs(lost[ys.min() + 4]), 0.01)
+
+    def test_effects_come_round(self):
+        for kind in ("rain", "snow", "petals", "dust"):
+            e = pa.Effect(
+                pa.read_effect({"kind": kind, "loop": 0.5}, "x"), [320, 180], 24
+            )
+            self.assertTrue(np.array_equal(e.draw(0), e.draw(12)), kind)
+            self.assertFalse(np.array_equal(e.draw(0), e.draw(6)), kind)
+            self.assertGreater(e.draw(3)[..., 3].sum(), 5, kind)
+
+    def test_the_psd_reads_back(self):
+        got, done = self.shot(ANIME).frame(0)
+        layers = [
+            ("bg", pa.straight(got["bg"]), "normal"),
+            ("ฮีโร่", pa.straight(got["hero"]), "multiply"),
+        ]
+        p = self.out / "x.psd"
+        pa.write_psd(p, [320, 180], layers, pa.eight(done))
+        with Image.open(p) as im:
+            self.assertEqual((im.size, im.n_frames), ((320, 180), 2))
+            self.assertTrue(
+                np.array_equal(np.asarray(im.convert("RGB")), pa.eight(done))
+            )
+            _name, mode, box, _tiles = im.layers[1]
+            self.assertEqual(mode, "RGBA")
+            self.assertEqual(
+                box[3] - box[1], np.ptp(np.nonzero(layers[1][1][..., 3])[0]) + 1
+            )
+
+    def test_first_anime(self):
+        text = pa.first_anime(self.src)
+        spec = pa.read_anime(text, self.src)
+        self.assertEqual([n for n, _u in spec["shots"]["c01"]["use"]], ["bg", "h"])
+        self.assertEqual(spec["cels"]["h"]["files"], ["h1.png", "h2.png"])
+
+    def test_the_cube_is_the_look(self):
+        look = pa.read_look({"preset": "night"}, "x")
+        pa.write_cube(self.out / "n.cube", look)
+        rows = (self.out / "n.cube").read_text().splitlines()[2:]
+        self.assertEqual(len(rows), 33**3)
+        self.assertEqual(
+            rows[32],
+            "{:.6f} {:.6f} {:.6f}".format(*pa.grade(np.float32([[1, 0, 0]]), look)[0]),
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

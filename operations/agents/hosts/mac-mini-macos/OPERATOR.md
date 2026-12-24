@@ -277,6 +277,10 @@ dieline with artwork (`SIZE=WxDxH` mm), app and web icons, seamless patterns, sh
 layers moved by `keyframes.txt` (also as Lottie JSON), logo intros in six styles, Lottie for web and apps, kinetic
 typography from `text.txt`, an explainer from `explainer.txt` scenes and a narration, a 2D character moved from
 its layer PNGs (idle, wave, nod, talk with a voice, dance).
+`prod ai anime <project> [LAYERS=0]` puts an anime shot together from parts named in a pushed `anime.yaml` (cels with
+their drawings and colour swaps, effects, light and colour, a time sheet, a camera with depth; free, CPU): a video a
+shot, and each part as a file (`cels/`, transparent `layers/`, `.psd`, `.cube`, XDTS, a timeline). Change one part and
+run it again: only the shots that use it are made again; `anime.json` lists every part. New poses need new drawings.
 `prod ai brief|storyboard|shotlist <project>` are pre-production (offline language model on the GPU, or a pushed
 `shots.csv` on the CPU): a creative brief and prod plan from `brief.txt`, storyboard pages and a shoot-day call
 sheet from `script.txt`; `prod ai optimize|variants|abtest|brandcheck|a11y|roi <project>` check and follow up
