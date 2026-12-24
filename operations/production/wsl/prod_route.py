@@ -1,7 +1,7 @@
 """prod-ai route: ask the central AI Gateway which model an AI task should use.
 
   prod-ai route                                  every task: what it can run on, what is on this machine
-  prod-ai route <task> [POLICY=local_only|economy|balanced|premium] [UNITS=1] [MAX=0]
+  prod-ai route <task> [POLICY=local_only|economy|balanced|premium] [UNITS=<how many>] [MAX=0]
                        [PRIVACY=private|internal|public|restricted] [COMMERCIAL=1]
   prod-ai route <task> OPTION=<option id> ...    only that option, or none
   add --json for the gateway's own answer        (from the Mac: prod route ...)
@@ -232,12 +232,19 @@ class PaidGate:
         if len(entries) != 1:
             self._stop(f"{model} is not in the AI Gateway's list")
         task, o = entries[0]
+        price = o.get("price") or {}
+        if not price.get("usd"):
+            self._stop(f"{model} has no price in the AI Gateway")
+        if price.get("varies"):  # by size, frames or steps: the tool counted the real job
+            amount = {"estimate_usd": max(usd, 1e-6)}
+        else:  # the seconds or pictures this tool's price stands for, checked against the gateway's
+            amount = {"units": max(round(usd / price["usd"], 6), 1e-6)}
         try:
             answer = plan(
                 task,
                 policy="custom",
                 option=o["id"],
-                estimate_usd=max(usd, 1e-6),  # counted by the tool: size, frames, steps
+                **amount,
                 # rounding to a millionth of a dollar must not turn a yes into a no
                 max_usd=min(left + 1e-5, 100),
                 privacy_class=self.privacy,

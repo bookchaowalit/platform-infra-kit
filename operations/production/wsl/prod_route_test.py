@@ -113,7 +113,8 @@ class RouteTest(unittest.TestCase):
         self.cloud("fal-ai/a", {"p": 1}, 0.35, "x")
         body = next(s[2] for s in self.srv.seen if s[1].endswith("/plan"))
         self.assertEqual((body["policy"], body["option"]), ("custom", "fal-a"))
-        self.assertAlmostEqual(body["estimate_usd"], 0.35)
+        self.assertEqual(body["units"], 5)
+        self.assertNotIn("estimate_usd", body)
         self.assertAlmostEqual(body["max_usd"], 2, places=3)
         self.assertEqual(body["privacy_class"], "internal")
         self.assertEqual(len([s for s in self.fal() if s[0] == "POST"]), 1)
@@ -123,6 +124,13 @@ class RouteTest(unittest.TestCase):
         self.cloud("fal-ai/a", {}, 0.35, "x")
         for _, path, _, auth in self.srv.seen:
             self.assertEqual(auth, "Key made-up" if path.startswith("/fal/") else "Bearer made-up-token")
+
+    def test_a_price_that_varies_is_counted_by_the_tool(self):
+        self.srv.tasks[0]["options"][0]["price"]["varies"] = True
+        self.cloud("fal-ai/a", {}, 0.35, "x")
+        body = next(s[2] for s in self.srv.seen if s[1].endswith("/plan"))
+        self.assertEqual(body["estimate_usd"], 0.35)
+        self.assertNotIn("units", body)
 
     def test_variant_picks_the_price(self):
         self.cloud(WAN, {}, 0.4, "x", variant="wan480")
