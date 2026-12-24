@@ -25,7 +25,7 @@ import sys
 import tempfile
 
 from prod_ai import IMAGE, VIDEO, inputs
-from prod_cloud import Cloud, fal_key, max_usd
+from prod_cloud import Cloud, ready
 from prod_lipsync import MODELS, check_model, sync_one
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -84,7 +84,7 @@ def voices(jobs, folder):
 
 def talk(src, out):
     out = pathlib.Path(out)
-    fal_key(), max_usd()  # before the slow voice step
+    ready()  # before the slow voice step
     model = check_model()
     jobs = pairs(src)
     log = [f"lipsync: {MODELS[model]}", f"voice: {os.environ.get('VOICE', 'default')}"]

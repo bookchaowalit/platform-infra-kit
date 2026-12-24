@@ -22,7 +22,7 @@ import subprocess
 import sys
 
 from prod_ai import IMAGE, env_int, inputs
-from prod_cloud import Cloud, fal_key, file_url, max_usd
+from prod_cloud import Cloud, file_url, ready
 from prod_gen import prompts, translate
 
 MODELS = {
@@ -65,7 +65,7 @@ def args_for(model, url, prompt, seconds, end_url):
 
 def i2v(src, out):
     out = pathlib.Path(out)
-    fal_key(), max_usd()  # before any slow step
+    ready()  # before any slow step
     model = os.environ.get("MODEL", "kling")
     if model not in MODELS:
         sys.exit(f"MODEL must be {', '.join(MODELS)}: {model}")
@@ -104,6 +104,7 @@ def i2v(src, out):
                 args_for(model, url, english, seconds, end_url),
                 each,
                 f.name,
+                variant=model,
             )
             dest = cloud.fetch(file_url(res, "video"), out / f"{f.stem}_i2v.mp4")
             probe = subprocess.run(

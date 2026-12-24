@@ -12,6 +12,10 @@ Money: every call prints its price estimate (from fal's price list) before it is
 sent, and is written to ~/.local/state/prod/cloud.tsv (time, job, model, estimate,
 request id). CLOUD_MAX=2 (US dollars) per job: a job whose estimates add up to more
 stops before that call is sent; raise it for one job, e.g. CLOUD_MAX=5.
+
+The central AI Gateway decides whether paid work may run at all (prod_route.py): fal must be
+switched on there, and each call's model and price must pass. The job must also say that its files
+may leave this machine: PRIVACY=internal or PRIVACY=public. No answer means no call.
 """
 
 import datetime as dt
@@ -29,6 +33,8 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+
+import prod_route
 
 KEY_FILE = pathlib.Path(
     os.environ.get("FAL_KEY_FILE", "~/.config/prod/fal.env")  # tests use another file
@@ -86,6 +92,13 @@ def max_usd():
     return value
 
 
+def ready():
+    """Stop now, before a slow step, when a paid call could not be made at the end of it."""
+    fal_key()
+    max_usd()
+    prod_route.PaidGate("fal")
+
+
 def _share():
     """prod-share's R2 helpers (rclone_env, rclone, presign), loaded from its script."""
     loader = importlib.machinery.SourceFileLoader("prod_share", str(SHARE))
@@ -102,6 +115,7 @@ class Cloud:
     def __init__(self):
         self.key = fal_key()
         self.max = max_usd()
+        self.gate = prod_route.PaidGate("fal")  # before any file is uploaded
         self.spent = 0.0
         self.job = os.environ.get("PROD_JOB", "") or os.environ.get("JOB_NAME", "")
         self.prefix = f"_cloud/{secrets.token_hex(8)}"
@@ -172,8 +186,9 @@ class Cloud:
             )
         print(f"cloud: {what}, about ${usd:.2f} in all", flush=True)
 
-    def run(self, model, args, usd, what):
-        """Send one request to a fal model and wait for its result (a dict)."""
+    def run(self, model, args, usd, what, variant=None):
+        """Send one request to a fal model and wait for its result (a dict).
+        variant: which of the model's prices, when the gateway lists several."""
         if self.spent + usd > self.max + 1e-9:
             sys.exit(
                 f"cloud: {what} would cost about ${usd:.2f}; with ${self.spent:.2f}"
@@ -181,6 +196,7 @@ class Cloud:
                 f" Run it again with CLOUD_MAX={suggest(self.max, self.spent + usd):g}"
                 " if that is fine"
             )
+        self.gate.check(model, usd, self.max - self.spent, variant)
         print(f"cloud: {model} for {what}, about ${usd:.2f}", flush=True)
         sent = self._call("POST", f"{QUEUE}/{model}", args)
         rid = sent.get("request_id", "?")

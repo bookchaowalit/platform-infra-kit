@@ -1877,6 +1877,9 @@ def main():
     if len(sys.argv) >= 2 and sys.argv[1] == "report":
         __import__("prod_report").cli(sys.argv[2:])
         return
+    if len(sys.argv) >= 2 and sys.argv[1] == "route":
+        __import__("prod_route").cli(sys.argv[2:])
+        return
     if len(sys.argv) >= 2 and sys.argv[1] == "rights":
         __import__("prod_rights").cli(sys.argv[2:])
         return

@@ -50,6 +50,8 @@
 #   prod selftest [ONLY=a,b] [KEEP=1]      run the quick tools on small made-up files on
 #                                          WSL and check the GPU libraries (about 2 min,
 #                                          no GPU queue); lists each check, ok or FAIL
+#   prod route [<task> ...] [--json]       which model an AI task can and should use, from
+#                                          the central AI Gateway; runs nothing
 #   prod rights <job|project> [--json]     what a job used that is not yours: the models
 #                                          and their licences, the music credits, and
 #                                          what to confirm before it goes to a client
@@ -1233,6 +1235,11 @@ HOOK
       [[ "$a" =~ ^(ONLY=[a-z0-9,]+|KEEP=[01])$ ]] || { echo "usage: prod selftest [ONLY=a,b] [KEEP=1]" >&2; exit 2; }
     done
     ssh "$HOST" "~/.local/bin/prod-ai selftest $*" ;;
+  route)
+    for a in "$@"; do
+      [[ "$a" =~ ^(--json|[a-z0-9_]+|(POLICY|OPTION|UNITS|MAX|PRIVACY|COMMERCIAL)=[A-Za-z0-9._-]+)$ ]] || { echo "usage: prod route [<task> [POLICY=local_only|economy|balanced|premium | OPTION=<id>] [UNITS=1] [MAX=0] [PRIVACY=private|internal|public] [COMMERCIAL=1]] [--json]" >&2; exit 2; }
+    done
+    ssh "$HOST" "~/.local/bin/prod-ai route $*" ;;   # every word checked above
   rights)
     [[ "${1:-}" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+){0,2}$ ]] || { echo "usage: prod rights <job|project> [--json]" >&2; exit 2; }
     [ $# -le 2 ] && { [ $# -lt 2 ] || [ "$2" = --json ]; } || { echo "usage: prod rights <job|project> [--json]" >&2; exit 2; }

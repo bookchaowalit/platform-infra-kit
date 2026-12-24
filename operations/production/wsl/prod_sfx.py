@@ -27,7 +27,7 @@ import sys
 import tempfile
 
 from prod_ai import VIDEO, env_int, video_info
-from prod_cloud import Cloud, fal_key, file_url, max_usd
+from prod_cloud import Cloud, file_url, ready
 from prod_gen import env_float, prompts, slug, translate
 
 TEXT_MODEL = "fal-ai/elevenlabs/sound-effects/v2"
@@ -153,7 +153,7 @@ def from_videos(files, english, out, log, tmp):
 
 def sfx(src, out):
     out = pathlib.Path(out)
-    fal_key(), max_usd()  # before any slow step
+    ready()  # before any slow step
     files = videos(src)
     log = []
     with tempfile.TemporaryDirectory() as tmp:

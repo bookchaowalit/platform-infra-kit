@@ -362,6 +362,8 @@ kept); `prod check` only shows what differs; `prod rights <job|project>` lists t
 be allowed, as the Thai voice model), its music credits and what to confirm before delivery;
 `prod report <project> [--days 30] [--cost]` writes a client report in Thai (one HTML page: the work made with pictures and
 scores, how the posts did; `--cost` adds the internal cost, not for the client) to `~/Production/reports/<project>/`;
+`prod route [<task>]` shows which models an AI task can use and names one (asked of the central AI Gateway;
+starts nothing); paid cloud jobs ask it too and need `PRIVACY=internal` or `public`.
 `prod cost [--days 30] [project]` shows what the jobs cost per project (power while they ran and paid
 cloud tools, in baht; estimates); `prod project add|set|list|show` keeps each client job's record (client, due date,
 price, status; `show` adds its jobs, cost, shares, approvals and posts), `prod audit [--days 30]` lists what

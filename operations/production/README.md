@@ -49,6 +49,7 @@ prod update                         # install main's tools on WSL and this Mac w
 prod selftest                       # do the quick tools still work? (made-up files, about 2 min)
 prod bench [AI=1]                   # is the work as good and as fast as last time? (see below)
 prod cost [--days 30] [project]     # what the jobs cost per project: power and cloud (see below)
+prod route [<task>]                 # which model a task should use, from the central AI Gateway
 prod rights <job|project>           # the models, licences and music a job used (see below)
 prod status                         # running and uploading jobs (frames, samples), the queue in start order, scheduled jobs
 prod log <job-name>                 # job log so far
@@ -2030,7 +2031,27 @@ prod ai rmbg talk CLOUD=1               # matte made on fal.ai: the GPU is busy,
   clip (33 frames) in 6 s, with a picture as the new background; ProRes alpha,
   matte and new-background videos with the original sound.
 
+### Which model a task uses (prod route)
+
+`prod route` lists every AI task with the models that can do it: on this machine, on the central
+AI Gateway (`platform-ai-gateway-api`, SPEC-007) or paid on fal.ai, with price and state.
+`prod route image_generation` asks for one task; the answer names the model and the `prod` command
+to run. It starts nothing. The default is `POLICY=local_only`; `economy`, `balanced` and `premium`
+may also pick a paid model, but only with `MAX=<dollars>` and `PRIVACY=internal` or `public`, and
+only when that provider is switched on in the gateway. `OPTION=<id>` asks for exactly one model.
+
+- Local tools never ask the gateway: they work when it is down.
+- Paid calls always ask it, before a file is uploaded and again for each call's model and price.
+  No answer or a no stops the job. Three things must be true: `AI_CAPABILITY_EXTERNAL_PROVIDERS`
+  on the gateway holds `fal` (empty by default), the job has `PRIVACY=internal` or `public`, and
+  the price is within `CLOUD_MAX`.
+- Back to the old way (only `CLOUD_MAX`): `PROD_ROUTE=off` in the environment of the WSL user. A
+  job setting cannot do it, `prod-run` refuses names that start with `PROD_`.
+
 ### Cloud tools (fal.ai)
+
+Every cloud job needs `PRIVACY=internal` (our own work) or `PRIVACY=public`, and fal switched on in the
+AI Gateway; see "Which model a task uses" above.
 
 Some work needs a bigger GPU than the RTX 3050: a picture made into video,
 lip-sync, training a LoRA. These run on [fal.ai](https://fal.ai) and are paid

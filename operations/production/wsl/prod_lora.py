@@ -34,7 +34,7 @@ import time
 import zipfile
 
 from prod_ai import IMAGE, env_int, inputs
-from prod_cloud import Cloud, fal_key, file_url, max_usd
+from prod_cloud import Cloud, file_url, ready
 
 LIBRARY = pathlib.Path("~/art/loras").expanduser()
 TRAINER = "fal-ai/flux-lora-fast-training"
@@ -170,7 +170,7 @@ def draw(src, out):
     from prod_gen import SIZES, env_float, prompts, slug, translate
 
     out = pathlib.Path(out)
-    fal_key(), max_usd()  # before any slow step
+    ready()  # before any slow step
     name, dest, info = entry()
     word = info["word"]
     items = prompts(src)
