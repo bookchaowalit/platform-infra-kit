@@ -73,7 +73,8 @@ def own_mesh(o, now):
 
 def realize(frames):
     """What is shown again and again as meshes of its own: (the copies collections show, those a
-    mesh shows, the names of those meshes, whether an Alembic file alone can hold them)."""
+    mesh shows, the names of those meshes, all materials of the
+    copies, whether an Alembic file alone can hold them)."""
     import prod_sim_blend as sim
 
     scene, seen, moves = bpy.context.scene, {}, {}
@@ -97,9 +98,11 @@ def realize(frames):
             )
             rows.append(rows[0] if same else now)  # the first again, not a copy
     scene.frame_set(1)
-    ours, theirs, hosts, cache = [], [], set(), False
+    ours, theirs, hosts, looks, cache = [], [], set(), {}, False
     for k, rows in moves.items():
         source, of_mesh, mirrored = seen[k]
+        looks.update(dict.fromkeys(s.material for s in source.material_slots))
+        of_mesh = of_mesh and bpy.data.objects[k[0]].instance_type == "NONE"
         if of_mesh:
             hosts.add(k[0])
         me = own_mesh(source, bpy.context.evaluated_depsgraph_get())
@@ -118,7 +121,7 @@ def realize(frames):
             rows = rows[:1]
         sim.play(new, np.stack(rows))
         (theirs if of_mesh else ours).append(new)
-    return ours, theirs, hosts, cache
+    return ours, theirs, hosts, looks, cache
 
 
 def solid(o):
@@ -346,14 +349,19 @@ def op_unreal_asset():
     root = next(iter(bpy.data.collections[name].objects))
     place = Matrix.LocRotScale(root.location, None, root.scale)
     objs = meshes(bpy.data.collections[f"{name}_parts"].objects)
-    ours, theirs, hosts, cache = realize(frames)
-    objs += ours
+    ours, theirs, hosts, shown, cache = realize(frames)
+    old = {o for o in bpy.data.objects if o.instance_type in ("VERTS", "FACES")}
+    objs = [o for o in objs if o.parent not in old] + ours  # (it is only the pattern)
+    for o in old:
+        o.instance_type = "NONE"  # their copies are meshes now
     if not objs:
         raise SystemExit(f"{name}: there is no mesh to give to Unreal")
     slots = {}
     for o in objs + theirs:
         for m in [s.material for s in o.material_slots] or [None]:
             slots.setdefault(m.name if m else "none", m)
+    for m in shown:
+        slots.setdefault(m.name if m else "none", m)
     looks = [material(m, job["out"], k) for k, m in enumerate(slots.values())]
     base = os.path.join(job["out"], name)
     for ext in (".fbx", ".abc"):

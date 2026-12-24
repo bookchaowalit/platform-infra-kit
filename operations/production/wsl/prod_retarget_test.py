@@ -169,6 +169,15 @@ class RetargetTest(unittest.TestCase):
         still = rt.read_bvh(rt.write_bvh(low, self.turns, self.root * 0, 30))
         _out, move, _names = rt.retarget(still, body(), times)  # no height in it at all
         self.assertAlmostEqual(move[1][2], 0, places=3)
+        up = self.root * [
+            [1, 1, 0.4],
+            [1, 1, 1 / 0.9],
+            [1, 1, 1 / 0.9],
+        ]  # from a crouch
+        crouch = rt.read_bvh(rt.write_bvh(low, self.turns, up, 30))
+        _out, move, _names = rt.retarget(crouch, body(), times)
+        self.assertAlmostEqual(move[0][2], -0.6, places=3)
+        self.assertAlmostEqual(move[1][2], 0, places=3)
         aside = rt.read_bvh(
             rt.write_bvh(
                 low,

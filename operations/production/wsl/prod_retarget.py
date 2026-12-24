@@ -433,11 +433,15 @@ def leg(bones, got):
 
 def hips_rest(source, hips):
     """How high the hips are when the source stands, in the numbers its motion uses: as the skeleton
-    is drawn, or over the floor (files drawn with the hips at 0 often do that). The first frame
+    is drawn, or over the floor (files drawn with the hips at 0 often do that). The motion
     says which."""
     bones = source["bones"]
     drawn = bones[hips]["head"][2]
     tall = drawn - min(min(b["head"][2], b["tail"][2]) for b in bones)
+    if (
+        drawn <= tall / 2
+    ):  # drawn with the hips at 0: whether the motion ever stands up from there
+        return tall if source["at"][:, hips, 2].max() > tall / 2 else drawn
     first = source["at"][0, hips, 2]
     return drawn if abs(first - drawn) <= abs(first - tall) else tall
 
