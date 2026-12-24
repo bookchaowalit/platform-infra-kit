@@ -290,6 +290,15 @@ class Hub(unittest.TestCase):
             sorted(f.name for f in sources), ["leaf_mask.png", "s01.usdc", "wood.png"]
         )
 
+    def test_the_drawings_of_an_anime_shot_are_sources(self):
+        job = self.base / "anime"
+        (job / "cels/hero").mkdir(parents=True)
+        for f in ("c01.png", "anime.json", "cels/hero/0001.png"):
+            (job / f).write_text("x")
+        finals, sources = self.hub.deliver_files(job)
+        self.assertEqual([f.name for f in finals], ["c01.png"])
+        self.assertIn("0001.png", [f.name for f in sources])
+
     def test_a_usd_beside_the_finals_leaves_them(self):
         job = self.base / "model"
         job.mkdir(parents=True)

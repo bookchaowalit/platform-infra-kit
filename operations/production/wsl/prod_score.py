@@ -84,6 +84,7 @@ TOOL_HELPERS = {
     "slides": ("_sheet",),  # every slide on one sheet, for checking
 }
 HELPER_FILES = {"product": {"product.jpg"}}  # prod ai product's compare sheet
+PART_FOLDERS = {"anime": {"effects"}}  # parts the finished videos are made of
 LIMIT = {"picture": 24, "video": 6, "sound": 8}
 WEIGHT = {"tech": 1, "quality": 2, "framing": 1, "brief": 2, "speech": 2}
 PART_TH = {"tech": "เทคนิค", "quality": "ความสวย", "framing": "องค์ประกอบ",
@@ -288,6 +289,7 @@ def pick_files(folder):
     best = {}
     tool = job_meta(folder)[0] if folder.is_dir() else None
     endings, sheets = TOOL_HELPERS.get(tool, ()), HELPER_FILES.get(tool, set())
+    parts = PART_FOLDERS.get(tool, set())
     for f in sorted(folder.rglob("*")):
         rel = f.relative_to(folder)
         if (
@@ -298,6 +300,7 @@ def pick_files(folder):
             or kind_of(f) is None
             or HELPERS.search(f.stem)
             or f.name in sheets
+            or rel.parts[0] in parts
             or (endings and f.stem.endswith(endings))
         ):
             continue

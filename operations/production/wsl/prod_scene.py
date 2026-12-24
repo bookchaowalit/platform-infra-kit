@@ -231,7 +231,7 @@ def read_shot(v, where, assets, lights):
     return out
 
 
-def read_scene(text, src):
+def load_yaml(text, file):
     import yaml
 
     class Loader(yaml.SafeLoader):
@@ -242,27 +242,38 @@ def read_scene(text, src):
             for k, _v in node.value:
                 if k.value in seen:
                     fail(
-                        f"scene.yaml line {k.start_mark.line + 1}: {k.value} is there twice"
+                        f"{file} line {k.start_mark.line + 1}: {k.value} is there twice"
                     )
                 if isinstance(k.value, str):
                     seen.add(k.value)
             return super().construct_mapping(node, deep)
 
     try:
-        data = yaml.load(text, Loader)  # noqa: S506 - a SafeLoader
+        return yaml.load(text, Loader)  # noqa: S506 - a SafeLoader
     except yaml.YAMLError as e:
-        fail(f"scene.yaml cannot be read: {e}")
-    data = table(data, "scene.yaml", TOP)
+        fail(f"{file} cannot be read: {e}")
+
+
+def read_size(data):
     size = str(data.get("size", "1920x1080"))
     m = re.fullmatch(r"(\d{2,4})x(\d{2,4})", size)
     if not m or any(int(x) % 2 or not 64 <= int(x) <= 4096 for x in m.groups()):
         fail(f"size: like 1920x1080, even numbers from 64 to 4096, not {size}")
+    return [int(m[1]), int(m[2])]
+
+
+def read_fps(data):
     fps = number(data.get("fps", 24), "fps", 1, 120)
     if fps != int(fps):
         fail("fps: a whole number")
+    return int(fps)
+
+
+def read_scene(text, src):
+    data = table(load_yaml(text, "scene.yaml"), "scene.yaml", TOP)
     out = {
-        "size": [int(m[1]), int(m[2])],
-        "fps": int(fps),
+        "size": read_size(data),
+        "fps": read_fps(data),
         "samples": int(number(data.get("samples", 64), "samples", 1, 4096)),
         "background": colour(data.get("background", "#e6e6e8"), "background"),
     }
@@ -388,7 +399,7 @@ def keys_of(spec, src, passes, usd):
 # ---------- earlier versions ----------
 
 
-def earlier(out):
+def earlier(out, register="scene.json"):
     """[(folder, parts)] of the job's other versions, the newest first."""
     out = out.resolve()
     if not re.fullmatch(r"v\d{3,}", out.name):
@@ -398,7 +409,7 @@ def earlier(out):
         if d.name == out.name or d.is_symlink() or not re.fullmatch(r"v\d{3,}", d.name):
             continue
         try:
-            data = json.loads((d / "scene.json").read_text(encoding="utf-8"))
+            data = json.loads((d / register).read_text(encoding="utf-8"))
             found.append((int(d.name[1:]), d, dict(data["parts"])))
         except (OSError, ValueError, KeyError, TypeError):
             continue
@@ -539,31 +550,79 @@ def make_shot(name, shot, spec, boxes, out, passes, usd):
     return [main, *made["files"]], {"frames": frames, "device": made["device"]}
 
 
-def write_register(out, spec, parts, project):
-    used = {}
-    for name, s in spec["shots"].items():
-        for p in parts_of(s):
-            used.setdefault(p, []).append(name)
-    rows = {
-        p: v if p.startswith("shots/") else {**v, "used_by": used.get(p, [])}
-        for p, v in parts.items()
-    }
-    data = {
-        "schema": 1,
-        "project": project,
-        "version": out.resolve().name,
-        "scene": spec,
-        "parts": rows,
-    }
-    tmp = out / ".scene.json.part"
-    tmp.write_text(
-        json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
-    )
-    tmp.replace(out / "scene.json")
-    return rows
+class Register:
+    """A job's parts: each one made, or taken from an earlier version when its key is the same,
+    and written down in <kind>.json."""
+
+    def __init__(self, out, kind, project, spec, keys, parts_of):
+        self.out, self.kind, self.project, self.spec, self.keys = (
+            out,
+            kind,
+            project,
+            spec,
+            keys,
+        )
+        self.versions = (
+            [] if os.environ.get("FORCE", "0") == "1" else earlier(out, f"{kind}.json")
+        )
+        self.parts, self.lines, self.used = {}, [], {}
+        for name, s in spec["shots"].items():
+            for p in parts_of(s):
+                self.used.setdefault(p, []).append(name)
+
+    def part(self, name, make):
+        """make() gives (its files, more to write down)."""
+        t, want = time.time(), self.keys[name]
+        got = take(name, want, self.versions, self.out)
+        if got is None:
+            files, more = make()
+            made = {f: file_hash(self.out / f) for f in files}
+            got = {"key": want, "files": made, **more}
+            note = f"made ({why(name, want, self.versions)}), {time.time() - t:.0f}s"
+        else:
+            note = f"kept from {got['from']}"
+        self.parts[name] = got
+        self.write()  # a run that stops leaves what it finished
+        self.lines.append(f"{name}: {note}")
+        print(self.lines[-1], flush=True)
+
+    def write(self):
+        rows = {
+            p: v if p.startswith("shots/") else {**v, "used_by": self.used.get(p, [])}
+            for p, v in self.parts.items()
+        }
+        data = {"schema": 1, "project": self.project, "version": self.out.resolve().name,
+                self.kind: self.spec, "parts": rows}  # fmt: skip
+        tmp = self.out / f".{self.kind}.json.part"
+        tmp.write_text(
+            json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
+        )
+        tmp.replace(self.out / f"{self.kind}.json")
+        return rows
+
+    def finish(self, counts, t0, how):
+        """<kind>.txt: what was made, what was kept and what uses what."""
+        rows = self.write()
+        kept = sum("from" in p for p in self.parts.values())
+        total = f"{len(self.parts) - kept} made, {kept} kept from an earlier version, {time.time() - t0:.0f}s"
+        words = [f"{self.project}: {counts}", total, "", *self.lines]
+        words += [
+            "",
+            "What uses what (change a part and only these shots are made again):",
+        ]
+        words += [
+            f"  {p}: {', '.join(v['used_by']) or 'no shot'}"
+            for p, v in rows.items()
+            if "used_by" in v
+        ]
+        words += ["", *how]
+        (self.out / f"{self.kind}.txt").write_text(
+            "\n".join(words) + "\n", encoding="utf-8"
+        )
+        print(total, flush=True)
 
 
-def join(shots, spec, out, project):
+def join(shots, spec, out, title):
     """The moving shots one after the other, as a video and as a timeline."""
     from prod_timeline import Timeline, enabled, safely
 
@@ -573,10 +632,10 @@ def join(shots, spec, out, project):
             os.symlink((out / f"{n}.mp4").resolve(), pathlib.Path(tmp, f"{n}.mp4"))
         lst.write_text("".join(f"file '{n}.mp4'\n" for n in shots), encoding="utf-8")
         ffmpeg("-f", "concat", "-safe", 0, "-i", lst, "-c", "copy", "-movflags", "+faststart",
-               out / f"{project}_scene.mp4")  # fmt: skip
+               out / f"{title}.mp4")  # fmt: skip
 
     def go():
-        tl = Timeline(f"{project}_scene", spec["fps"], *spec["size"], out)
+        tl = Timeline(title, spec["fps"], *spec["size"], out)
         for n in shots:
             seconds = frames_of(spec["shots"][n], spec["fps"]) / spec["fps"]
             tl.clip(out / f"{n}.mp4", 0, seconds, name=n, made=True)
@@ -608,31 +667,15 @@ def scene(src, out):
         fail(f"Blender is not at {BLENDER} (ai-setup)")
     out.mkdir(parents=True, exist_ok=True)
     (out / "scene.yaml").write_text(text, encoding="utf-8")
-    keys = keys_of(spec, src, passes, usd)
-    versions = [] if os.environ.get("FORCE", "0") == "1" else earlier(out)
     project = src.resolve().name
-    parts, lines, t0 = {}, [], time.time()
-
-    def part(name, make):
-        t = time.time()
-        got = take(name, keys[name], versions, out)
-        if got is None:
-            files, more = make()
-            made = {f: file_hash(out / f) for f in files}
-            got = {"key": keys[name], "files": made, **more}
-            note = f"made ({why(name, keys[name], versions)}), {time.time() - t:.0f}s"
-        else:
-            note = f"kept from {got['from']}"
-        parts[name] = got
-        write_register(
-            out, spec, parts, project
-        )  # a run that stops leaves what it finished
-        lines.append(f"{name}: {note}")
-        print(lines[-1], flush=True)
+    t0 = time.time()
+    job = Register(
+        out, "scene", project, spec, keys_of(spec, src, passes, usd), parts_of
+    )
 
     def asset(name):
         a = spec["assets"][name]
-        job = {
+        order = {
             "op": "asset",
             "name": f"assets/{name}",
             "asset": name,
@@ -640,9 +683,9 @@ def scene(src, out):
             **a,
         }
         if "file" in a:
-            job["file"] = str((src / a["file"]).resolve())
+            order["file"] = str((src / a["file"]).resolve())
         (out / "assets").mkdir(exist_ok=True)
-        r = blender({**job, "out": str((out / "assets" / f"{name}.blend").resolve())})
+        r = blender({**order, "out": str((out / "assets" / f"{name}.blend").resolve())})
         return [f"assets/{name}.blend"], {
             "box": r["box"],
             "source": a.get("file") or a["shape"],
@@ -663,35 +706,25 @@ def scene(src, out):
         return [f"lights/{name}.blend"], {}
 
     for n in spec["assets"]:
-        part(f"assets/{n}", lambda n=n: asset(n))
+        job.part(f"assets/{n}", lambda n=n: asset(n))
     for n in spec["lights"]:
-        part(f"lights/{n}", lambda n=n: lights(n))
+        job.part(f"lights/{n}", lambda n=n: lights(n))
     boxes = {
-        n: {**parts[f"assets/{n}"]["box"], "floor": a.get("shape") == "floor"}
+        n: {**job.parts[f"assets/{n}"]["box"], "floor": a.get("shape") == "floor"}
         for n, a in spec["assets"].items()
     }
     for n, s in spec["shots"].items():
-        part(
+        job.part(
             f"shots/{n}",
             lambda n=n, s=s: make_shot(n, s, spec, boxes, out, passes, usd),
         )
-    moving = [n for n in spec["shots"] if parts[f"shots/{n}"]["frames"] > 1]
+    moving = [n for n in spec["shots"] if job.parts[f"shots/{n}"]["frames"] > 1]
     if len(moving) > 1:
-        join(moving, spec, out, project)
-    rows = write_register(out, spec, parts, project)
-    kept = sum("from" in p for p in parts.values())
-    total = f"{len(parts) - kept} made, {kept} kept from an earlier version, {time.time() - t0:.0f}s"
-    words = [f"{project}: {len(spec['assets'])} assets, {len(spec['lights'])} light set-ups, {len(spec['shots'])} shots", total, "", *lines]  # fmt: skip
-    words += ["", "What uses what (change a part and only these shots are made again):"]
-    words += [
-        f"  {p}: {', '.join(v['used_by']) or 'no shot'}"
-        for p, v in rows.items()
-        if "used_by" in v
-    ]
-    words += ["", "To change a part: edit scene.yaml, or open assets/<name>.blend in Blender, save it, push it",
-              "to the project and name it as that asset's file. Then run prod ai scene again."]  # fmt: skip
-    (out / "scene.txt").write_text("\n".join(words) + "\n", encoding="utf-8")
-    print(total, flush=True)
+        join(moving, spec, out, f"{project}_scene")
+    counts = f"{len(spec['assets'])} assets, {len(spec['lights'])} light set-ups, {len(spec['shots'])} shots"
+    job.finish(counts, t0, [
+        "To change a part: edit scene.yaml, or open assets/<name>.blend in Blender, save it, push it",
+        "to the project and name it as that asset's file. Then run prod ai scene again."])  # fmt: skip
 
 
 if __name__ == "__main__":

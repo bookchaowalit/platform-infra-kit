@@ -923,7 +923,7 @@ SOURCE_EXT = {".svg": "vector, opens in Illustrator, Affinity, Figma, Inkscape",
               ".docx": "Word document", ".psd": "Photoshop layers", ".eps": "vector for print shops", ".srt": "subtitles, editable text",
               ".vtt": "subtitles for the web", ".cube": "colour look (LUT) for Final Cut, Premiere, DaVinci", ".fbx": "3D with bones, for Unity, Unreal, Blender",
               ".glb": "3D for the web, AR and game engines", ".usdz": "3D for iPhone AR", ".stl": "3D printing", ".blend": "Blender scene", ".usdc": "3D scene (USD), for Houdini, Maya, Unreal, Omniverse",
-              ".exr": "picture in layers (depth, light, mattes) for Nuke, Fusion, After Effects", ".yaml": "what the work was made from",
+              ".exr": "picture in layers (depth, light, mattes) for Nuke, Fusion, After Effects", ".yaml": "what the work was made from", ".xdts": "time sheet, opens in Clip Studio Paint, Toei Digital Exposure Sheet",
               ".twee": "story, opens in Twine", ".csv": "table, opens in Excel or Sheets", ".mid": "MIDI notes", ".mov": "video with transparency (ProRes)",
               ".tif": "print-shop file (CMYK)", ".json": "data, Lottie animation or design tokens", ".css": "web styles", ".md": "text (Markdown)",
               ".epub": "e-book", ".fcpxml": "timeline for Final Cut Pro and DaVinci Resolve", ".xml": "timeline for Premiere Pro",
@@ -982,6 +982,9 @@ def deliver_files(folder):
             if is_timeline(rel):
                 sources.append(f)
                 continue
+        if rel.parts[0] == "cels" and (folder / "anime.json").is_file():
+            sources.append(f)  # the drawings of prod ai anime, to paint on
+            continue
         if usd & set(f.parents):  # a USD scene goes with every texture under its folder
             sources.append(f)
             continue
