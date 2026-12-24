@@ -71,6 +71,14 @@ class FootageTest(unittest.TestCase):
         self.talk.unlink()
         self.assertEqual(self.plan(["versions"], keep=1), {"versions": "FOOT"})
 
+    def test_the_macs_footage_must_be_here_by_name_and_size(self):
+        self.assertTrue(self.s.holds(str(self.job), ["7 timeline/media/talk.mp4", ""]))
+        self.assertFalse(self.s.holds(str(self.job), ["8 timeline/media/talk.mp4"]))
+        self.assertFalse(
+            self.s.holds(str(self.job), ["7 timeline/media/other one.mp4"])
+        )
+        self.assertTrue(self.s.holds("/nowhere", []))
+
     def test_footage_named_like_made_is_footage(self):
         self.assertTrue(self.s.footage("timeline/media/madeira.mp4"))
         self.assertFalse(self.s.footage("timeline/media/made/card.mov"))

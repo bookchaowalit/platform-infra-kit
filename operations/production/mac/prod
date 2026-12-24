@@ -720,7 +720,7 @@ HOOK
     mkdir -p "$LOCAL/$job"
     rm -f "$LOCAL/$job/.pulled"
     # asked before the copy: a job that ends while it is copied is not a whole one
-    whole=0; ssh "$HOST" "cd ~/art/renders/$job && { grep -q '^done in ' _job.log || [ -n \"\$(find _job.log -mtime +0)\" ]; }" 2>/dev/null && whole=1   # (jobs before 2026-12-20 do not say done)
+    whole=0; ssh "$HOST" "cd ~/art/renders/$job && { grep -q '^done in ' _job.log || [ -n \"\$(find HOWTO.md _score.log -mtime +0)\" ]; }" 2>/dev/null && whole=1   # (jobs before 2026-12-20: files only a job that worked gets)
     rsync -ah --progress "$HOST:art/renders/$job/" "$LOCAL/$job/" \
       || { echo "the pull of $job stopped: run prod pull $job again" >&2; exit 1; }
     if [ "$whole" = 1 ]; then touch "$LOCAL/$job/.pulled"   # handoff uses it as it is
@@ -1440,8 +1440,9 @@ EOF
       found=0
       while IFS= read -r d; do
         j="${d#"$LOCAL"/}"
-        foot="$(find "$d" -path '*/timeline/media/*' -not -path '*/timeline/media/made/*' -type f | wc -l | tr -d ' ')"
-        ssh -n "$HOST" "~/.local/bin/prod-storage --in-r2 $j --footage $foot" || continue
+        # with a list of the footage in it, which R2 does not keep: WSL must still have it
+        (cd "$d" && find * -path '*timeline/media/*' -not -path '*timeline/media/made/*' -type f -exec stat -f '%z %N' {} +) \
+          | ssh "$HOST" "~/.local/bin/prod-storage --in-r2 $j --footage" || continue
         found=1
         echo "  $(du -sh "$d" | cut -f1)  ${d/#"$HOME"/~}"
         if [ "$yes" = 1 ]; then

@@ -408,22 +408,34 @@ def cut(f, t0, t1, srt, dest, s, venc):
                 clean_audio(cut_to, dest, None, s["lufs"])
 
 
+def first_frame(t0, rate, exact=True):
+    """The time of the frame ffmpeg starts on: the first at or after the cut, which it is given in
+    thousandths. exact=False: a file that keeps its frames' times in thousandths (MKV, WebM)."""
+    from fractions import Fraction
+
+    cut = Fraction(f"{t0:.3f}")
+    n = max(0, int(cut * rate) - 1)
+    while True:
+        at = n / rate
+        # (a millionth: MP4 keeps times on a grid far finer than a frame, not exactly)
+        if (at if exact else Fraction(round(at * 1000), 1000)) >= cut - Fraction(
+            1, 10**6
+        ):
+            return at
+        n += 1
+
+
 def clip_timeline(f, t0, t1, base, out):
     """The clip as a 1080x1920 timeline over the original (the picture filled;
     in Final Cut Pro, Smart Conform follows the faces)."""
-    import math
     from fractions import Fraction
 
     from prod_timeline import Timeline, probe
 
     rate = probe(f).get("fps") or 30
     tl = Timeline(base.name, rate, 1080, 1920, out, "fill")
-    # ffmpeg starts at the first frame at or after the cut (its times are in thousandths)
-    rate = Fraction(rate)
-    # (MKV and WebM round each frame's time to a thousandth, so a frame just before counts)
-    slack = rate / 2000 if pathlib.Path(f).suffix.lower() in (".mkv", ".webm") else 0
-    first = math.ceil(Fraction(f"{t0:.3f}") * rate - slack - Fraction(1, 1000)) / rate
-    tl.clip(f, first, t1 - t0)
+    exact = pathlib.Path(f).suffix.lower() not in (".mkv", ".webm")
+    tl.clip(f, first_frame(t0, Fraction(rate), exact), t1 - t0)
     return tl.write()
 
 

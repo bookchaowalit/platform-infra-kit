@@ -341,6 +341,19 @@ def unit():
                 (d / "mk/timeline/k.fcpxml").read_text(), "/Users/x/timeline"
             )
             assert "file:///Users/x/timeline/media/made/logo.png" in moved, moved
+            # clips starts on the frame ffmpeg starts on
+            import prod_clips
+
+            ntsc = Fraction(24000, 1001)
+            for t0, rate, exact, frame in (
+                (0.067, Fraction(30), False, 2),
+                (0.067, Fraction(30), True, 3),
+                (0.793, ntsc, False, 20),
+                (0.0, ntsc, True, 0),
+                (1.0, Fraction(30), True, 30),
+            ):
+                got = prod_clips.first_frame(t0, rate, exact) * rate
+                assert got == frame, (t0, rate, exact, got)
             # an MKV says how long its picture is in a tag
             mkv = {"codec_type": "video", "tags": {"DURATION": "00:01:01.500000000"}}
             assert Fraction(T.stream_seconds(mkv)) == Fraction(123, 2)
