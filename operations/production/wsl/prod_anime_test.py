@@ -197,6 +197,10 @@ class AnimeTest(unittest.TestCase):
         self.assertEqual(
             [d for d, _n in pa.blink_sheet("x", 2, 24, 24)][:4], [0, 1, 2, 1]
         )
+        ends = [sum(n for _d, n in pa.blink_sheet("x", k, 2400, 24)) for k in (1, 2, 3)]
+        self.assertEqual(
+            len(set(ends)), 1
+        )  # an eye with more drawings keeps the other's time
 
     def test_the_sheet(self):
         sheet = pa.read_sheet("1*2 2 0*2", "x", 2)
@@ -358,15 +362,16 @@ class PictureTest(unittest.TestCase):
         self.assertEqual(len(rows), 25)  # as long as the sound
         self.assertEqual(rows[1].split(",")[-1], "1")
         self.assertIn("3", [r.split(",")[-1] for r in rows[12:16]])
-        for f in (
-            "c01.mp4",
-            "c02.mp4",
-            "acme_anime.mp4",
-        ):  # a shot with no sound has silence: they join
+        va = ["video", "audio"]
+        for f, want in (
+            ("c01.mp4", va),
+            ("c02.mp4", ["video"]),
+            ("acme_anime.mp4", va),
+        ):
             kinds = subprocess.run(
                 ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(self.out / f)],
                 capture_output=True, text=True, check=True).stdout.split()  # fmt: skip
-            self.assertEqual(kinds, ["video", "audio"], f)
+            self.assertEqual(kinds, want, f)
         times = subprocess.run(
             ["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "packet=dts", "-of", "csv=p=0",
              str(self.out / "acme_anime.mp4")], capture_output=True, text=True, check=True).stdout.split()  # fmt: skip

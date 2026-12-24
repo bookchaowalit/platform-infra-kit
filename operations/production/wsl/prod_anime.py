@@ -491,7 +491,6 @@ def keys_of(spec, src, layers):
             spec["background"],
             layers,
             used,
-            spec.get("voiced", False),
         )
     return keys
 
@@ -528,13 +527,17 @@ def loudness(path, fps, frames, late=0.0):
     """How loud the sound is on each frame, 0 to 1; it starts `late` seconds into the shot."""
     import numpy as np
 
-    raw = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", str(path), "-map", "0:a:0", "-ac", "1",
-                          "-ar", "16000", "-f", "f32le", "-"], check=True, capture_output=True).stdout  # fmt: skip
-    x = np.frombuffer(raw, np.float32)
+    long = frames / fps - late
+    if long <= 0:
+        return np.zeros(frames)
+    # both channels as they are: a voice out of phase would cancel itself in one
+    raw = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-t", f"{long:.6f}", "-i", str(path), "-map", "0:a:0",
+                          "-ac", "2", "-ar", "16000", "-f", "f32le", "-"], check=True, capture_output=True).stdout  # fmt: skip
+    x = (np.frombuffer(raw, np.float32).reshape(-1, 2) ** 2).mean(1)
     cuts = [max(0, round((i / fps - late) * 16000)) for i in range(frames + 1)]
-    rms = np.array(
+    rms = np.sqrt(
         [
-            np.sqrt((x[a:b] ** 2).mean()) if b > a and len(x) > a else 0.0
+            x[a:b].mean() if b > a and len(x) > a else 0.0
             for a, b in itertools.pairwise(cuts)
         ]
     )
@@ -565,18 +568,25 @@ def talk_sheet(loud, drawings, hold):
 
 
 def blink_sheet(name, drawings, frames, fps):
-    """Nothing, and now and then the eyes shut: half shut drawings first when there are any."""
+    """Nothing, and now and then the eyes shut: half shut drawings first when there are any. When
+    and how long is the same for every eye of that name, however many drawings it has."""
     import random
 
     rng = random.Random(name)  # noqa: S311 - the same blinks every run
-    one = max(1, round(fps / 24))
-    down = [[d, 2 * one] for d in range(1, drawings)]
-    shut = [*down, [drawings, (3 if down else 4) * one], *reversed(down)]
-    out, f = [], 0
+    long, out, f = max(3, round(fps * 7 / 24)), [], 0
     while f < frames:
         wait = round(rng.uniform(*((1.2, 4.0) if out else (0.5, 2.0))) * fps)
-        out += [[0, wait], *(list(x) for x in shut)]
-        f += wait + sum(n for _d, n in shut)
+        near = [1 - abs(2 * (i + 0.5) / long - 1) for i in range(long)]  # 1: shut
+        row = [
+            min(drawings, 1 + int(x * drawings)) if drawings > 1 else int(x > 0.4)
+            for x in near
+        ]
+        for d in [0] * wait + row:
+            if out and out[-1][0] == d:
+                out[-1][1] += 1
+            else:
+                out.append([d, 1])
+        f += wait + long
     return out
 
 
@@ -596,11 +606,12 @@ def hear(spec, src):
                         f"shots.{name}: {s['sound']} is {long:.0f} s; a shot is at most 120 s: give seconds"
                     )
                 s["seconds"] = math.ceil(long * fps) / fps
-        frames = ps.frames_of(s, fps)
+        frames, loud = ps.frames_of(s, fps), None
         for n, u in s["use"]:
             _kind, part = u["part"].split("/")
             if "talk" in u:
-                loud = loudness(path, fps, frames, s["sound_at"])
+                if loud is None:
+                    loud = loudness(path, fps, frames, s["sound_at"])
                 u["sheet"] = talk_sheet(
                     loud, drawings_of(spec["cels"][part]), u["hold"]
                 )
@@ -611,8 +622,6 @@ def hear(spec, src):
                     frames,
                     fps,
                 )
-    if any("sound" in s for s in spec["shots"].values()):
-        spec["voiced"] = True
 
 
 def write_sheets(out, name, shot, frames, fps):
@@ -1488,7 +1497,7 @@ def make_shot(name, shot, spec, out, layers, src):
             v.add(done if n is None else got[n])
     for v in videos.values():
         v.close()
-    if spec.get("voiced") and frames > 1:
+    if "sound" in shot:
         add_sound(out / main, [shot], src, spec["fps"])
     return files, {"frames": frames}
 
@@ -1566,7 +1575,7 @@ def build(spec, src, out, project, layers):
         job.part(f"shots/{n}", lambda n=n, s=s: make_shot(n, s, spec, out, layers, src))
     moving = [n for n in spec["shots"] if job.parts[f"shots/{n}"]["frames"] > 1]
     if len(moving) > 1:
-        voiced = spec.get("voiced", False)
+        voiced = any("sound" in spec["shots"][n] for n in moving)
         ps.join(moving, spec, out, f"{project}_anime", mute=voiced)
         if voiced:
             shots = [spec["shots"][n] for n in moving]
