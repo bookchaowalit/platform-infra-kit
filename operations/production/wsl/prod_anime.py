@@ -162,7 +162,7 @@ def read_cel(v, where, src):
 
 
 def read_shape(v, where):
-    if v["shape"] not in SHAPES:
+    if not isinstance(v["shape"], str) or v["shape"] not in SHAPES:
         fail(f"{where}.shape: {', '.join(SHAPES)}")
     if bad := set(v) - {"shape", "width", "skin", "line", "inside", "shade", "pivot"}:
         fail(f"{where}: {', '.join(sorted(bad))} is not for a shape")
@@ -560,10 +560,14 @@ def talk_sheet(loud, drawings, hold):
             if level < 0.12
             else min(drawings, 2 + int((level - 0.12) / 0.88 * (drawings - 1)))
         )
-        if out and out[-1][0] == d:
-            out[-1][1] += len(some)
-        else:
-            out.append([d, len(some)])
+        for (
+            x
+        ) in some:  # a drawing is held within the voice, not over the silence beside it
+            now = d if x >= 0.02 else 1
+            if out and out[-1][0] == now:
+                out[-1][1] += 1
+            else:
+                out.append([now, 1])
     return out
 
 
@@ -576,7 +580,9 @@ def blink_sheet(name, drawings, frames, fps):
     long, out, f = max(3, round(fps * 7 / 24)), [], 0
     while f < frames:
         wait = round(rng.uniform(*((1.2, 4.0) if out else (0.5, 2.0))) * fps)
-        near = [1 - abs(2 * (i + 0.5) / long - 1) for i in range(long)]  # 1: shut
+        near = [
+            min(i + 1, long - i) / ((long + 1) // 2) for i in range(long)
+        ]  # 1: shut
         row = [
             min(drawings, 1 + int(x * drawings)) if drawings > 1 else int(x > 0.4)
             for x in near
@@ -1235,9 +1241,8 @@ class Shot:
             on, under = self.layers[up], self.parts[up]
             rest = np.linalg.inv(pose(on, under, 0, 0))  # `at` was given for that pose
             if on["wave"]:
-                y = (rest @ [*between(u, "at", ease(t, u["ease"])), 1])[1] / under.pics[
-                    0
-                ].shape[0]
+                y = (rest @ [*between(u, "at", ease(t, u["ease"])), 1])[1]
+                y /= max(1, under.pics[0].shape[0] - 1)  # as waved() counts its rows
                 late = f // on["hold"] * on["hold"] / self.spec["fps"]
                 carried = carried @ turn_about(
                     float(wind(np.float64(y), on, late)) * under.px, 0, 0, 1, 1

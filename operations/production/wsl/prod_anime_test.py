@@ -187,6 +187,9 @@ class AnimeTest(unittest.TestCase):
             pa.talk_sheet([0, 0, 0.5, 0.3, 1, 1, 0], 3, 2),
             [[1, 2], [2, 2], [3, 2], [1, 1]],
         )
+        self.assertEqual(
+            pa.talk_sheet([0, 0, 1, 1, 0, 0], 2, 6), [[1, 2], [2, 2], [1, 2]]
+        )
         self.assertEqual(pa.talk_sheet([0, 1], 2, 1), [[1, 1], [2, 1]])
 
     def test_the_sheet_of_eyes(self):
@@ -197,6 +200,8 @@ class AnimeTest(unittest.TestCase):
         self.assertEqual(
             [d for d, _n in pa.blink_sheet("x", 2, 24, 24)][:4], [0, 1, 2, 1]
         )
+        for fps in (12, 24, 25, 30):  # it shuts whole, however few frames it has
+            self.assertEqual(max(d for d, _n in pa.blink_sheet("x", 5, 99, fps)), 5)
         ends = [sum(n for _d, n in pa.blink_sheet("x", k, 2400, 24)) for k in (1, 2, 3)]
         self.assertEqual(
             len(set(ends)), 1
