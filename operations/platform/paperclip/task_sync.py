@@ -1,0 +1,452 @@
+"""Keep the task cards in Paperclip in step with the Tasks API (one way: Tasks API -> Paperclip).
+
+  python3 task_sync.py              what would change; sends nothing but reads
+  python3 task_sync.py --apply      change the cards
+  python3 task_sync.py --login      make the key: the signed-in owner approves it in the browser (30 days)
+
+A card is found by the label empire-task=<number> that import_tasks.py gave it, never by its title. Only its status is
+changed, plus labels that say what it was copied from; title and text stay as they are. No agent is ever assigned, so
+nothing starts: Paperclip wakes agents only, and a card that an agent or another person holds, that has a parent, or
+that other cards wait for is left alone.
+
+Paperclip's API cannot check a card and change it in one step. So each card is read again right before its change, and
+the answer is checked after it. If somebody assigned the card in between, the run stops and says so.
+
+Paperclip has two rules of its own (tried on the installed version): "in progress" needs a holder, so the owner of the
+key holds those cards (label empire-held=sync, given back later); "blocked" needs to say who unblocks it: the board.
+
+Environment: PAPERCLIP_SYNC_KEY, EMPIRE_AUTOMATION_TOKEN_CLAUDE_TASK_READER; PAPERCLIP_PORT (3100).
+New tasks get a card only when PAPERCLIP_SYNC_EXCLUDE is set: a pattern of words that must never be copied.
+"""
+
+import argparse
+import fcntl
+import http.client
+import json
+import os
+import re
+import sys
+import time
+from collections import Counter
+from datetime import UTC, datetime
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+from urllib.request import HTTPSHandler, ProxyHandler, Request, build_opener
+from uuid import NAMESPACE_URL, uuid5
+
+from import_tasks import COMPANY, priority
+from task_projection import (
+    ASSIGNMENT_FIELDS,
+    IMPORT_MARKER,
+    PRIVATE_TAGS,
+    STATUSES,
+    canonical_uuid,
+    iso,
+)
+from task_projection_live import (
+    TASKS_HOST,
+    RejectRedirects,
+    decode_response,
+    tasks_lookup,
+)
+
+STATE = Path.home() / ".local/state/paperclip-task-sync"
+KEY_NAME = "PAPERCLIP_SYNC_KEY"
+TASKS_NAME = "EMPIRE_AUTOMATION_TOKEN_CLAUDE_TASK_READER"
+HELD = "empire-held"
+PAGE = 100
+MAX_CHANGES = 60  # more than this in one run looks like a fault, not a day's work
+OPEN = ("todo", "in_progress", "blocked")
+
+
+class SyncError(RuntimeError):
+    """A message that is safe to print: no key, no card text."""
+
+
+def paperclip(method, path, body=None, key=None, port=None):
+    port = port or int(os.environ.get("PAPERCLIP_PORT", "3100"))
+    headers = {"Content-Type": "application/json", "Host": "localhost:3100"}
+    if key:
+        headers["Authorization"] = "Bearer " + key
+    data = json.dumps(body).encode() if body is not None else None
+    for attempt in range(4):
+        conn = http.client.HTTPConnection("localhost", port, timeout=30)
+        try:
+            conn.request(method, "/api" + path, data, headers)
+            response = conn.getresponse()
+            status = response.status
+            answer = decode_response(response) if status < 300 else None
+        except (OSError, http.client.HTTPException, ValueError):
+            # after a lost answer to a write nobody knows if it was done: the next run reads and sees
+            raise SyncError(f"Paperclip did not answer ({method})") from None
+        finally:
+            conn.close()
+        if status == 429 and attempt < 3:
+            time.sleep(5 * (attempt + 1))
+            continue
+        if status in (401, 403):
+            raise SyncError("Paperclip refused the key: run task_sync.py --login again")
+        if status >= 300:
+            raise SyncError(f"Paperclip answered {status} to {method}")
+        return answer
+    raise SyncError("Paperclip is busy (429)")
+
+
+def open_tasks(token):
+    """Every task that is not finished."""
+    opener = build_opener(ProxyHandler({}), RejectRedirects(), HTTPSHandler())
+    found, after = [], 0
+    for _ in range(20):
+        query = urlencode(
+            [("after", after), ("limit", 200)] + [("status", s) for s in OPEN]
+        )
+        read = Request(
+            f"https://{TASKS_HOST}/v1/empire-platform/v1/tasks?{query}",
+            headers={
+                "Authorization": "Bearer " + token,
+                "Accept": "application/json",
+                "X-Empire-Channel": "cli",
+                "X-Correlation-Id": "paperclip-task-sync",
+            },
+        )
+        try:
+            with opener.open(read, timeout=20) as response:
+                page = decode_response(response)
+        except HTTPError as exc:
+            exc.close()
+            raise SyncError(f"Tasks API answered {exc.code} to the list") from None
+        except (OSError, http.client.HTTPException, ValueError):
+            raise SyncError("Tasks API did not answer the list") from None
+        found += page["items"]
+        after = page["next_cursor"]
+        if after is None:
+            return found
+    raise SyncError("Tasks API list did not end")
+
+
+def all_cards(call):
+    cards, after = [], None
+    for _ in range(100):
+        params = {"limit": PAGE, "sortField": "id", "sortDir": "asc"}
+        if after:
+            params["afterId"] = after
+        rows = call("GET", f"/companies/{COMPANY}/issues?{urlencode(params)}")
+        if not isinstance(rows, list):
+            raise SyncError("Paperclip list has an unknown shape")
+        # a page that does not move on would be read for ever, or hide cards
+        if rows and after and min(r["id"] for r in rows) <= after:
+            raise SyncError("Paperclip list did not move on")
+        cards += rows
+        if len(rows) < PAGE:
+            return cards
+        after = rows[-1]["id"]
+    raise SyncError("Paperclip list did not end")
+
+
+def number_of(card):
+    value = (card.get("kvLabels") or {}).get("empire-task", "")
+    return int(value) if re.fullmatch(r"[1-9][0-9]{0,9}", value) else None
+
+
+def held_by_us(card, me):
+    return (
+        card.get("assigneeUserId") == me
+        and (card.get("kvLabels") or {}).get(HELD) == "sync"
+    )
+
+
+def free(card, me):
+    """Nobody but this sync holds the card. A field that is missing counts as held."""
+    for field in ASSIGNMENT_FIELDS:
+        if field not in card:
+            return False
+        if card[field] is not None and not (
+            field == "assigneeUserId" and held_by_us(card, me)
+        ):
+            return False
+    return True
+
+
+def change_for(card, task, me, now):
+    """(change, None), (None, reason it is left alone) or (None, None) when it is right already."""
+    labels = card.get("kvLabels") or {}
+    known = labels.get("empire-task-uuid")
+    if known is None:
+        marker = IMPORT_MARKER.search(card.get("description") or "")
+        if not marker or int(marker[1]) != task["number"]:
+            return None, "card_not_ours"
+    elif known != task["id"]:
+        return None, "other_task"
+    if task.get("archived_at") or PRIVATE_TAGS.intersection(task.get("tags") or []):
+        return None, "excluded"
+    if task["status"] not in STATUSES:
+        return None, "unknown_status"
+    want, have = STATUSES[task["status"]], card["status"]
+    # the owner may have moved an open card from backlog to todo: both mean "not started"
+    if have == want or (want == "backlog" and have == "todo"):
+        return None, None
+    if not free(card, me):
+        return None, "held_in_paperclip"
+    if card.get("parentId") or card.get("blocks"):
+        return None, "linked_in_paperclip"
+    if int(labels.get("empire-version", "0")) > task["version"]:
+        return None, "older_than_the_card"
+    change = {
+        "status": want,
+        "kvLabels": {
+            "empire-task-uuid": task["id"],
+            "empire-version": str(task["version"]),
+            "empire-status": task["status"],
+            "empire-synced-at": iso(now.replace(microsecond=0)),
+        },
+    }
+    if want == "in_progress":
+        change["assigneeUserId"] = me
+        change["kvLabels"][HELD] = "sync"
+    elif held_by_us(card, me):
+        change["assigneeUserId"] = None
+        change["kvLabels"][HELD] = None
+    if want == "blocked":
+        change["unblockDescriptor"] = {
+            "owner": "board",
+            "action": f"Solo Empire #{task['number']}: change it in the Tasks API, not here.",
+        }
+    return change, None
+
+
+def check(answer, change):
+    """Stop the run when the card is not what was asked for."""
+    labels = answer.get("kvLabels") or {}
+    if answer.get("assigneeAgentId") or answer.get("executionRunId"):
+        raise SyncError(
+            f"{answer.get('identifier')} got an agent while it was changed: look at it in Paperclip"
+        )
+    if answer.get("status") != change["status"] or any(
+        labels.get(k) != v for k, v in change["kvLabels"].items()
+    ):
+        raise SyncError(f"{answer.get('identifier')} did not take the change")
+
+
+def card_for(task, projects, me, now):
+    status = STATUSES[task["status"]]
+    body = {
+        "title": task["title"],
+        "description": f"สำเนาจาก Solo Empire งาน #{task['number']} (สถานะตอนนำเข้า: {task['status']}) "
+        "แก้ตัวจริงที่ Tasks API",
+        "status": status,
+        "priority": priority(task),
+        "kvLabels": {
+            "empire-task": str(task["number"]),
+            "empire-task-uuid": task["id"],
+            "empire-version": str(task["version"]),
+            "empire-status": task["status"],
+            "empire-synced-at": iso(now.replace(microsecond=0)),
+        },
+        "idempotencyKey": str(
+            uuid5(NAMESPACE_URL, f"solo-empire-paperclip:{COMPANY}:{task['id']}")
+        ),
+    }
+    if project := projects.get(task.get("project")):
+        body["projectId"] = project
+    if status == "in_progress":
+        body["assigneeUserId"] = me
+        body["kvLabels"][HELD] = "sync"
+    if status == "blocked":
+        body["unblockDescriptor"] = {
+            "owner": "board",
+            "action": f"Solo Empire #{task['number']}: change it in the Tasks API, not here.",
+        }
+    return body
+
+
+def sync(call, lookup, listing, me, exclude, apply, limit=MAX_CHANGES):
+    counts, changed, skipped = Counter(), [], []
+    by_number = {}
+    for card in all_cards(call):
+        if (number := number_of(card)) is not None:
+            by_number.setdefault(number, []).append(card)
+    if not by_number:
+        raise SyncError("no task cards found: wrong company or key")
+    numbers = sorted(by_number)
+    tasks = {}
+    for start in range(0, len(numbers), 100):
+        for item in lookup(numbers[start : start + 100])["items"]:
+            if item.get("outcome") == "found":
+                tasks[item["number"]] = item["task"]
+
+    def skip(number, reason):
+        counts[reason] += 1
+        skipped.append({"task": number, "reason": reason})
+
+    plan = []
+    for number in numbers:
+        if len(by_number[number]) > 1:
+            skip(number, "two_cards")
+            continue
+        if number not in tasks:
+            skip(number, "task_not_found")
+            continue
+        card = by_number[number][0]
+        change, reason = change_for(card, tasks[number], me, datetime.now(UTC))
+        if reason:
+            skip(number, reason)
+        elif change is None:
+            counts["right"] += 1
+        else:
+            plan.append((number, card))
+
+    # the import made one card for many copies of the same alert: a title that has a card gets no second one
+    fresh = []
+    titles = {card["title"] for cards in by_number.values() for card in cards}
+    if exclude is not None:
+        for task in listing():
+            if task["number"] in by_number:
+                continue
+            words = json.dumps(
+                [task[k] for k in ("title", "description", "project", "tags")],
+                ensure_ascii=False,
+            )
+            if PRIVATE_TAGS.intersection(task["tags"]) or exclude.search(words):
+                skip(task["number"], "excluded")
+            elif task["title"] in titles:
+                skip(task["number"], "same_title_as_a_card")
+            elif not canonical_uuid(task["id"]):
+                raise SyncError("Tasks API list has an invalid id")
+            else:
+                fresh.append(task)
+                titles.add(task["title"])
+    if len(plan) + len(fresh) > limit:
+        raise SyncError(
+            f"{len(plan) + len(fresh)} changes in one run (limit {limit}): look first, then --limit"
+        )
+
+    for number, card in plan:
+        task = tasks[number]
+        if apply:
+            card = call("GET", f"/issues/{card['id']}")
+        change, reason = change_for(card, task, me, datetime.now(UTC))
+        if change is None:
+            skip(number, reason or "changed_meanwhile")
+            continue
+        if apply:
+            check(call("PATCH", f"/issues/{card['id']}", change), change)
+        counts["updated" if apply else "to_update"] += 1
+        changed.append(
+            {
+                "task": number,
+                "card": card.get("identifier"),
+                "from": card["status"],
+                "to": change["status"],
+            }
+        )
+
+    projects = {}
+    if fresh:
+        rows = call("GET", f"/companies/{COMPANY}/projects")
+        rows = rows if isinstance(rows, list) else rows["projects"]
+        projects = {p["name"]: p["id"] for p in rows}
+    for task in fresh:
+        body = card_for(task, projects, me, datetime.now(UTC))
+        identifier = None
+        if apply:
+            made = call("POST", f"/companies/{COMPANY}/issues", body)
+            check(made, body)
+            identifier = made.get("identifier")
+        counts["added" if apply else "to_add"] += 1
+        changed.append(
+            {
+                "task": task["number"],
+                "card": identifier,
+                "from": None,
+                "to": body["status"],
+            }
+        )
+    return {
+        "at": iso(datetime.now(UTC).replace(microsecond=0)),
+        "applied": apply,
+        "cards": sum(map(len, by_number.values())),
+        "counts": dict(counts),
+        "changed": changed,
+        "skipped": skipped,
+    }
+
+
+def owner_file(path):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w")
+
+
+def login():
+    """Ask for a key; it is saved in an owner-only file for `secret put`, never printed."""
+    asked = paperclip(
+        "POST",
+        "/cli-auth/challenges",
+        {
+            "command": "keep the task cards in step with the Tasks API",
+            "clientName": "Solo Empire task sync",
+            "requestedAccess": "board",
+            "requestedCompanyId": COMPANY,
+        },
+    )
+    print("Open and approve within 10 minutes:", asked["approvalPath"], flush=True)
+    poll = asked["pollPath"].removeprefix("/api") + "?"
+    poll += urlencode({"token": asked["token"]})
+    while (status := paperclip("GET", poll)["status"]) == "pending":
+        time.sleep(3)
+    if status != "approved":
+        raise SyncError("not approved: " + status)
+    with owner_file(STATE / "new-key") as out:
+        out.write(asked["boardApiToken"])
+    print("approved; saved in", STATE / "new-key")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--login", action="store_true")
+    parser.add_argument("--limit", type=int, default=MAX_CHANGES)
+    args = parser.parse_args()
+    if args.login:
+        login()
+        return
+    key, token = os.environ.get(KEY_NAME), os.environ.get(TASKS_NAME)
+    if not key or not token:
+        raise SyncError(f"{KEY_NAME} and {TASKS_NAME} are needed")
+    pattern = os.environ.get("PAPERCLIP_SYNC_EXCLUDE")
+    STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (STATE / "lock").open("w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("another run is going")
+            return
+
+        def call(method, path, body=None):
+            return paperclip(method, path, body, key)
+
+        me = call("GET", "/cli-auth/me").get("userId")
+        if not me:
+            raise SyncError("the key has no owner")
+        result = sync(
+            call,
+            lambda numbers: tasks_lookup(numbers, token),
+            lambda: open_tasks(token),
+            me,
+            re.compile(pattern, re.IGNORECASE) if pattern else None,
+            args.apply,
+            args.limit,
+        )
+        print(json.dumps(result, ensure_ascii=False))
+        if args.apply:
+            with owner_file(STATE / "last.json") as out:
+                json.dump(result, out, ensure_ascii=False)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (SyncError, ValueError) as error:
+        # ProjectionError is a ValueError with a safe message; any other is named by its type only
+        safe = isinstance(error, SyncError) or type(error).__name__ == "ProjectionError"
+        sys.exit("sync stopped: " + (str(error) if safe else type(error).__name__))

@@ -99,6 +99,39 @@ task-scoped `get_task_flow` responses. Keep these inputs with the owner.
 - The observation time on a card records the last projected change. Re-reading an unchanged task
   does not produce a write solely to advance that timestamp.
 
+## Keep the cards in step with the Tasks API
+
+`task_sync.py` goes one way, Tasks API to Paperclip. It finds a card by its `empire-task` label and changes only its
+status and its `empire-*` labels; title and text stay. It never assigns an agent, and it leaves alone a card that
+somebody holds, that has a parent, or that other cards wait for. Without `--apply` it only shows what it would do.
+
+Paperclip refuses (422) two plain status changes, tried on the pinned image on 2026-12-24: `in_progress` without a
+holder, and `blocked` without a word on who unblocks it. So the owner of the key holds the cards in progress (label
+`empire-held=sync`, given back when the work stops), and blocked cards name the board. The requests that
+`--plan-projection` shows do not have these fields yet, so Paperclip would refuse them for those two states.
+
+Known limit: Paperclip cannot check a card and change it in one step. The sync reads each card again right before its
+change and checks the answer; when an agent got the card in between, the run stops and names it.
+
+```bash
+# on WSL, from this folder
+./task_sync.sh --login    # prints a page to approve while signed in to Paperclip; the key lasts 30 days
+./task_sync.sh            # look
+./task_sync.sh --apply    # change; a second run right after must change nothing
+```
+
+Every 10 minutes by itself, once the owner agreed to card writes (see the single-writer check above):
+
+```bash
+mkdir -p ~/.local/share/paperclip-task-sync
+cp import_tasks.py task_projection.py task_projection_live.py task_sync.py task_sync.sh ~/.local/share/paperclip-task-sync/
+cp paperclip-task-sync.{service,timer} ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now paperclip-task-sync.timer
+```
+
+New tasks get a card only when `PAPERCLIP_SYNC_EXCLUDE` (in `~/.config/paperclip-task-sync.env`) holds the pattern of
+words that must stay out. Off: `systemctl --user disable --now paperclip-task-sync.timer`.
+
 ## Install or update
 
 ```bash
