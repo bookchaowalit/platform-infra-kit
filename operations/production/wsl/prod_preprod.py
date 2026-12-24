@@ -681,18 +681,24 @@ def brief(src, out):
         json.dumps(b, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     (out / "brief.md").write_text(brief_md(b, names), encoding="utf-8")
-    plan = []
+    plan = {}  # one line a command, with everything it makes
     for d in b.get("deliverables") or []:
         if isinstance(d, dict):
             tool = str(d.get("tool", "")).replace("factory ", "").strip()
             if tool in factory_names():
-                plan.append(f"prod factory {tool} <project>    # {d.get('item', '')}")
+                plan.setdefault(f"prod factory {tool} <project>", []).append(
+                    str(d.get("item", ""))
+                )
             elif tool in names:
-                plan.append(f"prod ai {tool} <project>    # {d.get('item', '')}")
+                plan.setdefault(f"prod ai {tool} <project>", []).append(
+                    str(d.get("item", ""))
+                )
     (out / "plan.txt").write_text(
-        "\n".join(plan) + "\n" if plan else "(no prod tool fits; see brief.md)\n",
+        "".join(f"{cmd}    # {'; '.join(items)}\n" for cmd, items in plan.items())
+        if plan
+        else "(no prod tool fits; see brief.md)\n",
         encoding="utf-8",
     )
     q = len(b.get("questions") or [])
-    print(f"brief: {len(b.get('deliverables') or [])} deliverables, {len(plan)} with a prod command, {q} question(s) for the client "
+    print(f"brief: {len(b.get('deliverables') or [])} deliverables, {len(plan)} prod command(s), {q} question(s) for the client "
           f"-> brief.md, plan.txt in {time.time() - t0:.0f}s", flush=True)  # fmt: skip

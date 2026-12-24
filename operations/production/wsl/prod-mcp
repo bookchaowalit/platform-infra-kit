@@ -14,6 +14,8 @@ Tools:
   prod_status        the queue and the latest jobs, or one job's state and log
   prod_result        a job's files, score and licence warnings, or one file (text, preview)
   prod_cancel        stop a job that waits or runs
+  prod_qa            the checks before delivery and their verdict
+  prod_deliver       pack a checked job for the client (a zip on WSL; nothing is sent)
   prod_channels      which accounts are connected
   prod_jobs          social jobs that can be posted, with their files
   prod_post_plan     what a post would send where; nothing is sent; returns a plan_id
@@ -29,11 +31,14 @@ because the owner types the sign-in. Nothing secret passes through here.
 
 import base64
 import fcntl
+import filecmp
 import hashlib
 import json
 import os
 import re
 import secrets
+import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -52,6 +57,7 @@ HERE_BIN = os.environ.get("PROD_HERE_BIN", f"{HOME}/.local/bin/prod-here")
 INBOX = os.path.expanduser(os.environ.get("PROD_ROOT", "~/art") + "/inbox")
 RUNS_TSV = os.environ.get("PROD_RUNS_TSV", f"{HOME}/.local/state/prod/runs.tsv")
 JOB_STATE = os.environ.get("PROD_JOB_STATE", f"{HOME}/.cache/prod/state")
+USED_LOG = os.environ.get("PROD_USED_LOG", f"{HOME}/.local/state/prod/used.jsonl")
 KEPT = os.environ.get("PROD_MCP_KEPT", f"{HOME}/.local/state/prod/mcp-replaced")
 RENDERS = os.path.expanduser(os.environ.get("PROD_ROOT", "~/art") + "/renders")
 PLANS = os.environ.get("PROD_MCP_STATE", f"{HOME}/.local/state/prod/mcp-plans")
@@ -68,7 +74,9 @@ INSTRUCTIONS = (
     "pick a tool (prod_tools) or a factory (prod_factories), start it with prod_run, follow it "
     "with prod_status, look at it with prod_result. prod_run never spends money; paid cloud "
     "tools are started by the owner. Media files are pushed by the owner (prod push <project> "
-    "<files>); text files can be given to prod_run. Sharing a job with a client is the owner's call. "
+    "<files>); text files can be given to prod_run, and its use argument takes files another job made. "
+    "Before a hand-over run prod_qa, then prod_deliver: it only packs a zip; sending or sharing it "
+    "with a client is the owner's call. "
     "Posts prod social jobs to Instagram, a Facebook Page, YouTube and TikTok. "
     "Publishing is the owner's call: call prod_post_plan, show the owner the whole plan "
     "(files, platforms, time, caption), and call prod_post_send only after the owner "
@@ -124,6 +132,14 @@ RUN_ARGS = {
     "files": {"type": "object", "additionalProperties": {"type": "string"},
               "description": 'Text files to put into the project first, name -> text, e.g. '
               '{"menu.txt": "..."} (.txt .md .csv .srt .vtt; one that is there is replaced)'},
+    "use": {"type": "array",
+            "items": {"type": "object", "properties": {
+                "job": {"type": "string", "description": "project/shot (latest) or project/shot/v002"},
+                "file": {"type": "string", "description": "A file name as prod_result lists it"},
+                "as": {"type": "string", "description": "Its name in this project (default: the same)"}},
+                "required": ["job", "file"]},
+            "description": "Files that finished jobs made, copied into the project first: this is how "
+            "one job's pictures, video or sound go into the next"},
     "inputs": {"type": "array", "items": {"type": "string"},
                "description": "For tts, burn, textcut and compose (lyrics): text files already in the project"},
     "name": {"type": "string", "description": "Shot name of the job (default: the tool's name)"},
@@ -173,6 +189,32 @@ TOOLS = [
             "required": ["job"],
         },
         "annotations": {"readOnlyHint": False, "destructiveHint": True},
+    },
+    {
+        "name": "prod_qa",
+        "description": "The checks before delivery of a job (or every job of a project): files, "
+        "licences, score, the client's approval, and a verdict READY, NEEDS A LOOK or BLOCKED.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"job": {"type": "string", "description": "project, project/shot or project/shot/v002"}},
+            "required": ["job"],
+        },
+        "annotations": {"readOnlyHint": True},
+    },
+    {
+        "name": "prod_deliver",
+        "description": "Pack a finished job (or a project's jobs) for the client: finals, editable "
+        "sources, licences, the QA result and a note, as a zip on WSL. Nothing is sent. Refused "
+        "while prod_qa says BLOCKED. The same job packed again on one day replaces that package.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "job": {"type": "string", "description": "project, project/shot or project/shot/v002"},
+                "client": {"type": "string", "description": "The client's name for the note"},
+            },
+            "required": ["job"],
+        },
+        "annotations": {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False},
     },
     {
         "name": "prod_factories",
@@ -415,6 +457,9 @@ JOB_RE = re.compile(rf"{PART}/{PART}")  # never a prod-* service of the system i
 KEY_RE = re.compile(r"[A-Z][A-Z0-9_]*")
 TEXT_FILE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.(txt|md|csv|srt|vtt)")
 TEXT_MAX = 200_000
+MEDIA_FILE = re.compile(  # what a tool can take from another job
+    r"[A-Za-z0-9][A-Za-z0-9._-]{0,150}\.(txt|md|csv|srt|vtt|json|png|jpe?g|webp|gif|tiff?|svg|pdf|"
+    r"mp4|mov|m4v|webm|mkv|wav|mp3|m4a|flac|ogg|mid|glb|fbx|stl|usdz|obj|cube)", re.I)
 READ_MAX = 20_000
 # prod commands beside "prod ai <tool>": the ones that take a prompt, and the ones that take files
 PROMPT_TOOLS = {"gen", "video", "sfx", "sketch", "compose"}
@@ -490,6 +535,38 @@ def check_files(files):
         raise Refused(f"files: {TEXT_MAX // 1000} KB of text at most")
 
 
+def used_files(use):
+    """{name in the project: path} of the files prod_run takes from finished jobs."""
+    if not isinstance(use, list) or not all(isinstance(u, dict) for u in use):
+        raise Refused('use: a list like [{"job": "cafe/gen", "file": "cup.png"}]')
+    out = {}
+    for u in use:
+        if set(u) - {"job", "file", "as"}:
+            raise Refused("use: job, file and as only")
+        rel = resolve_any(job_arg(u))
+        if re.match(r"\d{4}-\d{2}-\d{2}/", rel):  # run again on its day, it writes over its own files
+            raise Refused(f"{rel}: only project/shot jobs, which keep every version, can be used")
+        name = text_arg(u, "file")
+        if not name:
+            raise Refused("use: file is needed (prod_result lists them)")
+        if not (last_run(rel) or "").startswith("done"):
+            raise Refused(f"{rel} has not finished well: its files cannot be used yet")
+        path = job_file(rel, name)
+        to = text_arg(u, "as") or os.path.basename(path)
+        if not MEDIA_FILE.fullmatch(to):
+            raise Refused(f"use: {to} is not a name or kind of file a tool takes")
+        if os.path.splitext(to)[1].lower() != os.path.splitext(path)[1].lower():
+            raise Refused(f"use: {to} must keep the ending of {name}")
+        if to in out:
+            raise Refused(f"use: two files named {to}: give one another name with as")
+        out[to] = path
+    return out
+
+
+def same_file(a, b):
+    return os.path.isfile(b) and filecmp.cmp(a, b, shallow=False)
+
+
 def live_units(pattern):
     """prod jobs that wait or run, by systemd unit name (prod-<project>--<shot>.service)."""
     _, out = run([SYSTEMCTL, "--user", "list-units", pattern, "--state=active,activating,deactivating",
@@ -518,7 +595,7 @@ def terminal_jobs():
     return out
 
 
-def check_free(project, files, job):
+def check_free(project, files, job, used=None):
     """A waiting job reads its files when it starts: they must not change under it."""
     terminal = terminal_jobs()
     if live_units(unit_of(job)) or job.replace("/", "--") in terminal:
@@ -532,6 +609,15 @@ def check_free(project, files, job):
                 if f.read() == text.encode():
                     continue
         changed.append(name)  # a new file counts too: some tools read every .txt of the project
+    if used and os.path.islink(folder):
+        raise Refused(f"the folder of {project} is a link to another place: use another project")
+    for name, source in (used or {}).items():
+        path = os.path.join(folder, name)
+        if same_file(source, path):
+            continue
+        if os.path.lexists(path):
+            raise Refused(f"{project} already has another {name}: give this one a new name with as")
+        changed.append(name)
     mine = f"{job.split('/')[0]}--"
     busy = changed and (
         any(reads_project(u, project) for u in live_units("prod-*.service"))
@@ -580,8 +666,45 @@ def write_files(project, files):
         os.replace(tmp, path)
 
 
+def rights_of(job):
+    """What a job was made with, kept with the file: prod clean may take the job away later."""
+    code, out = run([AI_BIN, "rights", job, "--json"])
+    try:
+        return json.loads(out[out.index("[") : out.rindex("]") + 1])[0] if code == 0 else None
+    except (ValueError, IndexError):
+        return None
+
+
+def copy_used(project, used):
+    folder = os.path.join(INBOX, project)
+    if used:  # prod rights reads this: what a file was made with goes along with it
+        os.makedirs(os.path.dirname(USED_LOG), exist_ok=True)
+        with open(USED_LOG, "a", encoding="utf-8") as f:
+            for name, source in used.items():
+                rel = os.path.relpath(source, os.path.realpath(RENDERS))
+                job = "/".join(rel.split(os.sep)[:3])
+                row = {"at": time.time(), "project": project, "file": name, "job": job, "rights": rights_of(job)}
+                f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    for name, source in used.items():
+        path = os.path.join(folder, name)
+        if same_file(source, path):
+            continue
+        os.makedirs(folder, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=folder, prefix=".mcp-")
+        os.close(fd)
+        try:
+            shutil.copyfile(source, tmp)
+            os.chmod(tmp, 0o644)
+            os.link(tmp, path)  # fails when a prod push put a file there meanwhile: never over it
+        except FileExistsError:
+            raise Refused(f"{project} just got another {name}: give this one a new name with as")
+        finally:
+            os.remove(tmp)
+
+
 def run_argv(a):
-    """The prod command line for prod_run's arguments: (argv, files to write first, job name)."""
+    """The prod command line for prod_run's arguments: (argv, files to write first, files to copy
+    from other jobs, project, job name)."""
     unknown = set(a) - set(RUN_ARGS)
     if unknown:
         raise Refused(f"unknown arguments: {', '.join(sorted(unknown))}")
@@ -599,6 +722,9 @@ def run_argv(a):
     when = text_arg(a, "when", re.compile(r"first|night|([01]?\d|2[0-3]):[0-5]\d"), "first, night or HH:MM")
     files = a.get("files") or {}
     check_files(files)
+    used = used_files(a.get("use") or [])
+    if set(used) & set(files):
+        raise Refused("files and use give the same name")
     inputs = a.get("inputs") or []
     if not isinstance(inputs, list) or not all(
         isinstance(n, str) and TEXT_FILE.fullmatch(n) for n in inputs
@@ -622,7 +748,7 @@ def run_argv(a):
         raise Refused("inputs are for tts, burn, textcut and compose; other tools read the whole project")
     if tool in INPUT_TOOLS:
         ends = INPUT_TOOLS[tool]
-        inputs = inputs or [n for n in files if n.endswith(ends)]
+        inputs = inputs or [n for n in (*files, *used) if n.endswith(ends)]
         if any(not n.endswith(ends) for n in inputs):
             raise Refused(f"{tool} takes {' or '.join(ends)} files")
         if not inputs and tool != "compose":
@@ -653,18 +779,19 @@ def run_argv(a):
     argv += [*settings, NO_SPEND]
     if when:
         argv += ["--at", when] if ":" in when else [f"--{when}"]
-    return argv, files, project, job
+    return argv, files, used, project, job
 
 
 def tool_run(a):
-    argv, files, project, job = run_argv(a)
+    argv, files, used, project, job = run_argv(a)
     if not os.path.isfile(MAC_PROD) or not os.access(HERE_BIN, os.X_OK):
         raise Refused("the prod command is not installed on WSL: prod update installs it")
     os.makedirs(PLANS, mode=0o700, exist_ok=True)
     with open(os.path.join(PLANS, "run.lock"), "w") as lock:  # one start at a time, over all sessions
         fcntl.flock(lock, fcntl.LOCK_EX)
-        check_free(project, files, job)
+        check_free(project, files, job, used)
         write_files(project, files)
+        copy_used(project, used)
         code, out = start(argv)
     if code != 0:
         return out or "prod did not start the job", True
@@ -751,10 +878,7 @@ def tool_result(a):
     root = os.path.realpath(os.path.join(RENDERS, rel))
     name = text_arg(a, "file")
     if name:
-        path = os.path.realpath(os.path.join(root, name))
-        if not path.startswith(root + os.sep) or not os.path.isfile(path):
-            raise Refused(f"no file {name} in {rel} (prod_result without file lists them)")
-        return show_file(path)
+        return show_file(job_file(rel, name))
     files = []
     for d, dirs, names in os.walk(root):
         dirs[:] = sorted(x for x in dirs if x not in ("frames", "_frames"))
@@ -778,6 +902,46 @@ def tool_result(a):
             out += ["", "check before paid work:", *warn]
     out += ["", f"On the Mac: prod pull {rel}"]
     return "\n".join(out), False
+
+
+def job_file(rel, name):
+    """The path of a job's file; never one outside the job."""
+    root = os.path.realpath(os.path.join(RENDERS, rel))
+    path = os.path.realpath(os.path.join(root, name))
+    real = os.path.join(os.path.realpath(RENDERS), rel)  # a job that links to another one is not it
+    inside = root == real and path.startswith(root + os.sep)
+    if not inside or not os.path.isfile(path):
+        raise Refused(f"no file {name} in {rel} (prod_result without file lists them)")
+    return path
+
+
+def package_arg(a):
+    """A project, project/shot or project/shot/v002, for prod_qa and prod_deliver."""
+    job = (text_arg(a, "job") or "").strip().lower().replace("_", "-")
+    if not SHORT_JOB.match(job) or ".." in job:
+        raise Refused("job: project, project/shot or project/shot/v002")
+    return resolve_any(job) if "/" in job else job
+
+
+def tool_qa(a):
+    if set(a) - {"job"}:
+        raise Refused("prod_qa takes job only")
+    code, out = run([AI_BIN, "qa", package_arg(a)])
+    return out, code != 0 and "BLOCKED" not in out  # BLOCKED is an answer, not a broken call
+
+
+def tool_deliver(a):
+    if set(a) - {"job", "client"}:
+        raise Refused("prod_deliver takes job and client only (a BLOCKED job: the owner decides, in a terminal)")
+    client = text_arg(a, "client", re.compile(r"[^\n\r\0]{1,120}"), "one line")
+    argv = [AI_BIN, "deliver", package_arg(a)]
+    if client:
+        argv.append(f"--client={client}")
+    code, out = run(argv)
+    if code != 0:
+        return out, True
+    again = " ".join(["prod deliver", argv[2], *(["--client", shlex.quote(client)] if client else [])])
+    return f"{out}\n\nNothing was sent. The owner gets the zip on the Mac with: {again}", False
 
 
 def resolve_any(job):
@@ -830,6 +994,10 @@ def call_tool(name, a):
         return tool_result(a)
     if name == "prod_cancel":
         return tool_cancel(a)
+    if name == "prod_qa":
+        return tool_qa(a)
+    if name == "prod_deliver":
+        return tool_deliver(a)
     if name == "prod_factories":
         code, out = run(["python3", FACTORY_PY, "--json"])
         return out, code != 0
@@ -872,7 +1040,7 @@ def handle(msg):
         result = {
             "protocolVersion": asked,
             "capabilities": {"tools": {"listChanged": False}},
-            "serverInfo": {"name": "prod", "version": "1.1.0"},
+            "serverInfo": {"name": "prod", "version": "1.2.0"},
             "instructions": INSTRUCTIONS,
         }
     elif method == "ping":
