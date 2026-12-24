@@ -31,6 +31,7 @@ def load(home):
         PROD_ROOT=f"{home}/art",
         PROD_POST_BIN=str(HERE / "prod-post"),
         PROD_MCP_BIN=str(HERE / "prod-mcp"),
+        PROD_PRESENCE_DIR=str(HERE),
     )
     loader = importlib.machinery.SourceFileLoader(
         "prod_studio", str(HERE / "prod-studio")
@@ -185,6 +186,24 @@ class Access(Base):
             self.assertEqual(self.req(p)[0], 200, p)
         self.rows[0]["source_name"] = "<script>x</script>"
         self.assertNotIn("<script>", self.req("/sales")[1])
+
+    def test_profiles_page_says_what_is_missing_and_escapes(self):
+        self.assertIn("ยังไม่มีโปรไฟล์", self.req("/presence")[1])
+        import prod_presence as pr
+
+        old = pr.hub.STATE
+        self.addCleanup(setattr, pr.hub, "STATE", old)
+        pr.hub.STATE = pathlib.Path(self.tmp.name, "presence-state")
+        pr.change_brand("acme", ["title=<b>Acme</b>"])
+        pr.add_profile("acme-in", ["platform=linkedin", "brand=acme"])
+        pr.mark("acme-in", ["banner=missing", "bio=have", "note=<script>x</script>"])
+        for p in ("/presence", "/presence?p=acme-in", "/presence?p=nobody"):
+            code, text = self.req(p)[:2]
+            self.assertEqual(code, 200)
+            self.assertIn("ภาพปก", text)
+            self.assertNotIn("<script>", text)
+            self.assertNotIn("<b>Acme", text)
+        self.assertIn("SIZE=1584x396", self.req("/presence?p=acme-in")[1])
 
     def test_file_stays_in_the_jobs(self):
         d = pathlib.Path(self.tmp.name, "art/renders/shop/social/v001")
