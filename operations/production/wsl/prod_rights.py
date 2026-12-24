@@ -256,6 +256,7 @@ def report(folder, renders=None, _above=()):
         )
     music = credits(folder)
     here = str(folder.relative_to(renders))
+    reused = {}  # (model, licence): through which files of this project it came
     for job, (noted, files) in used_jobs(folder, s.get("PROJECT")).items():
         if job == here or job in _above:
             continue
@@ -265,18 +266,23 @@ def report(folder, renders=None, _above=()):
                 f"a file made by {job}, which is no longer here: what it was made with"
             )
             continue
-        before = report(renders / job, renders, (*_above, here)) if there else noted
-        for m in before["made_with"]:
-            if (m["model"], m["licence"]) not in seen:
-                seen.add((m["model"], m["licence"]))
-                through = (
-                    ""
-                    if " (if this job used " in m["model"]
-                    else f" (if this job used {', '.join(files)}, from {job})"
-                )
-                made.append({**m, "model": m["model"] + through})
-        music = music + [c for c in before["credits"] if c not in music]
-        confirm += [c for c in before["confirm"] if c not in confirm]
+        # The note of the time too: what the source job used itself may be cleaned away by now.
+        known = [report(renders / job, renders, (*_above, here))] if there else []
+        for before in known + ([noted] if noted else []):
+            for m in before["made_with"]:
+                name = m.get("name", m["model"])
+                key = (name, m["licence"])
+                if key in seen:
+                    continue  # this job's own tools
+                kept = reused.setdefault(key, {**m, "name": name, "through": {}})
+                kept["through"][job] = files
+            music = music + [c for c in before["credits"] if c not in music]
+            confirm += [c for c in before["confirm"] if c not in confirm]
+    for m in reused.values():
+        through = "; ".join(
+            f"{', '.join(files)}, from {job}" for job, files in m.pop("through").items()
+        )
+        made.append({**m, "model": f"{m['name']} (if this job used {through})"})
     if any(m["licence"].startswith("!") for m in made):
         confirm.append("a licence marked ! above: read it before the work is sold")
     if any("(paid)" in m["model"] for m in made):

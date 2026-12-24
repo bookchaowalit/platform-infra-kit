@@ -103,6 +103,52 @@ class RightsTest(unittest.TestCase):
         gone = flagged({**use, "job": "voice/tts/v000"})[1]["confirm"]
         self.assertTrue(any("no longer here" in c for c in gone))
 
+    def test_files_reused_in_a_chain_name_this_jobs_own_files(self):
+        self.job("b/loudness/v001", {"TOOL": "loudness", "PROJECT": "b"})
+        self.job("a/tts/v002", {"TOOL": "tts", "PROJECT": "a"})
+        c = self.job("c/layout/v001", {"TOOL": "layout", "PROJECT": "c"})
+        voice = {
+            "tool": "tts",
+            "model": pr.report(self.renders / "a/tts/v002", self.renders)["made_with"][
+                0
+            ]["model"],
+        }
+        voice["licence"] = pr.report(self.renders / "a/tts/v002", self.renders)[
+            "made_with"
+        ][0]["licence"]
+        old = {
+            "made_with": [
+                {
+                    **voice,
+                    "name": voice["model"],
+                    "model": voice["model"]
+                    + " (if this job used voice.wav, from a/tts/v001)",
+                }
+            ],
+            "credits": [],
+            "confirm": [],
+        }
+        log = pathlib.Path(self.tmp.name, "used.jsonl")
+        rows = [
+            {
+                "at": 0,
+                "project": "c",
+                "file": "edited.wav",
+                "job": "b/loudness/v001",
+                "rights": old,
+            },
+            {"at": 0, "project": "c", "file": "second.wav", "job": "a/tts/v002"},
+        ]
+        log.write_text("".join(json.dumps(r) + "\n" for r in rows))
+        with unittest.mock.patch.dict("os.environ", {"PROD_USED_LOG": str(log)}):
+            made = [m["model"] for m in pr.report(c, self.renders)["made_with"]]
+        # a/tts/v001 is cleaned away and b is not: only the note still knows the voice
+        self.assertIn(
+            voice["model"]
+            + " (if this job used edited.wav, from b/loudness/v001; second.wav, from a/tts/v002)",
+            made,
+        )
+
     def test_the_engine_and_where_it_ran_come_from_the_settings(self):
         n = iter(range(100))
 
