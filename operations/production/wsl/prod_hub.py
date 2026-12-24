@@ -922,7 +922,8 @@ def jobstats_cli(argv):
 SOURCE_EXT = {".svg": "vector, opens in Illustrator, Affinity, Figma, Inkscape", ".pptx": "slides, opens in PowerPoint, Keynote, Google Slides",
               ".docx": "Word document", ".psd": "Photoshop layers", ".eps": "vector for print shops", ".srt": "subtitles, editable text",
               ".vtt": "subtitles for the web", ".cube": "colour look (LUT) for Final Cut, Premiere, DaVinci", ".fbx": "3D with bones, for Unity, Unreal, Blender",
-              ".glb": "3D for the web, AR and game engines", ".usdz": "3D for iPhone AR", ".stl": "3D printing", ".blend": "Blender scene",
+              ".glb": "3D for the web, AR and game engines", ".usdz": "3D for iPhone AR", ".stl": "3D printing", ".blend": "Blender scene", ".usdc": "3D scene (USD), for Houdini, Maya, Unreal, Omniverse",
+              ".exr": "picture in layers (depth, light, mattes) for Nuke, Fusion, After Effects", ".yaml": "what the work was made from",
               ".twee": "story, opens in Twine", ".csv": "table, opens in Excel or Sheets", ".mid": "MIDI notes", ".mov": "video with transparency (ProRes)",
               ".tif": "print-shop file (CMYK)", ".json": "data, Lottie animation or design tokens", ".css": "web styles", ".md": "text (Markdown)",
               ".epub": "e-book", ".fcpxml": "timeline for Final Cut Pro and DaVinci Resolve", ".xml": "timeline for Premiere Pro",
@@ -957,6 +958,9 @@ def is_timeline(rel):
 def deliver_files(folder):
     """(finals, sources) in a job folder: what the client posts or prints, and what they can edit."""
     finals, sources = [], []
+    usd = {f.parent for f in folder.rglob("*.usdc")} - {folder}
+    if any(folder.glob("*.usdc")):
+        usd.add(folder / "textures")  # where the USD export puts them
     for f in sorted(folder.rglob("*")):
         rel = f.relative_to(folder)
         if (
@@ -978,6 +982,9 @@ def deliver_files(folder):
             if is_timeline(rel):
                 sources.append(f)
                 continue
+        if usd & set(f.parents):  # a USD scene goes with every texture under its folder
+            sources.append(f)
+            continue
         if f.name in ("HOWTO.md", "steps.txt", "qc.txt") or f.suffix == ".log":
             continue
         if f.stem.endswith(("_compare", "_check", "_mask")):

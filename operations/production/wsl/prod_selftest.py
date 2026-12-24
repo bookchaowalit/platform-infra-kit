@@ -42,6 +42,12 @@ CHECKS = [
     ("chart", "chart", {}, ["sales.png", "sales.svg", "dashboard.html"]),
     ("optimize3d", "m3d", {"TRIS": "100"}, ["cube_opt.glb", "optimize3d.txt"]),
     ("export3d", "m3d", {"TO": "glb,stl"}, ["cube.glb", "cube.stl"]),
+    (
+        "scene",
+        "m3d",
+        {"SAMPLES": "1"},
+        ["s01.png", "scene.json", "exr/s01.exr", "usd/s01/s01.usdc"],
+    ),
     ("storyboard", "pre", {}, ["storyboard.pdf", "shots.csv"]),
     ("shotlist", "pre", {}, ["shotlist.csv", "callsheet.html"]),
     ("optimize", "img", {}, ["photo.webp", "photo_web.jpg", "optimize.txt"]),
