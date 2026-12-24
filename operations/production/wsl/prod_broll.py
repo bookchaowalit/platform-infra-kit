@@ -53,6 +53,9 @@ from prod_ai import (
 from prod_gen import env_float
 
 
+from prod_timeline import safely  # noqa: E402
+
+
 def settings():
     s = {
         "minscore": env_float("MINSCORE", 0.1, -1, 1),
@@ -267,6 +270,21 @@ def render(f, info, inserts, fade, dest):
     subprocess.run(cmd, check=True)
 
 
+def broll_timeline(f, info, inserts, out):
+    """The talk on V1 with its sound, each insert on V2 over it."""
+    from prod_footage import ROOT, load
+    from prod_timeline import Timeline
+
+    lib = load()
+    tl = Timeline(f"{f.stem}_broll", info["fps"], info["w"], info["h"], out, "fill")
+    tl.clip(f, 0, info["duration"])
+    for start, end, _, name, ca, *_rest in inserts:
+        t = lib[name]
+        kind = "still" if t["kind"] == "image" else "video"
+        tl.clip(ROOT / t["file"], ca, end - start, at=start, track="V2", kind=kind)
+    return tl.write()
+
+
 def report(f, said, looked, options, inserts, left, s, dest):
     def best(i):
         if looked[i] is None:
@@ -362,6 +380,7 @@ def broll(src, out):
             continue
         dest = pathlib.Path(out, f"{f.stem}_broll.mp4")
         render(f, info, inserts, s["fade"], dest)
+        safely(broll_timeline, f, info, inserts, out)
         note = level_video(dest, s["lufs"])
         print(
             f"{f.name}: {len(inserts)} insert(s) from {len(said)} phrases "

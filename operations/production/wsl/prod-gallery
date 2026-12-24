@@ -101,8 +101,8 @@ def kind(rel):
 
 
 def shown(rel):
-    """Files the page lists: not frames/ (counted) and not _job.log and friends."""
-    return not rel.startswith("frames/") and not any(
+    """Files the page lists: not frames/ (counted), a timeline's uncut footage and not _job.log and friends."""
+    return not re.match(r"frames/|(.*/)?timeline/media/", rel) and not any(
         p.startswith((".", "_")) for p in rel.split("/")
     )
 

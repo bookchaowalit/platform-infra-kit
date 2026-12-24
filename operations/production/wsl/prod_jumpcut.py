@@ -12,6 +12,8 @@ it does not click.
 
 Output per video: <name>_cut.mp4 and <name>_cuts.txt, every cut with its time
 in the original and the reason, so a cut that went too far can be found.
+Also timeline/<name>_cut.fcpxml (.xml, .edl, .otio): the same cut to change in
+Final Cut Pro, Premiere or Resolve (prod_timeline.py; TIMELINE=0: none).
 
 Settings (prod ai jumpcut <project> KEY=VALUE):
   GAP=0.4        shortest pause to cut, in seconds (0.2 - 3)
@@ -47,6 +49,7 @@ from prod_ai import (
 )
 from prod_captions import whisper_words
 from prod_gen import env_float
+from prod_timeline import cut_list
 
 FILLER = re.compile(
     r"(เอ่+อ+|เอิ่+ม+|อ่+า+|อ้+า+|อื+ม+|อึ+ม+|อ่+ะ+อ่+า+|"
@@ -279,6 +282,7 @@ def jumpcut(src, out):
         render(f, info, frames, dest)
         note = level_video(dest, s["lufs"])
         report(f, cuts, length, kept, pathlib.Path(out, f"{f.stem}_cuts.txt"))
+        cut_list(f, info["fps"], info["w"], info["h"], frames, out, f"{f.stem}_cut")
         print(
             f"{f.name}: {length:.1f}s -> {kept:.1f}s ({len(cuts)} cuts, "
             f"{length - kept:.1f}s out) in {time.time() - t0:.0f}s -> {dest.name}{note}",

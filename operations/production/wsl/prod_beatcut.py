@@ -37,6 +37,7 @@ Settings (prod ai beatcut <project> KEY=VALUE):
 import itertools
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -58,6 +59,9 @@ LAG = 0.067
 
 
 # ---------------------------------------------------------------- the beat
+
+
+from prod_timeline import safely  # noqa: E402
 
 
 def decode_mono(path, start=0.0, length=None, rate=SR):
@@ -418,6 +422,53 @@ def render_shot(shot, dest, w, h, fps, s, nv, k):
          "-frames:v", str(frames), "-r", str(fps), *venc(nv), "-an", str(dest)])  # fmt: skip
 
 
+def beat_timeline(name, framed, music, begin, length, times, phase, fps, w, h, s, out):
+    """The cut as an editable timeline: the shots on V1, the song on A1 and a
+    marker on every bar, so a shot can be moved and still land on the beat."""
+    from fractions import Fraction
+
+    from prod_timeline import Timeline
+
+    conform = "fill" if s["fit"] == "crop" else "fit"
+    tl = Timeline(f"{name}_beatcut", fps, w, h, out, conform)
+    at = 0
+    holds = {}  # (source, from) -> its last frame as a still
+    # made outside timeline/media: the timeline links each one in under a name
+    # no source uses (a source may itself be called hold_1.png)
+    hold_dir = pathlib.Path(tempfile.mkdtemp(prefix="beatcut-hold-"))
+    for _a, _d, so, frm, n in framed:
+        kind = "still" if so.picture else "video"
+        frm = max(0, frm)  # as the render: a negative from starts at 0
+        # placed by the song clock, so later shots stay on the beat
+        c = tl.clip(so.f, frm, Fraction(n, fps), at=Fraction(at, fps), kind=kind)
+        end = c.end if c is not None else at
+        if tl.on and kind == "video" and end < at + n:
+            # the source ends early: hold its last frame to the shot's end,
+            # as the MP4 does (decoded from the shot's start to the end of
+            # the picture, so audio running longer never leaves it empty)
+            key = (so.f.resolve(), frm)
+            if key not in holds:
+                hold = hold_dir / f"hold_{len(holds) + 1}.png"
+                try:
+                    run(["-ss", f"{frm:.3f}", "-i", str(so.f), "-map", "0:v:0",
+                         "-update", "1", str(hold)])  # fmt: skip
+                except subprocess.CalledProcessError:
+                    pass
+                holds[key] = hold if hold.is_file() else None
+            if holds[key] is not None:
+                tl.clip(holds[key], 0, Fraction(at + n - end, fps),
+                        at=Fraction(end, fps), kind="still", made=True)  # fmt: skip
+        at += n
+    tl.clip(music, begin, length, at=0, track="A1", kind="audio")
+    for k, t in enumerate(times[phase::4], 1):
+        if begin <= t < begin + length:
+            tl.marker(t - begin, f"bar {k}")
+    try:
+        return tl.write()
+    finally:
+        shutil.rmtree(hold_dir, ignore_errors=True)  # the timeline has its own links
+
+
 def beatcut(src, out):
     src, out = pathlib.Path(src), pathlib.Path(out)
     s = settings()
@@ -494,6 +545,21 @@ def beatcut(src, out):
         f"bars (s): {' '.join(f'{t:.3f}' for t in downs)}\n"
         f"beats (s): {' '.join(f'{t:.3f}' for t in times)}\n"
         "Beats found offline (spectral flux, autocorrelation, dynamic programming).\n"
+    )
+    safely(
+        beat_timeline,
+        name,
+        framed,
+        music,
+        begin,
+        length,
+        times,
+        phase,
+        fps,
+        w,
+        h,
+        s,
+        out,
     )
     used = len({x[2].f for x in framed})
     print(
