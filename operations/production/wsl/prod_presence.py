@@ -367,10 +367,17 @@ def outside(url):
 def connect_outside(address, *args, **kw):
     """Connects to the very address it checked. A page names its own pictures: it may not make this
     machine open a service at home."""
-    ip = socket.getaddrinfo(*address, type=socket.SOCK_STREAM)[0][4][0]
-    if not ipaddress.ip_address(ip.split("%")[0]).is_global:
+    found = socket.getaddrinfo(*address, type=socket.SOCK_STREAM)
+    ips = [info[4][0] for info in found]
+    if not all(ipaddress.ip_address(ip.split("%")[0]).is_global for ip in ips):
         raise ValueError("not an address on the internet")
-    return socket.create_connection((ip, address[1]), *args, **kw)
+    problem = OSError("the name has no address")
+    for ip in ips:
+        try:
+            return socket.create_connection((ip, address[1]), *args, **kw)
+        except OSError as e:
+            problem = e
+    raise problem
 
 
 class Connection(http.client.HTTPSConnection):
@@ -399,7 +406,10 @@ def fetch(url, limit=3_000_000):
         urllib.request.ProxyHandler({}), Https, Outside
     )
     with opener.open(req, timeout=25) as r:
-        return r.headers.get_content_type(), r.read(limit), r.geturl()
+        body = r.read(limit)
+        if len(body) < limit and r.length:  # closed before all of it came
+            raise http.client.IncompleteRead(body, r.length)
+        return r.headers.get_content_type(), body, r.geturl()
 
 
 def reads(url):
@@ -553,10 +563,15 @@ def check(names=()):
 def pixels(file):
     try:
         from PIL import Image
-
+    except (
+        ImportError
+    ):  # prod studio's Python: prod's pictures say their size in the name
+        m = re.search(r"_(\d{3,5})x(\d{3,5})$", file.stem)
+        return [int(m[1]), int(m[2])] if m else None
+    try:
         with Image.open(file) as im:
             return list(im.size)
-    except (ImportError, OSError, ValueError):
+    except (OSError, ValueError):
         return None
 
 
@@ -653,15 +668,20 @@ def find(data, name, item):
     places = []
     if brand.get("kit"):
         places.append(("kit", hub.ROOT / "brand" / brand["kit"]))
-    project = f"presence-{p['brand']}-{name}"
+    # The brand is in it, so that a profile given to another brand leaves its old pictures behind.
+    tag = hashlib.sha256(f"{p['brand']}/{name}".encode()).hexdigest()[:6]
+    project = f"presence-{name}-{tag}".replace("_", "-")
     places += [("job", j) for j in finished_jobs(p["brand"], project)]
     places += [("repo", REPOS / r) for r in brand.get("repos", []) if is_clone(r)]
     for where, root in places:
-        exact = (
-            need if where == "job" else None
-        )  # a job names its files after what went in
+        # A job names its files after what went in. A size alone does not make a picture a portrait.
+        exact = need if where == "job" and TYPES[kind][3] else None
         for f in walk(root, kind, exact) if root.is_dir() else []:
-            if str(f.resolve()) not in known and digest(f) not in data["assets"]:
+            try:
+                registered = digest(f) in data["assets"]
+            except OSError:  # not ours to read
+                continue
+            if str(f.resolve()) not in known and not registered:
                 size = pixels(f)
                 out.append(
                     {

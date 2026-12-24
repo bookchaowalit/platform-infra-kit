@@ -48,6 +48,10 @@ class Presence(unittest.TestCase):
         f.write_text(text)
         return f
 
+    def project(self):
+        make = pr.find(pr.load(), "acme-in", "banner")[-1]["what"]
+        return pr.re.search(r"presence-[a-z0-9-]+", make)[0]
+
     def row(self, name):
         return pr.audit(pr.load()["profiles"][name])
 
@@ -168,6 +172,40 @@ class Presence(unittest.TestCase):
             self.assertIsNone(pr.reads("https://a.test/"))
         self.assertEqual(opened.call_args[0][0], ("93.184.216.34", 443))
 
+    def test_the_next_address_is_tried(self):
+        ips = [(0, 0, 0, "", (ip, 443)) for ip in ("93.184.216.34", "93.184.216.35")]
+        with (
+            mock.patch.object(pr.socket, "getaddrinfo", return_value=ips),
+            mock.patch.object(
+                pr.socket, "create_connection", side_effect=[OSError, "open"]
+            ),
+        ):
+            self.assertEqual(pr.connect_outside(("a.test", 443)), "open")
+
+    def test_a_page_cut_short_is_not_read(self):
+        for left, wanted in ((9, None), (0, "text/html")):
+            answer = mock.MagicMock(length=left)
+            answer.__enter__.return_value = answer
+            answer.read.return_value = b"<html>"
+            answer.headers.get_content_type.return_value = "text/html"
+            with mock.patch.object(pr.urllib.request, "build_opener") as opener:
+                opener.return_value.open.return_value = answer
+                self.assertEqual(pr.reads("https://a.test/"), wanted)
+
+    def test_a_file_that_cannot_be_read_hides_nothing_else(self):
+        self.file("repos/acme/site/a/cover.png", "secret")
+        good = self.file("repos/acme/site/b/cover.png")
+        real = pr.digest
+
+        def digest(f):
+            if "/a/" in str(f):
+                raise PermissionError
+            return real(f)
+
+        with mock.patch.object(pr, "digest", digest):
+            got = pr.find(pr.load(), "acme-in", "banner")
+        self.assertEqual([c["what"] for c in got[:-1]], [str(good)])
+
     def test_a_cut_off_answer_does_not_stop_the_rest(self):
         cut = pr.http.client.IncompleteRead(b"")
         with mock.patch.object(pr, "fetch", side_effect=cut):
@@ -194,12 +232,14 @@ class Presence(unittest.TestCase):
         self.assertEqual(got["readme"], "have")
 
     def test_a_job_picture_of_the_right_size_is_found_by_its_size(self):
-        run = "art/renders/presence-acme-acme-in/layout/v001"
+        run = f"art/renders/{self.project()}/layout/v001"
         self.file(f"{run}/_job.log", "done in 9 s\n")
         f = self.file(f"{run}/hero_1584x396.jpg")
         with mock.patch.object(pr, "pixels", lambda file: [1584, 396]):
             got = pr.find(pr.load(), "acme-in", "banner")
             self.assertEqual((got[0]["what"], got[0]["fit"]), (str(f), "ok"))
+            places = pr.find(pr.load(), "acme-in", "avatar")
+            self.assertEqual([c["where"] for c in places], ["owner"])
             pr.add_profile("acme-in", ["brand=other"])  # the old brand's stays behind
             got = pr.find(pr.load(), "acme-in", "banner")
             self.assertEqual([c["where"] for c in got], ["make"])
@@ -242,7 +282,7 @@ class Presence(unittest.TestCase):
         self.assertEqual(got, ["make"])
 
     def test_only_finished_jobs_are_offered(self):
-        run = "art/renders/presence-acme-acme-in/layout"
+        run = f"art/renders/{self.project()}/layout"
         self.file(f"{run}/v002/cover.png")
         self.assertEqual(len(pr.find(pr.load(), "acme-in", "banner")), 1)
         self.file(f"{run}/v001/_job.log", "made\ndone in 9 s\n")
