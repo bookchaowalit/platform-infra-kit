@@ -221,7 +221,7 @@ def change_for(card, task, me, now):
 def check(answer, change):
     """Stop the run when the card is not what was asked for."""
     labels = answer.get("kvLabels") or {}
-    if answer.get("assigneeAgentId") or answer.get("executionRunId"):
+    if any(answer.get(f) for f in ASSIGNMENT_FIELDS if f != "assigneeUserId"):
         raise SyncError(
             f"{answer.get('identifier')} got an agent while it was changed: look at it in Paperclip"
         )
