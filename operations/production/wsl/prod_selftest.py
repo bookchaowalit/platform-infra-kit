@@ -45,8 +45,14 @@ CHECKS = [
     (
         "scene",
         "m3d",
-        {"SAMPLES": "1"},
-        ["s01.png", "scene.json", "exr/s01.exr", "usd/s01/s01.usdc"],
+        {"SAMPLES": "1", "UNREAL": "1"},
+        [
+            "s01.png",
+            "scene.json",
+            "exr/s01.exr",
+            "usd/s01/s01.usdc",
+            "unreal/scene.json",
+        ],
     ),
     ("storyboard", "pre", {}, ["storyboard.pdf", "shots.csv"]),
     ("shotlist", "pre", {}, ["shotlist.csv", "callsheet.html"]),

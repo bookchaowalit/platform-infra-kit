@@ -1324,7 +1324,8 @@ Blender in the background (`~/.local/bin/blender`); renders use Cycles on the GP
 | `prod ai light3d <project> [LIGHT=studio\|...\|all] [ASPECT=1:1] [BG=]` | Renders under studio, soft, dramatic, top, neon or outdoor light, transparent or on a backdrop. | `<name>_<light>_<view>.png`, `light3d.jpg` |
 | `prod ai product3d <project> [BG=#hex] [ASPECT=4:5,9:16] [TURN=1]` | Product shots on a seamless backdrop (default: a tint of the brand colour): front, 3/4, side, top, close, and a 5 s turntable. | `<name>_<aspect>_<view>.png`, `<name>_studio_turntable.mp4`, `product3d.jpg` |
 | `prod ai physics <project> [COUNT=6] [SECONDS=4] [BOUNCE=0.35]` | Copies of the model dropped onto a floor, bouncing and settling (rigid bodies). Slow: `--night` for long ones. | `<name>_drop.mp4` |
-| `prod ai scene <project> [PASSES=still\|all\|0] [USD=0] [SAMPLES=64] [FORCE=1]` | A 3D scene from parts named in `scene.yaml` (see below). Change one part: only the shots that use it are made again. | `<shot>.png` or `.mp4`, `<project>_scene.mp4`, `assets/`, `lights/`, `shots/`, `usd/`, `exr/`, `scene.json`, `scene.txt` |
+| `prod ai mocap <project> [SMOOTH=0.2] [START=0] [SECONDS=60] [FLOOR=1]` | How a person in a video moves, as a skeleton (BVH) that a scene's model, Blender or Unreal can use. Free, on the CPU, offline. | `<name>.bvh`, `<name>_mocap.mp4` (the points found \| the skeleton from the front and the side), `mocap.txt` |
+| `prod ai scene <project> [PASSES=still\|all\|0] [USD=0] [UNREAL=1] [SAMPLES=64] [FORCE=1]` | A 3D scene from parts named in `scene.yaml` (see below). Change one part: only the shots that use it are made again. | `<shot>.png` or `.mp4`, `<project>_scene.mp4`, `assets/`, `lights/`, `shots/`, `usd/`, `exr/`, `scene.json`, `scene.txt` |
 | `prod ai export3d <project> [TO=glb,fbx,obj,stl,ply,usdz]` | The model in other formats (an OBJ gets its textures beside it). | `<name>.<ext>`, `export3d.txt` |
 | `prod ai texture <project> [SIZE=2048] [NORMAL=2]` | A photo of a surface into a seamless PBR material: albedo (shading taken out), OpenGL normal map, roughness, height, and a preview on a sphere and a cube. | `<name>_albedo.png`, `_normal.png`, `_roughness.png`, `_height.png`, `_preview.png` |
 
@@ -1360,8 +1361,52 @@ shots:
   A part or shot with the same key in an earlier version of the job is taken from there as it is.
 - `exr/` has one multilayer EXR a shot (depth, motion, normals, light passes, cryptomatte), so a
   colour or a background can be changed in Nuke, Fusion or After Effects without a new render.
-- Not made: acting, cloth, hair or lip movement. A model that has its own animation (`prod rig`)
-  plays it.
+- A model that has its own animation (`prod rig`) plays it. Not made: lip movement and faces.
+
+**Cloth and hair** move by themselves (free: Blender's cloth, a hair solver of our own). As parts of
+their own, or on a model:
+
+```yaml
+assets:
+  flag:  {shape: cloth, size: [1.5, 1], hang: left, wind: [3, 0, 0], color: "#b01c26"}
+  sheet: {shape: cloth, size: [2, 2], over: table}      # falls over that asset: use both at one place
+  hero:
+    file: hero_rig.glb
+    height: 1.8
+    motion: dance.bvh                                   # or {file: dance.bvh, start: 2, speed: 0.5}
+    cloth: {part: Cape, pin: 0.08}                      # an object or a material of the model
+    hair: {length: 0.25, above: 0.86, bare: front, color: "#2a1a10"}
+```
+
+- `hang`: left (a flag), top (a curtain), corners, or flat. `stiff`: 0 (silk) to 1 (canvas). `wind`:
+  metres a second. `settle`: seconds it hangs before the shot. Hair also takes `part`, `count`,
+  `thick`, `lift` and `curl`.
+- They are worked out once and kept in the part's own `.blend` and in the USD, every frame, so they
+  look the same everywhere. That is large: 2 s with hair is some 275 MB of USD (`USD=0` leaves it out).
+- They follow the model's own movement and the wind, not a shot's `to` or `turn_to`.
+
+**Motion** puts a person's movement on a model with a skeleton (`prod rig` gives it one).
+
+```bash
+prod push dance clip.mp4            # one person, head to feet in the picture, a camera that stands still
+prod ai mocap dance                 # clip.bvh, and clip_mocap.mp4 to look at
+prod pull dance/mocap               # then push clip.bvh with the model and name it: motion: clip.bvh
+```
+
+- Any `.bvh` works, from mocap or a library. Bones are matched by name (Mixamo, VRM, Unreal, Blender
+  and most others) or, without names, by where they are; other lengths and another rest pose are fine.
+- Checked against a made-up dance whose bones are known: limbs were 12 degrees off on average, and
+  the hips' way aside within 4 cm. Height and sideways come from the picture; steps towards the
+  camera do not. Legs that stand straight can come out a little bent.
+- Hands' fingers and faces are not followed. A hidden limb is a guess (orange in the check video).
+
+**Unreal Engine 5** (`UNREAL=1`): `unreal/` has every asset in centimetres, `.fbx` with its skeleton
+and movement, `.abc` where cloth or hair moves; `scene.json` says where lights, cameras and assets
+are on every frame. In Unreal turn on the plugins Python Editor Script Plugin, Editor Scripting
+Utilities and Alembic Importer, then Tools > Execute Python Script > `import_in_unreal.py`: it makes
+a level and a sequence for each shot. The files were compared with the scene point by point; the
+script follows Unreal's documented Python API but has not been run in Unreal here. Lights are a start
+to work from, and the background colour is not taken.
 
 ### Publishing, teaching and data: ebook, magazine, worksheet, chart
 

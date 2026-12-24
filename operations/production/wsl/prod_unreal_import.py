@@ -1,0 +1,241 @@
+"""Builds a prod ai scene in Unreal Engine 5: a level and a sequence for every shot.
+
+In Unreal: turn on the plugins Python Editor Script Plugin, Editor Scripting Utilities and Alembic
+Importer (Edit > Plugins), then Tools > Execute Python Script and pick this file. It reads the
+files beside it; run it again after a new version and the same assets are brought up to date.
+"""
+
+import json
+import os
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CANDELA = 683 / 3.14159  # of a watt, straight ahead of a flat lamp
+
+
+def main():
+    import unreal
+
+    with open(os.path.join(HERE, "scene.json"), encoding="utf-8") as f:
+        data = json.load(f)
+    home = f"/Game/{data['project']}"
+    made = {}
+    for name, a in data["assets"].items():
+        made[name] = bring(unreal, name, a, f"{home}/Assets/{name}")
+    for name, shot in data["shots"].items():
+        build(unreal, data, name, shot, made, home)
+    unreal.EditorAssetLibrary.save_directory(home)
+    unreal.log(f"prod: {len(made)} assets and {len(data['shots'])} shots are in {home}")
+
+
+def bring(unreal, name, a, folder):
+    """One file in; {"mesh": what stands in the level, "moves": its animation}."""
+    task = unreal.AssetImportTask()
+    task.filename = os.path.join(HERE, a["file"])
+    task.destination_path = folder
+    task.destination_name = name
+    task.automated, task.replace_existing, task.save = True, True, True
+    if a["kind"] == "cache":
+        o = unreal.AbcImportSettings()
+        o.import_type = unreal.AlembicImportType.GEOMETRY_CACHE
+        turn = o.conversion_settings
+        turn.preset = unreal.AbcConversionPreset.MAYA
+        turn.scale, turn.rotation = unreal.Vector(1, -1, 1), unreal.Vector(90, 0, 0)
+        o.conversion_settings = turn
+        when = o.sampling_settings
+        when.frame_start, when.frame_end = 1, a["frames"]
+        o.sampling_settings = when
+        one = o.geometry_cache_settings
+        one.flatten_tracks = True
+        o.geometry_cache_settings = one
+    else:
+        o = unreal.FbxImportUI()
+        bones = a["kind"] == "skeletal"
+        o.automated_import_should_detect_type = False
+        o.import_mesh, o.import_materials, o.import_textures = True, True, True
+        o.import_as_skeletal = bones
+        o.import_animations = bones and a["frames"] > 1
+        o.mesh_type_to_import = (
+            unreal.FBXImportType.FBXIT_SKELETAL_MESH
+            if bones
+            else unreal.FBXImportType.FBXIT_STATIC_MESH
+        )
+        if not bones:
+            o.static_mesh_import_data.combine_meshes = True
+    task.options = o
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+    out = {"mesh": None, "moves": None}
+    for path in unreal.EditorAssetLibrary.list_assets(folder, recursive=True):
+        x = unreal.EditorAssetLibrary.load_asset(path)
+        if isinstance(
+            x, (unreal.StaticMesh, unreal.SkeletalMesh, unreal.GeometryCache)
+        ):
+            out["mesh"] = x
+        elif isinstance(x, unreal.AnimSequence):
+            out["moves"] = x
+    if out["mesh"] is None:
+        unreal.log_error(
+            f"prod: {a['file']} did not come in (is its importer plugin on?)"
+        )
+    elif a["kind"] == "cache":
+        slots = [paint(unreal, m, folder) for m in a["materials"]]
+        out["mesh"].set_editor_property("materials", slots)
+    return out
+
+
+def paint(unreal, m, folder):
+    """A plain material: an Alembic file has none."""
+    tools, edit = (
+        unreal.AssetToolsHelpers.get_asset_tools(),
+        unreal.MaterialEditingLibrary,
+    )
+    name = "M_" + "".join(c if c.isalnum() else "_" for c in m["name"])
+    path = f"{folder}/{name}"
+    if unreal.EditorAssetLibrary.does_asset_exist(path):
+        return unreal.EditorAssetLibrary.load_asset(path)
+    mat = tools.create_asset(name, folder, unreal.Material, unreal.MaterialFactoryNew())
+    mat.set_editor_property("two_sided", True)
+    if "texture" in m:
+        task = unreal.AssetImportTask()
+        task.filename, task.destination_path = os.path.join(HERE, m["texture"]), folder
+        task.automated, task.save = True, True
+        tools.import_asset_tasks([task])
+        node = edit.create_material_expression(
+            mat, unreal.MaterialExpressionTextureSample, -400, 0
+        )
+        node.texture = unreal.EditorAssetLibrary.load_asset(
+            task.imported_object_paths[0]
+        )
+        edit.connect_material_property(
+            node, "RGB", unreal.MaterialProperty.MP_BASE_COLOR
+        )
+    else:
+        node = edit.create_material_expression(
+            mat, unreal.MaterialExpressionConstant3Vector, -400, 0
+        )
+        node.constant = unreal.LinearColor(*m["color"], 1)
+        edit.connect_material_property(node, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    for key, where, y in (
+        ("roughness", "MP_ROUGHNESS", 200),
+        ("metallic", "MP_METALLIC", 300),
+    ):
+        node = edit.create_material_expression(
+            mat, unreal.MaterialExpressionConstant, -400, y
+        )
+        node.r = m[key]
+        edit.connect_material_property(
+            node, "", getattr(unreal.MaterialProperty, where)
+        )
+    edit.recompile_material(mat)
+    return mat
+
+
+def spot(unreal, v):
+    """[roll, pitch, yaw] as Unreal's own."""
+    return unreal.Rotator(roll=v[0], pitch=v[1], yaw=v[2])
+
+
+def build(unreal, data, name, shot, made, home):
+    level = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+    actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    where = f"{home}/Shots/{name}"
+    for old in (f"{where}_seq", where):
+        if unreal.EditorAssetLibrary.does_asset_exist(old):
+            unreal.EditorAssetLibrary.delete_asset(old)
+    level.new_level(where)
+    seq = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+        f"{name}_seq",
+        f"{home}/Shots",
+        unreal.LevelSequence,
+        unreal.LevelSequenceFactoryNew(),
+    )
+    n = shot["frames"]
+    seq.set_display_rate(unreal.FrameRate(data["fps"], 1))
+    seq.set_playback_start(0)
+    seq.set_playback_end(n)
+
+    for lamp in data["lights"][shot["lights"]]:
+        kind = unreal.DirectionalLight if lamp["sun"] else unreal.RectLight
+        a = actors.spawn_actor_from_class(
+            kind, unreal.Vector(*lamp["at"]), spot(unreal, lamp["turn"])
+        )
+        a.set_actor_label(f"light_{lamp['name']}")
+        c = a.light_component
+        c.set_mobility(unreal.ComponentMobility.MOVABLE)
+        c.set_light_color(unreal.LinearColor(*lamp["color"], 1))
+        if not lamp["sun"]:
+            c.set_intensity_units(unreal.LightUnits.CANDELAS)
+            c.set_source_width(lamp["size"])
+            c.set_source_height(lamp["size"])
+            c.set_attenuation_radius(10000)
+        c.set_intensity(lamp["power"] * (1 if lamp["sun"] else CANDELA))
+
+    for as_name, u in shot["use"].items():
+        got = made[u["asset"]]
+        if got["mesh"] is None:
+            continue
+        a = actors.spawn_actor_from_object(
+            got["mesh"], unreal.Vector(*u["at"][0]), spot(unreal, u["turn"][0])
+        )
+        a.set_actor_label(as_name)
+        a.set_actor_scale3d(unreal.Vector(u["scale"], u["scale"], u["scale"]))
+        bound = seq.add_possessable(a)
+        travel(unreal, bound, u, n)
+        if got["moves"] is not None:
+            part = bound.add_track(
+                unreal.MovieSceneSkeletalAnimationTrack
+            ).add_section()
+            part.set_range(0, n)
+            how = part.get_editor_property("params")
+            how.set_editor_property("animation", got["moves"])
+            part.set_editor_property("params", how)
+        elif data["assets"][u["asset"]]["kind"] == "cache":
+            body = seq.add_possessable(
+                a.get_component_by_class(unreal.GeometryCacheComponent)
+            )
+            part = body.add_track(unreal.MovieSceneGeometryCacheTrack).add_section()
+            part.set_range(0, n)
+            how = part.get_editor_property("params")
+            how.set_editor_property("geometry_cache_asset", got["mesh"])
+            part.set_editor_property("params", how)
+
+    c = shot["camera"]
+    cam = actors.spawn_actor_from_class(
+        unreal.CineCameraActor, unreal.Vector(*c["at"][0]), spot(unreal, c["turn"][0])
+    )
+    cam.set_actor_label("camera")
+    lens = cam.get_cine_camera_component()
+    back = lens.get_editor_property("filmback")
+    w, h = data["size"]
+    back.set_editor_property("sensor_width", 36 * min(1, w / h))
+    back.set_editor_property("sensor_height", 36 * min(1, h / w))
+    lens.set_editor_property("filmback", back)
+    lens.set_editor_property("current_focal_length", c["lens"])
+    sharp = lens.get_editor_property("focus_settings")
+    sharp.set_editor_property("focus_method", unreal.CameraFocusMethod.DISABLE)
+    lens.set_editor_property("focus_settings", sharp)
+    bound = seq.add_possessable(cam)
+    travel(unreal, bound, {**c, "scale": 1}, n)
+    add = getattr(seq, "add_track", None) or seq.add_master_track
+    cut = add(unreal.MovieSceneCameraCutTrack).add_section()
+    cut.set_range(0, n)
+    cut.set_camera_binding_id(seq.get_binding_id(bound))
+    unreal.EditorAssetLibrary.save_loaded_asset(seq)
+    level.save_current_level()
+
+
+def travel(unreal, bound, row, frames):
+    """Keys for what moves; one key for what stands."""
+    part = bound.add_track(unreal.MovieScene3DTransformTrack).add_section()
+    part.set_range(0, frames)
+    straight = unreal.MovieSceneKeyInterpolation.LINEAR
+    lines = part.get_all_channels()  # place, then roll pitch yaw, then scale
+    for first, rows in ((0, row["at"]), (3, row["turn"]), (6, [[row["scale"]] * 3])):
+        for f, values in enumerate(rows):
+            for i, v in enumerate(values):
+                lines[first + i].add_key(
+                    unreal.FrameNumber(f), v, interpolation=straight
+                )
+
+
+if __name__ == "__main__":
+    main()

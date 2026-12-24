@@ -927,7 +927,8 @@ SOURCE_EXT = {".svg": "vector, opens in Illustrator, Affinity, Figma, Inkscape",
               ".twee": "story, opens in Twine", ".csv": "table, opens in Excel or Sheets", ".mid": "MIDI notes", ".mov": "video with transparency (ProRes)",
               ".tif": "print-shop file (CMYK)", ".json": "data, Lottie animation or design tokens", ".css": "web styles", ".md": "text (Markdown)",
               ".epub": "e-book", ".fcpxml": "timeline for Final Cut Pro and DaVinci Resolve", ".xml": "timeline for Premiere Pro",
-              ".otio": "timeline (OpenTimelineIO)", ".edl": "timeline (cut list) for any editor"}  # fmt: skip
+              ".otio": "timeline (OpenTimelineIO)", ".edl": "timeline (cut list) for any editor", ".bvh": "a person's movement (skeleton), for Blender, Unreal, Maya, MotionBuilder",
+              ".abc": "3D that moves point by point (Alembic: cloth, hair), for Unreal, Maya, Houdini, Blender"}  # fmt: skip
 FINAL_EXT = {
     ".mp4",
     ".jpg",
@@ -984,6 +985,11 @@ def deliver_files(folder):
                 continue
         if rel.parts[0] == "cels" and (folder / "anime.json").is_file():
             sources.append(f)  # the drawings of prod ai anime, to paint on
+            continue
+        if rel.parts[0] == "unreal" and (folder / "unreal/scene.json").is_file():
+            sources.append(
+                f
+            )  # the pack for Unreal goes whole: pictures, places and its script
             continue
         if usd & set(f.parents):  # a USD scene goes with every texture under its folder
             sources.append(f)

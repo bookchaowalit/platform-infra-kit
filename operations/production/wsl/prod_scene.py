@@ -55,6 +55,10 @@ It replaces the model's own movement and holds its last pose; cloth and hair fol
 Changing one part: run it again. A part or shot whose inputs are the same as in an earlier
 version of the job is taken from there; only what the change touches is made again.
 
+UNREAL=1 also packs the scene for Unreal Engine 5 in unreal/: every asset in centimetres (.fbx with
+its skeleton and movement; .abc where cloth or hair moves), where lights, cameras and assets are,
+and import_in_unreal.py, which builds a level and a sequence for each shot when run in Unreal.
+
 PASSES=still (one EXR a shot, its middle frame), all (every frame: large) or 0; USD=0: no USD;
 SAMPLES=64; FORCE=1: make everything again.
 """
@@ -546,7 +550,12 @@ def parts_of(shot, assets):
 
 
 def simulated(a):
-    return a.get("shape") == "cloth" or "cloth" in a or "hair" in a or "motion" in a
+    return a.get("shape") == "cloth" or "cloth" in a or "hair" in a
+
+
+def as_long(a):
+    """Whether an asset's file has keys for as long as the shots last."""
+    return simulated(a) or "motion" in a
 
 
 def sim_frames(spec, name):
@@ -570,7 +579,7 @@ def keys_of(spec, src, passes, usd):
         if "motion" in a:
             content = file_hash(src / a["motion"]["file"])
             keys[f"assets/{name}"] = key(keys[f"assets/{name}"], content)
-        if simulated(a):
+        if as_long(a):
             keys[f"assets/{name}"] = key(
                 keys[f"assets/{name}"], SIM_VERSION, sim_frames(spec, name)
             )
@@ -815,6 +824,56 @@ class Register:
         print(total, flush=True)
 
 
+UNREAL_VERSION = 1
+
+
+def for_unreal(job, spec, out, project):
+    """unreal/: the parts as Unreal reads them, and the script that puts them together there."""
+    folder = out / "unreal"
+    folder.mkdir(exist_ok=True)
+
+    def pack(name):
+        r = blender({"op": "unreal_asset", "name": f"unreal/{name}", "asset": name, "out": str(folder.resolve()),
+                     "file": str((out / "assets" / f"{name}.blend").resolve()), "frames": sim_frames(spec, name)})  # fmt: skip
+        file = f"{name}.{'abc' if r['kind'] == 'cache' else 'fbx'}"
+        row = {
+            "file": file,
+            "kind": r["kind"],
+            "frames": r["frames"],
+            "materials": r["materials"],
+        }
+        pictures = {f"unreal/{m['texture']}" for m in r["materials"] if "texture" in m}
+        return [f"unreal/{file}", *sorted(pictures)], {"unreal": row}
+
+    for n in spec["assets"]:
+        part = f"unreal/{n}"
+        job.keys[part] = key(
+            "unreal", UNREAL_VERSION, job.keys[f"assets/{n}"], sim_frames(spec, n)
+        )
+        job.used[part] = job.used.get(f"assets/{n}", [])
+        job.part(part, lambda n=n: pack(n))
+    where = blender({
+        "op": "unreal_set", "name": "unreal/scene.json",
+        "lights": {n: str((out / "lights" / f"{n}.blend").resolve()) for n in spec["lights"]},
+        "shots": {n: {"file": str((out / "shots" / f"{n}.blend").resolve()), "frames": frames_of(s, spec["fps"]),
+                      "lights": s["lights"], "use": {k: u["asset"] for k, u in s["use"].items()}}
+                  for n, s in spec["shots"].items()}})  # fmt: skip
+    data = {
+        "project": re.sub(r"[^A-Za-z0-9_]", "_", project), "fps": spec["fps"], "size": spec["size"],
+        "assets": {n: job.parts[f"unreal/{n}"]["unreal"] for n in spec["assets"]},
+        "lights": where["lights"], "shots": where["shots"],
+    }  # fmt: skip
+    (folder / "scene.json").write_text(
+        json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
+    )
+    (folder / "import_in_unreal.py").unlink(missing_ok=True)
+    shutil.copyfile(HERE / "prod_unreal_import.py", folder / "import_in_unreal.py")
+    print(
+        "unreal/: run import_in_unreal.py in Unreal (Tools > Execute Python Script)",
+        flush=True,
+    )
+
+
 def join(shots, spec, out, title, mute=False):
     """The moving shots one after the other, as a video and as a timeline."""
     from prod_timeline import Timeline, enabled, safely
@@ -885,7 +944,7 @@ def scene(src, out):
         if "motion" in a:
             path = str((src / a["motion"]["file"]).resolve())
             order["motion"] = {**a["motion"], "file": path}
-        if simulated(a):
+        if as_long(a):
             order["frames"] = sim_frames(spec, name)
         if "over" in a:
             order["over_file"] = str((out / "assets" / f"{a['over']}.blend").resolve())
@@ -923,6 +982,8 @@ def scene(src, out):
             f"shots/{n}",
             lambda n=n, s=s: make_shot(n, s, spec, boxes, out, passes, usd),
         )
+    if os.environ.get("UNREAL", "0") == "1":
+        for_unreal(job, spec, out, project)
     moving = [n for n in spec["shots"] if job.parts[f"shots/{n}"]["frames"] > 1]
     if len(moving) > 1:
         join(moving, spec, out, f"{project}_scene")

@@ -233,5 +233,64 @@ class SceneTest(unittest.TestCase):
                 self.assertLess(off, wide)
 
 
+MOVE = """HIERARCHY
+ROOT Hips
+{
+OFFSET 0 0 0
+CHANNELS 3 Zrotation Xrotation Yrotation
+End Site
+{
+OFFSET 0 10 0
+}
+}
+MOTION
+Frames: 1
+Frame Time: 0.04
+0 0 0
+"""
+
+
+class MotionTest(unittest.TestCase):
+    TEXT = """
+assets: {hero: {file: hero.glb, height: 1.8, motion: MOTION}}
+shots:
+  s01: {seconds: 2, use: {hero: {}}}
+"""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.src = pathlib.Path(tmp.name)
+        (self.src / "hero.glb").write_text("model")
+        (self.src / "a.bvh").write_text(MOVE)
+        (self.src / "bad.bvh").write_text("HIERARCHY")
+
+    def read(self, motion):
+        return ps.read_scene(self.TEXT.replace("MOTION", motion), self.src)
+
+    def test_a_motion_is_read_and_part_of_the_key(self):
+        spec = self.read("a.bvh")
+        self.assertEqual(
+            spec["assets"]["hero"]["motion"], {"file": "a.bvh", "start": 0, "speed": 1}
+        )
+        self.assertEqual(
+            self.read("{file: a.bvh, start: 2}")["assets"]["hero"]["motion"]["start"], 2
+        )
+        one = ps.keys_of(spec, self.src, "0", False)
+        (self.src / "a.bvh").write_text(
+            MOVE.replace('0 0 0\n"', "0 0 5").replace("Time: 0.04", "Time: 0.05")
+        )
+        two = ps.keys_of(spec, self.src, "0", False)
+        self.assertNotEqual(one["assets/hero"], two["assets/hero"])
+        self.assertNotEqual(one["shots/s01"], two["shots/s01"])
+
+    def test_a_wrong_motion_is_named(self):
+        for motion, word in (("b.bvh", "not in the project"), ("bad.bvh", "cannot be read"), ("hero.glb", "pushed .bvh"),
+                             ("{file: a.bvh, speed: 0}", "speed"), ("../a.bvh", "pushed .bvh")):  # fmt: skip
+            with self.assertRaises(SystemExit) as e:
+                self.read(motion)
+            self.assertIn(word, str(e.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,330 @@
+"""The parts of a scene for Unreal Engine, in Blender (prod_scene.py's UNREAL=1): each asset as an
+FBX in centimetres (its skeleton and movement with it) or, where points move by themselves, as an
+Alembic cache; and where lights, cameras and assets are on every frame. prod_unreal_import.py
+reads all this inside Unreal."""
+
+import math
+import os
+
+import __main__ as b
+import bpy
+import numpy as np
+from mathutils import Matrix, Vector
+
+job = b.job
+
+
+def flip(v, scale=100.0):
+    """Blender's place in Unreal's: centimetres, y the other way."""
+    return [round(v[0] * scale, 4), round(-v[1] * scale, 4), round(v[2] * scale, 4)]
+
+
+def meshes(objs):
+    return [
+        o
+        for o in objs
+        if o.type in ("MESH", "CURVE", "SURFACE", "FONT", "META") and not o.hide_render
+    ]
+
+
+def points(o):
+    ev = o.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    me = ev.to_mesh()
+    out = np.empty(len(me.vertices) * 3)
+    me.vertices.foreach_get("co", out)
+    ev.to_mesh_clear()
+    return out, np.array(o.matrix_world)
+
+
+def rig_of(o):
+    """The skeleton that moves an object: by its weights, or a bone it hangs on."""
+    for m in o.modifiers:
+        if m.type == "ARMATURE" and m.object and m.show_render:
+            return m.object
+    return o.parent if o.parent and o.parent_type == "BONE" else None
+
+
+def moves_alone(objs, frames):
+    """Whether something moves that no skeleton moves."""
+    loose = [o for o in objs if not rig_of(o)]
+    seen = {}
+    for f in sorted({1, frames, *range(1, frames + 1, max(1, frames // 12))}):
+        bpy.context.scene.frame_set(f)
+        for o in loose:
+            now = points(o)
+            was = seen.setdefault(o.name, now)
+            if len(now[0]) != len(was[0]) or not all(
+                np.allclose(x, y, atol=1e-5) for x, y in zip(now, was)
+            ):
+                return True
+    return any(
+        o.data.shape_keys and o.data.shape_keys.animation_data
+        for o in objs
+        if o.type == "MESH"
+    )
+
+
+def material(m, folder):
+    """What Unreal needs to make one like it: colour, roughness, metal, the picture of the colour."""
+    out = {
+        "name": m.name if m else "none",
+        "color": [0.8, 0.8, 0.8],
+        "roughness": 0.5,
+        "metallic": 0.0,
+    }
+    n = (
+        next((x for x in m.node_tree.nodes if x.type == "BSDF_PRINCIPLED"), None)
+        if m and m.node_tree
+        else None
+    )
+    if n:
+        out["color"] = [round(v, 5) for v in n.inputs["Base Color"].default_value[:3]]
+        out["roughness"] = round(n.inputs["Roughness"].default_value, 4)
+        out["metallic"] = round(n.inputs["Metallic"].default_value, 4)
+        links = n.inputs["Base Color"].links
+        im = (
+            links[0].from_node.image
+            if links and links[0].from_node.type == "TEX_IMAGE"
+            else None
+        )
+        if im and im.size[0]:
+            name = (
+                "".join(
+                    c if c.isalnum() or c in "-_" else "_"
+                    for c in os.path.splitext(im.name)[0]
+                )
+                + ".png"
+            )
+            path = os.path.join(folder, "textures", name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            copy = im.copy()
+            copy.filepath_raw, copy.file_format = path, "PNG"
+            copy.save()
+            out["texture"] = f"textures/{name}"
+    return out
+
+
+def as_cache(objs, place, path, frames):
+    root = bpy.data.objects.new("root", None)
+    bpy.context.scene.collection.objects.link(root)
+    root.matrix_world = place
+    for o in bpy.data.objects:
+        if o != root and not o.parent and o.name in bpy.context.scene.objects:
+            o.parent = root
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in objs:
+        o.select_set(True)
+    bpy.ops.wm.alembic_export(filepath=path, start=1, end=frames, selected=True, flatten=True, global_scale=100.0,
+                              uvs=True, normals=True, face_sets=True, export_hair=False, export_particles=False,
+                              evaluation_mode="RENDER", as_background_job=False)  # fmt: skip
+
+
+def plain(o, place):
+    """A mesh of its own as it stands on frame 1, in centimetres."""
+    now = bpy.context.evaluated_depsgraph_get()
+    ev = o.evaluated_get(now)  # (without the depsgraph the new mesh turns up empty)
+    me = bpy.data.meshes.new_from_object(
+        ev, preserve_all_data_layers=True, depsgraph=now
+    )
+    me.transform(place @ o.matrix_world)
+    if (place @ o.matrix_world).determinant() < 0:
+        me.flip_normals()
+    new = bpy.data.objects.new(f"{o.name}_cm", me)
+    bpy.context.scene.collection.objects.link(new)
+    return new
+
+
+def as_fbx(objs, place, path, frames):
+    """The model in centimetres, nothing scaled: Unreal keeps a bone's scale of 100 for ever."""
+    scene = bpy.context.scene
+    place = Matrix.Scale(100, 4) @ place
+    rigs = {rig_of(o) for o in objs} - {None}
+    if len(rigs) > 1:
+        return False
+    rig = next(iter(rigs), None)
+    new, poses = [], []
+    if rig:
+        for f in range(1, frames + 1):
+            scene.frame_set(f)
+            poses.append(
+                {p.name: place @ rig.matrix_world @ p.matrix for p in rig.pose.bones}
+            )
+        scene.frame_set(1)
+        rig.data.pose_position = "REST"
+        bpy.context.view_layer.update()
+    for o in objs:
+        shapes = o.type == "MESH" and o.data.shape_keys
+        if shapes:
+            o.shape_key_clear()
+        n = plain(o, place)
+        if (
+            rig
+            and o.parent_type == "BONE"
+            and not any(m.type == "ARMATURE" for m in o.modifiers)
+        ):
+            n.vertex_groups.clear()
+            n.vertex_groups.new(name=o.parent_bone).add(
+                range(len(n.data.vertices)), 1.0, "REPLACE"
+            )
+        elif rig and rig_of(o):
+            if (
+                not n.vertex_groups
+            ):  # the weights came with the mesh, their names did not
+                for g in o.vertex_groups:
+                    n.vertex_groups.new(name=g.name)
+        elif rig:  # what stands beside the skeleton hangs on its first bone
+            top = next(x.name for x in rig.data.bones if not x.parent)
+            n.vertex_groups.new(name=top).add(
+                range(len(n.data.vertices)), 1.0, "REPLACE"
+            )
+        new.append(n)
+    if rig:
+        data = rig.data.copy()
+        data.pose_position = "POSE"
+        turned = place @ rig.matrix_world
+        for x in [x for x in bpy.data.objects if x.name == "Armature"]:
+            x.name = "was"
+        body = bpy.data.objects.new(
+            "Armature", data
+        )  # the name Unreal leaves out of the skeleton
+        scene.collection.objects.link(body)
+        body.matrix_world = turned
+        bpy.context.view_layer.update()
+        bpy.ops.object.select_all(action="DESELECT")
+        body.select_set(True)
+        bpy.context.view_layer.objects.active = body
+        bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+        keys(body, poses, turned.to_scale())
+        for n in new:
+            n.parent = body
+            n.modifiers.new("rig", "ARMATURE").object = body
+        new.append(body)
+    bpy.ops.object.select_all(action="DESELECT")
+    for n in new:
+        n.select_set(True)
+    scene.unit_settings.system, scene.unit_settings.scale_length = "METRIC", 0.01
+    scene.frame_start, scene.frame_end = 1, max(1, frames)
+    bpy.ops.export_scene.fbx(filepath=path, use_selection=True, object_types={"ARMATURE", "MESH"}, path_mode="COPY",
+                             embed_textures=True, add_leaf_bones=False, mesh_smooth_type="FACE", use_tspace=False,
+                             bake_anim=bool(rig) and frames > 1, bake_anim_use_all_actions=False,
+                             bake_anim_use_nla_strips=False, bake_anim_simplify_factor=0.0)  # fmt: skip
+    return "skeletal" if rig else "static"
+
+
+def keys(body, poses, size):
+    """The same poses on the skeleton in centimetres, a key on every frame."""
+    small = Matrix.Diagonal((1 / size[0], 1 / size[1], 1 / size[2], 1))
+    held = {}
+    for f, pose in enumerate(poses, 1):
+        for x in body.data.bones:
+            now = pose[x.name] @ small
+            rest = x.matrix_local
+            if x.parent:
+                now = (pose[x.parent.name] @ small).inverted() @ now
+                rest = x.parent.matrix_local.inverted() @ rest
+            at, q, big = (rest.inverted() @ now).decompose()
+            p = body.pose.bones[x.name]
+            p.rotation_mode = "QUATERNION"
+            if x.name in held:
+                q.make_compatible(held[x.name])
+            held[x.name] = q
+            p.location, p.rotation_quaternion, p.scale = at, q, big
+            for path in ("location", "rotation_quaternion", "scale"):
+                p.keyframe_insert(path, frame=f)
+
+
+def op_unreal_asset():
+    """assets/<name>.blend as <name>.fbx or <name>.abc."""
+    name, frames = job["asset"], job["frames"]
+    bpy.ops.wm.open_mainfile(filepath=job["file"], load_ui=False)
+    scene = bpy.context.scene
+    scene.frame_set(1)
+    root = next(iter(bpy.data.collections[name].objects))
+    place = Matrix.LocRotScale(root.location, None, root.scale)
+    objs = meshes(bpy.data.collections[f"{name}_parts"].objects)
+    slots = {}
+    for o in objs:
+        for m in o.data.materials:
+            slots.setdefault(m.name if m else "none", m)
+    looks = [material(m, job["out"]) for m in slots.values()]
+    base = os.path.join(job["out"], name)
+    for ext in (".fbx", ".abc"):
+        if os.path.lexists(base + ext):
+            os.unlink(base + ext)
+    kind = False
+    if not moves_alone(objs, frames):
+        scene.frame_set(1)
+        kind = as_fbx(objs, place, base + ".fbx", frames)
+    if not kind:
+        scene.frame_set(1)
+        as_cache(objs, place, base + ".abc", frames)
+        kind = "cache"
+    b.done(kind=kind, materials=looks, frames=frames)
+
+
+def aim(m):
+    """[roll, pitch, yaw] in Unreal of a camera or lamp that looks along its -z."""
+    way = m.to_3x3() @ Vector((0, 0, -1))
+    up = m.to_3x3() @ Vector((0, 1, 0))
+    x, y, z = way.normalized()[0], -way.normalized()[1], way.normalized()[2]
+    pitch, yaw = math.asin(max(-1, min(1, z))), math.atan2(y, x)
+    if (
+        math.hypot(x, y) < 1e-6
+    ):  # straight down: the top of the picture says how it is turned
+        s = -1 if z > 0 else 1
+        yaw = math.atan2(-up[1] * s, up[0] * s)
+    return [0.0, round(math.degrees(pitch), 4), round(math.degrees(yaw), 4)]
+
+
+def steady(rows):
+    """Angles that go on past 180 and do not jump back."""
+    a = np.degrees(np.unwrap(np.radians(np.array(rows)), axis=0))
+    return [[round(float(v), 4) for v in r] for r in a]
+
+
+def op_unreal_set():
+    """Where everything is: lights as they stand, assets and the camera on every frame."""
+    lights, shots = {}, {}
+    for name, path in job["lights"].items():
+        bpy.ops.wm.open_mainfile(filepath=path, load_ui=False)
+        lights[name] = [
+            {
+                "name": o.name, "at": flip(o.matrix_world.translation), "turn": aim(o.matrix_world),
+                "sun": o.data.type == "SUN", "power": o.data.energy, "size": getattr(o.data, "size", 0) * 100,
+                "color": [round(v, 5) for v in o.data.color],
+            }
+            for o in bpy.data.objects if o.type == "LIGHT"
+        ]  # fmt: skip
+    for name, shot in job["shots"].items():
+        bpy.ops.wm.open_mainfile(filepath=shot["file"], load_ui=False)
+        scene = bpy.context.scene
+        cam = scene.camera
+        rows = {
+            n: {"asset": a, "at": [], "turn": [], "scale": 1.0}
+            for n, a in shot["use"].items()
+        }
+        camera = {"at": [], "turn": [], "lens": cam.data.lens}
+        for f in range(1, shot["frames"] + 1):
+            scene.frame_set(f)
+            for n, r in rows.items():
+                m = scene.objects[n].matrix_world
+                r["at"].append(flip(m.translation))
+                r["turn"].append([0.0, 0.0, -math.degrees(m.to_euler().z)])
+                r["scale"] = round(m.to_scale()[0], 6)
+            camera["at"].append(flip(cam.matrix_world.translation))
+            camera["turn"].append(aim(cam.matrix_world))
+        for r in (*rows.values(), camera):
+            r["turn"] = steady(r["turn"])
+            for k in ("at", "turn"):  # what stands still once
+                if all(v == r[k][0] for v in r[k]):
+                    r[k] = r[k][:1]
+        shots[name] = {
+            "frames": shot["frames"],
+            "lights": shot["lights"],
+            "use": rows,
+            "camera": camera,
+        }
+    b.done(lights=lights, shots=shots)
+
+
+{"scene_unreal_asset": op_unreal_asset, "scene_unreal_set": op_unreal_set}[job["op"]]()
