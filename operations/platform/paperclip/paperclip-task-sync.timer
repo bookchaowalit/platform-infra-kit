@@ -1,8 +1,11 @@
 [Unit]
-Description=Every 10 minutes: task cards in Paperclip follow the Tasks API
+Description=Every 10 minutes (20 at night): task cards in Paperclip follow the Tasks API
 
 [Timer]
-OnCalendar=*:08/10
+# The same minute as the hub's jobs that read the tasks database (agent-tasks-wake and others): the database (Neon,
+# free plan) sleeps 5 minutes after the last query and may be awake about 13 hours a day.
+OnCalendar=*-*-* 07..22:02/10:30
+OnCalendar=*-*-* 23,00..06:02/20:30
 Persistent=false
 
 [Install]

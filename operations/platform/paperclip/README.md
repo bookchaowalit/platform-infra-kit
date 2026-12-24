@@ -122,7 +122,7 @@ change and checks the answer; when an agent got the card in between, the run sto
 ./task_sync.sh --apply    # change; a second run right after must change nothing
 ```
 
-Every 10 minutes by itself, once the owner agreed to card writes (see the single-writer check above):
+Every 10 minutes (20 at night) by itself, once the owner agreed to card writes (see the single-writer check above):
 
 ```bash
 mkdir -p ~/.local/share/paperclip-task-sync
