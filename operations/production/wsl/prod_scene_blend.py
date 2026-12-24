@@ -11,7 +11,7 @@ import os
 
 import __main__ as b  # prod_3d_blend.py, the script Blender runs
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 job = b.job
 
@@ -209,6 +209,8 @@ def op_asset():
     """<name> holds one empty that shows <name>_parts at its size, its foot at the origin; the
     parts themselves are in the file's scene as they came, to edit."""
     name = job["asset"]
+    if job.get("shape") == "cloth":
+        return op_cloth()
     if "shape" in job:
         shape(job["shape"], job["size"])
     else:
@@ -240,7 +242,28 @@ def op_asset():
     elif "fit" in job:
         size = job["fit"] / max(1e-9, *(h - n for n, h in zip(lo, hi)))
     foot = Vector(((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2]))
-    lo, hi = moving_box(scene)
+    if "cloth" in job or "hair" in job:
+        import prod_sim_blend as sim
+
+        place = Matrix.Translation(-foot * size) @ Matrix.Scale(size, 4)
+        if "cloth" in job:
+            objs = sim.wear(objs, job["cloth"], place, job["frames"], job["fps"])
+        if "hair" in job:
+            rgba = (*linear(job["hair"]["color"]), 1.0)
+            sim.grow_hair(
+                name, objs, job["hair"], place, job["frames"], job["fps"], rgba
+            )
+        for o in list(scene.collection.objects):  # the new ones, among the parts
+            scene.collection.objects.unlink(o)
+            if o.name not in parts.objects:
+                parts.objects.link(o)
+        scene.frame_end = max(scene.frame_end, job["frames"])
+    show(name, parts, size, foot)
+
+
+def show(name, parts, size, foot):
+    """<name>: one empty that shows the parts at their size; the file saved, its box told."""
+    lo, hi = moving_box(bpy.context.scene)
     root = bpy.data.objects.new(f"{name}_root", None)
     root.instance_type, root.instance_collection = "COLLECTION", parts
     root.scale, root.location = (size,) * 3, -foot * size
@@ -260,6 +283,31 @@ def op_asset():
             "hi": [(v - f) * size for v, f in zip(hi, foot)],
         }
     )
+
+
+def op_cloth():
+    """A cloth of its own, where it is: a flag's pole and a curtain's middle at the origin, one that
+    falls over an asset at that asset's place."""
+    import prod_sim_blend as sim
+
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    name, scene = job["asset"], bpy.context.scene
+    scene.render.fps = job["fps"]
+    other = (sim.np.zeros((1, 0, 3)), sim.np.zeros((0, 3), int))
+    if "over" in job:
+        with bpy.data.libraries.load(job["over_file"], link=True) as (_have, want):
+            want.collections = [job["over"]]
+        o = bpy.data.objects.new("over", None)
+        o.instance_type, o.instance_collection = "COLLECTION", want.collections[0]
+        scene.collection.objects.link(o)
+        other = sim.over_time(job["frames"], lambda: sim.body(Matrix()))
+        bpy.data.objects.remove(o)
+        bpy.data.libraries.remove(bpy.data.libraries[0])
+    o = sim.make_sheet(name, job, other, job["frames"], job["fps"])
+    paint([o], job.get("color", [200, 200, 200]))
+    parts = collect(f"{name}_parts", [o])
+    scene.frame_end = job["frames"]
+    show(name, parts, 1.0, Vector())
 
 
 DIM = {
@@ -426,7 +474,10 @@ PASSES = (
 def write_usd(name, frames):
     path = fresh(os.path.join(job["out"], "usd", name, f"{name}.usdc"))
     # a folder a shot: two models can both call a texture Image_0
-    bpy.ops.wm.usd_export(filepath=path, export_animation=frames > 1)
+    # cloth and hair play their keys by time, which USD has no word for: points on every frame
+    bpy.ops.wm.usd_export(
+        filepath=path, export_animation=frames > 1, export_shapekeys=not job["points"]
+    )
     files = []
     folder = os.path.join(job["out"], "usd", name)
     for d, _dirs, names in os.walk(folder):

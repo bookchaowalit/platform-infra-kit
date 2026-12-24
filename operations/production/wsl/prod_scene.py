@@ -31,6 +31,20 @@ timeline), and every part to edit: assets/<name>.blend, lights/<name>.blend, sho
 cryptomatte passes). scene.json is the register: each part's file, version key and the shots
 that use it; scene.txt says it in words.
 
+Cloth and hair are worked out once and kept in the part's own file, as long as the longest shot
+that uses it (a still shows them hanging). As parts of their own or on a model:
+
+  flag:  {shape: cloth, size: [1.5, 1], hang: left, wind: [3, 0, 0], color: "#b01c26"}
+  sheet: {shape: cloth, size: [2, 2], over: table}    # falls over that asset: use both at one place
+  hero:  {file: hero.glb, height: 1.8,
+          cloth: {part: Cape, pin: 0.08},             # an object or a material of the model
+          hair: {length: 0.25, above: 0.86, bare: front, color: "#2a1a10"}}
+
+hang: left (a flag), top (a curtain), corners, or flat; stiff: 0 (silk) to 1 (canvas); wind in
+metres a second; settle: seconds it hangs before the shot (0 shows a sheet falling). hair also takes
+part, count, thick, lift (1 stands up, 0 lies down) and curl. They follow the model's own movement
+and the wind, not where a shot moves the model to.
+
 Changing one part: run it again. A part or shot whose inputs are the same as in an earlier
 version of the job is taken from there; only what the change touches is made again.
 
@@ -55,14 +69,43 @@ import urllib.parse
 from prod_3d import BLENDER, HERE, MODELS, env_num, fail
 
 VERSION = 1  # part of every key: raise it when the same input would give another result
-SHAPES = ("floor", "cube", "sphere")
+SIM_VERSION = 1  # the same for cloth and hair
+SHAPES = ("floor", "cube", "sphere", "cloth")
+HANGS = ("left", "top", "corners", "flat")
+SIDES = ("none", "front", "back", "left", "right")
 LOOKS = ("studio", "soft", "dramatic", "top", "neon", "outdoor")
 BESIDE = {".mtl", ".bin", ".png", ".jpg", ".jpeg", ".tga", ".tif", ".tiff", ".bmp", ".webp", ".exr", ".hdr", ".dds", ".usd", ".usda", ".usdc", ".abc"}  # fmt: skip
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
 TONES = ("exact", "film")
 TOP = {"size", "fps", "samples", "background", "tone", "assets", "lights", "shots"}
 KEYS = {
-    "asset": {"file", "height", "fit", "scale", "shape", "size", "color"},
+    "asset": {
+        "file",
+        "height",
+        "fit",
+        "scale",
+        "shape",
+        "size",
+        "color",
+        "cloth",
+        "hair",
+    },
+    "sheet": {"shape", "size", "color", "hang", "over", "wind", "stiff", "settle"},
+    "cloth": {"part", "pin", "wind", "stiff", "settle"},
+    "hair": {
+        "part",
+        "length",
+        "count",
+        "thick",
+        "above",
+        "bare",
+        "lift",
+        "curl",
+        "color",
+        "wind",
+        "stiff",
+        "settle",
+    },
     "lights": {"preset", "power", "ambient", "lamps", "scale"},
     "lamp": {"at", "look", "power", "size", "color"},
     "camera": {"at", "to", "look", "look_to", "lens", "angle", "elevation"},
@@ -108,7 +151,76 @@ def table(v, where, allowed=None):
     return v
 
 
+def read_forces(v, where, stiff):
+    """What cloth and hair both take."""
+    wind = point(v.get("wind", [0, 0, 0]), f"{where}.wind")
+    if math.hypot(*wind) > 40:
+        fail(f"{where}.wind: at most 40 metres a second")
+    return {
+        "wind": wind,
+        "stiff": number(v.get("stiff", stiff), f"{where}.stiff", 0, 1),
+        "settle": number(v.get("settle", 2), f"{where}.settle", 0, 10),
+    }
+
+
+def read_sheet(v, where):
+    v = table(v, where, KEYS["sheet"])
+    size = v.get("size", [1.5, 1])
+    size = size if isinstance(size, list) else [size, size]
+    if len(size) != 2:
+        fail(f"{where}.size: [width, height]")
+    out = {
+        "shape": "cloth",
+        "size": [number(x, f"{where}.size", 0.01, 100) for x in size],
+    }
+    if max(out["size"]) > 20 * min(out["size"]):
+        fail(f"{where}.size: one side is more than 20 times the other")
+    out["hang"] = v.get("hang", "flat" if "over" in v else "left")
+    if out["hang"] not in HANGS:
+        fail(f"{where}.hang: {', '.join(HANGS)}")
+    if out["hang"] == "flat" and "over" not in v:
+        fail(f"{where}: a flat cloth needs over: the asset it falls on")
+    if "over" in v:
+        out["over"] = v["over"]
+    if "color" in v:
+        out["color"] = colour(v["color"], f"{where}.color")
+    return out | read_forces(v, where, 0.2)
+
+
+def read_worn(v, where):
+    v = table(v, where, KEYS["cloth"])
+    if not isinstance(v.get("part"), str):
+        fail(f"{where}: part: the object or the material of the model that is cloth")
+    return {
+        "part": v["part"],
+        "pin": number(v.get("pin", 0.08), f"{where}.pin", 0.001, 1),
+        **read_forces(v, where, 0.2),
+    }
+
+
+def read_hair(v, where):
+    v = table(v, where, KEYS["hair"])
+    out = {
+        "count": int(number(v.get("count", 2500), f"{where}.count", 1, 20000)),
+        "color": colour(v.get("color", "#2a1a10"), f"{where}.color"),
+        "bare": v.get("bare", "none"),
+        **read_forces(v, where, 0.12),
+    }
+    for k, usual, lo, hi in (("length", 0.2, 0.002, 5), ("thick", 0.004, 0.0001, 0.1), ("above", 0, 0, 0.99),
+                             ("lift", 0.35, 0, 1), ("curl", 0, 0, 1)):  # fmt: skip
+        out[k] = number(v.get(k, usual), f"{where}.{k}", lo, hi)
+    if out["bare"] not in SIDES:
+        fail(f"{where}.bare: {', '.join(SIDES)}")
+    if "part" in v:
+        if not isinstance(v["part"], str):
+            fail(f"{where}.part: the name of an object or a material of the model")
+        out["part"] = v["part"]
+    return out
+
+
 def read_asset(v, where, src):
+    if isinstance(v, dict) and v.get("shape") == "cloth":
+        return read_sheet(v, where)
     v = table(v, where, KEYS["asset"])
     if ("file" in v) == ("shape" in v):
         fail(f"{where}: give file or shape (one of them)")
@@ -139,6 +251,14 @@ def read_asset(v, where, src):
             out[k] = number(v[k], f"{where}.{k}", 0.0001, 1000)
     if "color" in v:
         out["color"] = colour(v["color"], f"{where}.color")
+    if "cloth" in v:
+        if "file" not in v:
+            fail(f"{where}: cloth is for a model; a cloth of its own is shape: cloth")
+        out["cloth"] = read_worn(v["cloth"], f"{where}.cloth")
+    if "hair" in v:
+        if v.get("shape") == "floor":
+            fail(f"{where}: a floor has no hair")
+        out["hair"] = read_hair(v["hair"], f"{where}.hair")
     return out
 
 
@@ -284,6 +404,14 @@ def read_scene(text, src):
     if not assets:
         fail("scene.yaml names no assets")
     out["assets"] = {k: read_asset(v, f"assets.{k}", src) for k, v in assets.items()}
+    for k, a in out["assets"].items():
+        if "over" in a and (
+            not isinstance(a["over"], str)
+            or "over" in out["assets"].get(a["over"], {"over": 1})
+        ):
+            fail(
+                f"assets.{k}: over: another asset that is not itself a cloth over something, not {a['over']!r}"
+            )
     lights = table(data.get("lights"), "lights") or {"default": {}}
     out["lights"] = {k: read_lights(v, f"lights.{k}") for k, v in lights.items()}
     shots = table(data.get("shots"), "shots") or {"s01": {}}
@@ -372,12 +500,26 @@ def model_hash(src, name):
     return [[f.relative_to(src).as_posix(), file_hash(f)] for f in files]
 
 
-def parts_of(shot):
-    """The parts a shot is put together from."""
-    return sorted(
-        {f"assets/{u['asset']}" for u in shot["use"].values()}
-        | {f"lights/{shot['lights']}"}
-    )
+def parts_of(shot, assets):
+    """The parts a shot is put together from, and what a cloth in it fell on."""
+    used = {u["asset"] for u in shot["use"].values()}
+    used |= {assets[a]["over"] for a in used if "over" in assets[a]}
+    return sorted({f"assets/{a}" for a in used} | {f"lights/{shot['lights']}"})
+
+
+def simulated(a):
+    return a.get("shape") == "cloth" or "cloth" in a or "hair" in a
+
+
+def sim_frames(spec, name):
+    """How many frames an asset's cloth and hair last: the longest shot that has it."""
+    part = f"assets/{name}"
+    long = [
+        frames_of(s, spec["fps"])
+        for s in spec["shots"].values()
+        if part in parts_of(s, spec["assets"])
+    ]
+    return max(long, default=1)
 
 
 def keys_of(spec, src, passes, usd):
@@ -387,11 +529,20 @@ def keys_of(spec, src, passes, usd):
     for name, a in spec["assets"].items():
         content = model_hash(src, a["file"]) if "file" in a else None
         keys[f"assets/{name}"] = key("asset", a, content, spec["fps"])
+        if simulated(a):
+            keys[f"assets/{name}"] = key(
+                keys[f"assets/{name}"], SIM_VERSION, sim_frames(spec, name)
+            )
+    for name, a in spec["assets"].items():
+        if "over" in a:
+            keys[f"assets/{name}"] = key(
+                keys[f"assets/{name}"], keys[f"assets/{a['over']}"]
+            )
     for name, v in spec["lights"].items():
         keys[f"lights/{name}"] = key("lights", v)
     look = [spec[k] for k in ("size", "fps", "samples", "background", "tone")]
     for name, s in spec["shots"].items():
-        used = {p: keys[p] for p in parts_of(s)}
+        used = {p: keys[p] for p in parts_of(s, spec["assets"])}
         keys[f"shots/{name}"] = key("shot", s, look, passes, usd, used)
     return keys
 
@@ -539,6 +690,7 @@ def make_shot(name, shot, spec, boxes, out, passes, usd):
         made = blender({
             "op": "shot", "name": f"shots/{name}", "out": str(out.resolve()), "shot": name, "png": tmp,
             "use": shot["use"], "lights": shot["lights"], "camera": cam, "frames": frames,
+            "points": any(simulated(spec["assets"][u["asset"]]) for u in shot["use"].values()),
             "ambient": spec["lights"][shot["lights"]]["ambient"], "passes": passes, "usd": usd,
             **{k: spec[k] for k in ("fps", "size", "samples", "background", "tone")}})  # fmt: skip
         pngs = pathlib.Path(tmp)
@@ -670,7 +822,12 @@ def scene(src, out):
     project = src.resolve().name
     t0 = time.time()
     job = Register(
-        out, "scene", project, spec, keys_of(spec, src, passes, usd), parts_of
+        out,
+        "scene",
+        project,
+        spec,
+        keys_of(spec, src, passes, usd),
+        lambda s: parts_of(s, spec["assets"]),
     )
 
     def asset(name):
@@ -684,6 +841,10 @@ def scene(src, out):
         }
         if "file" in a:
             order["file"] = str((src / a["file"]).resolve())
+        if simulated(a):
+            order["frames"] = sim_frames(spec, name)
+        if "over" in a:
+            order["over_file"] = str((out / "assets" / f"{a['over']}.blend").resolve())
         (out / "assets").mkdir(exist_ok=True)
         r = blender({**order, "out": str((out / "assets" / f"{name}.blend").resolve())})
         return [f"assets/{name}.blend"], {
@@ -705,7 +866,7 @@ def scene(src, out):
         )
         return [f"lights/{name}.blend"], {}
 
-    for n in spec["assets"]:
+    for n in sorted(spec["assets"], key=lambda n: "over" in spec["assets"][n]):
         job.part(f"assets/{n}", lambda n=n: asset(n))
     for n in spec["lights"]:
         job.part(f"lights/{n}", lambda n=n: lights(n))

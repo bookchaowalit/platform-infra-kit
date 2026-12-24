@@ -163,6 +163,53 @@ class SceneTest(unittest.TestCase):
         self.fails(SCENE.replace("lights: day", "lights: [day]"), "no lights")
         self.fails(SCENE.replace("hero: {}", "hero: {asset: [hero]}"), "no asset")
 
+    def test_mistakes_in_cloth_and_hair_are_named(self):
+        def bad(asset, words):
+            self.write(SCENE.replace("{file: hero.glb, height: 1.8}", asset))
+            with (
+                self.assertRaises(SystemExit) as e,
+                contextlib.redirect_stderr(io.StringIO()) as err,
+            ):
+                ps.read_scene((self.src / "scene.yaml").read_text(), self.src)
+            self.assertIn(words, f"{e.exception} {err.getvalue()}")
+
+        bad("{shape: cloth, hang: nail}", "left, top, corners, flat")
+        bad("{shape: cloth, hang: flat}", "needs over")
+        bad("{shape: cloth, over: hero}", "not itself a cloth")
+        bad("{shape: cloth, over: table}", "another asset")
+        bad("{shape: cloth, size: [10, 0.1]}", "20 times")
+        bad("{shape: cloth, wind: [90, 0, 0]}", "at most 40")
+        bad("{shape: cloth, height: 2}", "no setting 'height'")
+        bad("{shape: cube, cloth: {part: x}}", "cloth is for a model")
+        bad("{file: hero.glb, cloth: {}}", "part")
+        bad("{file: hero.glb, hair: {bare: top}}", "front, back")
+        bad("{file: hero.glb, hair: {part: 3}}", "the name of an object")
+        bad("{shape: floor, hair: {}}", "a floor has no hair")
+
+    def test_cloth_lasts_as_long_as_its_longest_shot(self):
+        text = SCENE.replace("height: 1.8}", "height: 1.8, hair: {length: 0.1}}")
+        self.write(text)
+        self.run_job("v001")
+        self.assertEqual(self.run_job("v002"), [])
+        # s02 does not have the hero: its length is nothing to the hair
+        self.write(text.replace("seconds: 1,", "seconds: 2,"))
+        self.assertEqual(self.run_job("v003"), ["shots/s02"])
+        self.write(text.replace("s01: {lights: day,", "s01: {lights: day, seconds: 1,"))
+        self.assertEqual(self.run_job("v004"), ["assets/hero", "shots/s01"])
+
+    def test_a_cloth_over_an_asset_is_made_after_it_and_again_with_it(self):
+        text = SCENE.replace(
+            "  floor: {shape: floor}", "  floor: {shape: floor}\n  box: {shape: cube}"
+        ).replace("  hero: {file", "  sheet: {shape: cloth, over: box}\n  hero: {file")
+        text = text.replace("use: {floor: {}}", "use: {floor: {}, sheet: {}}")
+        self.write(text)
+        made = self.run_job("v001")
+        self.assertLess(made.index("assets/box"), made.index("assets/sheet"))
+        self.write(text.replace("box: {shape: cube}", "box: {shape: cube, size: 2}"))
+        self.assertEqual(
+            self.run_job("v002"), ["assets/box", "assets/sheet", "shots/s02"]
+        )
+
     def test_the_camera_has_every_model_in_the_frame(self):
         spec = ps.read_scene(SCENE, self.src)
         shot = spec["shots"]["s01"]
