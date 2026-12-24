@@ -68,7 +68,7 @@ def tasks_lookup(numbers, token):
         headers={
             "Authorization": "Bearer " + token,
             "Accept": "application/json",
-            "X-Empire-Channel": "dashboard",
+            "X-Empire-Channel": "cli",
             "X-Correlation-Id": "paperclip-task-projection",
         },
     )

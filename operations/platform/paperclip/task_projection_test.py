@@ -526,6 +526,8 @@ class LiveInspectionTest(unittest.TestCase):
                 tasks_lookup([NUMBER, NUMBER + 1], "fixture-credential")
             request = conn.open.call_args.args[0]
             self.assertEqual(request.get_method(), "GET")
+            # the Tasks API answers 401 to a channel it does not know, such as "dashboard"
+            self.assertEqual(request.get_header("X-empire-channel"), "cli")
             self.assertEqual(
                 parse_qs(urlsplit(request.full_url).query),
                 {"numbers": [str(NUMBER), str(NUMBER + 1)]},
