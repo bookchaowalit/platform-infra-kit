@@ -20,6 +20,7 @@ import base64
 import datetime as dt
 import html
 import io
+import itertools
 import os
 import pathlib
 import re
@@ -154,7 +155,12 @@ def read_job(folder):
         when = dt.datetime.fromtimestamp((folder / "_job.env").stat().st_mtime)
     for p in sorted(folder.rglob("*")):
         parts = p.relative_to(folder).parts
-        if p.is_file() and kind_of(p) and not {"frames", "timeline"} & set(parts[:-1]):
+        if (
+            p.is_file()
+            and kind_of(p)
+            and "frames" not in parts[:-1]
+            and ("timeline", "media") not in itertools.pairwise(parts)
+        ):
             # a Blender job's frames/ and a timeline's uncut footage are not what is delivered
             files.append(p)
     tool = env.get("FACTORY") and f"factory {env['FACTORY']}" or env.get("TOOL") or "-"

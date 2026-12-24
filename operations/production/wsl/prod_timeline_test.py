@@ -332,6 +332,22 @@ def unit():
                 a.media.path,
                 b.media.path,
             )
+            # what the tool made is kept apart from the owner's footage; relink finds both
+            mk = T.Timeline("mk", 25, 1920, 1080, d / "mk")
+            c = mk.clip(d / "logo.png", 0, 1, made=True)
+            assert c.media.path.parent == d / "mk/timeline/media/made", c.media.path
+            mk.write("k")
+            moved = T.relink_text(
+                (d / "mk/timeline/k.fcpxml").read_text(), "/Users/x/timeline"
+            )
+            assert "file:///Users/x/timeline/media/made/logo.png" in moved, moved
+            # an MKV says how long its picture is in a tag
+            mkv = {"codec_type": "video", "tags": {"DURATION": "00:01:01.500000000"}}
+            assert Fraction(T.stream_seconds(mkv)) == Fraction(123, 2)
+            assert (
+                T.stream_seconds({"tags": {}}) is None
+                and T.stream_seconds(None) is None
+            )
             os.environ["TIMELINE"] = "0"
             assert (
                 T.Timeline("off", 25, 1, 1, d / "off").clip(d / "talk.mp4", 0, 1)

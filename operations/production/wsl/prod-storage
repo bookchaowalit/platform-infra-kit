@@ -209,12 +209,35 @@ def shared_jobs():
     return keep
 
 
+def footage(rel):
+    """A timeline's link to the pushed footage: never sent to R2 (what a tool made for the cut is)."""
+    return re.match(r"(.*/)?timeline/media/(?!made/)", rel) is not None
+
+
+def only_footage(path, rel_files, inbox):
+    """Whether a job holds footage that is not in the inbox any more: its last copy on WSL."""
+    for rel in filter(footage, rel_files):
+        st = os.lstat(os.path.join(path, rel))
+        if (st.st_dev, st.st_ino) not in inbox:
+            return True
+    return False
+
+
+def inbox_files():
+    found = set()
+    for d, _, names in os.walk(INBOX):
+        for n in names:
+            st = os.lstat(os.path.join(d, n))
+            found.add((st.st_dev, st.st_ino))
+    return found
+
+
 def in_r2(r2, job, rel_files):
     """Every file (except IGNORE) is in R2 with the same size."""
     base = os.path.join(RENDERS, job)
     for rel in rel_files:
-        if os.path.basename(rel) in IGNORE or rel.startswith("timeline/media/"):
-            continue  # (timeline/media: copies of the pushed footage, never sent to R2)
+        if os.path.basename(rel) in IGNORE or footage(rel):
+            continue
         size = os.lstat(os.path.join(base, rel)).st_size
         if r2.get(f"{job}/{rel}") != size:
             return False
@@ -289,6 +312,7 @@ def plan_clean(r2, s, what, days, keep):
     shared = shared_jobs()
     plan = []
     taken = set()
+    inbox = inbox_files() if "local" in what else set()
     if "versions" in what:
         k = keep if keep is not None else s["KEEP_VERSIONS"]
         if k < 1:
@@ -325,7 +349,8 @@ def plan_clean(r2, s, what, days, keep):
         age = (now - newest) / DAY if newest else 0
         if "local" in what and age >= (days if days is not None else s["LOCAL_DAYS"]):
             if in_r2(r2, job, rel):
-                plan.append(("local", path, size, "WSL"))
+                last = only_footage(path, rel, inbox)
+                plan.append(("local", path, size, "FOOT" if last else "WSL"))
             continue
         fdir = os.path.join(path, "frames")
         if "frames" in what and os.path.isdir(fdir):
@@ -376,7 +401,10 @@ def clean(env, s, what, days, keep, yes):
         shown = (
             target.replace(HOME, "~") if where != "R2" else f"r2://{BUCKET}/{target}"
         )
-        note = "  (not in R2: the only copy)" if where == "ONLY" else ""
+        note = {
+            "ONLY": "  (not in R2: the only copy)",
+            "FOOT": "  (its timeline's footage is in neither the inbox nor R2)",
+        }.get(where, "")
         print(f"{rule:9} {where:4} {human(size):>9}  {shown}{note}")
     wsl = sum(x[2] for x in plan if x[3] != "R2")
     r2_total = sum(x[2] for x in plan if x[3] == "R2")
@@ -438,6 +466,7 @@ def main():
     ap.add_argument("--yes", action="store_true")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--in-r2", metavar="JOB")
+    ap.add_argument("--footage", action="store_true")
     ap.add_argument("--restore", metavar="JOB")
     a = ap.parse_args()
     if not os.access(ENV_FILE, os.R_OK):
@@ -456,7 +485,9 @@ def main():
         if os.path.isdir(local):
             ok = in_r2(r2, job, walk(local)[2])
         else:
-            ok = any(k.startswith(job + "/") for k in r2)
+            # the Mac's copy may hold the footage of a timeline: with the job gone here,
+            # that is its last copy
+            ok = any(k.startswith(job + "/") for k in r2) and not a.footage
         sys.exit(0 if ok else 1)
     elif a.restore:
         job = a.restore

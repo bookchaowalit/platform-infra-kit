@@ -457,7 +457,7 @@ def beat_timeline(name, framed, music, begin, length, times, phase, fps, w, h, s
                 holds[key] = hold if hold.is_file() else None
             if holds[key] is not None:
                 tl.clip(holds[key], 0, Fraction(at + n - end, fps),
-                        at=Fraction(end, fps), kind="still")  # fmt: skip
+                        at=Fraction(end, fps), kind="still", made=True)  # fmt: skip
         at += n
     tl.clip(music, begin, length, at=0, track="A1", kind="audio")
     for k, t in enumerate(times[phase::4], 1):

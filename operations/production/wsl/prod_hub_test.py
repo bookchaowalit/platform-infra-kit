@@ -278,7 +278,9 @@ class Hub(unittest.TestCase):
         import prod_report
 
         job = self.base / "art/renders/acme/cut/v001"
-        (job / "timeline/media").mkdir(parents=True)
+        (job / "timeline/media/made").mkdir(parents=True)
+        (job / "timeline/media/made/lower_third_00.mov").write_bytes(b"\xff\x00")
+        (job / "timeline/preview.png").write_bytes(b"\x89PNG\xff\x00")
         (job / "a_cut.pdf").write_text("a")
         (job / "timeline/media/whole.mp4").write_text("uncut")
         src = f"file://{job.resolve()}/timeline/media/whole.mp4"
@@ -292,6 +294,8 @@ class Hub(unittest.TestCase):
         got = sorted(f.name for f in dest.rglob("*") if f.is_file())
         self.assertNotIn("whole.mp4", got)
         self.assertIn("a.fcpxml", got)
+        self.assertIn("lower_third_00.mov", got)  # made for the cut, kept nowhere else
+        self.assertEqual(next(dest.rglob("preview.png")).parts[-4], "final")
         text = next(dest.rglob("a.fcpxml")).read_text()
         self.assertNotIn(str(self.base), text)
         self.assertIn("timeline/media/whole.mp4", text)
@@ -299,7 +303,8 @@ class Hub(unittest.TestCase):
             "original footage is not in this package", (dest / "README.txt").read_text()
         )
         self.assertEqual(
-            [f.name for f in prod_report.read_job(job)["files"]], ["a_cut.pdf"]
+            [f.name for f in prod_report.read_job(job)["files"]],
+            ["a_cut.pdf", "preview.png"],
         )
 
     def test_qa_and_deliver_see_the_same_jobs_and_no_links(self):

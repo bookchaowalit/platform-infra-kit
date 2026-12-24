@@ -499,7 +499,7 @@ def edit_timeline(proj, srcs, lengths, names, w, h, fps, s, bdir, tmp, out):
     conform = "fill" if s["fit"] == "crop" else "fit"
     tl = Timeline(f"{proj}_edit", fps, w, h, out, conform)
     for i, ((f, ass), ln, (kind, name)) in enumerate(zip(srcs, lengths, names)):
-        c = tl.clip(f, 0, ln)
+        c = tl.clip(f, 0, ln, made=pathlib.Path(tmp) in pathlib.Path(f).parents)
         if c is None:
             continue
         at = Fraction(c.at) / tl.fps
@@ -513,7 +513,7 @@ def edit_timeline(proj, srcs, lengths, names, w, h, fps, s, bdir, tmp, out):
             span = min(ln, s["lower_at"] + s["lower_for"] + 0.5)
             lt = pathlib.Path(tmp, f"lower_third_{i:02}.mov")
             alpha_overlay(ass, lt, w, h, fps, span, bdir)
-            tl.clip(lt, 0, span, at=at, track="V2", kind="video")
+            tl.clip(lt, 0, span, at=at, track="V2", kind="video", made=True)
     return tl.write()
 
 

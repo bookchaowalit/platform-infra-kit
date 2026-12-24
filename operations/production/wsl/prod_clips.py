@@ -411,11 +411,17 @@ def cut(f, t0, t1, srt, dest, s, venc):
 def clip_timeline(f, t0, t1, base, out):
     """The clip as a 1080x1920 timeline over the original (the picture filled;
     in Final Cut Pro, Smart Conform follows the faces)."""
+    import math
+    from fractions import Fraction
+
     from prod_timeline import Timeline, probe
 
     rate = probe(f).get("fps") or 30
     tl = Timeline(base.name, rate, 1080, 1920, out, "fill")
-    tl.clip(f, t0, t1 - t0)
+    # ffmpeg starts at the first frame at or after the cut (its times are in thousandths)
+    rate = Fraction(rate)
+    first = math.ceil(Fraction(f"{t0:.3f}") * rate - Fraction(1, 1000)) / rate
+    tl.clip(f, first, t1 - t0)
     return tl.write()
 
 

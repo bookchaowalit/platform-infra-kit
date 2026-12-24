@@ -719,9 +719,12 @@ HOOK
     job="$job2"
     mkdir -p "$LOCAL/$job"
     rm -f "$LOCAL/$job/.pulled"
+    # asked before the copy: a job that ends while it is copied is not a whole one
+    whole=0; ssh "$HOST" "cd ~/art/renders/$job && { [ ! -e _job.log ] || [ -f _score.log ] || grep -q '^done in ' _job.log; }" && whole=1
     rsync -ah --progress "$HOST:art/renders/$job/" "$LOCAL/$job/" \
       || { echo "the pull of $job stopped: run prod pull $job again" >&2; exit 1; }
-    touch "$LOCAL/$job/.pulled"   # whole: handoff uses it as it is
+    if [ "$whole" = 1 ]; then touch "$LOCAL/$job/.pulled"   # handoff uses it as it is
+    else echo "$job is not finished (prod status): pull it again when it is done" >&2; fi
     relink "$LOCAL/$job"
     echo "pulled to $LOCAL/$job"
     ls -lh "$LOCAL/$job"
@@ -739,7 +742,7 @@ HOOK
     check_job "$job"
     job="$(ssh "$HOST" "~/.local/bin/prod-versions --resolve $job" 2>/dev/null || printf '%s' "$job")"
     [ -f "$LOCAL/$job/.pulled" ] || "$0" pull "$job" </dev/null >/dev/null
-    [ -f "$LOCAL/$job/.pulled" ] || { echo "could not pull $job" >&2; exit 1; }
+    [ -f "$LOCAL/$job/.pulled" ] || { echo "no package: $job is not finished or could not be pulled (prod status)" >&2; exit 1; }
     name="$(printf '%s' "$job" | tr '/' '+')"   # + is never in a job name: two jobs never share a package
     dest="$LOCAL/handoff/$name"
     [ ! -e "$dest" ] || mv "$dest" "$dest.old-$(date +%Y%m%d%H%M%S)"   # an earlier package is kept
@@ -763,7 +766,7 @@ HOOK
       v="$(list cube)"; [ -z "$v" ] || printf 'Colour look (LUT, .cube: Final Cut Pro, Premiere, Resolve) / โทนสี\n%s\n\n' "$v"
       v="$(list glb usdz stl fbx obj)"; [ -z "$v" ] || printf '3D\n%s\n\n' "$v"
       v="$(list txt md json)"; [ -z "$v" ] || printf 'Notes / บันทึก\n%s\n\n' "$v"
-      if [ -d "$dest/timeline" ] && [ -z "$(ls -A "$dest/timeline/media" 2>/dev/null)" ]; then
+      if [ -d "$dest/timeline" ] && [ -z "$(find "$dest/timeline/media" -not -path '*/media/made*' -type f -print -quit 2>/dev/null)" ]; then
         echo "Editable timeline / ไทม์ไลน์ที่แก้ต่อได้: timeline/ (the footage is not in this package)"
         echo "  The job was restored from R2, which keeps no footage. Point the editor at the"
         echo "  original clips (Relink / Locate)."
@@ -1437,7 +1440,9 @@ EOF
       found=0
       while IFS= read -r d; do
         j="${d#"$LOCAL"/}"
-        ssh -n "$HOST" "~/.local/bin/prod-storage --in-r2 $j" || continue
+        foot=""
+        [ -z "$(find "$d" -path '*/timeline/media/*' -not -path '*/timeline/media/made*' -type f -print -quit)" ] || foot=" --footage"
+        ssh -n "$HOST" "~/.local/bin/prod-storage --in-r2 $j$foot" || continue
         found=1
         echo "  $(du -sh "$d" | cut -f1)  ${d/#"$HOME"/~}"
         if [ "$yes" = 1 ]; then

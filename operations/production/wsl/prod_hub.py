@@ -942,6 +942,18 @@ FINAL_EXT = {
 }
 
 
+def is_timeline(rel):
+    """A file prod_timeline writes itself (text, with paths of this machine)."""
+    return (
+        len(rel.parts) == 2
+        and rel.parts[0] == "timeline"
+        and (
+            rel.suffix.lower() in (".fcpxml", ".xml", ".otio", ".edl")
+            or rel.name == "README.txt"
+        )
+    )
+
+
 def deliver_files(folder):
     """(finals, sources) in a job folder: what the client posts or prints, and what they can edit."""
     finals, sources = [], []
@@ -959,9 +971,13 @@ def deliver_files(folder):
         if rel.parts[0] == "timeline":
             # The cut to change in an editor. Not timeline/media: that is the whole, uncut
             # footage, which prod handoff packs when the owner wants another editor to have it.
-            if len(rel.parts) == 2:
+            if rel.parts[1] == "media":
+                if rel.parts[2] == "made":  # a lower third, a logo card: only here
+                    sources.append(f)
+                continue
+            if is_timeline(rel):
                 sources.append(f)
-            continue
+                continue
         if f.name in ("HOWTO.md", "steps.txt", "qc.txt") or f.suffix == ".log":
             continue
         if f.stem.endswith(("_compare", "_check", "_mask")):
@@ -1043,12 +1059,14 @@ def deliver(spec, client="", force=False, renders=None, dest_root=None):
                 to = dest / kind / name / f.relative_to(folder)
                 to.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(f, to)
-                if f.relative_to(folder).parts[0] == "timeline":
-                    text = to.read_text(encoding="utf-8")  # no paths of this machine
+                if is_timeline(f.relative_to(folder)):
+                    text = to.read_text(
+                        encoding="utf-8", errors="surrogateescape"
+                    )  # no paths of this machine
                     here = str(folder.resolve())
                     for path in (urllib.parse.quote(here), here, str(folder)):
                         text = text.replace(path, "")
-                    to.write_text(text, encoding="utf-8")
+                    to.write_text(text, encoding="utf-8", errors="surrogateescape")
         r = prod_rights.report(folder, renders)
         licences.append(f"{qa['job']}")
         licences += [f"  {m['model']}: {m['licence']}" for m in r["made_with"]] or [

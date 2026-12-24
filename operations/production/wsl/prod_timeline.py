@@ -14,6 +14,8 @@ changed or the colour done in the editor instead of running the job again:
   timeline/<name>.otio     OpenTimelineIO (Resolve, Nuke Studio, Hiero, RV ...)
   timeline/media/          the footage the timelines use (hard links on WSL:
                            no extra space there)
+  timeline/media/made/     what the tool made for the cut (a lower third, a logo
+                           card, a held frame): kept in R2 and delivered with it
 
 Paths inside the files are full paths. prod pull rewrites them to the folder
 the job was pulled to on the Mac, and prod relink <folder> does it again after
@@ -33,6 +35,7 @@ import json
 import math
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -82,12 +85,12 @@ def probe(path):
         info["channels"] = int(a.get("channels") or 2)
         info["rate"] = int(a.get("sample_rate") or 48000)
     # a video file lasts as long as its picture (its sound may run on)
-    dur = (v.get("duration") if v is not None and not still else None) or (
-        fmt.get("duration") or (v or a or {}).get("duration") or 0
+    dur = (stream_seconds(v) if not still else None) or (
+        fmt.get("duration") or stream_seconds(v or a) or 0
     )
     info["duration"] = Fraction(str(dur)).limit_denominator(1_000_000)
     # its sound on its own (a camera's sound can run past its last frame)
-    adur = (a.get("duration") if a is not None else None) or fmt.get("duration") or dur
+    adur = stream_seconds(a) or fmt.get("duration") or dur
     info["audio_duration"] = max(
         info["duration"], Fraction(str(adur)).limit_denominator(1_000_000)
     )
@@ -106,6 +109,21 @@ def probe(path):
 def span(info):
     """How long a source lasts, its sound included (it may run past the picture)."""
     return max(info["duration"], info.get("audio_duration", info["duration"]))
+
+
+def stream_seconds(s):
+    """How long one stream lasts, or None. MKV and WebM say it in a tag (HH:MM:SS.nnn)."""
+    if s is None:
+        return None
+    if s.get("duration"):
+        return s["duration"]
+    tags = {k.upper(): v for k, v in (s.get("tags") or {}).items()}
+    m = re.fullmatch(r"(\d+):(\d\d):(\d\d(?:\.\d+)?)", tags.get("DURATION", ""))
+    if not m:
+        return None
+    return str(
+        int(m[1]) * 3600 + int(m[2]) * 60 + Fraction(m[3]).limit_denominator(1_000_000)
+    )
 
 
 def tc_seconds(tc, fps):
@@ -178,12 +196,14 @@ class Timeline:
     def frames(self, seconds):
         return round(Fraction(seconds).limit_denominator(10_000_000) * self.fps)
 
-    def _media(self, path):
+    def _media(self, path, made=False):
         path = pathlib.Path(path)
         real = path.resolve()
         if real in self.media:
             return self.media[real]
         mdir = self.out / "timeline" / "media"
+        if made:
+            mdir = mdir / "made"
         mdir.mkdir(parents=True, exist_ok=True)
         used = {m.path.name for m in self.media.values()}
         base = pathlib.Path(path.name.lstrip(".") or "media")  # no hidden files
@@ -200,14 +220,17 @@ class Timeline:
         self.media[real] = m
         return m
 
-    def clip(self, path, src_in, dur, at=None, track="V1", kind=None, name=None):
+    def clip(
+        self, path, src_in, dur, at=None, track="V1", kind=None, name=None, made=False
+    ):
         """Put dur seconds of path, from src_in seconds into it, on a track at
         `at` seconds (None: after the last clip on that track). kind: av
         (picture and its sound), video, audio or still (default from the
-        file and the track)."""
+        file and the track). made: the tool made this file for the cut, it is
+        not the owner's footage (it goes to R2 and to the client)."""
         if not self.on:
             return None
-        m = self._media(path)
+        m = self._media(path, made)
         if kind is None:
             if m.info["still"]:
                 kind = "still"
