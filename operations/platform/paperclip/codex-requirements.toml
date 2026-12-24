@@ -1,0 +1,7 @@
+# Admin rules for every Codex run in the Paperclip container (/etc/codex/requirements.toml, read-only).
+# The signed-in ChatGPT account may have Gmail and other apps connected. Without these pins an agent can read
+# and send real mail through them (upstream advisory GHSA-gqqj-85qm-8qhf). An agent or a user cannot undo them.
+[features]
+apps = false
+plugins = false
+remote_plugin = false

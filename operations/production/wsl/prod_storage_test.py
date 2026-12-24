@@ -8,6 +8,7 @@ import os
 import pathlib
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = pathlib.Path(__file__).parent
 
@@ -45,6 +46,34 @@ class FootageTest(unittest.TestCase):
         self.assertFalse(self.s.in_r2(r2, "acme/cut/v001", self.rel))
         r2["acme/cut/v001/timeline/media/made/card.mov"] = 4
         self.assertTrue(self.s.in_r2(r2, "acme/cut/v001", self.rel))
+
+    def plan(self, what, **kw):
+        s = {**self.s.DEFAULTS, "LOCAL_DAYS": 0, "INBOX_DAYS": 0}
+        r2 = {f"acme/cut/v001/{r}": 0 for r in self.rel}
+        r2 = {k: os.path.getsize(self.job / k[14:]) for k in r2}
+        with (
+            mock.patch.object(self.s, "active_outs", return_value=set()),
+            mock.patch.object(self.s, "shared_jobs", return_value=set()),
+        ):
+            got = self.s.plan_clean(r2, s, what, kw.get("days"), kw.get("keep"))
+        return {rule: where for rule, _, _, where in got if where != "R2"}
+
+    def test_a_clean_that_takes_both_copies_says_so(self):
+        self.assertEqual(self.plan(["local"]), {"local": "WSL"})
+        self.assertEqual(
+            self.plan(["local", "inbox"]), {"local": "FOOT", "inbox": "WSL"}
+        )
+
+    def test_an_old_version_with_the_last_footage_says_so(self):
+        (self.job.parent / "v002").mkdir()
+        (self.job.parent / "v002/a.mp4").write_text("new")
+        self.assertEqual(self.plan(["versions"], keep=1), {"versions": "WSL"})
+        self.talk.unlink()
+        self.assertEqual(self.plan(["versions"], keep=1), {"versions": "FOOT"})
+
+    def test_footage_named_like_made_is_footage(self):
+        self.assertTrue(self.s.footage("timeline/media/madeira.mp4"))
+        self.assertFalse(self.s.footage("timeline/media/made/card.mov"))
 
     def test_the_last_copy_of_the_footage_is_named(self):
         self.assertFalse(

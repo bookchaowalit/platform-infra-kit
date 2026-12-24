@@ -223,9 +223,12 @@ def only_footage(path, rel_files, inbox):
     return False
 
 
-def inbox_files():
+def inbox_files(going=()):
+    """The inbox's files, without the folders this clean deletes too."""
     found = set()
     for d, _, names in os.walk(INBOX):
+        if any(d == g or d.startswith(g + os.sep) for g in going):
+            continue
         for n in names:
             st = os.lstat(os.path.join(d, n))
             found.add((st.st_dev, st.st_ino))
@@ -305,6 +308,23 @@ def report(env, s):
 # ---- clean --------------------------------------------------------------
 
 
+def plan_inbox(s, days, now):
+    """The inbox folders old enough to go."""
+    plan = []
+    if os.path.isdir(INBOX):
+        limit = days if days is not None else s["INBOX_DAYS"]
+        for p in sorted(os.listdir(INBOX)):
+            path = os.path.join(INBOX, p)
+            if not os.path.isdir(path):
+                continue
+            size, newest, _ = walk(path)
+            st = os.stat(path)
+            newest = max(newest, st.st_mtime, st.st_ctime)
+            if (now - newest) / DAY >= limit:
+                plan.append(("inbox", path, size, "WSL"))
+    return plan
+
+
 def plan_clean(r2, s, what, days, keep):
     """[(rule, path or R2 key, bytes, where)] to delete."""
     now = time.time()
@@ -312,7 +332,8 @@ def plan_clean(r2, s, what, days, keep):
     shared = shared_jobs()
     plan = []
     taken = set()
-    inbox = inbox_files() if "local" in what else set()
+    old_inbox = plan_inbox(s, days, now) if "inbox" in what else []
+    inbox = inbox_files([p for _, p, _, _ in old_inbox])
     if "versions" in what:
         k = keep if keep is not None else s["KEEP_VERSIONS"]
         if k < 1:
@@ -335,9 +356,9 @@ def plan_clean(r2, s, what, days, keep):
                 if size:
                     plan.append(("versions", job, size, "R2"))
                 if os.path.isdir(path):
-                    plan.append(
-                        ("versions", path, walk(path)[0], "WSL" if size else "ONLY")
-                    )
+                    lsize, _, rel = walk(path)
+                    last = "FOOT" if only_footage(path, rel, inbox) else "WSL"
+                    plan.append(("versions", path, lsize, last if size else "ONLY"))
                 taken.add(job)
     for job in jobs():
         if job in taken:
@@ -358,17 +379,7 @@ def plan_clean(r2, s, what, days, keep):
             limit = days if days is not None else s["FRAMES_DAYS"]
             if age >= limit and in_r2(r2, job, [f"frames/{r}" for r in frel]):
                 plan.append(("frames", fdir, fsize, "WSL"))
-    if "inbox" in what and os.path.isdir(INBOX):
-        limit = days if days is not None else s["INBOX_DAYS"]
-        for p in sorted(os.listdir(INBOX)):
-            path = os.path.join(INBOX, p)
-            if not os.path.isdir(path):
-                continue
-            size, newest, _ = walk(path)
-            st = os.stat(path)
-            newest = max(newest, st.st_mtime, st.st_ctime)
-            if (now - newest) / DAY >= limit:
-                plan.append(("inbox", path, size, "WSL"))
+    plan += old_inbox
     return plan
 
 
@@ -466,7 +477,7 @@ def main():
     ap.add_argument("--yes", action="store_true")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--in-r2", metavar="JOB")
-    ap.add_argument("--footage", action="store_true")
+    ap.add_argument("--footage", type=int, default=0)  # files of it on the Mac
     ap.add_argument("--restore", metavar="JOB")
     a = ap.parse_args()
     if not os.access(ENV_FILE, os.R_OK):
@@ -485,9 +496,11 @@ def main():
         if os.path.isdir(local):
             ok = in_r2(r2, job, walk(local)[2])
         else:
-            # the Mac's copy may hold the footage of a timeline: with the job gone here,
-            # that is its last copy
-            ok = any(k.startswith(job + "/") for k in r2) and not a.footage
+            ok = any(k.startswith(job + "/") for k in r2)
+        # the Mac's copy may hold the last footage of a timeline: the job is gone here, or
+        # came back from R2 without it
+        here = sum(map(footage, walk(local)[2])) if os.path.isdir(local) else 0
+        ok = ok and here >= a.footage
         sys.exit(0 if ok else 1)
     elif a.restore:
         job = a.restore

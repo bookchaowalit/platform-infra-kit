@@ -89,6 +89,11 @@ def probe(path):
         fmt.get("duration") or stream_seconds(v or a) or 0
     )
     info["duration"] = Fraction(str(dur)).limit_denominator(1_000_000)
+    if v is not None and not v.get("duration") and info.get("fps"):
+        # a length in thousandths (MKV): the whole frames it stands for
+        whole = round(info["duration"] * info["fps"]) / info["fps"]
+        if abs(whole - info["duration"]) <= Fraction(1, 500):
+            info["duration"] = whole
     # its sound on its own (a camera's sound can run past its last frame)
     adur = stream_seconds(a) or fmt.get("duration") or dur
     info["audio_duration"] = max(

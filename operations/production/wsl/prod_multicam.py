@@ -618,7 +618,8 @@ def multicam_timeline(proj, shots, cams, sound, offsets, size, fps, total_s, out
         f0, f1 = tl.frames(Fraction(a, FPS)), tl.frames(Fraction(b, FPS))
         t0 = Fraction(f0) / tl.fps
         tl.clip(cams[cam]["path"], t0 - lag, (f1 - f0) / tl.fps, at=t0, kind="video")
-    tl.clip(sound["path"], 0, total_s, at=0, track="A1", kind="audio")
+    tl.clip(sound["path"], 0, total_s, at=0, track="A1", kind="audio",
+            made=sound["path"].name == ".mix.wav")  # fmt: skip
     return tl.write()
 
 

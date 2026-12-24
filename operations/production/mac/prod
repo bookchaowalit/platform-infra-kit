@@ -720,7 +720,7 @@ HOOK
     mkdir -p "$LOCAL/$job"
     rm -f "$LOCAL/$job/.pulled"
     # asked before the copy: a job that ends while it is copied is not a whole one
-    whole=0; ssh "$HOST" "cd ~/art/renders/$job && { [ ! -e _job.log ] || [ -f _score.log ] || grep -q '^done in ' _job.log; }" && whole=1
+    whole=0; ssh "$HOST" "cd ~/art/renders/$job && { grep -q '^done in ' _job.log || [ -n \"\$(find _job.log -mtime +0)\" ]; }" 2>/dev/null && whole=1   # (jobs before 2026-12-20 do not say done)
     rsync -ah --progress "$HOST:art/renders/$job/" "$LOCAL/$job/" \
       || { echo "the pull of $job stopped: run prod pull $job again" >&2; exit 1; }
     if [ "$whole" = 1 ]; then touch "$LOCAL/$job/.pulled"   # handoff uses it as it is
@@ -766,7 +766,7 @@ HOOK
       v="$(list cube)"; [ -z "$v" ] || printf 'Colour look (LUT, .cube: Final Cut Pro, Premiere, Resolve) / โทนสี\n%s\n\n' "$v"
       v="$(list glb usdz stl fbx obj)"; [ -z "$v" ] || printf '3D\n%s\n\n' "$v"
       v="$(list txt md json)"; [ -z "$v" ] || printf 'Notes / บันทึก\n%s\n\n' "$v"
-      if [ -d "$dest/timeline" ] && [ -z "$(find "$dest/timeline/media" -not -path '*/media/made*' -type f -print -quit 2>/dev/null)" ]; then
+      if [ -d "$dest/timeline" ] && [ -z "$(find "$dest/timeline/media" -not -path '*/timeline/media/made/*' -type f -print -quit 2>/dev/null)" ]; then
         echo "Editable timeline / ไทม์ไลน์ที่แก้ต่อได้: timeline/ (the footage is not in this package)"
         echo "  The job was restored from R2, which keeps no footage. Point the editor at the"
         echo "  original clips (Relink / Locate)."
@@ -1440,9 +1440,8 @@ EOF
       found=0
       while IFS= read -r d; do
         j="${d#"$LOCAL"/}"
-        foot=""
-        [ -z "$(find "$d" -path '*/timeline/media/*' -not -path '*/timeline/media/made*' -type f -print -quit)" ] || foot=" --footage"
-        ssh -n "$HOST" "~/.local/bin/prod-storage --in-r2 $j$foot" || continue
+        foot="$(find "$d" -path '*/timeline/media/*' -not -path '*/timeline/media/made/*' -type f | wc -l | tr -d ' ')"
+        ssh -n "$HOST" "~/.local/bin/prod-storage --in-r2 $j --footage $foot" || continue
         found=1
         echo "  $(du -sh "$d" | cut -f1)  ${d/#"$HOME"/~}"
         if [ "$yes" = 1 ]; then

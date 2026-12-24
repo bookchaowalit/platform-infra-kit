@@ -420,7 +420,9 @@ def clip_timeline(f, t0, t1, base, out):
     tl = Timeline(base.name, rate, 1080, 1920, out, "fill")
     # ffmpeg starts at the first frame at or after the cut (its times are in thousandths)
     rate = Fraction(rate)
-    first = math.ceil(Fraction(f"{t0:.3f}") * rate - Fraction(1, 1000)) / rate
+    # (MKV and WebM round each frame's time to a thousandth, so a frame just before counts)
+    slack = rate / 2000 if pathlib.Path(f).suffix.lower() in (".mkv", ".webm") else 0
+    first = math.ceil(Fraction(f"{t0:.3f}") * rate - slack - Fraction(1, 1000)) / rate
     tl.clip(f, first, t1 - t0)
     return tl.write()
 
