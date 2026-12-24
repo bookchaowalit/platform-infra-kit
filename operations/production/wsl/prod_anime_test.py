@@ -284,6 +284,33 @@ class PictureTest(unittest.TestCase):
             cast = np.nonzero(got["hero cast"][..., 3] > 0.3)[1].mean()
             self.assertLess(cast, 155, how)  # the light is on the right
 
+    def test_a_thin_cel_casts_from_its_foot(self):
+        h = np.zeros((16, 16, 4), np.uint8)
+        h[2:14, 1:4] = (90, 60, 30, 255)
+        Image.fromarray(h).save(self.src / "h1.png")
+        text = "size: 64x64\ncels: {pole: {file: h1.png}}\nlooks: {day: {light: 90}}\nshots: {c01: {use: {pole: {at: [32, 40], cast: 1}}}}\n"
+        got = self.shot(text).frame(0)[0]
+        self.assertGreater(np.nonzero(got["pole cast"][..., 3] > 0.3)[0].max(), 42)
+
+    def test_a_see_through_shape_is_not_a_line(self):
+        h = np.zeros((64, 64, 4), np.uint8)
+        h[8:56, 8] = (0, 0, 0, 255)
+        h[24:40, 40:56] = (255, 0, 0, 102)
+        Image.fromarray(h).save(self.src / "h1.png")
+        text = 'cels: {hero: {file: h1.png, line: "#ffffff"}}\n'
+        self.shot(text)
+        x = np.asarray(Image.open(self.out / "cels/hero/0001.png"))
+        self.assertEqual(x[30, 48].tolist(), [255, 0, 0, 102])
+
+    def test_cut_numbers(self):
+        spec = pa.read_anime(
+            "cels: {hero: {file: h1.png}}\nshots: {c42: {}, intro: {}, c1: {}, d1: {}}\n",
+            self.src,
+        )
+        self.assertEqual(
+            [s["cut"] for s in spec["shots"].values()], ["42", "2", "1", "3"]
+        )
+
     def test_no_drawing_no_shadow(self):
         s = self.shot(ANIME.replace("hero: {}}}", 'hero: {sheet: "0", cast: 1}}}'))
         got, done = s.frame(0)

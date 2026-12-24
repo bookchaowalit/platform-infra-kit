@@ -323,13 +323,16 @@ def read_anime(text, src):
     out["looks"] = {k: read_look(v, f"looks.{k}") for k, v in looks.items()}
     shots = table(data.get("shots"), "shots") or {"c01": {}}
     out["shots"] = {k: read_shot(v, f"shots.{k}", out) for k, v in shots.items()}
-    cuts = [
-        (re.findall(r"[0-9]+", k) or [""])[-1][-4:] for k in shots
-    ]  # XDTS: a cut is a number
-    if "" in cuts or len(set(cuts)) < len(cuts):
-        cuts = [str(i) for i in range(1, len(shots) + 1)]
-    for v, cut in zip(out["shots"].values(), cuts):
-        v["cut"] = cut
+    taken = set()  # XDTS: a cut is a number, the shot's own when it has one
+    for k, v in out["shots"].items():
+        n = (re.findall(r"[0-9]+", k) or [""])[-1][-4:]
+        v["cut"] = n if n not in taken else ""
+        taken.add(n)
+    free = (
+        str(i) for i in range(1, 10000) if str(i) not in {t.lstrip("0") for t in taken}
+    )
+    for v in out["shots"].values():
+        v["cut"] = v["cut"] or next(free)
     return out
 
 
@@ -358,7 +361,7 @@ def first_anime(src):
     files.sort(
         key=lambda f: [
             int(x) if i % 2 else x
-            for i, x in enumerate(re.split(r"[ _-]*([0-9]+)", f.name))
+            for i, x in enumerate(re.split(r"[ _-]*(\d+)", f.name))
         ]
     )
     groups = {}
@@ -532,13 +535,12 @@ def split_lines(rgba):
         * np.clip((0.62 - lum) / 0.15, 0, 1)
         * (a > 0.02)
     )
-    soft = (a > 0) & (a <= 0.5)
+    solid = a > 0.5
     if (
-        soft.any() and not soft.all() and (a > 0.5).any()
-    ):  # an edge pixel belongs to what it is the edge of
-        near = distance_transform_edt(
-            a <= 0.5, return_distances=False, return_indices=True
-        )
+        solid.any() and not solid.all()
+    ):  # a soft edge pixel belongs to what it is the edge of
+        away, near = distance_transform_edt(~solid, return_indices=True)
+        soft = (a > 0) & (away > 0) & (away <= 3)
         ink[soft] = ink[near[0][soft], near[1][soft]]
     line = np.dstack([rgb, ink * a])
     flat = (ink < 0.05) & (a > 0.5)
@@ -893,10 +895,8 @@ def ground(pic, m, light):
     (its lowest point as it stands in the frame)."""
     import numpy as np
 
-    ys, xs = np.nonzero(pic[::4, ::4, 3] > 0.5)
-    feet = (
-        float((m[1, 0] * xs * 4 + m[1, 1] * ys * 4 + m[1, 2]).max()) if len(ys) else 0.0
-    )
+    ys, xs = np.nonzero(pic[..., 3] > 0.5)
+    feet = float((m[1, 0] * xs + m[1, 1] * ys + m[1, 2]).max()) if len(ys) else 0.0
     lean = -math.cos(math.radians(light)) * 0.9  # away from the light
     return (
         np.array(
