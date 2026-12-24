@@ -197,6 +197,31 @@ class SceneTest(unittest.TestCase):
         self.write(text.replace("s01: {lights: day,", "s01: {lights: day, seconds: 1,"))
         self.assertEqual(self.run_job("v004"), ["assets/hero", "shots/s01"])
 
+    def test_cloth_and_hair_go_with_the_way_through_a_shot(self):
+        def shot(seconds, **use):
+            use = {"asset": "flag", "at": [0, 0, 0], "turn": 0, "scale": 1, **use}
+            return {"seconds": seconds, "lights": "day", "use": {"flag": use}}
+
+        def ways(flag, **shots):
+            spec = {"fps": 24, "assets": {"flag": flag}, "shots": shots}
+            ps.carry(spec)
+            made = {n: a.get("carry") for n, a in spec["assets"].items()}
+            return made, [s["use"]["flag"]["asset"] for s in shots.values()]
+
+        flag = {"shape": "cloth", "hang": "left"}
+        go = {"to": [0, 2, 0]}
+        way = {"by": [0, 2, 0], "turn": 0, "frames": 48}
+        self.assertEqual(ways(flag, a=shot(2, **go)), ({"flag": way}, ["flag"]))
+        # at rest in one shot: that one keeps the name; the same way twice is one asset
+        turned = {"at": [1, 0, 0], "to": [-3, 0, 0], "turn": 90, "scale": 2}
+        self.assertEqual(
+            ways(flag, a=shot(2), b=shot(2, **go), c=shot(2, **turned)),
+            ({"flag": None, "flag_b": way}, ["flag", "flag_b", "flag_b"]),
+        )
+        self.assertEqual(ways(flag, a=shot(0, **go))[0], {"flag": None})  # a picture
+        for still in ({**flag, "hang": "flat"}, {"file": "a.glb"}):
+            self.assertEqual(ways(still, a=shot(2, **go))[0], {"flag": None})
+
     def test_a_cloth_over_an_asset_is_made_after_it_and_again_with_it(self):
         text = SCENE.replace(
             "  floor: {shape: floor}", "  floor: {shape: floor}\n  box: {shape: cube}"

@@ -255,7 +255,9 @@ def op_asset():
     if "cloth" in job or "hair" in job:
         import prod_sim_blend as sim
 
-        place = Matrix.Translation(-foot * size) @ Matrix.Scale(size, 4)
+        place = sim.Place(
+            Matrix.Translation(-foot * size) @ Matrix.Scale(size, 4), job.get("carry")
+        )
         if "cloth" in job:
             objs = sim.wear(objs, job["cloth"], place, job["frames"], job["fps"])
         if "hair" in job:
@@ -271,6 +273,7 @@ def op_asset():
                 rgba,
                 rig,
             )
+        place.close()
         for o in list(scene.collection.objects):  # the new ones, among the parts
             scene.collection.objects.unlink(o)
             if o.name not in parts.objects:
@@ -318,10 +321,12 @@ def op_cloth():
         o = bpy.data.objects.new("over", None)
         o.instance_type, o.instance_collection = "COLLECTION", want.collections[0]
         scene.collection.objects.link(o)
-        other = sim.over_time(job["frames"], lambda: sim.body(Matrix()))
+        other = sim.over_time(job["frames"], lambda: sim.body(sim.Place(Matrix())))
         bpy.data.objects.remove(o)
         bpy.data.libraries.remove(bpy.data.libraries[0])
-    o = sim.make_sheet(name, job, other, job["frames"], job["fps"])
+    place = sim.Place(Matrix(), job.get("carry"))
+    o = sim.make_sheet(name, job, other, job["frames"], job["fps"], place)
+    place.close()
     paint([o], job.get("color", [200, 200, 200]))
     parts = collect(f"{name}_parts", [o])
     scene.frame_end = job["frames"]
@@ -439,6 +444,8 @@ def gpu(scene):
 
 
 def place_parts(frames):
+    from prod_sim_blend import go
+
     link("lights", job["lights"], f"lights_{job['lights']}")
     for as_name, u in job["use"].items():
         o = link("assets", u["asset"], as_name)
@@ -446,13 +453,11 @@ def place_parts(frames):
         o.location, o.scale = u["at"], (u["scale"],) * 3
         o.rotation_euler = (0, 0, math.radians(u["turn"]))
         if frames > 1 and ("to" in u or "turn_to" in u):
-            for frame, at, turn in (
+            go(
+                o,
                 (1, u["at"], u["turn"]),
                 (frames, u.get("to", u["at"]), u.get("turn_to", u["turn"])),
-            ):
-                o.location, o.rotation_euler = at, (0, 0, math.radians(turn))
-                o.keyframe_insert("location", frame=frame)
-                o.keyframe_insert("rotation_euler", frame=frame)
+            )
 
 
 def place_camera(scene, frames):

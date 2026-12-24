@@ -42,8 +42,10 @@ that uses it (a still shows them hanging). As parts of their own or on a model:
 
 hang: left (a flag), top (a curtain), corners, or flat; stiff: 0 (silk) to 1 (canvas); wind in
 metres a second; settle: seconds it hangs before the shot (0 shows a sheet falling). hair also takes
-part, count, thick, lift (1 stands up, 0 lies down) and curl. They follow the model's own movement
-and the wind, not where a shot moves the model to.
+part, count, thick, lift (1 stands up, 0 lies down) and curl. They follow the model's own movement,
+the wind, and where a shot moves the model to (to, turn_to): each other way through a shot is worked
+out in an asset of its own, <asset>_<shot>. A cloth that lies on something (hang: flat, over) goes
+along with it as it is.
 
 motion moves a model that has a skeleton (prod ai rig gives it one) as a person did: a .bvh from
 prod ai mocap or any other place. The bones may have other names and lengths:
@@ -558,6 +560,52 @@ def as_long(a):
     return simulated(a) or "motion" in a
 
 
+def carried(a):
+    """Whether where a shot moves the asset to shows in its cloth or hair."""
+    return simulated(a) and a.get("hang") != "flat"
+
+
+def way_of(u, frames):
+    """How a shot moves an asset, from where it starts and as large as it is; None: it stays."""
+    turn = u.get("turn_to", u["turn"]) - u["turn"]
+    x, y, z = ((b - a) / u["scale"] for a, b in zip(u["at"], u.get("to", u["at"])))
+    a = math.radians(-u["turn"])
+    by = (x * math.cos(a) - y * math.sin(a), x * math.sin(a) + y * math.cos(a), z)
+    by = [round(v, 6) + 0.0 for v in by]
+    if frames == 1 or not (any(by) or turn):
+        return None
+    return {"by": by, "turn": turn, "frames": frames}
+
+
+def carry(spec):
+    """Cloth and hair move with the way a shot takes them: an asset of its own for each way. The
+    first keeps the asset's name when no shot has the asset at rest."""
+    assets, ways = spec["assets"], {}
+    for shot, s in spec["shots"].items():
+        for u in s["use"].values():
+            a = u["asset"]
+            if carried(assets[a]):
+                way = way_of(u, frames_of(s, spec["fps"]))
+                ways.setdefault(a, []).append((way, shot, u))
+    for name, uses in ways.items():
+        plain, made = assets[name], []
+        free = not any(way is None for way, _s, _u in uses)
+        free = free and not any(a.get("over") == name for a in assets.values())
+        for way, shot, u in uses:
+            if way is None:
+                continue
+            as_name = next((n for n, w in made if w == way), None)
+            if as_name is None:
+                as_name, i = name, 1
+                while as_name in assets and not (free and as_name == name):
+                    as_name = f"{name}_{shot}" + (f"_{i}" if i > 1 else "")
+                    i += 1
+                free = False
+                made.append((as_name, way))
+                assets[as_name] = {**plain, "carry": way}
+            u["asset"] = as_name
+
+
 def sim_frames(spec, name):
     """How many frames an asset's cloth, hair and motion last: the longest shot that has it."""
     part = f"assets/{name}"
@@ -927,6 +975,7 @@ def scene(src, out):
         spec["samples"] = int(env_num("SAMPLES", 64, 1, 4096, int))
     if not BLENDER.exists():
         fail(f"Blender is not at {BLENDER} (ai-setup)")
+    carry(spec)
     out.mkdir(parents=True, exist_ok=True)
     (out / "scene.yaml").write_text(text, encoding="utf-8")
     project = src.resolve().name

@@ -226,6 +226,10 @@ def cli(argv):
         os.environ.pop(k, None)
     past = history()
     code = fingerprint()
+    if "TMPDIR" not in os.environ:  # on the disk: /tmp is in memory, and small
+        disk = pathlib.Path.home() / ".cache/prod/tmp"
+        disk.mkdir(parents=True, exist_ok=True)
+        os.environ["TMPDIR"], tempfile.tempdir = str(disk), None
     base = pathlib.Path(tempfile.mkdtemp(prefix="prod-bench-"))
     bad, rows = 0, []
     try:

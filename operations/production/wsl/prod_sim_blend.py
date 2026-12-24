@@ -36,10 +36,55 @@ def triangles(mesh, faces=None):
     return flat.reshape(-1, 3)[np.isin(of, faces)]
 
 
+def go(o, *stops):
+    """Keys on where an object is and how it is turned: (frame, place, degrees) each."""
+    for frame, at, turn in stops:
+        o.location, o.rotation_euler = at, (0, 0, math.radians(turn))
+        o.keyframe_insert("location", frame=frame)
+        o.keyframe_insert("rotation_euler", frame=frame)
+
+
+class Place:
+    """How the parts stand in metres on the scene's frame: where the asset puts them, and on the
+    way a shot takes the asset (carry), from where it starts."""
+
+    def __init__(self, base, way=None):
+        self.base, self.root = base, None
+        if way:
+            self.root = bpy.data.objects.new("carry", None)
+            bpy.context.scene.collection.objects.link(self.root)
+            go(self.root, (1, (0, 0, 0), 0), (way["frames"], way["by"], way["turn"]))
+
+    def now(self):
+        if not self.root:
+            return self.base
+        bpy.context.view_layer.update()
+        return self.root.matrix_world @ self.base
+
+    def frames(self, count):
+        """now() on every frame; one when it stays."""
+        if not self.root:
+            return [self.base]
+        scene, got = bpy.context.scene, []
+        for f in range(1, count + 1):
+            scene.frame_set(f)
+            got.append(self.now().copy())
+        scene.frame_set(1)
+        return got
+
+    def close(self):
+        if self.root:
+            act = self.root.animation_data.action
+            bpy.data.objects.remove(self.root)
+            bpy.data.actions.remove(act)
+            self.root = None
+
+
 def body(place, skip=()):
     """What the scene shows on this frame as one body: (points in metres, triangles)."""
     bpy.context.view_layer.update()
     pts, tris, n = [], [], 0
+    place = place.now()
     for inst in bpy.context.evaluated_depsgraph_get().object_instances:
         o = inst.object
         by = inst.parent if inst.is_instance else None
@@ -170,7 +215,9 @@ def drape(cloth, faces, pins, other, spec, frames, fps):
         for x in made:
             bpy.data.objects.remove(x)
         bpy.data.scenes.remove(scene)
-    if not np.isfinite(out).all() or np.abs(out - cloth[0].mean(0)).max() > 1000:
+    middle = cloth.mean(1, keepdims=True)
+    middle = middle[np.minimum(np.arange(len(out)), len(middle) - 1)]
+    if not np.isfinite(out).all() or np.abs(out - middle).max() > 1000:
         raise SystemExit("the cloth flew apart: a lower wind, or a higher stiff")
     return out
 
@@ -214,20 +261,23 @@ def sheet(name, spec):
     return o, pts, faces, pins
 
 
-def finish(obj, frames, back):
+def finish(obj, frames, place):
     """frames in metres, put into obj's own space and played."""
-    m = np.array(back)
-    play(obj, frames @ m[:3, :3].T + m[:3, 3])
+    back = [np.array(m.inverted()) for m in place.frames(len(frames))]
+    back = np.stack(back * (1 if len(back) == len(frames) else len(frames)))
+    play(obj, frames @ back[:, :3, :3].transpose(0, 2, 1) + back[:, None, :3, 3])
 
 
-def make_sheet(name, spec, other, frames, fps):
+def make_sheet(name, spec, other, frames, fps, place):
     """The cloth asset, worked out. other: the body it falls over, or none."""
     o, pts, faces, pins = sheet(name, spec)
     if spec["hang"] == "flat" and len(other[1]):
         top = other[0][0][:, 2].max()
         middle = (other[0][0].min(0) + other[0][0].max(0)) / 2
         pts = pts + [middle[0], middle[1], top + 0.02 * max(spec["size"])]
-    finish(o, drape(pts[None], faces, pins, other, spec, frames, fps), Matrix())
+    ways = np.stack([np.array(m) for m in place.frames(frames)])
+    pts = pts @ ways[:, :3, :3].transpose(0, 2, 1) + ways[:, None, :3, 3]
+    finish(o, drape(pts, faces, pins, other, spec, frames, fps), place)
     return o
 
 
@@ -282,7 +332,7 @@ def wear(objs, spec, place, frames, fps):
 
     def look():
         e = o.evaluated_get(bpy.context.evaluated_depsgraph_get())
-        return points_of(e.data, place @ e.matrix_world), None
+        return points_of(e.data, place.now() @ e.matrix_world), None
 
     worn, _none = over_time(frames, look)
     if worn.shape[1] != len(o.data.vertices):
@@ -307,7 +357,7 @@ def wear(objs, spec, place, frames, fps):
     o.parent = None
     o.matrix_world = Matrix()
     o.animation_data_clear()
-    finish(o, out, place.inverted())
+    finish(o, out, place)
     return objs
 
 
@@ -351,7 +401,7 @@ def grow_hair(name, objs, spec, place, frames, fps, rgba, rig=None):
 
         def skin():
             e = o.evaluated_get(bpy.context.evaluated_depsgraph_get())
-            return points_of(e.data, place @ e.matrix_world), triangles(e.data)
+            return points_of(e.data, place.now() @ e.matrix_world), triangles(e.data)
 
         look = skin
         pts, tris = over_time(frames, look)
@@ -429,8 +479,8 @@ def grow_hair(name, objs, spec, place, frames, fps, rgba, rig=None):
     shader = next(x for x in m.node_tree.nodes if x.type == "BSDF_PRINCIPLED")
     shader.inputs["Base Color"].default_value = rgba
     shader.inputs["Roughness"].default_value = 0.45
-    size = place.to_scale()[0]
+    size = place.base.to_scale()[0]
     hair_nodes(o, spec["thick"] / size, m)
     me.materials.append(m)
-    finish(o, strands.reshape(f, s * k, 3), place.inverted())
+    finish(o, strands.reshape(f, s * k, 3), place)
     return o
