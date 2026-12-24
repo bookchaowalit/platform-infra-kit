@@ -55,6 +55,7 @@ from prod_3d import BLENDER, HERE, MODELS, env_num, fail
 VERSION = 1  # part of every key: raise it when the same input would give another result
 SHAPES = ("floor", "cube", "sphere")
 LOOKS = ("studio", "soft", "dramatic", "top", "neon", "outdoor")
+BESIDE = {".mtl", ".bin", ".png", ".jpg", ".jpeg", ".tga", ".tif", ".tiff", ".bmp", ".webp", ".exr", ".hdr", ".dds", ".usd", ".usda", ".usdc", ".abc"}  # fmt: skip
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
 TONES = ("exact", "film")
 TOP = {"size", "fps", "samples", "background", "tone", "assets", "lights", "shots"}
@@ -202,14 +203,14 @@ def read_shot(v, where, assets, lights):
     v = table(v, where, KEYS["shot"])
     out = {"seconds": number(v.get("seconds", 0), f"{where}.seconds", 0, 120)}
     out["lights"] = v.get("lights", next(iter(lights)))
-    if out["lights"] not in lights:
+    if not isinstance(out["lights"], str) or out["lights"] not in lights:
         fail(f"{where}: no lights {out['lights']!r} ({', '.join(lights)})")
     out["use"] = {}
     for name, x in table(v.get("use", {a: {} for a in assets}), f"{where}.use").items():
         at = f"{where}.use.{name}"
         x = table(x, at, KEYS["use"])
         asset = x.get("asset", name)
-        if asset not in assets:
+        if not isinstance(asset, str) or asset not in assets:
             fail(f"{at}: no asset {asset!r} ({', '.join(assets)})")
         p = {
             "asset": asset,
@@ -231,8 +232,22 @@ def read_shot(v, where, assets, lights):
 def read_scene(text, src):
     import yaml
 
+    class Loader(yaml.SafeLoader):
+        """Safe, and a name written twice is a mistake, not the last one wins."""
+
+        def construct_mapping(self, node, deep=False):
+            seen = set()
+            for k, _v in node.value:
+                if k.value in seen:
+                    fail(
+                        f"scene.yaml line {k.start_mark.line + 1}: {k.value} is there twice"
+                    )
+                if isinstance(k.value, str):
+                    seen.add(k.value)
+            return super().construct_mapping(node, deep)
+
     try:
-        data = yaml.safe_load(text)
+        data = yaml.load(text, Loader)  # noqa: S506 - a SafeLoader
     except yaml.YAMLError as e:
         fail(f"scene.yaml cannot be read: {e}")
     data = table(data, "scene.yaml", TOP)
@@ -317,6 +332,17 @@ def file_hash(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
+def model_hash(src, name):
+    """A model's content; one that can point at other files counts the pushed pictures and
+    materials too (which of them it uses is inside the model, sometimes compressed)."""
+    files = [src / name]
+    if files[0].suffix.lower() not in (".glb", ".stl", ".ply", ".usdz"):
+        files += sorted(
+            f for f in src.rglob("*") if f.is_file() and f.suffix.lower() in BESIDE
+        )
+    return [[f.relative_to(src).as_posix(), file_hash(f)] for f in files]
+
+
 def parts_of(shot):
     """The parts a shot is put together from."""
     return sorted(
@@ -330,7 +356,7 @@ def keys_of(spec, src, passes, usd):
     content), a shot from its settings and the keys of the parts it uses."""
     keys = {}
     for name, a in spec["assets"].items():
-        content = file_hash(src / a["file"]) if "file" in a else None
+        content = model_hash(src, a["file"]) if "file" in a else None
         keys[f"assets/{name}"] = key("asset", a, content, spec["fps"])
     for name, v in spec["lights"].items():
         keys[f"lights/{name}"] = key("lights", v)
@@ -377,10 +403,9 @@ def take(part, want, versions, out):
             to = out / f
             to.parent.mkdir(parents=True, exist_ok=True)
             to.unlink(missing_ok=True)
-            try:
-                os.link(folder / f, to)
-            except OSError:
-                shutil.copy2(folder / f, to)
+            shutil.copy2(
+                folder / f, to
+            )  # a copy: retouching one version leaves the other
         return {**old, "from": old.get("from") or folder.name}
     return None
 
@@ -477,7 +502,10 @@ def make_shot(name, shot, spec, boxes, out, passes, usd):
         if on:
             (out / d).mkdir(exist_ok=True)
     main = f"{name}.mp4" if frames > 1 else f"{name}.png"
-    (out / main).unlink(missing_ok=True)
+    for old in (f"{name}.mp4", f"{name}.png", f"exr/{name}.exr"):
+        (out / old).unlink(missing_ok=True)
+    for old in (out / "usd" / name, out / "exr" / name):
+        shutil.rmtree(old, ignore_errors=True)
     with tempfile.TemporaryDirectory() as tmp:
         made = blender({
             "op": "shot", "name": f"shots/{name}", "out": str(out.resolve()), "shot": name, "png": tmp,

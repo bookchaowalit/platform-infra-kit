@@ -1,7 +1,7 @@
 """The Blender side of prod_scene.py; prod_3d_blend.py runs it for an op named scene_*.
 
 asset   a model or a shape in a .blend of its own: one collection named like the asset, standing
-        on the floor at the origin
+        on the floor at the origin, that shows the parts as they came
 lights  a light set-up in a .blend of its own
 shot    a .blend that links those (relative paths), with the camera; rendered, and written as USD
 """
@@ -11,7 +11,7 @@ import os
 
 import __main__ as b  # prod_3d_blend.py, the script Blender runs
 import bpy
-from mathutils import Matrix, Vector
+from mathutils import Vector
 
 job = b.job
 
@@ -34,32 +34,53 @@ def save_blend(path):
     bpy.ops.wm.save_as_mainfile(filepath=fresh(path), compress=True)
 
 
+def make_way():
+    """No collection keeps a name an asset may want."""
+    for i, c in enumerate(list(bpy.data.collections)):
+        c.name = f"~{i}~{c.name}"[:60]
+
+
 def collect(name, objs):
-    """Every object into one new collection of that name (what a shot links)."""
-    for c in list(bpy.data.collections):
-        c.name = f"old_{c.name}"[:60]
+    """The objects in a new collection of that name, in the scene. They stay in the collections
+    they were in: an instance somewhere may show one of those."""
     coll = bpy.data.collections.new(name)
+    if coll.name != name:
+        raise SystemExit(f"the collection could not be called {name}")
     bpy.context.scene.collection.children.link(coll)
     for o in objs:
-        for c in list(o.users_collection):
-            c.objects.unlink(o)
         coll.objects.link(o)
-    for c in list(bpy.data.collections):
-        if c is not coll and not c.all_objects and c.name.startswith("old_"):
-            bpy.data.collections.remove(c)
+        if o.name in bpy.context.scene.collection.objects:
+            bpy.context.scene.collection.objects.unlink(o)
+    return coll
 
 
-def world_box(objs):
-    """The box round the meshes as they stand (bones and modifiers included)."""
+def world_box():
+    """The box round everything the scene shows (bones, modifiers and instances included)."""
     bpy.context.view_layer.update()
-    dg = bpy.context.evaluated_depsgraph_get()
     pts = []
-    for o in objs:
-        if o.type == "MESH":
-            e = o.evaluated_get(dg)
-            pts += [e.matrix_world @ Vector(c) for c in e.bound_box]
+    for inst in bpy.context.evaluated_depsgraph_get().object_instances:
+        if inst.object.type == "MESH":
+            pts += [inst.matrix_world @ Vector(c) for c in inst.object.bound_box]
+    if not pts:
+        raise SystemExit("there is no mesh in the model")
     lo = [min(p[i] for p in pts) for i in range(3)]
     hi = [max(p[i] for p in pts) for i in range(3)]
+    return lo, hi
+
+
+def moving_box(scene):
+    """The box round the model over its own animation."""
+    ends = [f for a in bpy.data.actions for f in a.frame_range]
+    first, last = (math.floor(min(ends)), math.ceil(max(ends))) if ends else (1, 1)
+    boxes = []
+    for k in range(25):
+        f = first + (last - first) * k // 24
+        if not k or f != scene.frame_current:
+            scene.frame_set(f)
+            boxes.append(world_box())
+    scene.frame_set(1)
+    lo = [min(b[0][i] for b in boxes) for i in range(3)]
+    hi = [max(b[1][i] for b in boxes) for i in range(3)]
     return lo, hi
 
 
@@ -99,52 +120,73 @@ def paint(objs, rgb):
 
 
 def open_model():
-    """The model's objects in an empty scene."""
+    """The model's objects in a scene of their own."""
     if not job["file"].lower().endswith(".blend"):
-        bpy.ops.wm.read_factory_settings(use_empty=True)
-        b.load(job["file"], bake=False)
+        b.load(job["file"], bake=False, fps=job["fps"])
         return
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    with bpy.data.libraries.load(job["file"], link=False) as (have, want):
-        want.objects = list(have.objects)
-    for o in want.objects:
-        if o is not None and o.type not in ("CAMERA", "LIGHT"):
-            bpy.context.scene.collection.objects.link(o)
+    bpy.ops.wm.open_mainfile(filepath=job["file"], load_ui=False, use_scripts=False)
+    scene = bpy.context.scene
+    if bpy.data.actions and scene.render.fps != job["fps"]:
+        raise SystemExit(
+            f"the model moves at {scene.render.fps} frames a second: set fps: {scene.render.fps} in scene.yaml"
+        )
+    for s in list(bpy.data.scenes):
+        if s != scene:
+            bpy.data.scenes.remove(s)
+    for o in list(scene.objects):
+        if o.type in ("CAMERA", "LIGHT"):  # the scene has its own
+            bpy.data.objects.remove(o)
 
 
 def op_asset():
+    """<name> holds one empty that shows <name>_parts at its size, its foot at the origin; the
+    parts themselves are in the file's scene as they came, to edit."""
+    name = job["asset"]
     if "shape" in job:
         shape(job["shape"], job["size"])
     else:
         open_model()
     scene = bpy.context.scene
     scene.render.fps = job["fps"]
-    objs = list(scene.objects)
-    if not any(o.type == "MESH" for o in objs):
-        raise SystemExit("there is no mesh in the model")
+    scene.frame_set(1)
+    make_way()
+    for c in list(bpy.data.collections):
+        c.use_fake_user = False
+    objs = list(bpy.context.view_layer.objects)
     if "color" in job:
-        paint(objs, job["color"])
-    lo, hi = world_box(objs)
+        paint(bpy.data.objects, job["color"])
+    lo, hi = world_box()
     size = job.get("scale", 1.0)
     if "height" in job:
         if hi[2] - lo[2] <= 1e-9:
             raise SystemExit("a flat model has no height: use scale")
         size = job["height"] / (hi[2] - lo[2])
     foot = Vector(((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2]))
-    if size != 1.0 or foot.length > 1e-6:
-        root = bpy.data.objects.new("root", None)
-        scene.collection.objects.link(root)
-        for o in objs:
-            if o.parent is None:  # moves with the root, its own animation untouched
-                o.parent = root
-                o.matrix_parent_inverse = Matrix.Identity(4)
-        root.location = -foot * size
-        root.scale = (size,) * 3
-        objs.append(root)
-        lo, hi = world_box(objs)
-    collect(job["asset"], objs)
+    lo, hi = moving_box(scene)
+    parts = collect(f"{name}_parts", objs)
+    for c in list(
+        scene.collection.children
+    ):  # each part is in the scene once, by <name>_parts
+        if c != parts:
+            c.use_fake_user = True
+            scene.collection.children.unlink(c)
+    root = bpy.data.objects.new(f"{name}_root", None)
+    root.instance_type, root.instance_collection = "COLLECTION", parts
+    root.scale, root.location = (size,) * 3, -foot * size
+    shown = bpy.data.collections.new(name)
+    if shown.name != name:
+        raise SystemExit(f"the collection could not be called {name}")
+    shown.objects.link(root)
+    shown.use_fake_user = (
+        True  # not in the file's own scene: the parts would show twice
+    )
     save_blend(job["out"])
-    b.done(box={"lo": lo, "hi": hi})
+    b.done(
+        box={
+            "lo": [(v - f) * size for v, f in zip(lo, foot)],
+            "hi": [(v - f) * size for v, f in zip(hi, foot)],
+        }
+    )
 
 
 DIM = {
@@ -266,7 +308,7 @@ def place_parts(frames):
 def place_camera(scene, frames):
     c = job["camera"]
     data = bpy.data.cameras.new("camera")
-    data.lens, data.clip_start, data.clip_end = c["lens"], 0.01, 5000
+    data.lens, data.clip_start, data.clip_end = c["lens"], 0.01, 1e6
     cam = bpy.data.objects.new("camera", data)
     scene.collection.objects.link(cam)
     scene.camera = cam

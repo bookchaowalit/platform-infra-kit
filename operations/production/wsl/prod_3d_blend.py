@@ -29,8 +29,10 @@ def done(**kw):
 # ---------- models in and out ----------
 
 
-def load(path, bake=True):
+def load(path, bake=True, fps=None):
     bpy.ops.wm.read_factory_settings(use_empty=True)
+    if fps:  # keys in seconds land on this rate's frames
+        bpy.context.scene.render.fps = fps
     ext = os.path.splitext(path)[1].lower()
     if ext in (".glb", ".gltf"):
         bpy.ops.import_scene.gltf(filepath=path)

@@ -988,6 +988,11 @@ def deliver_files(folder):
             sources.append(f)
         elif ext in FINAL_EXT or ext == ".html":
             finals.append(f)
+    # a USD scene goes with the textures beside it, wherever they are under its folder
+    usd = {f.parent for f in sources if f.suffix.lower() == ".usdc"}
+    beside = [f for f in finals if usd & set(f.parents)]
+    finals = [f for f in finals if f not in beside]
+    sources += beside
     # a page (a Webtoon reader, an AR page, a prototype) goes with the files it shows
     for page in [f for f in finals if f.suffix.lower() == ".html"]:
         text = page.read_text(encoding="utf-8", errors="replace")

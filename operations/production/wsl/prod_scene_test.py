@@ -116,6 +116,21 @@ class SceneTest(unittest.TestCase):
         self.assertEqual(self.run_job("v002"), ["lights/day", "shots/s01"])
         self.assertEqual((self.jobs / "v001/s01.png").read_text(), "retouched v001")
 
+    def test_a_kept_part_is_a_copy(self):
+        self.run_job("v001")
+        self.run_job("v002")
+        with open(self.jobs / "v002/s01.png", "a") as f:
+            f.write(" retouched")
+        self.assertEqual((self.jobs / "v001/s01.png").read_text(), "picture v001")
+
+    def test_a_texture_beside_an_obj_counts(self):
+        (self.src / "hero.obj").write_text("mtllib hero.mtl")
+        (self.src / "hero.mtl").write_text("red")
+        self.write(SCENE.replace("hero.glb", "hero.obj"))
+        self.run_job("v001")
+        (self.src / "hero.mtl").write_text("blue")
+        self.assertEqual(self.run_job("v002"), ["assets/hero", "shots/s01"])
+
     def test_force_and_other_settings_make_it_again(self):
         self.run_job("v001")
         self.assertEqual(len(self.run_job("v002", FORCE="1")), 6)
@@ -140,6 +155,9 @@ class SceneTest(unittest.TestCase):
         self.fails(SCENE.replace("height: 1.8", "height: yes"), "a number")
         self.fails("assets: [1]", "name: value")
         self.fails("a: [", "cannot be read")
+        self.fails(SCENE.replace("s02:", "s01:"), "s01 is there twice")
+        self.fails(SCENE.replace("lights: day", "lights: [day]"), "no lights")
+        self.fails(SCENE.replace("hero: {}", "hero: {asset: [hero]}"), "no asset")
 
     def test_the_camera_has_every_model_in_the_frame(self):
         spec = ps.read_scene(SCENE, self.src)
