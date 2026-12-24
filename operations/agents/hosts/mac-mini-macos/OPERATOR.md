@@ -491,12 +491,14 @@ Claude Code here also runs hook `~/.claude/hooks/session_hooks.py` (hub `infra/s
   Off: `DEPLOY_GATE=off`. The health check after a deploy finds the same systems (also inside
   `bash -lc` and with `--cwd`) and names how to roll each one back.
 - WSL runs the AI jobs below (owner decision 2026-12-24); they go on while this Mac is off, and the Mac never
-  takes one over. Here you open Claude or OpenBot to follow them: each job's session is in Claude (Remote
-  Control, name `WSL · ...`; switch file `~/.config/agent-remote-sessions/on` on WSL), and changes of the
+  takes one over. Here you open Claude or OpenBot to follow them: a task or fix job runs as a session in
+  Claude (Remote Control, name `WSL · ...`; switch file `~/.config/agent-remote-sessions/on` on WSL); reviews have none,
+  and a session that cannot start falls back to `claude -p`, seen in the log only. Changes of the
   owner's `agent:claude` tasks go to the OpenBot channel `Empire Tasks` (WSL `openbot-mirror.timer`, every
   10 minutes, read only; roadmap tasks are not shown there). This Mac sends WSL the branches worked on here
   every minute (`com.bookchaowalit.agent-writers`, log `~/Library/Logs/agent-writers.log`; install with
-  `agent_automerge.py --install-writers`), so WSL does not merge under your hands.
+  `agent_automerge.py --install-writers`), so WSL leaves those alone (work begun since
+  the last report is not seen yet).
 - Pull requests an agent left open are merged by a WSL timer (`agent_automerge.py`,
   `agent-automerge.timer`, hourly; log `ssh wsl journalctl --user -u agent-automerge`; install there with
   `agent_automerge.py --install-schedule`): only personal repos, as soon as it is ready (no
@@ -511,10 +513,10 @@ Claude Code here also runs hook `~/.claude/hooks/session_hooks.py` (hub `infra/s
   a JavaScript package with no page, server, Storybook or nested package, both before and after the PR.
   A website with no design-floor check at all is built on WSL instead (one a run; npm projects with a
   `package-lock.json`): the base and the PR are each installed (`npm ci --ignore-scripts`, which may download),
-  then built and served in a bubblewrap sandbox (writes only in its own folder, cannot read keys or the home folder,
+  then built and served in a bubblewrap sandbox (keeps writes to its own folder, cannot read keys or the home folder,
   no network out). Chrome takes the whole page at 390 and 1440 px of
   the home page, the pages the PR adds, changes or removes as Next.js `app/`/`pages/` routes, and links of the
-  home page, up to 8 in all; it reaches nothing outside the sandbox. The same AI looks
+  home page, up to 8 in all; it is in the sandbox's network only. The same AI looks
   at before and after. A build that fails there, a PR that changes more than 6 such pages, or one that changes a page
   that cannot be pictured (an address with `[id]`, a loading or error screen) is held. Known limits: a page of
   another framework is seen only if the home page links to it.
