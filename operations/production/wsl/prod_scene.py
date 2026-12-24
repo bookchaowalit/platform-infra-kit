@@ -593,7 +593,9 @@ def keys_of(spec, src, passes, usd):
     look = [spec[k] for k in ("size", "fps", "samples", "background", "tone")]
     for name, s in spec["shots"].items():
         used = {p: keys[p] for p in parts_of(s, spec["assets"])}
-        keys[f"shots/{name}"] = key("shot", s, look, passes, usd, used)
+        # shots made before parts carried their own name in the file mixed these two up
+        taken = ["named"] if f"lights_{s['lights']}" in s["use"] else []
+        keys[f"shots/{name}"] = key("shot", s, look, passes, usd, used, *taken)
     return keys
 
 

@@ -48,7 +48,7 @@ def moves_alone(objs, frames):
     """Whether something moves that no skeleton moves."""
     loose = [o for o in objs if not rig_of(o)]
     seen = {}
-    for f in sorted({1, frames, *range(1, frames + 1, max(1, frames // 12))}):
+    for f in range(1, frames + 1) if loose else ():
         bpy.context.scene.frame_set(f)
         for o in loose:
             now = points(o)

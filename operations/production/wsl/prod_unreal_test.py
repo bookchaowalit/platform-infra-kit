@@ -156,10 +156,30 @@ class ImportTest(unittest.TestCase):
         ours.actor_has_tag.return_value = True
         theirs.actor_has_tag.return_value = False
         editor.get_all_level_actors.return_value = [ours, theirs]
+        seq = mock.MagicMock()
+        gone = []
+
+        def binding(name):
+            b = mock.MagicMock()
+            b.get_display_name.return_value = name
+            b.remove.side_effect = lambda: gone.append(name)
+            return b
+
+        seq.get_bindings.return_value = [
+            binding(n) for n in ("prod cape", "my light", "prod cape (cache)")
+        ]
+        seq.find_tracks_by_type.return_value = ["cut"]
+        load = unreal.EditorAssetLibrary.load_asset.side_effect
+        unreal.EditorAssetLibrary.load_asset.side_effect = lambda p: (
+            seq if p == sequence else load(p)
+        )
         run(unreal)
+        self.assertEqual(gone, ["prod cape (cache)", "prod cape"])
+        seq.remove_track.assert_called_once_with("cut")
+        seq.set_playback_end.assert_called_once_with(48)
         editor.new_level.assert_not_called()
         editor.destroy_actor.assert_called_once_with(ours)
-        unreal.EditorAssetLibrary.delete_asset.assert_called_once_with(sequence)
+        unreal.EditorAssetLibrary.delete_asset.assert_not_called()
         unreal.MaterialEditingLibrary.delete_all_material_expressions.assert_called_once()
         self.assertTrue(all(t.replace_existing is True for t in tasks))
 

@@ -18,7 +18,8 @@ KINDS = {
     "skeletal": ("SK", "SkeletalMesh"),
     "cache": ("GC", "GeometryCache"),
 }
-OURS = "prod"  # the tag of every actor this script puts in a level
+OURS = "prod"  # the tag of every actor this script puts in a level, and its name in a sequence
+BODY = " (cache)"
 
 
 def main():
@@ -172,6 +173,37 @@ def spot(unreal, v):
     return unreal.Rotator(roll=v[0], pitch=v[1], yaw=v[2])
 
 
+def sequence(unreal, name, folder):
+    """The shot's sequence, without what an earlier run put in it. It is never deleted: what
+    refers to it, in the person's own levels too, would lose it."""
+    store = unreal.EditorAssetLibrary
+    if not store.does_asset_exist(f"{folder}/{name}"):
+        return unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+            name, folder, unreal.LevelSequence, unreal.LevelSequenceFactoryNew()
+        )
+    seq = store.load_asset(f"{folder}/{name}")
+    ours = [
+        b
+        for b in seq.get_bindings()
+        if str(b.get_display_name()).startswith(f"{OURS} ")
+    ]
+    # a component goes before the actor it is part of
+    for b in sorted(ours, key=lambda b: not str(b.get_display_name()).endswith(BODY)):
+        b.remove()
+    find = getattr(seq, "find_tracks_by_type", None) or seq.find_master_tracks_by_type
+    drop = getattr(seq, "remove_track", None) or seq.remove_master_track
+    for cut in find(unreal.MovieSceneCameraCutTrack):
+        drop(cut)
+    return seq
+
+
+def bind(seq, thing, name):
+    """The thing in the sequence, named so that the next run knows it as ours."""
+    bound = seq.add_possessable(thing)
+    bound.set_display_name(f"{OURS} {name}")
+    return bound
+
+
 def build(unreal, data, name, shot, made, home):
     level = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
@@ -183,16 +215,7 @@ def build(unreal, data, name, shot, made, home):
                 actors.destroy_actor(a)
     elif not level.new_level(where):
         raise RuntimeError(f"prod: the level {where} could not be made")
-    old = f"{home}/Sequences/{name}"
-    store = unreal.EditorAssetLibrary
-    if store.does_asset_exist(old) and not store.delete_asset(old):
-        raise RuntimeError(f"prod: {old} could not be replaced: is it open?")
-    seq = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
-        name,
-        f"{home}/Sequences",
-        unreal.LevelSequence,
-        unreal.LevelSequenceFactoryNew(),
-    )
+    seq = sequence(unreal, name, f"{home}/Sequences")
     n = shot["frames"]
     seq.set_display_rate(unreal.FrameRate(data["fps"], 1))
     seq.set_playback_start(0)
@@ -225,7 +248,7 @@ def build(unreal, data, name, shot, made, home):
         a.set_actor_label(as_name)
         a.set_editor_property("tags", [OURS])
         a.set_actor_scale3d(unreal.Vector(u["scale"], u["scale"], u["scale"]))
-        bound = seq.add_possessable(a)
+        bound = bind(seq, a, as_name)
         travel(unreal, bound, u, n)
         if got["moves"] is not None:
             part = bound.add_track(
@@ -236,8 +259,10 @@ def build(unreal, data, name, shot, made, home):
             how.set_editor_property("animation", got["moves"])
             part.set_editor_property("params", how)
         elif data["assets"][u["asset"]]["kind"] == "cache":
-            body = seq.add_possessable(
-                a.get_component_by_class(unreal.GeometryCacheComponent)
+            body = bind(
+                seq,
+                a.get_component_by_class(unreal.GeometryCacheComponent),
+                as_name + BODY,
             )
             part = body.add_track(unreal.MovieSceneGeometryCacheTrack).add_section()
             part.set_range(0, n)
@@ -261,7 +286,7 @@ def build(unreal, data, name, shot, made, home):
     sharp = lens.get_editor_property("focus_settings")
     sharp.set_editor_property("focus_method", unreal.CameraFocusMethod.DISABLE)
     lens.set_editor_property("focus_settings", sharp)
-    bound = seq.add_possessable(cam)
+    bound = bind(seq, cam, "camera")
     travel(unreal, bound, {**c, "scale": 1}, n)
     add = getattr(seq, "add_track", None) or seq.add_master_track
     cut = add(unreal.MovieSceneCameraCutTrack).add_section()

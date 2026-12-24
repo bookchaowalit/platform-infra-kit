@@ -22,6 +22,7 @@ Pose: MediaPipe BlazePose in the OpenCV model zoo (Apache 2.0).
 """
 
 import hashlib
+import json
 import math
 import os
 import pathlib
@@ -70,9 +71,10 @@ def model(which):
             data = r.read()
         if hashlib.sha256(data).hexdigest() != want:
             fail(f"{name} did not come as expected: try again later")
-        part = path.with_suffix(".part")
-        part.write_bytes(data)
-        part.replace(path)
+        # a name of its own: two first runs may fetch at the same time
+        with tempfile.NamedTemporaryFile(dir=MODELS, suffix=".part", delete=False) as f:
+            f.write(data)
+        os.replace(f.name, path)
     return ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
 
 
@@ -420,22 +422,41 @@ def places(bones, turns, root):
 # ---------- videos in and out ----------
 
 
+def picture_stream(streams):
+    """Which video stream to read: the one players show, not a cover picture."""
+    real = [
+        s for s in streams if not s.get("disposition", {}).get("attached_pic")
+    ] or streams
+    return next((s for s in real if s.get("disposition", {}).get("default")), real[0])
+
+
 def read_video(path, start, seconds):
     """(frames as BGR pictures one after the other, width, height, fps), upright, 1280 at most."""
     import cv2
 
-    info = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate",
-                           "-of", "csv=p=0", str(path)], capture_output=True, text=True, check=False).stdout  # fmt: skip
+    info = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries",
+                           "stream=index,avg_frame_rate:stream_disposition=default,attached_pic", "-of", "json", str(path)],
+                          capture_output=True, text=True, check=False).stdout  # fmt: skip
     try:
-        a, _slash, b = info.strip().strip(",").partition("/")
+        stream = picture_stream(json.loads(info)["streams"])
+        a, _slash, b = stream["avg_frame_rate"].partition("/")
         fps = float(a) / float(b or 1)
-    except (ValueError, ZeroDivisionError):
+    except (ValueError, ZeroDivisionError, KeyError, IndexError):
         fail(f"{path.name} cannot be read as a video")
     fps = min(60.0, max(5.0, fps))
     with tempfile.TemporaryDirectory() as tmp:
         first = pathlib.Path(tmp, "one.png")
         fit = "scale='min(1280,iw)':'min(1280,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
-        cut = ["-ss", str(start), "-t", str(seconds), "-i", str(path)]
+        cut = [
+            "-ss",
+            str(start),
+            "-t",
+            str(seconds),
+            "-i",
+            str(path),
+            "-map",
+            f"0:{stream['index']}",
+        ]
         subprocess.run(
             [
                 "ffmpeg",

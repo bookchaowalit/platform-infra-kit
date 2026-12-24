@@ -134,5 +134,16 @@ class MocapTest(unittest.TestCase):
         self.assertLess(np.abs(out[0] - turns[11]).max(), 1e-3)
 
 
+@unittest.skipUnless(HAVE, "numpy is not installed")
+class StreamTest(unittest.TestCase):
+    def test_the_stream_players_show_is_read(self):
+        cover = {"index": 0, "disposition": {"default": 1, "attached_pic": 1}}
+        side = {"index": 1, "disposition": {"default": 0, "attached_pic": 0}}
+        main = {"index": 2, "disposition": {"default": 1, "attached_pic": 0}}
+        self.assertIs(pm.picture_stream([cover, side, main]), main)
+        self.assertIs(pm.picture_stream([cover, side]), side)
+        self.assertIs(pm.picture_stream([side]), side)
+
+
 if __name__ == "__main__":
     unittest.main()

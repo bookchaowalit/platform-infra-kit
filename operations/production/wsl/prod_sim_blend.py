@@ -59,19 +59,24 @@ def body(place, skip=()):
 
 def over_time(frames, look):
     """look() on every frame, once only when nothing changes."""
-    scene, got = bpy.context.scene, []
-    for f in range(1, frames + 1):
-        scene.frame_set(f)
-        got.append(look())
+    scene = bpy.context.scene
     scene.frame_set(1)
-    first = got[0]
-    if any(len(x[0]) != len(first[0]) for x in got):
-        raise SystemExit(
-            "the model's points change in number as it moves: cloth and hair need the same ones"
-        )
-    if all(np.allclose(x[0], first[0], atol=1e-6) for x in got):
+    first, faces = look()
+    got = [
+        first
+    ]  # a frame like the first is the first again, not a copy: models are large
+    for f in range(2, frames + 1):
+        scene.frame_set(f)
+        now = look()[0]
+        if len(now) != len(first):
+            raise SystemExit(
+                "the model's points change in number as it moves: cloth and hair need the same ones"
+            )
+        got.append(first if np.allclose(now, first, atol=1e-6) else now)
+    scene.frame_set(1)
+    if all(x is first for x in got):
         got = got[:1]
-    return np.stack([x[0] for x in got]), first[1]
+    return np.stack(got), faces
 
 
 def play(obj, frames, start=1):

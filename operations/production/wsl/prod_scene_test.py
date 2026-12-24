@@ -284,6 +284,23 @@ shots:
         self.assertNotEqual(one["assets/hero"], two["assets/hero"])
         self.assertNotEqual(one["shots/s01"], two["shots/s01"])
 
+    def test_a_shot_made_before_parts_had_names_is_made_again(self):
+        def shot(alias):
+            text = self.TEXT.replace("MOTION", "a.bvh")
+            spec = ps.read_scene(
+                text.replace("use: {hero: {}}", f"use: {{{alias}: {{asset: hero}}}}"),
+                self.src,
+            )
+            asked = []
+            with mock.patch.object(
+                ps, "key", side_effect=lambda *a: asked.append(a) or "k"
+            ):
+                ps.keys_of(spec, self.src, "0", False)
+            return next(a for a in asked if a[0] == "shot")
+
+        self.assertEqual(shot("lights_default")[-1], "named")
+        self.assertNotEqual(shot("hero")[-1], "named")
+
     def test_projects_have_folders_of_their_own_in_unreal(self):
         self.assertEqual(ps.unreal_name("acme_2"), "acme_2")
         names = {ps.unreal_name(n) for n in ("a-b", "a_b", "a.b", "A_b", "งาน", "ฉาก")}
