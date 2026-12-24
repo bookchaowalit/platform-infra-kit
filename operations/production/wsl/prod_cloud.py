@@ -12,6 +12,10 @@ Money: every call prints its price estimate (from fal's price list) before it is
 sent, and is written to ~/.local/state/prod/cloud.tsv (time, job, model, estimate,
 request id). CLOUD_MAX=2 (US dollars) per job: a job whose estimates add up to more
 stops before that call is sent; raise it for one job, e.g. CLOUD_MAX=5.
+
+The central AI Gateway decides whether paid work may run at all (prod_route.py): fal must be
+switched on there, and each call's model and price must pass. The job must also say that its files
+may leave this machine: PRIVACY=internal or PRIVACY=public. No answer means no call.
 """
 
 import datetime as dt
@@ -29,6 +33,8 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+
+import prod_route
 
 KEY_FILE = pathlib.Path(
     os.environ.get("FAL_KEY_FILE", "~/.config/prod/fal.env")  # tests use another file
@@ -86,6 +92,13 @@ def max_usd():
     return value
 
 
+def ready():
+    """Stop now, before a slow step, when a paid call could not be made at the end of it."""
+    fal_key()
+    max_usd()
+    prod_route.PaidGate("fal")
+
+
 def _share():
     """prod-share's R2 helpers (rclone_env, rclone, presign), loaded from its script."""
     loader = importlib.machinery.SourceFileLoader("prod_share", str(SHARE))
@@ -97,12 +110,20 @@ def _share():
 
 
 class Cloud:
-    """with Cloud() as c: url = c.upload(path); out = c.run(model, args, usd, what)."""
+    """with Cloud() as c:
+    c.approve(model, usd, what)      # before the first file goes out
+    url = c.upload(path)
+    out = c.run(model, args, usd, what)
+    """
 
     def __init__(self):
         self.key = fal_key()
         self.max = max_usd()
+        self.gate = prod_route.PaidGate("fal")  # before any file is uploaded
         self.spent = 0.0
+        self.approved = (
+            None  # (model, usd, variant, units), cost: the call that may be sent next
+        )
         self.job = os.environ.get("PROD_JOB", "") or os.environ.get("JOB_NAME", "")
         self.prefix = f"_cloud/{secrets.token_hex(8)}"
         self.share = None
@@ -122,7 +143,10 @@ class Cloud:
             print(f"cloud: about ${self.spent:.2f} for this job", flush=True)
 
     def upload(self, path):
-        """A link to a copy of path that fal can read for one hour."""
+        """A link to a copy of path that fal can read for one hour. Only for a call that was
+        approved: a no must keep the files here."""
+        if self.approved is None:
+            sys.exit("cloud: a file was to be uploaded before its call was approved")
         path = pathlib.Path(path)
         if self.share is None:
             self.share = _share()
@@ -172,8 +196,14 @@ class Cloud:
             )
         print(f"cloud: {what}, about ${usd:.2f} in all", flush=True)
 
-    def run(self, model, args, usd, what):
-        """Send one request to a fal model and wait for its result (a dict)."""
+    def approve(self, model, usd, what, variant=None, units=None):
+        """Stop when the job's limit or the AI Gateway says no to this call; else the price to
+        count for it. Asked once: run() with the same model and price uses this answer.
+        variant: which of the model's prices, when the gateway lists several.
+        units: the seconds or pictures of this call; needed for a price by the second or picture."""
+        key = (model, usd, variant, units)
+        if self.approved and self.approved[0] == key:
+            return self.approved[1]
         if self.spent + usd > self.max + 1e-9:
             sys.exit(
                 f"cloud: {what} would cost about ${usd:.2f}; with ${self.spent:.2f}"
@@ -181,6 +211,14 @@ class Cloud:
                 f" Run it again with CLOUD_MAX={suggest(self.max, self.spent + usd):g}"
                 " if that is fine"
             )
+        cost = self.gate.check(model, usd, self.max - self.spent, variant, units)
+        self.approved = (key, cost)
+        return cost
+
+    def run(self, model, args, usd, what, variant=None, units=None):
+        """Send one request to a fal model and wait for its result (a dict)."""
+        usd = self.approve(model, usd, what, variant, units)
+        self.approved = None
         print(f"cloud: {model} for {what}, about ${usd:.2f}", flush=True)
         sent = self._call("POST", f"{QUEUE}/{model}", args)
         rid = sent.get("request_id", "?")

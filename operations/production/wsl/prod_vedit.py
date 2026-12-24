@@ -520,6 +520,8 @@ def draw_cloud(frames, masks, fps, scene, tmp, log):
                 sh,
                 pix="gray",
             )
+            what = f"frames {s}-{e - 1} ({nf} sent)"
+            cloud.approve(VOID, each, what)
             args = {
                 "video_url": cloud.upload(vid),
                 "quad_mask_video_url": cloud.upload(msk),
@@ -529,7 +531,7 @@ def draw_cloud(frames, masks, fps, scene, tmp, log):
                 "enable_pass2_refinement": pass2,
                 "seed": env_int("SEED", 42),
             }
-            res = cloud.run(VOID, args, each, f"frames {s}-{e - 1} ({nf} sent)")
+            res = cloud.run(VOID, args, each, what)
             got = read_exact(
                 cloud.fetch(file_url(res, "video"), tmp / f"void{i}.mp4"), w, h
             )
