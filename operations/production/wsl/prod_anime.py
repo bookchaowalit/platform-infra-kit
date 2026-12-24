@@ -33,7 +33,15 @@ opacity/opacity_to, depth, blur, flip, mode: normal|add|multiply, cel or effect 
 is not the part's own), with: <layer> (moves with that layer), sheet (drawing*frames, 0 = none,
 it repeats), wave (pixels it sways in the wind; wave_from: bottom|top is the end that holds still),
 sway (degrees it swings; sway_seconds: 3), hold (frames a wave or swing holds: 2),
-cast (0-1: a shadow on the ground behind its feet, away from the light).
+cast (0-1: a shadow on the ground behind its feet, away from the light), talk: true (a mouth: drawing 1
+shut, the last one wide open, by the loudness of the shot's sound), blink: true (shut eyes: shown now
+and then).
+
+A shot's sound: voice.wav (a pushed sound file; sound_at: 0.5 starts it later) goes into its video, and
+the shot is as long as the sound when it has no seconds. A face that has no drawings for it: a cel
+{shape: mouth, width: 60, skin: "#f3d3bf"} (three drawings) or {shape: eyelid, width: 80, ...} (one)
+covers what is there with skin and draws the mouth or the shut eye (line: its lines, inside: the
+mouth); lay it on the face with: {with: hero, at: [x, y]}.
 
 Without an anime.yaml the pushed pictures are stacked (full ones at the back, cut-out ones in
 front) in a 4 s shot with a slow push-in, and the anime.yaml that says so is written.
@@ -65,23 +73,26 @@ from concurrent.futures import ThreadPoolExecutor
 import prod_scene as ps
 from prod_3d import fail
 from prod_scene import colour, number, table
+import itertools
 
-VERSION = 1  # part of every key: raise it when the same input would give another result
+VERSION = 2  # part of every key: raise it when the same input would give another result
 PICTURES = {".png", ".webp", ".jpg", ".jpeg", ".tif", ".tiff"}
 EFFECTS = ("rain", "snow", "petals", "dust", "speedlines")
 MODES = ("normal", "add", "multiply")
+SHAPES = {"mouth": 3, "eyelid": 1}  # how many drawings each has
+SOUNDS = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".aif", ".aiff"}
 EASES = ("soft", "linear", "in", "out")
 TOP = {"size", "fps", "background", "cels", "effects", "looks", "shots"}
 KEYS = {
-    "cel": {"file", "files", "height", "width", "scale", "fill", "colors", "near", "line", "shade", "pivot"},
+    "cel": {"file", "files", "height", "width", "scale", "fill", "colors", "near", "line", "shade", "pivot", "shape", "skin", "inside"},
     "effect": {"kind", "amount", "speed", "size", "color", "angle", "seed", "loop"},
     "look": {"preset", "light", "shadow", "rim", "rim_color", "tint", "brightness", "contrast", "saturation",
              "bloom", "vignette"},
     "camera": {"at", "to", "zoom", "zoom_to", "shake", "ease"},
-    "shot": {"seconds", "look", "camera", "use"},
+    "shot": {"seconds", "look", "camera", "use", "sound", "sound_at"},
     "use": {"cel", "effect", "at", "to", "turn", "turn_to", "scale", "scale_to", "opacity", "opacity_to", "depth",
             "blur", "flip", "mode", "with", "sheet", "wave", "wave_from", "sway", "sway_seconds", "hold", "ease",
-            "cast"},
+            "cast", "talk", "blink"},
 }  # fmt: skip
 LOOK = {"light": 120, "shadow": "#8f86b8", "rim": 0.0, "rim_color": "#ffffff", "tint": "#ffffff", "brightness": 1.0,
         "contrast": 1.0, "saturation": 1.0, "bloom": 0.15, "vignette": 0.0}  # fmt: skip
@@ -106,8 +117,12 @@ def pair(v, where, lo, hi):
 
 def read_cel(v, where, src):
     v = table(v, where, KEYS["cel"])
-    if ("file" in v) == ("files" in v):
-        fail(f"{where}: give file or files (one of them)")
+    if len({"file", "files", "shape"} & set(v)) != 1:
+        fail(f"{where}: give file, files or shape (one of them)")
+    if "shape" in v:
+        return read_shape(v, where)
+    if bad := {"skin", "inside"} & set(v):
+        fail(f"{where}: {', '.join(sorted(bad))} is for a shape")
     files = [v["file"]] if "file" in v else v["files"]
     if not isinstance(files, list) or not files:
         fail(f"{where}.files: a list of pictures [a.png, b.png]")
@@ -144,6 +159,28 @@ def read_cel(v, where, src):
     out["shade"] = number(v.get("shade", 0), f"{where}.shade", 0, 1)
     out["pivot"] = pair(v.get("pivot", [0.5, 0.5]), f"{where}.pivot", -5, 5)
     return out
+
+
+def read_shape(v, where):
+    if not isinstance(v["shape"], str) or v["shape"] not in SHAPES:
+        fail(f"{where}.shape: {', '.join(SHAPES)}")
+    if bad := set(v) - {"shape", "width", "skin", "line", "inside", "shade", "pivot"}:
+        fail(f"{where}: {', '.join(sorted(bad))} is not for a shape")
+    return {
+        "shape": v["shape"],
+        "files": [],
+        "width": number(v.get("width", 60), f"{where}.width", 2, 2000),
+        "skin": colour(v.get("skin", "#f3d3bf"), f"{where}.skin"),
+        "line": colour(v.get("line", "#4a2a2a"), f"{where}.line"),
+        "inside": colour(v.get("inside", "#8c2f3a"), f"{where}.inside"),
+        "colors": [],
+        "shade": number(v.get("shade", 0), f"{where}.shade", 0, 1),
+        "pivot": pair(v.get("pivot", [0.5, 0.5]), f"{where}.pivot", -5, 5),
+    }
+
+
+def drawings_of(cel):
+    return SHAPES[cel["shape"]] if "shape" in cel else len(cel["files"])
 
 
 def read_effect(v, where):
@@ -196,6 +233,12 @@ def read_sheet(text, where, drawings):
     return out
 
 
+def read_switch(v, k, where):
+    if not isinstance(v.get(k, False), bool):
+        fail(f"{where}.{k}: true or false")
+    return v.get(k, False)
+
+
 def read_use(name, v, where, spec):
     v = table(v, where, KEYS["use"])
     size = spec["size"]
@@ -211,7 +254,7 @@ def read_use(name, v, where, spec):
         fail(
             f"{where}: no {what} {part!r} ({', '.join([*spec['cels'], *spec['effects']])})"
         )
-    drawings = len(spec["cels"][part]["files"]) if kind == "cel" else 1
+    drawings = drawings_of(spec["cels"][part]) if kind == "cel" else 1
     out = {
         "part": f"{kind}s/{part}",
         "at": pair(
@@ -241,11 +284,16 @@ def read_use(name, v, where, spec):
         out[k] = v.get(k, d)
         if out[k] not in allowed:
             fail(f"{where}.{k}: {', '.join(allowed)}")
-    if not isinstance(v.get("flip", False), bool):
-        fail(f"{where}.flip: true or false")
-    out["flip"] = v.get("flip", False)
-    if kind == "effect" and (bad := {"with", "wave", "sway", "sheet", "cast"} & set(v)):
+    out["flip"] = read_switch(v, "flip", where)
+    if kind == "effect" and (
+        bad := {"with", "wave", "sway", "sheet", "cast", "talk", "blink"} & set(v)
+    ):
         fail(f"{where}: {', '.join(sorted(bad))} is for a cel")
+    how = [k for k in ("talk", "blink") if read_switch(v, k, where)]
+    if len(how) + ("sheet" in v) > 1:
+        fail(f"{where}: one of sheet, talk and blink")
+    for k in how:
+        out[k] = True
     if "with" in v:
         if "depth" in v:
             fail(f"{where}: a layer with another one has that one's depth")
@@ -253,10 +301,25 @@ def read_use(name, v, where, spec):
     return out
 
 
-def read_shot(v, where, spec):
+def read_shot(v, where, spec, src):
     v = table(v, where, KEYS["shot"])
     size = spec["size"]
     out = {"seconds": number(v.get("seconds", 0), f"{where}.seconds", 0, 120)}
+    if "sound" in v:
+        f = str(v["sound"])
+        if (
+            pathlib.PurePath(f).name != f
+            or pathlib.PurePath(f).suffix.lower() not in SOUNDS
+        ):
+            fail(f"{where}.sound: the name of a pushed sound file, not {f!r}")
+        if not (src / f).is_file():
+            fail(f"{where}: {f} is not in the project (prod push it)")
+        if "seconds" in v and not out["seconds"]:
+            fail(f"{where}: a picture has no sound")
+        out["sound"] = f
+        out["sound_at"] = number(v.get("sound_at", 0), f"{where}.sound_at", 0, 120)
+    elif "sound_at" in v:
+        fail(f"{where}: sound_at needs sound")
     out["look"] = v.get("look", next(iter(spec["looks"])))
     if not isinstance(out["look"], str) or out["look"] not in spec["looks"]:
         fail(f"{where}: no look {out['look']!r} ({', '.join(spec['looks'])})")
@@ -288,6 +351,8 @@ def read_shot(v, where, spec):
     out["use"] = [[n, read_use(n, x, f"{where}.use.{n}", spec)] for n, x in use.items()]
     layers = dict(out["use"])
     for n, u in layers.items():
+        if "talk" in u and "sound" not in out:
+            fail(f"{where}.use.{n}: talk needs a sound in the shot")
         seen, up = {n}, u.get("with")
         while up is not None:
             if (
@@ -322,7 +387,7 @@ def read_anime(text, src):
     looks = table(data.get("looks"), "looks") or {"day": {}}
     out["looks"] = {k: read_look(v, f"looks.{k}") for k, v in looks.items()}
     shots = table(data.get("shots"), "shots") or {"c01": {}}
-    out["shots"] = {k: read_shot(v, f"shots.{k}", out) for k, v in shots.items()}
+    out["shots"] = {k: read_shot(v, f"shots.{k}", out, src) for k, v in shots.items()}
     taken = set()  # XDTS: a cut is a number, the shot's own when it has one
     for k, v in out["shots"].items():
         n = (re.findall(r"[0-9]+", k) or [""])[-1][-4:]
@@ -419,7 +484,13 @@ def keys_of(spec, src, layers):
     for n, s in spec["shots"].items():
         used = {p: keys[p] for p in parts_of(s)}
         keys[f"shots/{n}"] = ps.key(
-            "cut", VERSION, s, frame, spec["background"], layers, used
+            "cut",
+            VERSION,
+            s,
+            frame,
+            spec["background"],
+            layers,
+            used,
         )
     return keys
 
@@ -450,6 +521,113 @@ def drawing(sheet, frame):
             return d
         f -= n
     return 0
+
+
+def loudness(path, fps, frames, late=0.0):
+    """How loud the sound is on each frame, 0 to 1; it starts `late` seconds into the shot."""
+    import numpy as np
+
+    long = frames / fps - late
+    if long <= 0:
+        return np.zeros(frames)
+    # both channels as they are: a voice out of phase would cancel itself in one
+    raw = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-t", f"{long:.6f}", "-i", str(path), "-map", "0:a:0",
+                          "-ac", "2", "-ar", "16000", "-f", "f32le", "-"], check=True, capture_output=True).stdout  # fmt: skip
+    x = (np.frombuffer(raw, np.float32).reshape(-1, 2) ** 2).mean(1)
+    cuts = [max(0, round((i / fps - late) * 16000)) for i in range(frames + 1)]
+    rms = np.sqrt(
+        [
+            x[a:b].mean() if b > a and len(x) > a else 0.0
+            for a, b in itertools.pairwise(cuts)
+        ]
+    )
+    if rms.max() < 1e-3:  # silence: the mouth stays shut
+        return np.zeros(frames)
+    top = np.percentile(
+        rms[rms > rms.max() * 0.1], 90
+    )  # of the speech, not of the pauses
+    return np.clip(rms / top, 0, 1)
+
+
+def talk_sheet(loud, drawings, hold):
+    """The sheet of a mouth: drawing 1 when it is quiet, the last one when it is loudest."""
+    out = []
+    for f in range(0, len(loud), hold):
+        some = loud[f : f + hold]
+        level = float(max(some))
+        d = (
+            1
+            if level < 0.12
+            else min(drawings, 2 + int((level - 0.12) / 0.88 * (drawings - 1)))
+        )
+        for (
+            x
+        ) in some:  # a drawing is held within the voice, not over the silence beside it
+            now = d if x >= 0.02 else 1
+            if out and out[-1][0] == now:
+                out[-1][1] += 1
+            else:
+                out.append([now, 1])
+    return out
+
+
+def blink_sheet(name, drawings, frames, fps):
+    """Nothing, and now and then the eyes shut: half shut drawings first when there are any. When
+    and how long is the same for every eye of that name, however many drawings it has."""
+    import random
+
+    rng = random.Random(name)  # noqa: S311 - the same blinks every run
+    long, out, f = max(3, round(fps * 7 / 24)), [], 0
+    while f < frames:
+        wait = round(rng.uniform(*((1.2, 4.0) if out else (0.5, 2.0))) * fps)
+        near = [
+            min(i + 1, long - i) / ((long + 1) // 2) for i in range(long)
+        ]  # 1: shut
+        row = [
+            min(drawings, 1 + int(x * drawings)) if drawings > 1 else int(x > 0.4)
+            for x in near
+        ]
+        for d in [0] * wait + row:
+            if out and out[-1][0] == d:
+                out[-1][1] += 1
+            else:
+                out.append([d, 1])
+        f += wait + long
+    return out
+
+
+def hear(spec, src):
+    """The sounds' part of the spec: how long a shot is, and the sheets of mouths and eyes."""
+    from prod_audiofx import duration
+
+    for name, s in spec["shots"].items():
+        fps = spec["fps"]
+        if "sound" in s:
+            path = src / s["sound"]
+            s["sound_key"] = ps.file_hash(path)
+            if not s["seconds"]:
+                long = duration(path) + s["sound_at"]
+                if not 0 < long <= 120:
+                    fail(
+                        f"shots.{name}: {s['sound']} is {long:.0f} s; a shot is at most 120 s: give seconds"
+                    )
+                s["seconds"] = math.ceil(long * fps) / fps
+        frames, loud = ps.frames_of(s, fps), None
+        for n, u in s["use"]:
+            _kind, part = u["part"].split("/")
+            if "talk" in u:
+                if loud is None:
+                    loud = loudness(path, fps, frames, s["sound_at"])
+                u["sheet"] = talk_sheet(
+                    loud, drawings_of(spec["cels"][part]), u["hold"]
+                )
+            elif "blink" in u:  # both eyes of one face at the same time
+                u["sheet"] = blink_sheet(
+                    f"{name} {u.get('with', n)}",
+                    drawings_of(spec["cels"][part]),
+                    frames,
+                    fps,
+                )
 
 
 def write_sheets(out, name, shot, frames, fps):
@@ -577,12 +755,97 @@ def swap_colours(rgba, swaps, near):
     return out
 
 
+def draw_shape(cel):
+    """The drawings of a mouth or a shut eye on a patch of skin."""
+    import cv2
+    import numpy as np
+
+    w = max(64, min(1600, round(cel["width"] * 4)))
+    h = round(w * (0.8 if cel["shape"] == "mouth" else 0.75))
+    big = 2
+    W, H = w * big, h * big
+    y, x = np.mgrid[0:H, 0:W].astype(np.float32)
+    r = np.sqrt(((x - W / 2) / (W / 2)) ** 2 + ((y - H / 2) / (H / 2)) ** 2)
+    skin = np.dstack(
+        [
+            np.full((H, W, 3), np.float32(cel["skin"]) / 255),
+            np.clip((1 - r) / 0.18, 0, 1),
+        ]
+    )
+    line, inside = np.float32(cel["line"]) / 255, np.float32(cel["inside"]) / 255
+    out = []
+
+    def lay(pic, mask, rgb):
+        m = mask.astype(np.float32)[..., None] / 255
+        pic[..., :3] = pic[..., :3] * (1 - m) + rgb * m
+
+    def arc(size, a, b, at, wide):
+        m = np.zeros((H, W), np.uint8)
+        cv2.ellipse(m, (W // 2, round(H * at)), (round(W * size[0]), round(H * size[1])), 0, a, b, 255,
+                    max(1, round(W * wide)), cv2.LINE_AA)  # fmt: skip
+        return m
+
+    if cel["shape"] == "eyelid":
+        pic = skin.copy()
+        lay(pic, arc((0.36, 0.16), 15, 165, 0.42, 0.035), line)
+        for side in (-1, 1):  # the lashes' ends
+            m = np.zeros((H, W), np.uint8)
+            a = (round(W * (0.5 + side * 0.345)), round(H * 0.46))
+            cv2.line(
+                m,
+                a,
+                (a[0] + side * round(W * 0.06), a[1] - round(H * 0.02)),
+                255,
+                max(1, round(W * 0.035)),
+                cv2.LINE_AA,
+            )
+            lay(pic, m, line)
+        lay(pic, arc((0.32, 0.12), 200, 340, 0.36, 0.012) // 2, line)
+        out.append(pic)
+    else:
+        pic = skin.copy()
+        lay(pic, arc((0.24, 0.07), 20, 160, 0.46, 0.018), line)
+        out.append(pic)
+        for wide, tall in ((0.16, 0.09), (0.19, 0.19)):
+            pic, at, thick = skin.copy(), 0.40 + tall * 0.55, 0.016
+            hole = arc((wide, tall), 0, 360, at, 0.01)
+            cv2.ellipse(
+                hole,
+                (W // 2, round(H * at)),
+                (round(W * wide), round(H * tall)),
+                0,
+                0,
+                360,
+                255,
+                -1,
+                cv2.LINE_AA,
+            )
+            lay(pic, hole, inside)
+            tongue = np.zeros((H, W), np.uint8)
+            cv2.ellipse(tongue, (W // 2, round(H * (at + tall * 0.75))), (round(W * wide * 0.7), round(H * tall * 0.5)), 0, 0, 360,
+                        255, -1, cv2.LINE_AA)  # fmt: skip
+            lay(
+                pic,
+                np.minimum(tongue, hole),
+                inside * 0.45 + np.float32([0.95, 0.55, 0.55]) * 0.55,
+            )
+            lay(pic, arc((wide, tall), 0, 360, at, thick), line)
+            out.append(pic)
+    return [cv2.resize(x, (w, h), interpolation=cv2.INTER_AREA) for x in out]
+
+
 def make_cel(name, cel, src, out):
     import numpy as np
 
     folder = out / "cels" / name
     shutil.rmtree(folder, ignore_errors=True)
     files, size = [], None
+    shapes = draw_shape(cel) if "shape" in cel else []
+    for i, pic in enumerate(shapes, 1):
+        write_picture(folder / f"{i:04d}.png", pic)
+        files.append(f"cels/{name}/{i:04d}.png")
+    if shapes:
+        return files, {"source": cel["shape"], "drawings": len(shapes)}
     for i, f in enumerate(cel["files"], 1):
         pic = read_picture(src / f)
         if max(pic.shape) > 16000:
@@ -773,7 +1036,7 @@ class Cel:
         import cv2
 
         self.pics = []
-        for i in range(1, len(cel["files"]) + 1):
+        for i in range(1, drawings_of(cel) + 1):
             p = read_picture(folder / f"{i:04d}.png")
             p[..., :3] *= p[..., 3:]
             self.pics.append(p)
@@ -823,23 +1086,22 @@ def camera(cam, t, sec, depth, size):
     return turn_about(w - (w + (cx - w) * f) * z, h - (h + (cy - h) * f) * z, 0, z, z)
 
 
+def wind(y, u, sec):
+    """How far the wind pushes a cel, in canvas pixels, at y (0 its top, 1 its bottom)."""
+    import numpy as np
+
+    far = np.clip(1 - y if u["wave_from"] == "bottom" else y, 0, 1) ** 1.6
+    slow, quick = 2 * math.pi * sec / 2.4 - 3.2 * far, 2 * math.pi * sec / 1.1 + 5 * far
+    return u["wave"] * far * (np.sin(slow) + 0.35 * np.sin(quick))
+
+
 def waved(pic, u, sec, px):
     """The drawing bent by the wind: more the farther from the end that holds still."""
     import cv2
     import numpy as np
 
     h, w = pic.shape[:2]
-    y = np.linspace(0, 1, h, dtype=np.float32)
-    far = (1 - y if u["wave_from"] == "bottom" else y) ** 1.6
-    shift = (
-        u["wave"]
-        * px
-        * far
-        * (
-            np.sin(2 * math.pi * (sec / 2.4) - 3.2 * far)
-            + 0.35 * np.sin(2 * math.pi * sec / 1.1 + 5 * far)
-        )
-    )
+    shift = wind(np.linspace(0, 1, h, dtype=np.float32), u, sec) * px
     xs = np.arange(w, dtype=np.float32)[None] - shift.astype(np.float32)[:, None]
     ys = np.repeat(np.arange(h, dtype=np.float32)[:, None], w, 1)
     return cv2.remap(
@@ -940,6 +1202,10 @@ def stack(under, pic, mode):
     return under * (1 - a) + pic[..., :3]
 
 
+def faded(u):
+    return min(u["opacity"], u.get("opacity_to", 1)) < 1
+
+
 class Shot:
     def __init__(self, shot, spec, out, frames):
         self.shot, self.spec, self.frames, self.size = shot, spec, frames, spec["size"]
@@ -972,10 +1238,16 @@ class Shot:
         m = pose(u, cel, ease(t, u["ease"]), held)
         if up := u.get("with"):
             carried, depth = self.place(up, f)
-            rest = pose(
-                self.layers[up], self.parts[up], 0, 0
-            )  # `at` was given for that pose
-            return carried @ np.linalg.inv(rest) @ m, depth
+            on, under = self.layers[up], self.parts[up]
+            rest = np.linalg.inv(pose(on, under, 0, 0))  # `at` was given for that pose
+            if on["wave"]:
+                y = (rest @ [*between(u, "at", ease(t, u["ease"])), 1])[1]
+                y /= max(1, under.pics[0].shape[0] - 1)  # as waved() counts its rows
+                late = f // on["hold"] * on["hold"] / self.spec["fps"]
+                carried = carried @ turn_about(
+                    float(wind(np.float64(y), on, late)) * under.px, 0, 0, 1, 1
+                )
+            return carried @ rest @ m, depth
         return m, u["depth"]
 
     @property
@@ -989,7 +1261,7 @@ class Shot:
             if u["cast"]:
                 out.append((f"{name} cast", "multiply"))
             out.append((name, u["mode"]))
-            if getattr(self.parts[name], "shade", 0):
+            if getattr(self.parts[name], "shade", 0) and not faded(u):
                 out.append((f"{name} shadow", "multiply"))
                 if self.look["rim"]:
                     out.append((f"{name} light", "normal"))
@@ -1049,9 +1321,17 @@ class Shot:
                 flat = cv2.GaussianBlur(flat, (0, 0), h / 270) * u["cast"]
                 got[f"{name} cast"] = painted(flat, self.look["shadow"])
             if part.shade:
-                got[f"{name} shadow"], got[f"{name} light"] = lit(
-                    got[name], part.shade, self.look, self.size
-                )
+                shadow, light = lit(got[name], part.shade, self.look, self.size)
+                if faded(u):
+                    a, rgb = (
+                        got[name][..., 3:],
+                        stack(got[name][..., :3], shadow, "multiply"),
+                    )
+                    got[name] = np.dstack(
+                        [np.minimum(stack(rgb, light, "normal"), a), a]
+                    )
+                else:
+                    got[f"{name} shadow"], got[f"{name} light"] = shadow, light
         seen = np.float32(between(u, "opacity", moved))
         for k, pic in got.items():
             got[k] = (
@@ -1178,7 +1458,7 @@ def write_psd(path, size, layers, merged):
         f.write(struct.pack(">H", 0) + merged.transpose(2, 0, 1).tobytes())
 
 
-def make_shot(name, shot, spec, out, layers):
+def make_shot(name, shot, spec, out, layers, src):
     import numpy as np
     from PIL import Image
 
@@ -1222,7 +1502,30 @@ def make_shot(name, shot, spec, out, layers):
             v.add(done if n is None else got[n])
     for v in videos.values():
         v.close()
+    if "sound" in shot:
+        add_sound(out / main, [shot], src, spec["fps"])
     return files, {"frames": frames}
+
+
+def add_sound(video, shots, src, fps):
+    """The shots' sounds into their video, encoded once; silence where a shot has none."""
+    part = video.with_suffix(".part.mp4")
+    given, how = [], []
+    for i, shot in enumerate(shots):
+        seconds = ps.frames_of(shot, fps) / fps
+        if "sound" in shot:
+            given += ["-i", src / shot["sound"]]
+            late = f"adelay={round(shot['sound_at'] * 1000)}:all=1,"
+        else:
+            given += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
+            late = ""
+        how.append(f"[{i + 1}:a:0]aresample=48000,aformat=channel_layouts=stereo,{late}apad,"
+                   f"atrim=0:{seconds:.6f},asetpts=PTS-STARTPTS[a{i}]")  # fmt: skip
+    row = "".join(f"[a{i}]" for i in range(len(shots)))
+    how.append(f"{row}concat=n={len(shots)}:v=0:a=1[a]")
+    ps.ffmpeg("-i", video, *given, "-filter_complex", ";".join(how), "-map", "0:v", "-map", "[a]", "-c:v", "copy",
+              "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", part)  # fmt: skip
+    part.replace(video)
 
 
 def anime(src, out):
@@ -1244,12 +1547,14 @@ def anime(src, out):
     (out / "anime.yaml").write_text(text, encoding="utf-8")
     with tempfile.TemporaryDirectory() as tmp:
         # a copy: a push while this runs must not end up under the key of what was there before
-        for f in {f for c in spec["cels"].values() for f in c["files"]}:
+        sounds = {s["sound"] for s in spec["shots"].values() if "sound" in s}
+        for f in {f for c in spec["cels"].values() for f in c["files"]} | sounds:
             shutil.copyfile(src / f, pathlib.Path(tmp, f))
         build(spec, pathlib.Path(tmp), out, project, layers)
 
 
 def build(spec, src, out, project, layers):
+    hear(spec, src)
     job = ps.Register(out, "anime", project, spec, keys_of(spec, src, layers), parts_of)
     t0 = time.time()
 
@@ -1272,10 +1577,14 @@ def build(spec, src, out, project, layers):
     for n in spec["looks"]:
         job.part(f"looks/{n}", lambda n=n: look(n))
     for n, s in spec["shots"].items():
-        job.part(f"shots/{n}", lambda n=n, s=s: make_shot(n, s, spec, out, layers))
+        job.part(f"shots/{n}", lambda n=n, s=s: make_shot(n, s, spec, out, layers, src))
     moving = [n for n in spec["shots"] if job.parts[f"shots/{n}"]["frames"] > 1]
     if len(moving) > 1:
-        ps.join(moving, spec, out, f"{project}_anime")
+        voiced = any("sound" in spec["shots"][n] for n in moving)
+        ps.join(moving, spec, out, f"{project}_anime", mute=voiced)
+        if voiced:
+            shots = [spec["shots"][n] for n in moving]
+            add_sound(out / f"{project}_anime.mp4", shots, src, spec["fps"])
     counts = f"{len(spec['cels'])} cels, {len(spec['effects'])} effects, {len(spec['looks'])} looks, {len(spec['shots'])} shots"
     job.finish(counts, t0, [
         "To change a part: edit anime.yaml, or paint on cels/<name>/0001.png, push it to the project",

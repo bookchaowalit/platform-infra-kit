@@ -622,7 +622,7 @@ class Register:
         print(total, flush=True)
 
 
-def join(shots, spec, out, title):
+def join(shots, spec, out, title, mute=False):
     """The moving shots one after the other, as a video and as a timeline."""
     from prod_timeline import Timeline, enabled, safely
 
@@ -631,7 +631,7 @@ def join(shots, spec, out, title):
         for n in shots:
             os.symlink((out / f"{n}.mp4").resolve(), pathlib.Path(tmp, f"{n}.mp4"))
         lst.write_text("".join(f"file '{n}.mp4'\n" for n in shots), encoding="utf-8")
-        ffmpeg("-f", "concat", "-safe", 0, "-i", lst, "-c", "copy", "-movflags", "+faststart",
+        ffmpeg("-f", "concat", "-safe", 0, "-i", lst, "-c", "copy", *(["-an"] if mute else []), "-movflags", "+faststart",
                out / f"{title}.mp4")  # fmt: skip
 
     def go():

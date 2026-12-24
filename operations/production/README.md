@@ -1261,13 +1261,31 @@ shots:
 - `layers/<shot>/` has each layer as the camera sees it, transparent, for After Effects, Final Cut
   Pro or DaVinci Resolve. A character's shadow (`_shadow`), the shadow on the ground (`_cast`) and
   the rim of light (`_light`) are layers of their own: set the two shadows to Multiply.
-  (With `opacity` under 1 a character's shadow also darkens what shows through it.)
-  `00_background.png` goes under them all, `looks/<name>.cube` is the colour. Glow and vignette are only in the finished video.
+  (With `opacity` under 1 a character's shadow is in the character's own layer.)
+  The background (number 0) goes under them all, `looks/<name>.cube` is the colour. Glow and vignette are only in the finished video.
 - `sheets/` is the time sheet as a table and as XDTS; `psd/` the middle frame in layers.
 - `anime.json` is the register, as in `prod ai scene`: a part whose inputs did not change is taken
   from an earlier version of the job.
-- Not made: new poses, acting or lip movement. A new pose is a new drawing; `wave` and `sway` only
-  bend and swing the one there is.
+- A shot with `sound: voice.wav` is as long as the sound and has it in the video. A layer with
+  `talk: true` moves with its loudness (drawing 1 shut, the last one wide open), one with
+  `blink: true` shows now and then. Without such drawings the tool draws them:
+
+  ```yaml
+  cels:
+    mouth: {shape: mouth, width: 60, skin: "#f3d3bf"}     # skin: the face's colour there
+    lid:   {shape: eyelid, width: 80, skin: "#f3d3bf"}
+  shots:
+    c01:
+      sound: voice.wav
+      use:
+        hero:  {at: [960, 620], wave: 6}
+        mouth: {with: hero, at: [955, 430], talk: true}
+        eye-l: {cel: lid, with: hero, at: [920, 380], blink: true}
+        eye-r: {cel: lid, with: hero, at: [990, 380], blink: true}
+  ```
+
+- Not made: new poses, acting, or mouth shapes that follow the words (the mouth opens with the
+  loudness). A new pose is a new drawing; `wave` and `sway` only bend and swing the one there is.
 
 ### Pre-production: brief, storyboard, shot list
 
