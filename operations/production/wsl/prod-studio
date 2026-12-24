@@ -87,6 +87,7 @@ def load_module(name, path):
 
 pp = load_module("prod_post", os.environ.get("PROD_POST_BIN", f"{BIN}/prod-post"))
 mcp = load_module("prod_mcp", os.environ.get("PROD_MCP_BIN", f"{BIN}/prod-mcp"))
+PRESENCE_DIR = os.environ.get("PROD_PRESENCE_DIR", os.path.expanduser("~/.local/share/prod"))
 Fail = pp.Fail
 
 
@@ -747,6 +748,7 @@ th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vert
 tr:last-child td{border-bottom:0}th{font-size:14px;color:var(--ink2);font-weight:500;white-space:nowrap}
 .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 td:not(.t){white-space:nowrap}td.t{min-width:200px;max-width:420px;overflow-wrap:anywhere}
+.long{white-space:normal;overflow-wrap:anywhere;min-width:240px}
 button,.btn{font:inherit;border:1px solid var(--btn);border-radius:8px;padding:9px 16px;min-height:44px;
 cursor:pointer;background:var(--btn);color:#fff;text-decoration:none;display:inline-block}
 .quiet{background:transparent;color:var(--ink);border-color:var(--line)}
@@ -775,7 +777,7 @@ details{margin-top:12px}summary{cursor:pointer;min-height:44px;display:flex;alig
 svg{display:block;width:100%;height:auto}svg text{fill:var(--ink2);font-size:12px}
 .key{display:flex;gap:18px;margin-bottom:6px}.key i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px}
 .inline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.inline select{width:auto;max-width:100%}label.inline{min-width:0;max-width:100%}
-@media(max-width:600px){.tile b{font-size:22px}main{padding-top:16px}.tiles{grid-template-columns:1fr 1fr}
+@media(max-width:600px){nav{margin:0 -7px}nav a{padding:12px 7px}.long{min-width:0}.tile b{font-size:22px}main{padding-top:16px}.tiles{grid-template-columns:1fr 1fr}
 .plot{overflow-x:auto;direction:rtl}.plot svg{width:920px;direction:ltr}
 .stack thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .stack,.stack tbody,.stack tr,.stack td{display:block}.stack tr{padding:12px 14px;border-bottom:1px solid var(--line)}
@@ -785,7 +787,8 @@ svg{display:block;width:100%;height:auto}svg text{fill:var(--ink2);font-size:12p
 .stack .inline{justify-content:flex-end}}
 """
 
-NAV = (("/", "ภาพรวม"), ("/posts", "โพสต์"), ("/ads", "โฆษณา"), ("/sales", "ยอดขาย"))
+NAV = (("/", "ภาพรวม"), ("/posts", "โพสต์"), ("/ads", "โฆษณา"), ("/sales", "ยอดขาย"),
+       ("/presence", "โปรไฟล์"))
 
 
 def esc(v):
@@ -1297,7 +1300,52 @@ def sales_page(q):
     return page("/sales", "ยอดขาย", "".join(body), period_tools("/sales", days))
 
 
-PAGES = {"/": overview, "/posts": posts_page, "/posts/new": new_post, "/ads": ads_page,
+def presence_page(q):
+    """Read only: what each profile has, what is missing and where that can come from."""
+    try:
+        if PRESENCE_DIR not in sys.path:
+            sys.path.insert(0, PRESENCE_DIR)
+        import prod_presence as pr
+    except ImportError:
+        return page("/presence", "โปรไฟล์", "<div class='note err'>ยังไม่ได้ติดตั้งตัวตรวจโปรไฟล์ พิมพ์ "
+                    "<code>prod update</code> ในเทอร์มินัลของ Mac</div>")
+    data = pr.load()
+    rows = pr.audits(data)
+    one = next((r for r in rows if r["profile"] == q.get("p")), None)
+
+    def score(r):
+        text = "ยังไม่ได้ตรวจ" if r["score"] is None else f"{r['score']}%"
+        return text + (" <small>ผลเก่าเกิน 90 วัน</small>" if r["stale"] else "")
+
+    def brand(r):
+        return esc(data["brands"].get(r["brand"], {}).get("title") or r["brand"])
+
+    def long(text):
+        return f"<div class='long'>{text}</div>"
+
+    if not one:
+        out = [(f"<a href='/presence?p={esc(r['profile'])}'>{esc(r['title'])}</a>", brand(r), score(r),
+                f"{r['seen']}/{r['of']}", long(esc(pr.labels(r, r["missing"])) or "–")) for r in rows]
+        return page("/presence", "โปรไฟล์",
+                    "<p class='dim'>คะแนนคิดเฉพาะรายการที่ตรวจแล้ว รายการที่ยังไม่ได้ดูไม่ถือว่าขาด</p>"
+                    + table((("โปรไฟล์", False), ("แบรนด์", False), ("คะแนน", True), ("ตรวจแล้ว", True),
+                             ("สิ่งที่ขาด", False)), out, "ยังไม่มีโปรไฟล์ในทะเบียน"))
+    states = {"have": "มีแล้ว", "missing": "<b>ขาด</b>", "skip": "ไม่ใช้", "unknown": "ยังไม่ได้ตรวจ"}
+    items = [(esc(i["label"]), states[i["state"]], long(esc(short(i["note"], 200)) or "–"), i["at"][:10] or "–")
+             for i in one["items"]]
+    body = [f"<p class='dim'>{brand(one)} · คะแนน {score(one)} · ตรวจแล้ว {one['seen']}/{one['of']}"
+            + (f" · {link(one['url'], 'เปิดหน้าจริง')}" if one["url"] else "") + "</p>",
+            table((("รายการ", False), ("สถานะ", False), ("รายละเอียด", False), ("ตรวจเมื่อ", False)), items, "")]
+    if one["missing"]:
+        body.append("<h2>จะหาของที่ขาดได้จากไหน</h2><p class='dim'>เรียงจากใกล้มือที่สุด</p>")
+        places = [(esc(pr.labels(one, [k])),
+                   long("<br>".join(esc(pr.place_line(c)) for c in pr.find(data, one["profile"], k)[:6])))
+                  for k in one["missing"]]
+        body.append(table((("สิ่งที่ขาด", False), ("แหล่ง", False)), places, ""))
+    return page("/presence", one["title"], "".join(body), "<a class='btn quiet' href='/presence'>ทุกโปรไฟล์</a>")
+
+
+PAGES = {"/": overview, "/presence": presence_page, "/posts": posts_page, "/posts/new": new_post, "/ads": ads_page,
          "/ads/new": new_ad, "/ads/start": start_page, "/sales": sales_page}
 
 
