@@ -79,6 +79,8 @@ def lora(src, out):
                 if cap.is_file():
                     z.write(cap, cap.name)
                     captions += 1
+        what = f"training {name} on {len(pics)} pictures ({captions} captions), {steps} steps"
+        cloud.approve(TRAINER, cost, what)
         args = {
             "images_data_url": cloud.upload(bundle),
             "trigger_word": word,
@@ -86,7 +88,6 @@ def lora(src, out):
             "is_style": style,
             "create_masks": not style,
         }
-        what = f"training {name} on {len(pics)} pictures ({captions} captions), {steps} steps"
         t0 = time.time()
         res = cloud.run(TRAINER, args, cost, what)
         dest.mkdir(parents=True, exist_ok=True)
@@ -196,6 +197,7 @@ def draw(src, out):
     ]
     made = 0
     with Cloud() as cloud:
+        cloud.approve(DRAWER, each, "the first picture")
         weights = cloud.upload(dest / "lora.safetensors")
         for asked, en in zip(items, english):
             if word.lower() not in en.lower():

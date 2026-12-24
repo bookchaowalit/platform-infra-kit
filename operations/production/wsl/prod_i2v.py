@@ -96,8 +96,10 @@ def i2v(src, out):
     if english != asked[0]:
         log.append(f"english: {english}")
     with Cloud() as cloud:
+        cloud.approve(MODELS[model], each, files[0].name, variant=model)
         end_url = cloud.upload(pathlib.Path(src) / end) if end else None
         for f in files:
+            cloud.approve(MODELS[model], each, f.name, variant=model)
             url = cloud.upload(f)
             res = cloud.run(
                 MODELS[model],

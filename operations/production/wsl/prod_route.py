@@ -16,7 +16,8 @@ Local tools never ask the gateway, so they work when it is down. A paid fal.ai c
 Token: AI_GATEWAY_API_READ_TOKEN, read-only. When it is not in the environment, the `secret` tool
 gives it to this one request; it is never saved or printed.
 PROD_ROUTE=off in the machine's own environment goes back to how paid calls worked before
-(CLOUD_MAX alone). A job setting cannot do that: prod-run refuses names that start with PROD_.
+(CLOUD_MAX alone); PROD_GATEWAY_URL there points to another gateway (tests). A job setting can do
+neither: prod-run refuses names that start with PROD_.
 """
 
 import json
@@ -38,7 +39,7 @@ PRIVACY = ("public", "internal", "private", "restricted")
 
 HUB = "huggingface/hub/models--"
 # What must be on disk (under ~/.cache/prod/models, or ~/.local/share/prod for "share:") for each
-# local option of the gateway's registry. All of the paths of an option are needed.
+# local option of the gateway's registry (* and ** as in a glob). An option needs all of its paths.
 LOCAL = {
     "local-qwen3-posttext": [
         HUB + "Qwen--Qwen3-4B-Instruct-2507",
@@ -48,7 +49,7 @@ LOCAL = {
     "local-sdxl-with-lora": [HUB + "stabilityai--stable-diffusion-xl-base-1.0"],
     "local-sdxl-inpaint": [HUB + "diffusers--stable-diffusion-xl-1.0-inpainting-0.1"],
     "local-real-esrgan": ["realesrgan/RealESRGAN_x4plus.pth"],
-    "local-birefnet": ["rembg/models"],
+    "local-birefnet": ["rembg/**/birefnet-general*.onnx"],
     "local-wan21": [HUB + "Wan-AI--Wan2.1-T2V-1.3B-Diffusers"],
     "local-wan-vace": [HUB + "Wan-AI--Wan2.1-VACE-1.3B-diffusers"],
     "local-wan-vace-edit": [HUB + "Wan-AI--Wan2.1-VACE-1.3B-diffusers"],
@@ -60,7 +61,11 @@ LOCAL = {
     "local-triposr": ["triposr/model.ckpt", "share:triposr-venv/bin/python"],
     "local-hunyuan3d-mini": ["hunyuan3d/tencent", "share:hunyuan3d"],
     "local-unirig": [HUB + "VAST-AI--UniRig"],
-    "local-sdxl-lora": ["sdxl-train/model_index.json"],
+    "local-sdxl-lora": [  # prod lora links these into sdxl-train on its first run
+        HUB + "stabilityai--stable-diffusion-xl-base-1.0",
+        HUB + "madebyollin--sdxl-vae-fp16-fix",
+        "share:sd-scripts/.venv/bin/python",
+    ],
 }
 
 WHY = {
@@ -96,17 +101,17 @@ def installed(home=None):
         option
         for option, paths in LOCAL.items()
         if all(
-            (roots[p.startswith("share:")] / p.removeprefix("share:")).exists()
+            any(roots[p.startswith("share:")].glob(p.removeprefix("share:")))
             for p in paths
         )
     )
 
 
 def base_url():
-    url = os.environ.get("AI_GATEWAY_URL", GATEWAY).rstrip("/")
+    url = os.environ.get("PROD_GATEWAY_URL", GATEWAY).rstrip("/")
     u = urllib.parse.urlsplit(url)
     if not (u.scheme == "https" or (u.scheme == "http" and u.hostname in LOCAL_HOSTS)):
-        raise RouteError("AI_GATEWAY_URL must be https")
+        raise RouteError("PROD_GATEWAY_URL must be https")
     return url
 
 
@@ -127,7 +132,10 @@ def _direct(method, path, body):
     try:
         # base_url: https, or http on this machine
         # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
-        with urllib.request.build_opener(_NoRedirect).open(req, timeout=15) as r:
+        with urllib.request.build_opener(
+            urllib.request.ProxyHandler({}),
+            _NoRedirect,  # straight there, no job-set proxy
+        ).open(req, timeout=15) as r:
             answer = json.loads(r.read(2_000_000))
     except urllib.error.HTTPError as e:
         try:
@@ -135,7 +143,9 @@ def _direct(method, path, body):
             code = error.get("code") if isinstance(error, dict) else error
         except (ValueError, AttributeError):
             code = None
-        raise RouteError(f"the gateway answered {e.code} {code or ''}".strip()) from None
+        raise RouteError(
+            f"the gateway answered {e.code} {code or ''}".strip()
+        ) from None
     except (OSError, ValueError) as e:
         raise RouteError(f"the gateway did not answer: {type(e).__name__}") from None
     if not isinstance(answer, dict) or answer.get("contract") != CONTRACT:
@@ -159,7 +169,9 @@ def call(method, path, body=None):
             raise RouteError((r.stderr.strip().splitlines() or ["no answer"])[-1][:300])
         return json.loads(r.stdout)
     except (OSError, ValueError, subprocess.TimeoutExpired) as e:
-        raise RouteError(f"the gateway could not be asked: {type(e).__name__}") from None
+        raise RouteError(
+            f"the gateway could not be asked: {type(e).__name__}"
+        ) from None
 
 
 def snapshot():
@@ -172,7 +184,9 @@ def plan(task, **wants):
     body = {"task": task, "installed": installed(), **wants}
     answer = call("POST", "/api/ai/capabilities/plan", body)
     chosen = answer.get("selected")
-    if answer.get("task") != task or (answer.get("status") == "selected") != bool(chosen):
+    if answer.get("task") != task or (answer.get("status") == "selected") != bool(
+        chosen
+    ):
         raise RouteError("the gateway's answer does not fit the question")
     return answer
 
@@ -188,7 +202,8 @@ class PaidGate:
     """The gateway's yes for paid calls to one provider, asked before anything is uploaded.
 
     gate = PaidGate("fal")            stops the job when paid work is not allowed at all
-    gate.check(model, usd, left)      stops it when this model at this price is not
+    gate.check(model, usd, left)      stops it when this model at this price is not;
+                                      returns the price to count, never less than usd
     """
 
     def __init__(self, provider):
@@ -223,11 +238,13 @@ class PaidGate:
 
     def check(self, model, usd, left, variant=None):
         if off():
-            return None
+            return usd
         entries = self.options.get(model, [])
         if variant is not None and len(entries) > 1:
             entries = [
-                e for e in entries if (e[1].get("settings") or {}).get("MODEL") == variant
+                e
+                for e in entries
+                if (e[1].get("settings") or {}).get("MODEL") == variant
             ]
         if len(entries) != 1:
             self._stop(f"{model} is not in the AI Gateway's list")
@@ -235,7 +252,9 @@ class PaidGate:
         price = o.get("price") or {}
         if not price.get("usd"):
             self._stop(f"{model} has no price in the AI Gateway")
-        if price.get("varies"):  # by size, frames or steps: the tool counted the real job
+        if price.get(
+            "varies"
+        ):  # by size, frames or steps: the tool counted the real job
             amount = {"estimate_usd": max(usd, 1e-6)}
         else:  # the seconds or pictures this tool's price stands for, checked against the gateway's
             amount = {"units": max(round(usd / price["usd"], 6), 1e-6)}
@@ -255,21 +274,33 @@ class PaidGate:
         chosen = answer["selected"]
         if not chosen:
             reason = next(
-                (s["reason"] for s in answer.get("skipped", []) if s["option"] == o["id"]),
+                (
+                    s["reason"]
+                    for s in answer.get("skipped", [])
+                    if s["option"] == o["id"]
+                ),
                 "",
             )
-            self._stop(f"the AI Gateway says no to {o['id']}: {WHY.get(reason, reason)}")
+            self._stop(
+                f"the AI Gateway says no to {o['id']}: {WHY.get(reason, reason)}"
+            )
         if chosen.get("option") != o["id"] or chosen.get("model") != model:
             self._stop("the AI Gateway chose another model")
         # The registry's own minimum can be more than prod counted.
-        if (chosen.get("estimated_usd") or 0) > left + 1e-5:
+        cost = max(usd, chosen.get("estimated_usd") or 0)
+        if cost > left + 1e-5:
             self._stop(f"{o['id']} costs more than is left of CLOUD_MAX")
         print(f"cloud: the AI Gateway allows {o['id']}", flush=True)
-        return o["id"]
+        return cost
 
 
-def how(option):
-    """The command that runs an option."""
+# The setting that carries a plan's UNITS. The other tools take the amount from the pushed files.
+AMOUNT = {t: "SECONDS" for t in ("i2v", "sfx", "sound", "video", "motion", "compose")}
+AMOUNT["gen"] = "COUNT"
+
+
+def how(option, wants=None):
+    """The command that runs an option, with the settings the plan was asked for."""
     if option["executor"] == "gateway":
         return f"AI Gateway {option.get('endpoint', '')}"
     try:
@@ -279,7 +310,21 @@ def how(option):
     except (ImportError, KeyError):
         command = f"prod tool {option.get('tool', '?')}"
     # what the tool needs to run this very model, even when the command shows it as a choice
-    return " ".join([command, *(f"{k}={v}" for k, v in (option.get("settings") or {}).items())])
+    settings = dict(option.get("settings") or {})
+    wants = wants or {}
+    name = AMOUNT.get(option.get("tool"))
+    if name and "units" in wants:
+        settings[name] = f"{wants['units']:g}"
+        if option["tool"] in ("sfx", "sound"):
+            settings["COUNT"] = (
+                "1"  # the plan is for one sound; the tool makes two by itself
+            )
+    if option["executor"] == "external":
+        settings["PRIVACY"] = wants.get("privacy_class", "internal")
+        settings["CLOUD_MAX"] = f"{wants.get('max_usd', 2):g}"
+        if wants.get("commercial"):
+            settings["COMMERCIAL"] = "1"
+    return " ".join([command, *(f"{k}={v}" for k, v in settings.items())])
 
 
 def show_all(data, have):
@@ -309,13 +354,17 @@ def cli(argv):
         if not argv:
             data, have = snapshot(), installed()
             if as_json:
-                print(json.dumps({**data, "installed": have}, ensure_ascii=False, indent=1))
+                print(
+                    json.dumps(
+                        {**data, "installed": have}, ensure_ascii=False, indent=1
+                    )
+                )
             else:
                 show_all(data, have)
             return
         task, wants = argv[0], {}
         for a in argv[1:]:
-            key, eq, value = a.partition("=")
+            key, _, value = a.partition("=")
             try:
                 if key == "POLICY" and value in POLICIES:
                     wants["policy"] = value
@@ -339,17 +388,21 @@ def cli(argv):
             wants["policy"] = "custom"
         answer = plan(task, **wants)
     except RouteError as e:
-        sys.exit(f"route: {e}. Local tools still work: prod tools {argv[0] if argv else ''}".rstrip())
+        sys.exit(
+            f"route: {e}. Local tools still work: prod tools {argv[0] if argv else ''}".rstrip()
+        )
     if as_json:
         print(json.dumps(answer, ensure_ascii=False, indent=1))
     elif answer["selected"]:
         s = answer["selected"]
         print(f"{task}: {s['option']}  ({s['model']}, about ${s['estimated_usd']:g})")
-        print(f"  run: {how(s)}")
+        print(f"  run: {how(s, wants)}")
         if s.get("commercial_use") != "yes":
             print(f"  licence to check before paid work: {s.get('licence', '?')}")
         for o in answer["alternatives"]:
-            print(f"  or:  {o['option']}  (about ${o['estimated_usd']:g})  {how(o)}")
+            print(
+                f"  or:  {o['option']}  (about ${o['estimated_usd']:g})  {how(o, wants)}"
+            )
     else:
         print(f"{task}: nothing fits")
     if not as_json:
@@ -360,7 +413,9 @@ def cli(argv):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["_call"]:  # the child of call(), with the token in its environment
+    if sys.argv[1:2] == [
+        "_call"
+    ]:  # the child of call(), with the token in its environment
         try:
             print(json.dumps(_direct(sys.argv[2], sys.argv[3], json.load(sys.stdin))))
         except (RouteError, KeyError) as e:

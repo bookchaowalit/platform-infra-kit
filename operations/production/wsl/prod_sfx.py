@@ -123,12 +123,14 @@ def from_videos(files, english, out, log, tmp):
                 short = tmp / f"{f.stem}_cut.mp4"
                 ffmpeg("-i", f, "-t", f"{secs:.2f}", "-an", "-c:v", "libx264",
                        "-crf", "20", "-preset", "fast", short)  # fmt: skip
+            what = f"{f.name} ({secs:.1f}s)"
+            cloud.approve(VIDEO_MODEL, 0.001 * secs, what)
             args = {
                 "video_url": cloud.upload(short),
                 "prompt": english,
                 "duration": round(secs, 2),
             }
-            res = cloud.run(VIDEO_MODEL, args, 0.001 * secs, f"{f.name} ({secs:.1f}s)")
+            res = cloud.run(VIDEO_MODEL, args, 0.001 * secs, what)
             got = cloud.fetch(file_url(res, "video"), tmp / "got.mp4")
             wav = out / f"{f.stem}_sfx.wav"
             ffmpeg("-i", got, "-vn", "-ac", "2", "-ar", "48000", wav)

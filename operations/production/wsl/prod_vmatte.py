@@ -140,11 +140,13 @@ def cloud_alpha(f, w, h, info, tmp):
 
     cost = 0.001 * w * h / 1e6 * max(info["frames"], 1)
     with Cloud() as cloud:
+        what = f"{f.name} ({info['frames']} frames)"
+        cloud.approve("fal-ai/ben/v2/video", cost, what)
         res = cloud.run(
             "fal-ai/ben/v2/video",
             {"video_url": cloud.upload(f), "output_format": "webm"},
             cost,
-            f"{f.name} ({info['frames']} frames)",
+            what,
         )
         cut = cloud.fetch(file_url(res, "video"), pathlib.Path(tmp) / "cut.webm")
     return frames(cut, w, h, alpha=True)
