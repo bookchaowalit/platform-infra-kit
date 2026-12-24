@@ -8,9 +8,12 @@ import io
 import json
 import os
 import pathlib
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
+import wave
 from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
@@ -149,6 +152,51 @@ class AnimeTest(unittest.TestCase):
         self.fails(ANIME.replace("  rain:", "  hero:"), "one name")
         self.fails(ANIME.replace("c02:", "c01:"), "c01 is there twice")
 
+    def test_mistakes_in_talk_are_named(self):
+        self.fails(
+            ANIME.replace("hero: {}}}", "hero: {talk: true}}}"), "talk needs a sound"
+        )
+        self.fails(ANIME.replace("hero: {}}}", "hero: {blink: 1}}}"), "true or false")
+        self.fails(
+            ANIME.replace("hero: {}}}", 'hero: {blink: true, sheet: "1"}}}'),
+            "one of sheet",
+        )
+        self.fails(ANIME.replace("rain: {}", "rain: {blink: true}"), "is for a cel")
+        self.fails(
+            ANIME.replace("seconds: 1", "seconds: 1, sound: v.wav"),
+            "v.wav is not in the project",
+        )
+        self.fails(
+            ANIME.replace("seconds: 1", "seconds: 1, sound: h1.png"),
+            "a pushed sound file",
+        )
+        self.fails(
+            ANIME.replace("seconds: 1", "seconds: 1, sound_at: 1"),
+            "sound_at needs sound",
+        )
+        self.fails(
+            ANIME.replace("file: bg.png, fill: 1", "shape: nose"), "mouth, eyelid"
+        )
+        self.fails(
+            ANIME.replace("fill: 1", 'fill: 1, skin: "#ffffff"'), "is for a shape"
+        )
+
+    def test_the_sheet_of_a_mouth(self):
+        self.assertEqual(
+            pa.talk_sheet([0, 0, 0.5, 0.3, 1, 1, 0], 3, 2),
+            [[1, 2], [2, 2], [3, 2], [1, 1]],
+        )
+        self.assertEqual(pa.talk_sheet([0, 1], 2, 1), [[1, 1], [2, 1]])
+
+    def test_the_sheet_of_eyes(self):
+        sheet = pa.blink_sheet("c01 lid", 1, 240, 24)
+        self.assertEqual(sheet, pa.blink_sheet("c01 lid", 1, 240, 24))
+        self.assertEqual([d for d, _n in sheet][:4], [0, 1, 0, 1])
+        self.assertGreaterEqual(sum(n for _d, n in sheet), 240)
+        self.assertEqual(
+            [d for d, _n in pa.blink_sheet("x", 2, 24, 24)][:4], [0, 1, 2, 1]
+        )
+
     def test_the_sheet(self):
         sheet = pa.read_sheet("1*2 2 0*2", "x", 2)
         self.assertEqual(
@@ -251,6 +299,73 @@ class PictureTest(unittest.TestCase):
         for f, x in ((0, 100), (4, 200)):
             got = s.frame(f)[0]["two"][..., 3]
             self.assertAlmostEqual(np.nonzero(got > 0.5)[1].mean(), x - 0.5, delta=1)
+
+    def test_what_lies_on_a_waving_cel_goes_with_it(self):
+        text = ANIME.replace(
+            "hero: {}}}",
+            "hero: {at: [160, 90], wave: 12, hold: 1}, two: {cel: hero, at: [160, 80], with: hero, scale: 0.1}}}",
+        )
+        s = self.shot(text, frames=25)
+        for f in (0, 7, 14):
+            got = s.frame(f)[0]
+            row = got["hero"][80, :, 3]
+            self.assertAlmostEqual(
+                np.nonzero(got["two"][..., 3] > 0.5)[1].mean(),
+                np.nonzero(row > 0.5)[0].mean(),
+                delta=1.5,
+            )
+
+    def test_a_see_through_cel_keeps_its_shadow_to_itself(self):
+        text = ANIME.replace("hero: {}}}", "hero: {opacity: 0.5}}}")
+        s = self.shot(text)
+        self.assertEqual([n for n, _m in s.stack()], ["bg", "hero"])
+        got = s.frame(0)[0]["hero"]
+        self.assertAlmostEqual(float(got[..., 3].max()), 0.5, places=2)
+        self.assertTrue((got[..., :3] <= got[..., 3:] + 1e-5).all())
+        full = self.shot(ANIME).frame(0)[0]
+        self.assertGreater(
+            float(np.abs(got - full["hero"] * 0.5).max()), 0.05
+        )  # the shadow is in it
+
+    def test_shapes(self):
+        for shape, count in pa.SHAPES.items():
+            cel = pa.read_cel({"shape": shape, "width": 40}, "x", self.src)
+            pics = pa.draw_shape(cel)
+            self.assertEqual(len(pics), count)
+            for p in pics:
+                self.assertLess(float(p[0, 0, 3]), 0.01)
+                self.assertGreater(float(p[p.shape[0] // 2, p.shape[1] // 2, 3]), 0.99)
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg is not installed")
+    def test_a_shot_that_talks(self):
+        t = np.arange(16000) / 16000
+        beep = (np.sin(2 * np.pi * 220 * t) * 0.5 * (t >= 0.5) * 32767).astype("<i2")
+        with wave.open(str(self.src / "v.wav"), "wb") as w:
+            w.setparams((1, 2, 16000, 0, "NONE", ""))
+            w.writeframes(beep.tobytes())
+        (self.src / "anime.yaml").write_text(
+            ANIME.replace(
+                "  hero: {f", "  mouth: {shape: mouth, width: 30}\n  hero: {f"
+            ).replace(
+                "c01: {look: day, use: {bg: {depth: 3}, hero: {}}}",
+                "c01: {sound: v.wav, use: {bg: {}, hero: {}, mouth: {with: hero, talk: true}}}",
+            )
+        )
+        with contextlib.redirect_stdout(io.StringIO()):
+            pa.anime(self.src, self.out)
+        rows = (self.out / "sheets/c01.csv").read_text().splitlines()
+        self.assertEqual(len(rows), 25)  # as long as the sound
+        self.assertEqual(rows[1].split(",")[-1], "1")
+        self.assertIn("3", [r.split(",")[-1] for r in rows[12:16]])
+        for f in (
+            "c01.mp4",
+            "c02.mp4",
+            "acme_anime.mp4",
+        ):  # a shot with no sound has silence: they join
+            kinds = subprocess.run(
+                ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(self.out / f)],
+                capture_output=True, text=True, check=True).stdout.split()  # fmt: skip
+            self.assertEqual(kinds, ["video", "audio"], f)
 
     def test_the_shadow_is_away_from_the_light(self):
         text = ANIME.replace("preset: day", "preset: day, light: 90, rim: 1").replace(
@@ -366,7 +481,7 @@ class PictureTest(unittest.TestCase):
         spec = pa.read_anime(text, self.src)
         for n, c in spec["cels"].items():
             pa.make_cel(n, c, self.src, self.out)
-        pa.make_shot("c01", spec["shots"]["c01"], spec, self.out, True)
+        pa.make_shot("c01", spec["shots"]["c01"], spec, self.out, True, self.src)
         with Image.open(self.out / "psd/c01.psd") as im:
             self.assertEqual(
                 [x[0] for x in im.layers], ["background", "bg", "hero", "hero shadow"]
