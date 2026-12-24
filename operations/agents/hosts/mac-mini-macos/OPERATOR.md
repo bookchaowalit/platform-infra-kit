@@ -490,8 +490,15 @@ Claude Code here also runs hook `~/.claude/hooks/session_hooks.py` (hub `infra/s
   stopped once; the same command again goes through. A deploy over ssh is not checked here.
   Off: `DEPLOY_GATE=off`. The health check after a deploy finds the same systems (also inside
   `bash -lc` and with `--cwd`) and names how to roll each one back.
-- Pull requests an agent left open are merged by a launchd job here (`agent_automerge.py`,
-  `com.bookchaowalit.agent-automerge`, hourly; log `~/Library/Logs/agent-automerge.log`; install with
+- WSL runs the AI jobs below (owner decision 2026-12-24); they go on while this Mac is off, and the Mac never
+  takes one over. Here you open Claude or OpenBot to follow them: each job's session is in Claude (Remote
+  Control, name `WSL · ...`; switch file `~/.config/agent-remote-sessions/on` on WSL), and changes of the
+  owner's `agent:claude` tasks go to the OpenBot channel `Empire Tasks` (WSL `openbot-mirror.timer`, every
+  10 minutes, read only; roadmap tasks are not shown there). This Mac sends WSL the branches worked on here
+  every minute (`com.bookchaowalit.agent-writers`, log `~/Library/Logs/agent-writers.log`; install with
+  `agent_automerge.py --install-writers`), so WSL does not merge under your hands.
+- Pull requests an agent left open are merged by a WSL timer (`agent_automerge.py`,
+  `agent-automerge.timer`, hourly; log `ssh wsl journalctl --user -u agent-automerge`; install there with
   `agent_automerge.py --install-schedule`): only personal repos, as soon as it is ready (no
   waiting time unless `AUTOMERGE_IDLE_HOURS` is set above 0; a draft, a `hold` label, or unfinished work in a
   checkout of its branch used in the last 30 minutes, here or on WSL, makes it wait; the exact rules are in the
@@ -502,16 +509,15 @@ Claude Code here also runs hook `~/.claude/hooks/session_hooks.py` (hub `infra/s
   alert says the AI looked so you can look afterwards. A repo with no website gets an AI read of the code instead: it needs the
   GitHub topic `library`, no design-floor check, no entry in the hub registry and no deployment, and must be
   a JavaScript package with no page, server, Storybook or nested package, both before and after the PR.
-  A website with no design-floor check at all is built here instead (one a run; npm projects with a
+  A website with no design-floor check at all is built on WSL instead (one a run; npm projects with a
   `package-lock.json`): the base and the PR are each installed (`npm ci --ignore-scripts`, which may download),
-  then built and served in a macOS sandbox (writes only in its own folder, cannot read keys or the home folder,
-  no network out but this Mac's localhost and local sockets). Chrome takes the whole page at 390 and 1440 px of
+  then built and served in a bubblewrap sandbox (writes only in its own folder, cannot read keys or the home folder,
+  no network out). Chrome takes the whole page at 390 and 1440 px of
   the home page, the pages the PR adds, changes or removes as Next.js `app/`/`pages/` routes, and links of the
-  home page, up to 8 in all; it reaches nothing but this Mac. The same AI looks
-  at before and after. A build that fails here, a PR that changes more than 6 such pages, or one that changes a page
+  home page, up to 8 in all; it reaches nothing outside the sandbox. The same AI looks
+  at before and after. A build that fails there, a PR that changes more than 6 such pages, or one that changes a page
   that cannot be pictured (an address with `[id]`, a loading or error screen) is held. Known limits: a page of
-  another framework is seen only if the home page links to it, and the build and Chrome may reach other services on this Mac's localhost; that is acceptable only
-  because these PRs come from the owner's own agents.
+  another framework is seen only if the home page links to it.
   A branch behind its base is brought up to date; failed CI runs of the pull request are run once more; a
   Vercel build stopped by the account's build limit is built again later (an empty commit); a check that
   fails on the base branch too is named as broken setup. A pull request whose own checks still fail, or
@@ -526,8 +532,9 @@ Claude Code here also runs hook `~/.claude/hooks/session_hooks.py` (hub `infra/s
   Look first: `agent_automerge.py --dry-run`. Off: `AUTOMERGE=off`. A check that fails on main too gets an agent pull request that fixes it on main (once a week per check),
   and once a day a duplicate Vercel project (same repo, its last 2 production deploys failed, no domain of its
   own, while the real one works) has its Git link removed: reversible, the project is never deleted.
-- Planned roadmap tasks start by themselves: a launchd job (`agent_tasks.py`, `com.bookchaowalit.agent-tasks`,
-  every 2 h; log `~/Library/Logs/agent-tasks.log`; install with `agent_tasks.py --install-schedule`) takes one
+- Planned roadmap tasks start by themselves: a WSL timer (`agent_tasks.py`, `agent-tasks.timer`,
+  every 2 h; log `ssh wsl journalctl --user -u agent-tasks`; the Mac's launchd job of that name stays loaded but
+  picks nothing, only for a task sent here by name; install there with `agent_tasks.py --install-schedule`) takes one
   planned task of `repository-catalog/roadmaps/*.yaml` a run (no daily limit unless
   `AGENT_TASKS_PER_DAY` is above 0), has a headless Claude Code do it
   on `agents/task-<id>` and opens an agent pull request that the job above merges once it passes. It leaves
