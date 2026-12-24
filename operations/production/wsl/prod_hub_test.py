@@ -286,6 +286,24 @@ class Hub(unittest.TestCase):
             (job / f).write_text("x")
         finals, sources = self.hub.deliver_files(job)
         self.assertEqual([f.name for f in finals], ["s01.png"])
+        pack = [
+            "hero.fbx",
+            "import_in_unreal.py",
+            "scene.json",
+            "textures/hero_mask.png",
+        ]
+        for f in pack:
+            (job / "unreal" / f).parent.mkdir(parents=True, exist_ok=True)
+            (job / "unreal" / f).write_text("x")
+        finals, more = self.hub.deliver_files(job)
+        self.assertEqual([f.name for f in finals], ["s01.png"])
+        self.assertEqual(
+            {
+                f.relative_to(job / "unreal").as_posix()
+                for f in set(more) - set(sources)
+            },
+            set(pack),
+        )
         self.assertEqual(
             sorted(f.name for f in sources), ["leaf_mask.png", "s01.usdc", "wood.png"]
         )

@@ -653,8 +653,8 @@ CAPS = {
         None,
     ),
     "scene": (
-        "prod ai scene <project> [PASSES=still|all|0] [USD=0] [SAMPLES=64] [FORCE=1]",
-        "a 3D scene from parts named in scene.yaml (assets, lights, camera, shots): change one part and only the shots that use it are made again; every part stays a file to edit",
+        "prod ai scene <project> [PASSES=still|all|0] [USD=0] [UNREAL=1] [SAMPLES=64] [FORCE=1]",
+        "a 3D scene from parts in scene.yaml (assets, moving cloth and hair, mocap, lights, camera, shots): change one and only its shots are made again; every part stays a file; UNREAL=1 packs it for UE5",
         "3d",
         [M3, "text"],
         [
@@ -666,10 +666,20 @@ CAPS = {
             "shots/<shot>.blend",
             "usd/<shot>/<shot>.usdc",
             "exr/<shot>.exr",
+            "unreal/",
             "scene.json",
             "scene.txt",
         ],
         "gpu",
+        None,
+    ),
+    "mocap": (
+        "prod ai mocap <project> [SMOOTH=0.2] [START=0] [LENGTH=60] [FLOOR=1]",
+        "how a person in a video moves, as a BVH skeleton for prod ai scene (motion:), Blender or Unreal, with a video to check it",
+        "3d",
+        [V],
+        ["<name>.bvh", "<name>_mocap.mp4", "mocap.txt"],
+        "cpu",
         None,
     ),
     "texture": (
