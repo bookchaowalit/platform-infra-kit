@@ -2045,8 +2045,9 @@ only when that provider is switched on in the gateway. `OPTION=<id>` asks for ex
   No answer or a no stops the job. Three things must be true: `AI_CAPABILITY_EXTERNAL_PROVIDERS`
   on the gateway holds `fal` (empty by default), the job has `PRIVACY=internal` or `public`, and
   the price is within `CLOUD_MAX`.
-- Back to the old way (only `CLOUD_MAX`): `PROD_ROUTE=off` in the environment of the WSL user. A
-  job setting cannot do it, `prod-run` refuses names that start with `PROD_`.
+- Back to the old way (only `CLOUD_MAX`): put the line `PROD_ROUTE=off` in
+  `~/.config/prod/route.env` on WSL; it also counts for queued jobs. A job setting cannot do it:
+  `prod-run` refuses names that start with `PROD_`.
 
 ### Cloud tools (fal.ai)
 

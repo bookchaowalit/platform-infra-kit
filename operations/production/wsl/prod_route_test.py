@@ -62,7 +62,7 @@ def yes(body):
     options = {"fal-a": "fal-ai/a", "wan480": WAN, "wan720": WAN}
     return {"status": "selected", "alternatives": [], "skipped": [], "selected": {
         "option": body["option"], "model": options[body["option"]], "executor": "external",
-        "estimated_usd": 0.35, "commercial_use": "yes", "tool": "i2v", "settings": {"MODEL": "kling"}}}  # fmt: skip
+        "estimated_usd": 0.35, "units": 5, "commercial_use": "yes", "tool": "i2v", "settings": {"MODEL": "kling"}}}  # fmt: skip
 
 
 def no(body):
@@ -97,6 +97,7 @@ class RouteTest(unittest.TestCase):
             mock.patch.object(prod_cloud, "KEY_FILE", key),
             mock.patch.object(prod_cloud, "LEDGER", self.tmp / "cloud.tsv"),
             mock.patch.object(prod_cloud, "QUEUE", self.url + "/fal"),
+            mock.patch.object(pr, "SWITCH", self.tmp / "route.env"),
         ):
             p.start()
             self.addCleanup(p.stop)
@@ -108,7 +109,7 @@ class RouteTest(unittest.TestCase):
 
     def cloud(self, *args, **kw):
         with contextlib.redirect_stdout(io.StringIO()), prod_cloud.Cloud() as c:
-            return c.run(*args, **kw)
+            return c.run(*args, **{"units": 5, **kw})
 
     def refused(self, words, *args, **kw):
         with self.assertRaises(SystemExit) as e:
@@ -122,7 +123,7 @@ class RouteTest(unittest.TestCase):
         body = next(s[2] for s in self.srv.seen if s[1].endswith("/plan"))
         self.assertEqual((body["policy"], body["option"]), ("custom", "fal-a"))
         self.assertEqual(body["units"], 5)
-        self.assertNotIn("estimate_usd", body)
+        self.assertEqual(body["estimate_usd"], 0.35)  # never less than the tool counted
         self.assertAlmostEqual(body["max_usd"], 2, places=3)
         self.assertEqual(body["privacy_class"], "internal")
         self.assertEqual(len([s for s in self.fal() if s[0] == "POST"]), 1)
@@ -138,10 +139,24 @@ class RouteTest(unittest.TestCase):
 
     def test_a_price_that_varies_is_counted_by_the_tool(self):
         self.srv.tasks[0]["options"][0]["price"]["varies"] = True
-        self.cloud("fal-ai/a", {}, 0.35, "x")
+        self.cloud("fal-ai/a", {}, 0.35, "x", units=None)
         body = next(s[2] for s in self.srv.seen if s[1].endswith("/plan"))
         self.assertEqual(body["estimate_usd"], 0.35)
         self.assertNotIn("units", body)
+
+    def test_a_fixed_price_needs_the_real_amount(self):
+        self.refused("did not say how many", "fal-ai/a", {}, 0.35, "x", units=None)
+
+    def test_an_answer_without_a_price_is_a_no(self):
+        for price in (None, "0.35", True, float("nan"), -1):
+
+            def answer(body, price=price):
+                a = yes(body)
+                a["selected"]["estimated_usd"] = price
+                return a
+
+            self.srv.answer = answer
+            self.refused("gave no price")
 
     def test_variant_picks_the_price(self):
         self.cloud(WAN, {}, 0.4, "x", variant="wan480")
@@ -209,16 +224,16 @@ class RouteTest(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     c.upload("a.png")
                 with self.assertRaises(SystemExit):
-                    c.approve("fal-ai/a", 0.35, "x")
+                    c.approve("fal-ai/a", 0.35, "x", units=5)
                 with self.assertRaises(SystemExit):
                     c.upload("a.png")
             share.rclone.assert_not_called()
             self.srv.answer = yes
             self.srv.seen.clear()
             with contextlib.redirect_stdout(io.StringIO()), prod_cloud.Cloud() as c:
-                c.approve("fal-ai/a", 0.35, "x")
+                c.approve("fal-ai/a", 0.35, "x", units=5)
                 self.assertEqual(c.upload("a.png"), "https://r2/x")
-                c.run("fal-ai/a", {}, 0.35, "x")
+                c.run("fal-ai/a", {}, 0.35, "x", units=5)
                 with self.assertRaises(SystemExit):  # that yes was for one call
                     c.upload("a.png")
         self.assertEqual(len([s for s in self.srv.seen if s[1].endswith("/plan")]), 1)
@@ -226,10 +241,10 @@ class RouteTest(unittest.TestCase):
     def test_the_gateways_higher_price_counts(self):
         os.environ["CLOUD_MAX"] = "0.5"
         with contextlib.redirect_stdout(io.StringIO()), prod_cloud.Cloud() as c:
-            c.run("fal-ai/a", {}, 0.07, "x")
+            c.run("fal-ai/a", {}, 0.07, "x", units=1)
             self.assertEqual(c.spent, 0.35)
             with self.assertRaises(SystemExit):
-                c.run("fal-ai/a", {}, 0.07, "x")
+                c.run("fal-ai/a", {}, 0.07, "x", units=1)
         self.assertEqual(len([s for s in self.fal() if s[0] == "POST"]), 1)
         self.assertIn("\t0.350\t", (self.tmp / "cloud.tsv").read_text())
 
@@ -244,6 +259,9 @@ class RouteTest(unittest.TestCase):
     def test_off_switch_is_the_old_way(self):
         os.environ["PROD_ROUTE"] = "off"
         os.environ["PRIVACY"] = ""
+        self.cloud("fal-ai/a", {}, 0.35, "x")
+        os.environ["PROD_ROUTE"] = ""
+        pr.SWITCH.write_text("PROD_ROUTE=off\n")
         self.cloud("fal-ai/a", {}, 0.35, "x")
         self.assertTrue(all(s[1].startswith("/fal/") for s in self.srv.seen))
         os.environ["CLOUD_MAX"] = "0.1"  # still the limit
@@ -268,7 +286,9 @@ class RouteTest(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             pr.cli(["image_to_video", "OPTION=fal-a", "MAX=1", "PRIVACY=internal"])
         self.assertIn(prod_tools.CAPS["i2v"][0], out.getvalue())
-        self.assertIn("MODEL=kling PRIVACY=internal CLOUD_MAX=1\n", out.getvalue())
+        self.assertIn(
+            "MODEL=kling SECONDS=5 PRIVACY=internal CLOUD_MAX=1\n", out.getvalue()
+        )
         with contextlib.redirect_stdout(out):
             pr.cli(
                 [

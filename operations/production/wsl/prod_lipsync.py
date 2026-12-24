@@ -139,13 +139,13 @@ def sync_one(cloud, model, face, voice, dest, tmp):
     if face.suffix.lower() in IMAGE:
         face = still_video(face, secs + 0.2, tmp / f"{face.stem}_still.mp4")
     cost, what = price(model, secs), f"{name} + {voice.name} ({secs:.1f}s)"
-    cloud.approve(MODELS[model], cost, what)
+    cloud.approve(MODELS[model], cost, what, units=secs)
     args = {"video_url": cloud.upload(face), "audio_url": cloud.upload(voice)}
     if model == "latentsync":
         args["loop_mode"] = "pingpong"
     else:
         args["sync_mode"] = "bounce"
-    res = cloud.run(MODELS[model], args, cost, what)
+    res = cloud.run(MODELS[model], args, cost, what, units=secs)
     got = cloud.fetch(file_url(res, "video"), tmp / "got.mp4")
     if has_audio(got):
         shutil.move(got, dest)  # the temp folder can be on another disk

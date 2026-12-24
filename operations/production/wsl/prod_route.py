@@ -15,12 +15,13 @@ Local tools never ask the gateway, so they work when it is down. A paid fal.ai c
 
 Token: AI_GATEWAY_API_READ_TOKEN, read-only. When it is not in the environment, the `secret` tool
 gives it to this one request; it is never saved or printed.
-PROD_ROUTE=off in the machine's own environment goes back to how paid calls worked before
-(CLOUD_MAX alone); PROD_GATEWAY_URL there points to another gateway (tests). A job setting can do
-neither: prod-run refuses names that start with PROD_.
+The line PROD_ROUTE=off in ~/.config/prod/route.env goes back to how paid calls worked before
+(CLOUD_MAX alone), for queued jobs too. PROD_ROUTE and PROD_GATEWAY_URL in the environment are for
+tests: a job setting cannot be either, prod-run refuses names that start with PROD_.
 """
 
 import json
+import math
 import os
 import pathlib
 import subprocess
@@ -33,39 +34,69 @@ CONTRACT = "solo-empire.ai-capabilities.v1"
 GATEWAY = "https://api.bookchaowalit.com"
 TOKEN = "AI_GATEWAY_API_READ_TOKEN"
 SECRET = pathlib.Path("~/.local/bin/secret").expanduser()
+SWITCH = pathlib.Path("~/.config/prod/route.env").expanduser()
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 POLICIES = ("local_only", "economy", "balanced", "premium")
 PRIVACY = ("public", "internal", "private", "restricted")
 
-HUB = "huggingface/hub/models--"
+
+def _hub(repo, *files):
+    """Files of a Hugging Face model that must be in the cache, in whichever pinned version."""
+    folder = "huggingface/hub/models--" + repo.replace("/", "--")
+    return [f"{folder}/snapshots/*/{f}" for f in files]
+
+
+WEIGHTS = "*.safetensors"
+SDXL = [
+    *_hub(
+        "stabilityai/stable-diffusion-xl-base-1.0",
+        "unet/" + WEIGHTS,
+        "text_encoder_2/" + WEIGHTS,
+    ),
+    *_hub("madebyollin/sdxl-vae-fp16-fix", WEIGHTS),
+]
+WAN = _hub(
+    "Wan-AI/Wan2.1-T2V-1.3B-Diffusers",
+    "transformer/" + WEIGHTS,
+    "text_encoder/" + WEIGHTS,
+    "vae/" + WEIGHTS,
+)
+VACE = [*_hub("Wan-AI/Wan2.1-VACE-1.3B-diffusers", "transformer/" + WEIGHTS), *WAN[1:]]
 # What must be on disk (under ~/.cache/prod/models, or ~/.local/share/prod for "share:") for each
-# local option of the gateway's registry (* and ** as in a glob). An option needs all of its paths.
+# local option of the gateway's registry, as globs. An option needs all of its paths.
 LOCAL = {
     "local-qwen3-posttext": [
-        HUB + "Qwen--Qwen3-4B-Instruct-2507",
-        HUB + "Qwen--Qwen3-VL-2B-Instruct",
+        *_hub("Qwen/Qwen3-4B-Instruct-2507", WEIGHTS),
+        *_hub("Qwen/Qwen3-VL-2B-Instruct", WEIGHTS),
     ],
-    "local-sdxl": [HUB + "stabilityai--stable-diffusion-xl-base-1.0"],
-    "local-sdxl-with-lora": [HUB + "stabilityai--stable-diffusion-xl-base-1.0"],
-    "local-sdxl-inpaint": [HUB + "diffusers--stable-diffusion-xl-1.0-inpainting-0.1"],
+    "local-sdxl": SDXL,
+    "local-sdxl-with-lora": SDXL,
+    "local-sdxl-inpaint": [
+        *_hub("diffusers/stable-diffusion-xl-1.0-inpainting-0.1", "unet/" + WEIGHTS),
+        *_hub("CIDAS/clipseg-rd64-refined", WEIGHTS),
+        *_hub("Carve/LaMa-ONNX", "*.onnx"),
+        *SDXL[1:],
+    ],
     "local-real-esrgan": ["realesrgan/RealESRGAN_x4plus.pth"],
     "local-birefnet": ["rembg/**/birefnet-general*.onnx"],
-    "local-wan21": [HUB + "Wan-AI--Wan2.1-T2V-1.3B-Diffusers"],
-    "local-wan-vace": [HUB + "Wan-AI--Wan2.1-VACE-1.3B-diffusers"],
-    "local-wan-vace-edit": [HUB + "Wan-AI--Wan2.1-VACE-1.3B-diffusers"],
-    "local-whisper": ["whisper/models--Systran--faster-whisper-large-v3"],
+    "local-wan21": WAN,
+    "local-wan-vace": VACE,
+    "local-wan-vace-edit": [*VACE, *_hub("facebook/sam2.1-hiera-base-plus", WEIGHTS)],
+    "local-whisper": [
+        "whisper/models--Systran--faster-whisper-large-v3/snapshots/*/model.bin"
+    ],
     "local-f5-tts-thai": ["f5-tts-thai/model_1000000.pt", "share:tts-venv/bin/python"],
-    "local-chatterbox": [HUB + "ResembleAI--chatterbox", "share:dub-venv/bin/python"],
+    "local-chatterbox": [
+        *_hub("ResembleAI/chatterbox", "t3_mtl" + WEIGHTS),
+        "share:dub-venv/bin/python",
+    ],
     "local-moss-sfx": ["moss-soundeffect-v2/model_index.json", "share:moss-sfx"],
     "local-ace-step": ["acestep/acestep-v15-turbo", "share:acestep"],
     "local-triposr": ["triposr/model.ckpt", "share:triposr-venv/bin/python"],
     "local-hunyuan3d-mini": ["hunyuan3d/tencent", "share:hunyuan3d"],
-    "local-unirig": [HUB + "VAST-AI--UniRig"],
-    "local-sdxl-lora": [  # prod lora links these into sdxl-train on its first run
-        HUB + "stabilityai--stable-diffusion-xl-base-1.0",
-        HUB + "madebyollin--sdxl-vae-fp16-fix",
-        "share:sd-scripts/.venv/bin/python",
-    ],
+    "local-unirig": [*_hub("VAST-AI/UniRig", "skeleton", "skin"), "share:unirig"],
+    # prod lora links these into sdxl-train on its first run
+    "local-sdxl-lora": [*SDXL, "share:sd-scripts/.venv/bin/python"],
 }
 
 WHY = {
@@ -90,7 +121,10 @@ class RouteError(Exception):
 
 
 def off():
-    return os.environ.get("PROD_ROUTE", "").strip().lower() == "off"
+    """The owner's switch: a file, since a queued job does not get the login environment."""
+    lines = SWITCH.read_text().splitlines() if SWITCH.is_file() else []
+    lines.append("PROD_ROUTE=" + os.environ.get("PROD_ROUTE", ""))
+    return any(x.replace(" ", "").lower() == "prod_route=off" for x in lines)
 
 
 def installed(home=None):
@@ -202,7 +236,7 @@ class PaidGate:
     """The gateway's yes for paid calls to one provider, asked before anything is uploaded.
 
     gate = PaidGate("fal")            stops the job when paid work is not allowed at all
-    gate.check(model, usd, left)      stops it when this model at this price is not;
+    gate.check(model, usd, left, units=5)  stops it when this model at this price is not;
                                       returns the price to count, never less than usd
     """
 
@@ -236,7 +270,7 @@ class PaidGate:
     def _stop(why):
         sys.exit(f"cloud: not sent, {why}. Nothing was paid")
 
-    def check(self, model, usd, left, variant=None):
+    def check(self, model, usd, left, variant=None, units=None):
         if off():
             return usd
         entries = self.options.get(model, [])
@@ -252,12 +286,14 @@ class PaidGate:
         price = o.get("price") or {}
         if not price.get("usd"):
             self._stop(f"{model} has no price in the AI Gateway")
-        if price.get(
-            "varies"
-        ):  # by size, frames or steps: the tool counted the real job
-            amount = {"estimate_usd": max(usd, 1e-6)}
-        else:  # the seconds or pictures this tool's price stands for, checked against the gateway's
-            amount = {"units": max(round(usd / price["usd"], 6), 1e-6)}
+        # The tool's own count is the least it can cost; the gateway prices the units itself.
+        amount = {"estimate_usd": max(usd, 1e-6)}
+        if units is not None:
+            amount["units"] = units
+        elif not price.get("varies"):
+            self._stop(
+                f"{o['id']} is priced by the {price['unit']} and the job did not say how many"
+            )
         try:
             answer = plan(
                 task,
@@ -287,7 +323,10 @@ class PaidGate:
         if chosen.get("option") != o["id"] or chosen.get("model") != model:
             self._stop("the AI Gateway chose another model")
         # The registry's own minimum can be more than prod counted.
-        cost = max(usd, chosen.get("estimated_usd") or 0)
+        cost = chosen.get("estimated_usd")
+        if type(cost) not in (int, float) or not 0 <= cost < math.inf:
+            self._stop("the AI Gateway gave no price")
+        cost = max(usd, cost)
         if cost > left + 1e-5:
             self._stop(f"{o['id']} costs more than is left of CLOUD_MAX")
         print(f"cloud: the AI Gateway allows {o['id']}", flush=True)
@@ -313,8 +352,12 @@ def how(option, wants=None):
     settings = dict(option.get("settings") or {})
     wants = wants or {}
     name = AMOUNT.get(option.get("tool"))
-    if name and "units" in wants:
-        settings[name] = f"{wants['units']:g}"
+    # a free tool keeps its own default; a paid one makes what was priced
+    units = wants.get(
+        "units", option.get("units") if option["executor"] == "external" else None
+    )
+    if name and units:
+        settings[name] = f"{units:g}"
         if option["tool"] in ("sfx", "sound"):
             settings["COUNT"] = (
                 "1"  # the plan is for one sound; the tool makes two by itself
@@ -324,6 +367,9 @@ def how(option, wants=None):
         settings["CLOUD_MAX"] = f"{wants.get('max_usd', 2):g}"
         if wants.get("commercial"):
             settings["COMMERCIAL"] = "1"
+    for k in option.get("needs") or {}:
+        if f" {k}=" not in command:
+            settings[k] = "<name>"
     return " ".join([command, *(f"{k}={v}" for k, v in settings.items())])
 
 

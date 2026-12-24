@@ -122,7 +122,7 @@ class Cloud:
         self.gate = prod_route.PaidGate("fal")  # before any file is uploaded
         self.spent = 0.0
         self.approved = (
-            None  # (model, usd, variant), cost: the call that may be sent next
+            None  # (model, usd, variant, units), cost: the call that may be sent next
         )
         self.job = os.environ.get("PROD_JOB", "") or os.environ.get("JOB_NAME", "")
         self.prefix = f"_cloud/{secrets.token_hex(8)}"
@@ -196,11 +196,12 @@ class Cloud:
             )
         print(f"cloud: {what}, about ${usd:.2f} in all", flush=True)
 
-    def approve(self, model, usd, what, variant=None):
+    def approve(self, model, usd, what, variant=None, units=None):
         """Stop when the job's limit or the AI Gateway says no to this call; else the price to
         count for it. Asked once: run() with the same model and price uses this answer.
-        variant: which of the model's prices, when the gateway lists several."""
-        key = (model, usd, variant)
+        variant: which of the model's prices, when the gateway lists several.
+        units: the seconds or pictures of this call; needed for a price by the second or picture."""
+        key = (model, usd, variant, units)
         if self.approved and self.approved[0] == key:
             return self.approved[1]
         if self.spent + usd > self.max + 1e-9:
@@ -210,13 +211,13 @@ class Cloud:
                 f" Run it again with CLOUD_MAX={suggest(self.max, self.spent + usd):g}"
                 " if that is fine"
             )
-        cost = self.gate.check(model, usd, self.max - self.spent, variant)
+        cost = self.gate.check(model, usd, self.max - self.spent, variant, units)
         self.approved = (key, cost)
         return cost
 
-    def run(self, model, args, usd, what, variant=None):
+    def run(self, model, args, usd, what, variant=None, units=None):
         """Send one request to a fal model and wait for its result (a dict)."""
-        usd = self.approve(model, usd, what, variant)
+        usd = self.approve(model, usd, what, variant, units)
         self.approved = None
         print(f"cloud: {model} for {what}, about ${usd:.2f}", flush=True)
         sent = self._call("POST", f"{QUEUE}/{model}", args)

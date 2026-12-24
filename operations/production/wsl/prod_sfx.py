@@ -80,7 +80,9 @@ def from_words(items, out, log, tmp):
                     args["duration_seconds"] = seconds
                 if loop:
                     args["loop"] = True
-                res = cloud.run(TEXT_MODEL, args, each, f"'{english}' take {n}")
+                res = cloud.run(
+                    TEXT_MODEL, args, each, f"'{english}' take {n}", units=seconds or 22
+                )
                 mp3 = out / f"{base}_{n}.mp3"
                 while mp3.exists():
                     base += "-x"
@@ -124,13 +126,13 @@ def from_videos(files, english, out, log, tmp):
                 ffmpeg("-i", f, "-t", f"{secs:.2f}", "-an", "-c:v", "libx264",
                        "-crf", "20", "-preset", "fast", short)  # fmt: skip
             what = f"{f.name} ({secs:.1f}s)"
-            cloud.approve(VIDEO_MODEL, 0.001 * secs, what)
+            cloud.approve(VIDEO_MODEL, 0.001 * secs, what, units=secs)
             args = {
                 "video_url": cloud.upload(short),
                 "prompt": english,
                 "duration": round(secs, 2),
             }
-            res = cloud.run(VIDEO_MODEL, args, 0.001 * secs, what)
+            res = cloud.run(VIDEO_MODEL, args, 0.001 * secs, what, units=secs)
             got = cloud.fetch(file_url(res, "video"), tmp / "got.mp4")
             wav = out / f"{f.stem}_sfx.wav"
             ffmpeg("-i", got, "-vn", "-ac", "2", "-ar", "48000", wav)

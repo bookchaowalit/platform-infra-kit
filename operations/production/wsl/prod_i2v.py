@@ -96,10 +96,10 @@ def i2v(src, out):
     if english != asked[0]:
         log.append(f"english: {english}")
     with Cloud() as cloud:
-        cloud.approve(MODELS[model], each, files[0].name, variant=model)
+        cloud.approve(MODELS[model], each, files[0].name, variant=model, units=seconds)
         end_url = cloud.upload(pathlib.Path(src) / end) if end else None
         for f in files:
-            cloud.approve(MODELS[model], each, f.name, variant=model)
+            cloud.approve(MODELS[model], each, f.name, variant=model, units=seconds)
             url = cloud.upload(f)
             res = cloud.run(
                 MODELS[model],
@@ -107,6 +107,7 @@ def i2v(src, out):
                 each,
                 f.name,
                 variant=model,
+                units=seconds,
             )
             dest = cloud.fetch(file_url(res, "video"), out / f"{f.stem}_i2v.mp4")
             probe = subprocess.run(
