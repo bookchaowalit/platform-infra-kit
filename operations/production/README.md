@@ -1262,8 +1262,43 @@ Blender in the background (`~/.local/bin/blender`); renders use Cycles on the GP
 | `prod ai light3d <project> [LIGHT=studio\|...\|all] [ASPECT=1:1] [BG=]` | Renders under studio, soft, dramatic, top, neon or outdoor light, transparent or on a backdrop. | `<name>_<light>_<view>.png`, `light3d.jpg` |
 | `prod ai product3d <project> [BG=#hex] [ASPECT=4:5,9:16] [TURN=1]` | Product shots on a seamless backdrop (default: a tint of the brand colour): front, 3/4, side, top, close, and a 5 s turntable. | `<name>_<aspect>_<view>.png`, `<name>_studio_turntable.mp4`, `product3d.jpg` |
 | `prod ai physics <project> [COUNT=6] [SECONDS=4] [BOUNCE=0.35]` | Copies of the model dropped onto a floor, bouncing and settling (rigid bodies). Slow: `--night` for long ones. | `<name>_drop.mp4` |
+| `prod ai scene <project> [PASSES=still\|all\|0] [USD=0] [SAMPLES=64] [FORCE=1]` | A 3D scene from parts named in `scene.yaml` (see below). Change one part: only the shots that use it are made again. | `<shot>.png` or `.mp4`, `<project>_scene.mp4`, `assets/`, `lights/`, `shots/`, `usd/`, `exr/`, `scene.json`, `scene.txt` |
 | `prod ai export3d <project> [TO=glb,fbx,obj,stl,ply,usdz]` | The model in other formats (an OBJ gets its textures beside it). | `<name>.<ext>`, `export3d.txt` |
 | `prod ai texture <project> [SIZE=2048] [NORMAL=2]` | A photo of a surface into a seamless PBR material: albedo (shading taken out), OpenGL normal map, roughness, height, and a preview on a sphere and a cube. | `<name>_albedo.png`, `_normal.png`, `_roughness.png`, `_height.png`, `_preview.png` |
+
+#### A scene in parts (`prod ai scene`)
+
+```yaml
+# scene.yaml, pushed with the models it names (metres, z up, the camera looks along +y)
+size: 1920x1080
+fps: 24
+background: "#dfe6ee"
+tone: exact                                       # colours as given; film: softer highlights
+assets:
+  hero:  {file: robot.glb, height: 1.8}           # a pushed .glb .fbx .obj .stl .ply .usdz .blend
+  floor: {shape: floor, size: 12, color: "#c9c2b8"}  # or a floor, cube or sphere
+lights:
+  day:   {preset: soft}                           # studio soft dramatic top neon outdoor
+  night: {ambient: 0.05, lamps: [{at: [2, -3, 4], power: 300, color: "#88aaff"}]}
+shots:
+  s01: {lights: day, use: {hero: {turn: 20}, floor: {}}}   # a picture; the camera finds the frame
+  s02:
+    seconds: 3
+    lights: night
+    camera: {at: [0, -6, 1.6], look: [0, 0, 1], to: [2, -5, 1.6], lens: 40}
+    use: {hero: {to: [1, 0, 0]}, floor: {}, second: {asset: hero, at: [-2, 1, 0]}}
+```
+
+- Without a `scene.yaml` the pushed models stand side by side on a floor in one picture, and the
+  `scene.yaml` that says so is in the job, ready to change.
+- Each asset and light set-up is a `.blend` of its own; a shot's `.blend` links them. Open one in
+  Blender, change it, push it and name it as that asset's `file`.
+- `scene.json` is the register: every part's source, version key, files and the shots that use it.
+  A part or shot with the same key in an earlier version of the job is taken from there as it is.
+- `exr/` has one multilayer EXR a shot (depth, motion, normals, light passes, cryptomatte), so a
+  colour or a background can be changed in Nuke, Fusion or After Effects without a new render.
+- Not made: acting, cloth, hair or lip movement. A model that has its own animation (`prod rig`)
+  plays it.
 
 ### Publishing, teaching and data: ebook, magazine, worksheet, chart
 

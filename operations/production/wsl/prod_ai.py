@@ -159,6 +159,8 @@
   prod-ai physics <input> <out>   copies of a model dropped and bouncing, as a video (prod_3d.py; COUNT,
                                   SECONDS, BOUNCE, SEED, ASPECT, FLOOR, SAMPLES)
   prod-ai export3d <input> <out>  a model converted to other 3D formats (prod_3d.py; TO)
+  prod-ai scene   <input> <out>   a 3D scene from parts (scene.yaml), only what changed made again
+                                  (prod_scene.py; PASSES, USD, SAMPLES, FORCE)
   prod-ai texture <input> <out>   a seamless PBR material from a photo of a surface (prod_3d.py; SIZE,
                                   NORMAL)
   prod-ai ebook   <input> <out>   an EPUB, a print PDF and a store cover from book.md (prod_publish.py;
@@ -1767,6 +1769,7 @@ TOOLS = {
     "product3d": lambda src, out: __import__("prod_3d").product3d(src, out),
     "physics": lambda src, out: __import__("prod_3d").physics(src, out),
     "export3d": lambda src, out: __import__("prod_3d").export3d(src, out),
+    "scene": lambda src, out: __import__("prod_scene").scene(src, out),
     "texture": lambda src, out: __import__("prod_3d").texture(src, out),
     "ebook": lambda src, out: __import__("prod_publish").ebook(src, out),
     "magazine": lambda src, out: __import__("prod_publish").magazine(src, out),

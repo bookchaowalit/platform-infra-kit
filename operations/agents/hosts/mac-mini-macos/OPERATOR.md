@@ -286,6 +286,10 @@ checks, profit and baht per hour of a project.
 Blender (headless, Cycles on the GPU): lighter models with Draco, levels of detail for game engines, clean quads
 with colours baked, UVs, material presets, lighting set-ups, product shots and a turntable on a seamless
 backdrop, a drop simulation video, format conversion, and a seamless PBR material from a photo.
+`prod ai scene <project> [PASSES=still|all|0] [USD=0]` puts a 3D scene together from parts named in a pushed
+`scene.yaml` (assets, lights, shots with a camera and moves; free, on the GPU): a picture or video a shot, and each part
+as a file to edit (`.blend`, USD, multilayer EXR, a timeline). Change one part and run it again: only the shots that
+use it are made again; `scene.json` lists every part and what uses it.
 `prod ai ebook|magazine|worksheet <project>` are publishing and teaching (free, CPU): an EPUB, a print PDF and a
 store cover from `book.md`, an A4 magazine with print-shop files from `magazine.md`, a worksheet and its answer
 key from `worksheet.txt`; `prod ai chart <project>` makes charts (PNG, SVG) in the brand look from `.csv` files

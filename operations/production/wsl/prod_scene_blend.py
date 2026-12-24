@@ -1,0 +1,364 @@
+"""The Blender side of prod_scene.py; prod_3d_blend.py runs it for an op named scene_*.
+
+asset   a model or a shape in a .blend of its own: one collection named like the asset, standing
+        on the floor at the origin
+lights  a light set-up in a .blend of its own
+shot    a .blend that links those (relative paths), with the camera; rendered, and written as USD
+"""
+
+import math
+import os
+
+import __main__ as b  # prod_3d_blend.py, the script Blender runs
+import bpy
+from mathutils import Matrix, Vector
+
+job = b.job
+
+
+def linear(rgb):
+    return b.srgb_to_linear(tuple(v / 255 for v in rgb))
+
+
+def fresh(path):
+    """The way to a new file: what is there can be a link to an earlier version's file."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    if os.path.lexists(path):
+        os.unlink(path)
+    return path
+
+
+def save_blend(path):
+    bpy.context.preferences.filepaths.save_version = 0
+    bpy.ops.file.pack_all()
+    bpy.ops.wm.save_as_mainfile(filepath=fresh(path), compress=True)
+
+
+def collect(name, objs):
+    """Every object into one new collection of that name (what a shot links)."""
+    for c in list(bpy.data.collections):
+        c.name = f"old_{c.name}"[:60]
+    coll = bpy.data.collections.new(name)
+    bpy.context.scene.collection.children.link(coll)
+    for o in objs:
+        for c in list(o.users_collection):
+            c.objects.unlink(o)
+        coll.objects.link(o)
+    for c in list(bpy.data.collections):
+        if c is not coll and not c.all_objects and c.name.startswith("old_"):
+            bpy.data.collections.remove(c)
+
+
+def world_box(objs):
+    """The box round the meshes as they stand (bones and modifiers included)."""
+    bpy.context.view_layer.update()
+    dg = bpy.context.evaluated_depsgraph_get()
+    pts = []
+    for o in objs:
+        if o.type == "MESH":
+            e = o.evaluated_get(dg)
+            pts += [e.matrix_world @ Vector(c) for c in e.bound_box]
+    lo = [min(p[i] for p in pts) for i in range(3)]
+    hi = [max(p[i] for p in pts) for i in range(3)]
+    return lo, hi
+
+
+def shape(kind, size):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    if kind == "floor":
+        bpy.ops.mesh.primitive_plane_add(size=size)
+    elif kind == "cube":
+        bpy.ops.mesh.primitive_cube_add(size=size, location=(0, 0, size / 2))
+    else:
+        bpy.ops.mesh.primitive_uv_sphere_add(
+            segments=64, ring_count=32, radius=size / 2, location=(0, 0, size / 2)
+        )
+        bpy.ops.object.shade_smooth()
+
+
+def paint(objs, rgb):
+    for o in objs:
+        if o.type != "MESH":
+            continue
+        if not o.data.materials:
+            o.data.materials.append(bpy.data.materials.new("surface"))
+        for k, m in enumerate(o.data.materials):
+            if m is None:
+                m = o.data.materials[k] = bpy.data.materials.new("surface")
+            m.use_nodes = True
+            nt = m.node_tree
+            n = next((x for x in nt.nodes if x.type == "BSDF_PRINCIPLED"), None)
+            if n is None:
+                n = nt.nodes.new("ShaderNodeBsdfPrincipled")
+                end = next((x for x in nt.nodes if x.type == "OUTPUT_MATERIAL"), None)
+                end = end or nt.nodes.new("ShaderNodeOutputMaterial")
+                nt.links.new(n.outputs[0], end.inputs["Surface"])
+            for link in list(n.inputs["Base Color"].links):
+                nt.links.remove(link)
+            n.inputs["Base Color"].default_value = (*linear(rgb), 1.0)
+
+
+def open_model():
+    """The model's objects in an empty scene."""
+    if not job["file"].lower().endswith(".blend"):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        b.load(job["file"], bake=False)
+        return
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    with bpy.data.libraries.load(job["file"], link=False) as (have, want):
+        want.objects = list(have.objects)
+    for o in want.objects:
+        if o is not None and o.type not in ("CAMERA", "LIGHT"):
+            bpy.context.scene.collection.objects.link(o)
+
+
+def op_asset():
+    if "shape" in job:
+        shape(job["shape"], job["size"])
+    else:
+        open_model()
+    scene = bpy.context.scene
+    scene.render.fps = job["fps"]
+    objs = list(scene.objects)
+    if not any(o.type == "MESH" for o in objs):
+        raise SystemExit("there is no mesh in the model")
+    if "color" in job:
+        paint(objs, job["color"])
+    lo, hi = world_box(objs)
+    size = job.get("scale", 1.0)
+    if "height" in job:
+        if hi[2] - lo[2] <= 1e-9:
+            raise SystemExit("a flat model has no height: use scale")
+        size = job["height"] / (hi[2] - lo[2])
+    foot = Vector(((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2]))
+    if size != 1.0 or foot.length > 1e-6:
+        root = bpy.data.objects.new("root", None)
+        scene.collection.objects.link(root)
+        for o in objs:
+            if o.parent is None:  # moves with the root, its own animation untouched
+                o.parent = root
+                o.matrix_parent_inverse = Matrix.Identity(4)
+        root.location = -foot * size
+        root.scale = (size,) * 3
+        objs.append(root)
+        lo, hi = world_box(objs)
+    collect(job["asset"], objs)
+    save_blend(job["out"])
+    b.done(box={"lo": lo, "hi": hi})
+
+
+DIM = {
+    "soft": 0.28,
+    "studio": 0.12,
+    "dramatic": 0.12,
+    "top": 0.17,
+    "neon": 0.15,
+    "outdoor": 0.65,
+}
+
+
+def op_lights():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    # the presets were set for AgX, which holds back what plain colours would burn out
+    power = job["power"] * DIM.get(job.get("preset"), 1.0)
+    if "lamps" in job:
+        for i, x in enumerate(job["lamps"], 1):
+            b.area(
+                f"lamp{i}",
+                x["at"],
+                x["power"] * power,
+                x["size"],
+                linear(x["color"]),
+                x["look"],
+            )
+    elif job["preset"] == "outdoor":
+        sun = bpy.data.lights.new("sun", "SUN")
+        sun.energy = 4.0 * power
+        o = bpy.data.objects.new("sun", sun)
+        bpy.context.scene.collection.objects.link(o)
+        o.rotation_euler = (math.radians(50), 0, math.radians(35))
+    else:
+        s = job["scale"]  # the presets are for a model 1 unit across
+        if job["preset"] == "neon":
+            rows = [
+                ("pink", (1.6, -1.2, 1.2), 260, 0.6, (1.0, 0.2, 0.6)),
+                ("cyan", (-1.6, -1.2, 1.2), 260, 0.6, (0.1, 0.7, 1.0)),
+                ("rim", (0.0, 1.8, 1.6), 120, 0.6, (1, 1, 1)),
+            ]
+        else:
+            rows = [(*r, (1, 1, 1)) for r in b.LIGHTS[job["preset"]]]
+        for name, at, p, size, rgb in rows:
+            at = [v * s for v in at]
+            b.area(name, at, p * power * s * s, size * s, rgb, (0, 0, 0.35 * s))
+    collect(job["lights"], list(bpy.context.scene.objects))
+    save_blend(job["out"])
+    b.done()
+
+
+linked = {}
+
+
+def link(folder, name, as_name):
+    path = os.path.join(job["out"], folder, f"{name}.blend")
+    if path not in linked:
+        with bpy.data.libraries.load(path, link=True, relative=True) as (_have, want):
+            want.collections = [name]
+        linked[path] = want.collections[0]
+    o = bpy.data.objects.new(as_name, None)
+    o.instance_type = "COLLECTION"
+    o.instance_collection = linked[path]
+    bpy.context.scene.collection.objects.link(o)
+    return o
+
+
+def world(rgb, ambient):
+    """The background as the camera sees it, its light on the scene by `ambient`."""
+    w = bpy.data.worlds.new("world")
+    bpy.context.scene.world = w
+    w.use_nodes = True
+    nt = w.node_tree
+    bg = next((n for n in nt.nodes if n.type == "BACKGROUND"), None)
+    if bg is None:
+        bg = nt.nodes.new("ShaderNodeBackground")
+        end = nt.nodes.new("ShaderNodeOutputWorld")
+        nt.links.new(bg.outputs[0], end.inputs["Surface"])
+    bg.inputs["Color"].default_value = (*linear(rgb), 1)
+    path = nt.nodes.new("ShaderNodeLightPath")
+    mix = nt.nodes.new("ShaderNodeMapRange")
+    mix.inputs["To Min"].default_value = ambient
+    mix.inputs["To Max"].default_value = 1.0
+    nt.links.new(path.outputs["Is Camera Ray"], mix.inputs["Value"])
+    nt.links.new(mix.outputs["Result"], bg.inputs["Strength"])
+
+
+def gpu(scene):
+    prefs = bpy.context.preferences.addons["cycles"].preferences
+    scene.cycles.device = "CPU"
+    for kind in ("OPTIX", "CUDA"):
+        try:
+            prefs.compute_device_type = kind
+        except TypeError:
+            continue
+        prefs.get_devices()
+        if any(d.type == kind for d in prefs.devices):
+            for d in prefs.devices:
+                d.use = d.type == kind
+            scene.cycles.device = "GPU"
+            return
+
+
+def place_parts(frames):
+    link("lights", job["lights"], f"lights_{job['lights']}")
+    for as_name, u in job["use"].items():
+        o = link("assets", u["asset"], as_name)
+        o.location, o.scale = u["at"], (u["scale"],) * 3
+        o.rotation_euler = (0, 0, math.radians(u["turn"]))
+        if frames > 1 and ("to" in u or "turn_to" in u):
+            for frame, at, turn in (
+                (1, u["at"], u["turn"]),
+                (frames, u.get("to", u["at"]), u.get("turn_to", u["turn"])),
+            ):
+                o.location, o.rotation_euler = at, (0, 0, math.radians(turn))
+                o.keyframe_insert("location", frame=frame)
+                o.keyframe_insert("rotation_euler", frame=frame)
+
+
+def place_camera(scene, frames):
+    c = job["camera"]
+    data = bpy.data.cameras.new("camera")
+    data.lens, data.clip_start, data.clip_end = c["lens"], 0.01, 5000
+    cam = bpy.data.objects.new("camera", data)
+    scene.collection.objects.link(cam)
+    scene.camera = cam
+    cam.rotation_mode = "QUATERNION"
+    a, look = Vector(c["at"]), Vector(c["look"])
+    cam.location, cam.rotation_quaternion = a, (look - a).to_track_quat("-Z", "Y")
+    if frames == 1 or not ("to" in c or "look_to" in c):
+        return
+    a2, look2 = Vector(c.get("to", c["at"])), Vector(c.get("look_to", c["look"]))
+    last = cam.rotation_quaternion.copy()
+    for f in range(
+        1, frames + 1
+    ):  # aimed on every frame, so it keeps looking at the point
+        t = (f - 1) / (frames - 1)
+        t = t * t * (3 - 2 * t)  # starts and stops softly
+        at = a.lerp(a2, t)
+        q = (look.lerp(look2, t) - at).to_track_quat("-Z", "Y")
+        q.make_compatible(last)
+        last = q.copy()
+        cam.location, cam.rotation_quaternion = at, q
+        cam.keyframe_insert("location", frame=f)
+        cam.keyframe_insert("rotation_quaternion", frame=f)
+
+
+PASSES = (
+    "z", "vector", "normal", "position", "diffuse_direct", "diffuse_indirect", "diffuse_color",
+    "glossy_direct", "glossy_indirect", "glossy_color", "emit", "environment", "ambient_occlusion",
+    "cryptomatte_object", "cryptomatte_material", "cryptomatte_asset",
+)  # fmt: skip
+
+
+def write_usd(name, frames):
+    path = fresh(os.path.join(job["out"], "usd", name, f"{name}.usdc"))
+    # a folder a shot: two models can both call a texture Image_0
+    bpy.ops.wm.usd_export(filepath=path, export_animation=frames > 1)
+    files = []
+    folder = os.path.join(job["out"], "usd", name)
+    for d, _dirs, names in os.walk(folder):
+        files += [os.path.relpath(os.path.join(d, n), job["out"]) for n in names]
+    return files
+
+
+def op_shot():
+    out, name, frames = job["out"], job["shot"], job["frames"]
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    path = fresh(os.path.join(out, "shots", f"{name}.blend"))
+    bpy.context.preferences.filepaths.save_version = 0
+    bpy.ops.wm.save_as_mainfile(
+        filepath=path
+    )  # relative links need the file to have a place
+    scene.render.fps = job["fps"]
+    scene.frame_start, scene.frame_end = 1, frames
+    place_parts(frames)
+    place_camera(scene, frames)
+    scene.frame_set(1)
+    world(job["background"], job["ambient"])
+    scene.render.engine = "CYCLES"
+    gpu(scene)
+    scene.cycles.samples = job["samples"]
+    scene.cycles.use_denoising = True
+    scene.cycles.denoising_use_gpu = scene.cycles.device == "GPU"
+    scene.render.use_persistent_data = True
+    scene.render.resolution_x, scene.render.resolution_y = job["size"]
+    scene.render.resolution_percentage = 100
+    scene.view_settings.view_transform = "AgX" if job["tone"] == "film" else "Standard"
+    if job["passes"] != "0":
+        for p in PASSES:
+            setattr(scene.view_layers[0], f"use_pass_{p}", True)
+    bpy.ops.wm.save_as_mainfile(filepath=path, compress=True)
+    files = [f"shots/{name}.blend"]
+    if job["usd"]:
+        files += write_usd(name, frames)
+    im = scene.render.image_settings
+    want = {"0": [], "still": [(frames + 1) // 2], "all": range(1, frames + 1)}[
+        job["passes"]
+    ]
+    for f in range(1, frames + 1):
+        scene.frame_set(f)
+        if f in want:
+            exr = f"exr/{name}.exr" if len(want) == 1 else f"exr/{name}/{f:04d}.exr"
+            im.media_type = "MULTI_LAYER_IMAGE"
+            im.file_format = "OPEN_EXR_MULTILAYER"
+            im.color_depth, im.exr_codec = "16", "ZIP"  # depth and mattes stay 32-bit
+            scene.render.filepath = fresh(os.path.join(out, exr))
+            files.append(exr)
+        bpy.ops.render.render(write_still=f in want)
+        im.media_type = "IMAGE"
+        im.file_format, im.color_mode, im.color_depth = "PNG", "RGB", "8"
+        png = os.path.join(job["png"], f"{f:04d}.png")
+        bpy.data.images["Render Result"].save_render(png, scene=scene)
+    b.done(files=sorted(set(files)), device=scene.cycles.device)
+
+
+{"scene_asset": op_asset, "scene_lights": op_lights, "scene_shot": op_shot}[job["op"]]()

@@ -786,6 +786,10 @@ def op_pbr():
     done()
 
 
-{"info": op_info, "optimize": op_optimize, "lod": op_lod, "uv": op_uv, "retopo": op_retopo,
+if job["op"].startswith("scene_"):  # prod_scene.py's parts and shots
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import prod_scene_blend  # noqa: F401 - runs the job
+else:
+    {"info": op_info, "optimize": op_optimize, "lod": op_lod, "uv": op_uv, "retopo": op_retopo,
  "material": op_material, "render": op_render, "physics": op_physics, "convert": op_convert,
  "pbr": op_pbr}[job["op"]]()  # fmt: skip
