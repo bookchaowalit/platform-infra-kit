@@ -34,12 +34,15 @@ is not the part's own), with: <layer> (moves with that layer), sheet (drawing*fr
 it repeats), wave (pixels it sways in the wind; wave_from: bottom|top is the end that holds still),
 sway (degrees it swings; sway_seconds: 3), hold (frames a wave or swing holds: 2),
 cast (0-1: a shadow on the ground behind its feet, away from the light), talk: true (a mouth: drawing 1
-shut, the last one wide open, by the loudness of the shot's sound), blink: true (shut eyes: shown now
+shut, the last one wide open, by the loudness of the shot's sound) or talk: words (six drawings: shut,
+a, i, u, e, o, by what is said: Whisper listens, language: th|en|ja in the shot; what it heard is in
+words/<sound>.srt: correct it and push it to the project, and it is used instead), blink: true (shut eyes: shown now
 and then).
 
 A shot's sound: voice.wav (a pushed sound file; sound_at: 0.5 starts it later) goes into its video, and
 the shot is as long as the sound when it has no seconds. A face that has no drawings for it: a cel
-{shape: mouth, width: 60, skin: "#f3d3bf"} (three drawings) or {shape: eyelid, width: 80, ...} (one)
+{shape: mouth, width: 60, skin: "#f3d3bf"} (three drawings), {shape: vowels, ...} (the six of
+talk: words) or {shape: eyelid, width: 80, ...} (one)
 covers what is there with skin and draws the mouth or the shut eye (line: its lines, inside: the
 mouth); lay it on the face with: {with: hero, at: [x, y]}.
 
@@ -79,7 +82,8 @@ VERSION = 2  # part of every key: raise it when the same input would give anothe
 PICTURES = {".png", ".webp", ".jpg", ".jpeg", ".tif", ".tiff"}
 EFFECTS = ("rain", "snow", "petals", "dust", "speedlines")
 MODES = ("normal", "add", "multiply")
-SHAPES = {"mouth": 3, "eyelid": 1}  # how many drawings each has
+SHAPES = {"mouth": 3, "vowels": 6, "eyelid": 1}  # how many drawings each has
+LANGUAGES = ("th", "en", "ja")
 SOUNDS = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".aif", ".aiff"}
 EASES = ("soft", "linear", "in", "out")
 TOP = {"size", "fps", "background", "cels", "effects", "looks", "shots"}
@@ -89,7 +93,7 @@ KEYS = {
     "look": {"preset", "light", "shadow", "rim", "rim_color", "tint", "brightness", "contrast", "saturation",
              "bloom", "vignette"},
     "camera": {"at", "to", "zoom", "zoom_to", "shake", "ease"},
-    "shot": {"seconds", "look", "camera", "use", "sound", "sound_at"},
+    "shot": {"seconds", "look", "camera", "use", "sound", "sound_at", "language"},
     "use": {"cel", "effect", "at", "to", "turn", "turn_to", "scale", "scale_to", "opacity", "opacity_to", "depth",
             "blur", "flip", "mode", "with", "sheet", "wave", "wave_from", "sway", "sway_seconds", "hold", "ease",
             "cast", "talk", "blink"},
@@ -289,11 +293,20 @@ def read_use(name, v, where, spec):
         bad := {"with", "wave", "sway", "sheet", "cast", "talk", "blink"} & set(v)
     ):
         fail(f"{where}: {', '.join(sorted(bad))} is for a cel")
-    how = [k for k in ("talk", "blink") if read_switch(v, k, where)]
+    if v.get("talk") == "words":
+        if drawings != 6:
+            fail(
+                f"{where}: talk: words needs six drawings (shut, a, i, u, e, o), or a cel {{shape: vowels}}"
+            )
+        how = ["talk"] + ["blink"] * read_switch(v, "blink", where)
+    elif not isinstance(v.get("talk", False), bool):
+        fail(f"{where}.talk: true, false or words")
+    else:
+        how = [k for k in ("talk", "blink") if read_switch(v, k, where)]
     if len(how) + ("sheet" in v) > 1:
         fail(f"{where}: one of sheet, talk and blink")
     for k in how:
-        out[k] = True
+        out[k] = v[k]
     if "with" in v:
         if "depth" in v:
             fail(f"{where}: a layer with another one has that one's depth")
@@ -318,8 +331,11 @@ def read_shot(v, where, spec, src):
             fail(f"{where}: a picture has no sound")
         out["sound"] = f
         out["sound_at"] = number(v.get("sound_at", 0), f"{where}.sound_at", 0, 120)
-    elif "sound_at" in v:
-        fail(f"{where}: sound_at needs sound")
+        out["language"] = v.get("language", "th")
+        if out["language"] not in LANGUAGES:
+            fail(f"{where}.language: {', '.join(LANGUAGES)}")
+    elif bad := {"sound_at", "language"} & set(v):
+        fail(f"{where}: {', '.join(sorted(bad))} needs sound")
     out["look"] = v.get("look", next(iter(spec["looks"])))
     if not isinstance(out["look"], str) or out["look"] not in spec["looks"]:
         fail(f"{where}: no look {out['look']!r} ({', '.join(spec['looks'])})")
@@ -596,10 +612,54 @@ def blink_sheet(name, drawings, frames, fps):
     return out
 
 
-def hear(spec, src):
+def said_in(spec, src, out):
+    """{(sound, language): [(start, end, shape)]} of the shots with talk: words; what is said goes
+    to words/<sound>.srt, to correct and push back."""
+    import prod_lips as lips
+
+    wanted = {
+        (s["sound"], s["language"])
+        for s in spec["shots"].values()
+        if any(u.get("talk") == "words" for _n, u in s["use"])
+    }
+    owner = {}
+    for f, lang in sorted(wanted):
+        for name in lips.files_for(f, lang):
+            if owner.setdefault(name, f) != f:
+                fail(
+                    f"{owner[name]} and {f}: {name} would be the words of both: rename one"
+                )
+    words = {}
+    for lang in sorted({lang for _f, lang in wanted}):
+        ask = []
+        for f in sorted(f for f, x in wanted if x == lang):
+            files = [src / n for n in lips.files_for(f, lang)]
+            if fixed := next((x for x in files if x.is_file()), None):
+                try:
+                    words[f, lang] = lips.subtitle_words(fixed)
+                except ValueError as e:
+                    fail(str(e))
+            else:
+                ask.append(f)
+        heard = lips.listen([src / f for f in ask], lang) if ask else {}
+        for f in ask:
+            words[f, lang] = heard[src / f][0]
+    for (f, lang), ws in words.items():
+        if not ws:
+            print(f"{f}: no words heard: its mouth goes by the loudness", flush=True)
+            continue
+        (out / "words").mkdir(exist_ok=True)
+        exact, plain = lips.files_for(f, lang)
+        one = sum(x == f for x, _l in words) == 1
+        lips.write_words(out / "words" / (plain if one else exact), ws)
+    return {k: lips.words_to_spans(ws, k[1]) for k, ws in words.items()}
+
+
+def hear(spec, src, out):
     """The sounds' part of the spec: how long a shot is, and the sheets of mouths and eyes."""
     from prod_audiofx import duration
 
+    said = said_in(spec, src, out)
     for name, s in spec["shots"].items():
         fps = spec["fps"]
         if "sound" in s:
@@ -618,9 +678,15 @@ def hear(spec, src):
             if "talk" in u:
                 if loud is None:
                     loud = loudness(path, fps, frames, s["sound_at"])
-                u["sheet"] = talk_sheet(
-                    loud, drawings_of(spec["cels"][part]), u["hold"]
-                )
+                if u["talk"] == "words":
+                    from prod_lips import lip_sheet
+
+                    spans = said[s["sound"], s["language"]]
+                    u["sheet"] = lip_sheet(spans, loud, fps, u["hold"], s["sound_at"])
+                else:
+                    u["sheet"] = talk_sheet(
+                        loud, drawings_of(spec["cels"][part]), u["hold"]
+                    )
             elif "blink" in u:  # both eyes of one face at the same time
                 u["sheet"] = blink_sheet(
                     f"{name} {u.get('with', n)}",
@@ -628,6 +694,7 @@ def hear(spec, src):
                     frames,
                     fps,
                 )
+        s.pop("language", None)  # it is in the sheets now
 
 
 def write_sheets(out, name, shot, frames, fps):
@@ -761,7 +828,7 @@ def draw_shape(cel):
     import numpy as np
 
     w = max(64, min(1600, round(cel["width"] * 4)))
-    h = round(w * (0.8 if cel["shape"] == "mouth" else 0.75))
+    h = round(w * (0.75 if cel["shape"] == "eyelid" else 0.8))
     big = 2
     W, H = w * big, h * big
     y, x = np.mgrid[0:H, 0:W].astype(np.float32)
@@ -806,7 +873,17 @@ def draw_shape(cel):
         pic = skin.copy()
         lay(pic, arc((0.24, 0.07), 20, 160, 0.46, 0.018), line)
         out.append(pic)
-        for wide, tall in ((0.16, 0.09), (0.19, 0.19)):
+        # half the width and the height of the open mouth: a i u e o, or half open and open
+        vowels = (
+            (0.19, 0.20),
+            (0.22, 0.055),
+            (0.07, 0.07),
+            (0.20, 0.11),
+            (0.115, 0.16),
+        )
+        for wide, tall in (
+            vowels if cel["shape"] == "vowels" else ((0.16, 0.09), (0.19, 0.19))
+        ):
             pic, at, thick = skin.copy(), 0.40 + tall * 0.55, 0.016
             hole = arc((wide, tall), 0, 360, at, 0.01)
             cv2.ellipse(
@@ -1550,11 +1627,16 @@ def anime(src, out):
         sounds = {s["sound"] for s in spec["shots"].values() if "sound" in s}
         for f in {f for c in spec["cels"].values() for f in c["files"]} | sounds:
             shutil.copyfile(src / f, pathlib.Path(tmp, f))
+        from prod_lips import files_for
+
+        for f in {n for s in sounds for x in LANGUAGES for n in files_for(s, x)}:
+            if (src / f).is_file():
+                shutil.copyfile(src / f, pathlib.Path(tmp, f))
         build(spec, pathlib.Path(tmp), out, project, layers)
 
 
 def build(spec, src, out, project, layers):
-    hear(spec, src)
+    hear(spec, src, out)
     job = ps.Register(out, "anime", project, spec, keys_of(spec, src, layers), parts_of)
     t0 = time.time()
 

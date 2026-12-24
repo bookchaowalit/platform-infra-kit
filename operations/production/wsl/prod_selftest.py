@@ -513,6 +513,10 @@ def cli(argv):
     # the tools' own settings must not leak in from the caller
     for k in ("ONLY", "KEEP", "LUFS", "TITLE", "TRACK", "LENGTH", "LUT", "ON", "FPS"):
         os.environ.pop(k, None)
+    if "TMPDIR" not in os.environ:  # on the disk: /tmp is in memory, and small
+        disk = pathlib.Path.home() / ".cache/prod/tmp"
+        disk.mkdir(parents=True, exist_ok=True)
+        os.environ["TMPDIR"], tempfile.tempdir = str(disk), None
     base = pathlib.Path(tempfile.mkdtemp(prefix="prod-selftest-"))
     fails = 0
     t_all = time.time()

@@ -176,7 +176,8 @@ class AnimeTest(unittest.TestCase):
             "sound_at needs sound",
         )
         self.fails(
-            ANIME.replace("file: bg.png, fill: 1", "shape: nose"), "mouth, eyelid"
+            ANIME.replace("file: bg.png, fill: 1", "shape: nose"),
+            "mouth, vowels, eyelid",
         )
         self.fails(
             ANIME.replace("fill: 1", 'fill: 1, skin: "#ffffff"'), "is for a shape"
@@ -191,6 +192,55 @@ class AnimeTest(unittest.TestCase):
             pa.talk_sheet([0, 0, 1, 1, 0, 0], 2, 6), [[1, 2], [2, 2], [1, 2]]
         )
         self.assertEqual(pa.talk_sheet([0, 1], 2, 1), [[1, 1], [2, 1]])
+
+    def test_a_mouth_by_the_words(self):
+        import prod_lips as lips
+
+        for word, shapes in {
+            "สวัสดี": "ai", "ครับ": "ax", "เพลง": "xe", "เกม": "ex", "สวน": "ua", "เรียน": "ia",
+            "ขอบคุณ": "oxu", "น้ำ": "ax", "พบ": "xox", "เธอ": "e", "ไทย": "ai", "กรรม": "ox",
+        }.items():  # fmt: skip
+            self.assertEqual("".join(lips.shapes_of(word)), shapes, word)
+        self.assertEqual("".join(lips.shapes_of("こんにちは", "ja")), "oxia")
+        self.assertEqual(lips.shapes_of("...", "th"), [])
+        spans = lips.words_to_spans([(0.0, 1.0, "มา"), (1.5, 2.0, "ดู")])
+        self.assertEqual([s for _a, _b, s in spans], ["x", "a", "u"])
+        self.assertAlmostEqual(spans[1][1], 1.0)
+        loud = [1.0] * 10 + [0.0] * 5 + [1.0] * 5 + [0.05] * 2 + [0.7] * 2
+        sheet = lips.lip_sheet(spans, loud, 10, 1)
+        self.assertEqual(sum(n for _d, n in sheet), len(loud))
+        self.assertEqual(sheet, [[1, 3], [2, 7], [1, 5], [4, 5], [1, 2], [2, 2]])
+        # kanji do not tell their sound; a word with no time of its own goes with its neighbour
+        self.assertEqual(lips.shapes_of("食べます", "ja"), [])
+        words = [(0.0, 0.0, "a"), (0.1, 0.3, "b"), (0.3, 0.3002, "c"), (0.4, 0.5, "d")]
+        words = lips.settled(words)
+        self.assertEqual(words, [(0.1, 0.3, "abc"), (0.4, 0.5, "d")])
+        self.assertEqual(
+            lips.files_for("voice.take.wav", "th"),
+            ["voice.take.th.srt", "voice.take.srt"],
+        )
+        with tempfile.TemporaryDirectory() as d:
+            from prod_ai import read_subs
+
+            f = pathlib.Path(d, "voice.srt")
+            lips.write_words(f, words)
+            cues, errors, _warnings = read_subs(f)
+            self.assertEqual(([tuple(c) for c in cues], errors), (words, []))
+        late = lips.lip_sheet(spans, [1.0] * 10, 10, 1, late=0.5)
+        self.assertEqual(late[-1][0], 2)
+        self.assertEqual(
+            late[0][0], 2
+        )  # a sound before the first word: by its loudness
+
+    def test_two_sounds_do_not_share_their_words(self):
+        shot = {"language": "en", "use": [["mouth", {"talk": "words"}]]}
+        for a, b in (("v.wav", "v.mp3"), ("v.wav", "v.en.wav")):
+            spec = {"shots": {"a": {**shot, "sound": a}, "b": {**shot, "sound": b}}}
+            with (
+                self.assertRaises(SystemExit),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                pa.said_in(spec, pathlib.Path("none"), pathlib.Path("none"))
 
     def test_the_sheet_of_eyes(self):
         sheet = pa.blink_sheet("c01 lid", 1, 240, 24)

@@ -1285,8 +1285,11 @@ shots:
         eye-r: {cel: lid, with: hero, at: [990, 380], blink: true}
   ```
 
-- Not made: new poses, acting, or mouth shapes that follow the words (the mouth opens with the
-  loudness). A new pose is a new drawing; `wave` and `sway` only bend and swing the one there is.
+- `talk: words` moves the mouth by what is said: six drawings (shut, a, i, u, e, o), your own or
+  `mouth: {shape: vowels, width: 60, ...}`. Whisper listens (`language: th`, `en` or `ja` in the
+  shot; a word in kanji goes by its loudness: write it in kana) and what it heard is in `words/voice.srt`: correct it, push it to the project, and the next
+  run uses it. Quick speech and words heard wrong give a rough mouth, as in hand-made limited animation.
+- Not made: new poses or acting. A new pose is a new drawing; `wave` and `sway` only bend and swing the one there is.
 
 ### Pre-production: brief, storyboard, shot list
 
@@ -1384,7 +1387,9 @@ assets:
   `thick`, `lift` and `curl`.
 - They are worked out once and kept in the part's own `.blend` and in the USD, every frame, so they
   look the same everywhere. That is large: 2 s with hair is some 275 MB of USD (`USD=0` leaves it out).
-- They follow the model's own movement and the wind, not a shot's `to` or `turn_to`.
+- They follow the model's own movement, the wind, and a shot's `to` and `turn_to`: a cape flies as
+  its hero runs. Each other way through a shot is worked out in an asset of its own, named
+  `<asset>_<shot>`; the same way twice is worked out once. A cloth lying flat over an asset rides along.
 
 **Motion** puts a person's movement on a model with a skeleton (`prod rig` gives it one).
 

@@ -253,6 +253,7 @@ when_text() {
 finish() {
   local rc=$? took=$(( $(date +%s) - queued ))
   rm -f "$state" "$bump"
+  [ -z "${job_tmp:-}" ] || rm -rf -- "$job_tmp"
   # prod cost: one line per run that got its turn, done, failed or cancelled; kept
   # beside cloud.tsv, so it stays when the job's folder is cleaned away.
   if [ "$started" = 1 ] && [ -n "${start:-}" ]; then
@@ -320,6 +321,18 @@ while :; do
 done
 started=1
 set_state running
+# Temporary files go to the disk, in a folder that goes with the job: /tmp is in memory here and
+# shared by everything on the machine (2026-12-25: it held as many files as it can, and jobs failed).
+if [ -z "${TMPDIR:-}" ]; then
+  mkdir -p "$HOME/.cache/prod/tmp"
+  for d in "$HOME/.cache/prod/tmp"/job.*; do  # job.<pid>.*: left by a job that could not clean up
+    d_pid="${d##*/job.}" d_pid="${d_pid%%.*}"
+    [[ "$d_pid" =~ ^[0-9]+$ ]] && [ -d "$d" ] && ! kill -0 "$d_pid" 2>/dev/null || continue
+    rm -rf -- "$d"
+  done
+  job_tmp="$(mktemp -d "$HOME/.cache/prod/tmp/job.$$.XXXXXX")"
+  export TMPDIR="$job_tmp"
+fi
 start=$(date +%s)
 [ "$start" -le $((queued + 1)) ] || echo "GPU free after $((start - queued))s; starting"
 case "$ext" in
