@@ -11,6 +11,8 @@
 #                                                      libraries (prod_selftest.py, about 2 min)
 #   prod-ai rights <job|project> [--json]            the models, licences and music credits a
 #                                                      job used, and what to confirm (prod_rights.py)
+#   prod-ai presence [show|find|check|mark|add|brand|asset ...]  every profile: what it has, what is
+#                                                      missing, where to get it (prod_presence.py)
 #   prod-ai cost [--days 30] [PROJECT] [--json]      what the jobs cost per project: power
 #                                                      and paid cloud tools (prod_cost.py)
 #   prod-ai project add|set|list|show ...             projects: client, due date, price, status,

@@ -1871,6 +1871,9 @@ def main():
             "jobstats": hub.jobstats_cli,
         }[sys.argv[1]](sys.argv[2:])
         return
+    if len(sys.argv) >= 2 and sys.argv[1] == "presence":
+        __import__("prod_presence").cli(sys.argv[2:])
+        return
     if len(sys.argv) >= 2 and sys.argv[1] == "cost":
         __import__("prod_cost").cli(sys.argv[2:])
         return

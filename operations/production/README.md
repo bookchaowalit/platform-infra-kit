@@ -3930,6 +3930,33 @@ before paid work) and the space each model folder takes on WSL with when it was 
 `--unused 60` names the ones not used for 60 days (a tool downloads its model again when it
 needs it; nothing is deleted).
 
+### Every profile: what it has, what is missing, where to get it (`prod presence`)
+
+`prod presence` lists your profiles and pages (freelance sites, LinkedIn, GitHub, websites, SaaS pages,
+social accounts) with a score and what is missing. An item nobody has looked at is "not checked", never
+"missing"; the score counts only what was looked at, and results older than 90 days are pointed out.
+
+```bash
+prod presence brand acme title='Acme' kit=acme repos=acme/public/site   # who owns it, where its files are
+prod presence add acme-web platform=website brand=acme url=https://acme.example
+prod presence check                      # reads the websites and GitHub profiles by itself
+prod presence mark acme-in banner=missing bio=have note='seen 25 Dec'   # pages that need a sign-in or a look
+prod presence find acme-in               # where each missing item can come from
+prod presence asset add <file on WSL|https link|drive:ID> type=banner brand=acme
+prod presence asset approve <id> visibility=public rights='own work'
+prod presence platforms                  # the items each platform is checked for
+```
+
+`find` looks in this order and never in another brand's files: approved assets, assets waiting for
+approval, the brand kit, finished jobs of a project named like the brand, the brand's repositories, then
+the `prod` command that makes it. A portrait and a resume are never made: they come from the owner.
+Google Drive is not read from WSL; an agent with the Drive connector adds what it finds as `drive:<id>`.
+Only an approved asset marked `public` counts as ready, and `private` or `restricted` ones are never
+offered. Nothing here changes a profile or posts anything.
+
+The records are in `~/.local/state/prod/presence.json` on WSL, not in this public repository.
+`prod studio` shows them on its page "โปรไฟล์" (read only).
+
 ### Benchmark: is the work still as good and as fast?
 
 `prod bench` runs the same made-up work every time (selftest's videos, logo,

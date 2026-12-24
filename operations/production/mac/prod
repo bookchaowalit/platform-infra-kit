@@ -69,6 +69,11 @@
 #                                          editable sources (SVG, PPTX, SRT, GLB ...), LICENCES.txt,
 #                                          QA.txt and a README, zipped into ~/Production/deliveries/
 #                                          (stops when prod qa says BLOCKED, unless --force)
+#   prod presence                          every profile and page of yours: its score and what is missing
+#   prod presence show|find <profile>      its items; where a missing one can come from, nearest first
+#                                          (approved assets, brand kit, jobs, repos, then how to make it)
+#   prod presence check [profile]          reads the public pages again (websites, GitHub)
+#   prod presence mark|add|brand|asset ... keeps the records (prod presence --help); files are on WSL
 #   prod jobstats [--days 90]              machine minutes and cost per run of each tool and factory
 #   prod insights [--days 90]              what has worked in your posts: platform, day, time of
 #                                          day and tool, from prod post's scores
@@ -1268,6 +1273,9 @@ HOOK
       scp -q "$HOST:$zip" "$HOME/Production/deliveries/" && echo "copied to ~/Production/deliveries/$(basename "$zip")" \
         && open -R "$HOME/Production/deliveries/$(basename "$zip")"
     fi ;;
+  presence)
+    extra=""; [ $# -eq 0 ] || extra="$(printf '%q ' "$@")"
+    ssh "$HOST" "~/.local/bin/prod-ai presence $extra" ;;
   jobstats)
     args=""
     while [ $# -gt 0 ]; do
