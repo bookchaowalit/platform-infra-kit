@@ -105,7 +105,7 @@ task-scoped `get_task_flow` responses. Keep these inputs with the owner.
 secret ensure /homelab PAPERCLIP_BETTER_AUTH_SECRET
 secret ensure /homelab PAPERCLIP_TOOL_SIGNING_SECRET
 secret run --from /homelab:PAPERCLIP_BETTER_AUTH_SECRET,PAPERCLIP_TOOL_SIGNING_SECRET -- bash push-keys.sh
-ssh fedora-ts mkdir -p .config/paperclip
+ssh fedora-ts mkdir -p .config/paperclip .config/containers/systemd
 scp codex-requirements.toml egress.nft fedora-ts:.config/paperclip/
 scp paperclip.pod paperclip.container fedora-ts:.config/containers/systemd/
 ssh fedora-ts 'systemctl --user daemon-reload && systemctl --user stop paperclip && systemctl --user restart paperclip-pod && systemctl --user start paperclip'
