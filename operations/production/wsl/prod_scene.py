@@ -7,7 +7,7 @@ A scene.yaml (or the same text in scene.txt) names the parts and the shots:
   background: "#dfe6ee"
   tone: exact              # exact: colours as given; film: softer highlights, paler colours
   assets:                  # a pushed .glb .fbx .obj .stl .ply .usdz .blend, or a simple shape
-    hero:  {file: robot.glb, height: 1.8}
+    hero:  {file: robot.glb, height: 1.8}  # or fit: 1.8 (its longest side), or scale: 0.01
     floor: {shape: floor, size: 12, color: "#c9c2b8"}
   lights:
     day:   {preset: soft}  # studio soft dramatic top neon outdoor; power: 1.5, ambient: 0.3
@@ -49,6 +49,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 
 from prod_3d import BLENDER, HERE, MODELS, env_num, fail
 
@@ -60,7 +61,7 @@ NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
 TONES = ("exact", "film")
 TOP = {"size", "fps", "samples", "background", "tone", "assets", "lights", "shots"}
 KEYS = {
-    "asset": {"file", "height", "scale", "shape", "size", "color"},
+    "asset": {"file", "height", "fit", "scale", "shape", "size", "color"},
     "lights": {"preset", "power", "ambient", "lamps", "scale"},
     "lamp": {"at", "look", "power", "size", "color"},
     "camera": {"at", "to", "look", "look_to", "lens", "angle", "elevation"},
@@ -128,11 +129,11 @@ def read_asset(v, where, src):
         out["shape"] = v["shape"]
         usual = 10 if v["shape"] == "floor" else 1
         out["size"] = number(v.get("size", usual), f"{where}.size", 0.001, 1000)
-    if "height" in v and "scale" in v:
-        fail(f"{where}: height or scale, not both")
+    if len({"height", "fit", "scale"} & set(v)) > 1:
+        fail(f"{where}: one of height, fit and scale")
     if "height" in v and v.get("shape") == "floor":
         fail(f"{where}: a floor has no height")
-    for k in ("height", "scale"):
+    for k in ("height", "fit", "scale"):
         if k in v:
             out[k] = number(v[k], f"{where}.{k}", 0.0001, 1000)
     if "color" in v:
@@ -300,7 +301,7 @@ def first_scene(src):
             name, k = f"{base}-{k}", k + 1
         names.add(name)
         file = json.dumps(f.name, ensure_ascii=False)
-        assets.append(f'  "{name}": {{file: {file}, height: 1.6}}')
+        assets.append(f'  "{name}": {{file: {file}, fit: 1.6}}')
         x = round((i - (len(files) - 1) / 2) * 2, 2)
         use.append(f'"{name}": {{at: [{x}, 0, 0]}}')
     floor = max(12, 4 * len(files))
@@ -333,13 +334,27 @@ def file_hash(path):
 
 
 def model_hash(src, name):
-    """A model's content; one that can point at other files counts the pushed pictures and
-    materials too (which of them it uses is inside the model, sometimes compressed)."""
-    files = [src / name]
-    if files[0].suffix.lower() not in (".glb", ".stl", ".ply", ".usdz"):
-        files += sorted(
-            f for f in src.rglob("*") if f.is_file() and f.suffix.lower() in BESIDE
-        )
+    """A model's content with the pushed materials and pictures it names. A .blend and a .usd can
+    keep the names compressed: there every one counts."""
+    model = src / name
+    beside = sorted(
+        f
+        for f in src.rglob("*")
+        if f.is_file() and f.suffix.lower() in BESIDE and f != model
+    )
+    files = [model]
+    if model.suffix.lower() in (".blend", ".usd", ".usdc", ".usdz"):
+        files += beside
+    else:
+        text = model.read_bytes().lower()
+        for f in sorted(
+            beside, key=lambda f: f.suffix.lower() != ".mtl"
+        ):  # an .mtl names pictures
+            names = (f.name.lower(), urllib.parse.quote(f.name).lower())
+            if any(n.encode() in text for n in names):
+                files.append(f)
+                if f.suffix.lower() == ".mtl":
+                    text += f.read_bytes().lower()
     return [[f.relative_to(src).as_posix(), file_hash(f)] for f in files]
 
 

@@ -277,11 +277,18 @@ class Hub(unittest.TestCase):
     def test_a_usd_scene_keeps_its_textures(self):
         job = self.base / "scene"
         (job / "usd/s01/textures").mkdir(parents=True)
-        for f in ("s01.png", "usd/s01/s01.usdc", "usd/s01/textures/wood.png"):
+        for f in (
+            "s01.png",
+            "usd/s01/s01.usdc",
+            "usd/s01/textures/wood.png",
+            "usd/s01/textures/leaf_mask.png",
+        ):
             (job / f).write_text("x")
         finals, sources = self.hub.deliver_files(job)
         self.assertEqual([f.name for f in finals], ["s01.png"])
-        self.assertEqual(sorted(f.name for f in sources), ["s01.usdc", "wood.png"])
+        self.assertEqual(
+            sorted(f.name for f in sources), ["leaf_mask.png", "s01.usdc", "wood.png"]
+        )
 
     def test_deliver_takes_the_timelines_not_the_uncut_footage(self):
         import prod_report

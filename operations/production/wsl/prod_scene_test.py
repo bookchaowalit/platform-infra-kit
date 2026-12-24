@@ -125,11 +125,15 @@ class SceneTest(unittest.TestCase):
 
     def test_a_texture_beside_an_obj_counts(self):
         (self.src / "hero.obj").write_text("mtllib hero.mtl")
-        (self.src / "hero.mtl").write_text("red")
+        (self.src / "hero.mtl").write_text("map_Kd Skin.png")
+        (self.src / "skin.png").write_text("red")
+        (self.src / "other.png").write_text("not the hero's")
         self.write(SCENE.replace("hero.glb", "hero.obj"))
         self.run_job("v001")
-        (self.src / "hero.mtl").write_text("blue")
-        self.assertEqual(self.run_job("v002"), ["assets/hero", "shots/s01"])
+        (self.src / "other.png").write_text("changed")
+        self.assertEqual(self.run_job("v002"), [])
+        (self.src / "skin.png").write_text("blue")
+        self.assertEqual(self.run_job("v003"), ["assets/hero", "shots/s01"])
 
     def test_force_and_other_settings_make_it_again(self):
         self.run_job("v001")

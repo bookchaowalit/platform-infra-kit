@@ -73,15 +73,63 @@ def moving_box(scene):
     ends = [f for a in bpy.data.actions for f in a.frame_range]
     first, last = (math.floor(min(ends)), math.ceil(max(ends))) if ends else (1, 1)
     boxes = []
-    for k in range(25):
-        f = first + (last - first) * k // 24
-        if not k or f != scene.frame_current:
-            scene.frame_set(f)
-            boxes.append(world_box())
+    for f in range(first, last + 1, max(1, (last - first) // 1000)):
+        scene.frame_set(f)
+        boxes.append(world_box())
     scene.frame_set(1)
     lo = [min(b[0][i] for b in boxes) for i in range(3)]
     hi = [max(b[1][i] for b in boxes) for i in range(3)]
     return lo, hi
+
+
+def retime(start, ratio):
+    """The model's keys so that its frame `start` is frame 1, at the scene's own rate."""
+    if start == 1 and abs(ratio - 1) < 1e-6:
+        return
+    for o in bpy.data.objects:
+        d = o.animation_data
+        if d and any(not t.mute and t.strips for t in d.nla_tracks):
+            raise SystemExit(
+                f"{o.name} moves by NLA strips: bake them to keys, start at frame 1 "
+                f"and use fps: {job['fps']}"
+            )
+    for action in bpy.data.actions:
+        for layer in action.layers:
+            for strip in layer.strips:
+                for bag in strip.channelbags:
+                    for curve in bag.fcurves:
+                        for k in curve.keyframe_points:
+                            for p in (k.handle_left, k.co, k.handle_right):
+                                p.x = 1 + (p.x - start) * ratio
+                        curve.update()
+
+
+def shown_objects():
+    """The scene's objects a render of the file would show, by their collections."""
+    found = []
+
+    def look(layer):
+        if layer.exclude or layer.collection.hide_render:
+            return
+        found.extend(o for o in layer.collection.objects if o not in found)
+        for child in layer.children:
+            look(child)
+
+    look(bpy.context.view_layer.layer_collection)
+    return found
+
+
+def name_apart():
+    """Materials and pictures named by asset: a USD export takes two of one name for the same."""
+    own = f"{job['asset']}-"
+    for m in bpy.data.materials:
+        if not m.name.startswith(own):
+            m.name = own + m.name
+    for i, im in enumerate(bpy.data.images):
+        if im.packed_file and im.source == "FILE":
+            ext = os.path.splitext(im.filepath_raw or im.name)[1] or ".png"
+            im.name = f"{job['asset']}-{i}{ext}"
+            im.filepath_raw = f"//{im.name}"
 
 
 def shape(kind, size):
@@ -120,16 +168,18 @@ def paint(objs, rgb):
 
 
 def open_model():
-    """The model's objects in a scene of their own."""
-    if not job["file"].lower().endswith(".blend"):
+    """The model's objects in a scene of their own, its movement starting at frame 1."""
+    if job["file"].lower().endswith(".blend"):
+        bpy.ops.wm.open_mainfile(filepath=job["file"], load_ui=False, use_scripts=False)
+        start = bpy.context.scene.frame_start
+    else:
         b.load(job["file"], bake=False, fps=job["fps"])
-        return
-    bpy.ops.wm.open_mainfile(filepath=job["file"], load_ui=False, use_scripts=False)
+        first = min((a.frame_range[0] for a in bpy.data.actions), default=1)
+        start = 0 if first < 1 else 1  # importers put second 0 on frame 0 or 1
     scene = bpy.context.scene
-    if bpy.data.actions and scene.render.fps != job["fps"]:
-        raise SystemExit(
-            f"the model moves at {scene.render.fps} frames a second: set fps: {scene.render.fps} in scene.yaml"
-        )
+    # (the FBX importer sets the scene to the file's own rate)
+    retime(start, job["fps"] * scene.render.fps_base / scene.render.fps)
+    scene.render.fps_base = 1
     for s in list(bpy.data.scenes):
         if s != scene:
             bpy.data.scenes.remove(s)
@@ -152,7 +202,7 @@ def op_asset():
     make_way()
     for c in list(bpy.data.collections):
         c.use_fake_user = False
-    objs = list(bpy.context.view_layer.objects)
+    objs = shown_objects()
     if "color" in job:
         paint(bpy.data.objects, job["color"])
     lo, hi = world_box()
@@ -161,6 +211,8 @@ def op_asset():
         if hi[2] - lo[2] <= 1e-9:
             raise SystemExit("a flat model has no height: use scale")
         size = job["height"] / (hi[2] - lo[2])
+    elif "fit" in job:
+        size = job["fit"] / max(1e-9, *(h - n for n, h in zip(lo, hi)))
     foot = Vector(((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2]))
     lo, hi = moving_box(scene)
     parts = collect(f"{name}_parts", objs)
@@ -180,6 +232,8 @@ def op_asset():
     shown.use_fake_user = (
         True  # not in the file's own scene: the parts would show twice
     )
+    bpy.ops.file.pack_all()
+    name_apart()
     save_blend(job["out"])
     b.done(
         box={

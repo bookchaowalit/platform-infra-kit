@@ -958,6 +958,7 @@ def is_timeline(rel):
 def deliver_files(folder):
     """(finals, sources) in a job folder: what the client posts or prints, and what they can edit."""
     finals, sources = [], []
+    usd = {f.parent for f in folder.rglob("*.usdc")}
     for f in sorted(folder.rglob("*")):
         rel = f.relative_to(folder)
         if (
@@ -979,6 +980,9 @@ def deliver_files(folder):
             if is_timeline(rel):
                 sources.append(f)
                 continue
+        if usd & set(f.parents):  # a USD scene goes with every texture under its folder
+            sources.append(f)
+            continue
         if f.name in ("HOWTO.md", "steps.txt", "qc.txt") or f.suffix == ".log":
             continue
         if f.stem.endswith(("_compare", "_check", "_mask")):
@@ -988,11 +992,6 @@ def deliver_files(folder):
             sources.append(f)
         elif ext in FINAL_EXT or ext == ".html":
             finals.append(f)
-    # a USD scene goes with the textures beside it, wherever they are under its folder
-    usd = {f.parent for f in sources if f.suffix.lower() == ".usdc"}
-    beside = [f for f in finals if usd & set(f.parents)]
-    finals = [f for f in finals if f not in beside]
-    sources += beside
     # a page (a Webtoon reader, an AR page, a prototype) goes with the files it shows
     for page in [f for f in finals if f.suffix.lower() == ".html"]:
         text = page.read_text(encoding="utf-8", errors="replace")

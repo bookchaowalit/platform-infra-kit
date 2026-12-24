@@ -1293,6 +1293,7 @@ shots:
   `scene.yaml` that says so is in the job, ready to change.
 - Each asset and light set-up is a `.blend` of its own; a shot's `.blend` links them. Open one in
   Blender, change it, push it and name it as that asset's `file`.
+- An asset's size is `height`, `fit` (its longest side) or `scale`.
 - `scene.json` is the register: every part's source, version key, files and the shots that use it.
   A part or shot with the same key in an earlier version of the job is taken from there as it is.
 - `exr/` has one multilayer EXR a shot (depth, motion, normals, light passes, cryptomatte), so a
