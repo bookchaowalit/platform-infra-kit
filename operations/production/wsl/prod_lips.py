@@ -6,8 +6,12 @@ vowels, English by its vowel letters, Japanese kana by their names. The shapes s
 time, and the sound itself has the last word: a silent frame is a shut mouth.
 """
 
+import contextlib
+import fcntl
+import gc
 import hashlib
 import json
+import os
 import pathlib
 import re
 import unicodedata
@@ -50,7 +54,18 @@ LATIN = re.compile(
 )
 DIGITS = {
     "th": ["ศูนย์", "หนึ่ง", "สอง", "สาม", "สี่", "ห้า", "หก", "เจ็ด", "แปด", "เก้า"],
-    "en": ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"],
+    "en": [
+        "zero",
+        "one",
+        "two",
+        "three",
+        "four",
+        "five",
+        "six",
+        "seven",
+        "eight",
+        "nine",
+    ],
 }
 
 
@@ -86,6 +101,8 @@ def kana(c):
 def shapes_of(word, lang="th"):
     """The shapes the mouth makes for a word, in order; [] when it cannot be read."""
     word = unicodedata.normalize("NFC", word).replace("ํา", "ำ")
+    if re.search(r"[㐀-鿿]", word):  # kanji do not tell their sound: by the loudness
+        return []
     names = DIGITS["th" if lang == "th" else "en"]
     word = re.sub(r"[0-9๐-๙]", lambda m: f" {names[int(m[0])]} ", word)
     out = []
@@ -144,6 +161,57 @@ def lip_sheet(spans, loud, fps, hold, late=0.0):
     return out
 
 
+def settled(words):
+    """Words on whole milliseconds, as a subtitle file keeps them; one with no time of its own is
+    written with the word before it (or after it, at the start)."""
+    out, early = [], ""
+    for a, b, text in words:
+        a, b = round(a, 3), round(b, 3)
+        if b > a:
+            out.append((a, b, early + text))
+            early = ""
+        elif out:
+            out[-1] = (*out[-1][:2], out[-1][2] + text)
+        else:
+            early += text
+    return out
+
+
+def files_for(sound, lang):
+    """The names a corrected subtitle file of a sound can have, the more exact one first."""
+    stem = pathlib.PurePath(sound).stem
+    return [f"{stem}.{lang}.srt", f"{stem}.srt"]
+
+
+def write_words(path, words):
+    from prod_ai import stamp
+
+    path.write_text(
+        "\n".join(
+            f"{i}\n{stamp(a, ',')} --> {stamp(b, ',')}\n{t.strip()}\n"
+            for i, (a, b, t) in enumerate(words, 1)
+        ),
+        encoding="utf-8",
+    )
+
+
+@contextlib.contextmanager
+def gpu():
+    """A job that started without waiting for the GPU (GPU=0) waits for it here."""
+    if os.environ.get("GPU") != "0":
+        yield
+        return
+    lock = pathlib.Path.home() / ".cache/prod/gpu.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with lock.open("a") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("listening to the voice: waiting for the GPU", flush=True)
+            fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
 def subtitle_words(path):
     """The words of a pushed subtitle file, each one's time by its length."""
     from prod_ai import read_subs
@@ -170,11 +238,16 @@ def listen(paths, lang="th", model="large-v3"):
         from prod_ai import whisper_model
         from prod_captions import whisper_words
 
-        ear = whisper_model(model)
         CACHE.mkdir(parents=True, exist_ok=True)
-        for p, kept in todo:
-            words, said = whisper_words(ear, p, lang)
-            words = [(float(w.start), float(w.end), w.text) for w in words]
+        heard = []
+        with gpu():
+            ear = whisper_model(model)
+            for p, kept in todo:
+                heard.append((p, kept, *whisper_words(ear, p, lang)))
+            del ear  # its memory is free before the next job has the GPU
+            gc.collect()
+        for p, kept, words, said in heard:
+            words = settled((float(w.start), float(w.end), w.text) for w in words)
             new = kept.with_suffix(".tmp")
             new.write_text(json.dumps([words, said], ensure_ascii=False), "utf-8")
             new.replace(kept)

@@ -44,16 +44,22 @@ def go(o, *stops):
         o.keyframe_insert("rotation_euler", frame=frame)
 
 
+def along(o, way, start=1):
+    """The object goes the way a shot takes the asset, from where it starts."""
+    end = start + way["frames"] - 1
+    go(o, (start, (0, 0, 0), 0), (end, way["by"], way["turn"]))
+
+
 class Place:
     """How the parts stand in metres on the scene's frame: where the asset puts them, and on the
     way a shot takes the asset (carry), from where it starts."""
 
     def __init__(self, base, way=None):
-        self.base, self.root = base, None
+        self.base, self.way, self.root = base, way, None
         if way:
             self.root = bpy.data.objects.new("carry", None)
             bpy.context.scene.collection.objects.link(self.root)
-            go(self.root, (1, (0, 0, 0), 0), (way["frames"], way["by"], way["turn"]))
+            along(self.root, way)
 
     def now(self):
         if not self.root:
@@ -157,9 +163,10 @@ def new_object(name, pts, faces, scene):
     return o
 
 
-def drape(cloth, faces, pins, other, spec, frames, fps):
+def drape(cloth, faces, pins, other, spec, frames, fps, way=None):
     """The cloth's points on every frame, in metres. cloth: where its pinned points are, frame by
-    frame (one frame: they stay); other: (points by frame, triangles) of the body it lies on."""
+    frame (one frame: they stay); other: (points by frame, triangles) of the body it lies on, which
+    goes along `way`."""
     keep, made = bpy.context.window.scene, []
     scene = bpy.data.scenes.new("sim")
     bpy.context.window.scene = scene
@@ -192,6 +199,8 @@ def drape(cloth, faces, pins, other, spec, frames, fps):
             b = new_object("body", pts[0], tris, scene)
             made.append(b)
             play(b, pts, settle + 1)
+            if way:
+                along(b, way, settle + 1)
             b.modifiers.new("hit", "COLLISION")
             b.collision.thickness_outer, b.collision.cloth_friction = gap, 12
         wind = Vector(spec["wind"])
@@ -268,7 +277,7 @@ def finish(obj, frames, place):
     play(obj, frames @ back[:, :3, :3].transpose(0, 2, 1) + back[:, None, :3, 3])
 
 
-def make_sheet(name, spec, other, frames, fps, place):
+def make_sheet(name, spec, other, frames, fps, place, way=None):
     """The cloth asset, worked out. other: the body it falls over, or none."""
     o, pts, faces, pins = sheet(name, spec)
     if spec["hang"] == "flat" and len(other[1]):
@@ -277,7 +286,7 @@ def make_sheet(name, spec, other, frames, fps, place):
         pts = pts + [middle[0], middle[1], top + 0.02 * max(spec["size"])]
     ways = np.stack([np.array(m) for m in place.frames(frames)])
     pts = pts @ ways[:, :3, :3].transpose(0, 2, 1) + ways[:, None, :3, 3]
-    finish(o, drape(pts, faces, pins, other, spec, frames, fps), place)
+    finish(o, drape(pts, faces, pins, other, spec, frames, fps, way), place)
     return o
 
 
@@ -337,7 +346,9 @@ def wear(objs, spec, place, frames, fps):
     worn, _none = over_time(frames, look)
     if worn.shape[1] != len(o.data.vertices):
         raise SystemExit(f"{o.name}: its modifiers add points: apply them first")
-    other = over_time(frames, lambda: body(place, {o}))
+    # the rest of the model as it stands: it goes the way as one piece
+    still = Place(place.base)
+    other = over_time(frames, lambda: body(still, {o}))
     z = worn[0][:, 2]
     top, tall = z.max(), z.max() - z.min()
     pins = np.nonzero(z >= top - spec["pin"] * tall)[0]
@@ -348,7 +359,7 @@ def wear(objs, spec, place, frames, fps):
         raise SystemExit(
             f"{o.name} has {len(z)} points: at most 20000 for cloth (prod ai optimize3d)"
         )
-    out = drape(worn, tris, pins, other, spec, frames, fps)
+    out = drape(worn, tris, pins, other, spec, frames, fps, place.way)
     # the motion is in the points now: the bones must not move them a second time
     if o.data.shape_keys:
         o.shape_key_clear()
@@ -396,12 +407,14 @@ def hair_nodes(o, thick, material):
 def grow_hair(name, objs, spec, place, frames, fps, rgba, rig=None):
     """Hair on the model, as an object of its own called <name>_hair. rig: a skeleton whose rest is
     the model standing; a pose with a hand over the head would grow hair on the hand."""
+    # the model as it stands; the way a shot takes it is one turn and one place a frame
+    still = Place(place.base)
     if "part" in spec:
         o, some = part_named(spec["part"], objs)
 
         def skin():
             e = o.evaluated_get(bpy.context.evaluated_depsgraph_get())
-            return points_of(e.data, place.now() @ e.matrix_world), triangles(e.data)
+            return points_of(e.data, still.now() @ e.matrix_world), triangles(e.data)
 
         look = skin
         pts, tris = over_time(frames, look)
@@ -414,10 +427,10 @@ def grow_hair(name, objs, spec, place, frames, fps, rgba, rig=None):
     else:
 
         def look():
-            return body(place)
+            return body(still)
 
         pts, tris = over_time(frames, look)
-    whole, wtris = over_time(frames, lambda: body(place))
+    whole, wtris = over_time(frames, lambda: body(still))
     first = stands = pts[0]
     if rig:
         rig.data.pose_position = "REST"
@@ -448,12 +461,21 @@ def grow_hair(name, objs, spec, place, frames, fps, rgba, rig=None):
     tri, weights = got
     places = [sim.frames_at(p, tris, tri, weights) for p in pts]
     places += places[-1:] * (frames - len(places))
+    back = np.array(place.base.inverted())
+    ways = [np.array(m) @ back for m in place.frames(frames)]
+    ways += ways[-1:] * (frames - len(ways))
+    places = [
+        (at @ m[:3, :3].T + m[:3, 3], turn @ m[:3, :3].T)
+        for (at, turn), m in zip(places, ways)
+    ]
     rest = sim.grow(normals[tri], spec["lift"], spec["curl"], 8, spec["length"], 5)
     trees = [BVHTree.FromPolygons(p.tolist(), wtris.tolist()) for p in whole]
     gap = 0.004
 
     def push(points, f):
         tree = trees[min(f, len(trees) - 1)]
+        turn, off = ways[f][:3, :3], ways[f][:3, 3]
+        points = (points - off) @ turn  # to the model as it stands
         near, out = tree.find_nearest, points.copy()
         for i, p in enumerate(points.tolist()):
             at, n, _face, d = near(p, spec["length"])
@@ -463,7 +485,7 @@ def grow_hair(name, objs, spec, place, frames, fps, rgba, rig=None):
                 and d < spec["length"] * 0.6
             ):
                 out[i] = at + n * gap
-        return out
+        return out @ turn.T + off
 
     strands = sim.simulate(rest, np.stack([x[0] for x in places]), np.stack([x[1] for x in places]), fps,
                            spec["stiff"], spec["wind"], push, round(spec["settle"] * fps))  # fmt: skip

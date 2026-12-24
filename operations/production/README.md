@@ -1287,7 +1287,7 @@ shots:
 
 - `talk: words` moves the mouth by what is said: six drawings (shut, a, i, u, e, o), your own or
   `mouth: {shape: vowels, width: 60, ...}`. Whisper listens (`language: th`, `en` or `ja` in the
-  shot) and what it heard is in `words/voice.srt`: correct it, push it to the project, and the next
+  shot; a word in kanji goes by its loudness: write it in kana) and what it heard is in `words/voice.srt`: correct it, push it to the project, and the next
   run uses it. Quick speech and words heard wrong give a rough mouth, as in hand-made limited animation.
 - Not made: new poses or acting. A new pose is a new drawing; `wave` and `sway` only bend and swing the one there is.
 

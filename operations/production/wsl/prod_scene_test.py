@@ -219,6 +219,14 @@ class SceneTest(unittest.TestCase):
             ({"flag": None, "flag_b": way}, ["flag", "flag_b", "flag_b"]),
         )
         self.assertEqual(ways(flag, a=shot(0, **go))[0], {"flag": None})  # a picture
+        # what it hangs over goes the same way, or stays behind
+        over = {**flag, "over": "table"}
+        for to, same in (([0, 2, 0], True), ([0, 1, 0], False)):
+            s = shot(2, **go)
+            s["use"]["table"] = {**s["use"]["flag"], "asset": "table", "to": to}
+            spec = {"fps": 24, "assets": {"flag": over, "table": {}}, "shots": {"a": s}}
+            ps.carry(spec)
+            self.assertEqual(spec["assets"]["flag"]["carry"], {**way, "over": same})
         for still in ({**flag, "hang": "flat"}, {"file": "a.glb"}):
             self.assertEqual(ways(still, a=shot(2, **go))[0], {"flag": None})
 

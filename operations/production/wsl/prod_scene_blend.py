@@ -325,7 +325,8 @@ def op_cloth():
         bpy.data.objects.remove(o)
         bpy.data.libraries.remove(bpy.data.libraries[0])
     place = sim.Place(Matrix(), job.get("carry"))
-    o = sim.make_sheet(name, job, other, job["frames"], job["fps"], place)
+    way = place.way if (place.way or {}).get("over") else None
+    o = sim.make_sheet(name, job, other, job["frames"], job["fps"], place, way)
     place.close()
     paint([o], job.get("color", [200, 200, 200]))
     parts = collect(f"{name}_parts", [o])

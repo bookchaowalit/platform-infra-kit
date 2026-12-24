@@ -325,8 +325,12 @@ set_state running
 # shared by everything on the machine (2026-12-25: it held as many files as it can, and jobs failed).
 if [ -z "${TMPDIR:-}" ]; then
   mkdir -p "$HOME/.cache/prod/tmp"
-  find "$HOME/.cache/prod/tmp" -mindepth 1 -maxdepth 1 -name 'job.*' -mtime +7 -exec rm -rf -- {} + || true  # of a machine that was switched off
-  job_tmp="$(mktemp -d "$HOME/.cache/prod/tmp/job.XXXXXX")"
+  for d in "$HOME/.cache/prod/tmp"/job.*; do  # job.<pid>.*: left by a job that could not clean up
+    d_pid="${d##*/job.}" d_pid="${d_pid%%.*}"
+    [[ "$d_pid" =~ ^[0-9]+$ ]] && [ -d "$d" ] && ! kill -0 "$d_pid" 2>/dev/null || continue
+    rm -rf -- "$d"
+  done
+  job_tmp="$(mktemp -d "$HOME/.cache/prod/tmp/job.$$.XXXXXX")"
   export TMPDIR="$job_tmp"
 fi
 start=$(date +%s)

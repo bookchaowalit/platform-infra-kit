@@ -616,19 +616,23 @@ def said_in(spec, src, out):
     """{(sound, language): [(start, end, shape)]} of the shots with talk: words; what is said goes
     to words/<sound>.srt, to correct and push back."""
     import prod_lips as lips
-    from prod_ai import write_subs
 
     wanted = {
         (s["sound"], s["language"])
         for s in spec["shots"].values()
         if any(u.get("talk") == "words" for _n, u in s["use"])
     }
+    stems = [pathlib.Path(f).stem for f in {f for f, _l in wanted}]
+    if two := {x for x in stems if stems.count(x) > 1}:
+        fail(
+            f"two sounds called {min(two)}: rename one, their words are kept by that name"
+        )
     words = {}
     for lang in sorted({lang for _f, lang in wanted}):
         ask = []
         for f in sorted(f for f, x in wanted if x == lang):
-            fixed = src / pathlib.Path(f).with_suffix(".srt")
-            if fixed.is_file():
+            files = [src / n for n in lips.files_for(f, lang)]
+            if fixed := next((x for x in files if x.is_file()), None):
                 try:
                     words[f, lang] = lips.subtitle_words(fixed)
                 except ValueError as e:
@@ -643,11 +647,9 @@ def said_in(spec, src, out):
             print(f"{f}: no words heard: its mouth goes by the loudness", flush=True)
             continue
         (out / "words").mkdir(exist_ok=True)
-        name = f if sum(x == f for x, _l in words) == 1 else f"{lang}_{f}"
-        write_subs(
-            [(a, b, t.strip()) for a, b, t in ws],
-            out / "words" / pathlib.Path(name).stem,
-        )
+        exact, plain = lips.files_for(f, lang)
+        one = sum(x == f for x, _l in words) == 1
+        lips.write_words(out / "words" / (plain if one else exact), ws)
     return {k: lips.words_to_spans(ws, k[1]) for k, ws in words.items()}
 
 
@@ -1623,7 +1625,9 @@ def anime(src, out):
         sounds = {s["sound"] for s in spec["shots"].values() if "sound" in s}
         for f in {f for c in spec["cels"].values() for f in c["files"]} | sounds:
             shutil.copyfile(src / f, pathlib.Path(tmp, f))
-        for f in {str(pathlib.Path(f).with_suffix(".srt")) for f in sounds}:
+        from prod_lips import files_for
+
+        for f in {n for s in sounds for x in LANGUAGES for n in files_for(s, x)}:
             if (src / f).is_file():
                 shutil.copyfile(src / f, pathlib.Path(tmp, f))
         build(spec, pathlib.Path(tmp), out, project, layers)

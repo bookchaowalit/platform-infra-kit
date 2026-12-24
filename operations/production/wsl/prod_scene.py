@@ -582,10 +582,15 @@ def carry(spec):
     first keeps the asset's name when no shot has the asset at rest."""
     assets, ways = spec["assets"], {}
     for shot, s in spec["shots"].items():
-        for u in s["use"].values():
-            a = u["asset"]
+        long = frames_of(s, spec["fps"])
+        at = [
+            (u["asset"], u["at"], u["turn"], way_of(u, long)) for u in s["use"].values()
+        ]
+        for u, (a, *how) in zip(s["use"].values(), at):
             if carried(assets[a]):
-                way = way_of(u, frames_of(s, spec["fps"]))
+                way = how[-1]
+                if way and "over" in assets[a]:  # does what it hangs over go with it?
+                    way["over"] = (assets[a]["over"], *how) in at
                 ways.setdefault(a, []).append((way, shot, u))
     for name, uses in ways.items():
         plain, made = assets[name], []
