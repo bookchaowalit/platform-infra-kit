@@ -3625,6 +3625,10 @@ lists, for each job:
   but it may be trained on from the F5-TTS weights, which are CC-BY-NC-4.0; its
   maker has not said) and `prod model3d ENGINE=hunyuan` (not for use in the EU,
   the UK or South Korea).
+  A file that `prod_run` took from another job (`use`) brings that job's models
+  along, noted when it was taken, so they stay after `prod clean`. A job does not
+  record which project files it read: the line names the file, and counts only
+  if the job used it.
 - music: the track and its source from the job's credits file.
 - confirm before it goes out: the pushed files (yours or the client's, with their
   OK in writing), a copied voice (the speaker's consent), a `!` licence, a paid

@@ -211,26 +211,29 @@ def credits(folder):
 
 
 def used_jobs(folder, project):
-    """The jobs whose files prod-mcp had put into this project (prod_run's use) before this job ran."""
+    """The jobs whose files prod-mcp had put into this project (prod_run's use) before this job ran,
+    each with what it was made with as noted then, and the files. Which of them the job read is not
+    known (a tool reads the whole project folder), so the report names the files and says so."""
     log = pathlib.Path(
         os.environ.get("PROD_USED_LOG")
         or pathlib.Path.home() / ".local/state/prod/used.jsonl"
     )
     env = folder / "_job.env"
     if not project or not log.is_file() or not env.is_file():
-        return []
-    ran, out = env.stat().st_mtime, []
+        return {}
+    ran, out = env.stat().st_mtime, {}
     for line in log.read_text(encoding="utf-8").splitlines():
         try:
             row = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if (
-            row.get("project") == project
-            and row.get("at", 0) <= ran + 1
-            and row["job"] not in out
-        ):
-            out.append(row["job"])
+        if row.get("project") == project and row.get("at", 0) <= ran + 1:
+            noted, files = out.get(row["job"], (None, []))
+            name = row.get("file") or "a file"
+            out[row["job"]] = (
+                row.get("rights") or noted,
+                files + [name] * (name not in files),
+            )
     return out
 
 
@@ -253,19 +256,25 @@ def report(folder, renders=None, _above=()):
         )
     music = credits(folder)
     here = str(folder.relative_to(renders))
-    for job in used_jobs(folder, s.get("PROJECT")):
+    for job, (noted, files) in used_jobs(folder, s.get("PROJECT")).items():
         if job == here or job in _above:
             continue
-        if not (renders / job / "_job.env").is_file():
+        there = (renders / job / "_job.env").is_file()
+        if not there and not noted:
             confirm.append(
                 f"a file made by {job}, which is no longer here: what it was made with"
             )
             continue
-        before = report(renders / job, renders, (*_above, here))
+        before = report(renders / job, renders, (*_above, here)) if there else noted
         for m in before["made_with"]:
             if (m["model"], m["licence"]) not in seen:
                 seen.add((m["model"], m["licence"]))
-                made.append(m)
+                through = (
+                    ""
+                    if " (if this job used " in m["model"]
+                    else f" (if this job used {', '.join(files)}, from {job})"
+                )
+                made.append({**m, "model": m["model"] + through})
         music = music + [c for c in before["credits"] if c not in music]
         confirm += [c for c in before["confirm"] if c not in confirm]
     if any(m["licence"].startswith("!") for m in made):

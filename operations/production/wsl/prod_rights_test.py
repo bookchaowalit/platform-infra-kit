@@ -92,6 +92,14 @@ class RightsTest(unittest.TestCase):
         self.assertFalse(flagged({**use, "at": now + 60})[0])  # it came after this job
         back = {"at": 0, "project": "voice", "file": "x", "job": "shop/layout/v001"}
         self.assertTrue(flagged(use, back)[0])  # no endless loop
+        kept = {"made_with": [{"tool": "tts", "model": "V", "licence": "! no"}]}
+        kept |= {"credits": [], "confirm": []}
+        bad, r = flagged({**use, "job": "voice/tts/v000", "rights": kept})
+        self.assertTrue(bad)  # prod clean took the job, its licence stays
+        self.assertIn(
+            "V (if this job used v.mp3, from voice/tts/v000)",
+            [m["model"] for m in r["made_with"]],
+        )
         gone = flagged({**use, "job": "voice/tts/v000"})[1]["confirm"]
         self.assertTrue(any("no longer here" in c for c in gone))
 
