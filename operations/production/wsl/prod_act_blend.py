@@ -71,22 +71,20 @@ def move(rig, motion, frames, fps):
         carrier.use_connect and carrier.parent
     ):  # a connected bone cannot move by itself
         carrier = carrier.parent
-    held = {}
+    held, turned = {}, keyed(bones, names)
     for i, x in enumerate(rig.data.bones):
         p = rig.pose.bones[x.name]
         p.rotation_mode = "QUATERNION"
         rest = np.array(x.matrix_local.to_3x3())
         up = bones[i]["parent"]
-        still = None
         for f in range(frames):
             world = turns[f, i] if up is None else turns[f, up].T @ turns[f, i]
             q = Matrix(rest.T @ axes.T @ world @ axes @ rest).to_quaternion()
             if f:
                 q.make_compatible(held[x.name])
             held[x.name] = q
-            still = still or q
             p.rotation_quaternion = q
-            if i in keyed(bones, names) or x == carrier:
+            if i in turned or x == carrier:
                 p.keyframe_insert("rotation_quaternion", frame=f + 1)
             if x == carrier:
                 p.location = Vector(rest.T @ (into @ go[f]))
