@@ -97,7 +97,7 @@ class RightsTest(unittest.TestCase):
         bad, r = flagged({**use, "job": "voice/tts/v000", "rights": kept})
         self.assertTrue(bad)  # prod clean took the job, its licence stays
         self.assertIn(
-            "V (if this job used v.mp3, from voice/tts/v000)",
+            "V (if this job used the v.mp3 made by voice/tts/v000)",
             [m["model"] for m in r["made_with"]],
         )
         gone = flagged({**use, "job": "voice/tts/v000"})[1]["confirm"]
@@ -122,7 +122,7 @@ class RightsTest(unittest.TestCase):
                     **voice,
                     "name": voice["model"],
                     "model": voice["model"]
-                    + " (if this job used voice.wav, from a/tts/v001)",
+                    + " (if this job used the voice.wav made by a/tts/v001)",
                 }
             ],
             "credits": [],
@@ -145,9 +145,28 @@ class RightsTest(unittest.TestCase):
         # a/tts/v001 is cleaned away and b is not: only the note still knows the voice
         self.assertIn(
             voice["model"]
-            + " (if this job used edited.wav, from b/loudness/v001; second.wav, from a/tts/v002)",
+            + " (if this job used the edited.wav made by b/loudness/v001; second.wav made by a/tts/v002)",
             made,
         )
+
+    def test_a_long_chain_reads_the_log_once(self):
+        song = "x: song track file: s.mp3 source: Pixabay"
+        note = {"made_with": [], "confirm": []}
+        note["credits"] = [song + pr.IF_USED + "old.mp4 made by z/z/v001)"]
+        rows = []
+        for n in range(1, 31):
+            d = self.job(f"p/cut/v{n:03d}", {"TOOL": "layout", "PROJECT": "p"})
+            rows.append({"at": 0, "project": "p", "file": f"{n}.mp4"})
+            rows[-1] |= {"job": f"p/cut/v{n:03d}", "rights": note}
+        log = pathlib.Path(self.tmp.name, "used.jsonl")
+        log.write_text("".join(json.dumps(r) + "\n" for r in rows))
+        with unittest.mock.patch.dict("os.environ", {"PROD_USED_LOG": str(log)}):
+            with unittest.mock.patch.object(
+                pr, "used_jobs", wraps=pr.used_jobs
+            ) as read:
+                music = pr.report(d, self.renders)["credits"]
+        self.assertEqual(read.call_count, 1)
+        self.assertIn(song + " (if this job used the 1.mp4 made by p/cut/v001)", music)
 
     def test_the_engine_and_where_it_ran_come_from_the_settings(self):
         n = iter(range(100))
