@@ -276,6 +276,14 @@ class PictureTest(unittest.TestCase):
         self.assertAlmostEqual(on.max(), ys.max(), delta=2)
         self.assertLess(np.ptp(on), np.ptp(ys) * 0.4)
 
+    def test_the_ground_shadow_ignores_how_the_cel_is_turned(self):
+        text = ANIME.replace("preset: day", "preset: day, light: 0")
+        for how in ("turn: 0", "turn: 180", "flip: true"):
+            s = self.shot(text.replace("hero: {}}}", f"hero: {{cast: 1, {how}}}}}}}"))
+            got = s.frame(0)[0]
+            cast = np.nonzero(got["hero cast"][..., 3] > 0.3)[1].mean()
+            self.assertLess(cast, 155, how)  # the light is on the right
+
     def test_no_drawing_no_shadow(self):
         s = self.shot(ANIME.replace("hero: {}}}", 'hero: {sheet: "0", cast: 1}}}'))
         got, done = s.frame(0)
@@ -318,6 +326,11 @@ class PictureTest(unittest.TestCase):
         self.shot(ANIME.replace("height: 90,", 'height: 90, line: "#000000",'))
         x = np.asarray(Image.open(self.out / "cels/hero/0001.png"))
         self.assertTrue(np.array_equal(x[..., 3], h[..., 3]))
+        h[98:100, 100:300] = (0, 0, 0, 90)  # a soft outer edge takes the new colour too
+        Image.fromarray(h).save(self.src / "h1.png")
+        self.shot(ANIME.replace("height: 90,", 'height: 90, line: "#ffffff",'))
+        x = np.asarray(Image.open(self.out / "cels/hero/0001.png"))
+        self.assertGreater(x[99, 200, 0], 200)
 
     def test_a_shot_and_its_files(self):
         text = 'background: "#0000ff"\n' + ANIME.replace(
@@ -342,10 +355,12 @@ class PictureTest(unittest.TestCase):
 
     def test_drawings_in_the_order_of_their_numbers(self):
         for n in (1, 2, 10):
-            (self.src / f"walk_{n}.png").write_bytes((self.src / "h1.png").read_bytes())
+            (self.src / (f"walk_{n}.png" if n < 10 else "walk-10.png")).write_bytes(
+                (self.src / "h1.png").read_bytes()
+            )
         spec = pa.read_anime(pa.first_anime(self.src), self.src)
         self.assertEqual(
-            spec["cels"]["walk"]["files"], ["walk_1.png", "walk_2.png", "walk_10.png"]
+            spec["cels"]["walk"]["files"], ["walk_1.png", "walk_2.png", "walk-10.png"]
         )
 
     def test_first_anime(self):

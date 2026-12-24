@@ -323,6 +323,13 @@ def read_anime(text, src):
     out["looks"] = {k: read_look(v, f"looks.{k}") for k, v in looks.items()}
     shots = table(data.get("shots"), "shots") or {"c01": {}}
     out["shots"] = {k: read_shot(v, f"shots.{k}", out) for k, v in shots.items()}
+    cuts = [
+        (re.findall(r"[0-9]+", k) or [""])[-1][-4:] for k in shots
+    ]  # XDTS: a cut is a number
+    if "" in cuts or len(set(cuts)) < len(cuts):
+        cuts = [str(i) for i in range(1, len(shots) + 1)]
+    for v, cut in zip(out["shots"].values(), cuts):
+        v["cut"] = cut
     return out
 
 
@@ -349,7 +356,10 @@ def first_anime(src):
             "push pictures (a background, characters with a transparent background) or an anime.yaml"
         )
     files.sort(
-        key=lambda f: [int(x) if x.isdigit() else x for x in re.split(r"(\d+)", f.name)]
+        key=lambda f: [
+            int(x) if i % 2 else x
+            for i, x in enumerate(re.split(r"[ _-]*([0-9]+)", f.name))
+        ]
     )
     groups = {}
     for f in files:  # hero_01.png, hero_02.png: the drawings of one cel
@@ -461,9 +471,8 @@ def write_sheets(out, name, shot, frames, fps):
     (folder / f"{name}.csv").write_text(
         "".join(",".join(r) + "\n" for r in rows), encoding="utf-8"
     )
-    number = (re.findall(r"\d+", name) or ["1"])[-1][-4:]  # XDTS: a cut is a number
     sheet = {
-        "header": {"cut": number, "scene": "1"},
+        "header": {"cut": shot["cut"], "scene": "1"},
         "timeTables": [{
             "duration": frames,
             "fields": [{"fieldId": 0, "tracks": [{"frames": t, "trackNo": i} for i, t in enumerate(tracks)]}],
@@ -523,6 +532,14 @@ def split_lines(rgba):
         * np.clip((0.62 - lum) / 0.15, 0, 1)
         * (a > 0.02)
     )
+    soft = (a > 0) & (a <= 0.5)
+    if (
+        soft.any() and not soft.all() and (a > 0.5).any()
+    ):  # an edge pixel belongs to what it is the edge of
+        near = distance_transform_edt(
+            a <= 0.5, return_distances=False, return_indices=True
+        )
+        ink[soft] = ink[near[0][soft], near[1][soft]]
     line = np.dstack([rgb, ink * a])
     flat = (ink < 0.05) & (a > 0.5)
     colours = rgba.copy()
@@ -871,15 +888,21 @@ def painted(alpha, rgb):
     return np.dstack([alpha[..., None] * (np.float32(rgb) / 255), alpha])
 
 
-def ground(pic, light, side):
-    """In a drawing's own pixels: the drawing laid on the ground behind its feet."""
+def ground(pic, m, light):
+    """m, from a drawing's pixels to the frame, with the drawing laid on the ground behind its feet
+    (its lowest point as it stands in the frame)."""
     import numpy as np
 
-    rows = np.nonzero(pic[..., 3].max(axis=1) > 0.5)[0]
-    feet = float(rows[-1]) if len(rows) else pic.shape[0]
-    lean = -math.cos(math.radians(light)) * 0.9 * side  # away from the light
-    return np.array(
-        [[1, -lean, lean * feet], [0, 0.28, 0.72 * feet], [0, 0, 1]], np.float64
+    ys, xs = np.nonzero(pic[::4, ::4, 3] > 0.5)
+    feet = (
+        float((m[1, 0] * xs * 4 + m[1, 1] * ys * 4 + m[1, 2]).max()) if len(ys) else 0.0
+    )
+    lean = -math.cos(math.radians(light)) * 0.9  # away from the light
+    return (
+        np.array(
+            [[1, -lean, lean * feet], [0, 0.28, 0.72 * feet], [0, 0, 1]], np.float64
+        )
+        @ m
     )
 
 
@@ -1021,7 +1044,7 @@ class Shot:
             if u["cast"]:
                 flat = warp(
                     pic[..., 3],
-                    m @ ground(pic, self.look["light"], -1 if u["flip"] else 1),
+                    ground(pic, m, self.look["light"]),
                 )
                 flat = cv2.GaussianBlur(flat, (0, 0), h / 270) * u["cast"]
                 got[f"{name} cast"] = painted(flat, self.look["shadow"])
@@ -1171,15 +1194,16 @@ def make_shot(name, shot, spec, out, layers):
     )
     if frames > 1:
         videos[None] = Video(out / main, spec["size"], spec["fps"], False)
+        wide = max(2, len(str(len(made.stack()))))
         for i, (n, _mode) in enumerate(made.stack() if layers else [], 1):
-            f = f"layers/{name}/{i:02d}_{n.replace(' ', '_')}.mov"
+            f = f"layers/{name}/{i:0{wide}d}_{n.replace(' ', '_')}.mov"
             videos[n] = Video(out / f, spec["size"], spec["fps"], True)
             files.append(f)
     middle = (frames - 1) // 2
     w, h = spec["size"]
     back = np.full((h, w, 4), [*spec["background"], 255], np.uint8)
     if layers and frames > 1:
-        files.append(f"layers/{name}/00_background.png")
+        files.append(f"layers/{name}/{0:0{wide}d}_background.png")
         Image.fromarray(back).save(out / files[-1])
 
     def draw(f):

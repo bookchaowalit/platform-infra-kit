@@ -1261,6 +1261,7 @@ shots:
 - `layers/<shot>/` has each layer as the camera sees it, transparent, for After Effects, Final Cut
   Pro or DaVinci Resolve. A character's shadow (`_shadow`), the shadow on the ground (`_cast`) and
   the rim of light (`_light`) are layers of their own: set the two shadows to Multiply.
+  (With `opacity` under 1 a character's shadow also darkens what shows through it.)
   `00_background.png` goes under them all, `looks/<name>.cube` is the colour. Glow and vignette are only in the finished video.
 - `sheets/` is the time sheet as a table and as XDTS; `psd/` the middle frame in layers.
 - `anime.json` is the register, as in `prod ai scene`: a part whose inputs did not change is taken
