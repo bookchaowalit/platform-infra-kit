@@ -65,7 +65,7 @@ def world_box():
         if inst.object.type == "MESH":
             pts += [inst.matrix_world @ Vector(c) for c in inst.object.bound_box]
     if not pts:
-        raise SystemExit("there is no mesh in the model")
+        return None
     lo = [min(p[i] for p in pts) for i in range(3)]
     hi = [max(p[i] for p in pts) for i in range(3)]
     return lo, hi
@@ -87,8 +87,11 @@ def moving_box(scene):
     boxes = []
     for f in range(first, last + 1, max(1, (last - first) // 1000)):
         scene.frame_set(f)
-        boxes.append(world_box())
+        boxes.append(world_box())  # None: it blinks, and is hidden on this frame
     scene.frame_set(1)
+    boxes = [x for x in boxes if x]
+    if not boxes:
+        return None
     lo = [min(b[0][i] for b in boxes) for i in range(3)]
     hi = [max(b[1][i] for b in boxes) for i in range(3)]
     return lo, hi
@@ -225,7 +228,10 @@ def op_asset():
         if c != parts:
             c.use_fake_user = True
             scene.collection.children.unlink(c)
-    lo, hi = world_box()
+    found = world_box() or moving_box(scene)
+    if not found:
+        raise SystemExit("there is no mesh in the model")
+    lo, hi = found
     size = job.get("scale", 1.0)
     if "height" in job:
         if hi[2] - lo[2] <= 1e-9:

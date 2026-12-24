@@ -959,6 +959,8 @@ def deliver_files(folder):
     """(finals, sources) in a job folder: what the client posts or prints, and what they can edit."""
     finals, sources = [], []
     usd = {f.parent for f in folder.rglob("*.usdc")} - {folder}
+    if any(folder.glob("*.usdc")):
+        usd.add(folder / "textures")  # where the USD export puts them
     for f in sorted(folder.rglob("*")):
         rel = f.relative_to(folder)
         if (
