@@ -20,6 +20,7 @@ from pathlib import Path
 BASE = "http://localhost:3100"
 COMPANY = "a06c261e-f9ed-4193-b51e-85ce221c1db5"
 ROOT = "/companies/" + COMPANY
+OPEN = ("todo", "in_progress", "blocked")
 PRIORITY = {1: "critical", 2: "high", 3: "medium", 4: "low", 5: "low"}
 
 
@@ -128,7 +129,10 @@ def main():
         print_projection(Path(sys.argv[2]), PRIORITY)
         return
     loaded = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-    tasks = sorted(loaded, key=lambda t: t["id"])
+    still_open = [t for t in loaded if t["status"] in OPEN]
+    if len(still_open) < len(loaded):
+        say(f"left out: {len(loaded) - len(still_open)} finished tasks")
+    tasks = sorted(still_open, key=lambda t: t["id"])
     names = sorted({t["project"] for t in tasks})
     if sys.argv[2:] != ["--apply"]:
         say(f"would copy {len(tasks)} tasks into {len(names)} projects")
@@ -170,6 +174,8 @@ def main():
                     say("STOP: too many failures")
                     break
         say(f"added {added}, already there {skipped}, failed {failed}")
+        if failed:
+            sys.exit(1)
     finally:
         call("POST", "/cli-auth/revoke-current", {}, key)
         say("key revoked")
