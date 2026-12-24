@@ -142,18 +142,67 @@ class Presence(unittest.TestCase):
         )
 
     def test_a_page_cannot_point_at_this_machine_or_the_home_network(self):
-        def where(host, port):
+        def where(host, port, **kw):
             return [(0, 0, 0, "", ("192.168.1.10", port))]
 
         with (
             mock.patch.object(pr.socket, "getaddrinfo", where),
-            mock.patch("urllib.request.build_opener") as opened,
+            mock.patch.object(pr.socket, "create_connection") as opened,
         ):
             for url in ("file:///etc/hosts", "http://a.test/", "https://router.test/"):
                 self.assertEqual(pr.reads(url), "")
-            with self.assertRaises(ValueError):
-                pr.Outside().redirect_request(None, None, 302, "", {}, "https://a.test")
         opened.assert_not_called()
+        with self.assertRaises(ValueError):
+            pr.Outside().redirect_request(None, None, 302, "", {}, "http://a.test")
+
+    def test_the_checked_address_is_the_one_opened(self):
+        def where(host, port, **kw):
+            return [(0, 0, 0, "", ("93.184.216.34", port))]
+
+        with (
+            mock.patch.object(pr.socket, "getaddrinfo", where),
+            mock.patch.object(
+                pr.socket, "create_connection", side_effect=OSError
+            ) as opened,
+        ):
+            self.assertIsNone(pr.reads("https://a.test/"))
+        self.assertEqual(opened.call_args[0][0], ("93.184.216.34", 443))
+
+    def test_a_cut_off_answer_does_not_stop_the_rest(self):
+        cut = pr.http.client.IncompleteRead(b"")
+        with mock.patch.object(pr, "fetch", side_effect=cut):
+            self.assertEqual(len(pr.check()[1]), 1)
+            self.assertIsNone(pr.reads("https://a.test/"))
+
+    def github(self, repository):
+        user = {
+            "bio": "",
+            "websiteUrl": "https://acme.test",
+            "pinnedItems": {"totalCount": 0},
+            "repository": repository,
+        }
+        answer = mock.Mock(returncode=1, stdout=pr.json.dumps({"data": {"user": user}}))
+        with mock.patch.object(pr.subprocess, "run", return_value=answer):
+            got = pr.check_github({"url": "https://github.com/acme"})
+        return {k: v[0] for k, v in got.items()}
+
+    def test_github_without_a_public_readme(self):
+        for repo in (None, {"isPrivate": True, "object": {"byteSize": 9}}):
+            got = self.github(repo)
+            self.assertEqual((got["readme"], got["link"]), ("missing", "have"))
+        got = self.github({"isPrivate": False, "object": {"byteSize": 9}})
+        self.assertEqual(got["readme"], "have")
+
+    def test_a_job_picture_of_the_right_size_is_found_by_its_size(self):
+        run = "art/renders/presence-acme-acme-in/layout/v001"
+        self.file(f"{run}/_job.log", "done in 9 s\n")
+        f = self.file(f"{run}/hero_1584x396.jpg")
+        with mock.patch.object(pr, "pixels", lambda file: [1584, 396]):
+            got = pr.find(pr.load(), "acme-in", "banner")
+            self.assertEqual((got[0]["what"], got[0]["fit"]), (str(f), "ok"))
+            pr.add_profile("acme-in", ["brand=other"])  # the old brand's stays behind
+            got = pr.find(pr.load(), "acme-in", "banner")
+            self.assertEqual([c["where"] for c in got], ["make"])
 
     def test_a_picture_that_times_out_is_left_as_it_was(self):
         pr.mark("acme-web", ["icon=have"])
@@ -188,11 +237,12 @@ class Presence(unittest.TestCase):
     def test_a_restricted_file_is_not_offered_as_another_type(self):
         f = self.file("repos/acme/site/logo-cover.png")
         pr.asset_add(str(f), ["type=logo", "brand=acme", "visibility=restricted"])
+        f.rename(f.with_name("cover-final.png"))
         got = [c["where"] for c in pr.find(pr.load(), "acme-in", "banner")]
         self.assertEqual(got, ["make"])
 
     def test_only_finished_jobs_are_offered(self):
-        run = "art/renders/presence-acme-in/layout"
+        run = "art/renders/presence-acme-acme-in/layout"
         self.file(f"{run}/v002/cover.png")
         self.assertEqual(len(pr.find(pr.load(), "acme-in", "banner")), 1)
         self.file(f"{run}/v001/_job.log", "made\ndone in 9 s\n")

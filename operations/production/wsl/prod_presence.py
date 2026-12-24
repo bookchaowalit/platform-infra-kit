@@ -28,6 +28,7 @@ import argparse
 import datetime as dt
 import hashlib
 import html.parser
+import http.client
 import ipaddress
 import json
 import os
@@ -358,15 +359,29 @@ class Head(html.parser.HTMLParser):
 
 
 def outside(url):
-    """The address, when it is an https one on the internet. A page names its own pictures: it may not
-    make this machine open a file, or a service at home."""
-    u = urllib.parse.urlsplit(url)
-    if u.scheme != "https" or not u.hostname:
+    if urllib.parse.urlsplit(url).scheme != "https":
         raise ValueError("not an https address")
-    for info in socket.getaddrinfo(u.hostname, u.port or 443):
-        if not ipaddress.ip_address(info[4][0].split("%")[0]).is_global:
-            raise ValueError("not an address on the internet")
     return url
+
+
+def connect_outside(address, *args, **kw):
+    """Connects to the very address it checked. A page names its own pictures: it may not make this
+    machine open a service at home."""
+    ip = socket.getaddrinfo(*address, type=socket.SOCK_STREAM)[0][4][0]
+    if not ipaddress.ip_address(ip.split("%")[0]).is_global:
+        raise ValueError("not an address on the internet")
+    return socket.create_connection((ip, address[1]), *args, **kw)
+
+
+class Connection(http.client.HTTPSConnection):
+    def __init__(self, *args, **kw):
+        super().__init__(*args, **kw)
+        self._create_connection = connect_outside
+
+
+class Https(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(Connection, req)
 
 
 class Outside(urllib.request.HTTPRedirectHandler):
@@ -380,7 +395,9 @@ def fetch(url, limit=3_000_000):
         outside(url), headers={"User-Agent": "Mozilla/5.0 (compatible; prod-presence)"}
     )
     # ProxyHandler({}): a proxy would look the name up again, on its own network.
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), Outside)
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}), Https, Outside
+    )
     with opener.open(req, timeout=25) as r:
         return r.headers.get_content_type(), r.read(limit), r.geturl()
 
@@ -394,7 +411,7 @@ def reads(url):
         return "" if e.code in (404, 410) else None
     except ValueError:
         return ""
-    except OSError:
+    except (OSError, http.client.HTTPException):
         return None
 
 
@@ -445,7 +462,7 @@ def check_site(p):
 
 
 GITHUB = """query($u:String!){user(login:$u){bio websiteUrl pinnedItems(first:6){totalCount}
-repository(name:$u){object(expression:"HEAD:README.md"){... on Blob{byteSize}}}}}"""
+repository(name:$u){isPrivate object(expression:"HEAD:README.md"){... on Blob{byteSize}}}}}"""
 
 
 def check_github(p):
@@ -459,10 +476,14 @@ def check_github(p):
         timeout=60,
         check=False,
     )
-    if r.returncode:
+    # Without a profile repository gh exits 1, with the rest of the answer in its output.
+    u = (json.loads(r.stdout or "{}").get("data") or {}).get("user")
+    if not u:
         raise ValueError("gh could not read the profile")
-    u = json.loads(r.stdout)["data"]["user"]
-    size = ((u["repository"] or {}).get("object") or {}).get("byteSize") or 0
+    repo = u["repository"] or {}
+    size = (repo.get("object") or {}).get("byteSize") or 0
+    if repo.get("isPrivate"):  # GitHub does not show it on the profile
+        size = 0
     pins = u["pinnedItems"]["totalCount"]
     return {
         "bio": ("have", u["bio"][:160]) if u["bio"] else ("missing", ""),
@@ -499,6 +520,7 @@ def check(names=()):
             ValueError,
             KeyError,
             TypeError,
+            http.client.HTTPException,
             subprocess.SubprocessError,
         ) as e:
             problems.append(f"{n}: could not be read, left as it was ({str(e)[:120]})")
@@ -553,7 +575,8 @@ def named(file, kind):
     return any(w in parts or file.stem.lower() == w for w in words)
 
 
-def walk(root, kind, limit=20):
+def walk(root, kind, need=None, limit=20):
+    """Pictures and files named like this type; with need, also pictures of exactly that size."""
     out = []
     for here, dirs, files in os.walk(root):
         dirs[:] = sorted(
@@ -561,7 +584,9 @@ def walk(root, kind, limit=20):
         )
         for f in sorted(files):
             file = pathlib.Path(here) / f
-            if named(file, kind) and not file.is_symlink():
+            if file.is_symlink() or file.suffix.lower() not in TYPES[kind][2]:
+                continue
+            if named(file, kind) or (need and pixels(file) == list(need)):
                 out.append(file)
                 if len(out) >= limit:
                     return out
@@ -628,12 +653,15 @@ def find(data, name, item):
     places = []
     if brand.get("kit"):
         places.append(("kit", hub.ROOT / "brand" / brand["kit"]))
-    project = f"presence-{name}"
+    project = f"presence-{p['brand']}-{name}"
     places += [("job", j) for j in finished_jobs(p["brand"], project)]
     places += [("repo", REPOS / r) for r in brand.get("repos", []) if is_clone(r)]
     for where, root in places:
-        for f in walk(root, kind) if root.is_dir() else []:
-            if str(f.resolve()) not in known:
+        exact = (
+            need if where == "job" else None
+        )  # a job names its files after what went in
+        for f in walk(root, kind, exact) if root.is_dir() else []:
+            if str(f.resolve()) not in known and digest(f) not in data["assets"]:
                 size = pixels(f)
                 out.append(
                     {
