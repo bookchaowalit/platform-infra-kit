@@ -3124,10 +3124,12 @@ follow them and look at what came out:
 
 | Tool | What it does |
 |---|---|
-| `prod_run` | Starts one tool or factory as a job: `project`, `tool` or `factory`, `prompt`, `settings` (KEY to value), `files` (text files to write first), `inputs`, `name`, `when` (`first`, `night`, `HH:MM`). Returns the job name |
+| `prod_run` | Starts one tool or factory as a job: `project`, `tool` or `factory`, `prompt`, `settings` (KEY to value), `files` (text files to write first), `use` (files that finished jobs made), `inputs`, `name`, `when` (`first`, `night`, `HH:MM`). Returns the job name |
 | `prod_status` | The queue and the 10 latest jobs; with `job`, its state and the end of its log |
 | `prod_result` | A job's files, score and licence warnings; with `file`, a text file, or a small preview of a picture or of a video's last second |
 | `prod_cancel` | Stops a job that waits or runs |
+| `prod_qa` | `prod qa`: the checks before delivery and the verdict |
+| `prod_deliver` | `prod deliver` without `--force`: packs a zip on WSL; nothing is sent |
 
 - It runs the Mac's own `prod` command, which `prod-install` keeps on WSL as
   `~/.local/share/prod/mac-prod`, so a job starts with the same checks as from the terminal.
@@ -3135,7 +3137,9 @@ follow them and look at what came out:
   and `CLOUD` settings are refused, and every job gets `CLOUD_MAX=0.0001`, which stops
   any fal.ai call. `sfx` and `lora` here are the free ones on the GPU.
 - `prod run` (own scripts), `fetch`, `voice`, sharing with a client and deleting stay in a terminal.
-- Pictures, video and sound are still pushed with `prod push`; only text goes through `files`. A
+- The owner's own pictures, video and sound are still pushed with `prod push`; only text goes through
+  `files`. What another job made goes in with `use` (`[{"job": "cafe/gen", "file": "cup.png"}]`);
+  it never replaces another file of that name: `as` gives it a new one. A
   text file that is replaced is kept in `~/.local/state/prod/mcp-replaced/<project>/`.
 
 ### One page for posts, ads, sales and results (`prod studio`)
@@ -3690,7 +3694,9 @@ scheduled one cancelled), `clean` (files deleted with `--yes`, how many and how 
 `prod qa <job|project>` is the check before delivery, in three kinds, and one verdict (READY, NEEDS A
 LOOK, BLOCKED; exit 1 when blocked):
 
-- automated: every file against the platforms' rules (as `prod qc`), the measured parts of its
+- automated: every file against the platforms' rules (as `prod qc`; a print file and the picture it was
+  made from are not held to them, and another picture a platform would refuse is a WARN unless its
+  name says it is a post), the measured parts of its
   `prod score` (sharpness, sound, format), the models whose licence needs checking (`prod rights`)
 - AI-assisted: the AI parts of its score (how it looks, framing, whether it follows the brief or
   script) and their notes; "not scored yet" when `prod score` has not run

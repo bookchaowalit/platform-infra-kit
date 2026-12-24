@@ -151,6 +151,41 @@ class Hub(unittest.TestCase):
         )
         self.assertFalse(any("approved" in t for _l, t in h.qa_job(job, root)["human"]))
 
+    def test_qa_does_not_hold_print_files_to_social_rules(self):
+        from PIL import Image
+
+        h = self.hub
+        root = self.base / "art/renders"
+        job = root / "cafe/menu/v001"
+        job.mkdir(parents=True)
+        (job / "_job.env").write_text("TOOL=menu\n")
+        page = Image.new("RGB", (2551, 3579), "white")
+        page.save(job / "menu_a4_01.png")
+        page.convert("CMYK").save(job / "menu_a4_01_print.tif")
+        r = h.qa_job(job, root)
+        self.assertEqual(r["verdict"], "NEEDS A LOOK")
+        self.assertFalse(any("Instagram" in t for _l, t in r["automated"]))
+        page.save(job / "logo.png")  # no print file of it: a word of warning, not a stop
+        r = h.qa_job(job, root)
+        self.assertEqual(r["verdict"], "NEEDS A LOOK")
+        self.assertTrue(any("only if it is posted" in t for _l, t in r["automated"]))
+        Image.new("RGB", (1080, 1080), "white").save(job / "menu_4x5.jpg")
+        self.assertEqual(h.qa_job(job, root)["verdict"], "BLOCKED")  # made for a post
+
+    def test_qa_still_stops_a_print_file_with_a_position(self):
+        import prod_qc
+
+        job = self.base / "art/renders/cafe/menu/v001"
+        job.mkdir(parents=True)
+        f = job / "menu_print.tif"
+        f.write_bytes(b"x")
+        info = {"vcodec": "tiff", "w": 2551, "h": 3579, "size": 1}
+        old, prod_qc.located = prod_qc.located, lambda p: ["GPSLatitude"]
+        self.addCleanup(setattr, prod_qc, "located", old)
+        rows = prod_qc.judge_hand_over(f, info)
+        self.assertEqual([lv for lv, _w, _t in rows], ["FAIL"])
+        self.assertIn("GPS", rows[0][2])
+
     def test_insights_with_no_posts(self):
         h = self.hub
         info = h.insights(30, posts=[])

@@ -143,6 +143,8 @@ class Protocol(Base):
                 "prod_status",
                 "prod_result",
                 "prod_cancel",
+                "prod_qa",
+                "prod_deliver",
                 "prod_factories",
                 "prod_tools",
                 "prod_channels",
@@ -421,6 +423,65 @@ class Making(Base):
                 self.call("prod_result", job="cafe/social", file=bad)[1], bad
             )
         self.assertTrue(self.call("prod_result", job="../x")[1])
+
+    def test_use_takes_a_finished_jobs_file(self):
+        d = self.home / "art/renders/pics/social/v002"
+        d.mkdir(parents=True)
+        (d / "cup.png").write_bytes(b"png")
+        (d / "run.sh").write_text("x")
+        (d / "link.png").symlink_to("/etc/passwd")
+        cup = {"job": "pics/social", "file": "cup.png"}
+        args = {"project": "cafe", "tool": "layout"}
+        self.assertTrue(self.call("prod_run", **args, use=[cup])[1])  # no end recorded yet
+        runs = self.home / "runs.tsv"
+        runs.write_text("t\tpics/social/v002\tpics\t3\t1\t1\tsocial\n")
+        self.assertTrue(self.call("prod_run", **args, use=[cup])[1])  # it failed
+        runs.write_text("t\tpics/social/v002\tpics\t3\t1\t0\tsocial\n")
+        for bad in (
+            "cup.png",
+            [{"job": "pics/social"}],
+            [{**cup, "file": "../../../../runs.tsv"}],
+            [{**cup, "file": "link.png"}],
+            [{**cup, "file": "run.sh"}],
+            [{**cup, "as": "../x.png"}],
+            [{**cup, "as": "cup.txt"}],
+            [cup, cup],
+            [{**cup, "x": 1}],
+        ):
+            self.assertTrue(self.call("prod_run", **args, use=bad)[1], bad)
+        self.assertFalse((self.home / "art/inbox").exists())
+        self.assertIsNone(self.ran())
+        text, err = self.call("prod_run", **args, use=[{**cup, "as": "01.png"}])
+        self.assertFalse(err, text)
+        inbox = self.home / "art/inbox/cafe"
+        self.assertEqual((inbox / "01.png").read_bytes(), b"png")
+        self.assertEqual([p.name for p in inbox.iterdir()], ["01.png"])
+        (inbox / "cup.png").write_bytes(b"the owner's")
+        self.assertTrue(self.call("prod_run", **args, use=[cup])[1])
+        self.assertEqual((inbox / "cup.png").read_bytes(), b"the owner's")
+        (self.home / "active").write_text(
+            "prod-cafe--menu.service loaded active running x\n"
+        )
+        self.assertTrue(self.call("prod_run", **args, use=[{**cup, "as": "02.png"}])[1])
+        self.assertFalse((inbox / "02.png").exists())
+
+    def test_qa_and_deliver(self):
+        ai = self.home / "prod-ai"
+        ai.write_text(
+            '#!/usr/bin/env bash\nprintf "%s|" "$@" >> "$LOG"\n'
+            'if [ "$1" = qa ]; then echo "cafe: BLOCKED"; exit 1; fi\n'
+            '[ "$2" != bad ] || { echo "not delivered" >&2; exit 1; }\necho "ZIP /x.zip"\n'
+        )
+        self.assertEqual(self.call("prod_qa", job="cafe/social"), ("cafe: BLOCKED", False))
+        self.assertIn("qa|cafe/social/v002|", self.logged())
+        text, err = self.call("prod_deliver", job="cafe", client="--force")
+        self.assertFalse(err, text)
+        self.assertIn("deliver|cafe|--client=--force|", self.logged())
+        self.assertIn("Nothing was sent", text)
+        self.assertTrue(self.call("prod_deliver", job="bad")[1])
+        for bad in ({"job": "--force"}, {"job": "../x"}, {}, {"job": "cafe", "force": True}):
+            self.assertTrue(self.call("prod_deliver", **bad)[1], bad)
+            self.assertTrue(self.call("prod_qa", **bad)[1], bad)
 
     def test_status_says_failed(self):
         (self.home / "runs.tsv").write_text(

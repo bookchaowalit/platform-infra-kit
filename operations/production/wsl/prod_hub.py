@@ -497,9 +497,7 @@ def qa_job(folder, renders=None):
         tall_picture = f.suffix.lower() not in prod_qc.VIDEO and info.get(
             "h", 0
         ) > info.get("w", 1)
-        for level, _where, text in prod_qc.judge(
-            f, info, prod_qc.platforms_for(f, info)
-        ):
+        for level, _where, text in prod_qc.judge_hand_over(f, info):
             if tall_picture and "takes shapes from 4:5" in text:
                 continue  # a 9:16 picture is a Story (prod post --story), not a feed post
             fails += level == "FAIL"
