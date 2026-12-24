@@ -127,6 +127,19 @@ class SyncTest(unittest.TestCase):
         self.assertIsNone(board.cards["0001"]["assigneeUserId"])
         self.assertNotIn(t.HELD, board.cards["0001"]["kvLabels"])
 
+    def test_a_card_moved_by_hand_is_let_go(self):
+        board = Board(card(1))
+        run(board, task(1, "in_progress"))
+        board.cards["0001"]["status"] = "done"
+        self.assertEqual(run(board, task(1, "done", 3))["counts"], {"updated": 1})
+        self.assertIsNone(board.cards["0001"]["assigneeUserId"])
+        self.assertEqual(run(board, task(1, "done", 3))["counts"], {"right": 1})
+
+    def test_a_holder_that_was_not_asked_for_stops_the_run(self):
+        change = {"status": "done", "kvLabels": {}}
+        with self.assertRaises(t.SyncError):
+            t.check({"status": "done", "assigneeUserId": "x"}, change)
+
     def test_cards_in_use_are_left_alone(self):
         for more, reason in (
             ({"assigneeAgentId": "a"}, "held_in_paperclip"),

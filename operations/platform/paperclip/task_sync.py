@@ -71,7 +71,7 @@ def paperclip(method, path, body=None, key=None, port=None):
         headers["Authorization"] = "Bearer " + key
     data = json.dumps(body).encode() if body is not None else None
     for attempt in range(4):
-        conn = http.client.HTTPConnection("localhost", port, timeout=30)
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
         try:
             conn.request(method, "/api" + path, data, headers)
             response = conn.getresponse()
@@ -82,7 +82,8 @@ def paperclip(method, path, body=None, key=None, port=None):
             raise SyncError(f"Paperclip did not answer ({method})") from None
         finally:
             conn.close()
-        if status == 429 and attempt < 3:
+        # a write is not sent again: the card may have changed during the wait
+        if status == 429 and attempt < 3 and method == "GET":
             time.sleep(5 * (attempt + 1))
             continue
         if status in (401, 403):
@@ -185,7 +186,9 @@ def change_for(card, task, me, now):
     want, have = STATUSES[task["status"]], card["status"]
     # the owner may have moved an open card from backlog to todo: both mean "not started"
     if have == want or (want == "backlog" and have == "todo"):
-        return None, None
+        if want == "in_progress" or not held_by_us(card, me):
+            return None, None
+        want = have  # somebody moved it by hand: only let go of it
     if not free(card, me):
         return None, "held_in_paperclip"
     if card.get("parentId") or card.get("blocks"):
@@ -222,8 +225,10 @@ def check(answer, change):
         raise SyncError(
             f"{answer.get('identifier')} got an agent while it was changed: look at it in Paperclip"
         )
-    if answer.get("status") != change["status"] or any(
-        labels.get(k) != v for k, v in change["kvLabels"].items()
+    if (
+        answer.get("status") != change["status"]
+        or answer.get("assigneeUserId") != change.get("assigneeUserId")
+        or any(labels.get(k) != v for k, v in change["kvLabels"].items())
     ):
         raise SyncError(f"{answer.get('identifier')} did not take the change")
 
