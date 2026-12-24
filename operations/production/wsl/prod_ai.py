@@ -64,6 +64,151 @@
                                   COUNT=2, LOOP=1, SEED, STEPS=50, LUFS)
   prod-ai stable  <input> <out>   shaky video made steady (ffmpeg vid.stab on the CPU,
                                   prod_stable.py; SMOOTH, SHAKY, ZOOM, TRIPOD)
+  prod-ai factory <input> <out>   a finished piece by chaining tools: FACTORY=short,
+                                  repurpose, podcast, ad, demo, graphic, videoad, promo, poster, shop, brand or
+                                  printable, motionad or gameasset (prod_factory.py;
+                                  SKIP, <STEP>_<KEY>)
+  prod-ai voiceover <input> <out> a Thai voice-over read from <name>_vo.txt (or vo.txt)
+                                  by prod tts, laid over each video (prod_voiceover.py;
+                                  START, MIX, ORIGINAL, TAIL, VOICE, SPEED)
+  prod-ai hdr     <input> <out>   bracketed shots into one picture with detail in shadows and sky
+                                  (prod_photo.py; GROUP)
+  prod-ai panorama <in> <out>    overlapping shots stitched into one wide picture (prod_photo.py; MODE)
+  prod-ai focusstack <in> <out>  shots focused at different depths into one sharp picture (prod_photo.py; ALIGN)
+  prod-ai cull    <input> <out>   sort a shoot into keep, blurred, duplicates, dark, bright
+                                  (prod_photo.py; BLUR, SAME, DARK, BRIGHT)
+  prod-ai retouch <input> <out>   exposure, white balance, contrast, light denoise and sharpening
+                                  (prod_photo.py; STRENGTH, DENOISE, WB)
+  prod-ai raw     <input> <out>   camera RAW files developed to 16-bit TIFF and JPEG (prod_photo.py;
+                                  WB, BRIGHT, JPEG)
+  prod-ai proxy   <input> <out>   small copies of big videos for editing (prod_vfx.py; SHORT, FORMAT)
+  prod-ai scenes  <input> <out>   every cut found: a list, a contact sheet, clips (prod_vfx.py;
+                                  THRESHOLD, MIN, SPLIT)
+  prod-ai chromakey <input> <out> a green or blue screen taken out (prod_vfx.py; COLOR, SIMILARITY,
+                                  BLEND, SPILL, BG)
+  prod-ai track   <input> <out>   a thing followed through a video, a picture pinned to it
+                                  (prod_vfx.py; BOX, AT, ATTACH, FOLLOW, SMOOTH)
+  prod-ai composite <input> <out> layers over a video from <name>_over.* or <name>_layers.txt
+                                  (prod_vfx.py; POS, SCALE, WHEN, OPACITY, BLEND, FADE)
+  prod-ai restorevideo <input> <out> old or poor video cleaned (prod_vfx.py; DEINTERLACE, DENOISE,
+                                  DEFLICKER, DEBAND, COLOR, SHARPEN)
+  prod-ai credits <input> <out>   rolling end credits from credits.txt (prod_credits.py; ASPECT,
+                                  SECONDS, BG, THEME, HOLD)
+  prod-ai mix     <input> <out>   sound files mixed into one track from mix.txt (prod_audiofx.py;
+                                  DUCK, LUFS)
+  prod-ai master  <input> <out>   a track mastered for publishing (prod_audiofx.py; STYLE, LUFS, WIDTH)
+  prod-ai eq      <input> <out>   tone shaped (prod_audiofx.py; EQ, BANDS, HIGHPASS, LOWPASS)
+  prod-ai compressor <input> <out> dynamics evened, level kept (prod_audiofx.py; PRESET, THRESHOLD,
+                                  RATIO, ATTACK, RELEASE, KNEE)
+  prod-ai deesser <input> <out>   sharp s sounds softened (prod_audiofx.py; AMOUNT, FREQ)
+  prod-ai audioalign <input> <out> recordings lined up; a video gets the recorder's sound
+                                  (prod_audiofx.py; REF, SOUND, MAX, DRIFT)
+  prod-ai foley   <input> <out>   sounds laid on a video at set times (prod_audiofx.py; AUTO, WHOOSH)
+  prod-ai soundscape <input> <out> an ambience bed that loops (prod_soundscape.py; SCENE, SECONDS,
+                                  LUFS, SEED, LOOP)
+  prod-ai midi    <input> <out>   melodies to and from MIDI (prod_midi.py; BPM, QUANT, PROGRAM)
+  prod-ai brandguide <input> <out> a brand guideline PDF (prod_design.py; BRAND_NAME, TAGLINE, ACCENT)
+  prod-ai moodboard <input> <out> pictures as a moodboard with their palette (prod_design.py;
+                                  TITLE, WORDS, SIZE, COLORS)
+  prod-ai catalog <input> <out>   a product catalog from catalog.txt (prod_design.py; COLS, ACCENT)
+  prod-ai brochure <input> <out>  a tri-fold brochure from brochure.md (prod_design.py; ACCENT)
+  prod-ai stationery <input> <out> letterhead, envelope, email signature (prod_design.py)
+  prod-ai packaging <input> <out> a box dieline with artwork and a 3D preview (prod_assets.py; SIZE)
+  prod-ai iconset <input> <out>   app and website icons from a logo (prod_assets.py; BG, PAD)
+  prod-ai pattern <input> <out>   a seamless pattern from motifs (prod_assets.py; LAYOUT, TILE, SCALE,
+                                  BG, SEED, PHOTO)
+  prod-ai signage <input> <out>   shop signs at real sizes, print-ready (prod_assets.py; SIGN and
+                                  prod ai layout's TITLE, SUB, PRICE, CTA, STYLE)
+  prod-ai grid    <input> <out>   layout grids and a type scale (prod_assets.py; GRID, BASE, SCALE)
+  prod-ai contactsheet <input> <out> numbered pages of pictures to choose from (prod_assets.py;
+                                  COLS, ROWS, TITLE)
+  prod-ai restorephoto <input> <out> old photos restored (prod_assets.py; STRENGTH, COLOR, FACE)
+  prod-ai keyframe <input> <out>  layers animated by keyframes.txt; also Lottie (prod_keyframe.py)
+  prod-ai logomotion <input> <out> a logo animation (prod_keyframe.py; STYLE, TAGLINE, ASPECT, BG, HOLD,
+                                  OUTRO)
+  prod-ai lottie  <input> <out>   Lottie JSON for web and apps (prod_keyframe.py; STYLE)
+  prod-ai kinetictext <input> <out> kinetic typography from text.txt (prod_keyframe.py; STYLE, WPS,
+                                  ASPECT, BG, COLOR, ACCENT)
+  prod-ai explainer <input> <out> an explainer from scenes in explainer.txt (prod_keyframe.py; ASPECT,
+                                  BG, ACCENT, MUSIC)
+  prod-ai character2d <input> <out> a 2D character moved from its parts (prod_puppet.py; MOVE,
+                                  SECONDS, BG)
+  prod-ai brief   <input> <out>   a creative brief and a prod plan from brief.txt (prod_preprod.py)
+  prod-ai storyboard <input> <out> storyboard pages from script.txt or shots.csv (prod_preprod.py;
+                                  ASPECT, PER_PAGE, KIND)
+  prod-ai shotlist <input> <out>  a shooting order and call sheet (prod_preprod.py; START, TAKES)
+  prod-ai optimize <input> <out>  files made small for web, email, LINE (prod_check.py; FOR, MAXKB,
+                                  MAXSIDE, MAXMB)
+  prod-ai variants <input> <out>  versions of a design to test (prod_check.py; TITLES, STYLES, SIZE)
+  prod-ai abtest  <input> <out>   which version won, tested properly (prod_check.py)
+  prod-ai brandcheck <input> <out> work checked against the brand kit (prod_check.py; PALETTE)
+  prod-ai a11y    <input> <out>   accessibility checks (prod_check.py; ALT)
+  prod-ai roi     <input> <out>   profit, return and baht per hour of a project (prod_check.py; DAYS,
+                                  PROJECT)
+  prod-ai optimize3d <input> <out> a model made light: fewer triangles, smaller textures (prod_3d.py;
+                                  TRIS, RATIO, TEXMAX, DRACO)
+  prod-ai lod     <input> <out>   levels of detail for game engines (prod_3d.py; LEVELS, FBX)
+  prod-ai retopo  <input> <out>   clean quads over a scan or AI model, colours baked (prod_3d.py; FACES,
+                                  TEXTURE, BAKE)
+  prod-ai uv      <input> <out>   new UVs with the layout and a checker render (prod_3d.py; METHOD, ANGLE)
+  prod-ai material <input> <out>  a material preset on a model (prod_3d.py; PRESET, COLOR)
+  prod-ai light3d <input> <out>   a model rendered under lighting set-ups (prod_3d.py; LIGHT, ASPECT,
+                                  SAMPLES, BG)
+  prod-ai product3d <input> <out> product shots and a turntable on a seamless backdrop (prod_3d.py;
+                                  BG, LIGHT, ASPECT, SAMPLES, TURN)
+  prod-ai physics <input> <out>   copies of a model dropped and bouncing, as a video (prod_3d.py; COUNT,
+                                  SECONDS, BOUNCE, SEED, ASPECT, FLOOR, SAMPLES)
+  prod-ai export3d <input> <out>  a model converted to other 3D formats (prod_3d.py; TO)
+  prod-ai texture <input> <out>   a seamless PBR material from a photo of a surface (prod_3d.py; SIZE,
+                                  NORMAL)
+  prod-ai ebook   <input> <out>   an EPUB, a print PDF and a store cover from book.md (prod_publish.py;
+                                  SIZE, FONT, PT, TITLE, AUTHOR)
+  prod-ai magazine <input> <out>  a magazine (A4) from magazine.md (prod_publish.py; COLUMNS, PT, FONT)
+  prod-ai worksheet <input> <out> a worksheet and its answer key from worksheet.txt (prod_publish.py)
+  prod-ai chart   <input> <out>   charts (PNG, SVG) and a dashboard page from .csv files (prod_chart.py;
+                                  ASPECT, THEME, TITLE)
+  prod-ai tokens  <input> <out>   design tokens and a style guide from the brand kit (prod_web.py;
+                                  tokens.txt: primary, secondary, font, heading, radius, base)
+  prod-ai wireframe <input> <out> wireframes and a clickable prototype from wireframe.txt (prod_web.py)
+  prod-ai prototype <input> <out> a clickable prototype from screen pictures and flow.txt (prod_web.py)
+  prod-ai htmlad  <input> <out>   HTML5 banner ads in the standard sizes (prod_web.py; TITLE, PRICE,
+                                  CTA, URL, SIZES)
+  prod-ai story   <input> <out>   an interactive story page from story.txt (prod_web.py)
+  prod-ai arview  <input> <out>   an AR web page per 3D model (prod_web.py; TITLE, TEXT, LINK, POSTER)
+  prod-ai charsheet <input> <out> a character reference sheet (prod_art.py; character.txt: name, height, notes)
+  prod-ai comicpage <input> <out> printed comic pages with Thai bubbles (prod_art.py; SIZE, GUTTER,
+                                  FONT, LETTERS, RTL)
+  prod-ai floorplan <input> <out> a coloured floor plan with legend, north arrow, scale (prod_art.py;
+                                  rooms.txt, GAP, DPI)
+  prod-ai feed    <input> <out>   many versions of a design from feed.csv (prod_feed.py; ADS=1, and
+                                  the layout settings as defaults)
+  prod-ai menu    <input> <out>   a restaurant or cafe menu from menu.txt: A4 with the print-shop
+                                  files, and 4:5 and 9:16 pages to post (prod_menu.py; THEME,
+                                  ACCENT, COLUMNS, PAPER)
+  prod-ai infographic <in> <out> an infographic from each pushed .txt outline (stats, steps,
+                                  a bar chart, ticks) in the brand look (prod_infographic.py;
+                                  ASPECT, THEME, ACCENT)
+  prod-ai namecard <input> <out>  business cards from namecard.txt in the brand look (90x55 mm,
+                                  front and back), then the print-shop files by prod print
+                                  (prod_namecard.py; STYLE, ACCENT, SIZE, PAPER)
+  prod-ai sticker <input> <out>   a sticker pack from character pictures (cut out, a white
+                                  edge, words from stickers.txt): LINE Creators Market files
+                                  and zip, Telegram and WhatsApp sets (prod_sticker.py;
+                                  OUTLINE, TEXT, FONT, INK, CUT)
+  prod-ai webtoon <input> <out>   an episode as one vertical strip with Thai speech bubbles
+                                  from the pushed panels and a script .txt, cut into
+                                  Webtoon pieces (prod_webtoon.py; WIDTH, FONT, SIZE, GUTTER)
+  prod-ai slides  <input> <out>   a deck from each pushed .md outline: .pptx (editable),
+                                  .pdf and a picture a slide, in the brand look
+                                  (prod_slides.py; ASPECT, THEME, ACCENT, NUMBERS)
+  prod-ai mograph <input> <out>   motion graphics from mograph.txt (title, words, number,
+                                  price, lower third, button, logo), on a gradient or over
+                                  each pushed picture or video (prod_mograph.py; ASPECT, BG,
+                                  ACCENT, INK, DIM, FPS, ALPHA, TITLE, PRICE, CTA)
+  prod-ai uipop   <input> <out>   phone-screen pop-ups over video (notification, AirDrop
+                                  style pop-up, copy menu, folder) at the times in
+                                  <name>_ui.txt or ui.txt (prod_uipop.py; THEME, ACCENT,
+                                  SCALE, TEXT, TITLE)
   prod-ai lora    <input> <out>   teach the picture model a product, person or look
                                   from the pictures (fal.ai cloud, prod_lora.py;
                                   NAME, STYLE, WORD, STEPS); LOCAL=1 trains SDXL on
@@ -85,6 +230,7 @@
   prod-ai sketch  <input> <out>   a finished picture that keeps the lines of each
                                   drawing (SDXL + T2I-Adapter; prod_sketch.py;
                                   PROMPT, COUNT=2, FOLLOW=loose|strict, STRENGTH=0.6)
+  prod-ai manga <input> <out>     comic or manga pages translated into Thai, set in the bubbles
   prod-ai lineart <input> <out>   clean black line art from a photo of a paper
                                   sketch or from a picture (prod_sketch.py;
                                   LINES=fine|bold, KIND=auto|scan|photo)
@@ -173,10 +319,13 @@ Settings come from the environment (prod run / prod ai pass KEY=VALUE):
            MAXCHARS=38 characters per subtitle line
   burn:    MAXCHARS=38 (longer edited lines make the text smaller to fit),
            SUBFILES=a.srt/b.srt only these subtitle files (prod burn sets it)
-  upscale: SCALE=4 (or 2), TILE=384 tile size (smaller uses less GPU memory)
+  upscale: SCALE=4 (or 2), TILE=384 tile size (smaller uses less GPU memory),
+           MAXSIDE=7200 caps the longer side (0: no cap)
   rmbg:    RMBG_MODEL=birefnet-general (or isnet-general-use, u2net); videos
            too (prod_vmatte.py, isnet-general-use by default):
-           BG=#00B140|blur|<file>, SMOOTH=0.4, CLOUD=1
+           BG=#00B140|blur|<file>, SMOOTH=0.4, CLOUD=1; a picture with
+           BG=#FFFFFF also gets <name>_bg.jpg: the product centred on that
+           colour in a 1:1 square (a shop's main picture), FILL=0.85 of it
   denoise: NR=12 noise reduction in dB (6 gentle - 30 strong), LUFS=-14 (off:
            no loudness change); loudness: LUFS=-14 (-16 podcasts, -23 broadcast)
   smooth:  FPS=60 target frame rate (up to 240; 59.94 works), SLOW=2 (or 4, 8)
@@ -786,12 +935,35 @@ def esrgan_run(model, half, img, tile=384, pad=16):
     return arr
 
 
+def to_srgb(img):
+    """An RGB copy in sRGB: a picture's own colour profile (Display P3, CMYK) turned into sRGB,
+    which the tools after it take its numbers as."""
+    import io
+
+    from PIL import ImageCms
+
+    icc = img.info.get("icc_profile")
+    if not icc:
+        return img.convert("RGB")
+    try:
+        src = ImageCms.ImageCmsProfile(io.BytesIO(icc))
+        mode = img.mode if img.mode in ("RGB", "CMYK", "L") else "RGB"
+        if mode == "RGB" and src.profile.xcolor_space.strip() == "GRAY":
+            mode = "L"  # a grey picture with a grey profile
+        return ImageCms.profileToProfile(
+            img.convert(mode), src, ImageCms.createProfile("sRGB"), outputMode="RGB"
+        )
+    except (ImageCms.PyCMSError, OSError, ValueError):
+        return img.convert("RGB")  # a broken profile: its numbers as they are
+
+
 def upscale(src, out):
     import torch
-    from PIL import Image
+    from PIL import Image, ImageOps
 
     files = inputs(src, IMAGE)
     scale = env_int("SCALE", 4, {2, 4})
+    most = env_int("MAXSIDE", 0)  # 0: no limit; else the longer side at most this
     tile = env_int("TILE", 384)
     model, half = esrgan_model()
     s = model.scale
@@ -801,14 +973,39 @@ def upscale(src, out):
     )
     for f in files:
         t0 = time.time()
-        img = Image.open(f)
-        alpha = img.getchannel("A") if "A" in img.getbands() else None
+        img = ImageOps.exif_transpose(Image.open(f))  # a phone photo, the right way up
+        if "transparency" in img.info:  # palette or tRNS: its see-through parts kept
+            img = img.convert("RGBA")
+        elif img.mode in ("I", "I;16", "I;16B", "I;16L"):  # 16-bit grey: its tones kept
+            img = img.convert("I").point(lambda v: v * (1 / 256)).convert("L")
+        elif img.mode not in (
+            "RGB",
+            "RGBA",
+            "L",
+            "LA",
+            "CMYK",
+        ):  # palette: shrinks smoothly
+            img = img.convert("RGBA" if "A" in img.getbands() else "RGB")
         w, h = img.size
+        size = (w * scale, h * scale)
+        if most and max(size) > most:  # e.g. a 12 MP photo: 4x would be 192 MP
+            k = most / max(size)
+            size = (max(1, round(size[0] * k)), max(1, round(size[1] * k)))
+            if max(w, h) * s > max(size) * 2:  # never hold a far bigger picture in RAM
+                k = max(size) / s / max(w, h)
+                # made smaller whole, so hidden colours of see-through pixels do not bleed in
+                img = img.resize(
+                    (max(1, round(w * k)), max(1, round(h * k))), Image.LANCZOS
+                )
+        alpha = img.getchannel("A") if "A" in img.getbands() else None
+        img = to_srgb(
+            img
+        )  # a Display P3, CMYK or grey-profile picture: its colours kept
         big = Image.fromarray(esrgan_run(model, half, img, tile))
         if alpha is not None:
             big.putalpha(alpha.resize(big.size, Image.LANCZOS))
-        if scale != s:
-            big = big.resize((w * scale, h * scale), Image.LANCZOS)
+        if big.size != size:
+            big = big.resize(size, Image.LANCZOS)
         dest = pathlib.Path(out, f"{f.stem}_x{scale}.png")
         big.save(dest, optimize=False, compress_level=6)
         print(
@@ -1137,9 +1334,32 @@ def vupscale(src, out):
 # ---------------------------------------------------------------- background removal
 
 
+def packshot(cut, colour, fill=0.85):
+    """The cut-out (RGBA) centred on one colour in a square: its longer side `fill`
+    of the square's, the square at least 1080 px (marketplaces ask for 1:1, 800+)."""
+    from PIL import Image  # noqa: PLC0415
+
+    if not 0.3 <= fill <= 1.0:
+        sys.exit("FILL must be 0.3 to 1.0")
+    box = cut.getchannel("A").point(lambda a: 255 if a > 8 else 0).getbbox() or (
+        0,
+        0,
+        *cut.size,
+    )
+    thing = cut.crop(box)
+    side = max(1080, round(max(thing.size) / fill))
+    scale = side * fill / max(thing.size)
+    thing = thing.resize((max(1, round(thing.width * scale)), max(1, round(thing.height * scale))),
+                         Image.LANCZOS)  # fmt: skip
+    rgb = tuple(int(colour.lstrip("#")[i : i + 2], 16) for i in (0, 2, 4))
+    canvas = Image.new("RGB", (side, side), rgb)
+    canvas.paste(thing, ((side - thing.width) // 2, (side - thing.height) // 2), thing)
+    return canvas
+
+
 def rmbg(src, out):
     os.environ.setdefault("U2NET_HOME", str(MODELS / "rembg"))
-    from PIL import Image
+    from PIL import Image, ImageOps
     from rembg import new_session, remove
 
     bg = os.environ.get("BG", "").strip()
@@ -1162,9 +1382,24 @@ def rmbg(src, out):
             matte(f, out)
             continue
         t0 = time.time()
-        cut = remove(Image.open(f).convert("RGB"), session=session)
+        photo = ImageOps.exif_transpose(
+            Image.open(f)
+        )  # a phone photo, the right way up
+        if (
+            photo.mode in ("RGBA", "LA", "PA")
+            and photo.getchannel("A").getextrema()[0] < 250
+        ):
+            cut = photo.convert("RGBA")  # already cut out: its own edges, not cut again
+        else:
+            cut = remove(photo.convert("RGB"), session=session)
         dest = pathlib.Path(out, f"{f.stem}_cutout.png")
         cut.save(dest)
+        if re.fullmatch(
+            r"#?[0-9A-Fa-f]{6}", bg
+        ):  # a shop's main picture: centred on the colour
+            packshot(cut, bg, float(os.environ.get("FILL", "0.85"))).save(
+                pathlib.Path(out, f"{f.stem}_bg.jpg"), quality=95
+            )
         print(
             f"{f.name}: {cut.width}x{cut.height} cut-out in {time.time() - t0:.1f}s",
             flush=True,
@@ -1214,14 +1449,56 @@ def measure(path, pre):
     return float(found[-1])
 
 
+CEILING = -1.0  # dBTP the finished file's peaks stay under (what prod qc asks)
+# LUFS: a track this quiet is silence (a muted clip, about -70), not sound to bring
+# up; speech recorded very quietly (-55) is still levelled
+SILENT = -65.0
+
+
+def true_peak(path):
+    """The true peak (dBTP) of `path`'s sound as it is, encoded; None when silent."""
+    err = subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-i", str(path), "-vn", "-af",
+                          "ebur128=peak=true:framelog=quiet", "-f", "null", "-"],
+                         check=True, capture_output=True, text=True).stderr  # fmt: skip
+    found = re.findall(r"^\s+Peak:\s+(-?[\d.]+|-inf) dBFS", err, re.MULTILINE)
+    return None if not found or found[-1] == "-inf" else float(found[-1])
+
+
 def clean_audio(f, dest, pre, lufs, gate=False):
     """Write `dest`: `f` through the `pre` filters, an optional gate for the pauses,
     then one fixed gain to `lufs` and a -1 dBTP limiter (no compression, so the
-    noise in the pauses is not pulled up the way loudnorm's dynamic mode does)."""
+    noise in the pauses is not pulled up the way loudnorm's dynamic mode does).
+    An encoder (AAC, Opus) can push sharp sounds back over the limit: the result
+    is measured, and made once more with the limiter lowered by what it went over."""
+    note = _clean_audio(f, dest, pre, lufs, gate, 0.0)
+    if lufs is None or pathlib.Path(dest).suffix.lower() not in VIDEO:
+        return note  # a PCM .wav keeps the limiter's peaks
+    lower, first = 0.0, note
+    for _ in range(3):  # each try lowers the limiter by what the encoder still put over
+        peak = true_peak(dest)
+        if peak is None or peak <= CEILING:
+            break
+        lower += (
+            peak - CEILING + 0.3
+        )  # a little more: the encoder moves a bit each time
+        note = _clean_audio(f, dest, pre, lufs, gate, lower)
+    else:
+        peak = true_peak(dest)
+    if lower:
+        note = first + f", limiter {lower:.1f} dB lower for the encoder"
+        if peak is not None and peak > CEILING:
+            note += f" (still {peak:.1f} dBTP)"
+    return note
+
+
+def _clean_audio(f, dest, pre, lufs, gate, lower):
     level = measure(f, pre)
     if level is None:
         sys.exit(f"{f.name}: no sound to measure")
     chain, note = [pre] if pre else [], ""
+    # bringing silence up 60 dB is only noise: no gain then, but the limiter still holds
+    # the peaks (a clip under 0.4 s reads as silent and can still be loud)
+    silent = lufs is not None and level < SILENT
     if gate:  # what is 16 dB below the speech level (pauses) drops by up to 20 dB
         thr = 10 ** ((level - 16) / 20)
         chain.append(
@@ -1229,11 +1506,15 @@ def clean_audio(f, dest, pre, lufs, gate=False):
         )
     if lufs is not None:
         chain += [
-            f"volume={lufs - level:.2f}dB",
-            "aresample=192000,alimiter=limit=0.871:level=false,aresample=48000",
+            f"volume={0.0 if silent else lufs - level:.2f}dB",
+            f"aresample=192000,alimiter=limit={0.871 * 10 ** (-lower / 20):.4f}:level=false,aresample=48000",
         ]
-        note = f", {level:.0f} -> {lufs:.0f} LUFS"
-    chain = ",".join(chain)
+        note = (
+            f", {level:.0f} LUFS: silent, not brought up"
+            if silent
+            else f", {level:.0f} -> {lufs:.0f} LUFS"
+        )
+    chain = ",".join(chain) or "anull"  # nothing to change: the sound as it is
     cmd = [
         "ffmpeg",
         "-hide_banner",
@@ -1422,6 +1703,91 @@ TOOLS = {
     "talk": lambda src, out: __import__("prod_talk").talk(src, out),
     "sfx": lambda src, out: __import__("prod_sfx").sfx(src, out),
     "stable": lambda src, out: __import__("prod_stable").stable(src, out),
+    "uipop": lambda src, out: __import__("prod_uipop").uipop(src, out),
+    "mograph": lambda src, out: __import__("prod_mograph").mograph(src, out),
+    "slides": lambda src, out: __import__("prod_slides").slides(src, out),
+    "webtoon": lambda src, out: __import__("prod_webtoon").webtoon(src, out),
+    "sticker": lambda src, out: __import__("prod_sticker").sticker(src, out),
+    "namecard": lambda src, out: __import__("prod_namecard").namecard(src, out),
+    "hdr": lambda src, out: __import__("prod_photo").hdr(src, out),
+    "panorama": lambda src, out: __import__("prod_photo").panorama(src, out),
+    "focusstack": lambda src, out: __import__("prod_photo").focusstack(src, out),
+    "cull": lambda src, out: __import__("prod_photo").cull(src, out),
+    "retouch": lambda src, out: __import__("prod_photo").retouch(src, out),
+    "raw": lambda src, out: __import__("prod_photo").raw(src, out),
+    "proxy": lambda src, out: __import__("prod_vfx").proxy(src, out),
+    "scenes": lambda src, out: __import__("prod_vfx").scenes(src, out),
+    "chromakey": lambda src, out: __import__("prod_vfx").chromakey(src, out),
+    "track": lambda src, out: __import__("prod_vfx").track(src, out),
+    "composite": lambda src, out: __import__("prod_vfx").composite(src, out),
+    "restorevideo": lambda src, out: __import__("prod_vfx").restore(src, out),
+    "credits": lambda src, out: __import__("prod_credits").credits(src, out),
+    "mix": lambda src, out: __import__("prod_audiofx").mix(src, out),
+    "master": lambda src, out: __import__("prod_audiofx").master(src, out),
+    "eq": lambda src, out: __import__("prod_audiofx").eq(src, out),
+    "compressor": lambda src, out: __import__("prod_audiofx").compressor(src, out),
+    "deesser": lambda src, out: __import__("prod_audiofx").deesser(src, out),
+    "audioalign": lambda src, out: __import__("prod_audiofx").audioalign(src, out),
+    "foley": lambda src, out: __import__("prod_audiofx").foley(src, out),
+    "soundscape": lambda src, out: __import__("prod_soundscape").soundscape(src, out),
+    "midi": lambda src, out: __import__("prod_midi").midi(src, out),
+    "brandguide": lambda src, out: __import__("prod_design").brandguide(src, out),
+    "moodboard": lambda src, out: __import__("prod_design").moodboard(src, out),
+    "catalog": lambda src, out: __import__("prod_design").catalog(src, out),
+    "brochure": lambda src, out: __import__("prod_design").brochure(src, out),
+    "stationery": lambda src, out: __import__("prod_design").stationery(src, out),
+    "packaging": lambda src, out: __import__("prod_assets").packaging(src, out),
+    "iconset": lambda src, out: __import__("prod_assets").iconset(src, out),
+    "pattern": lambda src, out: __import__("prod_assets").pattern(src, out),
+    "signage": lambda src, out: __import__("prod_assets").signage(src, out),
+    "grid": lambda src, out: __import__("prod_assets").grid(src, out),
+    "contactsheet": lambda src, out: __import__("prod_assets").contactsheet(src, out),
+    "restorephoto": lambda src, out: __import__("prod_assets").restorephoto(src, out),
+    "keyframe": lambda src, out: __import__("prod_keyframe").keyframe(src, out),
+    "logomotion": lambda src, out: __import__("prod_keyframe").logomotion(src, out),
+    "lottie": lambda src, out: __import__("prod_keyframe").lottie(src, out),
+    "kinetictext": lambda src, out: __import__("prod_keyframe").kinetictext(src, out),
+    "explainer": lambda src, out: __import__("prod_keyframe").explainer(src, out),
+    "character2d": lambda src, out: __import__("prod_puppet").character2d(src, out),
+    "brief": lambda src, out: __import__("prod_preprod").brief(src, out),
+    "storyboard": lambda src, out: __import__("prod_preprod").storyboard(src, out),
+    "shotlist": lambda src, out: __import__("prod_preprod").shotlist(src, out),
+    "optimize": lambda src, out: __import__("prod_check").optimize(src, out),
+    "variants": lambda src, out: __import__("prod_check").variants(src, out),
+    "abtest": lambda src, out: __import__("prod_check").abtest(src, out),
+    "brandcheck": lambda src, out: __import__("prod_check").brandcheck(src, out),
+    "a11y": lambda src, out: __import__("prod_check").a11y(src, out),
+    "roi": lambda src, out: __import__("prod_check").roi(src, out),
+    "optimize3d": lambda src, out: __import__("prod_3d").optimize3d(src, out),
+    "lod": lambda src, out: __import__("prod_3d").lod(src, out),
+    "retopo": lambda src, out: __import__("prod_3d").retopo(src, out),
+    "uv": lambda src, out: __import__("prod_3d").uv(src, out),
+    "material": lambda src, out: __import__("prod_3d").material(src, out),
+    "light3d": lambda src, out: __import__("prod_3d").light3d(src, out),
+    "product3d": lambda src, out: __import__("prod_3d").product3d(src, out),
+    "physics": lambda src, out: __import__("prod_3d").physics(src, out),
+    "export3d": lambda src, out: __import__("prod_3d").export3d(src, out),
+    "texture": lambda src, out: __import__("prod_3d").texture(src, out),
+    "ebook": lambda src, out: __import__("prod_publish").ebook(src, out),
+    "magazine": lambda src, out: __import__("prod_publish").magazine(src, out),
+    "worksheet": lambda src, out: __import__("prod_publish").worksheet(src, out),
+    "chart": lambda src, out: __import__("prod_chart").chart(src, out),
+    "tokens": lambda src, out: __import__("prod_web").tokens(src, out),
+    "wireframe": lambda src, out: __import__("prod_web").wireframe(src, out),
+    "prototype": lambda src, out: __import__("prod_web").prototype(src, out),
+    "htmlad": lambda src, out: __import__("prod_web").htmlad(src, out),
+    "story": lambda src, out: __import__("prod_web").story(src, out),
+    "arview": lambda src, out: __import__("prod_web").arview(src, out),
+    "charsheet": lambda src, out: __import__("prod_art").charsheet(src, out),
+    "comicpage": lambda src, out: __import__("prod_art").comicpage(src, out),
+    "floorplan": lambda src, out: __import__("prod_art").floorplan(src, out),
+    "feed": lambda src, out: __import__("prod_feed").feed(src, out),
+    "menu": lambda src, out: __import__("prod_menu").menu(src, out),
+    "infographic": lambda src, out: __import__("prod_infographic").infographic(
+        src, out
+    ),
+    "voiceover": lambda src, out: __import__("prod_voiceover").voiceover(src, out),
+    "factory": lambda src, out: __import__("prod_factory").factory(src, out),
     "dub": lambda src, out: __import__("prod_dub").dub(src, out),
     "grade": lambda src, out: __import__("prod_grade").grade(src, out),
     "compose": lambda src, out: __import__("prod_compose").compose(src, out),
@@ -1436,6 +1802,7 @@ TOOLS = {
     "studio": lambda src, out: __import__("prod_studio").studio(src, out),
     "sketch": lambda src, out: __import__("prod_sketch").sketch(src, out),
     "lineart": lambda src, out: __import__("prod_sketch").lineart(src, out),
+    "manga": lambda src, out: __import__("prod_manga").manga(src, out),
     "animate": lambda src, out: __import__("prod_animate").animate(src, out),
     "video": lambda src, out: __import__("prod_video").video(src, out),
     "jumpcut": lambda src, out: __import__("prod_jumpcut").jumpcut(src, out),
@@ -1471,6 +1838,38 @@ def main():
         return
     if len(sys.argv) >= 2 and sys.argv[1] == "selftest":
         __import__("prod_selftest").cli(sys.argv[2:])
+        return
+    if len(sys.argv) >= 2 and sys.argv[1] == "bench":
+        __import__("prod_bench").cli(sys.argv[2:])
+        return
+    if len(sys.argv) >= 2 and sys.argv[1] in (
+        "project",
+        "audit",
+        "models",
+        "qa",
+        "insights",
+        "deliver",
+        "jobstats",
+    ):
+        hub = __import__("prod_hub")
+        {
+            "project": hub.project_cli,
+            "audit": hub.audit_cli,
+            "models": hub.models_cli,
+            "qa": hub.qa_cli,
+            "insights": hub.insights_cli,
+            "deliver": hub.deliver_cli,
+            "jobstats": hub.jobstats_cli,
+        }[sys.argv[1]](sys.argv[2:])
+        return
+    if len(sys.argv) >= 2 and sys.argv[1] == "cost":
+        __import__("prod_cost").cli(sys.argv[2:])
+        return
+    if len(sys.argv) >= 2 and sys.argv[1] == "report":
+        __import__("prod_report").cli(sys.argv[2:])
+        return
+    if len(sys.argv) >= 2 and sys.argv[1] == "rights":
+        __import__("prod_rights").cli(sys.argv[2:])
         return
     if len(sys.argv) >= 2 and sys.argv[1] == "score":
         __import__("prod_score").cli(sys.argv[2:])

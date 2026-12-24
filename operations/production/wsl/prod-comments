@@ -42,6 +42,18 @@ GRACE = 24 * 3600  # keep polling a day after the link expires
 KINDS = {"approve": "✅ APPROVED", "changes": "✏️ CHANGES REQUESTED"}
 
 
+
+def audit(event, **fields):
+    """One line in ~/.local/state/prod/audit.jsonl (prod audit); never stops the command."""
+    try:
+        path = os.path.expanduser("~/.local/state/prod/audit.jsonl")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        row = {"at": dt.datetime.now().astimezone().isoformat(timespec="seconds"), "event": event, **fields}
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
 def rclone_env():
     env = dict(os.environ)
     with open(ENV_FILE) as f:
@@ -199,6 +211,8 @@ def poll(env):
             if c["n"] + ".json" not in fresh:
                 continue
             body = clean(c["text"], 300, False)
+            if c["kind"] in ("approve", "changes"):
+                audit(c["kind"], job=job, by=c["name"], text=body[:200])
             if c["kind"] == "approve":
                 msg = f"✅ {job} approved by {c['name']}: {body}"
             elif c["kind"] == "changes":

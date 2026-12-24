@@ -1,0 +1,6 @@
+[Unit]
+Description=Read the numbers of the social accounts and ads (prod-studio --sync)
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/prod-studio --sync

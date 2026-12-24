@@ -139,6 +139,8 @@ as the mirror, in clear. Do not add it to the off-site copy.
 ## Light dumps
 
 For targets backed up as light dumps on weekdays (`<stamp>.light.dump.age`, e.g. knowledge
-without `store_versions`), the refresh restores the newest *full* dump in the mirror, so the
-standby can be a week behind for those tables. Only when no full dump exists does it restore a
-light one, and the log line starts with `WARN`.
+without `store_versions`), the refresh restores the newest *full* dump in the mirror: the newest
+full one in `daily/`, else the newest full one in `monthly/` (log line `INFO`; the one full dump
+of the month stays in `daily/` only 14 days), so the standby can be weeks behind for those
+targets. Only when no full dump exists in either does it restore a light one, and the log line
+starts with `WARN`.

@@ -251,7 +251,8 @@ def finish_youtube(code, verifier):
     ch = pp.call("GET", "https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",
                  headers={"Authorization": f"Bearer {out['access_token']}"}).get("items", [])
     name = pp.clean(ch[0]["snippet"]["title"], 80) if ch else "(no channel)"
-    pp.save("youtube-token.json", {"refresh_token": out["refresh_token"], "name": name})
+    pp.save("youtube-token.json", {"refresh_token": out["refresh_token"], "name": name,
+                                   "id": ch[0].get("id", "") if ch else ""})
 
 
 def finish_tiktok(code, verifier):
@@ -275,6 +276,7 @@ def finish_tiktok(code, verifier):
         "expires_at": int(time.time()) + int(out.get("expires_in", 86400)),
         "name": name,
         "username": pp.clean(user.get("username"), 60),
+        "id": pp.clean(user.get("open_id"), 100),
     })
 
 

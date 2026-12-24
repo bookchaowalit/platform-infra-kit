@@ -308,6 +308,42 @@ def judge(path, info, to):
     return out
 
 
+PRINT = re.compile(r"_(print|proof)\.\w+$")  # as prod print names its files
+ALWAYS = (
+    "GPS position",
+    "the device",
+    "no picture",
+)  # findings that count wherever a file goes
+
+
+POSTED = re.compile(r"_(post|story|square|wide)\.jpg$")  # as prod layout names a post
+
+
+def judge_hand_over(path, info):
+    """judge() for a file that goes to a client, who may never post it. Videos and files named for
+    a post keep every rule. Another picture that a platform would refuse is a WARN, and a print
+    file (or the picture prod print made it from) is not held to a platform's rules at all."""
+    path = pathlib.Path(path)
+    rows = judge(path, info, platforms_for(path, info))
+    if path.suffix.lower() in VIDEO or any(
+        named.search(path.name) for named in (SOCIAL, POSTED)
+    ):
+        return rows
+    printed = PRINT.search(path.name) or any(
+        (folder / f"{path.stem}_print.{ext}").is_file()
+        for folder in (path.parent, path.parent / "print")
+        for ext in ("pdf", "tif")
+    )
+    out = []
+    for level, where, text in rows:
+        if text.startswith(ALWAYS):
+            out.append((level, where, text))
+        elif not printed:
+            only = " (matters only if it is posted)" if level == "FAIL" else ""
+            out.append(("WARN", where, text + only))
+    return out
+
+
 def judge_video(info, to, add, w, h, shape):
     every = tuple(to)
     vc, fps, dur, size = info["vcodec"], info["fps"], info["duration"], info["size"]

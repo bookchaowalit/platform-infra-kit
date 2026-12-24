@@ -1,0 +1,1581 @@
+#!/usr/bin/env python3
+"""One page for the owner's social media: posts, ads, sales and how they did.
+
+  prod-studio           serve http://studio.localhost:8768/ until Ctrl-C or 2 h idle
+  prod-studio --sync    for the timer: read every connected account's numbers, quietly
+
+The Mac's `prod studio` makes the key, puts it in studio.key (read once, then deleted),
+forwards the port and opens the page with it.
+
+  Overview   views, engagement, ad spend and sales of a period, per channel
+  Posts      plan, schedule and cancel posts (through prod-post, same checks), and the
+             numbers of what is on each account, also posts made in the apps
+  Ads        Meta (Facebook + Instagram) campaigns: see, boost a Page post, start, pause;
+             other ad platforms by hand or pasted CSV
+  Sales      income from the CRM ledger, each sale marked with the channel it came from
+
+Money: a boost is made switched off. Starting it is a second page that names the total,
+and no boost may cost more than PROD_ADS_MAX baht (default 1000). Only boosts made here
+can be started here; any campaign can be paused.
+Only 127.0.0.1 is served. The key opens the page once and is exchanged for a session
+cookie; every form also needs the page's own token. The page lives on studio.localhost,
+because a cookie of plain localhost would be sent to every other local server too. Sign-ins stay in ~/.config/prod/social/ (mode 600). Numbers
+are kept in ~/.local/state/prod/studio.db. Standard library only.
+"""
+
+import contextlib
+import csv
+import datetime as dt
+import hmac
+import html
+import http.server
+import importlib.machinery
+import importlib.util
+import io
+import json
+import os
+import re
+import secrets
+import socketserver
+import sqlite3
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+HOME = os.path.expanduser("~")
+BIN = os.path.dirname(os.path.realpath(__file__))
+PORT = 8768
+SITE = "studio.localhost"
+KEY_FILE = f"{HOME}/.local/state/prod/studio.key"
+IDLE = 2 * 3600
+DB = os.environ.get("PROD_STUDIO_DB", f"{HOME}/.local/state/prod/studio.db")
+ADS_MAX = int(os.environ.get("PROD_ADS_MAX", "1000"))  # baht, whole life of one boost
+ADS_DAYS = 30
+LEDGER_CONF = f"{HOME}/.config/empire-platform/client.env"
+LEDGER_TOKEN = f"{HOME}/.config/solo-crm/income.token"
+ADS_SCOPES = "ads_read,ads_management,pages_show_list,pages_read_engagement"
+CHANNELS = {
+    "instagram": "Instagram", "facebook": "Facebook", "tiktok": "TikTok",
+    "youtube": "YouTube", "line": "LINE", "shopee": "Shopee", "lazada": "Lazada",
+    "google": "Google", "x": "X", "etsy": "Etsy", "fastwork": "Fastwork",
+    "website": "เว็บไซต์", "other": "อื่น ๆ",
+}
+AD_PLATFORMS = ("tiktok", "google", "youtube", "line", "shopee", "lazada", "x", "meta", "other")
+SOURCE_TYPES = {
+    "product": "สินค้า", "service": "งานบริการ", "affiliate": "ค่าคอมมิชชัน",
+    "sponsorship": "สปอนเซอร์", "ad": "ส่วนแบ่งโฆษณา", "subscription": "สมาชิก",
+    "other": "อื่น ๆ",
+}
+STATES = {
+    "queued": "รอส่ง", "sending": "กำลังส่ง", "published": "ลงแล้ว",
+    "failed": "ไม่สำเร็จ", "cancelled": "ยกเลิกแล้ว",
+}
+PERIODS = (7, 30, 90)
+ROWS_MAX = 500  # the ledger's page
+TOO_MANY = f"<div class='note err'>อ่านได้ {ROWS_MAX} รายการขายล่าสุด ยอดขายของช่วงนี้จึงอาจไม่ครบ</div>"
+
+
+def load_module(name, path):
+    loader = importlib.machinery.SourceFileLoader(name, path)
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, loader))
+    loader.exec_module(mod)
+    return mod
+
+
+pp = load_module("prod_post", os.environ.get("PROD_POST_BIN", f"{BIN}/prod-post"))
+mcp = load_module("prod_mcp", os.environ.get("PROD_MCP_BIN", f"{BIN}/prod-mcp"))
+Fail = pp.Fail
+
+
+def today():
+    return dt.datetime.now(pp.BKK).date()
+
+
+def bkk_day(value):
+    """Bangkok date of a platform's time: ISO text (with +0000 or Z) or Unix seconds."""
+    if isinstance(value, (int, float)):
+        return dt.datetime.fromtimestamp(value, pp.BKK).date().isoformat()
+    return dt.datetime.fromisoformat(str(value)).astimezone(pp.BKK).date().isoformat()
+
+
+# --- what is kept -------------------------------------------------------------------
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS media (
+  platform TEXT, id TEXT, caption TEXT, url TEXT, day TEXT, PRIMARY KEY (platform, id));
+CREATE TABLE IF NOT EXISTS media_stats (
+  platform TEXT, id TEXT, day TEXT, views INT, likes INT, comments INT, shares INT,
+  PRIMARY KEY (platform, id, day));
+CREATE TABLE IF NOT EXISTS followers (
+  platform TEXT, day TEXT, count INT, PRIMARY KEY (platform, day));
+CREATE TABLE IF NOT EXISTS campaigns (
+  id TEXT PRIMARY KEY, name TEXT, status TEXT, seen TEXT);
+CREATE TABLE IF NOT EXISTS boosts (
+  id TEXT PRIMARY KEY, adset_id TEXT, post_id TEXT, budget INT, days INT, started TEXT);
+CREATE TABLE IF NOT EXISTS ad_days (
+  source TEXT, platform TEXT, campaign TEXT, name TEXT, day TEXT,
+  spend REAL, impressions INT, clicks INT, PRIMARY KEY (source, platform, campaign, day));
+CREATE TABLE IF NOT EXISTS sale_tags (
+  sale INT PRIMARY KEY, channel TEXT, from_ad INT);
+CREATE TABLE IF NOT EXISTS notes (key TEXT PRIMARY KEY, value TEXT);
+"""
+
+
+@contextlib.contextmanager
+def db():
+    os.makedirs(os.path.dirname(DB), exist_ok=True)
+    con = sqlite3.connect(DB, timeout=30)
+    con.row_factory = sqlite3.Row
+    try:
+        con.executescript(SCHEMA)
+        os.chmod(DB, 0o600)
+        with con:
+            yield con
+    finally:
+        con.close()
+
+
+def note_get(key, default=""):
+    with db() as c:
+        r = c.execute("SELECT value FROM notes WHERE key=?", (key,)).fetchone()
+    return r["value"] if r else default
+
+
+def note_set(key, value):
+    with db() as c:
+        c.execute("INSERT OR REPLACE INTO notes VALUES (?,?)", (key, value))
+
+
+# --- reading the accounts -----------------------------------------------------------
+
+
+def read_instagram():
+    m = pp.load("meta-token.json") or {}
+    if not m.get("ig_id"):
+        return None
+    tok, ig = m["page_token"], m["ig_id"]
+    count = pp.graph("GET", f"{ig}?fields=followers_count", tok).get("followers_count")
+    got = pp.graph(
+        "GET", f"{ig}/media?fields=id,caption,permalink,timestamp,like_count,comments_count"
+        "&limit=50", tok)
+    rows = []
+    for x in got.get("data", []):
+        t = {"remote_id": x["id"]}
+        with contextlib.suppress(Fail):
+            pp.stats_instagram([t], set())
+        s = t.get("_stats") or {}
+        s.setdefault("likes", pp.num(x.get("like_count")))
+        s.setdefault("comments", pp.num(x.get("comments_count")))
+        rows.append((x["id"], x.get("caption"), x.get("permalink"), bkk_day(x["timestamp"]), s))
+    return count, rows
+
+
+def read_facebook():
+    m = pp.load("meta-token.json") or {}
+    if not m.get("page_id"):
+        return None
+    tok, page = m["page_token"], m["page_id"]
+    count = pp.graph("GET", f"{page}?fields=followers_count", tok).get("followers_count")
+    rows = []
+    try:
+        got = pp.graph(
+            "GET", f"{page}/published_posts?fields=id,message,permalink_url,created_time,shares,"
+            "reactions.limit(0).summary(true),comments.limit(0).summary(true)&limit=50", tok)
+    except Fail as e:
+        if "pages_read_user_content" not in str(e):
+            raise
+        # Without that permission only posts sent from here are known.
+        for p in pp.all_posts():
+            for t in p["targets"]:
+                if t["platform"] == "facebook" and t["state"] == "published" and t.get("remote_id"):
+                    s = (t.get("stats") or [{}])[-1]
+                    rows.append((t["remote_id"], t.get("caption", p["caption"]), t.get("url"),
+                                 bkk_day(t.get("done") or p["at"]), s))
+        return count, rows, ("Facebook: เห็นเฉพาะโพสต์ที่ส่งจากที่นี่ "
+                             "(แอป Meta ยังไม่มีสิทธิ์ pages_read_user_content)")
+    for x in got.get("data", []):
+        def total(k, x=x):
+            return pp.num(((x.get(k) or {}).get("summary") or {}).get("total_count"))
+        rows.append((x["id"], x.get("message"), x.get("permalink_url"), bkk_day(x["created_time"]), {
+            "likes": total("reactions"), "comments": total("comments"),
+            "shares": pp.num((x.get("shares") or {}).get("count", 0))}))
+    return count, rows
+
+
+def read_tiktok():
+    if not pp.load("tiktok-token.json"):
+        return None
+    auth = {"Authorization": f"Bearer {pp.tiktok_access()}"}
+    rows, cursor = [], None
+    for _ in range(5):  # 100 newest videos
+        body = {"max_count": 20, **({"cursor": cursor} if cursor else {})}
+        d = pp.call(
+            "POST", "https://open.tiktokapis.com/v2/video/list/?fields=id,title,video_description,"
+            "share_url,create_time,view_count,like_count,comment_count,share_count",
+            body=body, headers=auth).get("data") or {}
+        for v in d.get("videos", []):
+            rows.append((str(v["id"]), v.get("title") or v.get("video_description"),
+                         v.get("share_url"), bkk_day(v["create_time"]),
+                         {"views": pp.num(v.get("view_count")), "likes": pp.num(v.get("like_count")),
+                          "comments": pp.num(v.get("comment_count")),
+                          "shares": pp.num(v.get("share_count"))}))
+        cursor = d.get("cursor")
+        if not d.get("has_more"):
+            break
+    return None, rows
+
+
+def read_youtube():
+    if not pp.load("youtube-token.json"):
+        return None
+    auth = {"Authorization": f"Bearer {pp.google_access()}"}
+    api = "https://www.googleapis.com/youtube/v3"
+    ch = pp.call("GET", f"{api}/channels?part=statistics,contentDetails&mine=true",
+                 headers=auth).get("items") or []
+    if not ch:
+        return None, []
+    count = pp.num(ch[0]["statistics"].get("subscriberCount"))
+    uploads = ch[0]["contentDetails"]["relatedPlaylists"]["uploads"]
+    items = pp.call("GET", f"{api}/playlistItems?part=contentDetails&maxResults=50&playlistId="
+                    + urllib.parse.quote(uploads), headers=auth).get("items", [])
+    ids = ",".join(i["contentDetails"]["videoId"] for i in items)
+    if not ids:
+        return count, []
+    rows = []
+    for v in pp.call("GET", f"{api}/videos?part=snippet,statistics&id={ids}",
+                     headers=auth).get("items", []):
+        s = v.get("statistics") or {}
+        rows.append((v["id"], v["snippet"].get("title"), f"https://youtu.be/{v['id']}",
+                     bkk_day(v["snippet"]["publishedAt"]),
+                     {"views": pp.num(s.get("viewCount")), "likes": pp.num(s.get("likeCount")),
+                      "comments": pp.num(s.get("commentCount"))}))
+    return count, rows
+
+
+READERS = {"instagram": read_instagram, "facebook": read_facebook,
+           "tiktok": read_tiktok, "youtube": read_youtube}
+
+
+def ads_account():
+    """The saved Meta ads sign-in {token, account, name, currency, expires_at}, or None."""
+    a = pp.load("meta-ads.json")
+    return a if a and a.get("account") else None
+
+
+def paged(path, token):
+    """Every row of a Graph list, 10 pages at most."""
+    rows, after = [], ""
+    for _ in range(10):
+        got = pp.graph("GET", path + after, token)
+        rows += got.get("data", [])
+        paging = got.get("paging") or {}
+        cursor = (paging.get("cursors") or {}).get("after")
+        if not paging.get("next") or not cursor:
+            break
+        after = "&after=" + urllib.parse.quote(cursor)
+    return rows
+
+
+def read_ads(a):
+    if a["currency"] != "THB":
+        raise Fail(f"บัญชีโฆษณาใช้สกุล {a['currency']} หน้านี้รองรับเฉพาะเงินบาท")
+    camps = paged(f"{a['account']}/campaigns?fields=id,name,effective_status&limit=100", a["token"])
+    until, since = today(), today() - dt.timedelta(days=89)
+    span = urllib.parse.quote(json.dumps({"since": str(since), "until": str(until)}))
+    days = paged(
+        f"{a['account']}/insights?level=campaign&time_increment=1&limit=500&time_range={span}"
+        "&fields=campaign_id,campaign_name,spend,impressions,clicks", a["token"])
+    now = dt.datetime.now(pp.BKK).isoformat(timespec="seconds")
+    with db() as c:
+        c.execute("DELETE FROM campaigns")
+        c.executemany("INSERT OR REPLACE INTO campaigns VALUES (?,?,?,?)", [
+            (x["id"], pp.clean(x.get("name"), 160), x.get("effective_status", ""), now)
+            for x in camps])
+        c.execute("DELETE FROM ad_days WHERE source='meta-api' AND day>=?", (str(since),))
+        c.executemany("INSERT OR REPLACE INTO ad_days VALUES ('meta-api','meta',?,?,?,?,?,?)", [
+            (x["campaign_id"], pp.clean(x.get("campaign_name"), 160), x["date_start"],
+             float(x.get("spend") or 0), pp.num(x.get("impressions")) or 0,
+             pp.num(x.get("clicks")) or 0) for x in days])
+
+
+SYNC = threading.Lock()
+
+
+def sync():
+    """Read everything; what fails is listed and the numbers from before stay."""
+    problems, day = [], str(today())
+    with SYNC:
+        for platform, read in READERS.items():
+            try:
+                got = read()
+                if got is None:
+                    continue
+                count, rows, *why = got
+                problems += why
+                with db() as c:
+                    if count is not None:
+                        c.execute("INSERT OR REPLACE INTO followers VALUES (?,?,?)",
+                                  (platform, day, count))
+                    for mid, caption, url, at, s in rows:
+                        c.execute("INSERT OR REPLACE INTO media VALUES (?,?,?,?,?)",
+                                  (platform, mid, pp.clean(caption, 500), url or "", at))
+                        c.execute("INSERT OR REPLACE INTO media_stats VALUES (?,?,?,?,?,?,?)", (
+                            platform, mid, day, s.get("views"), s.get("likes"),
+                            s.get("comments"), s.get("shares")))
+            except (Fail, KeyError, ValueError, OSError) as e:
+                problems.append(f"{CHANNELS[platform]}: {pp.clean(e)}")
+        a = ads_account()
+        if a:
+            try:
+                read_ads(a)
+            except (Fail, KeyError, ValueError) as e:
+                problems.append(f"โฆษณา Meta: {pp.clean(e)}")
+        note_set("synced", dt.datetime.now(pp.BKK).strftime("%Y-%m-%d %H:%M"))
+        note_set("problems", json.dumps(problems, ensure_ascii=False))
+    return problems
+
+
+# --- Meta ads -----------------------------------------------------------------------
+
+
+def ads_state(code_state):
+    app = pp.read_env("meta.env", ["META_APP_ID", "META_APP_SECRET"])
+    q = {"client_id": app["META_APP_ID"], "state": code_state, "response_type": "code",
+         "redirect_uri": f"http://localhost:{PORT}/callback/ads"}
+    if app.get("META_ADS_CONFIG_ID"):  # Facebook Login for Business: its own permissions
+        q["config_id"] = app["META_ADS_CONFIG_ID"]
+    else:
+        q["scope"] = ADS_SCOPES
+    return f"https://www.facebook.com/{pp.GRAPH}/dialog/oauth?" + urllib.parse.urlencode(q)
+
+
+def ads_finish(code):
+    """Meta's answer -> a 60-day sign-in and the list of ad accounts to pick from."""
+    app = pp.read_env("meta.env", ["META_APP_ID", "META_APP_SECRET"])
+    base = f"https://graph.facebook.com/{pp.GRAPH}/oauth/access_token?"
+    keys = {"client_id": app["META_APP_ID"], "client_secret": app["META_APP_SECRET"]}
+    short = pp.call("GET", base + urllib.parse.urlencode({
+        **keys, "code": code, "redirect_uri": f"http://localhost:{PORT}/callback/ads",
+    })).get("access_token")
+    if not short:
+        raise Fail("Meta ไม่ได้ให้สิทธิ์กลับมา")
+    got = pp.call("GET", base + urllib.parse.urlencode({
+        **keys, "grant_type": "fb_exchange_token", "fb_exchange_token": short}))
+    if not got.get("access_token"):
+        raise Fail("Meta ไม่ได้ให้สิทธิ์แบบใช้ได้นาน")
+    accounts = paged("me/adaccounts?fields=id,name,currency&limit=100", got["access_token"])
+    if not accounts:
+        raise Fail("ไม่พบบัญชีโฆษณาในบัญชี Facebook นี้ สร้างได้ที่ adsmanager.facebook.com")
+    return {"token": got["access_token"],
+            "expires_at": int(time.time()) + int(got.get("expires_in") or 60 * 86400),
+            "accounts": [{"id": x["id"], "name": pp.clean(x.get("name"), 80),
+                          "currency": x.get("currency", "")} for x in accounts]}
+
+
+def ads_choose(pending, i):
+    x = pending["accounts"][i]
+    pp.save("meta-ads.json", {
+        "token": pending["token"], "expires_at": pending["expires_at"],
+        "account": x["id"], "name": x["name"], "currency": x["currency"]})
+
+
+def need_ads():
+    a = ads_account()
+    if not a:
+        raise Fail("ยังไม่ได้เชื่อมบัญชีโฆษณา Meta")
+    if a["currency"] != "THB":
+        raise Fail(f"บัญชีโฆษณาใช้สกุล {a['currency']} หน้านี้รองรับเฉพาะเงินบาท")
+    return a
+
+
+def boost_values(f):
+    """Checked numbers of the boost form."""
+    def whole(key, low, high, label):
+        v = str(f.get(key, "")).strip()
+        if not re.fullmatch(r"\d{1,7}", v) or not low <= int(v) <= high:
+            raise Fail(f"{label} ต้องเป็นเลขเต็ม {low:,} ถึง {high:,}")
+        return int(v)
+
+    days = whole("days", 1, ADS_DAYS, "จำนวนวัน")
+    budget = whole("budget", 1, ADS_MAX, "งบรวม (บาท)")
+    low = whole("age_min", 18, 65, "อายุต่ำสุด")
+    high = whole("age_max", low, 65, "อายุสูงสุด")
+    post = str(f.get("post", ""))
+    if not re.fullmatch(r"\d+(_\d+)?", post):
+        raise Fail("เลือกโพสต์ Facebook ก่อน")
+    return {"post": post, "budget": budget, "days": days, "age_min": low, "age_max": high}
+
+
+def boost(v):
+    """A campaign that is off, with one ad set and one ad on a Page post inside it."""
+    a = need_ads()
+    page = pp.load("meta-token.json") or {}
+    if not page.get("page_id"):
+        raise Fail("ยังไม่ได้เชื่อม Facebook Page")
+    post = v["post"]
+    if "_" not in post:  # a video's own id: its Page post is another one
+        post = pp.graph("GET", f"{post}?fields=post_id", page["page_token"]).get("post_id") or post
+    if "_" not in post:
+        post = f"{page['page_id']}_{post}"
+    if post.split("_")[0] != str(page["page_id"]):
+        raise Fail("โพสต์นี้ไม่ได้อยู่ในเพจที่เชื่อมไว้")
+    tok, acc = a["token"], a["account"]
+    name = f"studio {today()} {post.split('_')[1][-6:]}"
+    camp = pp.graph("POST", f"{acc}/campaigns", tok, {
+        "name": name, "objective": "OUTCOME_ENGAGEMENT", "status": "PAUSED",
+        "special_ad_categories": "[]", "is_adset_budget_sharing_enabled": "false"})["id"]
+    try:
+        adset = {
+            "name": name, "campaign_id": camp, "status": "ACTIVE",
+            "lifetime_budget": str(v["budget"] * 100),  # satang
+            "end_time": str(int(time.time()) + v["days"] * 86400),
+            "billing_event": "IMPRESSIONS", "optimization_goal": "POST_ENGAGEMENT",
+            "destination_type": "ON_POST", "bid_strategy": "LOWEST_COST_WITHOUT_CAP",
+            "targeting": json.dumps({
+                "geo_locations": {"countries": ["TH"]},
+                "age_min": v["age_min"], "age_max": v["age_max"],
+                "targeting_automation": {"advantage_audience": 0}}),
+        }
+        who = note_get("advertiser")
+        if who:  # Thailand: who the ad is for and who pays, a verified identity of Meta
+            adset["regional_regulated_categories"] = '["THAILAND_UNIVERSAL"]'
+            adset["regional_regulation_identities"] = json.dumps(
+                {"universal_beneficiary": who, "universal_payer": who})
+        adset_id = pp.graph("POST", f"{acc}/adsets", tok, adset)["id"]
+        creative = pp.graph("POST", f"{acc}/adcreatives", tok,
+                            {"name": name, "object_story_id": post})["id"]
+        pp.graph("POST", f"{acc}/ads", tok, {
+            "name": name, "adset_id": adset_id, "status": "ACTIVE",
+            "creative": json.dumps({"creative_id": creative})})
+    except (Fail, KeyError) as e:
+        left = ""
+        try:  # only the campaign made a moment ago, which never ran
+            pp.graph("POST", camp, tok, {"status": "DELETED"})
+        except Fail:
+            left = f" (แคมเปญที่ปิดอยู่ {camp} ยังค้างใน Ads Manager)"
+        raise Fail(f"สร้างโฆษณาไม่สำเร็จ: {e}{left}") from None
+    with db() as c:
+        c.execute("INSERT INTO boosts VALUES (?,?,?,?,?,NULL)",
+                  (camp, adset_id, post, v["budget"], v["days"]))
+        c.execute("INSERT OR REPLACE INTO campaigns VALUES (?,?,'PAUSED',?)",
+                  (camp, name, dt.datetime.now(pp.BKK).isoformat(timespec="seconds")))
+    pp.audit("ad-made", campaign=camp, budget_thb=v["budget"], days=v["days"])
+    return camp
+
+
+def get_boost(camp):
+    with db() as c:
+        r = c.execute("SELECT * FROM boosts WHERE id=?", (str(camp),)).fetchone()
+    if not r:
+        raise Fail("เปิดได้เฉพาะโฆษณาที่สร้างจากหน้านี้")
+    return r
+
+
+def ad_start(camp, budget):
+    """Switch a boost on; budget is the total the owner saw on the confirm page."""
+    a, b = need_ads(), get_boost(camp)
+    if b["budget"] > ADS_MAX or str(b["budget"]) != str(budget):
+        raise Fail("งบไม่ตรงกับที่ยืนยัน หรือเกินเพดาน")
+    # Meta itself says what it will spend: it may have been changed in Ads Manager.
+    live = pp.graph("GET", f"{b['adset_id']}?fields=lifetime_budget,daily_budget", a["token"])
+    if pp.num(live.get("lifetime_budget")) != b["budget"] * 100 or pp.num(live.get("daily_budget")):
+        raise Fail("งบใน Ads Manager ถูกแก้ไม่ตรงกับที่นี่ เปิดจาก Ads Manager แทน")
+    whole = pp.graph("GET", f"{b['id']}?fields=account_id,daily_budget,lifetime_budget,adsets%7Bid%7D", a["token"])
+    if f"act_{whole.get('account_id')}" != a["account"]:
+        raise Fail("แอดนี้อยู่ในบัญชีโฆษณาอื่น ไม่ใช่บัญชีที่เชื่อมอยู่ตอนนี้")
+    sets = [x.get("id") for x in (whole.get("adsets") or {}).get("data") or []]
+    if sets != [b["adset_id"]] or pp.num(whole.get("lifetime_budget")) or pp.num(whole.get("daily_budget")):
+        raise Fail("แคมเปญนี้ถูกแก้ใน Ads Manager (มีชุดโฆษณาหรืองบอื่นเพิ่ม) เปิดจาก Ads Manager แทน")
+    if not b["started"]:  # the days count from the start, not from when it was made
+        pp.graph("POST", b["adset_id"], a["token"],
+                 {"end_time": str(int(time.time()) + b["days"] * 86400)})
+    pp.graph("POST", b["id"], a["token"], {"status": "ACTIVE"})
+    with db() as c:
+        c.execute("UPDATE boosts SET started=COALESCE(started,?) WHERE id=?",
+                  (dt.datetime.now(pp.BKK).isoformat(timespec="seconds"), b["id"]))
+        c.execute("UPDATE campaigns SET status='ACTIVE' WHERE id=?", (b["id"],))
+    pp.audit("ad-start", campaign=b["id"], budget_thb=b["budget"])
+
+
+def ad_pause(camp):
+    a = need_ads()
+    with db() as c:
+        if not c.execute("SELECT 1 FROM campaigns WHERE id=?", (camp,)).fetchone():
+            raise Fail("ไม่พบแคมเปญนี้")
+    pp.graph("POST", camp, a["token"], {"status": "PAUSED"})
+    with db() as c:
+        c.execute("UPDATE campaigns SET status='PAUSED' WHERE id=?", (camp,))
+    pp.audit("ad-pause", campaign=camp)
+
+
+CSV_HEAD = ("date", "platform", "campaign", "spend", "impressions", "clicks")
+
+
+def ad_rows(text):
+    """Checked rows of pasted CSV (header line first, any column order)."""
+    r = csv.DictReader(io.StringIO(text.strip()))
+    head = [str(h or "").strip().lower() for h in r.fieldnames or []]
+    if not {"date", "platform", "campaign", "spend"} <= set(head):
+        raise Fail("บรรทัดแรกต้องเป็นหัวคอลัมน์: " + ",".join(CSV_HEAD))
+    r.fieldnames = head
+    out = []
+    for n, row in enumerate(r, 2):
+        try:
+            day = dt.date.fromisoformat((row["date"] or "").strip()).isoformat()
+            platform = (row["platform"] or "").strip().lower()
+            name = pp.clean(row["campaign"], 160)
+            nums = [float((row.get(k) or "0").replace(",", "").strip() or 0)
+                    for k in ("spend", "impressions", "clicks")]
+            if platform not in AD_PLATFORMS or not name:
+                raise ValueError
+            if not all(0 <= x < 1e9 for x in nums):
+                raise ValueError
+        except (ValueError, AttributeError, TypeError):
+            raise Fail(f"บรรทัด {n} อ่านไม่ได้: วันที่ต้องเป็น 2026-12-31 และแพลตฟอร์มเป็นหนึ่งใน "
+                       + ", ".join(AD_PLATFORMS)) from None
+        if day > str(today()):
+            raise Fail(f"บรรทัด {n} เป็นวันที่ยังมาไม่ถึง")
+        out.append((platform, name, name, day, nums[0], int(nums[1]), int(nums[2])))
+    if not out:
+        raise Fail("ไม่มีข้อมูลสักบรรทัด")
+    return out
+
+
+def ad_save(rows):
+    with db() as c:
+        c.executemany("INSERT OR REPLACE INTO ad_days VALUES ('manual',?,?,?,?,?,?,?)", rows)
+
+
+# --- sales: the CRM ledger is the record; only the channel mark is kept here ---------
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+def ledger(method, path, body=None):
+    """One call to the income ledger. Errors never carry the token."""
+    url = os.environ.get("EMPIRE_CRM_LEDGER_API", "")
+    try:
+        if not url:
+            with open(LEDGER_CONF, encoding="utf-8") as f:
+                for line in f:
+                    k, _, v = line.strip().removeprefix("export ").partition("=")
+                    if k.strip() == "EMPIRE_CRM_LEDGER_API":
+                        url = v.strip().strip("'\"")
+        with open(LEDGER_TOKEN, encoding="utf-8") as f:
+            token = f.read().strip()
+    except OSError:
+        raise Fail("ยังไม่ได้ตั้งค่าสมุดรายรับ (CRM) บนเครื่องนี้") from None
+    u = urllib.parse.urlsplit(url)
+    if u.scheme != "https" and not (u.scheme == "http" and u.hostname in ("127.0.0.1", "localhost")):
+        raise Fail("ที่อยู่สมุดรายรับ (CRM) ไม่ถูกต้อง")
+    req = urllib.request.Request(  # noqa: S310 - https or loopback only, checked above
+        url.rstrip("/") + "/api/v1/crm/ledger" + path, method=method,
+        data=json.dumps(body).encode() if body is not None else None,
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+    try:
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
+        with urllib.request.build_opener(NoRedirect).open(req, timeout=20) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        raise Fail(f"สมุดรายรับ (CRM) ตอบ {e.code}") from None
+    except (OSError, ValueError):
+        raise Fail("ติดต่อสมุดรายรับ (CRM) ไม่ได้ ลองใหม่อีกครั้ง") from None
+
+
+def guess_channel(row):
+    text = f"{row.get('source_name') or ''} {row.get('description') or ''}".lower()
+    for c in CHANNELS:
+        if len(c) > 1 and c not in ("other", "website") and re.search(rf"\b{c}\b", text):
+            return c
+    return ""
+
+
+def sales(since):
+    """Ledger rows from that day on, newest first, with channel, guessed and from_ad."""
+    rows = ledger("GET", f"/revenue?since={since}&limit={ROWS_MAX}")["items"]
+    with db() as c:
+        tags = {r["sale"]: r for r in c.execute("SELECT * FROM sale_tags")}
+    for r in rows:
+        t = tags.get(r["id"])
+        r["channel"] = t["channel"] if t else guess_channel(r)
+        r["guessed"] = not t and bool(r["channel"])
+        r["from_ad"] = bool(t and t["from_ad"])
+        r["day"] = str(r["revenue_date"])[:10]
+    return rows
+
+
+def sale_tag(sale, channel, from_ad):
+    if channel not in CHANNELS:
+        raise Fail("เลือกช่องทางก่อน")
+    with db() as c:
+        c.execute("INSERT OR REPLACE INTO sale_tags VALUES (?,?,?)",
+                  (int(sale), channel, 1 if from_ad else 0))
+
+
+def sale_check(f):
+    """(what goes to the ledger, channel, from an ad) of the form."""
+    amount = str(f.get("amount", "")).replace(",", "").strip()
+    if not re.fullmatch(r"\d{1,8}(\.\d{1,2})?", amount) or float(amount) <= 0:
+        raise Fail("จำนวนเงินต้องเป็นตัวเลขมากกว่า 0")
+    name = pp.clean(f.get("name"), 200)
+    if not name:
+        raise Fail("ใส่ชื่อสินค้าหรืองานที่ขาย")
+    channel = f.get("channel", "")
+    if channel not in CHANNELS:
+        raise Fail("เลือกช่องทางก่อน")
+    if f.get("type") not in SOURCE_TYPES:
+        raise Fail("เลือกประเภทก่อน")
+    try:
+        day = dt.date.fromisoformat(f.get("day", "")).isoformat()
+    except ValueError:
+        raise Fail("วันที่ไม่ถูกต้อง") from None
+    return ({"source_type": f["type"], "source_name": f"{CHANNELS[channel]}: {name}",
+             "amount": float(amount), "currency": "THB", "revenue_date": day,
+             "received": f.get("received") == "1",
+             "idempotency_key": f"studio:{secrets.token_urlsafe(18)}"}, channel, f.get("from_ad") == "1")
+
+
+def twins(body):
+    """Ledger rows of the same day and amount."""
+    return [r for r in baht_sales(sales(body["revenue_date"]))
+            if r["day"] == body["revenue_date"] and float(r["amount"]) == body["amount"]]
+
+
+def sale_confirm(sale, problem=""):
+    """The confirm page. The ledger takes one key once, so pressing again never doubles."""
+    body, _, from_ad = sale
+    pid, twin = secrets.token_hex(8), []
+    with contextlib.suppress(Fail):
+        twin = twins(body)
+    with S.lock:
+        S.plans[pid] = (time.time(), "sale", (sale, {r["id"] for r in twin}))
+    note = f"<div class='note err'>{esc(problem)}</div>" if problem else ""
+    if twin:
+        note += ("<div class='note err'>มียอดเท่ากันในวันเดียวกันอยู่แล้ว: "
+                 + esc(", ".join(short(r.get("source_name"), 60) for r in twin[:3])) + "</div>")
+    return page("/sales", "ยืนยันยอดขาย", f"""{note}<div class='card'><p style='font-size:20px;margin:0'>
+<b>{money(body['amount'])} บาท</b></p><p>{esc(body['source_name'])}<br>วันที่ {esc(body['revenue_date'])} ·
+{SOURCE_TYPES[body['source_type']]} · {'ได้รับเงินแล้ว' if body['received'] else 'ยังไม่ได้รับเงิน'}{' · มาจากแอด' if from_ad else ''}</p></div>
+<div class='tools' style='margin-top:16px'>{button('/sales/save', 'ยืนยัน บันทึกลงสมุดรายรับ', plan=pid)}
+<a class='btn quiet' href='/sales'>ไม่บันทึก</a></div>""")
+
+
+def sale_save(pid):
+    sale, seen = take_plan(pid, "sale")
+    try:
+        with S.saving:
+            new = any(r["id"] not in seen for r in twins(sale[0]))  # e.g. saved in another tab
+            out = None if new else ledger("POST", "/revenue", sale[0])
+        if new:
+            return sale_confirm(sale, "มียอดเท่ากันเพิ่งถูกบันทึก ดูก่อนว่าเป็นรายการเดียวกันหรือไม่")
+    except Fail as e:
+        return sale_confirm(sale, f"{e} กดยืนยันซ้ำได้ รายการนี้จะไม่ถูกบันทึกสองครั้ง")
+    sale_tag(out["revenue"]["id"], sale[1], sale[2])
+    return "/sales", "บันทึกลงสมุดรายรับแล้ว"
+
+
+# --- numbers for the pages ----------------------------------------------------------
+
+
+def media(since=None, platform=None):
+    q = """SELECT m.*, s.views, s.likes, s.comments, s.shares FROM media m
+           JOIN media_stats s ON s.platform=m.platform AND s.id=m.id AND s.day=(
+             SELECT MAX(day) FROM media_stats WHERE platform=m.platform AND id=m.id)
+           WHERE m.day>=? AND (? IS NULL OR m.platform=?) ORDER BY m.day DESC, m.id DESC"""
+    with db() as c:
+        return [dict(r) for r in c.execute(q, (since or "0", platform, platform))]
+
+
+def engagement(m):
+    return sum(m[k] or 0 for k in ("likes", "comments", "shares"))
+
+
+def ad_totals(since):
+    with db() as c:
+        return [dict(r) for r in c.execute(
+            """SELECT source, platform, campaign, MAX(name) name, SUM(spend) spend,
+                 SUM(impressions) impressions, SUM(clicks) clicks
+               FROM ad_days WHERE day>=? GROUP BY source, platform, campaign
+               ORDER BY spend DESC""", (since,))]
+
+
+def ad_by_day(since):
+    with db() as c:
+        return {r["day"]: r["s"] for r in c.execute(
+            "SELECT day, SUM(spend) s FROM ad_days WHERE day>=? GROUP BY day", (since,))}
+
+
+def baht_sales(rows):
+    return [r for r in rows if (r.get("currency") or "THB") == "THB"]
+
+
+# --- the pages ----------------------------------------------------------------------
+
+CSS = """
+:root{--bg:#f6f6f7;--card:#fff;--ink:#191919;--ink2:#5c5c5c;--line:#e2e2e4;--btn:#1b64be;
+--s1:#257de0;--s2:#f47230;--bad:#b3261e;--good:#0b6b1a;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#111;--card:#191919;--ink:#efefef;--ink2:#a6a6a6;
+--line:#333;--btn:#2370cd;--s1:#338ced;--s2:#e76624;--bad:#ff8a80;--good:#6fdc9b}}
+*{box-sizing:border-box}
+body{font:16px/1.6 -apple-system,'Sukhumvit Set','Noto Sans Thai',sans-serif;margin:0;
+background:var(--bg);color:var(--ink)}
+header{background:var(--card);border-bottom:1px solid var(--line)}
+.bar{max-width:1080px;margin:auto;padding:0 20px;display:flex;gap:4px 20px;align-items:center;flex-wrap:wrap}
+.bar b{font-size:18px;margin-right:12px}
+nav{display:flex;flex-wrap:wrap}
+nav a{padding:12px;color:var(--ink2);text-decoration:none;border-bottom:3px solid transparent}
+nav a[aria-current]{color:var(--ink);border-color:var(--s1);font-weight:600}
+main{max-width:1080px;margin:auto;padding:24px 20px 80px}
+h1{font-size:26px;margin:0}h2{font-size:19px;margin:32px 0 10px}
+a{color:var(--s1)}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.tile,.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.tile span{color:var(--ink2);font-size:14px;display:block}.tile b{font-size:26px;line-height:1.3}
+.tile small{display:block}
+small,.dim{color:var(--ink2)}
+.scroll{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:12px}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:0}th{font-size:14px;color:var(--ink2);font-weight:500;white-space:nowrap}
+.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+td:not(.t){white-space:nowrap}td.t{min-width:200px;max-width:420px;overflow-wrap:anywhere}
+button,.btn{font:inherit;border:1px solid var(--btn);border-radius:8px;padding:9px 16px;min-height:44px;
+cursor:pointer;background:var(--btn);color:#fff;text-decoration:none;display:inline-block}
+.quiet{background:transparent;color:var(--ink);border-color:var(--line)}
+.stop{background:transparent;color:var(--bad);border-color:var(--bad)}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,
+summary:focus-visible{outline:3px solid var(--s1);outline-offset:2px}
+label{display:block}label>span{display:block;font-size:14px;color:var(--ink2);margin-bottom:4px}
+input,select,textarea{font:inherit;padding:9px 11px;min-height:44px;border:1px solid var(--line);
+border-radius:8px;width:100%;background:var(--card);color:var(--ink)}
+select{appearance:none;-webkit-appearance:none;padding-right:34px;text-overflow:ellipsis;background-repeat:no-repeat;
+background-image:linear-gradient(45deg,transparent 50%,var(--ink2) 50%),linear-gradient(-45deg,transparent 50%,var(--ink2) 50%);
+background-size:6px 6px;background-position:right 18px center,right 12px center}
+input[type=date],input[type=datetime-local]{appearance:none;-webkit-appearance:none}
+input[type=checkbox],input[type=radio]{width:20px;min-height:20px;height:20px;margin:0 6px 0 0;vertical-align:middle}
+.check{display:inline-flex;align-items:center;min-height:44px;margin-right:16px}
+fieldset{border:0;padding:0;margin:0}legend{font-size:14px;color:var(--ink2);padding:0}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:14px;align-items:end}
+.wide{grid-column:1/-1}
+.note{padding:12px 16px;border-radius:10px;margin:0 0 16px;border:1px solid var(--line);background:var(--card)}
+.err{border-color:var(--bad);color:var(--bad)}.okay{border-color:var(--good);color:var(--good)}
+.shots{display:flex;gap:12px;flex-wrap:wrap}.shots figure{margin:0;width:150px}
+.shots img,.shots video{width:150px;height:190px;object-fit:contain;background:var(--bg);border-radius:8px}
+.shots figcaption{font-size:13px;color:var(--ink2);overflow-wrap:anywhere}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.6 ui-monospace,monospace;margin:0}
+details{margin-top:12px}summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--s1)}
+svg{display:block;width:100%;height:auto}svg text{fill:var(--ink2);font-size:12px}
+.key{display:flex;gap:18px;margin-bottom:6px}.key i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px}
+.inline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.inline select{width:auto;max-width:100%}label.inline{min-width:0;max-width:100%}
+@media(max-width:600px){.tile b{font-size:22px}main{padding-top:16px}.tiles{grid-template-columns:1fr 1fr}
+.plot{overflow-x:auto;direction:rtl}.plot svg{width:920px;direction:ltr}
+.stack thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.stack,.stack tbody,.stack tr,.stack td{display:block}.stack tr{padding:12px 14px;border-bottom:1px solid var(--line)}
+.stack tr:last-child{border-bottom:0}.stack td{padding:3px 0;border:0;min-width:0;max-width:none}
+.stack td[data-l]{display:flex;justify-content:space-between;gap:16px;text-align:right;white-space:normal}
+.stack td[data-l]::before{content:attr(data-l);color:var(--ink2);font-size:14px;flex:none}
+.stack .inline{justify-content:flex-end}}
+"""
+
+NAV = (("/", "ภาพรวม"), ("/posts", "โพสต์"), ("/ads", "โฆษณา"), ("/sales", "ยอดขาย"))
+
+
+def esc(v):
+    return html.escape(str(v if v is not None else ""), quote=True)
+
+
+def num(v, dash="–"):
+    return dash if v is None else f"{v:,.0f}"
+
+
+def money(v):
+    return f"{v:,.2f}".removesuffix(".00")
+
+
+def short(text, n=90):
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= n else text[: n - 1] + "…"
+
+
+def options(pairs, chosen=""):
+    return "".join(f"<option value='{esc(k)}'{' selected' if k == chosen else ''}>{esc(v)}</option>"
+                   for k, v in pairs)
+
+
+def table(head, rows, empty):
+    """head: (label, is number); rows: cells of safe HTML."""
+    if not rows:
+        return f"<div class='card dim'>{empty}</div>"
+    out = ["<div class='scroll'><table class='stack' role='table'><thead><tr role='row'>"]
+    out += [f"<th role='columnheader'{' class=n' if n else ''}>{h}</th>" for h, n in head]
+    out.append("</tr></thead><tbody>")
+    for r in rows:
+        out.append("<tr role='row'>" + "".join(
+            f"<td role='cell' class='{'n' if head[i][1] else 't' if i == 0 else ''}'"
+            f"{f' data-l={chr(34)}{head[i][0]}{chr(34)}' if i and head[i][0] else ''}><div>{c}</div></td>"
+            for i, c in enumerate(r)) + "</tr>")
+    return "".join(out) + "</tbody></table></div>"
+
+
+def buckets(days):
+    """(first day, last day) of each column: a day up to 30 days, else 7 days."""
+    end, step = today(), 1 if days <= 30 else 7
+    out = []
+    last = end
+    first = end - dt.timedelta(days=days - 1)
+    while last >= first:
+        out.append((max(first, last - dt.timedelta(days=step - 1)), last))
+        last -= dt.timedelta(days=step)
+    return out[::-1]
+
+
+def chart(days, sold, spent):
+    """Sales and ad spend per day or week, on one baht axis."""
+    cols = []
+    for a, b in buckets(days):
+        def total(by, a=a, b=b):
+            return sum(v for d, v in by.items() if str(a) <= d <= str(b))
+        name = f"{a.day}/{a.month}" + ("" if a == b else f"–{b.day}/{b.month}")
+        cols.append((name, max(0, total(sold)), total(spent)))
+    top = max([1, *(max(s, a) for _, s, a in cols)])
+    unit = 10 ** (len(str(int(top))) - 1)
+    top = next(unit * k for k in (1, 2, 4, 5, 10) if unit * k >= top)
+    w, h, left, base = 1000, 240, 64, 210
+    slot = (w - left) / len(cols)
+    bar = min(24, (slot - 6) / 2)
+    out = [f"<div class='plot' tabindex='0'><svg viewBox='0 0 {w} {h}' role='img' aria-label='ยอดขายกับค่าโฆษณา {days} วัน'>"]
+    for f in (0, .5, 1):
+        y = base - 190 * f
+        out.append(f"<line x1='{left}' x2='{w}' y1='{y}' y2='{y}' stroke='var(--line)'/>"
+                   f"<text x='{left - 8}' y='{y + 4}' text-anchor='end'>{top * f:,.0f}</text>")
+    every = -(-len(cols) // 10)
+    for i, (name, s, a) in enumerate(cols):
+        x = left + slot * i + (slot - 2 * bar - 2) / 2
+        out.append(f"<g><title>{name}: ขายได้ {money(s)} บาท, ค่าโฆษณา {money(a)} บาท</title>"
+                   f"<rect x='{left + slot * i:.1f}' y='20' width='{slot:.1f}' height='190' fill='transparent'/>")
+        for k, (v, colour) in enumerate(((s, "--s1"), (a, "--s2"))):
+            tall = 190 * v / top
+            if tall:
+                r = min(4, tall, bar / 2)
+                bx = x + k * (bar + 2)
+                out.append(f"<path fill='var({colour})' d='M{bx:.1f} {base}V{base - tall + r:.1f}"
+                           f"q0-{r} {r}-{r}H{bx + bar - r:.1f}q{r} 0 {r} {r}V{base}Z'/>")
+        out.append("</g>")
+        if i % every == 0:
+            out.append(f"<text x='{left + slot * (i + .5):.1f}' y='{h - 10}' text-anchor='middle'>{name}</text>")
+    out.append("</svg></div>")
+    return ("<div class='key'><span><i style='background:var(--s1)'></i>ยอดขาย</span>"
+            "<span><i style='background:var(--s2)'></i>ค่าโฆษณา</span></div>" + "".join(out)
+            + "<details><summary>ดูเป็นตาราง</summary>" + table(
+                (("ช่วง", False), ("ยอดขาย", True), ("ค่าโฆษณา", True)),
+                [(n, money(s), money(a)) for n, s, a in cols], "") + "</details>")
+
+
+class State:
+    def __init__(self, key):
+        self.key = key  # opens the page once
+        self.session = secrets.token_urlsafe(32)  # the cookie it is exchanged for
+        self.form = secrets.token_urlsafe(24)
+        self.note = ""  # shown once; "!" first: a problem
+        self.plans = {}  # id -> what the confirm page showed
+        self.flow = None  # (state, made) of a Meta ads sign-in
+        self.accounts = None  # (made, sign-in) while an ad account is chosen
+        self.syncing = False
+        self.last = time.time()
+        self.lock = threading.Lock()
+        self.saving = threading.Lock()  # one sale at a time: check, then write
+
+
+S = None
+
+
+def hidden(**kv):
+    kv["t"] = S.form
+    return "".join(f"<input type='hidden' name='{k}' value='{esc(v)}'>" for k, v in kv.items())
+
+
+def button(action, label, css="", **kv):
+    return (f"<form method='post' action='{action}'>{hidden(**kv)}"
+            f"<button class='{css}'>{label}</button></form>")
+
+
+def page(path, title, body, tools=""):
+    with S.lock:
+        note, S.note = S.note, ""
+    msg = ""
+    if note:
+        bad = note.startswith("!")
+        msg = (f"<div class='note {'err' if bad else 'okay'}' role='{'alert' if bad else 'status'}'>"
+               f"{esc(note.lstrip('!'))}</div>")
+    nav = "".join(f"<a href='{u}'{' aria-current=page' if u == path else ''}>{n}</a>" for u, n in NAV)
+    return (f"<!DOCTYPE html><html lang='th'><head><meta charset='utf-8'><title>{esc(title)} · Studio</title>"
+            f"<meta name='viewport' content='width=device-width,initial-scale=1'><style>{CSS}</style></head>"
+            f"<body><header><div class='bar'><b>Studio</b><nav aria-label='หน้าหลัก'>{nav}</nav></div></header>"
+            f"<main><div class='top'><h1>{esc(title)}</h1><div class='tools'>{tools}</div></div>"
+            f"{msg}{body}</main></body></html>")
+
+
+def period_tools(path, days):
+    return "".join(f"<a class='btn {'' if d == days else 'quiet'}' href='{path}?days={d}'"
+                   f"{' aria-current=true' if d == days else ''}>{d} วัน</a>" for d in PERIODS)
+
+
+def sync_line():
+    problems = json.loads(note_get("problems", "[]"))
+    out = (f"<p class='dim'>อ่านตัวเลขล่าสุด: {esc(note_get('synced') or 'ยังไม่เคย')}"
+           f"{' · กำลังอ่านใหม่ โหลดหน้านี้อีกครั้งในอีกสักครู่' if S.syncing else ''}</p>")
+    if problems:
+        out += "<div class='note'>" + "<br>".join(esc(p) for p in problems) + "</div>"
+    return out
+
+
+def read_sales(since):
+    """(rows, problem): the other numbers still show when the ledger is away."""
+    try:
+        return sales(since), ""
+    except Fail as e:
+        return [], str(e)
+
+
+def overview(q):
+    days = int(q.get("days", 30)) if q.get("days") in map(str, PERIODS) else 30
+    since = str(today() - dt.timedelta(days=days - 1))
+    posts, ads = media(since), ad_totals(since)
+    rows, away = read_sales(since)
+    thb = [r for r in baht_sales(rows) if r["day"] <= str(today())]
+    sold, spend = sum(r["amount"] for r in thb), sum(a["spend"] for a in ads)
+    from_ads = sum(r["amount"] for r in thb if r["from_ad"])
+    views = [m["views"] for m in posts if m["views"] is not None]
+    tiles = [
+        ("ยอดขาย (บาท)", "–" if away else money(sold), f"{len(thb)} รายการ" if not away else ""),
+        ("ค่าโฆษณา (บาท)", money(spend), ""),
+        ("ขายได้ต่อค่าแอด 1 บาท", f"{from_ads / spend:,.2f}" if spend and not away else "–",
+         "นับเฉพาะที่ติดว่ามาจากแอด"),
+        ("ยอดดู", num(sum(views)) if views else "–", f"{len(posts)} โพสต์ที่ลงช่วงนี้"),
+        ("ไลก์ คอมเมนต์ แชร์", num(sum(map(engagement, posts))), ""),
+    ]
+    body = [sync_line()]
+    if away:
+        body.append(f"<div class='note err'>{esc(away)}</div>")
+    if len(rows) >= ROWS_MAX:
+        body.append(TOO_MANY)
+    body.append("<div class='tiles'>" + "".join(
+        f"<div class='tile'><span>{a}</span><b>{b}</b><small>{c}</small></div>" for a, b, c in tiles) + "</div>")
+    by_day = {}
+    for r in thb:
+        by_day[r["day"]] = by_day.get(r["day"], 0) + r["amount"]
+    body.append("<h2>ยอดขายกับค่าโฆษณา (บาท)</h2><div class='card'>"
+                + chart(days, by_day, ad_by_day(since)) + "</div>")
+    with db() as c:
+        fans = {r["platform"]: r["count"] for r in c.execute(
+            "SELECT platform, count FROM followers ORDER BY day")}
+    lines = []
+    for ch, label in CHANNELS.items():
+        mine = [m for m in posts if m["platform"] == ch]
+        seen = [m["views"] for m in mine if m["views"] is not None]
+        cost = sum(a["spend"] for a in ads if a["platform"] == ch)
+        got = sum(r["amount"] for r in thb if r["channel"] == ch)
+        if mine or cost or got or ch in fans:
+            lines.append((label, num(fans.get(ch)), num(len(mine)), num(sum(seen)) if seen else "–",
+                          num(sum(map(engagement, mine))), money(cost), money(got)))
+    meta = sum(a["spend"] for a in ads if a["platform"] == "meta")
+    if meta:
+        lines.append(("Meta (Facebook + Instagram รวมกัน)", "–", "–", "–", "–", money(meta), "–"))
+    loose = sum(r["amount"] for r in thb if not r["channel"])
+    if loose:
+        lines.append(("<a href='/sales'>ยังไม่ระบุช่องทาง</a>", "–", "–", "–", "–", "–", money(loose)))
+    body.append("<h2>แยกตามช่องทาง</h2>" + table(
+        (("ช่องทาง", False), ("ผู้ติดตาม", True), ("โพสต์", True), ("ยอดดู", True),
+         ("มีส่วนร่วม", True), ("ค่าโฆษณา", True), ("ยอดขาย", True)), lines, "ยังไม่มีข้อมูลในช่วงนี้"))
+    best = sorted(posts, key=lambda m: (m["views"] or 0, engagement(m)), reverse=True)[:5]
+    body.append("<h2>โพสต์ที่ดีที่สุดช่วงนี้</h2>" + media_table(best, "ยังไม่มีโพสต์ในช่วงนี้"))
+    return page("/", "ภาพรวม", "".join(body),
+                period_tools("/", days) + button("/sync", "อ่านตัวเลขใหม่", "quiet"))
+
+
+def link(url, text):
+    if str(url).startswith("https://"):
+        return f"<a href='{esc(url)}' target='_blank' rel='noopener noreferrer'>{esc(text)}</a>"
+    return esc(text)
+
+
+def media_table(rows, empty):
+    out = []
+    for m in rows:
+        more = ""
+        if m["platform"] == "facebook":
+            more = f"<br><a href='/ads/new?post={esc(m['id'])}'>ยิงแอดโพสต์นี้</a>"
+        out.append((link(m["url"], short(m["caption"]) or "(ไม่มีข้อความ)") + more,
+                    CHANNELS[m["platform"]], m["day"], num(m["views"]), num(m["likes"]),
+                    num(m["comments"]), num(m["shares"])))
+    return table((("โพสต์", False), ("ช่องทาง", False), ("วันที่", False), ("ยอดดู", True), ("ไลก์", True),
+                  ("คอมเมนต์", True), ("แชร์", True)), out, empty)
+
+
+def posts_page(q):
+    rows = []
+    for p in sorted(pp.all_posts(), key=lambda p: p["at"], reverse=True)[:40]:
+        waiting = any(t["state"] == "queued" for t in p["targets"])
+        where = "<br>".join(
+            f"{link(t.get('url', ''), pp.PLATFORMS[t['platform']][0])}: {STATES.get(t['state'], esc(t['state']))}"
+            + (f"<br><small>{esc(short(t['error'], 160))}</small>" if t.get("error") else "")
+            for t in p["targets"])
+        rows.append((f"{esc(short(p['caption'])) or '(ไม่มีข้อความ)'}<br><small>{esc(p['job'])}</small>",
+                     pp.bkk(dt.datetime.fromisoformat(p["at"])), where,
+                     button("/posts/cancel", "ยกเลิก", "stop", id=p["id"]) if waiting else ""))
+    accounts = " · ".join(
+        f"{label}: {esc(name) if name else 'ยังไม่เชื่อม'}"
+        for label, name in ((v[0], pp.connected(k)[0]) for k, v in pp.PLATFORMS.items()))
+    which = q.get("on") if q.get("on") in READERS else None
+    pick = (f"<form class='inline'><label class='inline'>ช่องทาง <select name='on'>"
+            f"<option value=''>ทั้งหมด</option>{options([(k, CHANNELS[k]) for k in READERS], which)}"
+            f"</select></label><button class='quiet'>ดู</button></form>")
+    body = (f"<p class='dim'>{accounts}<br>เชื่อมบัญชีเพิ่ม: พิมพ์ <code>prod connect</code> ในเทอร์มินัลของ Mac</p>"
+            "<h2>คิวและประวัติที่ส่งจากที่นี่</h2>"
+            + table((("ข้อความ", False), ("เวลา", False), ("สถานะ", False), ("", False)), rows,
+                    "ยังไม่เคยส่งโพสต์จากที่นี่")
+            + f"<h2>โพสต์ทั้งหมดในบัญชี</h2>{sync_line()}<div style='margin-bottom:12px'>{pick}</div>"
+            + media_table(media(platform=which)[:100], "ยังไม่มีข้อมูล กด “อ่านตัวเลขใหม่” ในหน้าภาพรวม"))
+    return page("/posts", "โพสต์", body, "<a class='btn' href='/posts/new'>สร้างโพสต์</a>")
+
+
+def folders(path):
+    try:
+        return [e.name for e in os.scandir(path) if e.is_dir()]
+    except OSError:
+        return []
+
+
+def social_jobs():
+    """[(job, [files])] newest first: every job with files in a post's shape."""
+    out = []
+    for a in folders(pp.RENDERS):
+        for b in folders(os.path.join(pp.RENDERS, a)):
+            for job in (f"{a}/{b}", *(f"{a}/{b}/{v}" for v in folders(os.path.join(pp.RENDERS, a, b)))):
+                if not pp.JOB_RE.match(job):
+                    continue
+                d = os.path.join(pp.RENDERS, job)
+                files = sorted(f for f in os.listdir(d) if pp.FILE_RE.match(f))
+                if files:
+                    out.append((os.path.getmtime(d), job, files))
+    return [(j, f) for _, j, f in sorted(out, reverse=True)[:200]]
+
+
+def new_post(q):
+    jobs = social_jobs()
+    if not jobs:
+        return page("/posts", "สร้างโพสต์",
+                    "<div class='card'>ยังไม่มีชุดไฟล์ที่พร้อมโพสต์ ทำก่อนด้วย <code>prod social &lt;project&gt;</code></div>")
+    job = q.get("job") if q.get("job") in dict(jobs) else jobs[0][0]
+    files = dict(jobs)[job]
+    shots = []
+    for f in files[:12]:
+        src = f"/file?{urllib.parse.urlencode({'job': job, 'f': f})}"
+        what = (f"<video src='{esc(src)}' controls preload='metadata'></video>" if f.endswith(".mp4")
+                else f"<img src='{esc(src)}' alt='{esc(f)}' loading='lazy'>")
+        shots.append(f"<figure>{what}<figcaption>{esc(f)}</figcaption></figure>")
+    stems = sorted({pp.FILE_RE.match(f)["stem"] for f in files})
+    checks = []
+    for k, v in pp.PLATFORMS.items():
+        name, _ = pp.connected(k)
+        checks.append(f"<label class='check'><input type='checkbox' name='to' value='{k}'"
+                      f"{' checked' if name else ' disabled'}>{v[0]}{'' if name else ' (ยังไม่เชื่อม)'}</label>")
+    soon = (dt.datetime.now(pp.BKK) + dt.timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M")
+    body = f"""<form class='inline'><label class='inline'>ชุดไฟล์ <select name='job'>
+{options([(j, j) for j, _ in jobs], job)}</select></label><button class='quiet'>เลือกชุดนี้</button></form>
+<div class='shots' style='margin:16px 0'>{''.join(shots)}</div>
+<form method='post' action='/posts/plan' class='card form'>{hidden(job=job)}
+<label class='wide'><span>ข้อความในโพสต์</span><textarea name='caption' rows='6'></textarea></label>
+<fieldset class='wide'><legend>ลงที่ไหน</legend>{''.join(checks)}</fieldset>
+<label><span>ไฟล์ที่ใช้</span><select name='file'>{options([(s, s) for s in stems])}</select></label>
+<label><span>เวลา</span><select name='when'><option value='at'>ตั้งเวลา</option>
+<option value='now'>ลงเลย (ภายใน 5 นาทีหลังยืนยัน)</option></select></label>
+<label><span>วันและเวลา (ไทย)</span><input type='datetime-local' name='at' value='{soon}'></label>
+<label><span>ชื่อคลิป YouTube (ไม่ใส่ก็ได้)</span><input name='title' maxlength='100'></label>
+<div class='wide'><label class='check'><input type='checkbox' name='private' value='1'>ส่วนตัว (YouTube และ TikTok)</label>
+<label class='check'><input type='checkbox' name='ai' value='1'>ติดป้ายว่าทำด้วย AI</label></div>
+<div class='wide'><button>ตรวจก่อนลง</button> <small>ยังไม่มีอะไรถูกส่งจนกว่าจะยืนยันในหน้าถัดไป</small></div></form>"""
+    return page("/posts", "สร้างโพสต์", body)
+
+
+def make_plan(f, many):
+    """Run prod-post's checks on the form; returns the confirm page."""
+    to = [p for p in many.get("to", []) if p in pp.PLATFORMS]
+    if not to:
+        raise Fail("เลือกช่องทางอย่างน้อยหนึ่งช่องทาง")
+    a = {"job": f.get("job", ""), "to": ",".join(to)}
+    for k in ("file", "caption", "title"):
+        if f.get(k, "").strip():
+            a[k] = f[k]
+    for k in ("private", "ai"):
+        if f.get(k) == "1":
+            a[k] = True
+    now = f.get("when") == "now"
+    if not now:
+        try:
+            a["at"] = dt.datetime.fromisoformat(f.get("at", "")).strftime("%Y-%m-%d %H:%M")
+        except ValueError:
+            raise Fail("ใส่วันและเวลาก่อน") from None
+    if not pp.JOB_RE.match(a["job"]):
+        raise Fail("เลือกชุดไฟล์ก่อน")
+    argv, caption = mcp.post_argv(a, a["job"])
+    code, out = mcp.run([mcp.POST_BIN, *argv], stdin=caption)
+    if code:
+        raise Fail(short(out[out.find("not possible"):] if "not possible" in out else out, 700))
+    pid = secrets.token_hex(8)
+    with S.lock:
+        S.plans = {k: v for k, v in S.plans.items() if time.time() - v[0] < 1800}
+        S.plans[pid] = (time.time(), "post", (argv, caption, now, {p: pp.account(p) for p in to}))
+    names = ", ".join(f"{pp.PLATFORMS[p][0]} ({pp.connected(p)[0]})" for p in to)
+    when = "ภายใน 5 นาทีหลังกดยืนยัน" if now else a["at"] + " น."
+    return page("/posts", "ยืนยันโพสต์", f"""<div class='card'><p><b>ลงที่ {esc(names)}</b><br>เวลา {esc(when)}</p>
+<pre>{esc(out)}</pre></div><div class='tools' style='margin-top:16px'>
+{button('/posts/send', 'ยืนยัน ลงโพสต์นี้', plan=pid)}<a class='btn quiet' href='/posts/new'>กลับไปแก้</a></div>""")
+
+
+def take_plan(pid, kind):
+    with S.lock:
+        got = S.plans.pop(pid, None)  # one plan is used once
+    if not got or got[1] != kind or time.time() - got[0] > 1800:
+        raise Fail("หน้ายืนยันนี้หมดอายุหรือใช้ไปแล้ว ทำใหม่อีกครั้ง")
+    return got[2]
+
+
+def send_plan(pid):
+    argv, caption, now, accounts = take_plan(pid, "post")
+    if any(pp.account(p) != was for p, was in accounts.items()):
+        raise Fail("บัญชีที่เชื่อมไว้เปลี่ยนไปหลังหน้ายืนยัน ทำใหม่อีกครั้ง")
+    if now:  # queued for prod-post's own timer, so closing this page never cuts an upload
+        at = (dt.datetime.now(pp.BKK) + dt.timedelta(minutes=4)).strftime("%Y-%m-%d %H:%M")
+        argv = [*argv, "--at", at]
+    code, out = mcp.run([mcp.POST_BIN, *argv, "--yes"], stdin=caption)
+    if code:
+        raise Fail(short(out, 500))
+
+
+AD_STATES = {"ACTIVE": "กำลังวิ่ง", "PAUSED": "ปิดอยู่", "IN_PROCESS": "Meta กำลังตรวจ",
+             "WITH_ISSUES": "มีปัญหา", "ARCHIVED": "เก็บแล้ว", "DELETED": "ลบแล้ว"}
+
+
+def ads_page(q):
+    days = int(q.get("days", 30)) if q.get("days") in map(str, PERIODS) else 30
+    since = str(today() - dt.timedelta(days=days - 1))
+    a = ads_account()
+    with S.lock:
+        pending = S.accounts
+    body = [sync_line()]
+    if pending and time.time() - pending[0] < 900:
+        body.append("<div class='card'><b>เลือกบัญชีโฆษณา</b>" + "".join(
+            f"<div class='top' style='margin:10px 0 0'><span>{esc(x['name'])} <small>{esc(x['currency'])}</small></span>"
+            + button("/ads/account", "ใช้บัญชีนี้", i=i) + "</div>"
+            for i, x in enumerate(pending[1]["accounts"])) + "</div>")
+    elif a:
+        left = int((a["expires_at"] - time.time()) // 86400)
+        warn = f" · สิทธิ์หมดอายุในอีก {max(0, left)} วัน กดเชื่อมใหม่" if left < 10 else ""
+        body.append(f"<div class='card top'><span>Meta: {esc(a['name'])}{warn}</span>"
+                    + button("/ads/connect", "เชื่อมใหม่", "quiet") + "</div>")
+    else:
+        body.append("<div class='card top'><span><b>ยังไม่ได้เชื่อมบัญชีโฆษณา Meta</b><br>"
+                    "<small>เชื่อมแล้วจะเห็นทุกแคมเปญ ยิงแอดจากโพสต์ และหยุดแอดได้จากหน้านี้</small></span>"
+                    + button("/ads/connect", "เชื่อมบัญชีโฆษณา") + "</div>")
+    with db() as c:
+        camps = {r["id"]: r for r in c.execute("SELECT * FROM campaigns")}
+        mine = {r["id"]: r for r in c.execute("SELECT * FROM boosts")}
+    totals = {x["campaign"]: x for x in ad_totals(since) if x["source"] == "meta-api"}
+    rows = []
+    for cid, r in camps.items():
+        x = totals.get(cid, {})
+        act = ""
+        if r["status"] == "PAUSED" and cid in mine:
+            act = f"<a class='btn' href='/ads/start?id={esc(cid)}'>เปิดแอด</a>"
+        elif r["status"] not in ("PAUSED", "ARCHIVED", "DELETED"):
+            act = button("/ads/pause", "หยุด", "stop", id=cid)
+        rows.append((esc(r["name"]), AD_STATES.get(r["status"], esc(r["status"])),
+                     money(x.get("spend", 0)), num(x.get("impressions", 0)), num(x.get("clicks", 0)),
+                     money(x["spend"] / x["clicks"]) if x.get("clicks") else "–", act))
+    rows.sort(key=lambda r: float(r[2].replace(",", "")), reverse=True)
+    ad_head = (("แคมเปญ", False), ("สถานะ", False), ("ใช้ไป (บาท)", True), ("เห็น", True),
+               ("คลิก", True), ("บาทต่อคลิก", True), ("", False))
+    if a or rows:
+        body.append("<h2>Meta (Facebook + Instagram)</h2>" + table(ad_head, rows, "ยังไม่มีแคมเปญ"))
+    hand = [(esc(x["name"]), CHANNELS.get(x["platform"], "Meta"), money(x["spend"]), num(x["impressions"]),
+             num(x["clicks"]), money(x["spend"] / x["clicks"]) if x["clicks"] else "–")
+            for x in ad_totals(since) if x["source"] == "manual"]
+    body.append("<h2>แพลตฟอร์มอื่น (กรอกเอง)</h2>" + table(
+        (("แคมเปญ", False), ("แพลตฟอร์ม", False), *ad_head[2:6]), hand, "ยังไม่ได้กรอก"))
+    names = [(p, CHANNELS.get(p, "Meta (ถ้าไม่ได้เชื่อม)")) for p in AD_PLATFORMS]
+    body.append(f"""<details><summary>เพิ่มค่าโฆษณาหนึ่งรายการ</summary>
+<form method='post' action='/ads/add' class='card form'>{hidden()}
+<label><span>วันที่</span><input type='date' name='date' value='{today()}' required></label>
+<label><span>แพลตฟอร์ม</span><select name='platform'>{options(names)}</select></label>
+<label><span>แคมเปญ</span><input name='campaign' maxlength='160' required></label>
+<label><span>ใช้ไป (บาท)</span><input name='spend' inputmode='decimal' required></label>
+<label><span>คนเห็น</span><input name='impressions' inputmode='numeric'></label>
+<label><span>คลิก</span><input name='clicks' inputmode='numeric'></label><button>บันทึก</button></form></details>
+<details><summary>วางข้อมูลหลายวัน (CSV)</summary><form method='post' action='/ads/csv' class='card form'>{hidden()}
+<label class='wide'><span>บรรทัดแรกเป็นหัวคอลัมน์ {','.join(CSV_HEAD)} · วันเดิมและแคมเปญเดิมจะถูกแทนที่</span>
+<textarea name='csv' rows='6' placeholder='{','.join(CSV_HEAD)}'></textarea></label><button>บันทึก</button></form></details>
+<details><summary>ตั้งค่าผู้ลงโฆษณา (ใช้เมื่อ Meta แจ้งว่าขาดผู้รับประโยชน์หรือผู้จ่ายเงิน)</summary>
+<form method='post' action='/ads/advertiser' class='card form'>{hidden()}
+<label><span>รหัสตัวตนที่ยืนยันแล้วกับ Meta (ตัวเลข เว้นว่างเพื่อล้าง)</span>
+<input name='id' inputmode='numeric' value='{esc(note_get('advertiser'))}'></label><button>บันทึก</button></form></details>""")
+    return page("/ads", "โฆษณา", "".join(body), period_tools("/ads", days)
+                + ("<a class='btn' href='/ads/new'>ยิงแอดจากโพสต์</a>" if a else ""))
+
+
+def new_ad(q):
+    need_ads()
+    posts = media(platform="facebook")[:50]
+    if not posts:
+        return page("/ads", "ยิงแอดจากโพสต์",
+                    "<div class='card'>ยังไม่มีโพสต์บน Facebook Page ให้ยิงแอด ลงโพสต์ก่อนแล้วกดอ่านตัวเลขใหม่</div>")
+    body = f"""<form method='post' action='/ads/plan' class='card form'>{hidden()}
+<label class='wide'><span>โพสต์บน Facebook Page</span><select name='post'>
+{options([(m['id'], f"{m['day']} {short(m['caption'], 70) or '(ไม่มีข้อความ)'}") for m in posts], q.get('post', ''))}</select></label>
+<label><span>งบรวมทั้งหมด (บาท ไม่เกิน {ADS_MAX:,})</span><input name='budget' inputmode='numeric' value='{min(300, ADS_MAX)}' required></label>
+<label><span>กี่วัน (ไม่เกิน {ADS_DAYS})</span><input name='days' inputmode='numeric' value='3' required></label>
+<label><span>อายุตั้งแต่ (18 ขึ้นไป)</span><input name='age_min' inputmode='numeric' value='20' required></label>
+<label><span>ถึงอายุ (65 คือ 65 ขึ้นไป)</span><input name='age_max' inputmode='numeric' value='55' required></label>
+<div class='wide'><button>สร้างแบบปิดไว้ก่อน</button> <small>คนในประเทศไทย เน้นให้คนกดไลก์ คอมเมนต์ แชร์ ยังไม่เสียเงินจนกว่าจะเปิดแอด</small></div></form>"""
+    return page("/ads", "ยิงแอดจากโพสต์", body)
+
+
+def start_page(q):
+    need_ads()
+    b = get_boost(q.get("id", ""))
+    pid = secrets.token_hex(8)
+    with S.lock:
+        S.plans[pid] = (time.time(), "ad", (b["id"], b["budget"]))
+    when = "วิ่งต่อจากเดิม ถึงวันสิ้นสุดเดิม" if b["started"] else f"วิ่ง {b['days']} วันนับจากตอนนี้"
+    return page("/ads", "ยืนยันเปิดแอด", f"""<div class='card'><p style='font-size:20px;margin:0'>
+<b>ใช้เงินไม่เกิน {b['budget']:,} บาท</b></p><p>{when}<br>
+ตัดจากวิธีจ่ายเงินในบัญชีโฆษณา Meta ของคุณ เงินที่วิ่งไปแล้วเรียกคืนไม่ได้ แต่กดหยุดได้ทุกเมื่อ<br>
+<small>Meta อาจบวกภาษีเพิ่มตามการตั้งค่าของบัญชี</small></p></div><div class='tools' style='margin-top:16px'>
+{button('/ads/start', f"ยืนยัน เปิดแอด {b['budget']:,} บาท", plan=pid)}<a class='btn quiet' href='/ads'>ยังไม่เปิด</a></div>""")
+
+
+def sales_page(q):
+    days = int(q.get("days", 30)) if q.get("days") in map(str, PERIODS) else 30
+    since = str(today() - dt.timedelta(days=days - 1))
+    rows, away = read_sales(since)
+    body = [f"<div class='note err'>{esc(away)}</div>" if away else ""]
+    out = []
+    for r in rows:
+        ad = " checked" if r["from_ad"] else ""
+        first = "" if r["channel"] else "<option value=''>เลือก</option>"
+        out.append((
+            (f"{esc(short(r.get('source_name') or r.get('description')))}<br>"
+            f"<small>{SOURCE_TYPES.get(r.get('source_type'), '')}{'' if r.get('received') else ' · ยังไม่ได้รับเงิน'}</small>"),
+            r["day"], f"{money(r['amount'])} {'' if r.get('currency', 'THB') == 'THB' else esc(r['currency'])}",
+            (f"<form method='post' action='/sales/tag' class='inline'>{hidden(id=r['id'], days=days)}"
+            f"<select name='channel' aria-label='ช่องทาง'>{first}{options(CHANNELS.items(), r['channel'])}</select>"
+            f"<label class='check'><input type='checkbox' name='from_ad' value='1'{ad}>มาจากแอด</label>"
+            f"<button class='quiet'>บันทึก</button>{'<small>เดาจากชื่อ</small>' if r['guessed'] else ''}</form>")))
+    if len(rows) >= ROWS_MAX:
+        body.append(TOO_MANY)
+    body.append(f"""<details><summary>บันทึกยอดขายใหม่</summary>
+<form method='post' action='/sales/add' class='card form'>{hidden()}
+<label><span>ขายอะไร</span><input name='name' maxlength='200' required></label>
+<label><span>จำนวนเงิน (บาท)</span><input name='amount' inputmode='decimal' required></label>
+<label><span>วันที่</span><input type='date' name='day' value='{today()}' required></label>
+<label><span>ช่องทาง</span><select name='channel'>{options(CHANNELS.items())}</select></label>
+<label><span>ประเภท</span><select name='type'>{options(SOURCE_TYPES.items())}</select></label>
+<div class='wide'><label class='check'><input type='checkbox' name='received' value='1' checked>ได้รับเงินแล้ว</label>
+<label class='check'><input type='checkbox' name='from_ad' value='1'>มาจากแอด</label></div>
+<div class='wide'><button>ตรวจก่อนบันทึก</button> <small>ลงในสมุดรายรับจริง (CRM) อย่ากรอกรายการที่มีอยู่แล้ว</small></div>
+</form></details><h2>รายการ</h2>""")
+    body.append(table((("รายการ", False), ("วันที่", False), ("จำนวน (บาท)", True), ("มาจากช่องทาง", False)),
+                      out, "ไม่มียอดขายในช่วงนี้" if not away else "อ่านไม่ได้ตอนนี้"))
+    return page("/sales", "ยอดขาย", "".join(body), period_tools("/sales", days))
+
+
+PAGES = {"/": overview, "/posts": posts_page, "/posts/new": new_post, "/ads": ads_page,
+         "/ads/new": new_ad, "/ads/start": start_page, "/sales": sales_page}
+
+
+def start_sync():
+    with S.lock:
+        if S.syncing:
+            return
+        S.syncing = True
+
+    def work():
+        try:
+            sync()
+        finally:
+            S.syncing = False
+    threading.Thread(target=work, daemon=True).start()
+
+
+def act(path, f, many):
+    """One form: returns (where to go, what to say) or the HTML of a confirm page."""
+    if path == "/sync":
+        start_sync()
+        return "/", "กำลังอ่านตัวเลขจากทุกบัญชี ใช้เวลาราวหนึ่งนาที แล้วโหลดหน้านี้ใหม่"
+    if path == "/posts/plan":
+        return make_plan(f, many)
+    if path == "/posts/send":
+        send_plan(f.get("plan", ""))
+        return "/posts", "เข้าคิวแล้ว ระบบจะลงให้ตามเวลาและแจ้งเข้ามือถือ"
+    if path == "/posts/cancel":
+        code, out = mcp.run([mcp.POST_BIN, "cancel", *mcp.post_id({"post_id": f.get("id")}, True)])
+        if code:
+            raise Fail(short(out, 300))
+        return "/posts", "ยกเลิกส่วนที่ยังไม่ได้ลงแล้ว"
+    if path == "/ads/connect":
+        state = secrets.token_urlsafe(24)
+        url = ads_state(state)
+        with S.lock:
+            S.flow = (state, time.time())
+        return url, ""
+    if path == "/ads/account":
+        with S.lock:
+            pending, S.accounts = S.accounts, None
+        if not pending or time.time() - pending[0] > 900:
+            raise Fail("รายการบัญชีหมดอายุ กดเชื่อมใหม่")
+        ads_choose(pending[1], int(f.get("i", "")))
+        start_sync()
+        return "/ads", "เชื่อมบัญชีโฆษณาแล้ว กำลังอ่านแคมเปญ"
+    if path == "/ads/plan":
+        boost(boost_values(f))
+        return "/ads", "สร้างแอดแล้ว ยังปิดอยู่ กด “เปิดแอด” เมื่อพร้อมจ่ายเงิน"
+    if path == "/ads/start":
+        ad_start(*take_plan(f.get("plan", ""), "ad"))
+        return "/ads", "เปิดแอดแล้ว Meta จะตรวจก่อนเริ่มแสดง"
+    if path == "/ads/pause":
+        ad_pause(f.get("id", ""))
+        return "/ads", "หยุดแอดแล้ว"
+    if path == "/ads/add":
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(CSV_HEAD)
+        w.writerow([f.get(k, "") for k in CSV_HEAD])
+        ad_save(ad_rows(buf.getvalue()))
+        return "/ads", "บันทึกค่าโฆษณาแล้ว"
+    if path == "/ads/csv":
+        rows = ad_rows(f.get("csv", ""))
+        ad_save(rows)
+        return "/ads", f"บันทึก {len(rows)} บรรทัดแล้ว"
+    if path == "/ads/advertiser":
+        if not re.fullmatch(r"\d{0,25}", f.get("id", "").strip()):
+            raise Fail("รหัสต้องเป็นตัวเลข")
+        note_set("advertiser", f.get("id", "").strip())
+        return "/ads", "บันทึกแล้ว"
+    if path == "/sales/add":
+        return sale_confirm(sale_check(f))
+    if path == "/sales/save":
+        return sale_save(f.get("plan", ""))
+    if path == "/sales/tag":
+        sale_tag(f.get("id", ""), f.get("channel", ""), f.get("from_ad") == "1")
+        days = f.get("days") if f.get("days") in map(str, PERIODS) else "30"
+        return f"/sales?days={days}", "บันทึกช่องทางแล้ว"
+    return None
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    server_version = "prod-studio"
+    sys_version = ""
+    COOKIE = "prodstudio"
+
+    def log_message(self, *a):  # no URLs in logs: they carry codes and keys
+        pass
+
+    def head(self, code, ctype, length, extra=()):
+        self.send_response(code)
+        for k, v in (("Content-Type", ctype), ("Content-Length", str(length)),
+                     ("Cache-Control", "no-store"), ("Referrer-Policy", "no-referrer"),
+                     ("X-Frame-Options", "DENY"), ("X-Content-Type-Options", "nosniff"),
+                     ("Content-Security-Policy",
+                      ("default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; media-src 'self'; "
+                      f"form-action 'self' https://www.facebook.com http://localhost:{PORT}; base-uri 'none'; frame-ancestors 'none'")),
+                     *extra):
+            self.send_header(k, v)
+        self.end_headers()
+
+    def send(self, code, body, ctype="text/html; charset=utf-8"):
+        data = body.encode()
+        self.head(code, ctype, len(data))
+        self.wfile.write(data)
+
+    def go(self, url, extra=()):
+        self.head(303, "text/plain", 0, (("Location", url), *extra))
+
+    def host(self):
+        return (self.headers.get("Host") or "").split(":")[0].lower()
+
+    def allowed(self):
+        """The right host name (no DNS rebinding) and the session cookie."""
+        if self.host() != SITE:
+            return False
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == self.COOKIE and hmac.compare_digest(v.encode(), S.session.encode()):
+                return True
+        return False
+
+    def say(self, note):
+        with S.lock:
+            S.note = note
+
+    def do_GET(self):
+        S.last = time.time()
+        u = urllib.parse.urlsplit(self.path)
+        q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
+        if self.host() in ("localhost", "127.0.0.1") and u.path == "/callback/ads":
+            # Meta sends the owner back to plain localhost; the cookie is on SITE
+            return self.go(f"http://{SITE}:{PORT}/callback/ads?{u.query}")
+        if u.path == "/" and "k" in q and self.host() == SITE and not self.allowed():
+            with S.lock:
+                right = bool(S.key) and hmac.compare_digest(q["k"].encode(), S.key.encode())
+                if right:
+                    S.key = ""
+            if not right:
+                return self.send(403, "wrong or used key: run prod studio again", "text/plain")
+            return self.go("/", (("Set-Cookie", f"{self.COOKIE}={S.session}; HttpOnly; SameSite=Lax; Path=/"),))
+        if u.path == "/" and "k" in q and self.allowed():
+            return self.go("/")
+        if not self.allowed():
+            return self.send(403, "Open this page with: prod studio", "text/plain")
+        if u.path == "/callback/ads":
+            return self.callback(q)
+        if u.path == "/file":
+            return self.file(q)
+        show = PAGES.get(u.path)
+        if not show:
+            return self.send(404, "not found", "text/plain")
+        try:
+            return self.send(200, show(q))
+        except Fail as e:
+            self.say(f"!{e}")
+            return self.go("/" + u.path.split("/")[1] if u.path.count("/") > 1 else "/posts")
+
+    def callback(self, q):
+        with S.lock:
+            flow = S.flow
+            right = bool(flow) and time.time() - flow[1] < 900 and hmac.compare_digest(
+                flow[0].encode(), q.get("state", "").encode())
+            if right:
+                S.flow = None
+        try:
+            if not right:
+                raise Fail("คำตอบนี้ไม่ตรงกับการเชื่อมที่เริ่มจากหน้านี้ กดเชื่อมใหม่")
+            if not q.get("code"):
+                raise Fail("Meta ไม่อนุญาต: " + pp.clean(q.get("error_description") or q.get("error")))
+            got = ads_finish(q["code"])
+            if len(got["accounts"]) == 1:
+                ads_choose(got, 0)
+                start_sync()
+                self.say("เชื่อมบัญชีโฆษณาแล้ว กำลังอ่านแคมเปญ")
+            else:
+                with S.lock:
+                    S.accounts = (time.time(), got)
+        except Fail as e:
+            self.say(f"!{e}")
+        return self.go("/ads")
+
+    def file(self, q):
+        """A picture or video of a social job; ranges, because Safari asks for them."""
+        job, name = q.get("job", ""), q.get("f", "")
+        path = os.path.join(pp.RENDERS, job, name)
+        if (not pp.JOB_RE.match(job) or not pp.FILE_RE.match(name) or "/" in name
+                or not os.path.realpath(path).startswith(os.path.realpath(pp.RENDERS) + os.sep)
+                or not os.path.isfile(path)):
+            return self.send(404, "not found", "text/plain")
+        size = os.path.getsize(path)
+        ctype = "video/mp4" if name.endswith(".mp4") else "image/jpeg"
+        first, last, code, extra = 0, size - 1, 200, [("Accept-Ranges", "bytes")]
+        m = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
+        if m and int(m[1]) < size:
+            first, code = int(m[1]), 206
+            last = min(int(m[2]), last) if m[2] else last
+            extra.append(("Content-Range", f"bytes {first}-{last}/{size}"))
+        left = max(0, last - first + 1)
+        self.head(code, ctype, left, extra)
+        with open(path, "rb") as f, contextlib.suppress(ConnectionError):
+            f.seek(first)
+            while left and (chunk := f.read(min(left, 1 << 18))):
+                self.wfile.write(chunk)
+                left -= len(chunk)
+        return None
+
+    def do_POST(self):
+        S.last = time.time()
+        if not self.allowed():
+            return self.send(403, "Open this page with: prod studio", "text/plain")
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = -1
+        if not 0 <= n <= 500_000:
+            return self.send(413, "too big", "text/plain")
+        many = urllib.parse.parse_qs(self.rfile.read(n).decode(errors="replace"), keep_blank_values=True)
+        f = {k: v[0] for k, v in many.items()}
+        if not hmac.compare_digest(f.get("t", "").encode(), S.form.encode()):
+            return self.send(403, "Reload the page and try again.", "text/plain")
+        path = urllib.parse.urlsplit(self.path).path
+        back = {"/posts/plan": "/posts/new", "/ads/plan": "/ads/new"}.get(
+            path, "/" + path.split("/")[1] if path.count("/") > 1 else "/")
+        try:
+            got = act(path, f, many)
+        except (Fail, mcp.Refused) as e:
+            self.say(f"!{e}")
+            return self.go(back)
+        except (ValueError, KeyError, IndexError, OverflowError):
+            self.say("!ข้อมูลในฟอร์มไม่ถูกต้อง")
+            return self.go(back)
+        if got is None:
+            return self.send(404, "not found", "text/plain")
+        if isinstance(got, str):
+            return self.send(200, got)
+        if got[1]:
+            self.say(got[1])
+        return self.go(got[0])
+
+
+class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+def main():
+    global S
+    if sys.argv[1:] == ["--sync"]:
+        for p in sync():
+            print(f"note: {p}", file=sys.stderr)
+        return
+    if len(sys.argv) != 1:
+        sys.exit("usage: prod-studio | prod-studio --sync")
+    try:  # a file, not an argument: every user of the machine can read arguments
+        with open(KEY_FILE, encoding="utf-8") as kf:
+            key = kf.read().strip()
+        os.unlink(KEY_FILE)
+    except OSError:
+        key = ""
+    if not re.fullmatch(r"[0-9a-f]{32,64}", key):
+        sys.exit("no key: start it on the Mac with prod studio")
+    S = State(key)
+    try:
+        srv = Server(("127.0.0.1", PORT), Handler)
+    except OSError:
+        sys.exit(f"port {PORT} is busy (another prod studio?)")
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    print(f"prod studio: http://{SITE}:{PORT}/ (the Mac opens it); Ctrl-C to stop", flush=True)
+    try:
+        while time.time() - S.last < IDLE:
+            time.sleep(2)
+        print("stopped: 2 hours without use")
+    except KeyboardInterrupt:
+        print()
+    srv.shutdown()
+
+
+if __name__ == "__main__":
+    main()

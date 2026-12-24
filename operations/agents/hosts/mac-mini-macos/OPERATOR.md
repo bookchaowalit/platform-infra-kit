@@ -58,10 +58,17 @@ comes from Homebrew (`brew upgrade codex`) and shares the Codex app's login.
 
 ## Browser on this Mac
 
-Whenever a task needs a browser (opening a site, docs, a dashboard, a dev
-server), use the owner's real Chrome on this Mac: in Claude Code, the Claude in
-Chrome tools (`mcp__claude-in-chrome__*`), not the app's built-in browser pane.
-If Chrome is not connected, say so and ask before using another browser.
+Whenever a task needs a browser, use Safari on this Mac first: in Claude Code,
+the Safari tools (`mcp__safari-mcp__*`, Apple's `safaridriver --mcp`, user
+scope), not the app's built-in browser pane. Safari opens its own automation
+window without the owner's logins, so it fits public sites, docs, local dev
+servers and page checks. For a page that needs the owner's login (dashboards,
+mail, admin pages), use the owner's real Chrome: the Claude in Chrome tools
+(`mcp__claude-in-chrome__*`). If the browser a task needs is not connected,
+say so and ask before using another one. Safari needs Develop > Allow Remote
+Automation turned on.
+Read a page's text before taking a screenshot when the tools can. These tools
+drive the browser only, not other apps on the screen.
 
 ## Media production (render on WSL, review on this Mac)
 
@@ -89,7 +96,8 @@ Thai how to do a job by hand in Final Cut Pro, Pixelmator Pro, Blender or a free
 finished job also has it as `HOWTO.md`).
 `prod post <project> [--to ig,fb,yt,tt] [--caption ...] [--at 'YYYY-MM-DD HH:MM'|--now]`
 posts a `prod social` job straight to Instagram, a Facebook Page, YouTube and
-TikTok; it only shows the plan until `--yes`. Publishing is the owner's call:
+TikTok; `--carousel a,b,c|all` makes one Instagram/Facebook post of several pictures, `--story` an
+Instagram Story of the 9:16 file; it only shows the plan until `--yes`. Publishing is the owner's call:
 show them the plan and send only after their yes. `prod post list` shows the
 posts, `prod post cancel <id>` drops a scheduled one, `prod post stats
 [--days N]` shows views, likes and comments with the change since the last
@@ -245,6 +253,73 @@ sound effects ($0.002 a second), or sound that fits each pushed video ($0.001 a 
 `prod ai rmbg ... CLOUD=1` is the cloud backup for video cut-out. Each job prints its estimate and stops above
 `CLOUD_MAX=2` dollars. Spending is the owner's call: say the estimate and run a cloud job
 only when the owner asked for that work.
+`prod ai uipop <project> [THEME=light|dark]` lays phone-screen cards (a notification, an AirDrop-style
+pop-up, the copy menu over highlighted text, a folder) over each pushed video at the times in a pushed
+`<name>_ui.txt` (`0.5-3 notify App | message`, one card a line; free, CPU): `<name>_ui.mp4`.
+`prod ai hdr|panorama|focusstack|cull|retouch|raw <project>` are photo tools (free, CPU): bracketed shots into HDR, a
+stitched panorama, a focus stack, a shoot sorted into keep/blurred/duplicates/dark/bright, auto retouching with a
+before | after, camera RAW to TIFF and JPEG.
+`prod ai proxy|scenes|chromakey|track|composite|restorevideo <project>` are video finishing tools (free, CPU):
+proxies, every cut found (list, contact sheet, clips), a green screen taken out (ProRes with transparency), a thing
+followed with a picture pinned to it (`BOX=`), layers from `<name>_layers.txt`, old video cleaned;
+`prod ai credits <project>` rolls end credits from a pushed `credits.txt`.
+`prod ai mix|master|eq|compressor|deesser|audioalign|foley|soundscape|midi <project>` are sound finishing tools
+(free, CPU): tracks mixed from `mix.txt` (music ducked under voice), a master (`STYLE=music|podcast|voice`, -1 dBTP),
+tone, dynamics, s sounds, recordings lined up (a camera video gets the recorder's sound), sounds laid on a video
+from `<name>_foley.txt`, an ambience bed that loops, melodies to and from MIDI.
+`prod ai brandguide|moodboard|catalog|brochure|stationery <project>` make brand and print documents (free, CPU):
+a brand guideline PDF, a moodboard with its palette, a catalog from `catalog.txt`, a tri-fold brochure from
+`brochure.md`, letterhead (PDF and Word), envelope and email signature from `stationery.txt`;
+`prod ai packaging|iconset|pattern|signage|grid|contactsheet|restorephoto <project>` make design assets: a box
+dieline with artwork (`SIZE=WxDxH` mm), app and web icons, seamless patterns, shop signs at real sizes
+(`SIGN=rollup,banner,...`), layout grids and a type scale, contact sheets, old photos restored.
+`prod ai keyframe|logomotion|lottie|kinetictext|explainer|character2d <project>` are animation tools (free, CPU):
+layers moved by `keyframes.txt` (also as Lottie JSON), logo intros in six styles, Lottie for web and apps, kinetic
+typography from `text.txt`, an explainer from `explainer.txt` scenes and a narration, a 2D character moved from
+its layer PNGs (idle, wave, nod, talk with a voice, dance).
+`prod ai brief|storyboard|shotlist <project>` are pre-production (offline language model on the GPU, or a pushed
+`shots.csv` on the CPU): a creative brief and prod plan from `brief.txt`, storyboard pages and a shoot-day call
+sheet from `script.txt`; `prod ai optimize|variants|abtest|brandcheck|a11y|roi <project>` check and follow up
+(free, CPU): web-sized files, versions to test and the statistically sound winner, brand and accessibility
+checks, profit and baht per hour of a project.
+`prod ai optimize3d|lod|retopo|uv|material|light3d|product3d|physics|export3d|texture <project>` are 3D tools on
+Blender (headless, Cycles on the GPU): lighter models with Draco, levels of detail for game engines, clean quads
+with colours baked, UVs, material presets, lighting set-ups, product shots and a turntable on a seamless
+backdrop, a drop simulation video, format conversion, and a seamless PBR material from a photo.
+`prod ai ebook|magazine|worksheet <project>` are publishing and teaching (free, CPU): an EPUB, a print PDF and a
+store cover from `book.md`, an A4 magazine with print-shop files from `magazine.md`, a worksheet and its answer
+key from `worksheet.txt`; `prod ai chart <project>` makes charts (PNG, SVG) in the brand look from `.csv` files
+and a `dashboard.html` with number tiles from `kpi.txt`.
+`prod ai tokens|wireframe|prototype|htmlad|story|arview <project>` are web, UI/UX and interactive (free, CPU):
+design tokens and a style guide from the brand kit, grey wireframes with a clickable prototype from
+`wireframe.txt`, a prototype from screen pictures and `flow.txt`, HTML5 banner ads in the standard sizes
+(clickTag, under 150 KB), an interactive story from `story.txt`, and AR pages for 3D models.
+`prod ai charsheet|comicpage|floorplan <project>` are illustration, comics and architecture (free, CPU): a
+character reference sheet, printed comic or manga pages with Thai bubbles from the webtoon script with `page:`
+lines, and a coloured floor plan with names, areas, legend, north arrow and scale bar from `rooms.txt`.
+`prod ai feed <project> [ADS=1]` makes many versions of one design (posts, stories, banners, HTML5 ads) from a `feed.csv`,
+one row per version: picture, headline, price, button, size, style, colour, link.
+`prod ai menu <project> [THEME=light|dark]` makes a restaurant or cafe menu from a pushed `menu.txt` (`section ...`,
+`- name | price | description ★`, `note:`; free, CPU): A4 with the print-shop files, 4:5 posts and 9:16 stories.
+`prod ai infographic <project> [ASPECT=4:5|9:16|1:1|A4]` makes an infographic from each pushed `.txt` outline (`#` title,
+`stat 80% | label`, `step`, `bar title | label number ...`, `check`, `source:`; free, CPU), in the brand look.
+`prod ai namecard <project> [STYLE=color|white]` makes business cards from a pushed `namecard.txt` (`name: ...`,
+`role`, `phone`, `email`, `line`, `web`, `address`; `---` between people; free, CPU): front and back in the brand look,
+with prod print's CMYK PDF and TIFF for the print shop.
+`prod ai sticker <project> [OUTLINE=8] [TEXT=bottom|top]` makes a sticker pack from pushed character pictures and
+`stickers.txt` (`01.png: สวัสดี`): cut out, a white die-cut edge, Thai words; `line_stickers.zip` for LINE Creators
+Market (370x320, main, tab), plus Telegram and WhatsApp sets.
+`prod ai webtoon <project> [FONT=mali|itim|sarabun]` makes a vertical comic strip from the pushed panels and a
+script `.txt` (a panel's picture name, then `say tl: ...`, `think`, `shout`, `box`, `sfx`; free, CPU): Thai bubbles,
+cut into Webtoon pieces, a 1080 thumbnail and an `.html` to read it.
+`prod ai slides <project> [ASPECT=16:9|4:3|1:1|4:5] [THEME=light|dark]` makes a deck from each pushed `.md` outline
+(`---` between slides; `#` cover, `##` with points, a picture, a number, `>` a quote; free, CPU): an editable
+`<name>.pptx`, a `.pdf` and a picture a slide, in the brand look.
+`prod ai mograph <project> [ASPECT=9:16] [TITLE='..|..'] [PRICE='new|old'] [CTA=..]` makes motion graphics from a
+pushed `mograph.txt` (one scene a line: title, words, number, price, lower, cta, logo; free, CPU), on a gradient or
+over each pushed picture or video: `mograph.mp4` and a transparent `mograph_alpha.mov` for Final Cut Pro.
+`prod ai voiceover <project> [START=0.5] [MIX=replace|over]` reads a pushed `<name>_vo.txt` aloud in Thai
+(prod tts) and lays it over the video, held on its last frame when the voice is longer: `<name>_vo.mp4`.
 `prod ai stable <project> [SMOOTH=30]` steadies shaky handheld video (free, on the CPU):
 `<name>_stable.mp4` and a before | after `<name>_compare.mp4`.
 `prod ai grade <project> [LUT=film|teal-orange|..|<name>] [MATCH=ref.jpg|first] [STRENGTH=0.6]`
@@ -274,8 +349,43 @@ how good it looks and whether it follows the prompt or script; `SCORE=0` skips i
 posts did against earlier ones.
 Every job uploads to the private R2 bucket `art-renders`. After merging a prod change,
 `prod update` installs main's tools on WSL and this Mac where they differ (old copies
-kept); `prod check` only shows what differs; `prod selftest` runs the quick tools
+kept); `prod check` only shows what differs; `prod rights <job|project>` lists the models and licences a job used (! where commercial use may not
+be allowed, as the Thai voice model), its music credits and what to confirm before delivery;
+`prod report <project> [--days 30] [--cost]` writes a client report in Thai (one HTML page: the work made with pictures and
+scores, how the posts did; `--cost` adds the internal cost, not for the client) to `~/Production/reports/<project>/`;
+`prod cost [--days 30] [project]` shows what the jobs cost per project (power while they ran and paid
+cloud tools, in baht; estimates); `prod project add|set|list|show` keeps each client job's record (client, due date,
+price, status; `show` adds its jobs, cost, shares, approvals and posts), `prod audit [--days 30]` lists what
+was shared, approved, posted, deleted or changed, `prod models [--unused 60]` the models with their licences
+and the space they take; `prod qa <job|project>` checks a job before delivery (automated, AI-assisted,
+the client's approval: READY, NEEDS A LOOK or BLOCKED); `prod insights` shows which platform, day, time and
+tool did best in the posts; `prod deliver <job|project>` zips the hand-over package (finals, editable
+sources, licences, QA, a note) into `~/Production/deliveries/`; `prod jobstats` gives machine minutes and cost per
+tool, `prod project stats` baht per hour of your time per type of work (`hours=` and `kind=` on a project); `prod bench [AI=1]` runs the same made-up work through 7 tools
+and 2 factories, scores it and names any case that got worse or slower than last time (run it after a tool
+change; `prod bench history`); `prod selftest` runs the quick tools
 on small made-up files and checks the GPU libraries (about 2 min, ok or FAIL each).
+`prod tools [--json] [words]` lists every tool: what it does, its command, what it takes and makes,
+GPU, CPU or paid cloud (MCP `prod_tools`); read it before planning a production job.
+`prod factory list` shows recipes that chain tools into finished work (short: a long talk into clips
+ready to post; repurpose: plus article, newsletter, thumbnails; podcast; ad: product photos into
+posts, stories and moving clips with the price and button; videoad: product photos into 9:16 video
+ads with a card and music; promo: all of them joined into one ad with intro and outro; demo: a screen recording of software
+into a finished demo with zooms, cards, captions and thumbnails; graphic: a set of pictures into
+posts and stories in one colour look; poster: print-ready A3 posters with the print-shop files and a
+framed preview; shop: an online shop's white main picture, scenes and banners; brand: a logo into vector
+files, mockups, a brand guideline, app and web icons and a logo intro; photoshoot: a shoot retouched, web copies,
+a contact sheet and a cull report; restaurant: food photos retouched, the menu (print, posts, stories) and dish posts;
+event: posts, stories, an A3 poster, a roll-up and an A-frame sign from a key picture; youtube: a long video
+with studio sound, pauses cut, subtitles to upload, thumbnails, title, description and chapters; localization: a video
+dubbed into another language in the speaker's voice, subtitles and post text in it; musicvideo: clips and pictures
+in one colour look cut to a pushed song's beat; printable: artwork into a digital-download pack to sell; motionad: product photos into 9:16 ads with motion
+graphics: headline, struck price, button, logo; gameasset: a picture of a character into a rigged, animated 3D model
+for game engines; campaign: ad posts, stories, banners and HTML5 display ads; 3dproduct: a product photo into a 3D
+model, studio shots and an AR page; realestate: a property listing set; kits run tools on the whole project:
+course, presentation, uiux, corporate, comic); `prod factory <name>
+<project>` runs one as a job (MCP `prod_factories`). A new factory needs no code: write it as a recipe
+file (YAML, README "Your own recipes") and `prod recipe add <file.yaml>` checks it and keeps it on WSL.
 How-to, tools and example jobs: `platform-infra-kit` repo, `operations/production/README.md`.
 
 ## Keys and passwords
@@ -380,25 +490,36 @@ Claude Code here also runs hook `~/.claude/hooks/session_hooks.py` (hub `infra/s
   stopped once; the same command again goes through. A deploy over ssh is not checked here.
   Off: `DEPLOY_GATE=off`. The health check after a deploy finds the same systems (also inside
   `bash -lc` and with `--cwd`) and names how to roll each one back.
-- Pull requests an agent left open are merged by a launchd job here (`agent_automerge.py`,
-  `com.bookchaowalit.agent-automerge`, hourly; log `~/Library/Logs/agent-automerge.log`; install with
-  `agent_automerge.py --install-schedule`): only personal repos, idle 2 h, every check passed, no change
+- WSL runs the AI jobs below (owner decision 2026-12-24); they go on while this Mac is off, and the Mac never
+  takes one over. Here you open Claude or OpenBot to follow them: a task or fix job runs as a session in
+  Claude (Remote Control, name `WSL · ...`; switch file `~/.config/agent-remote-sessions/on` on WSL); reviews have none,
+  and a session that cannot start falls back to `claude -p`, seen in the log only. Changes of the
+  owner's `agent:claude` tasks go to the OpenBot channel `Empire Tasks` (WSL `openbot-mirror.timer`, every
+  10 minutes, read only; roadmap tasks are not shown there). This Mac sends WSL the branches worked on here
+  every minute (`com.bookchaowalit.agent-writers`, log `~/Library/Logs/agent-writers.log`; install with
+  `agent_automerge.py --install-writers`), so WSL leaves those alone (work begun since
+  the last report is not seen yet).
+- Pull requests an agent left open are merged by a WSL timer (`agent_automerge.py`,
+  `agent-automerge.timer`, hourly; log `ssh wsl journalctl --user -u agent-automerge`; install there with
+  `agent_automerge.py --install-schedule`): only personal repos, as soon as it is ready (no
+  waiting time unless `AUTOMERGE_IDLE_HOURS` is set above 0; a draft, a `hold` label, or unfinished work in a
+  checkout of its branch used in the last 30 minutes, here or on WSL, makes it wait; the exact rules are in the
+  script's docstring), every check passed, no change
   request, and a Codex review of the diff with no findings; it looks again just before merging. A change to
   UI files also needs an AI look at its design-floor screenshots (every page at phone and desktop width,
   before and after; a headless Claude Code that may only read): it merges only on `UI OK`, and the
   alert says the AI looked so you can look afterwards. A repo with no website gets an AI read of the code instead: it needs the
   GitHub topic `library`, no design-floor check, no entry in the hub registry and no deployment, and must be
   a JavaScript package with no page, server, Storybook or nested package, both before and after the PR.
-  A website with no design-floor check at all is built here instead (one a run; npm projects with a
+  A website with no design-floor check at all is built on WSL instead (one a run; npm projects with a
   `package-lock.json`): the base and the PR are each installed (`npm ci --ignore-scripts`, which may download),
-  then built and served in a macOS sandbox (writes only in its own folder, cannot read keys or the home folder,
-  no network out but this Mac's localhost and local sockets). Chrome takes the whole page at 390 and 1440 px of
+  then built and served in a bubblewrap sandbox (keeps writes to its own folder, cannot read keys or the home folder,
+  no network out). Chrome takes the whole page at 390 and 1440 px of
   the home page, the pages the PR adds, changes or removes as Next.js `app/`/`pages/` routes, and links of the
-  home page, up to 8 in all; it reaches nothing but this Mac. The same AI looks
-  at before and after. A build that fails here, a PR that changes more than 6 such pages, or one that changes a page
+  home page, up to 8 in all; it is in the sandbox's network only. The same AI looks
+  at before and after. A build that fails there, a PR that changes more than 6 such pages, or one that changes a page
   that cannot be pictured (an address with `[id]`, a loading or error screen) is held. Known limits: a page of
-  another framework is seen only if the home page links to it, and the build and Chrome may reach other services on this Mac's localhost; that is acceptable only
-  because these PRs come from the owner's own agents.
+  another framework is seen only if the home page links to it.
   A branch behind its base is brought up to date; failed CI runs of the pull request are run once more; a
   Vercel build stopped by the account's build limit is built again later (an empty commit); a check that
   fails on the base branch too is named as broken setup. A pull request whose own checks still fail, or
@@ -413,12 +534,16 @@ Claude Code here also runs hook `~/.claude/hooks/session_hooks.py` (hub `infra/s
   Look first: `agent_automerge.py --dry-run`. Off: `AUTOMERGE=off`. A check that fails on main too gets an agent pull request that fixes it on main (once a week per check),
   and once a day a duplicate Vercel project (same repo, its last 2 production deploys failed, no domain of its
   own, while the real one works) has its Git link removed: reversible, the project is never deleted.
-- Planned roadmap tasks start by themselves: a launchd job (`agent_tasks.py`, `com.bookchaowalit.agent-tasks`,
-  every 2 h; log `~/Library/Logs/agent-tasks.log`; install with `agent_tasks.py --install-schedule`) takes one
-  planned task of `repository-catalog/roadmaps/*.yaml` a run (at most 4 a day), has a headless Claude Code do it
+- Planned roadmap tasks start by themselves: a WSL timer (`agent_tasks.py`, `agent-tasks.timer`,
+  every 2 h; log `ssh wsl journalctl --user -u agent-tasks`; the Mac's launchd job of that name stays loaded but
+  picks nothing, only for a task sent here by name; install there with `agent_tasks.py --install-schedule`) takes one
+  planned task of `repository-catalog/roadmaps/*.yaml` a run (no daily limit unless
+  `AGENT_TASKS_PER_DAY` is above 0), has a headless Claude Code do it
   on `agents/task-<id>` and opens an agent pull request that the job above merges once it passes. It leaves
   company repos, tasks that decide for you (classify, archive, pricing, publish, deploy, domains, keys, legal,
-  outreach) and repos with 3 agent pull requests open. Look first: `agent_tasks.py --dry-run`. Off:
+  outreach) and repos where 3 agent pull requests are stuck (a conflict, a failed check, changes asked for in a
+  review, or reported as held by the merge job and not changed since; ready ones do not count). The owner's own
+  tasks (`agent:claude`) come first and are not held back by other tasks' open pull requests. Look first: `agent_tasks.py --dry-run`. Off:
   `AGENT_TASKS=off`.
 - Checks that only shape how work is done (long job, PR check, done check) soften themselves: when
   60% or more of at least 5 stops in 14 days were sent again anyway, that check is off for 28 days and
@@ -565,10 +690,11 @@ trusts it in its hook review (`/hooks`).
 
 Before deciding something for the owner, look up the facts that apply. Read
 only what the decision needs, not everything. Search first with the
-`knowledge` MCP when your tools have it (Claude Code here: read-only
-`knowledge.search`, `knowledge.store.get`, `.list`, `.history`, space
-`knowledge-base`; it runs on WSL over `ssh wsl`, registered with
-`claude mcp add --scope user knowledge`). If it is missing or fails, use the
+`knowledge` MCP when your tools have it (Claude Code and Codex/ChatGPT here:
+`knowledge.search`, `knowledge.store.get`, `.list`, `.history`, and the writes
+`knowledge.store.put`, `.delete`, space `knowledge-base`; it runs on WSL over
+`ssh wsl` with `KNOWLEDGE_MCP_WRITE=1`, registered with `claude mcp add --scope user
+knowledge` and in `~/.codex/config.toml`). If it is missing or fails, use the
 read-only snapshot `~/.cache/solo-empire/knowledge-base` (check its age with
 `knowledge_snapshot.py`, see above; say so when it is stale). The paths below
 are the same in both:
@@ -580,6 +706,15 @@ are the same in both:
 - `decisions/README.md`: approval gates; `roles/<role>/`: how that kind of
   work is done (money, clients, support, content).
 - For systems: the hub `AGENTS.md` and the homelab inventory.
+
+Save what a conversation taught, decided or planned back into the store, without
+asking: one short note per topic, not the chat itself. Search first and update the
+document that already covers it (`knowledge.store.get`, then `.put` with its
+`if_version`); else create one (`if_version: 0`) under the folder that fits:
+`decisions/`, `learning/`, `plans/`, `opportunities/` (ideas), `roles/<role>/`, else `knowledge/`.
+Write in Thai, start with the date and where it came from, and never store keys,
+passwords, client data or NexaTech (company) material. Skip chit-chat and answers
+that add nothing new. Delete only when the owner asks.
 
 If the sources leave a choice open and it is easy to undo, pick what fits the
 guide, say in one line what you picked and why, and keep going. If it is hard

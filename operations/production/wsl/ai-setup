@@ -157,6 +157,10 @@ uv pip install --python "$PY" "vtracer==1.0.0" "cairosvg==2.9.1"
 # dub: Demucs splits the voice from the music and other sounds.
 uv pip install --python "$PY" "demucs==4.1.0"
 uv pip install --python "$PY" "python_speech_features==0.6"   # multicam: Light-ASD's sound features
+uv pip install --python "$PY" "praat-parselmouth==0.4.7"   # clipshop voicelift.py: livelier voice-over
+uv pip install --python "$PY" "rawpy==0.24.0"   # raw: camera RAW files (LibRaw)
+uv pip install --python "$PY" "python-docx==1.1.2"   # stationery: the Word letterhead
+uv pip install --python "$PY" "python-pptx==1.0.2"   # slides: the editable PowerPoint deck (MIT)
 
 # Thai voice-over: F5-TTS without its web UI and training extras (gradio, bitsandbytes,
 # torchcodec: its wheels need CUDA 13; prod_tts.py reads audio with soundfile instead).
@@ -184,6 +188,13 @@ for repo, rev in (("TencentARC/t2i-adapter-lineart-sdxl-1.0", sys.argv[1]),
     snapshot_download(repo, revision=rev,
                       allow_patterns=["config.json", "diffusion_pytorch_model.fp16.safetensors"])
 EOF
+# manga: Thai comic fonts (SIL OFL) from google/fonts at a pinned commit
+FONTS_REV="f8656d9819bfc7754f09a597410c58825a5efcfc"
+mkdir -p "$HOME/.local/share/prod/fonts"
+for f in sarabun/Sarabun-SemiBold.ttf mali/Mali-SemiBold.ttf itim/Itim-Regular.ttf kanit/Kanit-Medium.ttf; do
+  dest="$HOME/.local/share/prod/fonts/$(basename "$f")"
+  [ -s "$dest" ] || curl -fsSL -o "$dest" "https://raw.githubusercontent.com/google/fonts/$FONTS_REV/ofl/$f"
+done
 # score (prod score): the models that judge the work, at pinned revisions: Qwen3-VL-2B-Instruct
 # (Apache-2.0, 4 GB), SigLIP 2 (Apache-2.0; prod footage uses it too), CLAP (Apache-2.0; prod music).
 HF_HOME="$MODELS/huggingface" "$VENV/bin/python" - "$SCORE_VL_REV" "$SCORE_SIG_REV" "$SCORE_CLAP_REV" <<'EOF'

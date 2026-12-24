@@ -47,13 +47,16 @@ prod versions [project[/shot]]      # projects, shots and versions on WSL
 prod check                          # do the tools on WSL and this Mac match main? (changes nothing)
 prod update                         # install main's tools on WSL and this Mac where they differ
 prod selftest                       # do the quick tools still work? (made-up files, about 2 min)
+prod bench [AI=1]                   # is the work as good and as fast as last time? (see below)
+prod cost [--days 30] [project]     # what the jobs cost per project: power and cloud (see below)
+prod rights <job|project>           # the models, licences and music a job used (see below)
 prod status                         # running and uploading jobs (frames, samples), the queue in start order, scheduled jobs
 prod log <job-name>                 # job log so far
 prod howto [job|tool|--list]        # how to do the job by hand in an app (Thai; HOWTO.md)
 prod cancel <job-name>              # stop a waiting, scheduled or running job
 prod first <job-name>               # move a waiting or scheduled job to the front of the queue
 prod resume [job]                   # continue a stopped .blend frame range (default: latest)
-prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]
+prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|lineart|manga> <project> [job-name] [KEY=VALUE...]
                                     # AI, audio or video tool over ~/art/inbox/<project> (see below)
 prod tts <project> <script.txt>... [VOICE=name] [SPEED=0.85] [KEY=VALUE...]
                                     # Thai voice-over from text (see below)
@@ -111,8 +114,11 @@ prod storage                        # space used on WSL, in R2 and on the Mac
 prod clean [frames|local|inbox|versions|mac] [--days N] [--keep N] [--yes]
                                     # list what can go; deletes only with --yes (see below)
 prod restore <job>                  # copy a cleaned job (or its frames) back to WSL from R2
+prod polish <project>[/<shot>[/vNNN]] # Gemini (agy, this Mac) rewrites the Thai post text of a posttext
+                                    # job; numbers, links, hashtags, @names kept; new version
 prod post <project|social job> [--to ig,tiktok,fb,yt] [--caption TEXT|--caption-file FILE|--posttext JOB]
-          [--title TEXT] [--thumb N] [--at 'YYYY-MM-DD HH:MM'|--now] [--private] [--ai] [--file STEM] [--yes]
+          [--title TEXT] [--thumb N] [--at 'YYYY-MM-DD HH:MM'|--now] [--private] [--ai] [--file STEM]
+          [--carousel A,B,...|all] [--story] [--yes]
                                     # post a social job; asks first (see below)
 prod qc <project|job> [--to ig,fb,yt,tt] [--safe] [--fresh]
                                     # check files against each platform before posting
@@ -124,6 +130,7 @@ prod score posts [--days N]        # how each post did at 2 days old vs your ear
 prod post channels|list [--days N]|cancel <post-id>
 prod post stats [--days N] [<post-id>]  # views, likes, comments of published posts
 prod post auth meta|youtube|tiktok  # connect an account (the owner, once)
+prod studio                         # one page: posts, ads, sales and results (see below)
 prod ls [n]                         # latest jobs
 prod pull [job]                     # copy output to ~/Production/<same path> (default: latest)
 prod relink [folder]                # point a pulled job's timelines at its timeline/media again after it moved (pull does it)
@@ -268,6 +275,93 @@ prod tether shoot1          # shoot; each frame lands in inbox/shoot1 (RAW/JPEG 
 | Audio | sox, ffmpeg `loudnorm` |
 | Delivery | cwebp, optipng, pngquant, jpegoptim, exiftool, mediainfo |
 | Fonts | Noto (incl. Noto Sans Thai, CJK), TLWG. ffmpeg `drawtext` takes one font file without fallback: use a font with Thai and Latin (for example `Waree`) for mixed titles |
+
+## Which tool does what (prod tools)
+
+`prod tools` lists every production tool in one place: what it does, the
+command to run from the Mac, what it takes and makes, whether it waits for the
+GPU, runs on the CPU or is a paid cloud step (with the price), and, from the
+howto guides, its Thai name and settings. Words narrow it (`prod tools
+subtitles`, `prod tools cloud`); `--json` gives the same for AI agents, and the
+`prod` MCP server has it as `prod_tools`, so an agent can plan a job from it
+instead of reading the code.
+
+The list is `wsl/prod_tools.py` (`CAPS`). `prod_tools_test.py` fails when a
+`prod ai` tool, a top-level tool command or a howto guide has no entry, or when
+an entry says CPU or cloud for a tool the Mac script sends to the GPU queue:
+add the line when you add a tool.
+
+## Finished work from a recipe (prod factory)
+
+A factory chains prod tools into a finished piece in one job, so neither you
+nor an agent has to run and hand over each step. `prod factory list` shows the
+recipes; `prod factory <name> <project>` runs one (`--first`, `--night` as for
+any job):
+
+| Factory | Steps | Makes |
+|---|---|---|
+| `short` | studio, clips (no burned subtitles), jumpcut, captions, posttext | 9:16 clips ready to post, with post text |
+| `repurpose` | article and thumb on the whole video, then the `short` steps | clips, a blog article, a newsletter, thumbnails |
+| `podcast` | studio at -16 LUFS, subs, article | the cleaned episode, subtitles, show notes |
+| `youtube` | studio, jumpcut, subs (side: SRT and VTT to upload, not burned in), thumb, posttext (heard from the cut video, so the chapters are timed on it) | from a long talking video: a YouTube-ready edit with subtitles, thumbnails, title, description and chapters |
+| `localization` | dub (`DUB_TO=en`: the speaker's own voice over the original music), posttext (written in that language) | from a video (a recording alone: `prod ai dub`): a dubbed version with subtitles and post text in the other language |
+| `musicvideo` | grade (matched to the first shot, two shots at least; `GRADE_LUT=film GRADE_MATCH=` for one look on every shot), beatcut (gathers every clip and picture, cut to the pushed song's beat), posttext | from clips, pictures and a song: one video cut on the beat |
+| `shop` | rmbg (the cut-out, and the product alone on white, centred, 1:1), product (new scenes), layout (square and 4:5 banners with name and price), posttext | from product photos: an online shop's main picture (`<name>_bg.jpg`), scene pictures, listing banners, post text |
+| `printable` | upscale (4x), print (A4 CMYK PDF and TIFF, a proof), mockup (frame, canvas), layout (square and 4:5 listing pictures), posttext | from artwork: a digital-download pack to sell on Etsy and the like: the big PNG a buyer downloads, the print file, wall mockups, listing pictures, post text |
+| `gameasset` | model3d (`.glb`, `.usdz`, `.stl`, a turntable), rig (side: bones and looping moves, `RIG_MOVE=idle,walk`: `.fbx` and `.glb` each, a video each, the skeleton) | from a picture of a character or object: a game-ready 3D asset for Unity, Unreal, Godot or Blender; at most 5 pictures (about 3 min a model, 3 more a move); `MODEL3D_ENGINE=hunyuan` for a cleaner shape (its licence leaves out the EU, UK and South Korea) |
+| `brand` | vector (SVG, PDF, EPS), mockup (white and black t-shirt, tote, mug, frame, phone), brandguide, iconset, logomotion (pop) | from a logo: vector files, the logo shown on things, a brand guideline PDF, app and web icons and a logo intro: a client's brand package |
+| `photoshoot` | cull (side: the report only, nothing removed), retouch (with a before \| after), optimize (web WebP and JPEG), contactsheet | from a shoot's photos: everything to deliver, and a contact sheet for the client to pick from |
+| `restaurant` | retouch, menu (side, when a `menu.txt` is pushed: A4 with print files, posts, stories), layout (post and story of each dish, `TITLE` needed) | from food photos and a menu: a restaurant's print and social set |
+| `event` | layout (posts, stories, an A3 poster with print files), mockup (framed), signage (roll-up and A-frame, `SIGNAGE_SIGN=` for others) | from a key picture and `TITLE`, `INFO`: an event's print and social set |
+| `poster` | layout (A3 with bleed and the print-shop files, and a 4:5 post), mockup (framed on a wall) | from a picture per poster: a print-ready A3 poster, CMYK PDF and TIFF with a proof, a framed preview for the client, a post |
+| `graphic` | grade (colours matched to the first picture), layout (post and story), posttext | from a set of pictures: posts and stories that look like one series, with the text and the brand kit, and post text |
+| `demo` | screen (zooms, pointer, background), uipop (only with a `<name>_ui.txt` or `ui.txt`), voiceover (only with a `<name>_vo.txt` or `vo.txt`; captions then use its script), captions (optional), posttext, thumb | from a screen recording of software: a finished demo with cards, captions, post text and thumbnails |
+| `promo` | product (two 9:16 scenes each), motion (4 s push), assemble (joined, soft transitions, the brand end card; no intro, `ASSEMBLE_INTRO=auto` adds it), uipop (a card with the offer), music, posttext | from 1-5 product photos: one 9:16 video ad, `promo_9x16.mp4`, with post text and `promo.txt` (the music credits) |
+| `motionad` | product (9:16 scene), motion (10 s push), mograph (headline, struck old price and the new one on a badge, button, logo; a pushed `mograph.txt` sets the scenes; `DIM=0.2`), music (from the library), posttext | from product photos: 9:16 video ads with motion graphics instead of a phone card, for Reels and TikTok; needs `PROMPT` and `TITLE='headline\|sub'`, with `PRICE='new\|old'` and `CTA='button\|line'` |
+| `videoad` | product (9:16 scene), motion (8 s push), uipop (a card with the offer), music (from the library), posttext | from product photos: short 9:16 video ads ready for Reels and TikTok, with post text; `<name>_NN.txt` names each ad's track and its source, for the credits |
+| `ad` | product (4:5 scene), motion (9:16 push, side), layout (post and story), posttext | from product photos: ad posts and stories with the headline, price and button, a moving clip of each scene, post text |
+| `campaign` | htmlad (side, from the pushed picture: HTML5 display ads in the standard sizes, `URL=` the landing page), product (4:5 scene), motion (9:16, side), layout (post, story and a 16:9 banner), posttext | from product photos: one campaign for every channel; needs `PROMPT` and `TITLE` |
+| `3dproduct` | model3d (`.glb`, `.usdz`, `.stl`), product3d (studio shots and a turntable), optimize3d (a light web copy), arview (a web page that turns and opens in AR) | from a product photo: a 3D product set; at most 5 photos |
+| `realestate` | retouch, optimize (web copies), layout (post and story with the headline and price), contactsheet | from property photos: a listing set (`TITLE` needed; a floor plan: `prod ai floorplan`) |
+
+**Kits** run each tool once on the project's files as a whole (a deck from `slides.md`, a book from
+`book.md`), each into its own folder of the job; a tool whose file was not pushed is left out and named
+in `<kit>.txt`:
+
+| Kit | Tools (the file each needs) | Makes |
+|---|---|---|
+| `course` | slides (`slides.md`), worksheet (`*worksheet*.txt`), ebook (`book.md`) | a course's deck, worksheets with keys and its book |
+| `presentation` | slides (`slides.md`), chart (`.csv`), infographic (`infographic.txt`) | a deck with its charts, a dashboard page and an infographic |
+| `uiux` | tokens (always), wireframe (`wireframe.txt`), prototype (screen pictures and `flow.txt`) | a UI/UX hand-over: tokens and a style guide, wireframes, prototypes |
+| `corporate` | brandguide (`logo.png`), stationery (`stationery.txt`), namecard (`namecard.txt`), brochure (`brochure.md`), slides (`slides.md`) | a company's document set in its brand |
+| `comic` | webtoon and comicpage (panels and a script `.txt` with `page:` lines) | one comic for Webtoon and for print |
+
+`prod factory ad shop PROMPT='on a marble counter, morning light' TITLE='ผงรสส้ม|ดื่มง่าย' PRICE='199.-'
+CTA='สั่งซื้อ LINE @shop'` makes two scenes per photo, each as a post and a story. `SIZE` and
+`ASPECT` mean different things to product and layout, so give them per step (`LAYOUT_SIZE=post,square`).
+
+- A main step takes what the step before made; one that makes several files
+  (clips) sends them all on. A side step (article, posttext, thumb, subs)
+  keeps its results and sends nothing on. `studio` and `jumpcut` are optional:
+  when they make nothing, the file goes on as it was; any other main step that
+  makes nothing stops the job.
+- Settings: any tool setting (`STYLE=pop`), `<STEP>_<KEY>=value` for one step
+  (`CLIPS_CLIPS=5`), `SKIP=studio,jumpcut`. A factory default (clips `SUBS=0`,
+  podcast `LUFS=-16`) gives way to yours.
+- A script pushed with a video (`<name>.txt`) goes with the whole video
+  (studio, jumpcut, the article); clips are transcribed on their own, since
+  the whole script would not fit one clip. To post a factory job, give its
+  post text the same version: `prod post launch/short/v002 --posttext
+  launch/short/v002` (without a version, the latest is read).
+- Spaces, dots and other marks in a name become `-` in the chain, so the
+  finished files are `<name>_01_9x16.mp4`; two names that become one stop
+  the job.
+- Every factory ends with `prod qc` on each finished file (`qc.txt`); the job
+  also writes `steps.txt` (time per step) and `factory.txt` (the settings each
+  step got, and which pushed file each result came from).
+- Recipes live in `wsl/prod_factory.py` (`FACTORIES`); `prod_factory_test.py`
+  checks every step is a listed tool and runs each recipe on fake tools. The
+  `prod` MCP server lists them as `prod_factories`.
 
 ## Doing a job by hand (HOWTO.md)
 
@@ -712,7 +806,7 @@ prod post launch --posttext launch/posttext                # each platform its o
   on the GPU with models the other tools already use (Apache-2.0, MIT); nothing
   is sent anywhere.
 - Per file: `<name>_tiktok.txt` (1-3 lines, 3-5 hashtags), `_instagram.txt`
-  (hook, blank line, short lines, call to action, up to 10 hashtags),
+  (hook, blank line, short lines, call to action, 3-5 hashtags: Instagram takes 5 at most),
   `_facebook.txt` (longer, 0-3 hashtags), `_youtube.txt` (first line the title,
   then the description; a video of 1.5 minutes or more with speech gets
   chapters, `00:00 ...`) and `_hooks.txt` (other first lines to try).
@@ -1031,6 +1125,468 @@ wait for the GPU.
   (drift, jitter and tilt): frame-to-frame movement (95th percentile) went
   from 14.3 px to 3.9 px, and what is left is the slow drift, kept as camera
   movement; a soft, low-detail render went only from 16 px to 9 px.
+
+### Thai voice-over from a script
+
+`prod push app app.mp4 app_vo.txt`, then `prod ai voiceover app`: the script in
+`app_vo.txt` (or `vo.txt` for every video of the project) is read aloud by
+`prod tts` and laid over the video from `START=0.5` s, as `app_vo.mp4`. A video
+shorter than its voice holds its last frame until the voice ends. `MIX=over`
+keeps the video's own sound under the voice at `ORIGINAL=-18` dB; the default
+`replace` suits a silent or noisy screen recording. `app_vo.srt` holds what is
+said, timed to the video: `prod ai captions` uses it instead of Whisper, so the
+captions spell the words as the script does. Videos without a script are left
+out. `VOICE`, `SPEED`, `SEED` as `prod tts`.
+
+### Photo tools: HDR, panorama, focus stack, culling, retouching, RAW
+
+Free, on the CPU (OpenCV, `rawpy` for RAW). Push the pictures, then:
+
+| Command | What it does | Output |
+|---|---|---|
+| `prod ai hdr <project> [GROUP=auto\|3]` | Bracketed shots (dark, normal, bright) into one picture with detail in the shadows and the sky. Hand-held shots are lined up first (AlignMTB), then fused (Mertens). `GROUP=3` makes one picture from every three in name order. | `hdr.jpg` (or `hdr_01.jpg` ...) |
+| `prod ai panorama <project> [MODE=panorama\|scans]` | Overlapping shots (about a third each) stitched into one wide picture, the black edges cut off. `MODE=scans` is for flat things shot from above (documents, walls). | `panorama.jpg` |
+| `prod ai focusstack <project> [ALIGN=1]` | Shots focused at different depths into one picture sharp from front to back (product and macro photos): each pixel from the shot where it is sharpest. | `focusstack.jpg` |
+| `prod ai cull <project> [BLUR=100] [SAME=6]` | Sorts a shoot. Near-duplicates keep only the sharpest. Blurred, too dark (`DARK=25`) and too bright (`BRIGHT=235`) shots go apart. Nothing is deleted: the folders hold links. | `keep/`, `blurred/`, `duplicates/`, `dark/`, `bright/`, `cull.txt` (each file's sharpness and brightness) |
+| `prod ai retouch <project> [STRENGTH=0.8]` | Each picture's white balance, exposure and contrast set by itself, a light denoise and sharpening (`DENOISE=0`, `WB=0` to leave either alone). | `<name>_retouch.jpg`, a before / after `<name>_compare.jpg` |
+| `prod ai raw <project> [WB=camera\|auto] [BRIGHT=1.0]` | Camera RAW files (CR2, CR3, NEF, ARW, DNG, RAF, ORF, RW2 ...) developed with LibRaw. | `<name>.tif` (16-bit), `<name>.jpg` |
+
+To fix old photos, chain them: `prod ai retouch`, then `prod ai face`, then `prod ai upscale`.
+
+### Video finishing: proxies, scenes, green screen, tracking, layers, old video, credits
+
+Free, on the CPU (ffmpeg and OpenCV). Push the videos, then:
+
+| Command | What it does | Output |
+|---|---|---|
+| `prod ai proxy <project> [SHORT=540] [FORMAT=mp4\|prores]` | Small copies of big videos for editing on a slow computer or sending to another editor: same length, frame rate and sound, a keyframe every second. | `<name>_proxy.mp4` (or `.mov`), `proxy.txt` |
+| `prod ai scenes <project> [THRESHOLD=0.3] [MIN=1] [SPLIT=1]` | Every cut (change of shot): the list with times, a contact sheet of each scene's first frame; scenes under `MIN` seconds join the one before. `SPLIT=1` cuts each scene into its own clip. | `<name>_scenes.txt`, `<name>_scenes.jpg`, `<name>_scene01.mp4` ... |
+| `prod ai chromakey <project> [COLOR=auto] [SIMILARITY=0.12] [BLEND=0.08] [SPILL=1] [BG=..]` | A green or blue screen taken out. The screen's colour is read from the frame's edges; the green glow on hair is taken off (`SPILL=0`: not, for yellow things, which it turns orange). `BG=#hex` or a picture or video in the project lays it over a new background. For people in front of any background use `prod ai rmbg` (AI). | `<name>_key.mov` (ProRes 4444 with transparency), `<name>_keyed.mp4`, `<name>_key_check.jpg` |
+| `prod ai track <project> BOX=x1,y1,x2,y2 [AT=0] [ATTACH=logo.png] [FOLLOW=all]` | Follows the thing in `BOX` (percent of the frame, at second `AT`) forwards and back: place, size and turn (`FOLLOW=scale` or `move` for less). `ATTACH` pins a picture from the project over it. It follows texture: a plain wall, a fast blur or a thing that leaves the frame is held where it was last seen and drawn red in the check video. | `<name>_track.csv`, `<name>_track.mp4`, `<name>_tracked.mp4` |
+| `prod ai composite <project>` | Lays pictures and videos over a video. One layer: push `<name>_over.png` (or `.mov` with transparency, `.mp4`) and set `POS`, `SCALE`, `WHEN`, `OPACITY`, `BLEND`, `FADE`, `MARGIN`. Several: a `<name>_layers.txt`, one layer a line, first at the bottom: `logo.png \| pos=top-right \| scale=0.15`. `pos` is a corner or side, `center`, `fill` or `x,y` in percent; `blend` is normal, screen, add, lighten, multiply, darken, overlay or softlight. | `<name>_comp.mp4`, `<name>_comp_check.jpg` |
+| `prod ai restorevideo <project> [DENOISE=4] [COLOR=0.7] [SHARPEN=0.6]` | Old or poor video cleaned: the comb lines of tape video (measured; `DEINTERLACE=1\|0`), noise, flicker (`DEFLICKER=0`), banding (`DEBAND=0`) and faded or tinted colour. Bigger: `prod ai vupscale`. | `<name>_restored.mp4`, `<name>_compare.mp4` |
+| `prod ai credits <project> [ASPECT=16:9] [SECONDS=auto] [BG=#101010] [THEME=dark] [HOLD=3]` | Rolling end credits from a pushed `credits.txt`: `# title`, `## section`, `role \| name`, a line on its own, `logo: logo.png`, empty lines for gaps and `end: thanks for watching`, which stops in the middle, holds and fades. It moves whole pixels a frame, so it never judders. A sound file in the project plays under it. | `credits.mp4`, `credits_alpha.mov` (transparent, for Final Cut Pro), `credits_check.jpg` |
+
+### Sound finishing: mixing, mastering, EQ, dynamics, sync, foley, ambience, MIDI
+
+Free, on the CPU (ffmpeg, numpy and scipy). A video keeps its picture (copied as it is); only its sound changes.
+
+| Command | What it does | Output |
+|---|---|---|
+| `prod ai mix <project> [DUCK=10] [LUFS=-14]` | The project's sound files mixed into one track. A `mix.txt` sets each track, a line each: `voice.wav \| role=voice`, `music.mp3 \| role=music \| gain=-8 \| loop \| fade=2`, `door.wav \| start=12.5 \| pan=0.6` (gain dB, pan -1 to 1, start and fades in seconds, `cut=start-end`). Music dips `DUCK` dB while a voice track speaks. | `mix.wav` (24-bit), `mix.mp3`, `mix.txt` (each track's level) |
+| `prod ai master <project> [STYLE=music\|podcast\|voice] [LUFS=-14] [WIDTH=1]` | A finished track made ready to publish: tone, glue compression, stereo width (music), loudness (`-14` for YouTube, Spotify and social, `-16` for podcasts), peaks under -1 dBTP checked at 4x the sample rate. | `<name>_master.wav` and `.mp3` (a video: `_master.mp4`), `<name>_ab.mp3` (10 s before, a beep, 10 s after) |
+| `prod ai eq <project> [EQ=voice] [BANDS=100:-3:1,3000:+2:1.5] [HIGHPASS=80] [LOWPASS=]` | Tone: presets voice, warm, bright, bass, demud, telephone, flat, and your own bands (Hz:dB:Q). | `<name>_eq.wav` (a video: `.mp4`), `<name>_eq_spectrum.png` (before grey, after yellow) |
+| `prod ai compressor <project> [PRESET=voice\|music\|gentle\|heavy]` | Loud and quiet parts closer together; the level is kept. `THRESHOLD`, `RATIO`, `ATTACK`, `RELEASE`, `KNEE` set it by hand. | `<name>_comp.wav`; the loudness range before and after is printed |
+| `prod ai deesser <project> [AMOUNT=0.6] [FREQ=0.5]` | Sharp s, ch and sh sounds softened. | `<name>_deess.wav`; how much quieter the sharpest s sounds got |
+| `prod ai audioalign <project> [REF=name] [SOUND=name]` | Recordings of the same moment lined up (a camera and a recorder, several mics), found by cross-correlation; a recorder whose clock runs a little fast or slow is stretched to match (`DRIFT=0`: not). When the reference is a video, it gets the recorder's sound. | `<name>_aligned.wav` each, `align.txt` (offsets, how sure, drift), `<video>_synced.mp4` |
+| `prod ai foley <project> [AUTO=cuts] [WHOOSH=whoosh.wav]` | Sounds laid on a video at set times, under its own sound, from `<name>_foley.txt`: `2.5 \| door.wav \| gain=-3 \| pan=0.4`. `AUTO=cuts` puts the whoosh at every cut. Make the sounds with `prod sfx`. | `<name>_foley.mp4`, `<name>_foley.txt` |
+| `prod ai soundscape <project> [SCENE=rain,wind] [SECONDS=60] [LUFS=-24] [SEED=1]` | An ambience bed of any length that loops without a seam: built-in rain, wind, ocean, stream, fire, night, city and room (simple synthetic sounds), and your files from a `soundscape.txt`: `cafe.wav \| gain=-12` loops under, `bird.wav \| every=5-12 \| pan=random` plays now and then. | `soundscape.wav`, `soundscape.mp3`, `soundscape.txt` |
+| `prod ai midi <project> [BPM=120] [QUANT=0\|16] [PROGRAM=0]` | A hummed, sung or played melody (one note at a time) written as `<name>.mid` for GarageBand, Logic or any DAW; a pushed `.mid` played back; a `melody.txt` (`BPM 100`, `C4/4 E4/8 G4/8 r/4 C4+E4+G4/2.`) made into MIDI. No new packages. | `<name>.mid`, `<name>_notes.txt`, `<name>_preview.wav` |
+
+### Brand and print documents: guideline, moodboard, catalog, brochure, stationery
+
+Free, on the CPU, in the brand look (prod brand); Thai text breaks between words.
+
+| Command | What it does | Output |
+|---|---|---|
+| `prod ai brandguide <project> [BRAND_NAME='..'] [TAGLINE='..']` | A brand guideline from the kit or a pushed `logo.png`: the logo on light, brand and dark backgrounds, its clear space and smallest size, what not to do with it, the colours (main, secondary, accent, dark, light) with HEX, RGB, a rough CMYK, tints and which text colour reads on each, the type sizes, and a post and a name card as examples. | `brandguide.pdf`, `brandguide_01.png` ..., `brand_colors.css`, `brand_colors.json` |
+| `prod ai moodboard <project> [TITLE='..'] [WORDS='a, b'] [SIZE=wide\|A3\|square] [COLORS=6]` | The pictures in columns with their main colours (k-means) and HEX codes. | `moodboard.jpg` (and `.pdf` for A3), `palette.txt`, `palette.css` |
+| `prod ai catalog <project> [COLS=2\|3]` | A product catalog from `catalog.txt`: `# title`, `sub:`, `info:`, `## section`, `- name \| price \| description \| picture.jpg \| code`. A cover from the first picture, a page per section's 6 (or 12) products, page numbers. | `catalog.pdf`, `catalog_01.png` ..., `catalog_sheet.jpg`, `print/` (CMYK, 3 mm bleed) |
+| `prod ai brochure <project>` | A tri-fold A4 brochure (roll fold) from `brochure.md`: six panels split by `---` in reading order (1 cover, 2-4 inside, 5 the flap seen on opening, 6 the back), each with `# heading`, `sub:`, lines (`- ` for points) and `image:`. The folding-in panel is 3 mm narrower. | `brochure_outside.png`, `brochure_inside.png`, `brochure_preview.jpg` (folds dashed), `brochure.pdf`, `print/` |
+| `prod ai stationery <project>` | From `stationery.txt` (the `namecard.txt` lines): an A4 letterhead, a Word template with the same header and footer (Sarabun font), a DL envelope and an email signature. | `letterhead.pdf`, `letterhead.docx`, `envelope_dl.pdf`, `signature.html` |
+
+### Design assets: box, icons, patterns, signs, grids, contact sheets, old photos
+
+| Command | What it does | Output |
+|---|---|---|
+| `prod ai packaging <project> [SIZE=60x40x120]` | A straight tuck-end box (width x depth x height, mm): the dieline with cut lines red and folds dashed blue, the artwork `front.png`, `back.png`, `left.png`, `right.png`, `top.png`, `bottom.png` on its panels (missing ones in the brand colour, the logo on the front), 3 mm bleed. Print it at full size and fold a sample before ordering. | `box_dieline.svg` and `.pdf`, `box_flat.png`, `box_print.pdf` (CMYK), `box_mockup.jpg` |
+| `prod ai iconset <project> [BG=#hex\|none] [PAD=0.12]` | Every icon from one logo (best 1024 px): favicon, Apple touch, Android (and maskable, inside the safe circle), iOS and App Store, macOS (`.icns`), Windows tiles, a web manifest and the `<head>` lines. | `icons/`, `icons_sheet.jpg` |
+| `prod ai pattern <project> [LAYOUT=halfdrop] [TILE=1200] [SCALE=0.35]` | A seamless pattern from motifs (PNG with transparency): grid, halfdrop, brick, mirror or scatter (`SEED`). `PHOTO=1` makes each photo a seamless texture instead. | `pattern_tile.png`, `pattern_preview.jpg` (3 x 3), `pattern_A3.png` |
+| `prod ai signage <project> SIGN=rollup,banner [TITLE=..] [PRICE=..]` | Shop signs at their real sizes, laid out by `prod ai layout` and made print-ready at the resolution sign shops use: rollup 85x200 cm, xstand 60x160, banner 300x100 (vinyl), aframe A1, poster A2, window 60x90, tabletent 10x15 a side (printed 10x30, folded), shelf 10x7. | `<name>_<sign>.jpg`, `print/`, `signage.txt` |
+| `prod ai grid <project> [GRID=post,story,web] [BASE=16] [SCALE=major-third]` | Layout grids (columns, gutters, margins, baseline) for post, story, square, wide, web, mobile and A4, and a type scale in the brand font. | `grid_<name>.png` (transparent) and `.svg`, `grids.txt`, `typescale.png`, `typescale.css` |
+| `prod ai contactsheet <project> [COLS=4] [ROWS=5]` | Numbered A4 pages of the pictures with their file names, for a client to answer with numbers. | `contactsheet.pdf`, `contactsheet_01.jpg` ..., `contactsheet.txt` |
+| `prod ai restorephoto <project> [STRENGTH=0.6] [COLOR=1] [FACE=0]` | Old photos: scratches, cracks and dust found and filled, faded colour and contrast brought back, a colour cast and noise taken off; a black and white photo stays so. `FACE=1` sharpens faces too (`prod ai face`, GPU). | `<name>_restored.jpg`, `<name>_mask.png`, `<name>_compare.jpg` |
+
+### Animation: keyframes, logo intros, Lottie, kinetic text, explainers, 2D characters
+
+Free, on the CPU. Each writes an MP4 on a background, a transparent ProRes 4444 `.mov` for Final Cut Pro and a check sheet.
+
+| Command | What it does | Output |
+|---|---|---|
+| `prod ai keyframe <project>` | Layers moved by a pushed `keyframes.txt`: a header (`size 1080x1920 fps 30 length 4 bg #101010`), layers (`layer logo = logo.png`, `layer t = text "สวัสดี" size=120 color=#ffffff bold width=900`, `layer box = rect 600x120 color=#ff5a36 radius=60`) and time lines (`0.6 logo scale=1.1 opacity=1 ease=back`) setting x, y (px or %), scale, rot, opacity and reveal; what a line leaves out keeps its value; eases linear, in, out, inout, back, bounce. A sound file plays under the MP4. | `keyframes.mp4`, `keyframes_alpha.mov`, `keyframes_check.jpg`, `keyframes.json` (Lottie), `keyframes_lottie.html` |
+| `prod ai logomotion <project> [STYLE=pop] [TAGLINE='..'] [ASPECT=16:9] [OUTRO=1]` | A logo intro from `logo.png` (or the brand kit): pop, slide, wipe, spin, drop, fade, or `all`. | `logo_<style>.mp4`, `_alpha.mov`, `.gif`, `.json` (Lottie) |
+| `prod ai lottie <project> [STYLE=pop]` | Lottie JSON for websites (lottie-web), iOS and Android, from a `keyframes.txt` or a `logo.png`. Pictures are embedded; every value is keyed per frame. `reveal` is not carried (that layer shows whole). | `<name>.json`, `<name>_lottie.html` |
+| `prod ai kinetictext <project> [STYLE=pop\|slide\|stack] [WPS=2.5] [ASPECT=9:16]` | Kinetic typography from `text.txt` (a line per screen) or `TEXT='..\|..'`: each word pops, slides or stacks in; Thai breaks between words; words written `*like this*` take the `ACCENT` colour; a pushed voice sets the length and plays under it. | `kinetic.mp4`, `kinetic_alpha.mov`, `kinetic_check.jpg` |
+| `prod ai explainer <project> [ASPECT=16:9] [MUSIC=song.mp3]` | An explainer from `explainer.txt`, a scene a line: `4 \| heading \| picture.png \| point \| point` (seconds optional). Headings slide in, the picture pops, points follow, scenes fade; a narration (`narration.*` or the first sound file) stretches the scenes to its length, `MUSIC` lies under it. | `explainer.mp4`, `explainer_alpha.mov`, `explainer_check.jpg` |
+| `prod ai character2d <project> [MOVE=idle\|wave\|nod\|talk\|dance\|all] [SECONDS=4]` | A 2D character from its parts exported as full-canvas PNGs (`body.png`, `head.png`, `arm_l.png`, `arm_r.png`, `leg_l.png` ...): pivots at the neck, shoulders and hips are found (or set in `rig.txt`: `head pivot=540,700 parent=body`); `eyes_closed.png` blinks, `mouth_open.png` opens with a pushed voice for `talk`. | `char_<move>.mp4`, `_alpha.mov`, `.gif`, `char_rig.jpg` (the pivots) |
+
+### Pre-production: brief, storyboard, shot list
+
+The writing is done offline by Qwen3-4B (4-bit, GPU; the model `prod ai posttext` uses); it uses only what you give it and lists what is missing as questions. A pushed `shots.csv` skips the model, so storyboard and shotlist run on the CPU.
+
+| Command | What it does | Output |
+|---|---|---|
+| `prod ai brief <project>` | A creative brief from the client's notes in `brief.txt`: goal, audience, key message, tone, the things to make with the prod tool or factory for each, channels, order of work, how to measure it, risks, and the questions still to ask. | `brief.md`, `brief.json`, `plan.txt` (the prod commands) |
+| `prod ai storyboard <project> [ASPECT=16:9] [PER_PAGE=6]` | `script.txt` split into shots (or a pushed `shots.csv`: shot, scene, location, seconds, size, angle, move, action, dialogue, text, sound, cast, props), drawn as A4 storyboard pages: a framing sketch for each shot's size, angle and camera move, or a pushed `shot01.png`. | `storyboard.pdf`, `storyboard_01.png` ..., `shots.csv` (edit it in Excel and push it back) |
+| `prod ai shotlist <project> [START=09:00] [TAKES=3]` | The shots arranged for the shoot day: grouped by place and set-up, wide first, with cast, props, kit and times. | `shotlist.csv`, `callsheet.html` (print it or send it to the crew), `shotlist.txt` |
+
+### Checks and after publishing: optimize, variants, A/B tests, brand, accessibility, ROI
+
+Free, on the CPU.
+
+| Command | What it does | Output |
+|---|---|---|
+| `prod ai optimize <project> [FOR=web\|email\|line] [MAXKB=] [MAXMB=10]` | Pictures as WebP, AVIF and progressive JPEG at the best quality that fits the size (web 300 KB, email 200 KB, LINE 1 MB), videos as a two-pass MP4 that plays at once on a web page. | `<name>.webp`, `.avif`, `_web.jpg`, `_web.mp4`, `optimize.txt` (sizes and SSIM) |
+| `prod ai variants <project> TITLES='a\|\|b' [STYLES=overlay,split]` | Versions to test, laid out by `prod ai layout`, lettered A, B, C ... | `A_*.jpg` ..., `variants.jpg`, `variants.txt` |
+| `prod ai abtest <project>` | Which version won, from `abtest.txt` (`A 1200 36`: name, saw, acted): a two-proportion z-test; a win only at 95% confidence, else the audience each version still needs. | `abtest.txt` |
+| `prod ai brandcheck <project> [PALETTE=#hex,#hex]` | Pictures and videos against the brand kit: the share of strong colours far from the brand's (Delta E), the logo found or not, the logo within 4% of the edge. | `brandcheck.txt` (OK or WARN and why), `brandcheck.jpg` |
+| `prod ai a11y <project> [ALT=1]` | Pictures: colour-blind views (protanopia, deuteranopia, tritanopia) and the contrast of text-like strokes (WCAG 4.5:1). Videos: flashing over 3 a second (WCAG 2.3.1) and subtitles. `ALT=1` writes alt text with the vision model (GPU). | `<name>_colourblind.jpg`, `a11y.txt` |
+| `prod ai roi <project> [DAYS=90]` | Profit, return on money spent and baht per hour, from `roi.txt` (`income 15000`, `ads 1200`, `hours 9.5`) and the machine cost from `prod cost`. | `roi.txt` |
+
+### 3D: lighter models, LODs, retopology, UVs, materials, light, product shots, physics, formats, textures
+
+Blender in the background (`~/.local/bin/blender`); renders use Cycles on the GPU when there is one. Models: `.glb`, `.gltf`, `.fbx`, `.obj`, `.stl`, `.ply`, `.usdz` (`prod model3d` makes one from a picture).
+
+| Command | What it does | Output |
+|---|---|---|
+| `prod ai optimize3d <project> [TRIS=20000] [TEXMAX=1024] [DRACO=1]` | Duplicate points welded, triangles cut to `TRIS` (or `RATIO`), textures shrunk, Draco compression: for the web, AR and games. | `<name>_opt.glb`, `optimize3d.txt` |
+| `prod ai lod <project> [LEVELS=1,0.5,0.25,0.1] [FBX=1]` | Levels of detail named `_LOD0`, `_LOD1` ... as Unity's LOD Group and Unreal read them. | `<name>_LOD0.glb` ..., `<name>_lods.glb`, `<name>_lods.jpg`, `lod.txt` |
+| `prod ai retopo <project> [FACES=4000] [TEXTURE=1024] [BAKE=1]` | A scan or AI model rebuilt as even quads (a voxel remesh: even quads), its colours baked onto new UVs. | `<name>_retopo.glb`, `<name>_retopo.jpg` (before \| after), `retopo.txt` |
+| `prod ai uv <project> [METHOD=smart\|lightmap\|cube]` | New UVs, the layout as a picture, a checker copy rendered to show stretching. | `<name>_uv.glb`, `<name>_uv_uv.png`, `<name>_uv_checker.glb` and renders |
+| `prod ai material <project> [PRESET=gold] [COLOR=#hex]` | gold, silver, chrome, copper, plastic, matte, ceramic, rubber, glass or clay, in any colour; glTF keeps it. | `<name>_<preset>.glb`, `<name>_<preset>.jpg` |
+| `prod ai light3d <project> [LIGHT=studio\|...\|all] [ASPECT=1:1] [BG=]` | Renders under studio, soft, dramatic, top, neon or outdoor light, transparent or on a backdrop. | `<name>_<light>_<view>.png`, `light3d.jpg` |
+| `prod ai product3d <project> [BG=#hex] [ASPECT=4:5,9:16] [TURN=1]` | Product shots on a seamless backdrop (default: a tint of the brand colour): front, 3/4, side, top, close, and a 5 s turntable. | `<name>_<aspect>_<view>.png`, `<name>_studio_turntable.mp4`, `product3d.jpg` |
+| `prod ai physics <project> [COUNT=6] [SECONDS=4] [BOUNCE=0.35]` | Copies of the model dropped onto a floor, bouncing and settling (rigid bodies). Slow: `--night` for long ones. | `<name>_drop.mp4` |
+| `prod ai export3d <project> [TO=glb,fbx,obj,stl,ply,usdz]` | The model in other formats (an OBJ gets its textures beside it). | `<name>.<ext>`, `export3d.txt` |
+| `prod ai texture <project> [SIZE=2048] [NORMAL=2]` | A photo of a surface into a seamless PBR material: albedo (shading taken out), OpenGL normal map, roughness, height, and a preview on a sphere and a cube. | `<name>_albedo.png`, `_normal.png`, `_roughness.png`, `_height.png`, `_preview.png` |
+
+### Publishing, teaching and data: ebook, magazine, worksheet, chart
+
+Free, on the CPU. Body text is set in Noto Serif or Sans Thai (`FONT=brand` for the kit's font); Thai lines break between words, and nothing is cut: long text takes more pages.
+
+| Command | What it does | Output |
+|---|---|---|
+| `prod ai ebook <project> [SIZE=A5] [FONT=serif] [PT=11]` | A book from `book.md` (or the only `.md`): `title:`, `subtitle:`, `author:`, `publisher:`, `isbn:`, `lang:` at the top, then `#` chapters, `##` headings, paragraphs, `-` lists, `>` quotes, `![caption](picture.jpg)` and `---` for a new page. A pushed `cover.jpg` is the cover; otherwise one is drawn in the brand colour. | `<name>.epub` (EPUB 3 with a table of contents), `<name>_A5.pdf` (print: title page, chapters on right-hand pages, page numbers, running heads), `<name>_cover.jpg` (1600 x 2560), `ebook.txt` |
+| `prod ai magazine <project> [COLUMNS=2] [PT=9.5]` | A magazine from `magazine.md`: `title:` and `issue:`, then each article as `# title`, its first paragraph as the lead, text, `##`, `>` and pictures. The cover is a pushed `cover.jpg` or the first picture, with the masthead and up to four cover lines. | `magazine.pdf` (A4, even page count), `print/` (CMYK, bleed, proof), `magazine.jpg` |
+| `prod ai worksheet <project>` | A worksheet from `worksheet.txt`: `title:`, `subject:`, `level:`, `name: 1` (name, class, date line), `note:`, `section:`, and questions `q:` (short), `long:`, `mc: question \| a; *b; c`, `tf: statement \| T`, `fill: ... [answer] ...`, `match: left = right` (lines in a row form a set, the right side shuffled), `pic: file.jpg \| question \| answer`. | `worksheet.pdf`, `worksheet_key.pdf` (answers in red), `worksheet.png` |
+| `prod ai chart <project> [ASPECT=1:1] [THEME=light]` | A chart from each `.csv` (header row; labels, then one column per series). `<name>.txt` sets `type:` (bar, hbar, stacked, line, area, pie, donut; otherwise dates make a line, shares of 100 a pie, the rest bars), `title:`, `unit:`, `source:`, `note:`. Long category names switch to a bar list. `kpi.txt` (`label \| value \| change`) adds number tiles to the dashboard. | `<name>.png`, `<name>.svg`, `dashboard.html` (every chart, phone and desktop), `chart.txt` |
+
+### Web, UI/UX, interactive and AR: tokens, wireframe, prototype, htmlad, story, arview
+
+Free, on the CPU. Pictures of pages come from the headless Chromium on WSL (Playwright's copy); without it the pages are still made.
+
+| Command | What it does | Output |
+|---|---|---|
+| `prod ai tokens <project>` | Design tokens from the brand kit (or `tokens.txt`: `primary:`, `secondary:`, `font:`, `heading:`, `radius:`, `base:`): colour scales 50-900 with the brand colour at 500, neutral and status colours, a type scale, spacing, radius, shadows, a dark theme whose accent reads at 4.5:1. | `tokens.json` (W3C design tokens), `tokens.css`, `tailwind.tokens.js`, `styleguide.html` (+ `.png`, contrast for each colour) |
+| `prod ai wireframe <project>` | Grey wireframes from `wireframe.txt`: `# Screen`, then one component a line (`nav:`, `hero:`, `title:`, `text:`, `image:`, `cards:`, `list:`, `form:`, `button:`, `tabs:`, `search:`, `table:`, `footer:`, `note:`); `label -> Screen` is a link. Links to missing screens stop it. | `prototype.html` (click through), `<screen>_phone.png`, `<screen>_desktop.png`, `flow.txt` |
+| `prod ai prototype <project>` | A clickable prototype from finished screen pictures (name order; the first is the start) and `flow.txt`: `home.png 10,80,90,92 -> cart.png` (a box in % of the picture). | `prototype/index.html`, `prototype.zip` |
+| `prod ai htmlad <project> TITLE='..' [PRICE=] [CTA=] [URL=] [SIZES=]` | HTML5 banner ads from a product picture in 300x250, 336x280, 728x90, 970x250, 160x600, 300x600, 320x50, 320x100, 468x60: animated, `clickTag` for Google Ads, the words shrunk to fit (it stops if they cannot), each zip under 150 KB. | `<product>_<size>.zip`, `<product>_<size>.png` (backup), `<product>_ads.html`, `<product>_htmlad.txt` (one set per pushed product) |
+| `prod ai story <project>` | An interactive story from `story.txt`: `title:`, `# passage`, text, `![](picture.jpg)`, `[[choice -> passage]]`. The first passage starts it; one with no choices is an ending. | `story.html` (one file, offline), `story.twee` (Twine), `story_map.txt` |
+| `prod ai arview <project> [TITLE=] [TEXT=] [LINK='https://..\|Buy']` | A web page per 3D model: it turns in the browser and opens in AR on Android and iPhone (model-viewer 3.5, a USDZ made here, a poster render). | `ar/<name>/` (`index.html`, `model.glb`, `model.usdz`, `poster.jpg`), `ar.zip`, `arview.txt` |
+
+### Illustration, comics and architecture: charsheet, comicpage, floorplan
+
+Free, on the CPU.
+
+| Command | What it does | Output |
+|---|---|---|
+| `prod ai charsheet <project>` | A character reference sheet (A3 landscape). Pictures named `front`, `three-quarter` (or `34`), `side` and `back` stand on one floor at one scale, with height lines. Any other pictures (expressions, poses, props, up to 10) go in a row below. The palette is taken from the views. `character.txt` sets `name:`, `height:` and notes, one a line. A plain background is cut out. | `<name>_sheet.png`, `<name>_sheet.pdf`, `palette.txt` |
+| `prod ai comicpage <project> [SIZE=B5] [GUTTER=4] [LETTERS=1] [RTL=0]` | Printed comic or manga pages from the panels and the webtoon script, with `page:` lines (`page: 1 2 2` sets the panels in each row; otherwise a layout is picked for 1-9 panels). Panels are cropped to fill their frame. Thai bubbles are the same size in every panel. `RTL=1` reads right to left. | `<name>_p01.png` ..., `<name>.pdf`, `print/` (CMYK with bleed, proof), `<name>.jpg` |
+| `prod ai floorplan <project> [GAP=5]` | A presentable floor plan from a plan picture and `rooms.txt` (`ห้องนอน 1 \| 30,40 \| 12 ตร.ม.`: a point inside each room, in % of the plan). Each room is coloured by its kind and labelled at its roomiest point. `title:`, `north:` (degrees), and `metre:` (pixels in a metre) or `scale: 1:100` with `DPI=` add a title, a north arrow and a scale bar. A colour that leaks through a doorway stops the tool and names the room (raise `GAP`). | `floorplan.png`, `floorplan.pdf`, `rooms.csv` |
+
+### Many versions from a sheet: feed
+
+`prod ai feed <project> [ADS=1]` makes one design in many versions from a pushed `feed.csv`, one row per version: `id,image,title,sub,price,cta,info,size,style,accent,url` (only `image` and `title` are needed; `size` joins layout sizes with `+`, e.g. `post+story`; an empty cell takes the job's own setting). Use it for many products, languages, prices or headlines at once. Every row is checked before work starts; a row that cannot be made stops only itself. `ADS=1` also makes each row's HTML5 display ads (`url` is the clickTag).
+
+Output: `<id>_<size>.jpg` (print files for paper sizes), `<id>_ads/`, `feed_sheet.jpg` (every version, labelled) and `feed_report.csv` (ok, WARN when a headline was shrunk to fit, or FAILED with why).
+
+### Menus: a restaurant or cafe menu for print and for posting
+
+`prod push baansuan menu.txt dish1.jpg dish2.jpg`, then `prod ai menu baansuan`:
+
+```
+# ร้านอาหารบ้านสวน
+## เปิดทุกวัน 10:00–21:00 · โทร 053-123-456
+section ของทานเล่น
+- ปีกไก่ทอดน้ำปลา | 89 | ทอดกรอบ เสิร์ฟพร้อมน้ำจิ้มแจ่ว ★
+- เฟรนช์ฟรายส์ | 59
+section จานหลัก
+- ข้าวผัดปู | 129 | ปูก้อนเต็มคำ
+- ต้มยำกุ้งน้ำข้น | 159-199
+note: ราคารวม VAT แล้ว · สั่งกลับบ้านได้ทุกเมนู
+```
+
+- **The menu file:**
+  - `#` is the restaurant and `##` the line under it (hours, phone).
+  - `section` starts a heading.
+  - Each dish is `- name | price | description`. The price is written as you like (`89`, `159-199`). A `★` marks a recommended dish, shown in the accent colour.
+  - `note:` lines are the small print at the bottom.
+- **Pictures:** up to three pushed pictures sit in a band on top (two on the posts).
+- **The page:** dishes have a dotted leader to a right-aligned price. Sections are split into columns of about equal height (`COLUMNS=auto` uses 2 on A4 when there are more than 10 dishes). A long menu runs to more pages, and a single section taller than a page stops with a message.
+- **Output:**
+  - `menu_a4_01.png` …: A4 with 3 mm bleed at 300 dpi, the words inside an 8 mm safe margin.
+  - prod print's CMYK `menu_a4_01_print.pdf` and `.tif`, `_proof.jpg` and `print.txt`.
+  - `menu_post_01_4x5.jpg` … and `menu_story_01_9x16.jpg` … to post (`prod post --carousel` takes the 4:5 pages).
+- **Look:** `THEME=light` (cream paper) or `dark`, and `ACCENT`. The brand kit gives the colour and font.
+- **Cost:** free, on the CPU, a few seconds.
+
+### Infographics: numbers, steps and a chart from a short outline
+
+`prod push facts coffee.txt`, then `prod ai infographic facts`. Each pushed `.txt` whose first
+line is a title (`# ...`) becomes one infographic; other tools' files (`order.txt`, `mograph.txt` ...)
+are left alone. The blocks go one under another in the order written:
+
+```
+# 5 เรื่องที่ควรรู้ก่อนดื่มกาแฟ
+## ข้อมูลจากร้านกาแฟลมเย็น
+stat 80% | ลูกค้าสั่งแก้วที่สองภายในสัปดาห์
+stat 2 แก้ว | ต่อวัน กำลังดี
+step ตื่นนอน | ดื่มน้ำเปล่าก่อน 1 แก้ว
+step สาย ๆ | กาแฟแก้วแรกหลังอาหารเช้า
+bar ยอดขายต่อเดือน (แก้ว) | ม.ค. 1,200 | ก.พ. 1,500 | มี.ค. 1,800
+check ไม่ดื่มหลังบ่าย 3 โมง
+source: ข้อมูลสมมติเพื่อแสดงตัวอย่าง
+```
+
+- **The blocks:**
+  - `#` is the title and `##` the line under it.
+  - `stat`: a big number with its label, two or three side by side in cards. The numbers share one size, the biggest at which the longest fits.
+  - `step`: numbered circles joined by a line.
+  - `bar`: a bar chart, its title then `label number` pairs (`1,200` works).
+  - `check`: points with ticks.
+  - `text`: a short paragraph.
+  - `source:`: small at the bottom, with the brand logo.
+- **Fitting:** the type is the biggest that fits the page (up to 140% on a tall page). No text is ever cut off: an outline too long for one page stops and says so.
+- **Settings:** `ASPECT=4:5`, `9:16`, `1:1` or `A4` (300 dpi, and a PDF), `THEME=light` or `dark`, and `ACCENT`. The brand kit gives the colour, font and logo.
+- **Output:** `<name>.png` and `<name>.jpg`, plus `<name>.pdf` for A4.
+- **Cost:** free, on the CPU, under a second.
+
+### Business cards: front and back, ready for the print shop
+
+`prod push cards namecard.txt`, then `prod ai namecard cards`. One card per person, people
+split by a line `---`; `company` and `tagline` go on the front, and a later card that leaves
+them out takes the first card's:
+
+```
+company: ร้านกาแฟลมเย็น
+tagline: กาแฟคั่วเองทุกวัน
+name: สมชาย ใจดี
+role: ผู้จัดการร้าน
+phone: 081-234-5678
+email: somchai@lomyen.co
+line: @lomyen
+web: lomyen.co
+address: 12 ถนนนิมมานเหมินท์ เชียงใหม่
+---
+name: สมหญิง ใจงาม
+role: บาริสต้า
+phone: 089-876-5432
+```
+
+- **The card:** 90x55 mm (the Thai size; `SIZE=card-eu` for 85x55), drawn at 300 dpi with 3 mm bleed.
+  - Every word sits inside the 5 mm safe area that prod print's proof draws.
+  - Long lines shrink to fit.
+  - A card with too many contact lines stops with the person's name.
+- **`STYLE=color`:** the logo on the brand colour in front, and a white back with a colour edge.
+- **`STYLE=white`:** both sides white, with a colour band.
+- **The logo:** a logo that would vanish on its side (a white logo on the white back) is drawn in one colour instead.
+- **Colour and font:** the brand kit gives the logo, colour and font. `ACCENT` overrides the colour.
+- **Output:**
+  - `cardNN_front.png` and `cardNN_back.png` (with bleed).
+  - The print-shop files from prod print: `cardNN_front_print.pdf` and `.tif` (CMYK, crop marks), `_proof.jpg`, and `print.txt` with a line to send the shop.
+  - `namecards.jpg`: every card as cut.
+- **Cost:** free, on the CPU, a second a card.
+
+### Stickers: a LINE sticker pack from character pictures
+
+`prod push cat 01.png 02.png ... stickers.txt`, then `prod ai sticker cat`. Push one picture
+per sticker: your drawings, or pictures from `prod gen`, `prod sketch` or a `prod lora` of
+the character. `stickers.txt` gives the stickers that should say something their words:
+
+```
+01.png: สวัสดี
+02.png: ขอบคุณนะ
+03.png: โอเค!
+```
+
+- **Each picture:**
+  - It is cut out with BiRefNet (MIT). A picture that is already transparent keeps its own edges; `CUT=0` never cuts, `CUT=1` always does.
+  - It gets a white die-cut edge (`OUTLINE=8`, `0` for none) and its words in big letters with a white edge (`TEXT=bottom` or `top`, `FONT=mali`, `INK=#3A2E2A`).
+  - It is drawn at 900 px and made small last, so the edges and letters stay clean.
+- **Output:**
+  - `line/01.png` …: at most 370x320, even sizes, 10 px clear around, transparent, under 1 MB.
+  - `line/main.png` (240x240) and `line/tab.png` (96x74), from the first sticker.
+  - `line_stickers.zip`: everything LINE Creators Market takes in one upload. A LINE set has 8, 16, 24, 32 or 40 stickers, and the run says how many more a set needs.
+  - `telegram/` (512 px on the long side) and `whatsapp/` (512x512 WebP under 100 KB, with `tray.png`). A WhatsApp pack holds 3 to 30, so a bigger set is split into packs of equal size (`whatsapp/pack1/`, `pack2/`).
+  - `stickers_sheet.jpg`: every sticker on a chat-blue background, to check the edges.
+- **Selling:** LINE checks every set by hand. Use only characters you made, and check a `prod gen` character with `prod rights` first.
+
+### Webtoon: an episode strip with Thai speech bubbles
+
+`prod push ep1 01.png 02.png 03.png ep01.txt`, then `prod ai webtoon ep1`. The panels can
+be your own drawings, or pictures from `prod gen` or `prod sketch` (a `prod lora` keeps a
+character the same from panel to panel). The script names each panel's picture, then
+what goes on it:
+
+```
+# ตอนที่ 1 · วันแรกที่ร้าน
+01.png
+box: เช้าวันจันทร์ ที่ร้านกาแฟเล็ก ๆ
+say tl: มีใครอยู่ไหมคะ
+think br: ร้านนี้หอมจัง
+---
+02.png
+shout t: ลูกค้ามาแล้ว!
+sfx c: ติ๊ง!
+```
+
+- **The script:**
+  - A line that names a pushed picture starts a panel. `# ...` is the episode title, shown as a title card on top.
+  - `---` leaves a longer gap, for a new scene.
+  - The kinds are `say` (a round bubble with a tail into the panel), `think` (little circles), `shout` (spiky), `box` (a narration box) and `sfx` (big lettering on the art).
+  - Places are `tl`, `t`, `tr`, `l`, `c`, `r`, `bl`, `b` and `br`. A bubble that would cover one placed before moves below it (or above it when there is no room).
+- **Settings:**
+  - `FONT=mali` (rounded, comic), `itim` (hand-lettered), `sarabun` or `kanit`, or a pushed `.ttf`.
+  - `SIZE=1` for the letter size, `GUTTER=120` for the white between panels, `WIDTH=800`.
+  - `ACCENT` for the sound-effect colour.
+- **Output (per script):**
+  - `<name>_strip.png`: the whole strip.
+  - `<name>_001.jpg` ...: equal pieces of at most 800x1280 and 2 MB, as Webtoon Canvas takes them.
+  - `<name>_thumb.jpg`: 1080x1080 from the first panel, without its bubbles.
+  - `<name>.html`: read it on a phone, scrolling down.
+- **Cost:** free, on the CPU, and an episode takes seconds.
+
+### Slides: a deck from a short outline
+
+`prod push pitch plan.md team.jpg`, then `prod ai slides pitch`. Each pushed `.md`
+file becomes one deck. Slides are split by a line `---`, and what a slide holds sets
+its layout:
+
+```
+# แผนการตลาดไตรมาส 1
+## ร้านเซรั่มโกลว์ · มกราคม 2027
+Note: ทักทาย แนะนำทีม
+
+---
+## สิ่งที่เราจะทำ
+- ทำคอนเทนต์วิดีโอสั้น 12 ชิ้นต่อเดือน
+- ยิงโฆษณาไปที่ลูกค้าเดิม
+![](team.jpg)
+
+---
+## 50%
+ลูกค้ากลับมาซื้อซ้ำภายใน 60 วัน
+
+---
+> ใช้แล้วผิวใสขึ้นจริง ส่งไวมาก
+คุณเอ, ลูกค้าจากกรุงเทพฯ
+```
+
+**The layouts**
+
+| What the slide holds | Layout |
+|---|---|
+| `#` | A cover: the title big and the line under it smaller. A picture on the cover fills it, darkened. |
+| `##` with points (`-`, `*`, `1.`) or text | Points, with an accent dot each. With a picture as well, the points sit on the left and the picture on the right (on top on a tall slide). |
+| `##` that is a number (`50%`, `1,200+`, `฿99`), with a line under it | The number big, in the accent colour. |
+| `>` | A quote, with the next line as who said it. |
+| `##` with a picture alone | The picture fills the slide, with the heading on a dark fade. |
+| `##` alone | A section slide. |
+
+- `Note: ...` goes into the speaker notes. Pictures are named as pushed.
+- **Look:**
+  - `ASPECT=16:9`, `4:3`, `1:1` or `4:5`. The last two make square or 4:5 slides for an Instagram carousel (`prod post --carousel`).
+  - `THEME=light` or `dark`, and `ACCENT=#2F6BFF`.
+  - `NUMBERS=0` drops the page numbers.
+  - The brand kit gives the font, colour and logo.
+- **Output:**
+  - `<name>.pptx`: every word, bar and picture is its own object, editable in PowerPoint, Keynote and Google Slides. The text is in the brand font, Kanit for Thai. The computer that opens it needs that font installed (Kanit is free on Google Fonts).
+  - `<name>.pdf` and `<name>_01_16x9.jpg` ...: drawn here, so they look the same everywhere. The
+    pictures are named by their shape, so `_1x1` and `_4x5` slides go straight to `prod post --carousel`.
+  - `<name>_sheet.jpg`: every slide on one sheet.
+- **Cost:** free, on the CPU, and a deck takes seconds.
+
+### Motion graphics: moving text, a price, a button and the logo
+
+`prod push sale mograph.txt [footage...]`, then `prod ai mograph sale`. Each line of
+`mograph.txt` is one scene; the scenes play one after another:
+
+```
+3    title   ลดราคาใหญ่ | ทุกชิ้นในร้าน
+2.5  words   สด ใหม่ ทุกวัน
+2.5  number  50% | ส่วนลดสูงสุด
+3    price   390.- | 590.-
+3    lower   คุณเอ | เจ้าของร้าน
+3    cta     สั่งเลย | LINE @shop
+2.5  logo    ร้านของเรา
+```
+
+- A line is `[seconds] KIND text`, parts split by `|`. Leave out the seconds and the
+  scene gets a length that fits its kind. `@top`, `@middle` or `@bottom` at the end
+  moves a scene, and `#` starts a comment.
+- **What each kind does:**
+  - `title`: the headline rises in line by line under a bar that grows.
+  - `words`: the words pop in one by one (split by `|`, else by spaces).
+  - `number`: a number counts up inside a ring that draws itself. `50%`, `1,200+` and
+    `฿99.50` all keep their shape.
+  - `price`: the old price (the second part) is struck through, then the new one
+    springs in on a badge.
+  - `lower`: a name and a role slide in at the bottom left.
+  - `cta`: a button grows, then gently pulses.
+  - `logo`: the brand logo springs in with a light sweeping across it. With no logo,
+    its words are shown big.
+- **Without a script:** `TITLE='headline|sub'`, `PRICE='new|old'` and `CTA='button|line'`
+  make the scenes, followed by the logo when the brand kit has one.
+- **The background:**
+  - With nothing else pushed, you get one `mograph.mp4` on a dark gradient made from
+    the accent colour. `BG=#101820` gives a plain colour.
+  - Each pushed picture (slow zoom) or video gets its own `<name>_mograph.mp4`, dimmed by
+    `DIM=0.35`. A video keeps its sound, and holds its last frame when it is shorter than
+    the scenes. A longer video keeps its whole length, and the graphics end first.
+- **Look:** the brand kit gives the font, the accent colour and the logo (`BRAND=`); Thai
+  falls back to Kanit. `ACCENT=#FFC83D` and `INK=#FFFFFF` override the colours.
+  `ASPECT=9:16`, `1:1`, `4:5` or `16:9`, and `FPS=30`. `AT=top` puts every scene in
+  the top part, so a product in the middle of the picture stays in view (a line's own
+  `@` wins; a lower third stays low). On footage the smaller lines are in the text colour.
+- **`mograph_alpha.mov`:** the graphics alone with transparency (ProRes 4444), to lay
+  over your own footage in Final Cut Pro (`ALPHA=0`: not made).
+- **`mograph_check.jpg`:** one frame of each scene.
+- **Cost:** free, on the CPU. 20 s at 9:16 takes about 25 s.
+
+### Phone-screen pop-ups over video (digital / iOS core)
+
+`prod push day day.mp4 day_ui.txt`, then `prod ai uipop day`: `day_ui.mp4` with
+cards that look like a phone's own screen sliding in over the video at the
+times in `day_ui.txt` (or `ui.txt` for every video of the project), and
+`day_check.jpg`, the frame in the middle of each card (up to 6):
+
+```
+0.5-3   notify   ปฏิทิน | ประชุมทีม 10:30 น.
+3-6     popup    AirDrop | ELLA อยากแชร์ "a day in the life" | ปฏิเสธ | ยอมรับ
+6-9     select   วันนี้ทำคอนเทนต์ครบ 3 ชิ้นแล้ว
+9-12    folder   งานวันนี้
+```
+
+- One card a line: `START-END KIND text`, times in seconds or m:ss, parts
+  split by `|`. `notify` (title | message) comes in at the top, `popup`
+  (title | message | left | right button) and `select` (the copy menu over
+  highlighted text on a note card) in the middle, `folder` (name) at the
+  bottom left; `@top`, `@middle` or `@bottom` at the end of a line moves it.
+  `#` starts a comment.
+- Without a file, `TEXT='..'` (and `TITLE='..'`) shows one notification.
+- `THEME=dark` for dark cards, `ACCENT=#FF2D55` for the buttons, selection
+  and app tile, `SCALE=1.2` for bigger cards. Text is in the brand font
+  (`BRAND=`), Thai in Kanit.
+- Each kind moves its own way (`MOTION=lively`, the default): a notification
+  drops in from above the top edge on a spring and goes back up; a pop-up
+  springs up from small, a pointer comes in from the corner and clicks its
+  right button (the button darkens), then the pop-up shrinks away (the pointer
+  needs a card of 1.6 s or more); the copy menu rises in and the highlight
+  sweeps across the text; a folder drops in and bounces. The moves shrink to
+  fit a short card. `MOTION=soft` is a short fade and small slide for every card.
+- The cards are drawn here (no real app icons or Apple artwork). Free, on
+  the CPU, a few seconds a video (frames are drawn only while something
+  moves); it does not wait for the GPU.
 
 ### Short clips from a long video
 
@@ -1819,6 +2375,53 @@ prod ai lineart fox LINES=bold                       # thicker strokes, for colo
   `<name>_lineart.png` (black on white) and `<name>_lineart_clear.png` (black
   lines on transparent, to colour in Procreate, Pixelmator Pro or Krita).
 
+### Comics and manga into Thai (manga)
+
+```bash
+prod push book1 ~/Downloads/book1.cbz                # or the pages: 001.jpg, 002.jpg ...
+prod ai manga book1                                  # read, translate, set the Thai in the bubbles
+prod pull book1/manga                                # book1_th.cbz, reader.html, the pages
+# fix a line: edit the Thai after the last " | " in manga.txt, then
+prod push book1 ~/Production/<date>/book1/manga/manga.txt && prod ai manga book1
+```
+
+- Three steps, all offline and free on the GPU: Qwen3-VL-4B (Apache-2.0, 4-bit,
+  pinned) finds every piece of text on a page and reads it; a whole page is
+  translated at a time, English by Typhoon Translate 1.5 (SCB 10X, made for
+  English <-> Thai; `LLM=qwen` to skip it), other languages by Qwen3-4B; then
+  the bubble round each piece is found, every letter in it is wiped (filled in
+  from the bubble's own paper, so a tinted bubble stays smooth; text on the art
+  is filled in from the art), and the Thai is set following the bubble's round
+  shape, broken between words (PyThaiNLP), one letter size for the whole page.
+- `FONT=sarabun` (default, the easiest to read), `mali` (rounded, a comic feel),
+  `itim` (hand-lettered, narrow) or `kanit`; SIL OFL fonts from google/fonts at a
+  pinned commit, fetched by `ai-setup` into `~/.local/share/prod/fonts`; or a
+  `.ttf` pushed into the project. `FROM=auto|ja|en|zh|ko` (the reading order for
+  the model: right to left for Japanese), `SFX=1` also translates sound effects
+  drawn on the art (default: left as drawn), `MINSIZE=14`, `VL=2b|4b|8b` (2b is
+  quicker but misses more; 8b reads better but is slow on the 6 GB card),
+  `ONLY='<glob>'`. At most 300 pages a job; about 15 seconds a page.
+- Works best on closed bubbles (white or tinted paper with an outline, as most
+  comics and manga have). A see-through bubble over something as light (a
+  window, a sky) is treated as text on the art: its letters are wiped and the
+  Thai gets a white edge.
+- Output: `<name>_th.<ext>` per page, `<project>_th.cbz` (any comic reader app),
+  `reader.html` (the pages one under another in a browser) and `manga.txt`
+  (page, box, original, Thai). A `manga.txt` in the project means a fixed
+  translation: it is set as written and no model runs. An empty Thai keeps
+  that piece as it was.
+- `prod fetch <project> <first-page-url>` saves a web comic's pages into the
+  project by following its "next" links: the picture inside an element whose
+  id or class says "comic" (else the largest), as `0001.jpg` ..., until there is
+  no next page or `MAX=300`. It keeps to the site's robots.txt, waits `DELAY=2`
+  seconds a page, and carries on where it stopped (`fetch.txt`). `MATCH=` picks
+  pictures whose address contains the text, `NEXT=` names an odd next link.
+  Only for comics you may read and keep (the author's own site, your purchases).
+- `prod ai manga` reads only the pages in the project. Keep it to legal adult content
+  for your own reading (no minors, ever), and do not share the translated pages.
+  The job's files go to the private `art-renders` bucket like every job; do not
+  `prod share` them.
+
 ### 2D animation from drawings
 
 ```bash
@@ -2523,6 +3126,15 @@ prod post stats                                         # views and likes, last 
 - Files: Instagram 9:16 video as a Reel, else 4:5 or 1:1 image; Facebook 16:9
   video (else 4:5, 1:1, 9:16), 4:5 image; YouTube video only, 9:16 as a Short
   when at most 3 minutes, else 16:9; TikTok 9:16 video only.
+- `--carousel a,b,c` makes one post of several sources of the job, in that
+  order (`all`: every source by name; 2 to 10), from their 4:5 or 1:1 files:
+  on Instagram a carousel (videos allowed), on the Facebook Page one post of
+  the photos (pictures only). The caption and `--posttext` text are the first
+  source's. `prod factory graphic` makes the sources: `--carousel all`.
+- `--story` posts the 9:16 file (a picture, or a video up to 60 s) as an
+  Instagram Story (a Business account only, through the API), which takes no
+  caption; the feed shape check does not apply
+  to it. `prod factory ad` and `graphic` make these stories.
 - Instagram and Facebook fetch the file from R2 through a link valid for 3
   hours, so the job must be in R2 (every job is, unless it failed to upload);
   YouTube and TikTok get the file uploaded from WSL (TikTok in 32 MB parts).
@@ -2536,7 +3148,8 @@ prod post stats                                         # views and likes, last 
   YouTube title. The source name must match (`promo` for `promo_9x16.mp4`),
   unless the posttext job holds only one.
 - Checked before anything is sent: caption length (Instagram and TikTok 2200,
-  YouTube 5000, Facebook 60000), at most 30 hashtags on Instagram, the YouTube
+  YouTube 5000, Facebook 60000), at most 5 hashtags on Instagram (its limit since
+  December 2025), the YouTube
   title, a file each platform can use, the time, and each file against its
   platform's limits (`prod qc`, below).
 - Each platform is tried once and on its own: one failing does not stop the
@@ -2548,6 +3161,72 @@ prod post stats                                         # views and likes, last 
   (every minute) sends what is due and alerts the phone (`📣` with the link,
   `⚠️` with the error). `prod post cancel <id>` drops the parts not sent yet;
   a published post is deleted in the app.
+
+### Making things from an AI (prod-mcp)
+
+The same MCP server (`wsl/prod-mcp`, registered as in the next section) lets an AI start jobs,
+follow them and look at what came out:
+
+| Tool | What it does |
+|---|---|
+| `prod_run` | Starts one tool or factory as a job: `project`, `tool` or `factory`, `prompt`, `settings` (KEY to value), `files` (text files to write first), `use` (files that finished jobs made), `inputs`, `name`, `when` (`first`, `night`, `HH:MM`). Returns the job name |
+| `prod_status` | The queue and the 10 latest jobs; with `job`, its state and the end of its log |
+| `prod_result` | A job's files, score and licence warnings; with `file`, a text file, or a small preview of a picture or of a video's last second |
+| `prod_cancel` | Stops a job that waits or runs |
+| `prod_qa` | `prod qa`: the checks before delivery and the verdict |
+| `prod_deliver` | `prod deliver` without `--force`: packs a zip on WSL; nothing is sent |
+
+- It runs the Mac's own `prod` command, which `prod-install` keeps on WSL as
+  `~/.local/share/prod/mac-prod`, so a job starts with the same checks as from the terminal.
+- It never spends money: the paid tools (`i2v`, `lipsync`, `talk`, `prod ai sfx`, `prod ai lora`)
+  and `CLOUD` settings are refused, and every job gets `CLOUD_MAX=0.0001`, which stops
+  any fal.ai call. `sfx` and `lora` here are the free ones on the GPU.
+- `prod run` (own scripts), `fetch`, `voice`, sharing with a client and deleting stay in a terminal.
+- The owner's own pictures, video and sound are still pushed with `prod push`; only text goes through
+  `files`. What another job made goes in with `use` (`[{"job": "cafe/gen", "file": "cup.png"}]`);
+  it never replaces another file of that name: `as` gives it a new one. `prod rights` and the
+  delivery note then name what that file was made with too (`~/.local/state/prod/used.jsonl`). A
+  text file that is replaced is kept in `~/.local/state/prod/mcp-replaced/<project>/`.
+
+### One page for posts, ads, sales and results (`prod studio`)
+
+```bash
+prod studio          # on the Mac: opens the page; Ctrl-C (or 2 hours unused) stops it
+```
+
+`wsl/prod-studio` serves a page (Thai) on WSL's 127.0.0.1:8768, reached through SSH at
+`http://studio.localhost:8768` (its own name, so its cookie is not sent to other local servers).
+The key in the opening link works once:
+
+- **Overview**: 7, 30 or 90 days: sales, ad spend, sales per baht of ads, views and
+  engagement, a chart, a table per channel, and the best posts.
+- **Posts**: pick a job with files in a post's shape (`prod social` makes them), write the text, choose platforms and a time. It runs
+  the same checks as `prod post`, shows the plan, and sends only after the confirm page.
+  Everything goes through `prod-post.timer`, so closing the page never cuts an upload. A queued
+  post fails instead of going out when another account was connected in the meantime.
+  Below it: what is on each account, also posts made in the apps.
+- **Ads**: every Meta campaign (Facebook + Instagram) with spend, views and clicks, a pause
+  button, and a boost of a Page post (people in Thailand, chosen ages, for engagement).
+  A boost is made **off**; a second page names the total before it starts. No boost may cost
+  more than `PROD_ADS_MAX` baht (default 1000), only boosts made here can be started here, and
+  one whose budget or ad sets were changed in Ads Manager is refused. TikTok, Google, LINE, Shopee and
+  other ads are typed in or pasted as CSV (`date,platform,campaign,spend,impressions,clicks`).
+- **Sales**: income from the CRM ledger; mark which channel a sale came from and whether an ad
+  brought it. A new sale is written to the ledger, which stays the only record of money, after a
+  confirm page that warns of the same amount on the same day.
+
+Connecting ads: press the button on the Ads page. It uses the app in `meta.env`, which needs the
+Marketing API product; its return address is `http://localhost:8768/callback/ads` (allowed by
+itself while the app is in development mode). The sign-in lasts about 60 days. An app that uses
+Facebook Login for Business takes `META_ADS_CONFIG_ID=<id>` in `meta.env`. When Meta says the
+beneficiary or payer is missing (Thailand), put the verified identity's number under the Ads
+page's advertiser settings.
+
+Facebook lists posts made in the app only with the `pages_read_user_content` permission; without
+it the page shows the ones sent by `prod post`. Numbers are read every 6 hours by
+`prod-studio-sync.timer` (`systemctl --user enable --now prod-studio-sync.timer`, once) and by
+the page's button, and kept in `~/.local/state/prod/studio.db`; TikTok gives its 100 newest
+videos, the others 50. Tests: `python3 operations/production/wsl/prod_studio_test.py`.
 
 ### Posting from any Claude session (prod-mcp)
 
@@ -2701,6 +3380,14 @@ What each file is scored on (each part 0-5):
   every other kind of work (code, leads): the ai-stack timer
   `ai-stack-work-score` reads `prod score report --json` (media jobs and the
   week's posts). `prod score report --notify` still sends this report alone.
+- When nothing went out through `prod post` for 7 days or more (or ever), the
+  report says how long, and names up to 3 jobs no post has used yet that
+  `prod post` can send as they are (`name_9x16.mp4`, `name_4x5.jpg` ... on
+  WSL: prod social and autoedit jobs): AI score 75 or more, files made in the
+  last 30 days, the best version of each shot, test runs left out. A post
+  cancelled or failed everywhere does not count as used. Each comes with its
+  `prod post <project/shot/vNNN> --caption ...` (a plan only until `--yes`; the plan says when `--file` or `--to` is needed). The same data
+  is `posting` in `prod score report --json` (null while posting is regular).
   A machine set up before 2026-12-11 still has the old separate send: stop it
   once with `systemctl --user disable --now prod-score.timer && rm
   ~/.config/systemd/user/prod-score.{service,timer}`.
@@ -2933,6 +3620,186 @@ the CUDA libraries `prod-ai` sets. Each check prints ok or FAIL with its
 time; a failure keeps the folder with a `<name>.log` per tool. The tools
 that load big models are left out (minutes each). `ONLY=grade,qc` runs some
 checks, `KEEP=1` keeps the folder. The first time, or by hand, from this folder:
+
+### Your own recipes
+
+A factory of your own needs no code: write it as a recipe file and add it from
+the Mac with `prod recipe add shop-square.yaml`. It is checked on WSL (every
+tool must be a prod ai tool, a main step must say what it makes, a side step
+what it keeps), kept in `~/art/recipes/`, listed by `prod factory list` as
+"your recipe", and run like the built-in ones: `prod factory shop-square shop
+TITLE='..'`. The keys are those of the built-in factories in `prod_factory.py`:
+
+```yaml
+media: image                     # video, audio, image (or two, comma-separated)
+does: square shop pictures with the headline
+takes: product photos; TITLE (and PRICE, CTA)
+requires:
+  layout.TITLE: TITLE='the headline'   # stop before any work without it
+steps:
+  - tool: grade                  # any prod ai tool
+    makes: "{s}_graded.*"        # what it makes for the file {s}
+    optional: true               # makes nothing: the file goes on as it was
+    least: 2                     # left out with fewer files
+    env: {MATCH: first}          # its defaults; KEY=.. and GRADE_KEY=.. win
+  - tool: layout
+    makes: "{s}_*.*"
+    env: {SIZE: "square,story", ACCENT: first}
+  - tool: posttext
+    side: true                   # runs, keeps its results, sends nothing on
+    keep: ["{s}_instagram.txt", "{s}_tiktok.txt"]
+    once: layout                 # once per picture layout made several of
+    env: {BRIEF: "{TITLE}. {PRICE}"}
+```
+
+Other keys: `refuse:` (a file or setting the recipe does not take, with why),
+`most:` (`{tool: product, key: COUNT, default: 2, limits: {motion: 20}}`),
+`print: true` (its PNG files are for a print shop), and per step `on: input`,
+`needs: [_ui.txt, ui.txt]`, `follows`, `carry`, `gather: true`, `share: false`.
+A recipe cannot take a built-in factory's name. `prod recipe rm <name>` takes
+it out.
+
+### What a job used that is not yours
+
+`prod rights shop/videoad` (a job, a shot's newest version, or a whole project)
+lists, for each job:
+
+- made with: the models its tools ran (a factory's steps too) and their licence,
+  as each tool's docs give it. A licence that may not allow commercial use is
+  marked `!`: today the Thai voice (the F5-TTS-THAI model card says CC-BY-4.0,
+  but it may be trained on from the F5-TTS weights, which are CC-BY-NC-4.0; its
+  maker has not said) and `prod model3d ENGINE=hunyuan` (not for use in the EU,
+  the UK or South Korea).
+  A file that `prod_run` took from another job (`use`) brings that job's models
+  along, noted when it was taken, so they stay after `prod clean`. A job does not
+  record which project files it read: the line names the file, and counts only
+  if the job used it.
+- music: the track and its source from the job's credits file.
+- confirm before it goes out: the pushed files (yours or the client's, with their
+  OK in writing), a copied voice (the speaker's consent), a `!` licence, a paid
+  cloud model's terms, a music track with no credits.
+
+It reads the job's settings and `factory.txt`; it is not legal advice. Keep its
+output with the client's job when the work is delivered.
+
+### A report for the client
+
+`prod report cafe` writes a report of the project `cafe` for the last 30 days
+(`--days 90`): one HTML page in Thai with its pictures inside, copied to
+`~/Production/reports/cafe/report-<date>.html`. Send it as it is, or open it in a
+browser and print it to PDF.
+
+- **The tiles:** jobs made, videos, pictures, the average quality score, posts published and the views about 48 hours after posting.
+- **The work made:** each job's newest version (the one delivered, with how many rounds it took), the kind of work in Thai, the date, how many videos, pictures and files, up to four pictures (a video's frame at 1 s), and its prod score. Check sheets, proofs and other helpers are left out.
+- **How the posts did:** every post of the project's jobs that `prod post` published, per platform, with the views and interactions at about 48 hours and the score against the account's usual posts (`prod post stats`).
+- **`--cost`** adds the internal cost (`prod cost`): power and paid cloud tools. Leave it out of a report for the client.
+- **Nothing is guessed.** A part with no data says so.
+
+### What the work costs
+
+`prod cost` adds up, per project (a client), what the jobs of the last 30 days
+cost (`--days 90`, a project name for one, `--json` for a sheet):
+
+```
+project                      jobs   hours    power         cloud    total
+shop                           12     3.1     3.5฿  $ 0.70    25฿    28.7฿
+cafe                            4     0.6~    0.3฿  $ 0.00     0฿     0.3฿
+```
+
+- time: `prod-run` writes a line to `~/.local/state/prod/runs.tsv` when a run
+  ends, done, failed or cancelled (a resumed job adds a line per run). A job
+  from before that, that started, has its time from its files and is marked `~`.
+- power: the hours times the whole machine's draw, 250 W on the GPU queue and
+  120 W for a job that skips it (`GPU=0`), at 4.5 baht a kWh.
+- cloud: `prod_cloud`'s `~/.local/state/prod/cloud.tsv`, a line per paid request
+  as it is sent (a cancelled job's too), at 36 baht a dollar.
+
+Both ledgers stay when a job's folder is cleaned away. A job counts for the
+project it was run for (`prod ai i2v shop preview` is shop's). These are
+estimates: idle power, the owner's time and the internet are not in them. Set
+your rates in `~/.config/prod/cost.json` on WSL, e.g. `{"kwh_thb": 4.2,
+"gpu_w": 280}` (keys `kwh_thb`, `gpu_w`, `cpu_w`, `usd_thb`), to match the bill.
+Put the cost of a job next to its price when quoting.
+
+### Projects, the audit log and the models
+
+`prod project` keeps each client job's record on WSL (`~/.local/state/prod/projects.json`):
+
+```
+prod project add acme --client "ร้าน ACME" --due 2027-01-31 --price 15000
+prod project set acme status=review          # brief, production, review, delivered, paid, cancelled
+prod project list                            # open ones, the nearest due first (LATE when past)
+prod project show acme                       # jobs, machine cost, price left over, shares, approvals, posts
+```
+
+Use the project's name as its jobs' first part (`prod run acme/poster ...`, `prod ai ... acme`), so
+`show` finds them and `prod cost` counts them.
+
+`prod audit [--days 30] [--kind K]` lists what was done that matters later, from
+`~/.local/state/prod/audit.jsonl`: `share` (a review link made), `approve` and `changes` (a
+reviewer's decision, seen by prod-comments), `post` and `unpost` (a part published or a
+scheduled one cancelled), `clean` (files deleted with `--yes`, how many and how much) and
+`project` (a project added or changed).
+
+`prod qa <job|project>` is the check before delivery, in three kinds, and one verdict (READY, NEEDS A
+LOOK, BLOCKED; exit 1 when blocked):
+
+- automated: every file against the platforms' rules (as `prod qc`; a print file and the picture it was
+  made from are not held to them, and another picture a platform would refuse is a WARN unless its
+  name says it is a post), the measured parts of its
+  `prod score` (sharpness, sound, format), the models whose licence needs checking (`prod rights`)
+- AI-assisted: the AI parts of its score (how it looks, framing, whether it follows the brief or
+  script) and their notes; "not scored yet" when `prod score` has not run
+- human: the client's decision on the review link (`prod share`, `prod comments`): approved,
+  changes asked, or waiting
+
+and it lists what to confirm before delivery (the files and voices are yours to use, the music).
+
+`prod deliver <job|project> [--client 'name']` makes the hand-over package and copies its zip to
+`~/Production/deliveries/` on the Mac:
+
+- `final/` holds what the client posts, prints or shows.
+- `source/` holds what they can edit: SVG, PPTX, DOCX, SRT/VTT, LUT, GLB/FBX/USDZ, Lottie and token JSON, Twine.
+- `LICENCES.txt` lists the models, fonts and music credits and what the client confirms.
+- `QA.txt` holds the `prod qa` result.
+- `README.txt` (Thai and English) says what each file is for.
+
+It stops when `prod qa` says BLOCKED (`--force` hands it over anyway, written in the audit log).
+
+`prod jobstats [--days 90]` gives machine minutes (median and slowest) and baht per run for each tool and
+factory. After a job, `prod project set <name> status=paid hours=3.5 kind=shortclips` records your own
+hours and the type of work, and `prod project stats` gives the median price, your hours, the machine
+cost and **baht per hour of your time** per type of work. Set your prices from that.
+
+`prod insights [--days 90]` groups the published posts' scores (`prod post`'s, 50 = your usual)
+by platform, day of the week, time of day and the tool that made them, and names the groups that
+did best and worst when each has 3 posts or more and they are 10 points apart.
+
+`prod models [--unused DAYS]` lists the models the tools use with their licences (! = check
+before paid work) and the space each model folder takes on WSL with when it was last used;
+`--unused 60` names the ones not used for 60 days (a tool downloads its model again when it
+needs it; nothing is deleted).
+
+### Benchmark: is the work still as good and as fast?
+
+`prod bench` runs the same made-up work every time (selftest's videos, logo,
+photo and click track, and two pictures for a series) through `layout`,
+`grade`, `screen`, `captions`, `beatcut`, `uipop`, `mockup` and the `graphic`
+and `demo` factories, scores each result with `prod score` (measured only; `AI=1`
+adds the AI parts on the GPU) and compares it with the last run of that case:
+
+```
+case                    time   (last)  score (last)  note
+layout             ok     3.1s    (3s)     74   (74)  2 file(s)
+factory-demo       ok    21.4s   (14s)     70   (71)  slower
+```
+
+`worse` means a score 5 or more below the last run, `slower` over 1.5 times as
+long (and 5 s more), `FAIL` an error or no file; it ends with exit 1 when a case
+failed or got worse. Run it after `prod update` or a change to a tool. The runs
+are kept in `~/art/scores/bench.jsonl` with a fingerprint of the installed tools
+(`prod bench history [CASE]` lists them), and `prod score report` leaves them
+out. `ONLY=layout,factory-demo` runs some cases; `KEEP=1` keeps the results.
 
 ```bash
 install -m 755 wsl/prod-install wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-music wsl/prod-footage wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/prod-post wsl/prod-gallery wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL

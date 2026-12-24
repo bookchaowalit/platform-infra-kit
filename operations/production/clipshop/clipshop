@@ -15,7 +15,9 @@
 # A product folder holds 1-6 pictures (.jpg .jpeg .png) of one product and script.txt: the
 # voice-over, Thai, spoken style; spaces mark where a caption may break (one caption per
 # phrase). Optional hook.txt: the big line on top for the first 2.5 s; cta.txt: the order
-# line at the end (default กดตะกร้าเลย). MUSIC=<file in ~/art/music>|off, SPEED=0.9, VOICE=, TAKES=3.
+# line at the end (default กดตะกร้าเลย). MUSIC=<file in ~/art/music>|off, SPEED=0.9, TAKES=3,
+# VOICE=<prod voice> (default: lively, the model's own voice read with more life; sample: as
+# the model reads), LIFT=1.4 (how much wider the chosen take's melody moves; off: as read).
 # Each line of script.txt shows the next picture (folder order): put the pictures in the
 # order the lines talk about them. The folder name becomes the clip name (letters,
 # digits, - and _ only). BRIEF='shop, offer' is passed to the post text.
@@ -89,21 +91,30 @@ sys.exit(0 if small else 1)' ~/art/inbox/$p/shot*"; then
 
     # the voice: TAKES readings (more or less guided by the text), the best kept by voicepick.py
     say "$name: voice-over, ${TAKES:-3} takes"
+    local work="clipshop-work/$p"
+    ssh "$HOST" "rm -rf ~/$work; mkdir -p ~/$work"
+    scp -q "$dir/script.txt" "$HERE/clipscore.py" "$HERE/clipscore.sh" "$HERE/voicepick.py" "$HERE/voicelift.py" "$HOST:$work/"
+    local vname="${VOICE:-lively}"
+    if [ "$vname" = lively ]; then   # made once from the model's voice (voicelift.py)
+      ssh "$HOST" "cd ~/$work; [ -f ~/art/voices/lively/voice.txt ] || bash clipscore.sh voicelift.py --make-voice ~/art/voices/lively"
+    fi
+    if [ "$vname" = sample ]; then vname=""; fi
     local tmp; tmp="$(mktemp -d)"; cp "$dir/script.txt" "$tmp/$name.txt"
     local takes=() take
     for take in 2.0:32 3.0:48 2.5:48 2.0:48 3.5:32; do
       [ ${#takes[@]} -lt "${TAKES:-3}" ] || break
-      "$PROD" tts "$p" "$tmp/$name.txt" SPEED="${SPEED:-0.9}" CFG="${take%:*}" STEPS="${take#*:}" ${VOICE:+VOICE=$VOICE} >/dev/null
+      "$PROD" tts "$p" "$tmp/$name.txt" SPEED="${SPEED:-0.9}" CFG="${take%:*}" STEPS="${take#*:}" ${vname:+VOICE=$vname} >/dev/null
       wait_project "$p"
       takes+=("$(latest_out "$p" tts)/$name.wav")
     done
     rm -rf "$tmp"
-    local work="clipshop-work/$p"
-    ssh "$HOST" "rm -rf ~/$work; mkdir -p ~/$work"
-    scp -q "$dir/script.txt" "$HERE/clipscore.py" "$HERE/clipscore.sh" "$HERE/voicepick.py" "$HOST:$work/"
     local voice
     voice="$(ssh "$HOST" "cd ~/$work; bash clipscore.sh voicepick.py script.txt ${takes[*]} 2>voicepick.log")"
     [ -n "$voice" ] || die "$name: no voice take picked (see ~/$work/voicepick.log on $HOST)"
+    if [ "${LIFT:-1.4}" != off ]; then   # a wider melody, a little brighter and quicker
+      ssh "$HOST" "cd ~/$work; bash clipscore.sh voicelift.py $voice voice.wav --range ${LIFT:-1.4} --up 0.5 --tempo 1.04"
+      voice="~/$work/voice.wav"
+    fi
     ssh "$HOST" "rm -f ~/art/inbox/$p/$name.txt; rm -rf ~/art/inbox/$p-cut; mkdir -p ~/art/inbox/$p-cut; cp $voice ~/art/inbox/$p-cut/$name.wav"
 
     # Whisper hears the times; the script's own phrases (split by spaces) become the captions

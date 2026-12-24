@@ -50,9 +50,66 @@
 #   prod selftest [ONLY=a,b] [KEEP=1]      run the quick tools on small made-up files on
 #                                          WSL and check the GPU libraries (about 2 min,
 #                                          no GPU queue); lists each check, ok or FAIL
+#   prod rights <job|project> [--json]     what a job used that is not yours: the models
+#                                          and their licences, the music credits, and
+#                                          what to confirm before it goes to a client
+#   prod project add <name> [--client C] [--due YYYY-MM-DD] [--price BAHT] [--note TEXT]
+#   prod project set <name> status=brief|production|review|delivered|paid|cancelled [due=..] [price=..]
+#   prod project set <name> status=paid hours=3.5 kind=shortclips   your own hours and the type of work
+#   prod project stats                     baht per hour of your time per type of work (paid projects)
+#   prod project list [--all] | show <name>  projects with their due dates, jobs, cost, shares,
+#                                          approvals and posts (on WSL ~/.local/state/prod)
+#   prod audit [--days 30] [--kind share|approve|changes|post|unpost|clean|project]
+#                                          what was shared, approved, posted, deleted, changed
+#   prod qa <job|project>                  before delivery: platform checks, licences, the score's
+#                                          measured and AI parts, the client's decision: READY,
+#                                          NEEDS A LOOK or BLOCKED
+#   prod deliver <job|project> [--client 'name'] [--force]
+#                                          the hand-over package for the client: final files,
+#                                          editable sources (SVG, PPTX, SRT, GLB ...), LICENCES.txt,
+#                                          QA.txt and a README, zipped into ~/Production/deliveries/
+#                                          (stops when prod qa says BLOCKED, unless --force)
+#   prod jobstats [--days 90]              machine minutes and cost per run of each tool and factory
+#   prod insights [--days 90]              what has worked in your posts: platform, day, time of
+#                                          day and tool, from prod post's scores
+#   prod models [--unused DAYS]            the AI models the tools use, their licences, and
+#                                          how much space each takes on WSL
+#   prod cost [--days 30] [project] [--json]
+#                                          what the jobs cost, per project (a client): the
+#                                          power while they ran and the paid cloud tools,
+#                                          in baht (estimates; rates in WSL
+#                                          ~/.config/prod/cost.json)
+#   prod report <project> [--days 30] [--cost]
+#                                          a client report of one project as one HTML page
+#                                          in Thai: the work made (pictures, scores), how
+#                                          the posts did; --cost adds the internal cost.
+#                                          Copied to ~/Production/reports/<project>/
+#   prod bench [ONLY=a,b] [AI=1] [KEEP=1]  the same made-up work through 7 tools and 2
+#                                          factories on WSL, scored (AI=1: with the AI
+#                                          parts) and compared with the last run: FAIL,
+#                                          worse (score 5+ lower) or slower; exit 1 when
+#                                          one failed or got worse
+#   prod bench history [CASE]              the runs so far
 #   prod status                            jobs running or uploading (frames and samples
 #                                          done), the queue in start order, scheduled jobs
 #   prod log <job-name>                    show the job's log so far
+#   prod factory list [--json]             the factories: finished work made by chaining tools
+#   prod recipe add <file.yaml>            a factory of your own, written as a recipe file
+#                                          (README: Your own recipes): checked on WSL, then
+#                                          kept in ~/art/recipes/ and run as prod factory <name>
+#   prod recipe rm <name>                  take your recipe out
+#   prod factory <name> <project> [job-name] [KEY=VALUE...]
+#                                          runs one as a job (short, repurpose, podcast, ad,
+#                                          demo, graphic, videoad, promo, poster,
+#                                          shop, brand, printable, motionad, gameasset,
+#                                          photoshoot, restaurant, event, youtube,
+#                                          localization, musicvideo, campaign, 3dproduct,
+#                                          realestate; kits: course, presentation, uiux,
+#                                          corporate, comic);
+#                                          SKIP=step,step, <STEP>_<KEY>=value for one step
+#   prod tools [--json] [words...]         every tool: what it does, how to call it, what it
+#                                          takes and makes, GPU, CPU or cloud and its price
+#                                          (words narrow the list; --json for AI agents)
 #   prod howto [job|tool|--list]           how to do a job by hand in an app (Thai): what
 #                                          the job did, its settings, the steps in Final
 #                                          Cut Pro, Pixelmator Pro, Blender or a free app,
@@ -61,7 +118,7 @@
 #                                          a tool name (grade, gen ...) gives the general
 #                                          guide for that tool
 #   prod cancel <job-name>                 stop a waiting or running job
-#   prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|blur|beatcut|screen|autoedit|article|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]
+#   prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|blur|beatcut|screen|autoedit|article|edit|product|i2v|lipsync|lora|talk|sfx|stable|uipop|mograph|slides|webtoon|sticker|namecard|infographic|menu|hdr|panorama|focusstack|cull|retouch|raw|proxy|scenes|chromakey|track|composite|restorevideo|credits|mix|master|eq|compressor|deesser|audioalign|foley|soundscape|midi|brandguide|moodboard|catalog|brochure|stationery|packaging|iconset|pattern|signage|grid|contactsheet|restorephoto|keyframe|logomotion|lottie|kinetictext|explainer|character2d|brief|storyboard|shotlist|optimize|variants|abtest|brandcheck|a11y|roi|optimize3d|lod|retopo|uv|material|light3d|product3d|physics|export3d|texture|ebook|magazine|worksheet|chart|tokens|wireframe|prototype|htmlad|story|arview|charsheet|comicpage|floorplan|feed|voiceover|dub|grade|lineart|manga> <project> [job-name] [KEY=VALUE...]
 #                                          AI tool over ~/art/inbox/<project> (push first;
 #                                          job <project>/<tool> unless named),
 #                                          queued like run: subs = Thai subtitles .srt/.vtt
@@ -227,6 +284,98 @@
 #                                          shaky video made steady (free, on the CPU,
 #                                          no GPU wait): <name>_stable.mp4 and
 #                                          <name>_compare.mp4 (before | after)
+#   prod ai uipop <project> [THEME=light|dark] [MOTION=lively|soft] [TEXT='..']
+#                                          phone-screen pop-ups (notification, AirDrop
+#                                          style pop-up, copy menu, folder) over each
+#                                          video at the times in <name>_ui.txt or ui.txt
+#                                          (free, CPU): <name>_ui.mp4, <name>_check.jpg
+#   prod ai hdr|panorama|focusstack <project>
+#                                          bracketed shots, a stitched panorama or a focus
+#                                          stack (free, CPU)
+
+
+#   prod ai cull|retouch|raw <project>     sort a shoot, retouch pictures, develop RAW
+#                                          files (free, CPU)
+
+
+#   prod ai proxy|scenes|chromakey|track|composite|restorevideo <project>
+#                                          video finishing (free, CPU): proxies, cuts found,
+#                                          a green screen out, a thing followed with a picture
+#                                          pinned to it, layers, old video cleaned
+#   prod ai credits <project>             rolling end credits from a pushed credits.txt (free, CPU)
+#   prod ai mix|master|eq|compressor|deesser|audioalign|foley|soundscape|midi <project>
+#                                          sound finishing (free, CPU): tracks mixed, a master,
+#                                          tone, dynamics, s sounds, recordings lined up (a camera
+#                                          gets the recorder's sound), sounds laid on a video,
+#                                          an ambience bed, melodies to and from MIDI
+#   prod ai brandguide|moodboard|catalog|brochure|stationery <project>
+#                                          brand and print documents (free, CPU): a brand
+#                                          guideline, a moodboard, a product catalog, a
+#                                          tri-fold brochure, letterhead and signature
+#   prod ai packaging|iconset|pattern|signage|grid|contactsheet|restorephoto <project>
+#                                          design assets (free, CPU): a box dieline, app and
+#                                          web icons, seamless patterns, shop signs, layout
+#                                          grids, contact sheets, old photos restored
+#   prod ai keyframe|logomotion|lottie|kinetictext|explainer|character2d <project>
+#                                          animation (free, CPU): layers moved by keyframes.txt,
+#                                          logo intros, Lottie for web and apps, kinetic text, an
+#                                          explainer from scenes, a 2D character from its parts
+#   prod ai brief|storyboard|shotlist <project>
+#                                          pre-production: a creative brief and plan from the
+#                                          client's notes, a storyboard and a shoot-day call
+#                                          sheet from a script (offline language model) or a
+#                                          shots.csv
+#   prod ai optimize|variants|abtest|brandcheck|a11y|roi <project>
+#                                          checks and after publishing (free, CPU): web-sized
+#                                          files, versions to test and the winner, brand and
+#                                          accessibility checks, what a project earned
+#   prod ai optimize3d|lod|retopo|uv|material|light3d|product3d|physics|export3d|texture <project>
+#                                          3D (Blender, headless): lighter models, levels of
+#                                          detail, clean quads, UVs, materials, lit renders,
+#                                          product shots and turntables, a drop simulation,
+#                                          file formats, photo to PBR material
+#   prod ai ebook|magazine|worksheet <project> books (EPUB, print PDF, cover), a magazine, worksheets
+#                                          with answer keys (free, CPU)
+#   prod ai chart <project>                charts (PNG, SVG) and a dashboard page from .csv files
+#   prod ai tokens|wireframe|prototype|htmlad|story|arview <project>
+#                                          web and UI: design tokens and a style guide, wireframes
+#                                          with a clickable prototype, a prototype from screen
+#                                          pictures, HTML5 banner ads, an interactive story, AR pages
+#   prod ai charsheet|comicpage|floorplan <project>
+#                                          a character sheet, printed comic pages with Thai
+#                                          bubbles, a coloured floor plan with legend and scale
+#   prod ai feed <project> [ADS=1]        many versions of one design from feed.csv: a row per
+#                                          version (picture, words, price, size, style, colour)
+#   prod ai menu <project> [THEME=light|dark] [COLUMNS=auto|1|2]
+#                                          a menu from menu.txt (free, CPU): A4 print-shop
+#                                          files, 4:5 posts and 9:16 stories
+#   prod ai infographic <project> [ASPECT=4:5|9:16|1:1|A4] [THEME=light|dark]
+#                                          an infographic from each pushed .txt outline
+#                                          (free, CPU): <name>.png and .jpg (A4: .pdf too)
+#   prod ai namecard <project> [STYLE=color|white] [SIZE=card|card-eu]
+#                                          business cards from namecard.txt (free, CPU):
+#                                          front and back, print-shop CMYK PDF and TIFF
+#   prod ai sticker <project> [OUTLINE=8] [TEXT=bottom|top] [FONT=mali]
+#                                          a sticker pack from character pictures and
+#                                          stickers.txt: LINE Creators Market zip, Telegram
+#                                          and WhatsApp sets
+#   prod ai webtoon <project> [FONT=mali|itim|sarabun] [WIDTH=800]
+#                                          an episode strip with Thai speech bubbles from
+#                                          the panels and a script .txt (free, CPU):
+#                                          <name>_strip.png, Webtoon pieces, <name>.html
+#   prod ai slides <project> [ASPECT=16:9|4:3|1:1|4:5] [THEME=light|dark]
+#                                          a deck from each pushed .md outline (free, CPU):
+#                                          <name>.pptx (editable), <name>.pdf, a picture a slide
+#   prod ai mograph <project> [ASPECT=9:16] [BG=gradient|#hex] [TITLE='..|..'] [PRICE='new|old'] [CTA='..|..']
+#                                          motion graphics from mograph.txt (title, words,
+#                                          number, price, lower third, button, logo), on a
+#                                          gradient or over each pushed picture or video
+#                                          (free, CPU): mograph.mp4, mograph_alpha.mov
+#   prod ai voiceover <project> [START=0.5] [MIX=replace|over] [VOICE=name]
+#                                          a Thai voice-over read from <name>_vo.txt (or
+#                                          vo.txt) by prod tts, laid over each video;
+#                                          held on its last frame if the voice is longer:
+#                                          <name>_vo.mp4, _vo.srt, _vo.wav
 #   prod ai dub <project> [TO=en] [FROM=auto] [VOICE=name] [MIX=replace|over]
 #                                          the speech of each pushed video in another
 #                                          language, in the speaker's own voice, over the
@@ -282,6 +431,17 @@
 #                                          of paper sketches: <name>_lineart.png (black on
 #                                          white) and _lineart_clear.png (transparent, for
 #                                          colouring in); LINES=bold for thicker strokes
+#   prod fetch <project> <first-page-url> [MAX=300] [DELAY=2] [MATCH=..] [NEXT=..]
+#                                          a web comic's pages saved into the project by
+#                                          following its "next" links (0001.jpg ...; fetch.txt;
+#                                          picks up where it stopped). Only comics you may
+#                                          read and keep; then prod ai manga <project>
+#   prod ai manga <project>                comic or manga pages (pictures or a .cbz/.zip) read,
+#                                          translated into Thai and set back in the bubbles:
+#                                          <name>_th.<ext>, <project>_th.cbz, reader.html and
+#                                          manga.txt (edit its Thai, push it back, run again).
+#                                          FROM=ja|en|zh|ko, SFX=1, FONT=sarabun|mali|itim|kanit,
+#                                          MINSIZE=14, LLM=qwen, VL=2b|4b|8b
 #   prod animate <project> [job-name] [KEY=VALUE...] [--first|--night|--at HH:MM]
 #                                          a 2D animation from the pushed numbered drawings
 #                                          (frame1.png, frame2.png ...): job <project>/animate
@@ -443,7 +603,11 @@
 #   prod score posts [--days N]            how each published post did at about 2 days old
 #                                          against your earlier posts on that platform
 #                                          (0-100, 50 = usual), with the job's AI score beside it
-#   prod post <project|social job> [--to ig,tiktok,fb,yt] [--file STEM]
+#   prod polish <project>[/<shot>[/vNNN]]   Gemini (agy, on this Mac) rewrites the Thai post text of a
+#                                          posttext job so it reads natural; numbers, links, hashtags
+#                                          and @names kept, else that file is kept; the result is a
+#                                          new version (prod post --posttext uses it), the old stays
+#   prod post <project|social job> [--to ig,tiktok,fb,yt] [--file STEM|--carousel A,B|all|--story]
 #             [--caption TEXT|--caption-file FILE|--posttext JOB] [--title TEXT] [--thumb N]
 #             [--at 'YYYY-MM-DD HH:MM'|--now] [--private] [--ai] [--yes]
 #                                          post a prod social job to Instagram, Facebook
@@ -459,6 +623,9 @@
 #   prod connect                           a page in the browser to connect Instagram + a
 #                                          Facebook Page, YouTube and TikTok with buttons
 #                                          (app keys typed into the page; Ctrl-C to stop)
+#   prod studio                            one page for social media: plan and schedule posts,
+#                                          ads (Meta, others by hand), sales per channel and
+#                                          how it all did (Ctrl-C to stop)
 # Transfers go over SSH (alias wsl); no cloud keys are kept on the Mac.
 set -euo pipefail
 HOST="${PROD_HOST:-wsl}"
@@ -636,7 +803,7 @@ HOOK
     ssh "$HOST" "~/.local/bin/prod-run ~/art/$dir/$base $name$args --detach" ;;
   ai)
     tool="${1:-}"; project="${2:-}"
-    case "$tool" in subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|blur|beatcut|screen|autoedit|article|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|lineart) ;; *) echo "usage: prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|blur|beatcut|screen|autoedit|article|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|lineart> <project> [job-name] [KEY=VALUE...]" >&2; exit 2 ;; esac
+    case "$tool" in subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|blur|beatcut|screen|autoedit|article|edit|product|i2v|lipsync|lora|talk|sfx|stable|uipop|mograph|slides|webtoon|sticker|namecard|infographic|menu|hdr|panorama|focusstack|cull|retouch|raw|proxy|scenes|chromakey|track|composite|restorevideo|credits|mix|master|eq|compressor|deesser|audioalign|foley|soundscape|midi|brandguide|moodboard|catalog|brochure|stationery|packaging|iconset|pattern|signage|grid|contactsheet|restorephoto|keyframe|logomotion|lottie|kinetictext|explainer|character2d|brief|storyboard|shotlist|optimize|variants|abtest|brandcheck|a11y|roi|optimize3d|lod|retopo|uv|material|light3d|product3d|physics|export3d|texture|ebook|magazine|worksheet|chart|tokens|wireframe|prototype|htmlad|story|arview|charsheet|comicpage|floorplan|feed|voiceover|dub|grade|lineart|manga) ;; *) echo "usage: prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|blur|beatcut|screen|autoedit|article|edit|product|i2v|lipsync|lora|talk|sfx|stable|uipop|mograph|slides|webtoon|sticker|namecard|infographic|menu|hdr|panorama|focusstack|cull|retouch|raw|proxy|scenes|chromakey|track|composite|restorevideo|credits|mix|master|eq|compressor|deesser|audioalign|foley|soundscape|midi|brandguide|moodboard|catalog|brochure|stationery|packaging|iconset|pattern|signage|grid|contactsheet|restorephoto|keyframe|logomotion|lottie|kinetictext|explainer|character2d|brief|storyboard|shotlist|optimize|variants|abtest|brandcheck|a11y|roi|optimize3d|lod|retopo|uv|material|light3d|product3d|physics|export3d|texture|ebook|magazine|worksheet|chart|tokens|wireframe|prototype|htmlad|story|arview|charsheet|comicpage|floorplan|feed|voiceover|dub|grade|lineart|manga> <project> [job-name] [KEY=VALUE...]" >&2; exit 2 ;; esac
     [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "project: letters, digits, . _ - only (the folder you pushed)" >&2; exit 2; }
     shift 2
     name="$(printf '%s/%s' "$project" "$tool" | tr 'A-Z_' 'a-z-')"
@@ -646,7 +813,7 @@ HOOK
     for kv in "$@"; do args+=" $(printf '%q' "$kv")"; done
     case "$tool:$args" in   # cloud models: no turn on the GPU needed
       lora:*LOCAL=1*) ;;   # trained here, as prod lora
-      i2v:*|lipsync:*|lora:*|sfx:*|stable:*|rmbg:*CLOUD=1*) args+=" GPU=0" ;;
+      i2v:*|lipsync:*|lora:*|sfx:*|stable:*|uipop:*|mograph:*|slides:*|webtoon:*|namecard:*|infographic:*|menu:*|feed:*|charsheet:*|comicpage:*|floorplan:*|tokens:*|wireframe:*|prototype:*|htmlad:*|story:*|arview:*|ebook:*|magazine:*|worksheet:*|chart:*|optimize3d:*|export3d:*|optimize:*|variants:*|abtest:*|brandcheck:*|a11y:*|roi:*|keyframe:*|logomotion:*|lottie:*|kinetictext:*|explainer:*|character2d:*|brandguide:*|moodboard:*|catalog:*|brochure:*|stationery:*|packaging:*|iconset:*|pattern:*|signage:*|grid:*|contactsheet:*|restorephoto:*|mix:*|master:*|eq:*|compressor:*|deesser:*|audioalign:*|foley:*|soundscape:*|midi:*|proxy:*|scenes:*|chromakey:*|track:*|composite:*|restorevideo:*|credits:*|hdr:*|panorama:*|focusstack:*|cull:*|retouch:*|raw:*|rmbg:*CLOUD=1*) args+=" GPU=0" ;;
     esac
     ssh "$HOST" "[ -d ~/art/inbox/$project ] || { echo 'no folder ~/art/inbox/$project on WSL; first: prod push $project <files>' >&2; exit 2; }
       ~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh $name TOOL=$tool PROJECT=$project$args --detach" ;;
@@ -1056,6 +1223,126 @@ HOOK
       [[ "$a" =~ ^(ONLY=[a-z0-9,]+|KEEP=[01])$ ]] || { echo "usage: prod selftest [ONLY=a,b] [KEEP=1]" >&2; exit 2; }
     done
     ssh "$HOST" "~/.local/bin/prod-ai selftest $*" ;;
+  rights)
+    [[ "${1:-}" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+){0,2}$ ]] || { echo "usage: prod rights <job|project> [--json]" >&2; exit 2; }
+    [ $# -le 2 ] && { [ $# -lt 2 ] || [ "$2" = --json ]; } || { echo "usage: prod rights <job|project> [--json]" >&2; exit 2; }
+    job="$(printf '%s' "$1" | tr 'A-Z_' 'a-z-')"   # as prod ai and prod factory name a job
+    shift
+    ssh "$HOST" "~/.local/bin/prod-ai rights $job $*" ;;   # every word checked above
+  project)
+    [[ "${1:-}" =~ ^(add|set|list|show|stats)$ ]] || { echo "usage: prod project add|set|list|show|stats ..." >&2; exit 2; }
+    ssh "$HOST" "~/.local/bin/prod-ai project $(printf '%q ' "$@")" ;;   # each word quoted for the far shell
+  audit)
+    args=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --days) [[ "${2:-}" =~ ^[0-9]{1,4}$ ]] || { echo "usage: prod audit [--days N] [--kind K] [--json]" >&2; exit 2; }
+                args+=" --days $2"; shift ;;
+        --kind) [[ "${2:-}" =~ ^[a-z]{2,12}$ ]] || { echo "usage: prod audit [--days N] [--kind K] [--json]" >&2; exit 2; }
+                args+=" --kind $2"; shift ;;
+        --json) args+=" --json" ;;
+        *) echo "usage: prod audit [--days N] [--kind K] [--json]" >&2; exit 2 ;;
+      esac
+      shift
+    done
+    ssh "$HOST" "~/.local/bin/prod-ai audit$args" ;;
+  qa)
+    [[ "${1:-}" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+){0,2}$ ]] || { echo "usage: prod qa <job|project> [--json]" >&2; exit 2; }
+    [ $# -le 2 ] && { [ $# -lt 2 ] || [ "$2" = --json ]; } || { echo "usage: prod qa <job|project> [--json]" >&2; exit 2; }
+    job="$(printf '%s' "$1" | tr 'A-Z_' 'a-z-')"; shift
+    ssh "$HOST" "~/.local/bin/prod-ai qa $job $*" ;;
+  deliver)
+    [[ "${1:-}" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+){0,2}$ ]] || { echo "usage: prod deliver <job|project> [--client 'name'] [--force]" >&2; exit 2; }
+    job="$(printf '%s' "$1" | tr 'A-Z_' 'a-z-')"; shift
+    extra=""; [ $# -eq 0 ] || extra="$(printf '%q ' "$@")"   # no options: no empty argument
+    out="$(ssh "$HOST" "~/.local/bin/prod-ai deliver $job $extra")" || { echo "$out"; exit 1; }
+    echo "$out"
+    zip="$(printf '%s\n' "$out" | sed -n 's/^ZIP //p' | tail -1)"
+    if [ -n "$zip" ]; then
+      mkdir -p "$HOME/Production/deliveries"
+      scp -q "$HOST:$zip" "$HOME/Production/deliveries/" && echo "copied to ~/Production/deliveries/$(basename "$zip")" \
+        && open -R "$HOME/Production/deliveries/$(basename "$zip")"
+    fi ;;
+  jobstats)
+    args=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --days) [[ "${2:-}" =~ ^[0-9]{1,4}$ ]] || { echo "usage: prod jobstats [--days N] [--json]" >&2; exit 2; }
+                args+=" --days $2"; shift ;;
+        --json) args+=" --json" ;;
+        *) echo "usage: prod jobstats [--days N] [--json]" >&2; exit 2 ;;
+      esac
+      shift
+    done
+    ssh "$HOST" "~/.local/bin/prod-ai jobstats$args" ;;
+  insights)
+    args=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --days) [[ "${2:-}" =~ ^[0-9]{1,4}$ ]] || { echo "usage: prod insights [--days N] [--json]" >&2; exit 2; }
+                args+=" --days $2"; shift ;;
+        --json) args+=" --json" ;;
+        *) echo "usage: prod insights [--days N] [--json]" >&2; exit 2 ;;
+      esac
+      shift
+    done
+    ssh "$HOST" "~/.local/bin/prod-ai insights$args" ;;
+  models)
+    args=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --unused) [[ "${2:-}" =~ ^[0-9]{1,4}$ ]] || { echo "usage: prod models [--unused DAYS] [--json]" >&2; exit 2; }
+                  args+=" --unused $2"; shift ;;
+        --json) args+=" --json" ;;
+        *) echo "usage: prod models [--unused DAYS] [--json]" >&2; exit 2 ;;
+      esac
+      shift
+    done
+    ssh "$HOST" "~/.local/bin/prod-ai models$args" ;;
+  cost)
+    args=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --days) [[ "${2:-}" =~ ^[0-9]{1,4}$ ]] || { echo "usage: prod cost [--days N] [project] [--json]" >&2; exit 2; }
+                args+=" --days $2"; shift ;;
+        --json) args+=" --json" ;;
+        *) [[ "$1" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "usage: prod cost [--days N] [project] [--json]" >&2; exit 2; }
+           args+=" $1" ;;
+      esac
+      shift
+    done
+    ssh "$HOST" "~/.local/bin/prod-ai cost$args" ;;
+  report)
+    proj="${1:-}"
+    [[ "$proj" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "usage: prod report <project> [--days N] [--cost]" >&2; exit 2; }
+    shift
+    args=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --days) [[ "${2:-}" =~ ^[0-9]{1,4}$ ]] || { echo "usage: prod report <project> [--days N] [--cost]" >&2; exit 2; }
+                args+=" --days $2"; shift ;;
+        --cost) args+=" --cost" ;;
+        *) echo "usage: prod report <project> [--days N] [--cost]" >&2; exit 2 ;;
+      esac
+      shift
+    done
+    out="$(ssh "$HOST" "~/.local/bin/prod-ai report $proj$args")" || exit $?   # every word checked above
+    echo "$out"
+    remote="${out##*-> }"
+    [[ "$remote" =~ ^/[A-Za-z0-9._/-]+\.html$ ]] || { echo "report: no report file named" >&2; exit 1; }
+    mkdir -p "$HOME/Production/reports/$proj"
+    scp -q "$HOST:$remote" "$HOME/Production/reports/$proj/" &&
+      echo "on this Mac: ~/Production/reports/$proj/${remote##*/}" ;;
+  bench)
+    if [ "${1:-}" = history ]; then
+      { [ $# -le 2 ] && [[ "${2:-x}" =~ ^[a-z0-9-]+$ ]]; } || { echo "usage: prod bench history [CASE]" >&2; exit 2; }
+      ssh "$HOST" "~/.local/bin/prod-ai bench history ${2:-}"   # checked above: letters, digits, -
+    else
+      for a in "$@"; do
+        [[ "$a" =~ ^(ONLY=[a-z0-9,-]+|KEEP=[01]|AI=[01])$ ]] || { echo "usage: prod bench [ONLY=a,b] [AI=1] [KEEP=1] | prod bench history [CASE]" >&2; exit 2; }
+      done
+      ssh "$HOST" "~/.local/bin/prod-ai bench $*"   # every word checked above
+    fi ;;
   status)
     ssh "$HOST" "~/.local/bin/prod-status" ;;
   check)
@@ -1179,6 +1466,16 @@ EOF
       job="$(ssh "$HOST" "~/.local/bin/prod-versions --resolve $job")"
       ssh "$HOST" "~/.local/bin/prod-comments $job"
     fi ;;
+  fetch)
+    project="${1:-}" start="${2:-}"
+    [[ "$project" =~ ^[A-Za-z0-9._-]+$ && "$start" =~ ^https?:// ]] || { echo "usage: prod fetch <project> <first-page-url> [MAX=300] [DELAY=2] [MATCH=..] [NEXT=..]" >&2; exit 2; }
+    shift 2
+    args=""
+    for kv in "$@"; do
+      [[ "$kv" =~ ^(MAX|DELAY|MATCH|NEXT)= ]] || { echo "fetch takes MAX=, DELAY=, MATCH=, NEXT=: $kv" >&2; exit 2; }
+      args+=" $(printf '%q' "$kv")"
+    done
+    ssh -t "$HOST" "python3 ~/.local/share/prod/prod_fetch.py $project $(printf '%q' "$start")$args" ;;
   qc)
     target="${1:-}"
     [ -n "$target" ] || { echo "usage: prod qc <project|job> [--to ig,fb,yt,tt] [--safe] [--fresh]" >&2; exit 2; }
@@ -1283,6 +1580,58 @@ EOF
         echo "scoring $job"
         ssh "$HOST" "~/.local/bin/prod-ai score ~/art/renders/$job$args" ;;
     esac ;;
+  polish)
+    job="${1:?usage: prod polish <project>[/<shot>[/vNNN]]  (Gemini rewrites the Thai post text; default shot: posttext)}"
+    [[ "$job" == */* ]] || job="$job/posttext"
+    job="$(printf '%s' "$job" | tr 'A-Z_' 'a-z-')"
+    [[ "$job" =~ ^$part/$part(/v[0-9]{3,})?$ ]] || { echo "job must look like project/shot or project/shot/v001" >&2; exit 2; }
+    src="$(ssh "$HOST" "~/.local/bin/prod-versions --resolve $job")" || exit 1
+    tool="${THAI_POLISH:-$HOME/.claude/plugins/marketplaces/solo-empire/plain-writing/scripts/thai_polish.py}"
+    [ -f "$tool" ] || { echo "thai_polish.py not found ($tool): update the solo-empire plugin (git pull) or set THAI_POLISH" >&2; exit 1; }
+    { command -v agy >/dev/null || [ -x "$HOME/.local/bin/agy" ]; } || { echo "agy (Antigravity) is not installed on this Mac" >&2; exit 1; }
+    work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
+    mkdir -p "$work/in" "$work/out"
+    rsync -a --include='*_tiktok.txt' --include='*_instagram.txt' --include='*_facebook.txt' \
+      --include='*_youtube.txt' --exclude='*' "$HOST:art/renders/$src/" "$work/in/" \
+      || { echo "could not copy the post text of $src" >&2; exit 1; }
+    shopt -s nullglob
+    files=("$work"/in/*.txt)
+    [ ${#files[@]} -gt 0 ] || { echo "$src has no post text (*_tiktok.txt, *_instagram.txt, *_facebook.txt, *_youtube.txt)" >&2; exit 1; }
+    changed=0 log=""
+    # Post text goes out in public: it is sent to Google (agy) as post text, nothing else of the job.
+    echo "Gemini (agy) polishes the Thai post text of $src; each file takes about half a minute"
+    for f in "${files[@]}"; do
+      name="$(basename "$f")"
+      if ! grep -q '[ก-๙]' "$f"; then log+="$name: no Thai, kept"$'\n'; continue; fi
+      out="$work/out/$name"
+      PATH="$HOME/.local/bin:$PATH" python3 "$tool" "$f" --public --type post --out "$out" >"$work/rc.txt" 2>&1
+      rc=$?
+      if [ "$rc" = 3 ]; then cat "$work/rc.txt" >&2; echo "stopped: agy did not answer" >&2; exit 1; fi
+      if [ "$rc" != 0 ]; then log+="$name: kept, a number or link would be lost ($(grep -m1 'หายไป' "$work/rc.txt" | cut -c1-120))"$'\n'; rm -f "$out"; continue; fi
+      # Hashtags and @names stay exactly as they were.
+      if [ "$(grep -o '[#@][^[:space:]#@]*' "$f" | sort -u)" != "$(grep -o '[#@][^[:space:]#@]*' "$out" | sort -u)" ]; then
+        log+="$name: kept, the hashtags or @names would change"$'\n'; rm -f "$out"; continue
+      fi
+      # YouTube: the first line is the title, then the description.
+      if [[ "$name" == *_youtube.txt ]] && [ -z "$(head -1 "$out" | tr -d '[:space:]')" ]; then
+        log+="$name: kept, the title line would be empty"$'\n'; rm -f "$out"; continue
+      fi
+      if cmp -s "$f" "$out"; then log+="$name: already fine"$'\n'; rm -f "$out"; continue; fi
+      changed=$((changed + 1)); log+="$name: polished ($(grep -m1 'คะแนน' "$work/rc.txt" | cut -c1-60))"$'\n'
+    done
+    printf '%s' "$log"
+    [ "$changed" -gt 0 ] || { echo "nothing changed: no new version"; exit 0; }
+    base="${src%/v*}"
+    new="$(ssh "$HOST" "set -e; b=\$HOME/art/renders/$base; n=\$(ls -d \"\$b\"/v[0-9]* | sed 's|.*/v||' | sort -n | tail -1); \
+v=\$(printf 'v%03d' \$((10#\$n + 1))); cp -a \"\$HOME/art/renders/$src\" \"\$b/\$v\"; rm -f \"\$b/\$v\"/_score.*; echo $base/\$v")" \
+      || { echo "could not make a new version of $base" >&2; exit 1; }
+    printf 'polished from %s by prod polish (Gemini through agy), %s\n%s' "$src" "$(date '+%Y-%m-%d %H:%M')" "$log" > "$work/out/polish.txt"
+    rsync -a "$work/out/" "$HOST:art/renders/$new/" || { echo "could not copy the polished text to $new" >&2; exit 1; }
+    for f in "$work"/out/*_*.txt; do
+      echo "== $(basename "$f")"; echo "-- before"; head -3 "$work/in/$(basename "$f")"; echo "-- after"; head -3 "$f"
+    done
+    echo "new version: $new (the original stays as $src)"
+    echo "read it, then: prod post ${base%%/*} --posttext $base   (uses the latest version, $new)" ;;
   post)
     sub="${1:-}"
     case "$sub" in
@@ -1320,10 +1669,10 @@ EOF
             --yes) yes=1 ;;
             --caption-file) capfile="${2:?--caption-file FILE}"; [ -f "$capfile" ] || { echo "not found: $capfile" >&2; exit 2; }; shift ;;
             --at) when=1; args+=" $1 $(printf '%q' "${2:?$1 needs a value}")"; shift ;;
-            --to|--file|--caption|--title|--thumb|--posttext) args+=" $1 $(printf '%q' "${2:?$1 needs a value}")"; shift ;;
+            --to|--file|--caption|--title|--thumb|--posttext|--carousel) args+=" $1 $(printf '%q' "${2:?$1 needs a value}")"; shift ;;
             --now) when=1; args+=" $1" ;;
-            --private|--ai) args+=" $1" ;;
-            *) echo "unknown: $1 (--to --file --caption --caption-file --posttext --title --thumb --at --now --private --ai --yes)" >&2; exit 2 ;;
+            --private|--ai|--story) args+=" $1" ;;
+            *) echo "unknown: $1 (--to --file --carousel --story --caption --caption-file --posttext --title --thumb --at --now --private --ai --yes)" >&2; exit 2 ;;
           esac
           shift
         done
@@ -1361,6 +1710,70 @@ EOF
         fi
       done ) &
     ssh -t -o ExitOnForwardFailure=yes "${fwd[@]}" "$HOST" "~/.local/bin/prod-connect $key" ;;
+  studio)
+    if lsof -nP -iTCP:8768 -sTCP:LISTEN >/dev/null 2>&1; then
+      echo "port 8768 is busy on this Mac (another prod studio?)" >&2; exit 1
+    fi
+    key="$(openssl rand -hex 24)"
+    # through a file, not an argument, which every user of that machine could read
+    printf '%s' "$key" | ssh "$HOST" 'umask 077; mkdir -p ~/.local/state/prod; cat > ~/.local/state/prod/studio.key'
+    ( for _ in $(seq 1 30); do
+        sleep 1
+        if curl -s -o /dev/null "http://localhost:8768/x"; then
+          open "http://studio.localhost:8768/?k=$key"; exit 0
+        fi
+      done ) &
+    ssh -t -o ExitOnForwardFailure=yes -L 8768:127.0.0.1:8768 "$HOST" "~/.local/bin/prod-studio" ;;
+  factory)
+    fac="${1:-}"
+    if [ "$fac" = list ] || [ -z "$fac" ]; then
+      [ "${2:-}" = --json ] && ssh "$HOST" "cd ~/.local/share/prod && python3 prod_factory.py --json" \
+        || ssh "$HOST" "cd ~/.local/share/prod && python3 prod_factory.py"
+      exit 0
+    fi
+    project="${2:-}"
+    [[ "$fac" =~ ^[a-z0-9-]+$ ]] || { echo "usage: prod factory list | prod factory <name> <project> [job-name] [KEY=VALUE...]" >&2; exit 2; }
+    [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "project: letters, digits, . _ - only (the folder you pushed)" >&2; exit 2; }
+    shift 2
+    name="$(printf '%s/%s' "$project" "$fac" | tr 'A-Z_' 'a-z-')"
+    if [ $# -gt 0 ] && [[ "$1" != *=* && "$1" != --* ]]; then name="$1"; shift; fi
+    check_name "$name"
+    args=""
+    for kv in "$@"; do args+=" $(printf '%q' "$kv")"; done
+    ssh "$HOST" "[ -d ~/art/inbox/$project ] || { echo 'no folder ~/art/inbox/$project on WSL; first: prod push $project <files>' >&2; exit 2; }
+      ~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh $name TOOL=factory PROJECT=$project FACTORY=$fac$args --detach" ;;
+  recipe)
+    case "${1:-}" in
+      add)
+        f="${2:-}"
+        [ -f "$f" ] || { echo "usage: prod recipe add <file.yaml>" >&2; exit 2; }
+        base="$(basename "$f")"
+        [[ "$base" =~ ^[a-z0-9][a-z0-9-]*\.ya?ml$ ]] || { echo "name the file with small letters, digits and - (shop-launch.yaml)" >&2; exit 2; }
+        tmp="$(ssh "$HOST" "mkdir -p ~/art/recipes/.check && mktemp -d ~/art/recipes/.check/add-XXXXXX")" || exit 1
+        [[ "$tmp" =~ ^/[A-Za-z0-9/._-]+$ ]] || { echo "could not make a folder on WSL" >&2; exit 1; }
+        rsync -a "$f" "$HOST:$tmp/$base" || exit 1
+        other="${base%.*}.yaml"; [ "$other" = "$base" ] && other="${base%.*}.yml"
+        if ssh "$HOST" "test -e ~/art/recipes/$other"; then  # shop.yaml and shop.yml: neither would run
+          ssh "$HOST" "rm -rf $tmp"; echo "a recipe ${base%.*} is already there as $other: prod recipe rm ${base%.*} first" >&2; exit 1
+        fi
+        if ssh "$HOST" "cd ~/.local/share/prod && python3 prod_factory.py check $tmp/$base"; then
+          ssh "$HOST" "mv $tmp/$base ~/art/recipes/$base && rmdir $tmp" \
+            && echo "kept on WSL; run it: prod factory ${base%.*} <project> (prod factory list shows it)"
+        else
+          ssh "$HOST" "rm -rf $tmp"; exit 1
+        fi ;;
+      rm)
+        [[ "${2:-}" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "usage: prod recipe rm <name>" >&2; exit 2; }
+        ssh "$HOST" "ls ~/art/recipes/$2.yaml ~/art/recipes/$2.yml 2>/dev/null | grep -q . || { echo 'no recipe $2' >&2; exit 1; }; rm -f ~/art/recipes/$2.yaml ~/art/recipes/$2.yml && echo 'recipe $2 taken out'" ;;
+      *) echo "usage: prod recipe add <file.yaml> | prod recipe rm <name> (prod factory list shows them)" >&2; exit 2 ;;
+    esac ;;
+  tools)
+    words=""
+    for w in "$@"; do
+      [[ "$w" =~ ^(--json|[A-Za-z0-9._:-]+)$ ]] || { echo "usage: prod tools [--json] [words...]" >&2; exit 2; }
+      words+=" $w"
+    done
+    ssh "$HOST" "cd ~/.local/share/prod && python3 prod_tools.py$words" ;;
   howto)
     arg="${1:-}"
     if [ "$arg" = --list ]; then
