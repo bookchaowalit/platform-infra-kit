@@ -622,11 +622,13 @@ def said_in(spec, src, out):
         for s in spec["shots"].values()
         if any(u.get("talk") == "words" for _n, u in s["use"])
     }
-    stems = [pathlib.Path(f).stem for f in {f for f, _l in wanted}]
-    if two := {x for x in stems if stems.count(x) > 1}:
-        fail(
-            f"two sounds called {min(two)}: rename one, their words are kept by that name"
-        )
+    owner = {}
+    for f, lang in sorted(wanted):
+        for name in lips.files_for(f, lang):
+            if owner.setdefault(name, f) != f:
+                fail(
+                    f"{owner[name]} and {f}: {name} would be the words of both: rename one"
+                )
     words = {}
     for lang in sorted({lang for _f, lang in wanted}):
         ask = []

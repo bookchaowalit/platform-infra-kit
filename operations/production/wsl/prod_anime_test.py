@@ -232,6 +232,16 @@ class AnimeTest(unittest.TestCase):
             late[0][0], 2
         )  # a sound before the first word: by its loudness
 
+    def test_two_sounds_do_not_share_their_words(self):
+        shot = {"language": "en", "use": [["mouth", {"talk": "words"}]]}
+        for a, b in (("v.wav", "v.mp3"), ("v.wav", "v.en.wav")):
+            spec = {"shots": {"a": {**shot, "sound": a}, "b": {**shot, "sound": b}}}
+            with (
+                self.assertRaises(SystemExit),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                pa.said_in(spec, pathlib.Path("none"), pathlib.Path("none"))
+
     def test_the_sheet_of_eyes(self):
         sheet = pa.blink_sheet("c01 lid", 1, 240, 24)
         self.assertEqual(sheet, pa.blink_sheet("c01 lid", 1, 240, 24))

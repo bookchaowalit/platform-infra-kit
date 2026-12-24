@@ -231,7 +231,7 @@ def listen(paths, lang="th", model="large-v3"):
         kept = CACHE / f"{sha}-{model}-{lang}.json"
         try:
             words, said = json.loads(kept.read_text(encoding="utf-8"))
-            out[p] = ([tuple(w) for w in words], said)
+            out[p] = (settled(words), said)
         except (OSError, ValueError):
             todo.append((p, kept))
     if todo:

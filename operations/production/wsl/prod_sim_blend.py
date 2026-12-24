@@ -461,13 +461,14 @@ def grow_hair(name, objs, spec, place, frames, fps, rgba, rig=None):
     tri, weights = got
     places = [sim.frames_at(p, tris, tri, weights) for p in pts]
     places += places[-1:] * (frames - len(places))
-    back = np.array(place.base.inverted())
-    ways = [np.array(m) @ back for m in place.frames(frames)]
-    ways += ways[-1:] * (frames - len(ways))
-    places = [
-        (at @ m[:3, :3].T + m[:3, 3], turn @ m[:3, :3].T)
-        for (at, turn), m in zip(places, ways)
-    ]
+    ways = [np.eye(4)] * frames
+    if place.way:
+        back = np.array(place.base.inverted())
+        ways = [np.array(m) @ back for m in place.frames(frames)]
+        places = [
+            (at @ m[:3, :3].T + m[:3, 3], turn @ m[:3, :3].T)
+            for (at, turn), m in zip(places, ways)
+        ]
     rest = sim.grow(normals[tri], spec["lift"], spec["curl"], 8, spec["length"], 5)
     trees = [BVHTree.FromPolygons(p.tolist(), wtris.tolist()) for p in whole]
     gap = 0.004

@@ -584,7 +584,8 @@ def carry(spec):
     for shot, s in spec["shots"].items():
         long = frames_of(s, spec["fps"])
         at = [
-            (u["asset"], u["at"], u["turn"], way_of(u, long)) for u in s["use"].values()
+            (u["asset"], u["at"], u["turn"], u["scale"], way_of(u, long))
+            for u in s["use"].values()
         ]
         for u, (a, *how) in zip(s["use"].values(), at):
             if carried(assets[a]):
