@@ -349,6 +349,7 @@ def unit():
                 (0.067, Fraction(30), False, 2),
                 (0.067, Fraction(30), True, 3),
                 (0.793, ntsc, False, 20),
+                (0.501, ntsc, False, 12),  # 500.5 ms is kept as 501
                 (0.0, ntsc, True, 0),
                 (1.0, Fraction(30), True, 30),
             ):

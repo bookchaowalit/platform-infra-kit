@@ -418,9 +418,9 @@ def first_frame(t0, rate, exact=True):
     while True:
         at = n / rate
         # (a millionth: MP4 keeps times on a grid far finer than a frame, not exactly)
-        if (at if exact else Fraction(round(at * 1000), 1000)) >= cut - Fraction(
-            1, 10**6
-        ):
+        if (
+            at if exact else Fraction(int(at * 1000 + Fraction(1, 2)), 1000)
+        ) >= cut - Fraction(1, 10**6):
             return at
         n += 1
 
