@@ -14,7 +14,8 @@ Budgets count dollars only: an agent on a subscription never reaches one.
   tunnel up. The port is bound to fedora's loopback only.
 - On the owner's phone (Tailscale on): <https://mac-mini-macos.tailcb0ac1.ts.net>, served by the Mac with
   `tailscale serve --bg --https=443 http://127.0.0.1:3100` (undo: `tailscale serve --https=443 off`). Never `funnel`.
-- Sign-up is closed; the owner's account is the only one.
+- Sign-up is closed; the owner's account is the only one. On an empty volume, start once with
+  `PAPERCLIP_AUTH_DISABLE_SIGN_UP=false`, make the owner's account, then set it back.
 - Data (database, hourly dumps kept 7 days) is in the podman volume `paperclip-data`. There is no copy
   off this machine yet: keep nothing in it that matters.
 
