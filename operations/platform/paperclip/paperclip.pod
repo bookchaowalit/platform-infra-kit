@@ -16,6 +16,8 @@ PodmanArgs=--infra-name=paperclip-infra --dns=1.1.1.1 --dns=9.9.9.9
 [Service]
 # Blocks the LAN, the tailnet and other private ranges in the pod's network namespace, before anything else runs in it.
 # SELinux lets nft read no file of the home folder (it fails without a word), so the rules go in as an argument.
-# The second command fails when the table is not there: then this unit, and so Paperclip, does not start.
+# The second command fails when the table is not there, the third when the router can be reached from in here:
+# then this unit, and so Paperclip, does not start.
 ExecStartPost=/bin/sh -c 'exec podman unshare nsenter -n -t "$$(podman inspect -f "{{.State.Pid}}" paperclip-infra)" /usr/sbin/nft "$$(cat %h/.config/paperclip/egress.nft)"'
 ExecStartPost=/bin/sh -c 'exec podman unshare nsenter -n -t "$$(podman inspect -f "{{.State.Pid}}" paperclip-infra)" /usr/sbin/nft list chain inet paperclip_egress output'
+ExecStartPost=/bin/sh -c '! podman unshare nsenter -n -t "$$(podman inspect -f "{{.State.Pid}}" paperclip-infra)" /usr/bin/timeout 3 /bin/bash -c "</dev/tcp/192.168.152.1/80" 2>/dev/null'
