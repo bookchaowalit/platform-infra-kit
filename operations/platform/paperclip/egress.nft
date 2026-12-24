@@ -1,0 +1,16 @@
+# Loaded into the Paperclip pod's network namespace by paperclip.pod (ExecStartPost), before Paperclip starts.
+# Agents in the container may reach the internet, never our own machines: the LAN, the tailnet,
+# other private ranges. The container has no CAP_NET_ADMIN, so nothing inside can change this.
+table inet paperclip_egress {
+	chain output {
+		type filter hook output priority filter; policy accept;
+		oifname "lo" accept
+		# answers to the published port (the Mac's tunnel arrives from fedora's own address)
+		ct state established,related accept
+		ip daddr { 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16 } reject
+		ip6 daddr { fc00::/7, fe80::/10 } reject
+		# multicast and broadcast would reach machines on the LAN too (mDNS, SSDP and the like)
+		ip daddr { 224.0.0.0/4, 255.255.255.255 } drop
+		ip6 daddr ff00::/8 drop
+	}
+}
