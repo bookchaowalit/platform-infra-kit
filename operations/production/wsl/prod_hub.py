@@ -958,7 +958,7 @@ def is_timeline(rel):
 def deliver_files(folder):
     """(finals, sources) in a job folder: what the client posts or prints, and what they can edit."""
     finals, sources = [], []
-    usd = {f.parent for f in folder.rglob("*.usdc")}
+    usd = {f.parent for f in folder.rglob("*.usdc")} - {folder}
     for f in sorted(folder.rglob("*")):
         rel = f.relative_to(folder)
         if (

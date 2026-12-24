@@ -49,6 +49,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 import urllib.parse
 
 from prod_3d import BLENDER, HERE, MODELS, env_num, fail
@@ -346,15 +347,17 @@ def model_hash(src, name):
     if model.suffix.lower() in (".blend", ".usd", ".usdc", ".usdz"):
         files += beside
     else:
-        text = model.read_bytes().lower()
+        text = model.read_text(encoding="utf-8", errors="replace").lower()
         for f in sorted(
             beside, key=lambda f: f.suffix.lower() != ".mtl"
         ):  # an .mtl names pictures
-            names = (f.name.lower(), urllib.parse.quote(f.name).lower())
-            if any(n.encode() in text for n in names):
+            # (a Mac writes an accent as a letter of its own)
+            forms = [unicodedata.normalize(k, f.name) for k in ("NFC", "NFD")]
+            forms += [urllib.parse.quote(n) for n in forms]
+            if any(n.lower() in text for n in forms):
                 files.append(f)
                 if f.suffix.lower() == ".mtl":
-                    text += f.read_bytes().lower()
+                    text += f.read_text(encoding="utf-8", errors="replace").lower()
     return [[f.relative_to(src).as_posix(), file_hash(f)] for f in files]
 
 

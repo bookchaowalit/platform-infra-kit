@@ -290,6 +290,15 @@ class Hub(unittest.TestCase):
             sorted(f.name for f in sources), ["leaf_mask.png", "s01.usdc", "wood.png"]
         )
 
+    def test_a_usd_beside_the_finals_leaves_them(self):
+        job = self.base / "model"
+        job.mkdir(parents=True)
+        for f in ("scene.usdc", "preview.mp4", "qc.txt"):
+            (job / f).write_text("x")
+        finals, sources = self.hub.deliver_files(job)
+        self.assertEqual([f.name for f in finals], ["preview.mp4"])
+        self.assertEqual([f.name for f in sources], ["scene.usdc"])
+
     def test_deliver_takes_the_timelines_not_the_uncut_footage(self):
         import prod_report
 

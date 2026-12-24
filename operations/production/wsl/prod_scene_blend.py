@@ -59,6 +59,9 @@ def world_box():
     bpy.context.view_layer.update()
     pts = []
     for inst in bpy.context.evaluated_depsgraph_get().object_instances:
+        by = inst.parent if inst.is_instance else None
+        if inst.object.hide_render or (by and by.hide_render):
+            continue
         if inst.object.type == "MESH":
             pts += [inst.matrix_world @ Vector(c) for c in inst.object.bound_box]
     if not pts:
@@ -68,10 +71,19 @@ def world_box():
     return lo, hi
 
 
+def moves():
+    """The frames the model moves over: its keys, and where NLA strips play them."""
+    ends = [f for a in bpy.data.actions for f in a.frame_range]
+    for o in bpy.data.objects:
+        for t in o.animation_data.nla_tracks if o.animation_data else ():
+            if not t.mute:
+                ends += [f for s in t.strips for f in (s.frame_start, s.frame_end)]
+    return (math.floor(min(ends)), math.ceil(max(ends))) if ends else (1, 1)
+
+
 def moving_box(scene):
     """The box round the model over its own animation."""
-    ends = [f for a in bpy.data.actions for f in a.frame_range]
-    first, last = (math.floor(min(ends)), math.ceil(max(ends))) if ends else (1, 1)
+    first, last = moves()
     boxes = []
     for f in range(first, last + 1, max(1, (last - first) // 1000)):
         scene.frame_set(f)
@@ -180,6 +192,8 @@ def open_model():
     # (the FBX importer sets the scene to the file's own rate)
     retime(start, job["fps"] * scene.render.fps_base / scene.render.fps)
     scene.render.fps_base = 1
+    # pushed back after an edit, the file starts where its keys now do
+    scene.frame_start, scene.frame_end = 1, max(1, moves()[1])
     for s in list(bpy.data.scenes):
         if s != scene:
             bpy.data.scenes.remove(s)
@@ -205,6 +219,12 @@ def op_asset():
     objs = shown_objects()
     if "color" in job:
         paint(bpy.data.objects, job["color"])
+    parts = collect(f"{name}_parts", objs)
+    # each part is in the scene once, by <name>_parts; what a render hides is not measured
+    for c in list(scene.collection.children):
+        if c != parts:
+            c.use_fake_user = True
+            scene.collection.children.unlink(c)
     lo, hi = world_box()
     size = job.get("scale", 1.0)
     if "height" in job:
@@ -215,13 +235,6 @@ def op_asset():
         size = job["fit"] / max(1e-9, *(h - n for n, h in zip(lo, hi)))
     foot = Vector(((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2]))
     lo, hi = moving_box(scene)
-    parts = collect(f"{name}_parts", objs)
-    for c in list(
-        scene.collection.children
-    ):  # each part is in the scene once, by <name>_parts
-        if c != parts:
-            c.use_fake_user = True
-            scene.collection.children.unlink(c)
     root = bpy.data.objects.new(f"{name}_root", None)
     root.instance_type, root.instance_collection = "COLLECTION", parts
     root.scale, root.location = (size,) * 3, -foot * size
@@ -286,6 +299,16 @@ def op_lights():
         for name, at, p, size, rgb in rows:
             at = [v * s for v in at]
             b.area(name, at, p * power * s * s, size * s, rgb, (0, 0, 0.35 * s))
+        # a big lamp close to the floor would light it in a hard-edged patch
+        bpy.context.view_layer.update()
+        for o in bpy.context.scene.objects:
+            half = o.data.size / 2
+            low = min(
+                (o.matrix_world @ Vector((x, y, 0))).z
+                for x in (-half, half)
+                for y in (-half, half)
+            )
+            o.location.z += max(0.0, 0.4 * s - low)
     collect(job["lights"], list(bpy.context.scene.objects))
     save_blend(job["out"])
     b.done()
