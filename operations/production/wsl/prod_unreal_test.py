@@ -31,39 +31,68 @@ SCENE = {
 }  # fmt: skip
 
 
+def stand_in(brought, there=(), stale=()):
+    """A stand-in for Unreal: brought says what each asset's file holds; there: the levels,
+    sequences and materials it has already; stale: classes an asset's folder still holds."""
+    unreal = mock.MagicMock()
+    for name in ("StaticMesh", "SkeletalMesh", "GeometryCache", "AnimSequence"):
+        methods = {
+            "set_editor_property": mock.MagicMock(),
+            "get_editor_property": lambda self, _name: "bones",
+        }
+        setattr(unreal, name, type(name, (), methods))
+    tasks = []
+
+    def new_task():
+        task = mock.MagicMock()
+        tasks.append(task)
+
+        def paths(_name):
+            asset = task.destination_path.split("/")[-1]
+            return [("new", c) for c in brought.get(asset, [])]
+
+        task.get_editor_property.side_effect = paths
+        return task
+
+    unreal.AssetImportTask.side_effect = new_task
+    store = unreal.EditorAssetLibrary
+    store.list_assets.side_effect = lambda folder, recursive: [
+        ("old", c) for c in stale
+    ]
+    store.load_asset.side_effect = lambda p: (
+        getattr(unreal, p[1])() if isinstance(p, tuple) else mock.MagicMock()
+    )
+    store.does_asset_exist.side_effect = lambda p: p in there
+    unreal.get_editor_subsystem.return_value.load_level.side_effect = lambda p: (
+        p in there
+    )
+    return unreal, tasks
+
+
+def run(unreal, scene=SCENE):
+    with (
+        tempfile.TemporaryDirectory() as d,
+        mock.patch.dict(sys.modules, unreal=unreal),
+        mock.patch.object(pi, "HERE", d),
+    ):
+        pathlib.Path(d, "scene.json").write_text(json.dumps(scene), encoding="utf-8")
+        pi.main()
+
+
+BROUGHT = {
+    "hero": ["SkeletalMesh", "AnimSequence"],
+    "cape": ["GeometryCache"],
+    "floor": ["StaticMesh"],
+}
+
+
 class ImportTest(unittest.TestCase):
     def test_a_scene_is_built(self):
-        unreal = mock.MagicMock()
-        for name in ("StaticMesh", "SkeletalMesh", "GeometryCache", "AnimSequence"):
-            setattr(
-                unreal, name, type(name, (), {"set_editor_property": mock.MagicMock()})
-            )
-        brought = {
-            "hero": [unreal.SkeletalMesh, unreal.AnimSequence],
-            "cape": [unreal.GeometryCache],
-            "floor": [unreal.StaticMesh],
-        }
-        store = unreal.EditorAssetLibrary
-        store.list_assets.side_effect = lambda folder, recursive: [
-            (folder.split("/")[-1], i)
-            for i in range(len(brought[folder.split("/")[-1]]))
-        ]
-        store.load_asset.side_effect = lambda p: (
-            brought[p[0]][p[1]]() if isinstance(p, tuple) else mock.MagicMock()
-        )
-        store.does_asset_exist.return_value = False
+        unreal, _tasks = stand_in(BROUGHT)
         channels = [mock.MagicMock() for _ in range(9)]
         seq = unreal.AssetToolsHelpers.get_asset_tools.return_value.create_asset.return_value
         seq.add_possessable.return_value.add_track.return_value.add_section.return_value.get_all_channels.return_value = channels
-        with (
-            tempfile.TemporaryDirectory() as d,
-            mock.patch.dict(sys.modules, unreal=unreal),
-            mock.patch.object(pi, "HERE", d),
-        ):
-            pathlib.Path(d, "scene.json").write_text(
-                json.dumps(SCENE), encoding="utf-8"
-            )
-            pi.main()
+        run(unreal)
         unreal.log_error.assert_not_called()
         actors = unreal.get_editor_subsystem.return_value
         self.assertEqual(actors.spawn_actor_from_object.call_count, 3)
@@ -81,6 +110,65 @@ class ImportTest(unittest.TestCase):
             [c.args[1] for c in channels[0].add_key.call_args_list][:3], [0, 1, 2]
         )
         seq.set_playback_end.assert_called_with(48)
+        actors.new_level.assert_called_once_with("/Game/acme/Levels/s01")
+
+    def tracks(self, unreal):
+        seq = unreal.AssetToolsHelpers.get_asset_tools.return_value.create_asset.return_value
+        return [
+            c.args[0] for c in seq.add_possessable.return_value.add_track.call_args_list
+        ]
+
+    def test_an_old_movement_is_not_taken_for_a_new_cache(self):
+        unreal, _tasks = stand_in(
+            {**BROUGHT, "hero": ["GeometryCache"]},
+            stale=["SkeletalMesh", "AnimSequence"],
+        )
+        scene = json.loads(json.dumps(SCENE))
+        scene["assets"]["hero"]["kind"] = "cache"
+        run(unreal, scene)
+        self.assertNotIn(unreal.MovieSceneSkeletalAnimationTrack, self.tracks(unreal))
+        self.assertEqual(
+            self.tracks(unreal).count(unreal.MovieSceneGeometryCacheTrack), 2
+        )
+
+    def test_a_file_that_did_not_come_in_is_told(self):
+        unreal, _tasks = stand_in({**BROUGHT, "floor": []}, stale=["StaticMesh"])
+        run(unreal)
+        self.assertIn("floor.fbx", unreal.log_error.call_args.args[0])
+        spawned = unreal.get_editor_subsystem.return_value.spawn_actor_from_object
+        self.assertEqual(spawned.call_count, 2)
+
+    def test_a_movement_that_is_not_listed_is_found_on_its_skeleton(self):
+        unreal, _tasks = stand_in(
+            {**BROUGHT, "hero": ["SkeletalMesh"]}, stale=["AnimSequence"]
+        )
+        run(unreal)
+        unreal.log_error.assert_not_called()
+        self.assertIn(unreal.MovieSceneSkeletalAnimationTrack, self.tracks(unreal))
+
+    def test_a_second_run_updates_what_is_ours(self):
+        level = "/Game/acme/Levels/s01"
+        sequence = "/Game/acme/Sequences/s01"
+        paint = "/Game/acme/Assets/cape/M_0_red"
+        unreal, tasks = stand_in(BROUGHT, there=(level, sequence, paint))
+        editor = unreal.get_editor_subsystem.return_value
+        ours, theirs = mock.MagicMock(), mock.MagicMock()
+        ours.actor_has_tag.return_value = True
+        theirs.actor_has_tag.return_value = False
+        editor.get_all_level_actors.return_value = [ours, theirs]
+        run(unreal)
+        editor.new_level.assert_not_called()
+        editor.destroy_actor.assert_called_once_with(ours)
+        unreal.EditorAssetLibrary.delete_asset.assert_called_once_with(sequence)
+        unreal.MaterialEditingLibrary.delete_all_material_expressions.assert_called_once()
+        self.assertTrue(all(t.replace_existing is True for t in tasks))
+
+    def test_it_stops_without_a_level(self):
+        unreal, _tasks = stand_in(BROUGHT)
+        unreal.get_editor_subsystem.return_value.new_level.return_value = False
+        with self.assertRaises(RuntimeError):
+            run(unreal)
+        unreal.get_editor_subsystem.return_value.spawn_actor_from_class.assert_not_called()
 
 
 if __name__ == "__main__":

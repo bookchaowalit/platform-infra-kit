@@ -24,11 +24,16 @@ def points_of(mesh, matrix=None):
     return pts
 
 
-def triangles(mesh):
+def triangles(mesh, faces=None):
+    """The mesh in triangles; faces: only those of these faces."""
     mesh.calc_loop_triangles()
     flat = np.empty(len(mesh.loop_triangles) * 3, np.int64)
     mesh.loop_triangles.foreach_get("vertices", flat)
-    return flat.reshape(-1, 3)
+    if faces is None:
+        return flat.reshape(-1, 3)
+    of = np.empty(len(mesh.loop_triangles), np.int64)
+    mesh.loop_triangles.foreach_get("polygon_index", of)
+    return flat.reshape(-1, 3)[np.isin(of, faces)]
 
 
 def body(place, skip=()):
@@ -222,7 +227,7 @@ def make_sheet(name, spec, other, frames, fps):
 
 
 def part_named(name, objs):
-    """The mesh object called so, or the points of the material called so: (object, points or None)."""
+    """The mesh object called so, or the faces of the material called so: (object, faces or None)."""
     low = name.lower()
     meshes = [o for o in objs if o.type == "MESH"]
     for o in meshes:
@@ -231,12 +236,9 @@ def part_named(name, objs):
     for o in meshes:
         for i, m in enumerate(o.data.materials):
             if m and m.name.lower() == low:
-                return o, {
-                    v
-                    for p in o.data.polygons
-                    if p.material_index == i
-                    for v in p.vertices
-                }
+                some = [p.index for p in o.data.polygons if p.material_index == i]
+                if some:
+                    return o, some
     there = sorted(
         {o.name for o in meshes}
         | {m.name for o in meshes for m in o.data.materials if m}
@@ -249,12 +251,11 @@ def wear(objs, spec, place, frames, fps):
     o, some = part_named(spec["part"], objs)
     if some is not None:
         # a body of one mesh: the part becomes an object of its own
-        for v in o.data.vertices:
-            v.select = v.index in some
-        for p in o.data.polygons:
-            p.select = all(v in some for v in p.vertices)
-        for e in o.data.edges:
-            e.select = all(v in some for v in e.vertices)
+        for x in (*o.data.vertices, *o.data.edges, *o.data.polygons):
+            x.select = False
+        for i in some:
+            o.data.polygons[i].select = True
+        bpy.context.scene.tool_settings.mesh_select_mode = (False, False, True)
         before = set(bpy.data.objects)
         for x in bpy.context.view_layer.objects:
             x.select_set(x == o)
@@ -341,8 +342,6 @@ def grow_hair(name, objs, spec, place, frames, fps, rgba, rig=None):
     the model standing; a pose with a hand over the head would grow hair on the hand."""
     if "part" in spec:
         o, some = part_named(spec["part"], objs)
-        if some is not None:
-            some = np.array(sorted(some))
 
         def skin():
             e = o.evaluated_get(bpy.context.evaluated_depsgraph_get())
@@ -355,7 +354,7 @@ def grow_hair(name, objs, spec, place, frames, fps, rgba, rig=None):
                 raise SystemExit(
                     f"{o.name}: its modifiers add points: apply them first"
                 )
-            tris = tris[np.isin(tris, some).all(1)]
+            tris = triangles(o.data, some)
     else:
 
         def look():

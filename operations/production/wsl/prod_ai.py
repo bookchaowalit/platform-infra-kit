@@ -164,7 +164,7 @@
   prod-ai scene   <input> <out>   a 3D scene from parts (scene.yaml), only what changed made again
                                   (prod_scene.py; PASSES, USD, UNREAL, SAMPLES, FORCE)
   prod-ai mocap   <input> <out>   how a person in a video moves, as a BVH skeleton (prod_mocap.py;
-                                  SMOOTH, START, SECONDS, FLOOR)
+                                  SMOOTH, START, LENGTH, FLOOR)
   prod-ai texture <input> <out>   a seamless PBR material from a photo of a surface (prod_3d.py; SIZE,
                                   NORMAL)
   prod-ai ebook   <input> <out>   an EPUB, a print PDF and a store cover from book.md (prod_publish.py;

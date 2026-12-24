@@ -64,7 +64,7 @@ def moves_alone(objs, frames):
     )
 
 
-def material(m, folder):
+def material(m, folder, k):
     """What Unreal needs to make one like it: colour, roughness, metal, the picture of the colour."""
     out = {
         "name": m.name if m else "none",
@@ -88,13 +88,7 @@ def material(m, folder):
             else None
         )
         if im and im.size[0]:
-            name = (
-                "".join(
-                    c if c.isalnum() or c in "-_" else "_"
-                    for c in os.path.splitext(im.name)[0]
-                )
-                + ".png"
-            )
+            name = f"{job['asset']}-{k}.png"  # two models may both have an Image_0
             path = os.path.join(folder, "textures", name)
             os.makedirs(os.path.dirname(path), exist_ok=True)
             copy = im.copy()
@@ -134,11 +128,27 @@ def plain(o, place):
     return new
 
 
+STILL = "prod_root"
+
+
+def ground(body):
+    """One bone under all others that never moves (Unreal takes a skeleton with one root)."""
+    bpy.ops.object.mode_set(mode="EDIT")
+    bones = body.data.edit_bones
+    tops = [x for x in bones if not x.parent]
+    still = bones.new(STILL)
+    still.head, still.tail = (0, 0, 0), (0, 0, 10)
+    for x in tops:
+        x.parent, x.use_connect = still, False
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+
 def as_fbx(objs, place, path, frames):
     """The model in centimetres, nothing scaled: Unreal keeps a bone's scale of 100 for ever."""
     scene = bpy.context.scene
     place = Matrix.Scale(100, 4) @ place
-    rigs = {rig_of(o) for o in objs} - {None}
+    # a still: the model in its pose, which Unreal has no use for bones to hold
+    rigs = {rig_of(o) for o in objs} - {None} if frames > 1 else set()
     if len(rigs) > 1:
         return False
     rig = next(iter(rigs), None)
@@ -153,9 +163,6 @@ def as_fbx(objs, place, path, frames):
         rig.data.pose_position = "REST"
         bpy.context.view_layer.update()
     for o in objs:
-        shapes = o.type == "MESH" and o.data.shape_keys
-        if shapes:
-            o.shape_key_clear()
         n = plain(o, place)
         if (
             rig
@@ -172,9 +179,9 @@ def as_fbx(objs, place, path, frames):
             ):  # the weights came with the mesh, their names did not
                 for g in o.vertex_groups:
                     n.vertex_groups.new(name=g.name)
-        elif rig:  # what stands beside the skeleton hangs on its first bone
-            top = next(x.name for x in rig.data.bones if not x.parent)
-            n.vertex_groups.new(name=top).add(
+        elif rig:  # what stands beside the skeleton hangs on a bone that stands too
+            n.vertex_groups.clear()
+            n.vertex_groups.new(name=STILL).add(
                 range(len(n.data.vertices)), 1.0, "REPLACE"
             )
         new.append(n)
@@ -194,6 +201,11 @@ def as_fbx(objs, place, path, frames):
         body.select_set(True)
         bpy.context.view_layer.objects.active = body
         bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+        if (
+            any(not rig_of(o) for o in objs)
+            or sum(not x.parent for x in data.bones) > 1
+        ):
+            ground(body)
         keys(body, poses, turned.to_scale())
         for n in new:
             n.parent = body
@@ -216,11 +228,15 @@ def keys(body, poses, size):
     small = Matrix.Diagonal((1 / size[0], 1 / size[1], 1 / size[2], 1))
     held = {}
     for f, pose in enumerate(poses, 1):
+        there = {
+            x.name: pose[x.name] @ small if x.name in pose else x.matrix_local
+            for x in body.data.bones
+        }
         for x in body.data.bones:
-            now = pose[x.name] @ small
+            now = there[x.name]
             rest = x.matrix_local
             if x.parent:
-                now = (pose[x.parent.name] @ small).inverted() @ now
+                now = there[x.parent.name].inverted() @ now
                 rest = x.parent.matrix_local.inverted() @ rest
             at, q, big = (rest.inverted() @ now).decompose()
             p = body.pose.bones[x.name]
@@ -246,7 +262,7 @@ def op_unreal_asset():
     for o in objs:
         for m in o.data.materials:
             slots.setdefault(m.name if m else "none", m)
-    looks = [material(m, job["out"]) for m in slots.values()]
+    looks = [material(m, job["out"], k) for k, m in enumerate(slots.values())]
     base = os.path.join(job["out"], name)
     for ext in (".fbx", ".abc"):
         if os.path.lexists(base + ext):
@@ -304,10 +320,11 @@ def op_unreal_set():
             for n, a in shot["use"].items()
         }
         camera = {"at": [], "turn": [], "lens": cam.data.lens}
+        stands = {o.get("use", o.name): o for o in scene.objects}
         for f in range(1, shot["frames"] + 1):
             scene.frame_set(f)
             for n, r in rows.items():
-                m = scene.objects[n].matrix_world
+                m = stands[n].matrix_world
                 r["at"].append(flip(m.translation))
                 r["turn"].append([0.0, 0.0, -math.degrees(m.to_euler().z)])
                 r["scale"] = round(m.to_scale()[0], 6)

@@ -22,7 +22,7 @@ def at_rest(objs):
         )
 
     rig = max(found, key=lambda o: (moved(o), len(o.data.bones)))
-    old = [o.animation_data for o in objs if o.animation_data]
+    old = [o.animation_data for o in bpy.data.objects if o.animation_data]
     for d in old:
         d.id_data.animation_data_clear()
     for a in list(bpy.data.actions):

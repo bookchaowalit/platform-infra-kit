@@ -156,6 +156,20 @@ class RetargetTest(unittest.TestCase):
             {},
         )
 
+    def test_a_skeleton_drawn_with_its_hips_at_0(self):
+        low = [
+            {**b, "head": b["head"] - self.z, "tail": b["tail"] - self.z}
+            for b in body()
+        ]
+        times = [0, 1 / 30]
+        source = rt.read_bvh(rt.write_bvh(low, self.turns, self.root, 30))
+        _out, move, _names = rt.retarget(source, body(), times)
+        self.assertAlmostEqual(move[0][2], 0, places=3)
+        self.assertAlmostEqual(move[1][2], -0.1, places=3)
+        still = rt.read_bvh(rt.write_bvh(low, self.turns, self.root * 0, 30))
+        _out, move, _names = rt.retarget(still, body(), times)  # no height in it at all
+        self.assertAlmostEqual(move[1][2], 0, places=3)
+
     def test_a_skeleton_without_legs(self):
         with self.assertRaises(ValueError):
             rt.roles(body()[:5])

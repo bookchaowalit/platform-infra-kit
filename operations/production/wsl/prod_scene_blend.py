@@ -192,8 +192,9 @@ def open_model():
         first = min((a.frame_range[0] for a in bpy.data.actions), default=1)
         start = 0 if first < 1 else 1  # importers put second 0 on frame 0 or 1
     scene = bpy.context.scene
-    # (the FBX importer sets the scene to the file's own rate)
-    retime(start, job["fps"] * scene.render.fps_base / scene.render.fps)
+    if "motion" not in job:  # (else its own movement is taken off)
+        # (the FBX importer sets the scene to the file's own rate)
+        retime(start, job["fps"] * scene.render.fps_base / scene.render.fps)
     scene.render.fps_base = 1
     # pushed back after an edit, the file starts where its keys now do
     scene.frame_start, scene.frame_end = 1, max(1, moves()[1])
@@ -250,7 +251,7 @@ def op_asset():
     foot = Vector(((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2]))
     if "motion" in job:
         act.move(actor, job["motion"], job["frames"], job["fps"])
-        scene.frame_end = max(scene.frame_end, job["frames"])
+        scene.frame_end = job["frames"]
     if "cloth" in job or "hair" in job:
         import prod_sim_blend as sim
 
@@ -441,6 +442,7 @@ def place_parts(frames):
     link("lights", job["lights"], f"lights_{job['lights']}")
     for as_name, u in job["use"].items():
         o = link("assets", u["asset"], as_name)
+        o["use"] = as_name  # Blender adds .001 to a name that is taken
         o.location, o.scale = u["at"], (u["scale"],) * 3
         o.rotation_euler = (0, 0, math.radians(u["turn"]))
         if frames > 1 and ("to" in u or "turn_to" in u):

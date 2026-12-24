@@ -827,6 +827,14 @@ class Register:
 UNREAL_VERSION = 1
 
 
+def unreal_name(project):
+    """A folder of its own in Unreal, which takes no signs and reads A and a as one."""
+    name = re.sub(r"[^a-z0-9_]", "_", project.lower())
+    if name == project:
+        return name
+    return f"{name}_{hashlib.sha256(project.encode()).hexdigest()[:8]}"
+
+
 def for_unreal(job, spec, out, project):
     """unreal/: the parts as Unreal reads them, and the script that puts them together there."""
     folder = out / "unreal"
@@ -859,7 +867,7 @@ def for_unreal(job, spec, out, project):
                       "lights": s["lights"], "use": {k: u["asset"] for k, u in s["use"].items()}}
                   for n, s in spec["shots"].items()}})  # fmt: skip
     data = {
-        "project": re.sub(r"[^A-Za-z0-9_]", "_", project), "fps": spec["fps"], "size": spec["size"],
+        "project": unreal_name(project), "fps": spec["fps"], "size": spec["size"],
         "assets": {n: job.parts[f"unreal/{n}"]["unreal"] for n in spec["assets"]},
         "lights": where["lights"], "shots": where["shots"],
     }  # fmt: skip

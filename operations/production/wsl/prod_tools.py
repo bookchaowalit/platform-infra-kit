@@ -674,7 +674,7 @@ CAPS = {
         None,
     ),
     "mocap": (
-        "prod ai mocap <project> [SMOOTH=0.2] [START=0] [SECONDS=60] [FLOOR=1]",
+        "prod ai mocap <project> [SMOOTH=0.2] [START=0] [LENGTH=60] [FLOOR=1]",
         "how a person in a video moves, as a BVH skeleton for prod ai scene (motion:), Blender or Unreal, with a video to check it",
         "3d",
         [V],

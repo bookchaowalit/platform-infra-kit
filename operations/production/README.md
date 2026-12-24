@@ -1324,7 +1324,7 @@ Blender in the background (`~/.local/bin/blender`); renders use Cycles on the GP
 | `prod ai light3d <project> [LIGHT=studio\|...\|all] [ASPECT=1:1] [BG=]` | Renders under studio, soft, dramatic, top, neon or outdoor light, transparent or on a backdrop. | `<name>_<light>_<view>.png`, `light3d.jpg` |
 | `prod ai product3d <project> [BG=#hex] [ASPECT=4:5,9:16] [TURN=1]` | Product shots on a seamless backdrop (default: a tint of the brand colour): front, 3/4, side, top, close, and a 5 s turntable. | `<name>_<aspect>_<view>.png`, `<name>_studio_turntable.mp4`, `product3d.jpg` |
 | `prod ai physics <project> [COUNT=6] [SECONDS=4] [BOUNCE=0.35]` | Copies of the model dropped onto a floor, bouncing and settling (rigid bodies). Slow: `--night` for long ones. | `<name>_drop.mp4` |
-| `prod ai mocap <project> [SMOOTH=0.2] [START=0] [SECONDS=60] [FLOOR=1]` | How a person in a video moves, as a skeleton (BVH) that a scene's model, Blender or Unreal can use. Free, on the CPU, offline. | `<name>.bvh`, `<name>_mocap.mp4` (the points found \| the skeleton from the front and the side), `mocap.txt` |
+| `prod ai mocap <project> [SMOOTH=0.2] [START=0] [LENGTH=60] [FLOOR=1]` | How a person in a video moves, as a skeleton (BVH) that a scene's model, Blender or Unreal can use. Free, on the CPU, offline. | `<name>.bvh`, `<name>_mocap.mp4` (the points found \| the skeleton from the front and the side), `mocap.txt` |
 | `prod ai scene <project> [PASSES=still\|all\|0] [USD=0] [UNREAL=1] [SAMPLES=64] [FORCE=1]` | A 3D scene from parts named in `scene.yaml` (see below). Change one part: only the shots that use it are made again. | `<shot>.png` or `.mp4`, `<project>_scene.mp4`, `assets/`, `lights/`, `shots/`, `usd/`, `exr/`, `scene.json`, `scene.txt` |
 | `prod ai export3d <project> [TO=glb,fbx,obj,stl,ply,usdz]` | The model in other formats (an OBJ gets its textures beside it). | `<name>.<ext>`, `export3d.txt` |
 | `prod ai texture <project> [SIZE=2048] [NORMAL=2]` | A photo of a surface into a seamless PBR material: albedo (shading taken out), OpenGL normal map, roughness, height, and a preview on a sphere and a cube. | `<name>_albedo.png`, `_normal.png`, `_roughness.png`, `_height.png`, `_preview.png` |
@@ -1404,7 +1404,9 @@ prod pull dance/mocap               # then push clip.bvh with the model and name
 and movement, `.abc` where cloth or hair moves; `scene.json` says where lights, cameras and assets
 are on every frame. In Unreal turn on the plugins Python Editor Script Plugin, Editor Scripting
 Utilities and Alembic Importer, then Tools > Execute Python Script > `import_in_unreal.py`: it makes
-a level and a sequence for each shot. The files were compared with the scene point by point; the
+a level and a sequence for each shot. Run it again after a new version: it brings its own things up to
+date and leaves alone what you put in the levels. A model used only in still shots comes in its pose,
+without a skeleton. The files were compared with the scene point by point; the
 script follows Unreal's documented Python API but has not been run in Unreal here. Lights are a start
 to work from, and the background colour is not taken.
 

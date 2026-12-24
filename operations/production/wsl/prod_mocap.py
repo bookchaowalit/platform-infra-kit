@@ -16,7 +16,7 @@ do not. Hands and faces are not followed. A part that is hidden is guessed.
 Settings:
   SMOOTH=0.2     seconds the motion is smoothed over (0-1; more for a noisy video)
   FLOOR=1        1: the feet are kept on the floor (a jump of under a second stays); 0: as found
-  START=0 SECONDS=60   the part of the video to read (at most 300 s)
+  START=0 LENGTH=60    the part of the video to read (at most 300 s)
 
 Pose: MediaPipe BlazePose in the OpenCV model zoo (Apache 2.0).
 """
@@ -64,7 +64,9 @@ def model(which):
     if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != want:
         MODELS.mkdir(parents=True, exist_ok=True)
         print(f"mocap: fetching {name} (once)", flush=True)
-        with urllib.request.urlopen(where + name, timeout=120) as r:  # noqa: S310 - a fixed https address
+        # A fixed https address, and the file is checked against its sha256.
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
+        with urllib.request.urlopen(where + name, timeout=120) as r:  # noqa: S310
             data = r.read()
         if hashlib.sha256(data).hexdigest() != want:
             fail(f"{name} did not come as expected: try again later")
@@ -582,7 +584,7 @@ def mocap(src, out):
     smooth_s = env_num("SMOOTH", 0.2, 0, 1, float)
     start, seconds = (
         env_num("START", 0, 0, 86400, float),
-        env_num("SECONDS", 60, 0.2, 300, float),
+        env_num("LENGTH", 60, 0.2, 300, float),
     )
     floor = os.environ.get("FLOOR", "1").strip() != "0"
     if len({f.stem for f in files}) < len(files):

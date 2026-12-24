@@ -431,6 +431,17 @@ def leg(bones, got):
     return out / 2
 
 
+def hips_rest(source, hips):
+    """How high the hips are when the source stands. Some files draw the skeleton with its hips at
+    0 and keep the height in the motion."""
+    bones, at = source["bones"], source["at"][:, hips]
+    drawn = bones[hips]["head"][2]
+    tall = drawn - min(min(b["head"][2], b["tail"][2]) for b in bones)
+    if drawn > tall / 2 or np.allclose(at, bones[hips]["head"], atol=tall * 1e-4):
+        return drawn
+    return tall
+
+
 def retarget(source, target, times):
     """What each target bone is turned by from its rest, in the world: ([time, bone, 3, 3], where
     the hips go from their rest [time, 3], {role: target bone name}). source: read_bvh's; target:
@@ -484,7 +495,7 @@ def retarget(source, target, times):
     move = np.empty((len(times), 3))
     root = source["at"][:, sg["hips"]]
     start = root[0] * [1, 1, 0]
-    rest = sb[sg["hips"]]["head"] * [0, 0, 1.0]
+    rest = np.array([0, 0, hips_rest(source, sg["hips"])])
     for n, t in enumerate(times):
         x = min(max(t * source["fps"], 0), last)
         a, b, k = int(x), min(int(x) + 1, last), x - int(x)

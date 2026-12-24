@@ -2,7 +2,8 @@
 
 In Unreal: turn on the plugins Python Editor Script Plugin, Editor Scripting Utilities and Alembic
 Importer (Edit > Plugins), then Tools > Execute Python Script and pick this file. It reads the
-files beside it; run it again after a new version and the same assets are brought up to date.
+files beside it. Run it again after a new version: its assets, levels and sequences are brought up
+to date, and what you put in the levels yourself stays.
 """
 
 import json
@@ -12,8 +13,22 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CANDELA = 683 / 3.14159  # of a watt, straight ahead of a flat lamp
 
 
+KINDS = {
+    "static": ("SM", "StaticMesh"),
+    "skeletal": ("SK", "SkeletalMesh"),
+    "cache": ("GC", "GeometryCache"),
+}
+OURS = "prod"  # the tag of every actor this script puts in a level
+
+
 def main():
     import unreal
+
+    # opening a level closes the one that is open
+    if not unreal.EditorLoadingAndSavingUtils.save_dirty_packages_with_dialog(
+        True, True
+    ):
+        raise RuntimeError("prod: stopped, there is unsaved work")
 
     with open(os.path.join(HERE, "scene.json"), encoding="utf-8") as f:
         data = json.load(f)
@@ -32,7 +47,10 @@ def bring(unreal, name, a, folder):
     task = unreal.AssetImportTask()
     task.filename = os.path.join(HERE, a["file"])
     task.destination_path = folder
-    task.destination_name = name
+    start, want = KINDS[a["kind"]]
+    task.destination_name = (
+        f"{start}_{name}"  # by kind: an asset cannot change its class
+    )
     task.automated, task.replace_existing, task.save = True, True, True
     if a["kind"] == "cache":
         o = unreal.AbcImportSettings()
@@ -64,40 +82,59 @@ def bring(unreal, name, a, folder):
     task.options = o
     unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
     out = {"mesh": None, "moves": None}
-    for path in unreal.EditorAssetLibrary.list_assets(folder, recursive=True):
-        x = unreal.EditorAssetLibrary.load_asset(path)
-        if isinstance(
-            x, (unreal.StaticMesh, unreal.SkeletalMesh, unreal.GeometryCache)
-        ):
+    # only what came in now: the folder may hold an earlier version of another kind
+    came = [
+        unreal.EditorAssetLibrary.load_asset(p)
+        for p in task.get_editor_property("imported_object_paths")
+    ]
+    for x in came:
+        if isinstance(x, getattr(unreal, want)):
             out["mesh"] = x
         elif isinstance(x, unreal.AnimSequence):
             out["moves"] = x
+    moving = a["kind"] == "skeletal" and a["frames"] > 1
+    if not moving:
+        out["moves"] = None
+    elif out["mesh"] is not None and out["moves"] is None:
+        # not every Unreal lists the movement with the mesh: it is the one on its skeleton
+        for path in unreal.EditorAssetLibrary.list_assets(folder, recursive=True):
+            x = unreal.EditorAssetLibrary.load_asset(path)
+            if isinstance(x, unreal.AnimSequence) and x.get_editor_property(
+                "skeleton"
+            ) == out["mesh"].get_editor_property("skeleton"):
+                out["moves"] = x
+        if out["moves"] is None:
+            unreal.log_error(f"prod: {a['file']} came in without its movement")
     if out["mesh"] is None:
         unreal.log_error(
             f"prod: {a['file']} did not come in (is its importer plugin on?)"
         )
     elif a["kind"] == "cache":
-        slots = [paint(unreal, m, folder) for m in a["materials"]]
+        slots = [paint(unreal, m, i, folder) for i, m in enumerate(a["materials"])]
         out["mesh"].set_editor_property("materials", slots)
     return out
 
 
-def paint(unreal, m, folder):
-    """A plain material: an Alembic file has none."""
+def paint(unreal, m, i, folder):
+    """A plain material, made again each time: an Alembic file has none."""
     tools, edit = (
         unreal.AssetToolsHelpers.get_asset_tools(),
         unreal.MaterialEditingLibrary,
     )
-    name = "M_" + "".join(c if c.isalnum() else "_" for c in m["name"])
+    name = f"M_{i}_" + "".join(c if c.isalnum() else "_" for c in m["name"])
     path = f"{folder}/{name}"
     if unreal.EditorAssetLibrary.does_asset_exist(path):
-        return unreal.EditorAssetLibrary.load_asset(path)
-    mat = tools.create_asset(name, folder, unreal.Material, unreal.MaterialFactoryNew())
+        mat = unreal.EditorAssetLibrary.load_asset(path)
+        edit.delete_all_material_expressions(mat)
+    else:
+        mat = tools.create_asset(
+            name, folder, unreal.Material, unreal.MaterialFactoryNew()
+        )
     mat.set_editor_property("two_sided", True)
     if "texture" in m:
         task = unreal.AssetImportTask()
         task.filename, task.destination_path = os.path.join(HERE, m["texture"]), folder
-        task.automated, task.save = True, True
+        task.automated, task.replace_existing, task.save = True, True, True
         tools.import_asset_tasks([task])
         node = edit.create_material_expression(
             mat, unreal.MaterialExpressionTextureSample, -400, 0
@@ -126,6 +163,7 @@ def paint(unreal, m, folder):
             node, "", getattr(unreal.MaterialProperty, where)
         )
     edit.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_loaded_asset(mat)
     return mat
 
 
@@ -137,14 +175,21 @@ def spot(unreal, v):
 def build(unreal, data, name, shot, made, home):
     level = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-    where = f"{home}/Shots/{name}"
-    for old in (f"{where}_seq", where):
-        if unreal.EditorAssetLibrary.does_asset_exist(old):
-            unreal.EditorAssetLibrary.delete_asset(old)
-    level.new_level(where)
+    # (EditorAssetLibrary does not take levels: an old one is opened and emptied of our things)
+    where = f"{home}/Levels/{name}"
+    if level.load_level(where):
+        for a in actors.get_all_level_actors():
+            if a.actor_has_tag(OURS):
+                actors.destroy_actor(a)
+    elif not level.new_level(where):
+        raise RuntimeError(f"prod: the level {where} could not be made")
+    old = f"{home}/Sequences/{name}"
+    store = unreal.EditorAssetLibrary
+    if store.does_asset_exist(old) and not store.delete_asset(old):
+        raise RuntimeError(f"prod: {old} could not be replaced: is it open?")
     seq = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
-        f"{name}_seq",
-        f"{home}/Shots",
+        name,
+        f"{home}/Sequences",
         unreal.LevelSequence,
         unreal.LevelSequenceFactoryNew(),
     )
@@ -159,6 +204,7 @@ def build(unreal, data, name, shot, made, home):
             kind, unreal.Vector(*lamp["at"]), spot(unreal, lamp["turn"])
         )
         a.set_actor_label(f"light_{lamp['name']}")
+        a.set_editor_property("tags", [OURS])
         c = a.light_component
         c.set_mobility(unreal.ComponentMobility.MOVABLE)
         c.set_light_color(unreal.LinearColor(*lamp["color"], 1))
@@ -177,6 +223,7 @@ def build(unreal, data, name, shot, made, home):
             got["mesh"], unreal.Vector(*u["at"][0]), spot(unreal, u["turn"][0])
         )
         a.set_actor_label(as_name)
+        a.set_editor_property("tags", [OURS])
         a.set_actor_scale3d(unreal.Vector(u["scale"], u["scale"], u["scale"]))
         bound = seq.add_possessable(a)
         travel(unreal, bound, u, n)
@@ -203,6 +250,7 @@ def build(unreal, data, name, shot, made, home):
         unreal.CineCameraActor, unreal.Vector(*c["at"][0]), spot(unreal, c["turn"][0])
     )
     cam.set_actor_label("camera")
+    cam.set_editor_property("tags", [OURS])
     lens = cam.get_cine_camera_component()
     back = lens.get_editor_property("filmback")
     w, h = data["size"]

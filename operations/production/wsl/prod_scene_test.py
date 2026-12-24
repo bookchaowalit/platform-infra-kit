@@ -284,6 +284,13 @@ shots:
         self.assertNotEqual(one["assets/hero"], two["assets/hero"])
         self.assertNotEqual(one["shots/s01"], two["shots/s01"])
 
+    def test_projects_have_folders_of_their_own_in_unreal(self):
+        self.assertEqual(ps.unreal_name("acme_2"), "acme_2")
+        names = {ps.unreal_name(n) for n in ("a-b", "a_b", "a.b", "A_b", "งาน", "ฉาก")}
+        self.assertEqual(len(names), 6)
+        for n in names:
+            self.assertRegex(n, r"^[a-z0-9_]+$")
+
     def test_a_wrong_motion_is_named(self):
         for motion, word in (("b.bvh", "not in the project"), ("bad.bvh", "cannot be read"), ("hero.glb", "pushed .bvh"),
                              ("{file: a.bvh, speed: 0}", "speed"), ("../a.bvh", "pushed .bvh")):  # fmt: skip
