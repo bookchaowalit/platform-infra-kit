@@ -57,6 +57,7 @@ HERE_BIN = os.environ.get("PROD_HERE_BIN", f"{HOME}/.local/bin/prod-here")
 INBOX = os.path.expanduser(os.environ.get("PROD_ROOT", "~/art") + "/inbox")
 RUNS_TSV = os.environ.get("PROD_RUNS_TSV", f"{HOME}/.local/state/prod/runs.tsv")
 JOB_STATE = os.environ.get("PROD_JOB_STATE", f"{HOME}/.cache/prod/state")
+USED_LOG = os.environ.get("PROD_USED_LOG", f"{HOME}/.local/state/prod/used.jsonl")
 KEPT = os.environ.get("PROD_MCP_KEPT", f"{HOME}/.local/state/prod/mcp-replaced")
 RENDERS = os.path.expanduser(os.environ.get("PROD_ROOT", "~/art") + "/renders")
 PLANS = os.environ.get("PROD_MCP_STATE", f"{HOME}/.local/state/prod/mcp-plans")
@@ -667,6 +668,14 @@ def write_files(project, files):
 
 def copy_used(project, used):
     folder = os.path.join(INBOX, project)
+    if used:  # prod rights reads this: what a file was made with goes along with it
+        os.makedirs(os.path.dirname(USED_LOG), exist_ok=True)
+        with open(USED_LOG, "a", encoding="utf-8") as f:
+            for name, source in used.items():
+                rel = os.path.relpath(source, os.path.realpath(RENDERS))
+                job = "/".join(rel.split(os.sep)[:3])
+                row = {"at": time.time(), "project": project, "file": name, "job": job}
+                f.write(json.dumps(row, ensure_ascii=False) + "\n")
     for name, source in used.items():
         path = os.path.join(folder, name)
         if same_file(source, path):

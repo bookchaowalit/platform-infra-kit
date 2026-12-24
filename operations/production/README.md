@@ -3139,7 +3139,8 @@ follow them and look at what came out:
 - `prod run` (own scripts), `fetch`, `voice`, sharing with a client and deleting stay in a terminal.
 - The owner's own pictures, video and sound are still pushed with `prod push`; only text goes through
   `files`. What another job made goes in with `use` (`[{"job": "cafe/gen", "file": "cup.png"}]`);
-  it never replaces another file of that name: `as` gives it a new one. A
+  it never replaces another file of that name: `as` gives it a new one. `prod rights` and the
+  delivery note then name what that file was made with too (`~/.local/state/prod/used.jsonl`). A
   text file that is replaced is kept in `~/.local/state/prod/mcp-replaced/<project>/`.
 
 ### One page for posts, ads, sales and results (`prod studio`)

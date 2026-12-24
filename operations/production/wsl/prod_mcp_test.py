@@ -69,6 +69,7 @@ class Base(unittest.TestCase):
             "PROD_HERE_BIN": str(SERVER.parent / "prod-here"),
             "PROD_RUNS_TSV": str(t / "runs.tsv"),
             "PROD_MCP_KEPT": str(t / "kept"),
+            "PROD_USED_LOG": str(t / "used.jsonl"),
             "PROD_STATUS_BIN": str(t / "prod-status"),
             "PROD_AI_BIN": str(t / "prod-ai"),
             "PROD_SYSTEMCTL": str(t / "systemctl"),
@@ -457,6 +458,11 @@ class Making(Base):
         self.assertFalse(err, text)
         inbox = self.home / "art/inbox/cafe"
         self.assertEqual((inbox / "01.png").read_bytes(), b"png")
+        row = json.loads((self.home / "used.jsonl").read_text())
+        self.assertEqual(
+            (row["project"], row["file"], row["job"]),
+            ("cafe", "01.png", "pics/social/v002"),
+        )
         self.assertEqual([p.name for p in inbox.iterdir()], ["01.png"])
         (inbox / "cup.png").write_bytes(b"the owner's")
         self.assertTrue(self.call("prod_run", **args, use=[cup])[1])

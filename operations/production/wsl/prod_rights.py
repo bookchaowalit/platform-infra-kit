@@ -210,7 +210,31 @@ def credits(folder):
     return out
 
 
-def report(folder, renders=None):
+def used_jobs(folder, project):
+    """The jobs whose files prod-mcp had put into this project (prod_run's use) before this job ran."""
+    log = pathlib.Path(
+        os.environ.get("PROD_USED_LOG")
+        or pathlib.Path.home() / ".local/state/prod/used.jsonl"
+    )
+    env = folder / "_job.env"
+    if not project or not log.is_file() or not env.is_file():
+        return []
+    ran, out = env.stat().st_mtime, []
+    for line in log.read_text(encoding="utf-8").splitlines():
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if (
+            row.get("project") == project
+            and row.get("at", 0) <= ran + 1
+            and row["job"] not in out
+        ):
+            out.append(row["job"])
+    return out
+
+
+def report(folder, renders=None, _above=()):
     renders = pathlib.Path(renders or ROOT / "renders")
     s = settings(folder)
     tools = tools_of(folder, s)
@@ -227,11 +251,27 @@ def report(folder, renders=None):
         confirm.append(
             "a voice copied from a real person (prod voice): that person's consent, for this use"
         )
+    music = credits(folder)
+    here = str(folder.relative_to(renders))
+    for job in used_jobs(folder, s.get("PROJECT")):
+        if job == here or job in _above:
+            continue
+        if not (renders / job / "_job.env").is_file():
+            confirm.append(
+                f"a file made by {job}, which is no longer here: what it was made with"
+            )
+            continue
+        before = report(renders / job, renders, (*_above, here))
+        for m in before["made_with"]:
+            if (m["model"], m["licence"]) not in seen:
+                seen.add((m["model"], m["licence"]))
+                made.append(m)
+        music = music + [c for c in before["credits"] if c not in music]
+        confirm += [c for c in before["confirm"] if c not in confirm]
     if any(m["licence"].startswith("!") for m in made):
         confirm.append("a licence marked ! above: read it before the work is sold")
     if any("(paid)" in m["model"] for m in made):
         confirm.append("the paid cloud model's terms on fal.ai for commercial use")
-    music = credits(folder)
     if ("music" in tools and not music) or any(
         "source: not recorded" in c for c in music
     ):

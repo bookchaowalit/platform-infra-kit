@@ -5,6 +5,7 @@ import pathlib
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import prod_rights as pr  # noqa: E402
@@ -65,6 +66,34 @@ class RightsTest(unittest.TestCase):
                 for m in pr.report(d, self.renders)["made_with"]
             )
         )
+
+    def test_what_a_used_file_was_made_with_goes_along(self):
+        self.job("voice/tts/v001", {"TOOL": "tts", "PROJECT": "voice"})
+        d = self.job("shop/layout/v001", {"TOOL": "layout", "PROJECT": "shop"})
+        log = pathlib.Path(self.tmp.name, "used.jsonl")
+        now = (d / "_job.env").stat().st_mtime
+
+        def flagged(*rows):
+            log.write_text("not json\n" + "".join(json.dumps(r) + "\n" for r in rows))
+            with unittest.mock.patch.dict("os.environ", {"PROD_USED_LOG": str(log)}):
+                r = pr.report(d, self.renders)
+            return any(m["licence"].startswith("!") for m in r["made_with"]), r
+
+        use = {
+            "at": now - 5,
+            "project": "shop",
+            "file": "v.mp3",
+            "job": "voice/tts/v001",
+        }
+        self.assertFalse(flagged()[0])
+        self.assertTrue(flagged(use)[0])
+        self.assertTrue(any("consent" in c for c in flagged(use)[1]["confirm"]))
+        self.assertFalse(flagged({**use, "project": "other"})[0])
+        self.assertFalse(flagged({**use, "at": now + 60})[0])  # it came after this job
+        back = {"at": 0, "project": "voice", "file": "x", "job": "shop/layout/v001"}
+        self.assertTrue(flagged(use, back)[0])  # no endless loop
+        gone = flagged({**use, "job": "voice/tts/v000"})[1]["confirm"]
+        self.assertTrue(any("no longer here" in c for c in gone))
 
     def test_the_engine_and_where_it_ran_come_from_the_settings(self):
         n = iter(range(100))
