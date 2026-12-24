@@ -289,7 +289,8 @@ def sync(call, lookup, listing, me, exclude, apply, limit=MAX_CHANGES):
             continue
         card = by_number[number][0]
         change, reason = change_for(card, tasks[number], me, datetime.now(UTC))
-        if reason == "card_not_ours":  # the list cuts long texts, and the importer's line is at the end
+        if reason == "card_not_ours":
+            # the list cuts long texts, and the importer's line is at the end
             card = call("GET", f"/issues/{card['id']}")
             change, reason = change_for(card, tasks[number], me, datetime.now(UTC))
         if reason:
