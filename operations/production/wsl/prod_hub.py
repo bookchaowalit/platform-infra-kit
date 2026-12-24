@@ -925,7 +925,8 @@ SOURCE_EXT = {".svg": "vector, opens in Illustrator, Affinity, Figma, Inkscape",
               ".glb": "3D for the web, AR and game engines", ".usdz": "3D for iPhone AR", ".stl": "3D printing", ".blend": "Blender scene",
               ".twee": "story, opens in Twine", ".csv": "table, opens in Excel or Sheets", ".mid": "MIDI notes", ".mov": "video with transparency (ProRes)",
               ".tif": "print-shop file (CMYK)", ".json": "data, Lottie animation or design tokens", ".css": "web styles", ".md": "text (Markdown)",
-              ".epub": "e-book"}  # fmt: skip
+              ".epub": "e-book", ".fcpxml": "timeline for Final Cut Pro and DaVinci Resolve", ".xml": "timeline for Premiere Pro",
+              ".otio": "timeline (OpenTimelineIO)", ".edl": "timeline (cut list) for any editor"}  # fmt: skip
 FINAL_EXT = {
     ".mp4",
     ".jpg",
@@ -954,6 +955,12 @@ def deliver_files(folder):
             or any(part.startswith(("_", ".")) for part in rel.parts)
             or "factory-" in str(rel)
         ):
+            continue
+        if rel.parts[0] == "timeline":
+            # The cut to change in an editor. Not timeline/media: that is the whole, uncut
+            # footage, which prod handoff packs when the owner wants another editor to have it.
+            if len(rel.parts) == 2:
+                sources.append(f)
             continue
         if f.name in ("HOWTO.md", "steps.txt", "qc.txt") or f.suffix == ".log":
             continue
@@ -1036,6 +1043,12 @@ def deliver(spec, client="", force=False, renders=None, dest_root=None):
                 to = dest / kind / name / f.relative_to(folder)
                 to.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(f, to)
+                if f.relative_to(folder).parts[0] == "timeline":
+                    text = to.read_text(encoding="utf-8")  # no paths of this machine
+                    here = str(folder.resolve())
+                    for path in (urllib.parse.quote(here), here, str(folder)):
+                        text = text.replace(path, "")
+                    to.write_text(text, encoding="utf-8")
         r = prod_rights.report(folder, renders)
         licences.append(f"{qa['job']}")
         licences += [f"  {m['model']}: {m['licence']}" for m in r["made_with"]] or [
@@ -1063,7 +1076,12 @@ def deliver(spec, client="", force=False, renders=None, dest_root=None):
              "source/  ไฟล์ที่แก้ต่อได้ / editable files", ""]  # fmt: skip
     for job, n, exts in note:
         lines.append(f"{job}: {n} final file(s)")
-        lines += [f"  {e}  {SOURCE_EXT[e]}" for e in exts]
+        lines += [f"  {e}  {SOURCE_EXT[e]}" for e in exts if e in SOURCE_EXT]
+        if ".fcpxml" in exts:
+            lines.append(
+                "  timeline/: ไม่มีฟุตเทจต้นฉบับในแพ็กนี้ ให้ชี้ไปที่ไฟล์ของคุณตอนเปิด / "
+                "the original footage is not in this package: point the editor at yours"
+            )
     lines += ["", "LICENCES.txt  สิทธิ์การใช้งาน โมเดล ฟอนต์ เพลง / licences, fonts, music credits",
               "QA.txt        ผลตรวจก่อนส่ง / checks before delivery"]  # fmt: skip
     (dest / "README.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")

@@ -274,6 +274,34 @@ class Hub(unittest.TestCase):
         finals, _sources = self.hub.deliver_files(job)
         self.assertEqual([f.name for f in finals], ["a.pdf"])
 
+    def test_deliver_takes_the_timelines_not_the_uncut_footage(self):
+        import prod_report
+
+        job = self.base / "art/renders/acme/cut/v001"
+        (job / "timeline/media").mkdir(parents=True)
+        (job / "a_cut.pdf").write_text("a")
+        (job / "timeline/media/whole.mp4").write_text("uncut")
+        src = f"file://{job.resolve()}/timeline/media/whole.mp4"
+        (job / "timeline/a.fcpxml").write_text(f'<media-rep src="{src}"/>')
+        (job / "timeline/README.txt").write_text("how to")
+        (job / "_job.env").write_text("TOOL=jumpcut\n")
+        (job / "_job.log").write_text("done in 1s\n")
+        dest, _zip, _blocked = self.hub.deliver(
+            "acme/cut", force=True, renders=self.base / "art/renders",
+            dest_root=self.base / "out")  # fmt: skip
+        got = sorted(f.name for f in dest.rglob("*") if f.is_file())
+        self.assertNotIn("whole.mp4", got)
+        self.assertIn("a.fcpxml", got)
+        text = next(dest.rglob("a.fcpxml")).read_text()
+        self.assertNotIn(str(self.base), text)
+        self.assertIn("timeline/media/whole.mp4", text)
+        self.assertIn(
+            "original footage is not in this package", (dest / "README.txt").read_text()
+        )
+        self.assertEqual(
+            [f.name for f in prod_report.read_job(job)["files"]], ["a_cut.pdf"]
+        )
+
     def test_qa_and_deliver_see_the_same_jobs_and_no_links(self):
         root = self.base / "art/renders"
         for name in ("shop/menu/v001", "2026-12-01/shop", "other/doc/v001"):
