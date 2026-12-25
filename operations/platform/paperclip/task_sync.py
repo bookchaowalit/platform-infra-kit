@@ -360,7 +360,7 @@ def sync(
         )
 
     links = None
-    if runs is not None:
+    if pr is not None:
         # only cards that are this task's own: never a private task, never a card somebody works on in Paperclip
         left = {row["task"] for row in skipped}
         rows = [
@@ -368,7 +368,19 @@ def sync(
             for n in numbers
             if n in tasks and n not in left
         ]
-        links = task_links.sync_links(call, rows, runs, pr, apply)
+
+        def ours(task, card_id):
+            """Read again right before its links: a card with the right status was not asked who holds it."""
+            card = call("GET", f"/issues/{card_id}")
+            return (
+                number_of(card) == task["number"]
+                and change_for(card, task, me, datetime.now(UTC))[1] is None
+                and (free(card, me) or held_by_us(card, me))
+                and not (card.get("parentId") or card.get("blocks"))
+            )
+
+        turn = int(datetime.now(UTC).timestamp() // 600)
+        links = task_links.sync_links(call, rows, runs, pr, apply, ours, turn)
 
     projects = {}
     if fresh:

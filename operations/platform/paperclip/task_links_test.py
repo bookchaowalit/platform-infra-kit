@@ -83,6 +83,43 @@ class LinksTest(unittest.TestCase):
             [(p["url"], p["status"]) for p in got], [(SESSION + "x", "active")]
         )
 
+    def test_a_newest_run_without_a_session_shows_no_older_one_as_present(self):
+        self.go([run(remote={}), run()])
+        kinds = [p["type"] for p in self.board.products.values()]
+        self.assertEqual(kinds, ["pull_request"])
+        self.go([run()])
+        self.go([run(remote={}), run()])
+        got = [p for p in self.board.products.values() if p["type"] == "preview_url"]
+        self.assertEqual([p["status"] for p in got], ["archived"])
+
+    def test_an_unread_pull_request_leaves_the_card_as_it_is(self):
+        self.go([run()])
+        product = next(
+            p for p in self.board.products.values() if p["type"] == "pull_request"
+        )
+        product["summary"], self.state = "mine", None
+        self.go([run()])
+        self.assertEqual(product["summary"], "mine")
+
+    def test_every_pull_request_gets_its_turn(self):
+        many = t.MAX_ASKED + 5
+        tasks = [
+            ({"number": n, "external_url": PR + str(n)}, str(n)) for n in range(many)
+        ]
+        seen = set()
+        for turn in range(2):
+            t.sync_links(
+                self.board, tasks, [], lambda url: seen.add(url), True, turn=turn
+            )
+        self.assertEqual(len(seen), many)
+
+    def test_a_card_that_is_not_ours_now_is_left(self):
+        rows = [({"number": 1}, "c1")]
+        out = t.sync_links(
+            self.board, rows, [run()], self.pr, True, lambda task, card: False
+        )
+        self.assertEqual((out["left"], self.board.writes), (2, 0))
+
     def test_what_cannot_be_read_is_not_guessed(self):
         self.state = None
         out = self.go(None, {"number": 1, "external_url": PR})

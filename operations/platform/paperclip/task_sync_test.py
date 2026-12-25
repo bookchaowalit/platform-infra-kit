@@ -60,10 +60,14 @@ class Board:
             return rows
         if path.endswith("/projects"):
             return [{"name": "demo", "id": "p1"}]
+        if path.endswith("/work-products") and method == "GET":
+            return []
         if method == "GET":
             self.before_read(self.cards[path.split("/")[-1]])
             return copy.deepcopy(self.cards[path.split("/")[-1]])
         self.writes.append((method, body))
+        if path.endswith("/work-products"):
+            return body
         if body["status"] == "blocked" and not body.get("unblockDescriptor"):
             raise t.SyncError("422 blocked")
         if body["status"] == "in_progress" and not body.get("assigneeUserId"):
@@ -152,6 +156,25 @@ class SyncTest(unittest.TestCase):
                 board = Board(card(1, **more))
                 self.assertEqual(run(board, task(1, "done"))["counts"], {reason: 1})
                 self.assertEqual(board.writes, [])
+
+    def test_links_go_on_free_cards_only_also_when_the_status_is_right(self):
+        url = "https://github.com/bookchaowalit/demo/pull/7"
+        for more, wrote in (
+            ({}, 1),
+            ({"assigneeAgentId": "a"}, 0),
+            ({"blocks": [{"id": "x"}]}, 0),
+        ):
+            with self.subTest(more):
+                board = Board(card(1, **more))
+                result = run(
+                    board,
+                    task(1, external_url=url),
+                    runs=None,  # the run records could not be read: pull requests go on
+                    pr=lambda url: "merged",
+                )
+                self.assertEqual(result["counts"], {"right": 1})
+                self.assertEqual(len(board.writes), wrote)
+                self.assertIn("could not be read", result["links"]["problem"])
 
     def test_a_long_text_is_read_in_full(self):
         row = card(1)

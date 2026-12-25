@@ -20,7 +20,6 @@ OURS = {"pull_request": "empire-task-pr", "preview_url": "empire-task-session"}
 FINAL = ("merged", "closed")
 MAX_WRITES = 80  # a first run fills the board over a few rounds
 MAX_ASKED = 40  # pull requests asked about in one run
-KEPT = ("title", "url", "status", "summary")
 
 
 def read_runs(run=subprocess.run):
@@ -72,22 +71,25 @@ def runs_by_task(runs):
 
 
 def session_of(runs):
-    for row in runs:
-        url = str((row.get("remote") or {}).get("url") or "")
-        if not SESSION.fullmatch(url):
-            continue
-        ended, outcome = row.get("phase") == "ended", row.get("outcome")
-        status = "active"
-        if ended:
-            failed = outcome in ("failed", "cannot", "stopped", "not_started")
-            status = "failed" if failed else "closed"
-        return {
-            "title": f"Claude session ({row.get('kind') or 'run'}, {row.get('host_label') or row.get('host')})",
-            "url": url,
-            "status": status,
-            "summary": f"run {row.get('run_id')}: {outcome if ended and outcome else row.get('phase')}",
-        }
-    return None
+    """The session of the newest run. When that run has none (print mode, or not there yet), the link of an older run
+    is only marked as past: it must not pass for the present one."""
+    if not runs:
+        return None
+    row = runs[0]
+    url = str((row.get("remote") or {}).get("url") or "")
+    if not SESSION.fullmatch(url):
+        return {"status": "archived"}
+    ended, outcome = row.get("phase") == "ended", row.get("outcome")
+    status = "active"
+    if ended:
+        failed = outcome in ("failed", "cannot", "stopped", "not_started")
+        status = "failed" if failed else "closed"
+    return {
+        "title": f"Claude session ({row.get('kind') or 'run'}, {row.get('host_label') or row.get('host')})",
+        "url": url,
+        "status": status,
+        "summary": f"run {row.get('run_id')}: {outcome if ended and outcome else row.get('phase')}",
+    }
 
 
 def pr_url(task, runs):
@@ -98,9 +100,12 @@ def pr_url(task, runs):
     return None
 
 
-def sync_links(call, rows, runs, pr, apply):
-    """`rows`: (task, card id). Writes only what differs, so a second run right after writes nothing."""
-    out = {"right": 0, "written": 0, "later": 0, "unread": 0, "problem": ""}
+def sync_links(call, rows, runs, pr, apply, ours=lambda task, card: True, turn=0):
+    """`rows`: (task, card id). Writes only what differs, so a second run right after writes nothing.
+    `ours`: may this card be written now? `turn`: each run starts at another card, so that no pull request waits for ever."""
+    out = {"right": 0, "written": 0, "later": 0, "unread": 0, "left": 0, "problem": ""}
+    start = turn * MAX_ASKED % len(rows) if rows else 0
+    rows = rows[start:] + rows[:start]
     if runs is None:
         out["problem"] = (
             "the agent run records could not be read: session links are not updated"
@@ -122,13 +127,13 @@ def sync_links(call, rows, runs, pr, apply):
             old = have.get("pull_request") or {}
             state = old.get("status") if old.get("url") == url else None
             if state not in FINAL:  # a merged one is not asked about again
+                state = None
                 if asked >= MAX_ASKED:
                     out["later"] += 1
                 else:
                     asked += 1
-                    if (now := pr(url)) is None:
+                    if (state := pr(url)) is None:  # what is on the card stays
                         out["unread"] += 1
-                    state = now or state
             if state:
                 repo, number = PR.fullmatch(url).groups()
                 want["pull_request"] = {
@@ -139,10 +144,14 @@ def sync_links(call, rows, runs, pr, apply):
                 }
         for kind, body in want.items():
             old = have.get(kind)
-            if old and all(old.get(k) == body[k] for k in KEPT):
+            if not old and "url" not in body:
+                continue  # nothing to mark as past
+            if old and all(old.get(k) == v for k, v in body.items()):
                 out["right"] += 1
             elif out["written"] >= MAX_WRITES:
                 out["later"] += 1
+            elif not ours(task, card):
+                out["left"] += 1
             else:
                 if apply and old:
                     call("PATCH", f"/work-products/{old['id']}", body)
