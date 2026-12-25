@@ -549,7 +549,9 @@ class PartsTest(unittest.TestCase):
     def test_a_joint_made_livelier_ends_a_whole_turn_where_it_was(self):
         axis = np.array([0.6, 0, 0.8])
         for rounds in (1, 2, -1):
-            angles = np.radians(np.arange(0, 360 * abs(rounds) + 1, 5)) * np.sign(rounds)
+            angles = np.radians(np.arange(0, 360 * abs(rounds) + 1, 5)) * np.sign(
+                rounds
+            )
             turns = [rt.axis_turn(axis, a) for a in angles]
             got = pm.scaled(turns, 1.5, math.radians(175))
             np.testing.assert_allclose(got[-1], np.eye(3), atol=1e-6)

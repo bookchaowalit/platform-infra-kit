@@ -61,16 +61,34 @@ class NumbersTest(unittest.TestCase):
         self.dir = pathlib.Path(tmp.name)
 
     def fails(self, words, call, *args):
-        with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as e:
+        with (
+            contextlib.redirect_stderr(io.StringIO()) as err,
+            self.assertRaises(SystemExit) as e,
+        ):
             call(*args)
         self.assertIn(words, f"{e.exception} {err.getvalue()}")
 
     def test_a_track(self):
         tr = act.track("1:0 2:10 3:10", "x", -90, 90)
-        self.assertEqual([act.value(tr, s) for s in (0, 1, 1.5, 2, 2.5, 9)], [0, 0, 5, 10, 10, 10])
+        self.assertEqual(
+            [act.value(tr, s) for s in (0, 1, 1.5, 2, 2.5, 9)], [0, 0, 5, 10, 10, 10]
+        )
         self.assertEqual(act.value(act.track(7, "x", 0, 9), 3), 7)
-        self.assertEqual(act.value(act.track("0:0,10 2:20,30", "x", 0, 99, 2), 1), [10, 20])
-        for bad in ("5", "1:2 1:3", "2:0 1:0", "0:x", "0:200", "0:1,2", "", True, "nan:1", "0:nan"):
+        self.assertEqual(
+            act.value(act.track("0:0,10 2:20,30", "x", 0, 99, 2), 1), [10, 20]
+        )
+        for bad in (
+            "5",
+            "1:2 1:3",
+            "2:0 1:0",
+            "0:x",
+            "0:200",
+            "0:1,2",
+            "",
+            True,
+            "nan:1",
+            "0:nan",
+        ):
             with self.subTest(bad):
                 self.fails("x", act.track, bad, "x", -90, 90)
 
@@ -91,7 +109,9 @@ class NumbersTest(unittest.TestCase):
                          ("[x, y, width]", {"mouth": [1, 2]})):  # fmt: skip
             with self.subTest(words):
                 self.fails(words, act.read_face, f, "face")
-        self.assertEqual(act.read_face(FACE, "f")["brows"][0][0], 70)  # the left one first
+        self.assertEqual(
+            act.read_face(FACE, "f")["brows"][0][0], 70
+        )  # the left one first
 
     def test_a_mood_comes_and_goes(self):
         moods = act.read_moods("0:calm 1:joy", "m")
@@ -104,24 +124,40 @@ class NumbersTest(unittest.TestCase):
         self.assertNotEqual(smug["brow_l"], smug["brow_r"])
         for name, m in act.MOODS.items():
             for k, v in m.items():
-                self.assertTrue(act.limits(k)[0] <= v <= act.limits(k)[1], f"{name}.{k}")
+                self.assertTrue(
+                    act.limits(k)[0] <= v <= act.limits(k)[1], f"{name}.{k}"
+                )
 
     def test_the_named_factor_wins_over_the_mood_the_capture_and_the_voice(self):
         cel = {"face": act.read_face(FACE, "f")}
-        doing = act.read_acting({"face": {"mood": "joy", "blush": 0, "brow_l": -1}}, "u", cel, self.dir)
+        doing = act.read_acting(
+            {"face": {"mood": "joy", "blush": 0, "brow_l": -1}}, "u", cel, self.dir
+        )
         u = {"act": doing, "hold": 1}
         rows = [(0.0, {"smile": -1.0, "blush": 1.0})], False
         x = act.plan(u, {}, rows, {}, 24, 2, [(0.5, 0.1), (0, 0)], [0, 1])
         a, b = x[0]["face"], x[1]["face"]
-        self.assertEqual((a["smile"], a["blush"], a["mouth"], a["brow_l"], a["brow_r"]), (-1, 0, 0.5, -1, 0.4))
+        self.assertEqual(
+            (a["smile"], a["blush"], a["mouth"], a["brow_l"], a["brow_r"]),
+            (-1, 0, 0.5, -1, 0.4),
+        )
         self.assertEqual((a["eyes_l"], b["eyes_l"], b["eyes_r"]), (0.8, 0, 0))
         doing["face"]["eyes_l"] = [[0, 1]]  # a wink: one eye does not blink along
         b = act.plan(u, {}, None, {}, 24, 2, None, [0, 1])[1]["face"]
         self.assertEqual((b["eyes_l"], b["eyes_r"]), (1, 0))
 
     def test_a_captured_face(self):
-        x = act.from_arkit({"eyeBlinkLeft": 1, "jawOpen": 0.5, "mouthSmileLeft": 0.5, "mouthSmileRight": 0.5})
-        self.assertEqual((x["eyes_r"], x["eyes_l"]), (0, 1))  # their left is on the right of the picture
+        x = act.from_arkit(
+            {
+                "eyeBlinkLeft": 1,
+                "jawOpen": 0.5,
+                "mouthSmileLeft": 0.5,
+                "mouthSmileRight": 0.5,
+            }
+        )
+        self.assertEqual(
+            (x["eyes_r"], x["eyes_l"]), (0, 1)
+        )  # their left is on the right of the picture
         self.assertGreater(x["mouth"], 0.5)
         self.assertGreater(x["smile"], 0.5)
         f = self.dir / "a_face.csv"
@@ -129,7 +165,12 @@ class NumbersTest(unittest.TestCase):
         rows, ours = act.read_table(f)
         self.assertFalse(ours)
         self.assertAlmostEqual(act.in_table(rows, 0.5)["mouth"], 0.35)
-        for text in ("time,foo\n0,1\n", "time,jawOpen\n0,x\n", "time,jawOpen\n1,0\n0,0\n", ""):
+        for text in (
+            "time,foo\n0,1\n",
+            "time,jawOpen\n0,x\n",
+            "time,jawOpen\n1,0\n0,0\n",
+            "",
+        ):
             f.write_text(text)
             with self.subTest(text):
                 self.fails("a_face.csv", act.read_table, f)
@@ -151,21 +192,36 @@ class NumbersTest(unittest.TestCase):
         self.assertEqual(again[3]["face"]["eyes_l"], 0)
         (self.dir / "hero.csv").write_text("time,eyes,eyes_r,bend arm\n0,0,1,33\n")
         x = act.plan(u, JOINTS, act.read_table(self.dir / "hero.csv"), {}, 24, 1)[0]
-        self.assertEqual((x["face"]["eyes_l"], x["face"]["eyes_r"], x["bend"]["arm"]), (0, 1, 33))
-        only = act.read_acting({"acting": "hero.csv"}, "u", {"joints": cel["joints"]}, self.dir)
-        x = act.plan({"act": only, "hold": 1}, JOINTS, act.read_table(self.dir / "hero.csv"), {}, 24, 1)[0]
+        self.assertEqual(
+            (x["face"]["eyes_l"], x["face"]["eyes_r"], x["bend"]["arm"]), (0, 1, 33)
+        )
+        only = act.read_acting(
+            {"acting": "hero.csv"}, "u", {"joints": cel["joints"]}, self.dir
+        )
+        x = act.plan(
+            {"act": only, "hold": 1},
+            JOINTS,
+            act.read_table(self.dir / "hero.csv"),
+            {},
+            24,
+            1,
+        )[0]
         self.assertEqual(x, {"bend": {"arm": 33}})
 
     @unittest.skipUnless(PIX, "numpy, OpenCV or Pillow is not installed")
     def test_a_joint_follows_its_bone(self):
         (self.dir / "d.bvh").write_text(BVH)
         # drawn hanging down; the bone points along the picture, then (a quarter turn) down
-        joints = act.read_joints({"arm": {"at": [0, 0], "to": [0, 50], "bone": "LeftArm"}}, "j")
+        joints = act.read_joints(
+            {"arm": {"at": [0, 0], "to": [0, 50], "bone": "LeftArm"}}, "j"
+        )
         turns = act.bone_turns(self.dir / "d.bvh", joints, 0, 2, 2)["arm"]
         self.assertAlmostEqual(abs(turns[0] - turns[1]), 90, 3)
         self.assertAlmostEqual(math.sin(math.radians(turns[1])), 0, 3)
         joints["arm"]["bone"] = "Tail"
-        self.fails("no bone 'Tail'", act.bone_turns, self.dir / "d.bvh", joints, 0, 2, 2)
+        self.fails(
+            "no bone 'Tail'", act.bone_turns, self.dir / "d.bvh", joints, 0, 2, 2
+        )
 
 
 @unittest.skipUnless(PIX, "numpy, OpenCV or Pillow is not installed")
@@ -188,7 +244,9 @@ class DrawingTest(unittest.TestCase):
             self.face[43:47, x - 17 : x + 17] = (0.2, 0.1, 0.1, 1)
         self.face[119:121, 80:120] = (0.4, 0.1, 0.1, 1)
         for name, p in (("arm", self.arm), ("face", self.face)):
-            Image.fromarray((p * 255).round().astype(np.uint8)).save(self.src / f"{name}.png")
+            Image.fromarray((p * 255).round().astype(np.uint8)).save(
+                self.src / f"{name}.png"
+            )
 
     def red(self, pic):
         return (pic[..., 0] > 0.5) & (pic[..., 2] < 0.3) & (pic[..., 3] > 0.5)
@@ -196,12 +254,16 @@ class DrawingTest(unittest.TestCase):
     def test_an_arm_goes_down_and_the_rest_stays(self):
         cut = act.Bender(self.arm, act.read_joints(JOINTS, "j"), 1.0)
         rest, pad = cut.draw({"arm": 0})
-        self.assertLess(np.abs(rest[pad:-pad, pad:-pad] - self.arm).max(), 0.02)  # the cut does not show
+        self.assertLess(
+            np.abs(rest[pad:-pad, pad:-pad] - self.arm).max(), 0.02
+        )  # the cut does not show
         done, pad = cut.draw({"arm": 90})
         ys, xs = np.nonzero(self.red(done[pad:, pad:]))
         self.assertGreater(ys.max(), 170)
         self.assertLess(xs.max(), 125)
-        self.assertAlmostEqual(self.red(done).sum(), self.red(self.arm).sum(), delta=260)
+        self.assertAlmostEqual(
+            self.red(done).sum(), self.red(self.arm).sum(), delta=260
+        )
         blue = done[pad : pad + 200, pad : pad + 80]
         np.testing.assert_allclose(blue, self.arm[:, :80], atol=0.01)
 
@@ -211,7 +273,9 @@ class DrawingTest(unittest.TestCase):
         green[70:80, 50:60] = (0, 1, 0, 1)
         done, pad = cut.draw({"arm": 90}, green)
         self.assertEqual(done[pad + 75, pad + 55].tolist(), [0, 1, 0, 1])
-        self.assertEqual(cut.draw({"arm": 90})[0][pad + 75, pad + 55].tolist(), [0, 0, 1, 1])
+        self.assertEqual(
+            cut.draw({"arm": 90})[0][pad + 75, pad + 55].tolist(), [0, 0, 1, 1]
+        )
 
     def test_a_hand_is_carried_by_its_arm(self):
         joints = act.read_joints(JOINTS, "j")
@@ -223,7 +287,9 @@ class DrawingTest(unittest.TestCase):
         np.testing.assert_allclose(m @ [180, 100, 1], [130, 150, 1], atol=1e-6)
 
     def test_what_is_fixed_to_a_soft_joint_stays_on_the_drawing(self):
-        j = act.read_joints({"arm": {"at": [100, 100], "to": [140, 100], "width": 40, "soft": 2}}, "j")
+        j = act.read_joints(
+            {"arm": {"at": [100, 100], "to": [140, 100], "width": 40, "soft": 2}}, "j"
+        )
         pic = self.arm.copy()
         pic[97:103, 147:153] = (0, 1, 0, 1)
         done, pad = act.Bender(pic, j, 1.0).draw({"arm": 60})
@@ -235,7 +301,14 @@ class DrawingTest(unittest.TestCase):
         pic = np.zeros((200, 200, 4), np.float32)
         pic[40:180, 40:140] = (0, 0, 1, 1)
         pic[92:108, 80:180] = (1, 0, 0, 1)  # across the body
-        j = {"arm": {"at": [90, 100], "to": [180, 100], "width": 20, "fill": [[40, 40], [140, 40], [140, 180], [40, 180]]}}
+        j = {
+            "arm": {
+                "at": [90, 100],
+                "to": [180, 100],
+                "width": 20,
+                "fill": [[40, 40], [140, 40], [140, 180], [40, 180]],
+            }
+        }
         for fill, there in ((True, True), (False, False)):
             if not fill:
                 del j["arm"]["fill"]
@@ -264,11 +337,15 @@ class DrawingTest(unittest.TestCase):
                 moved = np.abs(self.drawn(**{name: value}) - self.face).max(-1)
                 ys = np.nonzero((moved > 0.05).any(1))[0]
                 self.assertTrue(len(ys))
-                self.assertTrue(rows[0] <= ys.min() and ys.max() <= rows[1], (ys.min(), ys.max()))
+                self.assertTrue(
+                    rows[0] <= ys.min() and ys.max() <= rows[1], (ys.min(), ys.max())
+                )
 
     def test_one_eye_shuts(self):
         done = self.drawn(eyes_l=0)
-        np.testing.assert_allclose(done[55:90, 112:148], self.face[55:90, 112:148], atol=0.01)
+        np.testing.assert_allclose(
+            done[55:90, 112:148], self.face[55:90, 112:148], atol=0.01
+        )
         dark = (done[60:80, 55:85, 0] < 0.2) & (done[60:80, 55:85, 2] > 0.3)
         self.assertFalse(dark.any())  # no iris left to see
 
@@ -292,17 +369,22 @@ shots:
         self.assertTrue((self.out / "cels/face/moods.jpg").is_file())
         with open(self.out / "acting/c01/body.csv") as f:
             rows = list(csv.DictReader(f))
-        self.assertEqual((rows[0]["bend arm"], rows[-1]["bend arm"], len(rows)), ("0.0", "90.0", 12))
+        self.assertEqual(
+            (rows[0]["bend arm"], rows[-1]["bend arm"], len(rows)), ("0.0", "90.0", 12)
+        )
         spec = pa.read_anime((self.src / "anime.yaml").read_text(), self.src)
         pa.hear(spec, self.src, self.out)
         shot = pa.Shot(spec["shots"]["c01"], spec, self.out, 12)
         ends = [np.nonzero(shot.layer("dot", f)["dot"][..., 3] > 0.3) for f in (0, 11)]
         first, last = ([float(v.mean()) for v in e] for e in ends)
-        self.assertAlmostEqual(first[1] - last[1], 38, delta=3)  # it went round with the arm
+        self.assertAlmostEqual(
+            first[1] - last[1], 38, delta=3
+        )  # it went round with the arm
         self.assertAlmostEqual(last[0] - first[0], 38, delta=3)
 
     def test_talk_with_drawings_goes_on_while_the_joints_bend(self):
-        spec = pa.read_anime("""
+        spec = pa.read_anime(
+            """
 size: 320x180
 cels: {body: {files: [arm.png, face.png], joints: {arm: {at: [100, 100], to: [180, 100], width: 24}}}}
 effects: {rain: {kind: rain}}
@@ -311,10 +393,14 @@ shots:
     seconds: 4
     camera: {at: [160, 90], to: [200, 90]}
     use: {body: {bend: {arm: 9}, blink: true, wave: 5}, rain: {keys: {opacity: "0:1 1:0"}}}
-""", self.src)
+""",
+            self.src,
+        )
         spec = pa.hear(spec, self.src, self.out) or spec
         u = dict(spec["shots"]["c01"]["use"])["body"]
-        self.assertEqual({pa.drawing(u["sheet"], f) for f in range(96)}, {0, 1, 2})  # shown while it blinks
+        self.assertEqual(
+            {pa.drawing(u["sheet"], f) for f in range(96)}, {0, 1, 2}
+        )  # shown while it blinks
         self.assertNotIn("face", u["plan"][0])
         for name, c in spec["cels"].items():
             pa.make_cel(name, c, self.src, self.out)
@@ -330,14 +416,16 @@ shots:
         self.assertAlmostEqual(self.red(blown).sum(), self.red(done).sum(), delta=90)
         # the body is blown as the same rows of the drawing are
         plain = pa.waved(self.arm, u, 0.4, 1)[65:88]
-        np.testing.assert_allclose(blown[pad + 65 : pad + 88, pad:-pad][:, :80], plain[:, :80], atol=0.02)
+        np.testing.assert_allclose(
+            blown[pad + 65 : pad + 88, pad:-pad][:, :80], plain[:, :80], atol=0.02
+        )
 
     def test_mistakes_in_a_shot_are_named(self):
         for use, words in (
             ("{bend: {leg: 3}}", "no joint 'leg'"),
             ("{face: {mood: joy}}", "does not say where its face is"),
             ("{motion: a.bvh}", "which bone"),
-            ('{keys: {turn: 3}, turn_to: 5}', "or keys, not both"),
+            ("{keys: {turn: 3}, turn_to: 5}", "or keys, not both"),
             ("{keys: {blur: 3}}", "blur"),
             ("{joint: arm}", "give with too"),
         ):

@@ -966,7 +966,10 @@ def model_parts(folder):
         files = json.loads(note.read_text(encoding="utf-8"))["files"]
         if "shape" not in files:
             return set()
-        return {note, *(folder / f for f in files.values() if pathlib.Path(f).name == f)}
+        return {
+            note,
+            *(folder / f for f in files.values() if pathlib.Path(f).name == f),
+        }
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return set()
 
@@ -1010,7 +1013,9 @@ def deliver_files(folder):
                 f
             )  # the pack for Unreal goes whole: pictures, places and its script
             continue
-        if models.keys() & set(f.parents):  # a 3D model apart: shape, maps and parts.json are
+        if models.keys() & set(
+            f.parents
+        ):  # a 3D model apart: shape, maps and parts.json are
             sources.append(f)  # one thing, which prod model3d puts together again
             continue
         if usd & set(f.parents):  # a USD scene goes with every texture under its folder

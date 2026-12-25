@@ -69,7 +69,7 @@ def track(v, where, lo, hi, much=1):
         except ValueError:
             t, xs = -1, []
         if not colon or not 0 <= t <= 3600 or len(xs) != much:
-            fail(f"{where}: second:value like \"0:0 1.5:30\", not {w!r}")
+            fail(f'{where}: second:value like "0:0 1.5:30", not {w!r}')
         xs = [number(n, where, lo, hi) for n in xs]
         out.append([t, xs if much > 1 else xs[0]])
     if not out:
@@ -79,12 +79,20 @@ def track(v, where, lo, hi, much=1):
     return out
 
 
-KEYED = {"at": (-100000, 100000, 2), "turn": (-36000, 36000, 1), "scale": (0.001, 1000, 1), "opacity": (0, 1, 1)}
+KEYED = {
+    "at": (-100000, 100000, 2),
+    "turn": (-36000, 36000, 1),
+    "scale": (0.001, 1000, 1),
+    "opacity": (0, 1, 1),
+}
 
 
 def read_keys(v, where):
     """What else of a layer can have a track: keys: {turn: "0:0 1:20", at: "0:900,500 1:960,480"}."""
-    return {k: track(x, f"{where}.{k}", *KEYED[k]) for k, x in table(v, where, set(KEYED)).items()}
+    return {
+        k: track(x, f"{where}.{k}", *KEYED[k])
+        for k, x in table(v, where, set(KEYED)).items()
+    }
 
 
 def value(tr, sec):
@@ -120,7 +128,9 @@ def read_joints(v, where):
         long = math.dist(one["at"], one["to"])
         if long < 2:
             fail(f"{here}: at and to are the same place")
-        one["width"] = number(j.get("width", round(long * 0.6)), f"{here}.width", 2, 16000)
+        one["width"] = number(
+            j.get("width", round(long * 0.6)), f"{here}.width", 2, 16000
+        )
         one["soft"] = number(j.get("soft", 0.35), f"{here}.soft", 0.02, 2)
         for k in ("under", "fill"):
             if isinstance(j.get(k, False), bool):
@@ -168,7 +178,9 @@ def read_face(v, where):
 
 
 def names_of():
-    return [n for k in FACTORS for n in ([k, f"{k}_l", f"{k}_r"] if k in SIDES else [k])]
+    return [
+        n for k in FACTORS for n in ([k, f"{k}_l", f"{k}_r"] if k in SIDES else [k])
+    ]
 
 
 def limits(name):
@@ -184,10 +196,14 @@ def read_acting(v, where, cel, src):
         rows = table(v["bend"], f"{where}.bend")
         if bad := set(rows) - set(joints):
             fail(f"{where}.bend: no joint {min(bad)!r} ({', '.join(joints)})")
-        out["bend"] = {k: track(x, f"{where}.bend.{k}", -3600, 3600) for k, x in rows.items()}
+        out["bend"] = {
+            k: track(x, f"{where}.bend.{k}", -3600, 3600) for k, x in rows.items()
+        }
     if "motion" in v:
         if not any("bone" in j for j in cel.get("joints", {}).values()):
-            fail(f"{where}.motion: say which bone each joint follows (joints: {{arm: {{bone: LeftArm, ...}}}})")
+            fail(
+                f"{where}.motion: say which bone each joint follows (joints: {{arm: {{bone: LeftArm, ...}}}})"
+            )
         out["motion"] = pushed(v["motion"], f"{where}.motion", ".bvh", src)
         out["motion_at"] = number(v.get("motion_at", 0), f"{where}.motion_at", 0, 3600)
     elif "motion_at" in v:
@@ -220,7 +236,7 @@ def pushed(v, where, kind, src):
 
 
 def read_moods(v, where):
-    """"joy", or "0:calm 1.2:joy" as [[second, mood], ...]."""
+    """ "joy", or "0:calm 1.2:joy" as [[second, mood], ...]."""
     out = []
     for w in str(v).split():
         t, colon, m = w.rpartition(":")
@@ -229,7 +245,9 @@ def read_moods(v, where):
         except ValueError:
             t = -1
         if m not in MOODS or not 0 <= t <= 3600:
-            fail(f'{where}: a mood, or second:mood like "0:calm 1.5:joy" ({", ".join(MOODS)})')
+            fail(
+                f'{where}: a mood, or second:mood like "0:calm 1.5:joy" ({", ".join(MOODS)})'
+            )
         out.append([t, m])
     if not out or any(b[0] <= a[0] for a, b in itertools.pairwise(out)):
         fail(f'{where}: second:mood like "0:calm 1.5:joy", the seconds going up')
@@ -248,15 +266,29 @@ def from_arkit(row):
 
     out = {}
     for ours, theirs in (("l", "Right"), ("r", "Left")):
-        out[f"brow_{ours}"] = 0.6 * g("browInnerUp") + 0.6 * g(f"browOuterUp{theirs}") - g(f"browDown{theirs}")
+        out[f"brow_{ours}"] = (
+            0.6 * g("browInnerUp")
+            + 0.6 * g(f"browOuterUp{theirs}")
+            - g(f"browDown{theirs}")
+        )
         out[f"brow_tilt_{ours}"] = g(f"browDown{theirs}") - 0.8 * g("browInnerUp")
         out[f"eyes_{ours}"] = (1 - 1.15 * g(f"eyeBlink{theirs}") + 0.5 * g(f"eyeWide{theirs}")
                                - 0.3 * g(f"eyeSquint{theirs}"))  # fmt: skip
     both = lambda k: (g(f"{k}Left") + g(f"{k}Right")) / 2  # noqa: E731
     out["smile"] = 1.3 * both("mouthSmile") - 1.3 * both("mouthFrown")
     out["mouth"] = 1.4 * g("jawOpen") - 0.7 * g("mouthClose")
-    out["mouth_wide"] = both("mouthStretch") + 0.4 * both("mouthSmile") - g("mouthPucker") - 0.6 * g("mouthFunnel")
-    out["look_x"] = (g("eyeLookOutLeft") - g("eyeLookInLeft") + g("eyeLookInRight") - g("eyeLookOutRight")) / 2
+    out["mouth_wide"] = (
+        both("mouthStretch")
+        + 0.4 * both("mouthSmile")
+        - g("mouthPucker")
+        - 0.6 * g("mouthFunnel")
+    )
+    out["look_x"] = (
+        g("eyeLookOutLeft")
+        - g("eyeLookInLeft")
+        + g("eyeLookInRight")
+        - g("eyeLookOutRight")
+    ) / 2
     out["look_y"] = both("eyeLookUp") - both("eyeLookDown")
     return {k: min(limits(k)[1], max(limits(k)[0], v)) for k, v in out.items()}
 
@@ -270,7 +302,9 @@ def read_table(path):
     bends = {k for k in head if k and k.startswith("bend ")}
     ours = (head & set(names_of())) | bends
     if "time" not in head or not (ours or "jawOpen" in head):
-        fail(f"{path.name}: a table with time and jawOpen ... (prod ai mocap FACE=1) or {', '.join(FACTORS)}")
+        fail(
+            f"{path.name}: a table with time and jawOpen ... (prod ai mocap FACE=1) or {', '.join(FACTORS)}"
+        )
     out = []
     for i, r in enumerate(rows, 2):
         try:
@@ -282,7 +316,10 @@ def read_table(path):
         if not all(map(math.isfinite, [at, *x.values()])) or (out and at <= out[-1][0]):
             fail(f"{path.name}, line {i}: the times must go up, and be numbers")
         if ours:
-            x = {k: v if k in bends else min(limits(k)[1], max(limits(k)[0], v)) for k, v in x.items()}
+            x = {
+                k: v if k in bends else min(limits(k)[1], max(limits(k)[0], v))
+                for k, v in x.items()
+            }
         out.append((at, both_sides(x) if ours else from_arkit(x)))
     return out, bool(ours)
 
@@ -309,23 +346,33 @@ def bone_turns(path, joints, late, fps, frames):
     except ValueError as e:
         fail(f"{path.name}: {e}")
     names = {b["name"].split(":")[-1].lower(): i for i, b in enumerate(got["bones"])}
-    at = np.clip(np.round((np.arange(frames) / fps + late) * got["fps"]).astype(int), 0, len(got["turns"]) - 1)
+    at = np.clip(
+        np.round((np.arange(frames) / fps + late) * got["fps"]).astype(int),
+        0,
+        len(got["turns"]) - 1,
+    )
     points = {}
     for name, j in joints.items():
         if "bone" not in j:
             continue
         i = names.get(j["bone"].split(":")[-1].lower())
         if i is None:
-            fail(f"{path.name}: no bone {j['bone']!r} for {name} ({', '.join(b['name'] for b in got['bones'])})")
+            fail(
+                f"{path.name}: no bone {j['bone']!r} for {name} ({', '.join(b['name'] for b in got['bones'])})"
+            )
         b = got["bones"][i]
         way = got["turns"][at, i] @ (b["tail"] - b["head"])
-        flat = np.hypot(way[:, 0], way[:, 2]) / max(1e-9, np.linalg.norm(b["tail"] - b["head"]))
+        flat = np.hypot(way[:, 0], way[:, 2]) / max(
+            1e-9, np.linalg.norm(b["tail"] - b["head"])
+        )
         angle = np.unwrap(np.degrees(np.arctan2(-way[:, 2], way[:, 0])), period=360)
         # pointing at the viewer it has no direction in the picture: the last clear one stays
         clear = flat > 0.25
         if clear.any():
             angle = np.interp(np.arange(frames), np.nonzero(clear)[0], angle[clear])
-        drawn = math.degrees(math.atan2(j["to"][1] - j["at"][1], j["to"][0] - j["at"][0]))
+        drawn = math.degrees(
+            math.atan2(j["to"][1] - j["at"][1], j["to"][0] - j["at"][0])
+        )
         turn = angle - drawn
         points[name] = turn - 360 * round(float(np.median(turn)) / 360)
     out = {}
@@ -399,7 +446,10 @@ def plan(u, joints, table_, turns, fps, frames, mouth=None, blink=None):
                     x[k] *= 1 - blink[f]
             x |= both_sides({k: value(tr, sec) for k, tr in act["face"].items()})
             x |= {k: v for k, v in last.items() if k in x}
-            one["face"] = {k: round(min(limits(k)[1], max(limits(k)[0], v)), 4) for k, v in x.items()}
+            one["face"] = {
+                k: round(min(limits(k)[1], max(limits(k)[0], v)), 4)
+                for k, v in x.items()
+            }
         bend = {k: turns[k][f // u["hold"] * u["hold"]] for k in turns}
         for k, tr in act.get("bend", {}).items():
             bend[k] = bend.get(k, 0) + value(tr, sec)
@@ -418,7 +468,13 @@ def write_plan(path, rows, fps):
         w = csv.writer(f, lineterminator="\n")
         w.writerow(["time", *heads, *(f"bend {k}" for k in bends)])
         for i, r in enumerate(rows):
-            w.writerow([round(i / fps, 4), *(r["face"][k] for k in heads), *(r["bend"][k] for k in bends)])
+            w.writerow(
+                [
+                    round(i / fps, 4),
+                    *(r["face"][k] for k in heads),
+                    *(r["bend"][k] for k in bends),
+                ]
+            )
 
 
 # ---------- joints ----------
@@ -438,9 +494,15 @@ def share(j, x, y, k=1.0):
     """How much of a joint's turn the places x, y take: none before it, all of it past its bend."""
     import numpy as np
 
-    (ax, ay), (bx, by), width = (j["at"][0] * k, j["at"][1] * k), (j["to"][0] * k, j["to"][1] * k), j["width"] * k
+    (ax, ay), (bx, by), width = (
+        (j["at"][0] * k, j["at"][1] * k),
+        (j["to"][0] * k, j["to"][1] * k),
+        j["width"] * k,
+    )
     long, r = math.hypot(bx - ax, by - ay), max(1.0, j["soft"] * width)
-    t = np.clip((((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / long + r) / (2 * r), 0, 1)
+    t = np.clip(
+        (((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / long + r) / (2 * r), 0, 1
+    )
     return t * t * (3 - 2 * t)
 
 
@@ -454,7 +516,10 @@ def carried(joints, name, angles, k, point):
         a = math.radians(angles.get(name, 0) * float(share(j, *point, k)))
         x, y = j["at"][0] * k, j["at"][1] * k
         c, s = math.cos(a), math.sin(a)
-        m = np.array([[c, -s, x - c * x + s * y], [s, c, y - s * x - c * y], [0, 0, 1]]) @ m
+        m = (
+            np.array([[c, -s, x - c * x + s * y], [s, c, y - s * x - c * y], [0, 0, 1]])
+            @ m
+        )
         name = j["of"]
     return m
 
@@ -468,7 +533,12 @@ class Bender:
         from scipy.ndimage import distance_transform_edt
 
         self.joints = {
-            n: {**j, "at": [v * k for v in j["at"]], "to": [v * k for v in j["to"]], "width": j["width"] * k}
+            n: {
+                **j,
+                "at": [v * k for v in j["at"]],
+                "to": [v * k for v in j["to"]],
+                "width": j["width"] * k,
+            }
             for n, j in joints.items()
         }
         h, w = pic.shape[:2]
@@ -484,7 +554,10 @@ class Bender:
             (ax, ay), (bx, by) = j["at"], j["to"]
             long = math.hypot(bx - ax, by - ay)
             dx, dy = (bx - ax) / long, (by - ay) / long
-            along, off = (x - ax) * dx + (y - ay) * dy, np.abs((y - ay) * dx - (x - ax) * dy)
+            along, off = (
+                (x - ax) * dx + (y - ay) * dy,
+                np.abs((y - ay) * dx - (x - ax) * dy),
+            )
             r = max(1.0, j["soft"] * j["width"])
             if "area" in j:
                 mine = inside(j["area"])
@@ -493,10 +566,15 @@ class Bender:
                 mine = off**2 + past**2 <= (j["width"] / 2) ** 2
             strip[n], ahead[n], within[n] = mine, along, r
         for n in sorted(joints, key=lambda n: -len(list(self.line(n)))):
-            if up := self.joints[n]["of"]:  # an elbow, up to where the forearm begins, is the arm's
+            if up := self.joints[n][
+                "of"
+            ]:  # an elbow, up to where the forearm begins, is the arm's
                 strip[up] = strip[up] | (strip[n] & (ahead[n] <= within[n]))
         for n in joints:
-            near[n], core[n] = strip[n] & (ahead[n] > -within[n]), strip[n] & (ahead[n] > 0)
+            near[n], core[n] = (
+                strip[n] & (ahead[n] > -within[n]),
+                strip[n] & (ahead[n] > 0),
+            )
         kids = {n: [] for n in joints}
         for n, j in self.joints.items():
             up = j["of"]
@@ -526,14 +604,21 @@ class Bender:
                     size = max(3, round(j["width"])) | 1
                     disk = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
                     rest = np.pad((mask & solid).astype(np.uint8), size)
-                    shape = cv2.morphologyEx(rest, cv2.MORPH_CLOSE, disk)[size:-size, size:-size] > 0
+                    shape = (
+                        cv2.morphologyEx(rest, cv2.MORPH_CLOSE, disk)[
+                            size:-size, size:-size
+                        ]
+                        > 0
+                    )
                 else:
                     shape = inside(j["fill"])
                 hole = shape & ~(mask & solid)
                 if not hole.any():
                     continue
                 # outside the shape nothing is known: the nearest drawn colour stands in for it
-                near_ = distance_transform_edt(~(mask & solid), return_distances=False, return_indices=True)
+                near_ = distance_transform_edt(
+                    ~(mask & solid), return_distances=False, return_indices=True
+                )
                 rgb = pic[near_[0], near_[1], :3]
                 rgb = np.where(hole[..., None], cv2.GaussianBlur(rgb, (0, 0), 3), rgb)
                 paint = np.dstack([rgb, np.ones((h, w), np.float32)]) * soft(hole)
@@ -562,10 +647,20 @@ class Bender:
             self.cuts[n] = (int(xs.min()), int(ys.min()), soft(mask)[box].copy(),
                             None if under is None else under[box].copy())  # fmt: skip
             self.spots[n] = (xs.astype(np.float32), ys.astype(np.float32))
-            self.turns[n] = {m: share(self.joints[m], *self.spots[n]) for m in self.line(n)}
+            self.turns[n] = {
+                m: share(self.joints[m], *self.spots[n]) for m in self.line(n)
+            }
         self.layers = {n: self.layer(n, pic) for n in self.cuts}
-        reach = max(math.dist(j["at"], j["to"]) + j["width"] for j in self.joints.values())
-        chain = max(sum(math.dist(self.joints[a]["at"], self.joints[a]["to"]) for a in self.line(n)) for n in joints)
+        reach = max(
+            math.dist(j["at"], j["to"]) + j["width"] for j in self.joints.values()
+        )
+        chain = max(
+            sum(
+                math.dist(self.joints[a]["at"], self.joints[a]["to"])
+                for a in self.line(n)
+            )
+            for n in joints
+        )
         self.pad = math.ceil(max(reach, chain) * 1.1)
 
     def line(self, name):
@@ -586,7 +681,9 @@ class Bender:
 
         pad = self.pad
         h, w = (v + 2 * pad for v in self.shape)
-        layers = self.layers if pic is None else {n: self.layer(n, pic) for n in self.cuts}
+        layers = (
+            self.layers if pic is None else {n: self.layer(n, pic) for n in self.cuts}
+        )
         done = np.zeros((h, w, 4), np.float32)
 
         def lay(pic, y=0, x=0):
@@ -628,7 +725,9 @@ class Bender:
                 near = cv2.blur(some, (size, size))
                 some[gap] = near[gap]
             good = some[..., 0] > 1e-4
-            at = np.where(good[..., None], some[..., 1:] / np.maximum(some[..., :1], 1e-4), -10).astype(np.float32)
+            at = np.where(
+                good[..., None], some[..., 1:] / np.maximum(some[..., :1], 1e-4), -10
+            ).astype(np.float32)
             left, top = self.cuts[name][:2]
             lay(cv2.remap(pic, at[..., 0] - left, at[..., 1] - top, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT,
                           borderValue=(0, 0, 0, 0)), y0, x0)  # fmt: skip
@@ -669,8 +768,13 @@ def draw_face(pic, face, x, k, sec=0.0):
     if all(abs(x[n] - v) < 1e-3 for n, v in usual().items()):
         return pic
     h, w = pic.shape[:2]
-    spots = [p[:2] for p in [*face["eyes"], *face["brows"]]] + ([face["mouth"][:2]] if "mouth" in face else [])
-    size = max(p[2] for p in [*face["eyes"], *face["brows"], face.get("mouth", [0, 0, 1])]) * k
+    spots = [p[:2] for p in [*face["eyes"], *face["brows"]]] + (
+        [face["mouth"][:2]] if "mouth" in face else []
+    )
+    size = (
+        max(p[2] for p in [*face["eyes"], *face["brows"], face.get("mouth", [0, 0, 1])])
+        * k
+    )
     cx, cy = np.mean(spots, 0) * k
     r = max(math.dist(p, np.mean(spots, 0)) for p in spots) * k + 3 * size
     x0, y0 = max(0, int(cx - r)), max(0, int(cy - r))
@@ -691,18 +795,37 @@ def draw_face(pic, face, x, k, sec=0.0):
         at[0], at[1] = at[0] + c * along - s * down, at[1] + s * along + c * down
 
     at, lids = [gx, gy], []
-    eyes = [(e, "l" if len(face["eyes"]) == 1 or i == 0 else "r") for i, e in enumerate(face["eyes"])]
-    brows = [(b, "l" if len(face["brows"]) == 1 or i == 0 else "r") for i, b in enumerate(face["brows"])]
+    eyes = [
+        (e, "l" if len(face["eyes"]) == 1 or i == 0 else "r")
+        for i, e in enumerate(face["eyes"])
+    ]
+    brows = [
+        (b, "l" if len(face["brows"]) == 1 or i == 0 else "r")
+        for i, b in enumerate(face["brows"])
+    ]
     for b, side in brows:
         u, v = about(b)
         W = b[2] * k
-        out = np.clip(u / (W / 2), -1.3, 1.3) * (-1 if side == "l" else 1)  # -1 by the nose, 1 outside
+        out = np.clip(u / (W / 2), -1.3, 1.3) * (
+            -1 if side == "l" else 1
+        )  # -1 by the nose, 1 outside
         lift = x[f"brow_{side}"] * 0.24 * W + x[f"brow_tilt_{side}"] * 0.2 * W * out
         lift = lift * bump(np.maximum(0, np.abs(u) / (W / 2) - 0.75) / 0.9)
-        under = min([W * 0.62] + [math.dist(e[:2], b[:2]) * k - e[3] * k * 0.5 for e, x_ in eyes if x_ == side])
-        half = W * 0.1  # of the brow's own height: it moves whole, what is above and below gives way
+        under = min(
+            [W * 0.62]
+            + [
+                math.dist(e[:2], b[:2]) * k - e[3] * k * 0.5
+                for e, x_ in eyes
+                if x_ == side
+            ]
+        )
+        half = (
+            W * 0.1
+        )  # of the brow's own height: it moves whole, what is above and below gives way
         under = max(under, half + 2)
-        lift = np.clip(lift, -(under - half) * 0.8, max(half * 0.6, (under - half) * 1.2))
+        lift = np.clip(
+            lift, -(under - half) * 0.8, max(half * 0.6, (under - half) * 1.2)
+        )
         far = W * 0.75 + np.abs(lift)
         up = -far + (v + far) * (far - half) / np.maximum(far - lift - half, 1e-3)
         down = half + (v + lift - half) * (under - half) / (under + lift - half)
@@ -711,23 +834,45 @@ def draw_face(pic, face, x, k, sec=0.0):
     for e, side in eyes:
         u, v = about(e)
         W, H, open_ = e[2] * k, e[3] * k, x[f"eyes_{side}"]
-        open_ = min(open_, 1 + (open_ - 1) * 0.5)  # a wide eye is a little taller, not stretched
+        open_ = min(
+            open_, 1 + (open_ - 1) * 0.5
+        )  # a wide eye is a little taller, not stretched
         across = np.clip(1.35 - np.abs(u) / (W / 2) * 0.75, 0, 1)
         across = across * across * (3 - 2 * across)
         # the upper lid comes down over the eye, the lower one a little up
         low, top = H * 0.5, -H * 0.5
         lid = low - (low - top) * max(0.1, open_)
-        over = [math.dist(e[:2], b[:2]) * k - H / 2 - b[2] * k * 0.1 for b, x_ in brows if x_ == side]
+        over = [
+            math.dist(e[:2], b[:2]) * k - H / 2 - b[2] * k * 0.1
+            for b, x_ in brows
+            if x_ == side
+        ]
         lash = H * 0.16  # drawn above the eye's own edge: it comes along whole
-        above = top - lash - max(1.5, min([H * 0.9, *(g * 0.6 for g in over)]))  # not into the brow
+        above = (
+            top - lash - max(1.5, min([H * 0.9, *(g * 0.6 for g in over)]))
+        )  # not into the brow
         lid = max(lid, above + lash + 1)
-        back = np.interp(v, [above, lid - lash, min(lid, low - 1), low, low + H], [above, top - lash, top, low, low + H]).astype(np.float32)
+        back = np.interp(
+            v,
+            [above, lid - lash, min(lid, low - 1), low, low + H],
+            [above, top - lash, top, low, low + H],
+        ).astype(np.float32)
         look_back(0, np.where((v > above) & (v < low + H), back - v, 0) * across)
         drop = lid - top
         if drop > 1:  # what the lid uncovers as it comes down is the lid itself
             soft = max(1.0, lash * 0.6)
-            m = np.clip((v - top) / (2 * soft) + 0.5, 0, 1) * np.clip((lid - lash * 1.3 - v) / soft, 0, 1)
-            lids.append((m * np.clip((0.5 - np.abs(u) / W) / 0.14, 0, 1) * min(1, drop / (2 * soft)), e, side))
+            m = np.clip((v - top) / (2 * soft) + 0.5, 0, 1) * np.clip(
+                (lid - lash * 1.3 - v) / soft, 0, 1
+            )
+            lids.append(
+                (
+                    m
+                    * np.clip((0.5 - np.abs(u) / W) / 0.14, 0, 1)
+                    * min(1, drop / (2 * soft)),
+                    e,
+                    side,
+                )
+            )
         u, v = about(e)
         inside = bump(u / (W * 0.62)) * bump(v / (H * 0.75))
         look_back(-x["look_x"] * W * 0.16 * inside, x["look_y"] * H * 0.16 * inside)
@@ -739,12 +884,19 @@ def draw_face(pic, face, x, k, sec=0.0):
         look_back(-x["mouth_wide"] * 0.12 * u * bump(u / W) * bump(v / (W * 0.75)),
                   lift * bump(np.maximum(0, np.abs(u) / (W / 2) - 1) / 0.9) * bump(v / (W * 0.75)))  # fmt: skip
     out = pic.copy()
-    part = cv2.remap(pic, *(v.astype(np.float32) for v in at), cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+    part = cv2.remap(
+        pic,
+        *(v.astype(np.float32) for v in at),
+        cv2.INTER_CUBIC,
+        borderMode=cv2.BORDER_REPLICATE,
+    )
     part = np.clip(part, 0, 1)
     part[..., :3] = np.minimum(part[..., :3], part[..., 3:])
 
     def lay(mask, rgb):
-        m = np.clip(mask, 0, 1)[..., None] * part[..., 3:]  # only where something is drawn
+        m = (
+            np.clip(mask, 0, 1)[..., None] * part[..., 3:]
+        )  # only where something is drawn
         part[..., :3] = part[..., :3] * (1 - m) + np.float32(rgb) / 255 * m
 
     def curve(points, wide, closed=False):
@@ -759,7 +911,9 @@ def draw_face(pic, face, x, k, sec=0.0):
             cv2.polylines(m, [dots], False, 255, max(1, round(wide)), cv2.LINE_AA, big)
         return m.astype(np.float32) / 255
 
-    def own(p, points):  # points from a place, as points from the picture's corner along the face
+    def own(
+        p, points
+    ):  # points from a place, as points from the picture's corner along the face
         px, py = p[0] * k, p[1] * k
         ox, oy = c * px + s * py, -s * px + c * py
         return [(ox + a, oy + b) for a, b in points]
@@ -768,7 +922,9 @@ def draw_face(pic, face, x, k, sec=0.0):
     skins = {}
     for e, side in eyes:  # the skin around an eye is often in the shade of the hair
         u, v = about(e)
-        near = (np.abs(u) < e[2] * k * 0.6) & (np.abs(v + e[3] * k * 0.6) < e[3] * k * 0.5)
+        near = (np.abs(u) < e[2] * k * 0.6) & (
+            np.abs(v + e[3] * k * 0.6) < e[3] * k * 0.5
+        )
         rgb = pic[y0:y1, x0:x1][near & (pic[y0:y1, x0:x1, 3] > 0.9)][:, :3] * 255
         rgb = rgb[np.abs(rgb - np.float32(face["skin"])).max(-1) < 80]
         skins[side] = np.median(rgb, 0) if len(rgb) > 8 else face["skin"]
@@ -780,7 +936,15 @@ def draw_face(pic, face, x, k, sec=0.0):
         shut = np.clip((0.22 - x[f"eyes_{side}"]) / 0.12, 0, 1)
         if shut > 0:
             u, v = about(e)
-            lay(np.clip((1 - np.hypot(u / (W * 0.62), (v - H * 0.2) / (H * 0.42))) / 0.25, 0, 1) * shut, skins[side])
+            lay(
+                np.clip(
+                    (1 - np.hypot(u / (W * 0.62), (v - H * 0.2) / (H * 0.42))) / 0.25,
+                    0,
+                    1,
+                )
+                * shut,
+                skins[side],
+            )
             bow = 0.20 * (1 if x["smile"] < 0.55 else -1.1)  # a happy eye shuts upwards
             line = [(t * W * 0.52, H * 0.32 + bow * H * (1 - t * t)) for t in ramp]
             lay(curve(own(e, line), W * 0.075) * shut, face["line"])
@@ -791,31 +955,51 @@ def draw_face(pic, face, x, k, sec=0.0):
         grow = min(1.0, x["mouth"] / 0.12)
         u, v = about(face["mouth"])
         cover = np.hypot(u / (W * 0.66), (v - tall * 0.3) / (W * 0.2 + tall * 0.75))
-        chin = cv2.morphologyEx(near_skin(part, face), cv2.MORPH_CLOSE, np.ones((max(3, round(W * 0.2)),) * 2, np.uint8))
-        lay(np.clip((1 - cover) / 0.3, 0, 1) * grow * chin, face["skin"])  # not past the edge of the face
+        chin = cv2.morphologyEx(
+            near_skin(part, face),
+            cv2.MORPH_CLOSE,
+            np.ones((max(3, round(W * 0.2)),) * 2, np.uint8),
+        )
+        lay(
+            np.clip((1 - cover) / 0.3, 0, 1) * grow * chin, face["skin"]
+        )  # not past the edge of the face
         flat = 0.35 + 0.35 * max(0, x["smile"])  # a laughing mouth is flat above
-        up = [(t * wide, corner * t * t - tall * (1 - flat) * 0.5 * (1 - t * t) ** 0.5) for t in ramp]
-        down = [(t * wide, corner * t * t + tall * (0.5 + flat * 0.5) * (1 - t * t) ** 0.5) for t in ramp[::-1]]
+        up = [
+            (t * wide, corner * t * t - tall * (1 - flat) * 0.5 * (1 - t * t) ** 0.5)
+            for t in ramp
+        ]
+        down = [
+            (t * wide, corner * t * t + tall * (0.5 + flat * 0.5) * (1 - t * t) ** 0.5)
+            for t in ramp[::-1]
+        ]
         hole = curve(own(face["mouth"], up + down), 0, closed=True) * grow
         lay(hole, face["inside"])
         tongue = [(t * wide * 0.7, tall * (0.62 + flat * 0.4) + tall * 0.32 * math.sin(q))
                   for q in np.linspace(0, 2 * math.pi, 30) for t in (math.cos(q),)]  # fmt: skip
         pink = np.float32(face["inside"]) * 0.45 + np.float32([242, 140, 140]) * 0.55
         lay(np.minimum(curve(own(face["mouth"], tongue), 0, closed=True), hole), pink)
-        lay(curve(own(face["mouth"], [*up, *down, up[0]]), W * 0.045) * grow, face["line"])
+        lay(
+            curve(own(face["mouth"], [*up, *down, up[0]]), W * 0.045) * grow,
+            face["line"],
+        )
     like = near_skin(part, face)
     for e, side in eyes:
         W, H = e[2] * k, e[3] * k
         u, v = about(e)
         out_ = -1 if side == "l" else 1
         if x["blush"]:  # on the skin only, not on hair over the cheek
-            m = np.exp(-(((u - out_ * W * 0.1) / (W * 0.42)) ** 2) - ((v - H * 1.35) / (H * 0.42)) ** 2)
+            m = np.exp(
+                -(((u - out_ * W * 0.1) / (W * 0.42)) ** 2)
+                - ((v - H * 1.35) / (H * 0.42)) ** 2
+            )
             lay(m * 0.55 * x["blush"] * like, (240, 110, 110))
         if x["tears"]:
             long = H * (0.5 + 2.6 * x["tears"])
             mid = out_ * W * 0.12 + W * 0.02 * np.sin(v / (H * 0.5))
             run = np.clip((W * 0.085 - np.abs(u - mid)) / (W * 0.03), 0, 1)
-            run *= np.clip((v - H * 0.45) / (H * 0.1), 0, 1) * np.clip((H * 0.45 + long - v) / (H * 0.3), 0, 1)
+            run *= np.clip((v - H * 0.45) / (H * 0.1), 0, 1) * np.clip(
+                (H * 0.45 + long - v) / (H * 0.3), 0, 1
+            )
             glint = 0.65 + 0.2 * np.sin(v / (H * 0.35) - sec * 9)  # it runs down
             lay(run * glint, (190, 226, 250))
     if x["sweat"] and eyes:
@@ -837,12 +1021,24 @@ def mood_sheet(pic, face):
     import cv2
     import numpy as np
 
-    spots = [p[:2] for p in [*face["eyes"], *face["brows"]]] + ([face["mouth"][:2]] if "mouth" in face else [])
-    size = max(p[2] for p in [*face["eyes"], *face["brows"], face.get("mouth", [0, 0, 1])])
+    spots = [p[:2] for p in [*face["eyes"], *face["brows"]]] + (
+        [face["mouth"][:2]] if "mouth" in face else []
+    )
+    size = max(
+        p[2] for p in [*face["eyes"], *face["brows"], face.get("mouth", [0, 0, 1])]
+    )
     mid = np.mean(spots, 0)
     r = max(math.dist(p, mid) for p in spots) + 2.2 * size
     h, w = pic.shape[:2]
-    x0, y0, x1, y1 = (int(v) for v in (max(0, mid[0] - r), max(0, mid[1] - r), min(w, mid[0] + r), min(h, mid[1] + r)))
+    x0, y0, x1, y1 = (
+        int(v)
+        for v in (
+            max(0, mid[0] - r),
+            max(0, mid[1] - r),
+            min(w, mid[0] + r),
+            min(h, mid[1] + r),
+        )
+    )
     multiplied = pic.copy()
     multiplied[..., :3] *= pic[..., 3:]
     cells = []
@@ -850,10 +1046,23 @@ def mood_sheet(pic, face):
         x = mood_at([[0, name]], 0, 0, 1)
         done = draw_face(multiplied, face, x, 1.0)[y0:y1, x0:x1]
         done = done[..., :3] + (1 - done[..., 3:]) * 0.93
-        cell = cv2.resize(done, (320, round(320 * (y1 - y0) / max(1, x1 - x0))), interpolation=cv2.INTER_AREA)
+        cell = cv2.resize(
+            done,
+            (320, round(320 * (y1 - y0) / max(1, x1 - x0))),
+            interpolation=cv2.INTER_AREA,
+        )
         cell = np.vstack([cell, np.ones((34, 320, 3), np.float32)])
         cell = (np.clip(cell, 0, 1) * 255).astype(np.uint8)
-        cv2.putText(cell, name, (10, cell.shape[0] - 11), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (25, 25, 25), 2, cv2.LINE_AA)
+        cv2.putText(
+            cell,
+            name,
+            (10, cell.shape[0] - 11),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.7,
+            (25, 25, 25),
+            2,
+            cv2.LINE_AA,
+        )
         cells.append(cell)
     rows = [np.hstack(cells[i : i + 4]) for i in range(0, len(cells), 4)]
     return np.vstack(rows)

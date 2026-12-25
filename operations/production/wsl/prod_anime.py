@@ -321,7 +321,21 @@ def read_use(name, v, where, spec, src=None):
             fail(f"{where}.{k}: {', '.join(allowed)}")
     out["flip"] = read_switch(v, "flip", where)
     if kind == "effect" and (
-        bad := {"with", "wave", "sway", "sheet", "cast", "talk", "blink", "bend", "motion", "motion_at", "face", "acting", "joint"}
+        bad := {
+            "with",
+            "wave",
+            "sway",
+            "sheet",
+            "cast",
+            "talk",
+            "blink",
+            "bend",
+            "motion",
+            "motion_at",
+            "face",
+            "acting",
+            "joint",
+        }
         & set(v)
     ):
         fail(f"{where}: {', '.join(sorted(bad))} is for a cel")
@@ -418,16 +432,22 @@ def read_shot(v, where, spec, src):
     if not 1 <= len(use) <= 200:
         fail(f"{where}: use 1 to 200 cels and effects")
     # a list, not a table: the order is the stack, and a new order is another picture
-    out["use"] = [[n, read_use(n, x, f"{where}.use.{n}", spec, src)] for n, x in use.items()]
+    out["use"] = [
+        [n, read_use(n, x, f"{where}.use.{n}", spec, src)] for n, x in use.items()
+    ]
     layers = dict(out["use"])
     for n, u in layers.items():
         if "talk" in u and "sound" not in out:
             fail(f"{where}.use.{n}: talk needs a sound in the shot")
         seen, up = {n}, u.get("with")
         if "joint" in u and isinstance(up, str) and up in layers:
-            joints = spec["cels"].get(layers[up]["part"].split("/")[1], {}).get("joints", {})
+            joints = (
+                spec["cels"].get(layers[up]["part"].split("/")[1], {}).get("joints", {})
+            )
             if not isinstance(u["joint"], str) or u["joint"] not in joints:
-                fail(f"{where}.use.{n}.joint: a joint of {up} ({', '.join(joints) or 'it has none'})")
+                fail(
+                    f"{where}.use.{n}.joint: a joint of {up} ({', '.join(joints) or 'it has none'})"
+                )
         while up is not None:
             if (
                 not isinstance(up, str)
@@ -736,7 +756,9 @@ def hear(spec, src, out):
         for n, u in s["use"]:
             _kind, part = u["part"].split("/")
             mouth = blink = None
-            faced = "mood" in u.get("act", {})  # the drawing's own face talks and blinks
+            faced = "mood" in u.get(
+                "act", {}
+            )  # the drawing's own face talks and blinks
             if "talk" in u:
                 if loud is None:
                     loud = loudness(path, fps, frames, s["sound_at"])
@@ -746,7 +768,9 @@ def hear(spec, src, out):
                     spans = said[s["sound"], s["language"]]
                     lips = lip_sheet(spans, loud, fps, u["hold"], s["sound_at"])
                     if faced:
-                        mouth = [act.VOWELS[drawing(lips, f) - 1] for f in range(frames)]
+                        mouth = [
+                            act.VOWELS[drawing(lips, f) - 1] for f in range(frames)
+                        ]
                     else:
                         u["sheet"] = lips
                 elif faced:
@@ -768,12 +792,21 @@ def hear(spec, src, out):
                 )
             if "act" in u:  # every frame's own numbers: they are part of the shot's key
                 doing, joints = u["act"], spec["cels"][part].get("joints", {})
-                rows = act.read_table(src / doing["acting"]) if "acting" in doing else None
-                for k in {k[5:] for k in rows[0][0][1] if k.startswith("bend ")} - set(joints) if rows else ():
+                rows = (
+                    act.read_table(src / doing["acting"]) if "acting" in doing else None
+                )
+                for k in (
+                    {k[5:] for k in rows[0][0][1] if k.startswith("bend ")}
+                    - set(joints)
+                    if rows
+                    else ()
+                ):
                     fail(f"{doing['acting']}: its cel has no joint {k!r}")
                 turns = {}
                 if "motion" in doing:
-                    turns = act.bone_turns(src / doing["motion"], joints, doing["motion_at"], fps, frames)
+                    turns = act.bone_turns(
+                        src / doing["motion"], joints, doing["motion_at"], fps, frames
+                    )
                 u["plan"] = act.plan(u, joints, rows, turns, fps, frames, mouth, blink)
                 del u["act"]
         s.pop("language", None)  # it is in the sheets now
@@ -1036,7 +1069,9 @@ def make_cel(name, cel, src, out):
     if "face" in cel:
         from PIL import Image
 
-        Image.fromarray(act.mood_sheet(first, cel["face"])).save(folder / "moods.jpg", quality=90)
+        Image.fromarray(act.mood_sheet(first, cel["face"])).save(
+            folder / "moods.jpg", quality=90
+        )
         files.append(f"cels/{name}/moods.jpg")
     return files, {"source": ", ".join(cel["files"]), "drawings": len(cel["files"])}
 
@@ -1222,16 +1257,21 @@ class Cel:
             self.pics = [
                 cv2.resize(p, to, interpolation=cv2.INTER_AREA) for p in self.pics
             ]
-        self.k = self.pics[0].shape[1] / drawn  # joints and faces are given in the drawing's own pixels
+        self.k = (
+            self.pics[0].shape[1] / drawn
+        )  # joints and faces are given in the drawing's own pixels
         self.w, self.h = w * s, h * s  # on the canvas
         self.px = self.pics[0].shape[1] / self.w
         self.pivot, self.shade = cel["pivot"], cel["shade"]
 
-
     def acted(self, d, now, sec):
         """A drawing with the face the plan gives it."""
         pic = self.pics[d - 1]
-        return act.draw_face(pic, self.face, now["face"], self.k, sec) if "face" in now else pic
+        return (
+            act.draw_face(pic, self.face, now["face"], self.k, sec)
+            if "face" in now
+            else pic
+        )
 
     def bent(self, d, pic, now):
         """(the drawing bent at its joints, how many pixels wider it is on each side)."""
@@ -1435,9 +1475,18 @@ class Shot:
             carried, depth = self.place(up, f)
             on, under = self.layers[up], self.parts[up]
             rest = np.linalg.inv(pose(on, under, 0, 0))  # `at` was given for that pose
-            spot, bend = rest @ [*between(u, "at", ease(t, u["ease"]), held), 1], np.eye(3)
+            spot, bend = (
+                rest @ [*between(u, "at", ease(t, u["ease"]), held), 1],
+                np.eye(3),
+            )
             if "joint" in u and "plan" in on:
-                bend = act.carried(under.joints, u["joint"], on["plan"][f].get("bend", {}), under.k, spot[:2])
+                bend = act.carried(
+                    under.joints,
+                    u["joint"],
+                    on["plan"][f].get("bend", {}),
+                    under.k,
+                    spot[:2],
+                )
             if on["wave"]:
                 y = (bend @ spot)[1]
                 y /= max(1, under.pics[0].shape[0] - 1)  # as waved() counts its rows
@@ -1487,11 +1536,20 @@ class Shot:
             pic, scale = part.draw(f), between(u, "scale", moved, sec)
             x, y = between(u, "at", moved, sec)
             m = turn_about(
-                x, y, between(u, "turn", moved, sec), scale * (-1 if u["flip"] else 1), scale
+                x,
+                y,
+                between(u, "turn", moved, sec),
+                scale * (-1 if u["flip"] else 1),
+                scale,
             )
             m = m @ turn_about(-w / 2, -h / 2, 0, 1, 1)
             # weather fills the frame wherever the camera is; one laid out by hand moves with it
-            fixed = u["depth"] == 0 and "to" not in u and set(u.get("keys", ())) <= {"opacity"} and u["at"] == [w / 2, h / 2]
+            fixed = (
+                u["depth"] == 0
+                and "to" not in u
+                and set(u.get("keys", ())) <= {"opacity"}
+                and u["at"] == [w / 2, h / 2]
+            )
             view = (
                 np.eye(3)
                 if fixed
@@ -1755,9 +1813,13 @@ def anime(src, out):
     with tempfile.TemporaryDirectory() as tmp:
         # a copy: a push while this runs must not end up under the key of what was there before
         sounds = {s["sound"] for s in spec["shots"].values() if "sound" in s}
-        doing = [u["act"] for s in spec["shots"].values() for _n, u in s["use"] if "act" in u]
+        doing = [
+            u["act"] for s in spec["shots"].values() for _n, u in s["use"] if "act" in u
+        ]
         played = {a[k] for a in doing for k in ("motion", "acting") if k in a}
-        for f in {f for c in spec["cels"].values() for f in c["files"]} | sounds | played:
+        for f in (
+            {f for c in spec["cels"].values() for f in c["files"]} | sounds | played
+        ):
             shutil.copyfile(src / f, pathlib.Path(tmp, f))
         from prod_lips import files_for
 

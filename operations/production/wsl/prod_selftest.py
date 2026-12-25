@@ -81,7 +81,14 @@ CHECKS = [
         "anime",
         "ani",
         {},
-        ["c01.mp4", "layers/c01/*_rain.mov", "psd/c01.psd", "sheets/c01.xdts", "cels/hero/moods.jpg", "acting/c01/hero.csv"],
+        [
+            "c01.mp4",
+            "layers/c01/*_rain.mov",
+            "psd/c01.psd",
+            "sheets/c01.xdts",
+            "cels/hero/moods.jpg",
+            "acting/c01/hero.csv",
+        ],
     ),
     (
         "brandguide",
