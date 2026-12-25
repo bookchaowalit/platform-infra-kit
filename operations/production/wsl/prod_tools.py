@@ -929,10 +929,10 @@ CAPS = {
         None,
     ),
     "mograph": (
-        "prod ai mograph <project> [ASPECT=9:16] [AT=top|middle|bottom] [BG=gradient|#hex] [TITLE='..|..'] [PRICE=..] [CTA=..]",
+        "prod ai mograph <project> [ASPECT=9:16] [AT=top|middle|bottom] [BG=blocks|gradient|#hex] [TITLE='..|..'] [PRICE=..] [CTA=..]",
         (
             "motion graphics from mograph.txt (title, words, counting number, struck price, lower third, "
-            "button, logo) on a gradient or footage, plus a transparent layer for Final Cut Pro"
+            "button, logo) on flat colour fields or footage, plus a transparent layer for Final Cut Pro"
         ),
         "video",
         [T, P, V],
@@ -1195,8 +1195,8 @@ CAPS = {
     ),
     # ---- image
     "thumb": (
-        "prod ai thumb <project> [TITLE='..|..']",
-        "1280x720 YouTube thumbnails from the best frames",
+        "prod ai thumb <project> [TITLE='..|..'] [STYLE=auto|panel|over]",
+        "1280x720 YouTube thumbnails from the best frames, the title on a calm side or on a solid panel",
         "image",
         [V],
         ["<name>_thumb1.jpg", "<name>_thumbs.txt"],

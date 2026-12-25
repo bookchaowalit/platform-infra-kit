@@ -507,7 +507,7 @@ like any other job, and uploads to R2.
 | `vupscale` | Sharper, larger video, Real-ESRGAN models made for video (fp16) | `SCALE=2` (or `4`), `MODEL=anime` for drawn or cartoon video | `<name>_x2.mp4` |
 | `clips` | Short 9:16 clips of the best moments of a long video: Whisper, then Qwen3-4B-Instruct (4-bit) picks them, subtitles burned in | `CLIPS=3`, `MINLEN=15`, `MAXLEN=60`, `FIT=blur` (or `face`, `crop`), `BRIEF='...'`, `SUBS=0`, `LUFS=-14` (or `off`) | `<name>_clip01.mp4`, `.srt`, `.txt` (caption), `<name>_clips.txt` |
 | `reframe` | Video cropped to 9:16, 4:5 or 1:1 keeping the faces in the picture (wide made tall, or a vertical video made square for a feed) (YuNet face detector, OpenCV, on the CPU) | `ASPECT=9:16` (or `4:5`, `1:1`), `LUFS=-14` (or `off`) | `<name>_9x16.mp4` (1080x1920; `_4x5`, `_1x1`) |
-| `thumb` | YouTube thumbnails from the best frames of a video (or from an image), with a big title and the brand logo | `TITLE='...'`, `COUNT=3`, `AT=12.5,40`, `SIDE=auto`, `BRAND=` | `<name>_thumb1.jpg` ... (1280x720), `<name>_thumbs.txt` |
+| `thumb` | YouTube thumbnails from the best frames of a video (or from an image), with a big title and the brand logo; the title over a calm photo, or on a solid panel beside a busy frame or a screen recording | `TITLE='...'`, `COUNT=3`, `AT=12.5,40`, `STYLE=auto` (or `panel`, `over`), `SIDE=auto`, `BRAND=` | `<name>_thumb1.jpg` ... (1280x720), `<name>_thumbs.txt` |
 | `music` | Background music under each video or voice-over, lower while someone speaks; the track is named or picked from the library by description (CLAP) | `TRACK=`, `MOOD='calm piano'`, `LEVEL=-8`, `DUCK=10`, `START=0` (or `end`), `FADE=3`, `LUFS=-14` | `<name>_music.mp4` (or `.wav`), `<name>_music.txt` (track and source) |
 
 The tools that make a video ready to post (`clips`, `reframe`, `captions`,
@@ -1680,34 +1680,43 @@ Note: ทักทาย แนะนำทีม
 - A line is `[seconds] KIND text`, parts split by `|`. Leave out the seconds and the
   scene gets a length that fits its kind. `@top`, `@middle` or `@bottom` at the end
   moves a scene, and `#` starts a comment.
-- **What each kind does:**
-  - `title`: the headline rises in line by line under a bar that grows.
-  - `words`: the words pop in one by one (split by `|`, else by spaces).
-  - `number`: a number counts up inside a ring that draws itself. `50%`, `1,200+` and
-    `฿99.50` all keep their shape.
-  - `price`: the old price (the second part) is struck through, then the new one
-    springs in on a badge.
-  - `lower`: a name and a role slide in at the bottom left.
-  - `cta`: a button grows, then gently pulses.
-  - `logo`: the brand logo springs in with a light sweeping across it. With no logo,
-    its words are shown big.
+- **What each kind does** (on its own field; over a picture the same type sits on compact blocks):
+  - `title`: the headline fills the width, broken between words, and comes up line by
+    line; the rest is small, on a block at the foot.
+  - `words`: the words come up one by one, stacked at the left (split by `|`, else by
+    spaces), the last one in the accent colour.
+  - `number`: a number counts up on a block that rises with it; the block of a percentage
+    fills that share of the frame. `50%`, `1,200+` and `฿99.50` all keep their shape.
+  - `price`: the old price (the second part) is struck through, small at the top, and the
+    new one fills the width; a third part is a note under it.
+  - `lower`: a name and a role at the bottom left; on its own field, the first letter of the
+    name fills the rest, tone on tone.
+  - `cta`: a wide button that breathes softly, a line under it.
+  - `logo`: the brand logo comes up. With no logo, its words are shown big.
+- **Time to read:** the log names a scene that is too short for its text, and gives the
+  length it needs.
 - **Without a script:** `TITLE='headline|sub'`, `PRICE='new|old'` and `CTA='button|line'`
   make the scenes, followed by the logo when the brand kit has one.
 - **The background:**
-  - With nothing else pushed, you get one `mograph.mp4` on a dark gradient made from
-    the accent colour. `BG=#101820` gives a plain colour.
+  - With nothing else pushed, you get one `mograph.mp4`. `BG=blocks` (the default) gives
+    each scene a flat field: the accent, a near-black or an off-white, never the same twice
+    in a row; the next field sweeping in is the cut. `BG=gradient` is a ramp from the accent
+    to a neighbour colour, and `BG=#101820` a plain colour.
   - Each pushed picture (slow zoom) or video gets its own `<name>_mograph.mp4`, dimmed by
-    `DIM=0.35`. A video keeps its sound, and holds its last frame when it is shorter than
+    `DIM=0.15`. A video keeps its sound, and holds its last frame when it is shorter than
     the scenes. A longer video keeps its whole length, and the graphics end first.
 - **Look:** the brand kit gives the font, the accent colour and the logo (`BRAND=`); Thai
-  falls back to Kanit. `ACCENT=#FFC83D` and `INK=#FFFFFF` override the colours.
-  `ASPECT=9:16`, `1:1`, `4:5` or `16:9`, and `FPS=30`. `AT=top` puts every scene in
-  the top part, so a product in the middle of the picture stays in view (a line's own
-  `@` wins; a lower third stays low). On footage the smaller lines are in the text colour.
+  falls back to Kanit. `ACCENT=#FFC83D` and `INK=#FFFFFF` override the colours. Text is
+  dark or light by contrast, at least 4.5:1 on whatever is behind it; the log gives the lowest.
+  `ASPECT=9:16`, `1:1`, `4:5` or `16:9`, and `FPS=30`. On 9:16 the type stays clear of
+  the app's buttons and caption.
+- **Place:** over a picture or video the scenes sit where it is calmest (the log says where),
+  so the product stays in view. `AT=top`, `middle` or `bottom` sets it (a line's own `@`
+  wins; a lower third stays low).
 - **`mograph_alpha.mov`:** the graphics alone with transparency (ProRes 4444), to lay
   over your own footage in Final Cut Pro (`ALPHA=0`: not made).
 - **`mograph_check.jpg`:** one frame of each scene.
-- **Cost:** free, on the CPU. 20 s at 9:16 takes about 25 s.
+- **Cost:** free, on the CPU. 20 s at 9:16 takes about 35 s.
 
 ### Phone-screen pop-ups over video (digital / iOS core)
 
@@ -1840,13 +1849,20 @@ prod post talk1 --to yt --thumb 2 --title '...' --now   # the video with thumbna
   ones at least a few seconds apart become `<name>_thumb1.jpg`, `_thumb2.jpg` ... (1280x720,
   under 2 MB); `<name>_thumbs.txt` and the job log give each one's second.
   `AT=12.5,40` takes those seconds instead. An image gives one thumbnail.
-- With `TITLE` (`|` starts a line; 2-3 short lines read best on a phone) the
-  face goes to one side, zoomed in when small, and the title to the other
-  over a dark fade, as large as fits; no face: the title at the bottom.
-  `SIDE=left|right|bottom` sets it. The title is drawn once and measured, so
-  it fills its space with any brand font. Font, colour and logo come from the
-  brand kit, as `prod social`; `LOGO=0` leaves the logo out.
-- Tall or square sources: the whole picture on one side over a blurred copy.
+- With `TITLE` (`|` starts a line; 2-3 short lines read best on a phone) the frame is
+  measured, and the title is set one of two ways (`STYLE=panel` or `over` forces one):
+  - `panel`: a busy frame, a white page (a screen recording, a document) or a tall
+    picture. The title stands on a solid panel in the brand colour, or near-black, and the
+    frame is shown clean beside it, cropped to its busiest part.
+  - `over`: a photo with a calm side. The title goes on that side, on a soft shade
+    just strong enough to read it.
+  - `SIDE=left|right|bottom` sets the side. Left out: away from the face (zoomed in
+    when small), else the calm side, or a panel at the left.
+- The title is as large as its room takes, at least 4.5:1 in contrast, and clear of
+  YouTube's time badge at the bottom right. Lines that would be too small on a phone are
+  broken again between words; the log says when the title is still too long. Font, colour and
+  logo come from the brand kit, as `prod social`; the logo is small, in the panel or in a
+  calm corner (left out when there is none). `LOGO=0` leaves it out.
 - `prod post ... --thumb N` sets `<name>_thumbN.jpg` from the latest
   `<project>/thumb` job as the YouTube video's thumbnail after the upload
   (`--thumb launch/thumb/v002:1` for another job). The channel must be

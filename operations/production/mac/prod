@@ -156,7 +156,8 @@
 #                                          vertical video made 1:1 or 4:5 loses top and bottom;
 #                                          sound evened to -14 LUFS (LUFS=off keeps it)
 #                                          thumb = YouTube thumbnails 1280x720 from the best
-#                                          frames (TITLE='..' COUNT=3 AT=12.5 SIDE=left|right|bottom)
+#                                          frames (TITLE='..' COUNT=3 AT=12.5 STYLE=panel|over
+#                                          SIDE=left|right|bottom)
 #                                          captions = animated captions burned in, the spoken
 #                                          word in colour (STYLE=karaoke|pop|word, POS=bottom|
 #                                          middle|top, COLOR=#FFD400, SIZE=1); an edited <name>.srt
@@ -379,10 +380,10 @@
 #   prod ai slides <project> [ASPECT=16:9|4:3|1:1|4:5] [THEME=light|dark]
 #                                          a deck from each pushed .md outline (free, CPU):
 #                                          <name>.pptx (editable), <name>.pdf, a picture a slide
-#   prod ai mograph <project> [ASPECT=9:16] [BG=gradient|#hex] [TITLE='..|..'] [PRICE='new|old'] [CTA='..|..']
+#   prod ai mograph <project> [ASPECT=9:16] [BG=blocks|gradient|#hex] [TITLE='..|..'] [PRICE='new|old'] [CTA='..|..']
 #                                          motion graphics from mograph.txt (title, words,
-#                                          number, price, lower third, button, logo), on a
-#                                          gradient or over each pushed picture or video
+#                                          number, price, lower third, button, logo), on flat
+#                                          colours or over each pushed picture or video
 #                                          (free, CPU): mograph.mp4, mograph_alpha.mov
 #   prod ai voiceover <project> [START=0.5] [MIX=replace|over] [VOICE=name]
 #                                          a Thai voice-over read from <name>_vo.txt (or
