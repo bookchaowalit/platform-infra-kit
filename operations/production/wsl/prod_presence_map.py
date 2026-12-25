@@ -121,7 +121,7 @@ EDGE = {
     "broken": "ลิงก์เสีย",
     "unknown": "ยังไม่รู้",
 }
-LINKS_A_RUN = 250  # none answers: 8 at a time, 25 seconds each, 13 minutes
+LINKS_A_RUN = 250
 LINK_DAYS = 6
 # The name does not exist, or has no address. EAI_AGAIN (no answer now) is not one of them.
 NO_NAME = {socket.EAI_NONAME, getattr(socket, "EAI_NODATA", socket.EAI_NONAME)}
@@ -617,6 +617,17 @@ def shown(data):
     return out
 
 
+def save_links(got):
+    with hub.locked("presence.lock"):
+        data = load()
+        for url, (state, why) in got.items():
+            old = data["links"].get(url, {})
+            if state == "unknown" and old.get("state") == "broken":
+                state, why = "broken", old["why"]  # no clear answer now; it was dead
+            data["links"][url] = {"state": state, "why": why, "at": pr.now()}
+        pr.save(data)
+
+
 def check_links(everything=False):
     data = load()
     now = dt.datetime.now().astimezone()
@@ -634,20 +645,13 @@ def check_links(everything=False):
     ):  # those that waited longest first; the timer has 20 minutes for all it does
         todo.sort(key=lambda u: data["links"].get(u, {}).get("at", ""))
         todo = todo[:LINKS_A_RUN]
+    # Saved in small parts: a run that is stopped goes on from there the next day.
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
-        got = dict(zip(todo, pool.map(open_link, todo), strict=True))
+        for i in range(0, len(todo), 40):
+            part = todo[i : i + 40]
+            save_links(dict(zip(part, pool.map(open_link, part), strict=True)))
     with hub.locked("presence.lock"):
         data = load()
-        for url, (state, why) in got.items():
-            if (
-                state == "unknown"
-                and data["links"].get(url, {}).get("state") == "broken"
-            ):
-                data["links"][url]["at"] = (
-                    pr.now()
-                )  # tried; it was dead and may still be
-                continue
-            data["links"][url] = {"state": state, "why": why, "at": pr.now()}
         data["links"] = {u: v for u, v in data["links"].items() if u in there}
         pr.save(data)
     return [
