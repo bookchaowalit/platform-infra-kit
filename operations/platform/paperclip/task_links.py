@@ -24,8 +24,7 @@ READ = """
 import json, sys
 sys.path.insert(0, sys.argv[1])
 import run_records
-run_records.records(strict=True)
-print(json.dumps(run_records.listing(30, "", False)))
+print(json.dumps(run_records.listing(30, "", False, strict=True)))
 """
 MAX_WRITES = 80  # a first run fills the board over a few rounds
 MAX_ASKED = 40  # pull requests asked about in one run
@@ -72,7 +71,7 @@ def runs_by_task(runs):
     """The runs of each task number, newest first: a fix run is found by the branch of the task."""
     found = {}
     for row in runs or ():
-        if not isinstance(row, dict):
+        if not isinstance(row, dict) or row.get("host") != "wsl":
             continue
         number = row.get("task_number")
         if not isinstance(number, int):
@@ -165,7 +164,6 @@ def sync_links(
                     "title": f"{repo}#{number}",
                     "url": url,
                     "status": state,
-                    "summary": None,
                 }
         for kind, body in want.items():
             old = have.get(kind)

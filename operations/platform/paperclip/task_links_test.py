@@ -15,6 +15,7 @@ def run(number=1, **more):
     return {
         "run_id": "wsl-1",
         "kind": "targeted",
+        "host": "wsl",
         "host_label": "WSL",
         "task_number": number,
         "branch": f"agents/task-t{number}",
@@ -104,6 +105,10 @@ class LinksTest(unittest.TestCase):
         product["summary"], self.state = "mine", None
         self.go([run()])
         self.assertEqual(product["summary"], "mine")
+        self.state = "merged"
+        self.go([run()])
+        self.assertEqual((product["summary"], product["status"]), ("mine", "merged"))
+        self.assertEqual(t.runs_by_task([run(host="mac")]), {})
 
     def test_every_pull_request_gets_its_turn(self):
         many = t.MAX_ASKED + 5

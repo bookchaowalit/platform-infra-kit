@@ -293,13 +293,14 @@ def sync(
 
     def private(task):
         """Words that must stay out of Paperclip; without the pattern nothing is known to be free of them."""
+        if exclude is None or not isinstance(task.get("tags"), list):
+            return True
+        # a field the answer left out stops the run (KeyError): it may be the one with the word
         words = json.dumps(
-            [task.get(k) for k in ("title", "description", "project", "tags")],
+            [task[k] for k in ("title", "description", "project", "tags")],
             ensure_ascii=False,
         )
-        return exclude is None or bool(
-            PRIVATE_TAGS.intersection(task.get("tags") or []) or exclude.search(words)
-        )
+        return bool(PRIVATE_TAGS.intersection(task["tags"]) or exclude.search(words))
 
     plan = []
     for number in numbers:
