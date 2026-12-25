@@ -804,6 +804,91 @@ class Whole(unittest.TestCase):
             [("https://x.com/ann2", ["ann-x"])],
         )
 
+    def test_sync_sees_a_site_only_the_coverage_registry_has(self):
+        def site(name, **more):
+            return {
+                "id": name,
+                "url": f"https://{name}.acme.test",
+                "status": "live",
+                "kind": "lab",
+                "repo": f"o/{name}",
+                **more,
+            }
+
+        lists = {
+            "vercel-projects.yaml": {
+                "projects": [
+                    {
+                        "url": "https://rest.acme.test",
+                        "repository": "o/rest",
+                        "status": "archived 2026; paused",
+                    }
+                ]
+            },
+            "online-systems.yaml": {"systems": []},
+            "interface-coverage.yaml": {
+                "authored": {
+                    "static_sweep_extra": [
+                        {"url": "https://rest.acme.test", "reason": "paused"},
+                        {"url": "https://clip.test", "reason": "new"},
+                    ]
+                },
+                "inventory": [
+                    site("money"),
+                    site("rest", kind="showcase"),
+                    site("api", kind="product-cell"),
+                    site("gone", status="archived"),
+                    site("friend"),
+                    site("same-code", repo="o/rest"),
+                    site("two-names", frontend_urls=["https://rest.acme.test"]),
+                ],
+            },
+        }
+        self.set(lambda d: d["systems"].update({"friend": "internal"}))
+        with (
+            mock.patch.object(whole, "registry", lists.get),
+            mock.patch.object(whole.subprocess, "run"),
+        ):
+            self.assertEqual(whole.sync(), ([], ["money", "clip-test"]))
+            self.set(lambda d: d["systems"].update({"clip-test": "internal"}))
+            self.assertIn("system:money", [g["key"] for g in whole.gaps(whole.load())])
+            self.set(lambda d: d["systems"].update({"money": "product:money"}))
+            self.assertEqual(whole.sync(), (["brand money", "profile money"], []))
+            self.assertEqual(whole.sync(), ([], []))
+            self.set(lambda d: d["profiles"]["money"].update(also=None))
+            lists["interface-coverage.yaml"]["inventory"] += [
+                site("money-tools", url="https://money.acme.test/tools"),
+                site("one", url="https://api.test", frontend_urls=["https://one.test"]),
+                site("two"),
+            ]
+            self.set(
+                lambda d: d["systems"].update(one="product:pair", two="product:pair")
+            )
+            self.assertEqual(whole.sync()[1], ["money-tools"])
+            pair = whole.load()["profiles"]["pair"]
+            self.assertEqual(
+                (pair["url"], pair["also"]),
+                ("https://one.test", ["https://two.acme.test"]),
+            )
+            lists["online-systems.yaml"]["systems"].append(
+                {"id": "x", "status": "archived", "url": "https://money.acme.test"}
+            )
+            lists["interface-coverage.yaml"]["inventory"][0]["status"] = "archived"
+            more = site("money-two", frontend_urls=["https://two-money.test"])
+            lists["interface-coverage.yaml"]["inventory"].append(
+                {**more, "url": "https://one.test"}  # its backend is a page we know
+            )
+            self.set(lambda d: d["systems"].update({"money-two": "product:money"}))
+            whole.sync()  # one address ended, another began: still alive
+            money = whole.load()["profiles"]["money"]
+            self.assertEqual(money["also"], ["https://two-money.test"])
+            lists["interface-coverage.yaml"]["inventory"][-1]["status"] = "archived"
+            whole.sync()
+            self.assertEqual(whole.load()["profiles"]["money"]["life"], "retired")
+        data = whole.load()
+        self.assertEqual(data["profiles"]["money"]["url"], "https://money.acme.test")
+        self.assertEqual(data["brands"]["money"]["kind"], "product")
+
     def test_sync(self):
         self.set(
             lambda d: d["profiles"]["shop"].update(
