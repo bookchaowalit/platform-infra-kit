@@ -496,19 +496,34 @@ def quality_level(score, failed):
             missing.append(f"a score of {L2_SCORE} or more (now {score['score']})")
         if any(
             r.get("kind") in ("picture", "video")
-            and not any(v is not None and k in AI_PARTS for k, v in (r.get("parts") or {}).items())
+            and not any(
+                v is not None and k in AI_PARTS
+                for k, v in (r.get("parts") or {}).items()
+            )
             for r in files
         ):
             missing.append("the AI look on every picture and video")
-        if any(v is not None and v < 2.5 for r in files for v in (r.get("parts") or {}).values()):
+        if any(
+            v is not None and v < 2.5
+            for r in files
+            for v in (r.get("parts") or {}).values()
+        ):
             missing.append("no part under 2.5/5")
     if missing:
-        return [("L1", "the files work"), ("NEXT", f"L2, for a client: {', '.join(missing)}")]
+        return [
+            ("L1", "the files work"),
+            ("NEXT", f"L2, for a client: {', '.join(missing)}"),
+        ]
     return [
         ("L2", "professional baseline: may go to a client"),
-        ("NEXT", "L3, to sell on its own or for the portfolio: a judge who did not make it and a blind"
-         " comparison with two named competitors (skill taste-and-judgment)"),
-    ]  # fmt: skip
+        (
+            "NEXT",
+            (
+                "L3, to sell on its own or for the portfolio: a judge who did not make it and a blind"
+                " comparison with two named competitors (skill taste-and-judgment)"
+            ),
+        ),
+    ]
 
 
 def qa_job(folder, renders=None):
