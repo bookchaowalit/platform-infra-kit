@@ -216,10 +216,11 @@ def lean(verts, faces):
 # ---------------------------------------------------------------- drawing triangles
 
 
-def raster(tri, w, h, depth=None, chunk=6_000_000):
+def raster(tri, w, h, depth=None, lens=None, chunk=6_000_000):
     """Which triangle covers each pixel and where: (face or -1, barycentric b, c), each
     (h, w). `tri` (n, 3, 2) in pixels, a pixel's middle at +0.5. With `depth` (n, 3) the
-    largest (nearest) wins; without, triangles must not overlap (a UV layout)."""
+    largest (nearest) wins; without, triangles must not overlap (a UV layout). `lens`
+    (n, 3) is each corner's distance through a lens, which bends how depth runs."""
     face = np.full(h * w, -1, np.int32)
     bb, cc = np.zeros(h * w, np.float32), np.zeros(h * w, np.float32)
     zbuf = np.full(h * w, -np.inf, np.float32) if depth is not None else None
@@ -252,8 +253,11 @@ def raster(tri, w, h, depth=None, chunk=6_000_000):
         who, b, c = who[ok], b[ok], c[ok]
         at = y[ok] * w + x[ok]
         if depth is not None:
-            d = depth[who]
-            z = (d[:, 0] * (1 - b - c) + d[:, 1] * b + d[:, 2] * c).astype(np.float32)
+            share = np.stack([1 - b - c, b, c], 1)
+            if lens is not None:
+                share = share / lens[who]
+                share /= share.sum(1, keepdims=True)
+            z = (depth[who] * share).sum(1).astype(np.float32)
             np.maximum.at(zbuf, at, z)
             won = z >= zbuf[at]
             at, who, b, c = at[won], who[won], b[won], c[won]
@@ -322,11 +326,11 @@ def to_camera(points, cam):
 def draw(verts, faces, cam, w, h):
     """(face, b, c, depth) as this camera sees the model. Through a lens the far half of a
     slanted face takes less room than the near half: what runs evenly over the picture is
-    1/distance, so depth is compared, and the shares b and c are weighed, by that."""
+    1/distance, so the shares b and c, and the depth compared, are weighed by that."""
     col, row, d = project(verts, cam)
     lens = np.maximum(1 - cam["near"] * d, 0.2)  # as in project()
     xy = np.stack([col, row], 1)[faces]
-    face, b, c = raster(xy, w, h, (d / lens)[faces])
+    face, b, c = raster(xy, w, h, d[faces], lens[faces])
     depth = np.full((h, w), -np.inf)
     hit = face >= 0
     corners = faces[face[hit]]

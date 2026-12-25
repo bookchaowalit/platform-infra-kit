@@ -132,8 +132,11 @@ def shape_engines(folder):
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             out.add("")
     for f in folder.rglob("model3d.txt"):  # also when the parts were cleaned away
-        if "Hunyuan3D-2mini" in f.read_text(encoding="utf-8", errors="replace"):
-            out.add("hunyuan")
+        for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.startswith("Shape by Hunyuan3D-2mini:"):  # prod_model3d HY_LICENCE
+                out.add("hunyuan")
+            elif line.startswith("A parts.json here does not say"):  # its NO_ENGINE
+                out.add("")
     return out
 
 

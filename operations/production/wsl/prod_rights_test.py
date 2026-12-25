@@ -93,8 +93,14 @@ class RightsTest(unittest.TestCase):
             models, confirm = licences(f"a/m/v01{i}", odd)
             self.assertIn(pr.NO_ENGINE[0], models)
             self.assertIn(limit, confirm)
-        models, _ = licences("a/m/v004", text="Shape by Hunyuan3D-2mini: ...")
+        import prod_model3d  # the notices as the tool writes them
+
+        models, _ = licences("a/m/v004", text=f"jar\n{prod_model3d.HY_LICENCE}\n")
         self.assertIn(pr.HUNYUAN[0], models)
+        models, _ = licences("a/m/v005", text=f"jar\n{prod_model3d.NO_ENGINE}\n")
+        self.assertIn(pr.NO_ENGINE[0], models)
+        models, _ = licences("a/m/v006", text="like Hunyuan3D-2mini.png: TripoSR\n")
+        self.assertEqual(models, ["TripoSR (3D from a picture)"])
 
     def test_what_a_used_file_was_made_with_goes_along(self):
         self.job("voice/tts/v001", {"TOOL": "tts", "PROJECT": "voice"})

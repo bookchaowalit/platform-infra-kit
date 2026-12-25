@@ -216,6 +216,21 @@ class Projection(unittest.TestCase):
         middle = row == 100
         self.assertAlmostEqual(col[middle & near].min() + 0.5, edge, delta=1.1)
 
+    def test_the_nearer_face_wins_where_the_lens_is_at_its_limit(self):
+        # near=0.8: corners past d = 1 are held at the lens's limit, the others are not
+        lens = cam(near=0.8)
+        slant = [[-1, -1, -1.4], [-1, 1, -1.4], [1, -1, -0.2], [1, 1, -0.2]]
+        flat = [[-9, -9, -1.06], [-9, 9, -1.06], [9, -9, -1.06], [9, 9, -1.06]]
+        faces = np.array([[0, 1, 2], [2, 1, 3]])
+        one = p.draw(np.array(slant, float), faces, lens, 200, 200)
+        two = p.draw(np.array(flat, float), faces, lens, 200, 200)
+        both = p.draw(
+            np.array(slant + flat, float), np.vstack([faces, faces + 4]), lens, 200, 200
+        )
+        clear = (np.abs(one[3] - two[3]) > 1e-4) & (one[0] >= 0) & (two[0] >= 0)
+        self.assertGreater((clear & (one[3] > two[3])).sum(), 100)
+        np.testing.assert_array_equal((both[0] < 2)[clear], (one[3] > two[3])[clear])
+
     def test_a_known_point_lands_in_a_known_place(self):
         # the picture's side is -Z: someone looking at it has +X on the left hand
         points = np.array([[0, 0, -1.0], [0.5, 0, -1], [0, 0.5, -1]])

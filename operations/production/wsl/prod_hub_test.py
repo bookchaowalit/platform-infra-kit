@@ -322,12 +322,13 @@ class Hub(unittest.TestCase):
         job = root / "acme/model3d/v001"
         parts = job / "jar_parts"
         parts.mkdir(parents=True)
-        files = {"shape": "shape.obj", "color": "color.png", "ao": "ao_mask.png"}
+        files = {"shape": "_edited.obj", "color": "color.png", "ao": "ao_mask.png"}
         for f in files.values():
             (parts / f).write_text("x")
         (parts / "parts.json").write_text(
             json.dumps({"engine": "hunyuan", "files": files})
         )
+        (parts / "_scratch.png").write_text("x")  # not named by parts.json: left out
         (job / "odd_parts").mkdir()  # not a model apart: as any other folder
         (job / "odd_parts/b.png").write_text("x")
         (job / "odd_parts/parts.json").write_text("[]")
@@ -350,7 +351,7 @@ class Hub(unittest.TestCase):
             )
 
         self.assertEqual(names("final"), ["jar_preview.jpg", "odd_parts/b.png"])
-        whole = [f"jar_parts/{f}" for f in ("ao_mask.png", "color.png", "parts.json", "shape.obj")]  # fmt: skip
+        whole = [f"jar_parts/{f}" for f in ("_edited.obj", "ao_mask.png", "color.png", "parts.json")]  # fmt: skip
         self.assertEqual(names("source"), ["jar.glb", *whole, "odd_parts/parts.json"])
         self.assertIn("South Korea", (dest / "LICENCES.txt").read_text())
 
