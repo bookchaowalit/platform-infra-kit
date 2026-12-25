@@ -759,6 +759,35 @@ def fingerprint(files):
     return [[str(f), f.stat().st_size, f.stat().st_mtime_ns] for f, _k in files]
 
 
+def still_true(prev, prints, use_ai, test, design):
+    """The earlier result with only the files that count now, or None when it cannot be used.
+
+    A file that is no longer scored (a depth map now known as a helper) leaves the job's score without
+    another look at the rest: they have not changed, and a busy GPU would put a measured-only score in
+    the place of one the AI looked at."""
+    if (
+        prev.get("version") != VERSION
+        or not (prev.get("ai") or not use_ai)
+        or prev.get("test", False) != test
+        or prev.get("design", False) != design
+    ):
+        return None
+    before = prev.get("fingerprint") or []
+    if prints == before:
+        return prev
+    rows = prev.get("files", [])  # one row a file, in the order of the fingerprint
+    if len(rows) != len(before) or not prints or any(x not in before for x in prints):
+        return None
+    kept = [row for row, x in zip(rows, before, strict=True) if x in prints]
+    scores = [r["score"] for r in kept if r.get("score") is not None]
+    return {
+        **prev,
+        "score": round(sum(scores) / len(scores)) if scores else None,
+        "files": kept,
+        "fingerprint": prints,
+    }
+
+
 def score_job(folder, use_ai=True, fresh=False, auto=False):
     folder = pathlib.Path(folder).resolve()
     if not folder.is_dir():
@@ -770,15 +799,14 @@ def score_job(folder, use_ai=True, fresh=False, auto=False):
     if not fresh and old.is_file():
         try:
             prev = json.loads(old.read_text())
-            if (
-                prev.get("version") == VERSION
-                and prev.get("fingerprint") == fingerprint(files)
-                and (prev.get("ai") or not use_ai)
-                and prev.get("test", False) == (settings.get("TEST") == "1")
-                and prev.get("design", False) == design
-            ):
-                print(render_text(prev))
-                return prev
+            kept = still_true(
+                prev, fingerprint(files), use_ai, settings.get("TEST") == "1", design
+            )
+            if kept is not None:
+                if kept is not prev:
+                    save_result(folder, kept)
+                print(render_text(kept))
+                return kept
         except ValueError:
             pass
     if use_ai and files:
@@ -845,15 +873,21 @@ def score_job(folder, use_ai=True, fresh=False, auto=False):
         "files": [row for _f, _k, row in rows],
         "fingerprint": fingerprint(files),
     }
-    old.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
-    text = render_text(result)
-    (folder / "_score.txt").write_text(text + "\n", encoding="utf-8")
+    save_result(folder, result)
+    print(render_text(result))
+    return result
+
+
+def save_result(folder, result):
+    """In the job folder, and one line in the store that the reports read (the latest line of a job wins)."""
+    (folder / "_score.json").write_text(
+        json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8"
+    )
+    (folder / "_score.txt").write_text(render_text(result) + "\n", encoding="utf-8")
     STORE.mkdir(parents=True, exist_ok=True)
     slim = {k: v for k, v in result.items() if k != "fingerprint"}
     with open(STORE / "scores.jsonl", "a", encoding="utf-8") as fh:
         fh.write(json.dumps(slim, ensure_ascii=False) + "\n")
-    print(text)
-    return result
 
 
 def safely(row, what, fn):
