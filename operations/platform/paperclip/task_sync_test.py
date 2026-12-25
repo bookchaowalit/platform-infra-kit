@@ -178,6 +178,13 @@ class SyncTest(unittest.TestCase):
                 self.assertEqual(len(board.writes), wrote)
                 self.assertIn("could not be read", result["links"]["problem"])
 
+    def test_a_new_card_gets_its_links_in_the_same_run(self):
+        url = "https://github.com/bookchaowalit/demo/pull/7"
+        board = Board(card(1))
+        words = {"exclude": re.compile("secretco"), "pr": lambda url: "merged"}
+        out = run(board, task(1), new=[task(2, external_url=url)], **words)
+        self.assertEqual((out["counts"]["added"], out["links"]["written"]), (1, 1))
+
     def test_no_links_on_a_private_task_or_from_an_older_answer(self):
         url = "https://github.com/bookchaowalit/demo/pull/7"
         newer = {"empire-task": "1", "empire-task-uuid": UID % 1, "empire-version": "9"}

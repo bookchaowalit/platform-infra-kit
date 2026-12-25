@@ -1,5 +1,6 @@
 """python3 -m unittest task_links_test   (made-up data only, no network)"""
 
+import re
 import subprocess
 import unittest
 from unittest import mock
@@ -150,6 +151,12 @@ class LinksTest(unittest.TestCase):
                 {"number": 1, "external_url": url},
             )
             self.assertEqual((out["written"], self.board.writes), (0, 0))
+
+    def test_a_repository_whose_name_stays_out(self):
+        rows = [({"number": 1}, "c1")]
+        words = re.compile("demo")
+        t.sync_links(self.board, rows, [run()], self.pr, True, exclude=words)
+        self.assertEqual((self.board.writes, self.asked), (0, 0))
 
     def test_a_look_writes_nothing(self):
         self.assertEqual(self.go([run()], apply=False)["written"], 2)

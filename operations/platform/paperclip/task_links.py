@@ -19,6 +19,14 @@ SESSION = re.compile(r"https://claude\.ai/code/session_[A-Za-z0-9]+")
 BRANCH = re.compile(r"agents/task-t([1-9][0-9]*)")
 OURS = {"pull_request": "empire-task-pr", "preview_url": "empire-task-session"}
 FINAL = ("merged", "closed")
+# strict: one record that cannot be read may be the newest one, and an older session must not pass for it
+READ = """
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import run_records
+run_records.records(strict=True)
+print(json.dumps(run_records.listing(30, "", False)))
+"""
 MAX_WRITES = 80  # a first run fills the board over a few rounds
 MAX_ASKED = 40  # pull requests asked about in one run
 MAX_SECONDS = (
@@ -31,7 +39,7 @@ def read_runs(run=subprocess.run):
     """This machine's agent runs of 30 days, newest first; None when they cannot be read."""
     try:
         got = run(
-            ["python3", str(RECORDS), "list", "--json", "--days", "30", "--no-pr"],
+            ["python3", "-c", READ, str(RECORDS.parent)],
             capture_output=True,
             text=True,
             timeout=60,
@@ -106,7 +114,9 @@ def pr_url(task, runs):
     return None
 
 
-def sync_links(call, rows, runs, pr, apply, ours=lambda task, card: True, turn=0):
+def sync_links(
+    call, rows, runs, pr, apply, ours=lambda task, card: True, turn=0, exclude=None
+):
     """`rows`: (task, card id). Writes only what differs, so a second run right after writes nothing.
     `ours`: may this card be written now? `turn`: each run starts at another card, so that no pull request waits for ever."""
     out = {"right": 0, "written": 0, "later": 0, "unread": 0, "left": 0, "problem": ""}
@@ -126,6 +136,8 @@ def sync_links(call, rows, runs, pr, apply, ours=lambda task, card: True, turn=0
     for task, card in rows:
         mine = by_task.get(task["number"], [])
         url, want = pr_url(task, mine), {}
+        if url and exclude is not None and exclude.search(url):
+            continue  # the repository's name is one of the words that stay out
         session = session_of(mine)
         if session:
             want["preview_url"] = session

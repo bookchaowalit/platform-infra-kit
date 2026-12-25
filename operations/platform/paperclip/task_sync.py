@@ -365,6 +365,28 @@ def sync(
             }
         )
 
+    projects, made_now = {}, []
+    if fresh:
+        rows = call("GET", f"/companies/{COMPANY}/projects")
+        rows = rows if isinstance(rows, list) else rows["projects"]
+        projects = {p["name"]: p["id"] for p in rows}
+    for task in fresh:
+        body = card_for(task, projects, me, datetime.now(UTC))
+        identifier = None
+        if apply:
+            made = call("POST", f"/companies/{COMPANY}/issues", body)
+            check(made, body)
+            identifier = made.get("identifier")
+            made_now.append((task, made["id"]))
+        counts["added" if apply else "to_add"] += 1
+        changed.append(
+            {
+                "task": task["number"],
+                "card": identifier,
+                "from": None,
+                "to": body["status"],
+            }
+        )
     links = None
     if pr is not None:
         # only cards that are this task's own: never a private task, never a card somebody works on in Paperclip
@@ -387,30 +409,10 @@ def sync(
                 and not (card.get("parentId") or card.get("blocks"))
             )
 
+        rows += made_now
         turn = int(datetime.now(UTC).timestamp() // 600)
-        links = task_links.sync_links(call, rows, runs, pr, apply, ours, turn)
+        links = task_links.sync_links(call, rows, runs, pr, apply, ours, turn, exclude)
 
-    projects = {}
-    if fresh:
-        rows = call("GET", f"/companies/{COMPANY}/projects")
-        rows = rows if isinstance(rows, list) else rows["projects"]
-        projects = {p["name"]: p["id"] for p in rows}
-    for task in fresh:
-        body = card_for(task, projects, me, datetime.now(UTC))
-        identifier = None
-        if apply:
-            made = call("POST", f"/companies/{COMPANY}/issues", body)
-            check(made, body)
-            identifier = made.get("identifier")
-        counts["added" if apply else "to_add"] += 1
-        changed.append(
-            {
-                "task": task["number"],
-                "card": identifier,
-                "from": None,
-                "to": body["status"],
-            }
-        )
     return {
         "at": iso(datetime.now(UTC).replace(microsecond=0)),
         "applied": apply,
