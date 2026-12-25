@@ -861,6 +861,8 @@ def check(names=()):
                 old = p["items"].get(item, {})
                 if old.get("state") == "skip":
                     continue  # the owner said this one is not wanted
+                if state == "unknown" and old.get("by") == "look":
+                    continue  # the program cannot tell; what somebody saw says more
                 looked = old.get("state") == "have" and old.get("by") == "look"
                 # Somebody saw it. The program looks for these by their words, so it may only not
                 # have found it, unless it says why.

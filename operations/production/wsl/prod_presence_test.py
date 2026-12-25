@@ -248,6 +248,24 @@ class Presence(unittest.TestCase):
         self.assertEqual(items["contact"]["by"], "look")
         self.assertEqual(items["title"]["by"], "check")
 
+    def test_a_look_at_a_page_drawn_by_scripts_stays(self):
+        page = (
+            b"<html><head><title>A</title><script src=/a.js></script></head>"
+            b"<body><div id=root></div></body></html>"
+        )
+
+        def fetch(u, limit=0):
+            return ("text/html", page, u) if u == "https://acme.test/" else ("", b"", u)
+
+        pr.mark("acme-web", ["contact=missing"])
+        with mock.patch.object(pr, "fetch", fetch):
+            pr.check(("acme-web",))
+        items = pr.load()["profiles"]["acme-web"]["items"]
+        self.assertEqual(
+            (items["contact"]["state"], items["contact"]["by"]), ("missing", "look")
+        )
+        self.assertEqual(items["cta"]["state"], "unknown")  # nobody looked at this one
+
     def test_a_page_cannot_point_at_this_machine_or_the_home_network(self):
         def where(host, port, **kw):
             return [(0, 0, 0, "", ("192.168.1.10", port))]
