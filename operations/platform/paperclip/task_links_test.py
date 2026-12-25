@@ -1,0 +1,128 @@
+"""python3 -m unittest task_links_test   (made-up data only, no network)"""
+
+import subprocess
+import unittest
+
+import task_links as t
+
+PR = "https://github.com/bookchaowalit/demo/pull/7"
+SESSION = "https://claude.ai/code/session_01Abc"
+
+
+def run(number=1, **more):
+    return {
+        "run_id": "wsl-1",
+        "kind": "targeted",
+        "host_label": "WSL",
+        "task_number": number,
+        "branch": f"agents/task-t{number}",
+        "phase": "ended",
+        "outcome": "pr_opened",
+        "pr": PR,
+        "remote": {"url": SESSION},
+        **more,
+    }
+
+
+class Board:
+    def __init__(self):
+        self.products, self.writes = {}, 0
+
+    def __call__(self, method, path, body=None):
+        parts = path.split("/")
+        if method == "GET":
+            return [p for p in self.products.values() if p["card"] == parts[2]]
+        self.writes += 1
+        key = parts[2] if method == "PATCH" else str(len(self.products))
+        if method == "POST":
+            self.products[key] = {"id": key, "card": parts[2]}
+        self.products[key].update(body)
+        return self.products[key]
+
+
+class LinksTest(unittest.TestCase):
+    def setUp(self):
+        self.board, self.state, self.asked = Board(), "ready_for_review", 0
+
+    def pr(self, url):
+        self.asked += 1
+        return self.state
+
+    def go(self, runs, task=None, apply=True):
+        rows = [(task or {"number": 1}, "c1"), ({"number": 2}, "c2")]
+        return t.sync_links(self.board, rows, runs, self.pr, apply)
+
+    def test_both_links_then_nothing_until_something_changes(self):
+        self.assertEqual(self.go([run()])["written"], 2)
+        got = {p["type"]: p for p in self.board.products.values()}
+        self.assertEqual(got["pull_request"]["url"], PR)
+        self.assertEqual(got["pull_request"]["status"], "ready_for_review")
+        self.assertEqual(got["preview_url"]["url"], SESSION)
+        self.assertEqual({p["card"] for p in got.values()}, {"c1"})
+        self.assertEqual((self.go([run()])["right"], self.board.writes), (2, 2))
+        self.state = "merged"
+        self.assertEqual(self.go([run()])["written"], 1)
+        self.assertEqual(len(self.board.products), 2)  # changed in place
+        asked = self.asked
+        self.go([run()])
+        self.assertEqual(self.asked, asked)  # merged is final
+
+    def test_a_newer_run_replaces_the_session(self):
+        self.go([run()])
+        newer = run(
+            None,
+            branch="agents/task-t1",
+            kind="fix",
+            phase="working",
+            outcome="",
+            remote={"url": SESSION + "x"},
+        )
+        self.go([newer, run()])
+        got = [p for p in self.board.products.values() if p["type"] == "preview_url"]
+        self.assertEqual(
+            [(p["url"], p["status"]) for p in got], [(SESSION + "x", "active")]
+        )
+
+    def test_what_cannot_be_read_is_not_guessed(self):
+        self.state = None
+        out = self.go(None, {"number": 1, "external_url": PR})
+        self.assertEqual((out["written"], out["unread"]), (0, 1))
+        self.assertIn("could not be read", out["problem"])
+        self.state = "merged"
+        self.go(None, {"number": 1, "external_url": PR})
+        self.assertEqual(self.board.writes, 1)
+
+    def test_only_our_links(self):
+        for url in ("https://evil.example/x", "https://github.com/other/demo/pull/1"):
+            out = self.go(
+                [run(pr=url, remote={"url": url}), "damaged"],
+                {"number": 1, "external_url": url},
+            )
+            self.assertEqual((out["written"], self.board.writes), (0, 0))
+
+    def test_a_look_writes_nothing(self):
+        self.assertEqual(self.go([run()], apply=False)["written"], 2)
+        self.assertEqual(self.board.writes, 0)
+
+    def test_a_product_of_somebody_else_stays(self):
+        mine = {
+            "id": "z",
+            "card": "c1",
+            "type": "pull_request",
+            "externalId": "other",
+            "url": "u",
+        }
+        self.board.products["z"] = dict(mine)
+        self.go([run()])
+        self.assertEqual(self.board.products["z"], mine)
+
+    def test_readers_say_none_when_there_is_no_answer(self):
+        def bad(*a, **k):
+            return subprocess.CompletedProcess(a, 1, "", "no")
+
+        self.assertIsNone(t.pull_request(PR, bad))
+        self.assertIsNone(t.read_runs(bad))
+
+
+if __name__ == "__main__":
+    unittest.main()

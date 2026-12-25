@@ -112,6 +112,9 @@ holder, and `blocked` without a word on who unblocks it. So the owner of the key
 `empire-held=sync`, given back when the work stops), and blocked cards name the board. The requests that
 `--plan-projection` shows do not have these fields yet, so Paperclip would refuse them for those two states.
 
+Each card also shows the task's pull request (with its state on GitHub) and the Claude session of its newest agent run,
+as Paperclip work products (`task_links.py`): one of each per card, changed in place, only for runs on WSL.
+
 Known limit: Paperclip cannot check a card and change it in one step. The sync reads each card again right before its
 change and checks the answer; when an agent got the card in between, the run stops and names it.
 
@@ -126,7 +129,7 @@ Every 10 minutes (20 at night) by itself, once the owner agreed to card writes (
 
 ```bash
 mkdir -p ~/.local/share/paperclip-task-sync
-cp import_tasks.py task_projection.py task_projection_live.py task_sync.py task_sync.sh ~/.local/share/paperclip-task-sync/
+cp import_tasks.py task_projection.py task_projection_live.py task_links.py task_sync.py task_sync.sh ~/.local/share/paperclip-task-sync/
 cp paperclip-task-sync.{service,timer} ~/.config/systemd/user/
 systemctl --user daemon-reload && systemctl --user enable --now paperclip-task-sync.timer
 ```

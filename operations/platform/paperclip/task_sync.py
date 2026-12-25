@@ -15,6 +15,9 @@ the answer is checked after it. If somebody assigned the card in between, the ru
 Paperclip has two rules of its own (tried on the installed version): "in progress" needs a holder, so the owner of the
 key holds those cards (label empire-held=sync, given back later); "blocked" needs to say who unblocks it: the board.
 
+Each card also gets, as Paperclip's own work products, the task's pull request and the Claude session of its newest agent
+run (task_links.py), so that the board leads to the proof.
+
 Environment: PAPERCLIP_SYNC_KEY, EMPIRE_AUTOMATION_TOKEN_CLAUDE_TASK_READER; PAPERCLIP_PORT (3100).
 New tasks get a card only when PAPERCLIP_SYNC_EXCLUDE is set: a pattern of words that must never be copied.
 """
@@ -35,6 +38,7 @@ from urllib.parse import urlencode
 from urllib.request import HTTPSHandler, ProxyHandler, Request, build_opener
 from uuid import NAMESPACE_URL, uuid5
 
+import task_links
 from import_tasks import COMPANY, priority
 from task_projection import (
     ASSIGNMENT_FIELDS,
@@ -265,7 +269,9 @@ def card_for(task, projects, me, now):
     return body
 
 
-def sync(call, lookup, listing, me, exclude, apply, limit=MAX_CHANGES):
+def sync(
+    call, lookup, listing, me, exclude, apply, limit=MAX_CHANGES, runs=None, pr=None
+):
     counts, changed, skipped = Counter(), [], []
     by_number, titles = {}, set()
     for card in all_cards(call):
@@ -353,6 +359,17 @@ def sync(call, lookup, listing, me, exclude, apply, limit=MAX_CHANGES):
             }
         )
 
+    links = None
+    if runs is not None:
+        # only cards that are this task's own: never a private task, never a card somebody works on in Paperclip
+        left = {row["task"] for row in skipped}
+        rows = [
+            (tasks[n], by_number[n][0]["id"])
+            for n in numbers
+            if n in tasks and n not in left
+        ]
+        links = task_links.sync_links(call, rows, runs, pr, apply)
+
     projects = {}
     if fresh:
         rows = call("GET", f"/companies/{COMPANY}/projects")
@@ -381,6 +398,7 @@ def sync(call, lookup, listing, me, exclude, apply, limit=MAX_CHANGES):
         "counts": dict(counts),
         "changed": changed,
         "skipped": skipped,
+        **({"links": links} if links is not None else {}),
     }
 
 
@@ -448,11 +466,15 @@ def main():
             re.compile(pattern, re.IGNORECASE) if pattern else None,
             args.apply,
             args.limit,
+            task_links.read_runs(),
+            task_links.pull_request,
         )
         print(json.dumps(result, ensure_ascii=False))
         if args.apply:
             with owner_file(STATE / "last.json") as out:
                 json.dump(result, out, ensure_ascii=False)
+        if result["links"]["problem"]:
+            raise SyncError(result["links"]["problem"])
 
 
 if __name__ == "__main__":
