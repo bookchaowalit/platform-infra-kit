@@ -349,6 +349,12 @@ def clone_of(repo):
     return ""
 
 
+def addresses(entry):
+    """The https addresses of a coverage entry, its website before its backend."""
+    both = [*(entry.get("frontend_urls") or []), entry.get("url") or ""]
+    return list(dict.fromkeys(u for u in both if u.startswith("https://")))
+
+
 def listed(data, sites, systems, coverage=()):
     """(brands, profiles, systems nobody has classified) the registry says there are."""
     root = data.get("root", "")
@@ -360,12 +366,12 @@ def listed(data, sites, systems, coverage=()):
         host = host_of(url)
         ours = bool(root) and (host == root or host.endswith("." + root))
         n = known.get(norm(url)) or name or slug(host, root)
-        old = data["profiles"].get(n, {})
+        old = data["profiles"].get(n) or profiles.get(n, {})
         same = not old.get("url") or norm(old["url"]) == norm(url)
         if not same and not name:  # another site has this short name
             n, old, same = host.replace(".", "-"), {}, True
         brand = old.get("brand") or (owner if n == "website" else n)
-        if brand not in data["brands"]:
+        if brand not in data["brands"] and brand not in brands:
             sector = n.startswith("agency-")
             brands[brand] = {
                 "title": title or n,
@@ -410,30 +416,28 @@ def listed(data, sites, systems, coverage=()):
         elif not said and s.get("kind") in ("service", "web"):
             open_.append(s["id"])
     # A site with no Vercel line and no system of its own is still in the coverage registry.
-    seen = {host_of(s["url"]) for s in sites if s.get("url")} | {
-        host_of(u)
+    seen = {norm(s["url"]) for s in sites if s.get("url")} | {
+        norm(u)
         for p in (*data["profiles"].values(), *profiles.values())
-        for u in (p.get("url"), *p.get("also", []))
+        for u in (p.get("url"), *(p.get("also") or []))
         if u
     }
     built = {s["repository"] for s in sites if s.get("repository")}
     for c in coverage:
-        url = str(c.get("url") or "")
-        # its other addresses are often the names we know the site by
-        places = [url, *(c.get("frontend_urls") or [])]
+        places = addresses(c)
         if (
             c.get("status") != "live"
             or c.get("kind") not in ("product", "lab", "showcase")
-            or not url.startswith("https://")
+            or not places
             or c.get("repo") in built
-            or any(host_of(u) in seen for u in places)
+            or any(norm(u) in seen for u in places)
         ):
             continue
         said = data["systems"].get(c["id"], "")
         if said.startswith("product:"):
             n = said.split(":", 1)[1]
             kind = data["brands"].get(n, {}).get("kind", "product")
-            add(url, c.get("repo", ""), n, kind, c.get("name", ""))
+            add(places[0], c.get("repo", ""), n, kind, c.get("name", ""))
         elif not said and c["id"] not in open_:
             open_.append(c["id"])
     return brands, profiles, open_
@@ -526,6 +530,17 @@ def sync(dry=False):
         left.extend(open_)
         data["unclassified"] = open_
         gone = {norm(s["url"]) for s in sites if switched_off(s) and s.get("url")}
+        ended = {
+            norm(u)
+            for c in coverage
+            if str(c.get("status")) in ("archived", "retired")
+            for u in addresses(c)
+        }
+        running = {norm(s["url"]) for s in (*sites, *systems) if s.get("url")}
+        alive = {
+            norm(u) for c in coverage if c.get("status") == "live" for u in addresses(c)
+        }
+        gone |= ended - running - alive
         for p in data["profiles"].values():
             is_gone = bool(p.get("url")) and norm(p["url"]) in gone
             if is_gone and "life" not in p:

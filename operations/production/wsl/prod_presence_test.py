@@ -848,6 +848,24 @@ class Whole(unittest.TestCase):
             self.set(lambda d: d["systems"].update({"money": "product:money"}))
             self.assertEqual(whole.sync(), (["brand money", "profile money"], []))
             self.assertEqual(whole.sync(), ([], []))
+            self.set(lambda d: d["profiles"]["money"].update(also=None))
+            lists["interface-coverage.yaml"]["inventory"] += [
+                site("money-tools", url="https://money.acme.test/tools"),
+                site("one", url="https://api.test", frontend_urls=["https://one.test"]),
+                site("two"),
+            ]
+            self.set(
+                lambda d: d["systems"].update(one="product:pair", two="product:pair")
+            )
+            self.assertEqual(whole.sync()[1], ["money-tools"])
+            pair = whole.load()["profiles"]["pair"]
+            self.assertEqual(
+                (pair["url"], pair["also"]),
+                ("https://one.test", ["https://two.acme.test"]),
+            )
+            lists["interface-coverage.yaml"]["inventory"][0]["status"] = "archived"
+            whole.sync()
+            self.assertEqual(whole.load()["profiles"]["money"]["life"], "retired")
         data = whole.load()
         self.assertEqual(data["profiles"]["money"]["url"], "https://money.acme.test")
         self.assertEqual(data["brands"]["money"]["kind"], "product")
