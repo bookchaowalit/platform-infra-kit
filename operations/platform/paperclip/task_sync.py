@@ -375,7 +375,7 @@ def sync(
             return (
                 number_of(card) == task["number"]
                 and change_for(card, task, me, datetime.now(UTC))[1] is None
-                and (free(card, me) or held_by_us(card, me))
+                and free(card, me)
                 and not (card.get("parentId") or card.get("blocks"))
             )
 

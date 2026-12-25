@@ -162,6 +162,7 @@ class SyncTest(unittest.TestCase):
         for more, wrote in (
             ({}, 1),
             ({"assigneeAgentId": "a"}, 0),
+            ({"executionRunId": "r"}, 0),
             ({"blocks": [{"id": "x"}]}, 0),
         ):
             with self.subTest(more):

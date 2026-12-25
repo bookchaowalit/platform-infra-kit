@@ -8,6 +8,7 @@ read is left as it is on the card, never guessed. Nothing here starts, assigns o
 import json
 import re
 import subprocess
+import time
 from pathlib import Path
 
 RECORDS = (
@@ -20,6 +21,10 @@ OURS = {"pull_request": "empire-task-pr", "preview_url": "empire-task-session"}
 FINAL = ("merged", "closed")
 MAX_WRITES = 80  # a first run fills the board over a few rounds
 MAX_ASKED = 40  # pull requests asked about in one run
+MAX_SECONDS = (
+    90  # and the time for that: the timer's service is stopped after eight minutes
+)
+ACTIVE = ("queued", "starting", "working")
 
 
 def read_runs(run=subprocess.run):
@@ -44,7 +49,7 @@ def pull_request(url, run=subprocess.run):
             ["gh", "pr", "view", url, "--json", "state,isDraft"],
             capture_output=True,
             text=True,
-            timeout=30,
+            timeout=15,
         )
         now = json.loads(got.stdout)
         state, draft = now["state"], now["isDraft"]
@@ -80,7 +85,8 @@ def session_of(runs):
     if not SESSION.fullmatch(url):
         return {"status": "archived"}
     ended, outcome = row.get("phase") == "ended", row.get("outcome")
-    status = "active"
+    # the reader's own state: a run whose process is gone says stale or unknown, never active
+    status = "active" if row.get("state") in ACTIVE else "archived"
     if ended:
         failed = outcome in ("failed", "cannot", "stopped", "not_started")
         status = "failed" if failed else "closed"
@@ -88,7 +94,7 @@ def session_of(runs):
         "title": f"Claude session ({row.get('kind') or 'run'}, {row.get('host_label') or row.get('host')})",
         "url": url,
         "status": status,
-        "summary": f"run {row.get('run_id')}: {outcome if ended and outcome else row.get('phase')}",
+        "summary": f"run {row.get('run_id')}: {outcome if ended and outcome else row.get('state')}",
     }
 
 
@@ -110,7 +116,7 @@ def sync_links(call, rows, runs, pr, apply, ours=lambda task, card: True, turn=0
         out["problem"] = (
             "the agent run records could not be read: session links are not updated"
         )
-    by_task, asked = runs_by_task(runs), 0
+    by_task, asked, spent = runs_by_task(runs), 0, 0.0
     for task, card in rows:
         mine = by_task.get(task["number"], [])
         url, want = pr_url(task, mine), {}
@@ -128,12 +134,13 @@ def sync_links(call, rows, runs, pr, apply, ours=lambda task, card: True, turn=0
             state = old.get("status") if old.get("url") == url else None
             if state not in FINAL:  # a merged one is not asked about again
                 state = None
-                if asked >= MAX_ASKED:
+                if asked >= MAX_ASKED or spent >= MAX_SECONDS:
                     out["later"] += 1
                 else:
-                    asked += 1
+                    asked, began = asked + 1, time.monotonic()
                     if (state := pr(url)) is None:  # what is on the card stays
                         out["unread"] += 1
+                    spent += time.monotonic() - began
             if state:
                 repo, number = PR.fullmatch(url).groups()
                 want["pull_request"] = {

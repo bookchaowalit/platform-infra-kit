@@ -2,6 +2,7 @@
 
 import subprocess
 import unittest
+from unittest import mock
 
 import task_links as t
 
@@ -17,6 +18,7 @@ def run(number=1, **more):
         "task_number": number,
         "branch": f"agents/task-t{number}",
         "phase": "ended",
+        "state": "waiting_ci",
         "outcome": "pr_opened",
         "pr": PR,
         "remote": {"url": SESSION},
@@ -74,6 +76,7 @@ class LinksTest(unittest.TestCase):
             branch="agents/task-t1",
             kind="fix",
             phase="working",
+            state="working",
             outcome="",
             remote={"url": SESSION + "x"},
         )
@@ -112,6 +115,17 @@ class LinksTest(unittest.TestCase):
                 self.board, tasks, [], lambda url: seen.add(url), True, turn=turn
             )
         self.assertEqual(len(seen), many)
+
+    def test_a_run_whose_process_is_gone_is_not_active(self):
+        gone = run(phase="working", state="unknown", outcome="")
+        self.assertEqual(t.session_of([gone])["status"], "archived")
+
+    def test_slow_answers_stop_the_asking(self):
+        rows = [({"number": n, "external_url": PR + str(n)}, str(n)) for n in range(9)]
+        clock = iter(range(0, 9000, 50))
+        with mock.patch.object(t.time, "monotonic", lambda: next(clock)):
+            out = t.sync_links(self.board, rows, [], lambda url: None, True)
+        self.assertEqual((out["unread"], out["later"]), (2, 7))
 
     def test_a_card_that_is_not_ours_now_is_left(self):
         rows = [({"number": 1}, "c1")]
