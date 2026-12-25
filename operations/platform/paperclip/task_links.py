@@ -19,6 +19,14 @@ SESSION = re.compile(r"https://claude\.ai/code/session_[A-Za-z0-9]+")
 BRANCH = re.compile(r"agents/task-t([1-9][0-9]*)")
 OURS = {"pull_request": "empire-task-pr", "preview_url": "empire-task-session"}
 FINAL = ("merged", "closed")
+# GitHub's review decision: (the card's review state, the words). The AI review of the merge job is not one of these.
+REVIEWS = {
+    "APPROVED": ("approved", "approved"),
+    "CHANGES_REQUESTED": ("changes_requested", "changes requested"),
+    "REVIEW_REQUIRED": ("none", "review required"),
+}
+RUNNING = "checks running"
+OPEN = {"approved": "approved", "changes_requested": "changes_requested"}
 # one record that cannot be read, or is damaged, may be the newest one: an older session must not pass for it
 READ = """
 import json, sys
@@ -53,22 +61,67 @@ def read_runs(run=subprocess.run):
     return rows if isinstance(rows, list) else None
 
 
+def checks(rollup):
+    """(words, health) of the checks on the newest commit, counted the way the hub's run records count them."""
+    failing, running, seen = [], 0, 0
+    for row in rollup or ():
+        if not isinstance(row, dict):
+            continue
+        seen += 1
+        result = str(row.get("conclusion") or row.get("state") or "").upper()
+        unfinished = (
+            "status" in row and str(row.get("status") or "").upper() != "COMPLETED"
+        )
+        if unfinished or result in ("PENDING", "EXPECTED"):
+            running += 1
+        elif result not in ("SUCCESS", "NEUTRAL", "SKIPPED"):
+            name = " ".join(
+                str(row.get("name") or row.get("context") or "check").split()
+            )
+            failing.append(name[:60])
+    if failing:
+        more = f" and {len(failing) - 3} more" if len(failing) > 3 else ""
+        return "checks failed: " + ", ".join(sorted(failing)[:3]) + more, "unhealthy"
+    if running:
+        return RUNNING, "unknown"
+    return ("checks passed", "healthy") if seen else ("no checks", "unknown")
+
+
 def pull_request(url, run=subprocess.run):
-    """The pull request's state in Paperclip's words, or None when GitHub gave no answer."""
+    """What the card says of the pull request (state, checks, review, newest commit), or None when GitHub gave no answer."""
     try:
         got = run(
-            ["gh", "pr", "view", url, "--json", "state,isDraft"],
+            [
+                "gh",
+                "pr",
+                "view",
+                url,
+                "--json",
+                "state,isDraft,reviewDecision,headRefOid,statusCheckRollup",
+            ],
             capture_output=True,
             text=True,
             timeout=15,
         )
         now = json.loads(got.stdout)
         state, draft = now["state"], now["isDraft"]
+        decision, head = now["reviewDecision"], str(now["headRefOid"])
+        ci, health = checks(now["statusCheckRollup"])
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
         return None
+    review, words = REVIEWS.get(decision, ("none", "no review on GitHub"))
     if state == "OPEN":
-        return "draft" if draft else "ready_for_review"
-    return {"MERGED": "merged", "CLOSED": "closed"}.get(state)
+        status = "draft" if draft else OPEN.get(review, "ready_for_review")
+    else:
+        status = {"MERGED": "merged", "CLOSED": "closed"}.get(state)
+    if not status:
+        return None
+    return {
+        "status": status,
+        "reviewState": review,
+        "healthStatus": health,
+        "words": f"{ci} · {words} · commit {head[:7]}",
+    }
 
 
 def runs_by_task(runs):
@@ -147,8 +200,8 @@ def sync_links(
     for task, card in rows:
         mine = by_task.get(task["number"], [])
         url, want = pr_url(task, mine), {}
-        words = [url, *(row.get(k) for row in mine for k in ("repo", "branch", "pr"))]
-        if exclude is not None and exclude.search(json.dumps(words)):
+        names = [url, *(row.get(k) for row in mine for k in ("repo", "branch", "pr"))]
+        if exclude is not None and exclude.search(json.dumps(names)):
             continue  # it is about a repository whose name is one of the words that stay out
         session = session_of(mine)
         if session:
@@ -161,23 +214,25 @@ def sync_links(
                 have.setdefault(row["type"], row)
         if url:
             old = have.get("pull_request") or {}
-            state = old.get("status") if old.get("url") == url else None
-            if state not in FINAL:  # a merged one is not asked about again
-                state = None
+            now, title = None, str(old.get("title"))
+            done = old.get("url") == url and old.get("status") in FINAL
+            # a merged one is not asked about again, once its card has the end of its checks
+            if done and " · commit " in title and RUNNING not in title:
+                now = {"status": old["status"]}
+            else:
                 if asked >= MAX_ASKED or spent >= MAX_SECONDS:
                     out["later"] += 1
                 else:
                     asked, began = asked + 1, time.monotonic()
-                    if (state := pr(url)) is None:  # what is on the card stays
+                    if (now := pr(url)) is None:  # what is on the card stays
                         out["unread"] += 1
                     spent += time.monotonic() - began
-            if state:
+            if now:
                 repo, number = PR.fullmatch(url).groups()
-                want["pull_request"] = {
-                    "title": f"{repo}#{number}",
-                    "url": url,
-                    "status": state,
-                }
+                want["pull_request"] = {"url": url, **now}
+                # in the title, which is ours: the summary may hold somebody's own note
+                if words := want["pull_request"].pop("words", None):
+                    want["pull_request"]["title"] = f"{repo}#{number} · {words}"
         for kind, body in want.items():
             old = have.get(kind)
             if not old and "url" not in body:

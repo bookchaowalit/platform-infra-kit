@@ -172,7 +172,7 @@ class SyncTest(unittest.TestCase):
                     task(1, external_url=url),
                     exclude=re.compile("secretco"),
                     runs=None,  # the run records could not be read: pull requests go on
-                    pr=lambda url: "merged",
+                    pr=lambda url: {"status": "merged"},
                 )
                 self.assertEqual(result["counts"], {"right": 1})
                 self.assertEqual(len(board.writes), wrote)
@@ -181,7 +181,10 @@ class SyncTest(unittest.TestCase):
     def test_a_new_card_gets_its_links_in_the_same_run(self):
         url = "https://github.com/bookchaowalit/demo/pull/7"
         board = Board(card(1))
-        words = {"exclude": re.compile("secretco"), "pr": lambda url: "merged"}
+        words = {
+            "exclude": re.compile("secretco"),
+            "pr": lambda url: {"status": "merged"},
+        }
         out = run(board, task(1), new=[task(2, external_url=url)], **words)
         self.assertEqual((out["counts"]["added"], out["links"]["written"]), (1, 1))
 
@@ -199,7 +202,7 @@ class SyncTest(unittest.TestCase):
                     board,
                     task(1, external_url=url, **more),
                     exclude=re.compile(pattern, re.IGNORECASE) if pattern else None,
-                    pr=lambda url: "merged",
+                    pr=lambda url: {"status": "merged"},
                 )
                 self.assertEqual(board.writes, [])
 
