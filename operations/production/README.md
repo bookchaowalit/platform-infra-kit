@@ -1225,7 +1225,7 @@ Free, on the CPU. Each writes an MP4 on a background, a transparent ProRes 4444 
 | `prod ai kinetictext <project> [STYLE=pop\|slide\|stack] [WPS=2.5] [ASPECT=9:16]` | Kinetic typography from `text.txt` (a line per screen) or `TEXT='..\|..'`: each word pops, slides or stacks in; Thai breaks between words; words written `*like this*` take the `ACCENT` colour; a pushed voice sets the length and plays under it. | `kinetic.mp4`, `kinetic_alpha.mov`, `kinetic_check.jpg` |
 | `prod ai explainer <project> [ASPECT=16:9] [MUSIC=song.mp3]` | An explainer from `explainer.txt`, a scene a line: `4 \| heading \| picture.png \| point \| point` (seconds optional). Headings slide in, the picture pops, points follow, scenes fade; a narration (`narration.*` or the first sound file) stretches the scenes to its length, `MUSIC` lies under it. | `explainer.mp4`, `explainer_alpha.mov`, `explainer_check.jpg` |
 | `prod ai character2d <project> [MOVE=idle\|wave\|nod\|talk\|dance\|all] [SECONDS=4]` | A 2D character from its parts exported as full-canvas PNGs (`body.png`, `head.png`, `arm_l.png`, `arm_r.png`, `leg_l.png` ...): pivots at the neck, shoulders and hips are found (or set in `rig.txt`: `head pivot=540,700 parent=body`); `eyes_closed.png` blinks, `mouth_open.png` opens with a pushed voice for `talk`. | `char_<move>.mp4`, `_alpha.mov`, `.gif`, `char_rig.jpg` (the pivots) |
-| `prod ai anime <project> [LAYERS=0] [FORCE=1]` | An anime shot from parts named in `anime.yaml` (see below). Change one part: only the shots that use it are made again. | `<shot>.mp4` or `.png`, `<project>_anime.mp4`, `cels/`, `effects/`, `looks/`, `layers/`, `psd/`, `sheets/`, `anime.json`, `anime.txt` |
+| `prod ai anime <project> [LAYERS=0] [FORCE=1]` | An anime shot from parts named in `anime.yaml` (see below). Change one part: only the shots that use it are made again. | `<shot>.mp4` or `.png`, `<project>_anime.mp4`, `cels/`, `effects/`, `looks/`, `layers/`, `psd/`, `sheets/`, `acting/`, `anime.json`, `anime.txt` |
 
 #### An anime shot in parts (`prod ai anime`)
 
@@ -1289,7 +1289,51 @@ shots:
   `mouth: {shape: vowels, width: 60, ...}`. Whisper listens (`language: th`, `en` or `ja` in the
   shot; a word in kanji goes by its loudness: write it in kana) and what it heard is in `words/voice.srt`: correct it, push it to the project, and the next
   run uses it. Quick speech and words heard wrong give a rough mouth, as in hand-made limited animation.
-- Not made: new poses or acting. A new pose is a new drawing; `wave` and `sway` only bend and swing the one there is.
+- One drawing can take new poses and change its face. Places are in pixels of the drawing:
+
+  ```yaml
+  cels:
+    hero:
+      file: hero.png
+      height: 900
+      joints:                                         # each turns what lies from at to to
+        chest: {at: [440, 520], to: [470, 200], width: 420}
+        head:  {at: [470, 190], to: [470, 20], width: 220, of: chest}   # carried by the chest
+        arm:   {at: [565, 250], to: [600, 400], of: chest, bone: LeftArm, area: [[525, 215], [590, 215], [640, 400], [548, 330]]}
+      face:                                           # middle x, y, width (and height of an eye)
+        eyes: [[447, 235, 62, 34], [527, 240, 46, 30]]
+        brows: [[450, 205, 66], [533, 211, 34]]
+        mouth: [488, 316, 50]
+        skin: "#fbe5da"
+  shots:
+    c01:
+      sound: voice.wav
+      use:
+        hero:
+          bend: {head: 12, arm: "0:0 0.8:-60 2:-50"}  # degrees, or second:degrees
+          face: {mood: "0:calm 1.2:joy", strength: 0.8, blush: 1, look_x: "0:0 1:0.5"}
+          talk: true                                  # talk and blink move the drawing's own face
+          blink: true
+          keys: {at: "0:900,500 1:960,480", turn: "0:0 1:5"}
+  ```
+
+  | Factor | What it moves |
+  |---|---|
+  | `mood`, `strength`, `fade` | calm joy smile sad crying angry shout surprised afraid shy sleepy smug, how much of it, how long it takes to come. `cels/<name>/moods.jpg` shows them all on your drawing |
+  | `brow`, `brow_tilt`, `eyes` | also one side at a time: `brow_l`, `eyes_r` ... (left and right as seen in the picture) |
+  | `smile`, `mouth`, `mouth_wide` | the corners, how open, round or wide |
+  | `look_x`, `look_y` | where the eyes look |
+  | `blush`, `tears`, `sweat` | drawn over the face |
+  | `bend: {<joint>: ..}` | one joint; `motion: dance.bvh` turns the joints that name a `bone`, as `prod ai mocap` read it from a video |
+  | `keys: {at, turn, scale, opacity}` | the whole layer |
+
+  A factor named in the shot wins over the mood, the captured face and the voice.
+- `acting/<shot>_<layer>.csv` has every number of every frame. Change some, push the file and name it
+  (`face: {acting: c01_hero.csv}`). A captured face (`<name>_face.csv` of `prod ai mocap FACE=1`) goes in the same way.
+- `joint: head` beside `with: hero` fixes a layer (glasses, a sword) to a joint. What a limb covered is not in
+  the drawing: `fill` paints it in from the colours around, so give an arm that swings far a cel of its own.
+- What bends is what is drawn: the back of a head, a hidden hand or a real turn still needs a new drawing. Brows close to the
+  eyes and hair over them leave little room, so a big expression stays smaller there.
 
 ### Pre-production: brief, storyboard, shot list
 

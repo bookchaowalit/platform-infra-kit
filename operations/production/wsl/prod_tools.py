@@ -452,7 +452,7 @@ CAPS = {
     ),
     "anime": (
         "prod ai anime <project> [LAYERS=0] [FORCE=1]",
-        "an anime shot from parts named in anime.yaml: cels, effects, light, time sheet, camera, a voice that moves the mouth; change one part and only its shots are made again; layers for After Effects",
+        "an anime shot from parts named in anime.yaml: cels (one drawing bends at its joints and shows moods, each factor apart), effects, light, time sheet, camera, a voice that moves the mouth; change one part and only its shots are made again; layers for After Effects",
         "video",
         [P, "text", "sound"],
         [
@@ -466,6 +466,7 @@ CAPS = {
             "psd/<shot>.psd",
             "sheets/<shot>.csv",
             "sheets/<shot>.xdts",
+            "acting/<shot>_<layer>.csv",
             "anime.json",
             "anime.txt",
         ],
