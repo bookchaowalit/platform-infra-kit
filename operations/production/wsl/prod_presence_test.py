@@ -9,6 +9,7 @@ import datetime as dt
 import pathlib
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -590,6 +591,25 @@ class Whole(unittest.TestCase):
             whole.check_links()
         self.assertEqual(len(seen), 6)
         self.assertLessEqual(set(urls), set(seen))
+
+    def test_a_slow_site_holds_nobody(self):
+        stop = threading.Event()
+        self.addCleanup(stop.set)
+        urls = ["https://slow.test/", "https://dead.test/"]
+        self.set(lambda d: d["profiles"]["website"].update(out=urls))
+
+        def slow(url):
+            if "slow" in url:
+                stop.wait(30)
+            return "broken", "404"
+
+        with (
+            mock.patch.object(whole, "LINK_WAIT", 0.2),
+            mock.patch.object(whole, "open_link", slow),
+        ):
+            whole.check_links()
+        links = whole.load()["links"]
+        self.assertEqual([links[u]["state"] for u in urls], ["unknown", "broken"])
 
     def test_a_page_cut_short_changes_no_link(self):
         self.set(lambda d: d["profiles"]["website"].update(out=["https://x.com/acme"]))

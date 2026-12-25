@@ -30,6 +30,7 @@ import pathlib
 import re
 import socket
 import subprocess
+import threading
 import urllib.error
 import urllib.parse
 
@@ -123,6 +124,7 @@ EDGE = {
 }
 LINKS_A_RUN = 250
 LINK_DAYS = 6
+LINK_WAIT = 30
 # The name does not exist, or has no address. EAI_AGAIN (no answer now) is not one of them.
 NO_NAME = {socket.EAI_NONAME, getattr(socket, "EAI_NODATA", socket.EAI_NONAME)}
 
@@ -617,6 +619,15 @@ def shown(data):
     return out
 
 
+def open_in_time(url):
+    """open_link, at most LINK_WAIT seconds: a site that keeps sending a byte at a time holds nobody."""
+    got = []
+    t = threading.Thread(target=lambda: got.append(open_link(url)), daemon=True)
+    t.start()
+    t.join(LINK_WAIT)
+    return got[0] if got else ("unknown", "ตอบช้าเกินไป")
+
+
 def save_links(got):
     with hub.locked("presence.lock"):
         data = load()
@@ -649,7 +660,7 @@ def check_links(everything=False):
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
         for i in range(0, len(todo), 40):
             part = todo[i : i + 40]
-            save_links(dict(zip(part, pool.map(open_link, part), strict=True)))
+            save_links(dict(zip(part, pool.map(open_in_time, part), strict=True)))
     with hub.locked("presence.lock"):
         data = load()
         data["links"] = {u: v for u, v in data["links"].items() if u in there}
