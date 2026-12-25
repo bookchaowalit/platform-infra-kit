@@ -574,6 +574,40 @@ class Whole(unittest.TestCase):
             whole.sync()
         self.assertNotIn("life", whole.load()["profiles"]["shop"])
 
+    def test_a_long_list_of_links_is_opened_in_parts(self):
+        urls = [f"https://a{i}.test/" for i in range(5)]
+        self.set(lambda d: d["profiles"]["website"].update(out=urls))
+        seen = []
+        with (
+            mock.patch.object(whole, "LINKS_A_RUN", 3),
+            mock.patch.object(
+                whole,
+                "open_link",
+                side_effect=lambda u: (seen.append(u), ("unknown", ""))[1],
+            ),
+        ):
+            whole.check_links()
+            whole.check_links()
+        self.assertEqual(len(seen), 6)
+        self.assertLessEqual(set(urls), set(seen))
+
+    def test_a_page_cut_short_changes_no_link(self):
+        self.set(lambda d: d["profiles"]["website"].update(out=["https://x.com/acme"]))
+        page = b"<title>A</title><a href='https://y.test/'>y</a>" + b"word " * 100
+        url = whole.load()["profiles"]["website"]["url"]
+        with (
+            mock.patch.object(pr, "PAGE", len(page)),
+            mock.patch.object(
+                pr,
+                "fetch",
+                lambda u, limit=0: ("text/html", page if u == url else b"", u),
+            ),
+        ):
+            pr.check(("website",))
+        self.assertEqual(
+            whole.load()["profiles"]["website"]["out"], ["https://x.com/acme"]
+        )
+
     def test_a_dead_link_stays_dead_until_it_answers(self):
         self.set(lambda d: d["profiles"]["website"].update(out=["https://dead.test/"]))
         for state, seen in (("broken", "broken"), ("unknown", "broken"), ("ok", "ok")):
@@ -594,6 +628,7 @@ class Whole(unittest.TestCase):
     def test_what_a_person_saw_stays_until_the_program_knows_better(self):
         for state, note, kept in (
             ("have", "/contact", True),
+            ("have", "Contact us about noindex", True),
             ("missing", "", True),
             ("missing", "หน้าเว็บตั้ง noindex", False),
             ("missing", "ลิงก์ /x เปิดไม่ได้", False),

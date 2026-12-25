@@ -498,7 +498,10 @@ class Outside(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, outside(newurl))
 
 
-def fetch(url, limit=3_000_000):
+PAGE = 3_000_000  # bytes read of one page
+
+
+def fetch(url, limit=PAGE):
     """(content type, bytes, the address it ended at)."""
     url = urllib.parse.quote(outside(url), safe="%/:=&?~#+!$,;'@()*[]")
     req = urllib.request.Request(
@@ -657,7 +660,7 @@ def check_site(p):
     head.feed(html_text)
     at = urllib.parse.urljoin(at, head.base)
     links, drawn = shown_links(head, at), head.drawn()
-    whole = True
+    whole = len(body) < PAGE
     for more in p.get("pages", []):  # pages that list our other sites
         try:
             _, body, where = fetch(urllib.parse.urljoin(at, more))
@@ -665,6 +668,7 @@ def check_site(p):
             if getattr(e, "code", 0) not in (404, 410):
                 whole = False
             continue
+        whole = whole and len(body) < PAGE
         second = Head()
         second.feed(body.decode("utf-8", "replace"))
         where = urllib.parse.urljoin(where, second.base)
@@ -859,7 +863,8 @@ def check(names=()):
                 # Somebody saw it. The program looks for these by their words, so it may only not
                 # have found it, unless it says why.
                 words = item in LEADS or item in ("analytics", "seo")
-                if looked and words and not re.search("เปิดไม่ได้|noindex", note):
+                known = state == "missing" and re.search("เปิดไม่ได้|noindex", note)
+                if looked and words and not known:
                     continue
                 p["items"][item] = {
                     "state": state,

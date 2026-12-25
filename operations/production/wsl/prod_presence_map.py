@@ -121,6 +121,7 @@ EDGE = {
     "broken": "ลิงก์เสีย",
     "unknown": "ยังไม่รู้",
 }
+LINKS_A_RUN = 500
 LINK_DAYS = 6
 # The name does not exist, or has no address. EAI_AGAIN (no answer now) is not one of them.
 NO_NAME = {socket.EAI_NONAME, getattr(socket, "EAI_NODATA", socket.EAI_NONAME)}
@@ -628,6 +629,11 @@ def check_links(everything=False):
 
     there = shown(data)
     todo = [u for u in there if u.startswith("https://") and old(u)]
+    if (
+        not everything
+    ):  # those that waited longest first; the timer has 20 minutes for all it does
+        todo.sort(key=lambda u: data["links"].get(u, {}).get("at", ""))
+        todo = todo[:LINKS_A_RUN]
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
         got = dict(zip(todo, pool.map(open_link, todo), strict=True))
     with hub.locked("presence.lock"):
