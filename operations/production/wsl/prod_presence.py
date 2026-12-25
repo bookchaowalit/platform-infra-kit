@@ -452,12 +452,19 @@ def outside(url):
     return url
 
 
+def on_the_internet(ip):
+    """Not this machine or a network of ours: is_global alone passes old IPv6 site addresses."""
+    ip = ipaddress.ip_address(ip)
+    wide = ipaddress.ip_network("2000::/3")
+    return ip.is_global and not ip.is_multicast and (ip.version == 4 or ip in wide)
+
+
 def connect_outside(address, *args, **kw):
     """Connects to the very address it checked. A page names its own pictures: it may not make this
     machine open a service at home."""
     found = socket.getaddrinfo(*address, type=socket.SOCK_STREAM)
     ips = [info[4][0] for info in found]
-    if not all(ipaddress.ip_address(ip.split("%")[0]).is_global for ip in ips):
+    if not all(on_the_internet(ip.split("%")[0]) for ip in ips):
         raise ValueError("not an address on the internet")
     problem = OSError("the name has no address")
     for ip in ips:
@@ -635,6 +642,13 @@ def shown_links(page, at):
     return list(out)[:150]
 
 
+def is_address(url):
+    try:
+        return bool(urllib.parse.urlsplit(url).hostname)
+    except ValueError:
+        return False
+
+
 def check_site(p):
     kind, body, at = fetch(web_link(p["url"]))
     if kind != "text/html":
@@ -642,11 +656,13 @@ def check_site(p):
     head = Head()
     html_text = body.decode("utf-8", "replace")
     head.feed(html_text)
-    links = shown_links(head, at)
+    links, whole = shown_links(head, at), True
     for more in p.get("pages", []):  # pages that list our other sites
         try:
             _, body, where = fetch(urllib.parse.urljoin(at, more))
-        except (OSError, ValueError, http.client.HTTPException):
+        except (OSError, ValueError, http.client.HTTPException) as e:
+            if getattr(e, "code", 0) not in (404, 410):
+                whole = False
             continue
         second = Head()
         second.feed(body.decode("utf-8", "replace"))
@@ -659,7 +675,9 @@ def check_site(p):
         if head.meta.get("description")
         else ("missing", ""),
         **site_leads(items_of(p), head, html_text, at),
-        LINKS: links,
+        LINKS: links
+        if whole
+        else None,  # half a list would call the other half missing
     }
     icon = urllib.parse.urljoin(at, head.icon or "/favicon.ico")
     if icon.startswith("data:image/"):
@@ -814,7 +832,11 @@ def check(names=()):
             p = data["profiles"].get(n)
             if not p or p.get("url") != url:  # changed meanwhile
                 continue
-            p["out"] = got.pop(LINKS, [])
+            links = got.pop(LINKS, [])
+            if links is None:
+                problems.append(f"{n}: not every page could be read, its links stay")
+            else:
+                p["out"] = [x for x in links if is_address(x)]
             for item, result in got.items():
                 if result is None:
                     problems.append(f"{n}: {item} could not be read, left as it was")
@@ -824,8 +846,8 @@ def check(names=()):
                 if old.get("state") == "skip":
                     continue  # the owner said this one is not wanted
                 looked = old.get("state") == "have" and old.get("by") == "look"
-                if looked and state != "have" and item in LEADS:
-                    continue  # somebody saw it; the program only did not find the words
+                if looked and item in LEADS:
+                    continue  # somebody saw it; the program only looks for words
                 p["items"][item] = {
                     "state": state,
                     "note": note,

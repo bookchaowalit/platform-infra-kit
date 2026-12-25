@@ -356,10 +356,11 @@ def listed(data, sites, systems):
     def add(url, repo, name="", kind="product", title=""):
         host = host_of(url)
         ours = bool(root) and (host == root or host.endswith("." + root))
-        n = name or slug(host, root)
-        if norm(url) in known:
-            n = known[norm(url)]
+        n = known.get(norm(url)) or name or slug(host, root)
         old = data["profiles"].get(n, {})
+        same = not old.get("url") or norm(old["url"]) == norm(url)
+        if not same and not name:  # another site has this short name
+            n, old, same = host.replace(".", "-"), {}, True
         brand = old.get("brand") or (owner if n == "website" else n)
         if brand not in data["brands"]:
             sector = n.startswith("agency-")
@@ -381,7 +382,7 @@ def listed(data, sites, systems):
                 "url": url,
                 "items": {},
             }
-        if old.get("own", {}).get("by") != "look":
+        if same and old.get("own", {}).get("by") != "look":
             where = "โดเมนของเรา" if ours else "ที่อยู่ที่ทะเบียนระบุ"
             profiles.setdefault(n, {})["own"] = {
                 "status": "verified",
@@ -434,8 +435,8 @@ def merge(data, brands, profiles, opportunities=None):
             data["profiles"][n] = {"items": {}, **p}
         else:
             for k, v in p.items():
-                if k == "own" and old.get("own", {}).get("by") != "look":
-                    if {**v, "at": ""} != {**old.get("own", {}), "at": ""}:
+                if k == "own" and old.get("own", {}).get("by") == v.get("by") == "sync":
+                    if {**v, "at": ""} != {**old["own"], "at": ""}:
                         old["own"] = v
                 elif k != "items":
                     old.setdefault(k, v)
@@ -663,21 +664,23 @@ ITEM_EDGES = {
 
 
 def goes_to(data, a, b):
-    """Does a page of profile a show a link to profile b? ok, broken, missing or unknown."""
+    """Does a page of profile a show a link to profile b? ok, broken, missing or unknown.
+
+    A link whose address refuses programs is still shown, so it counts; only a dead one does not."""
     p, url = data["profiles"][a], data["profiles"][b].get("url", "")
     if not url or "out" not in p:
         return "unknown"
-    want = norm(url)
+    want, dead = norm(url), False
     for x in p["out"]:
         at = norm(x)
         if at == want or (
             data["profiles"][b]["platform"] in pr.SITES
             and at.split("/")[0] == want.split("/")[0]
         ):
-            return (
-                "broken" if data["links"].get(x, {}).get("state") == "broken" else "ok"
-            )
-    return "missing"
+            if data["links"].get(x, {}).get("state") != "broken":
+                return "ok"
+            dead = True
+    return "broken" if dead else "missing"
 
 
 def from_item(p, item):
@@ -1092,10 +1095,6 @@ def watch():
     fresh = news(data.get("watch"), todo)
     row = metrics(data)
     remember(row)
-    with hub.locked("presence.lock"):
-        now = load()
-        now["watch"] = sorted(g["key"] for g in todo)
-        pr.save(now)
     hub.audit(
         "presence",
         action="watch",
@@ -1105,13 +1104,14 @@ def watch():
     for x in problems:
         print(x)
     print_metrics(row)
+    told = True
     if fresh:
         lines = "; ".join(g["what"] for g in fresh[:4])
         more = f" และอีก {len(fresh) - 4}" if len(fresh) > 4 else ""
         print(f"new gaps: {lines}{more}")
         tell = pathlib.Path(__file__).parent.parent.parent / "bin/prod-notify"
         if tell.exists():
-            subprocess.run(
+            r = subprocess.run(
                 [
                     str(tell),
                     f"โปรไฟล์และเว็บ: พบเรื่องใหม่ {len(fresh)} เรื่อง: {lines}{more} (prod presence gaps)",
@@ -1119,6 +1119,12 @@ def watch():
                 timeout=60,
                 check=False,
             )
+            told = r.returncode == 0
+    late = set() if told else {g["key"] for g in fresh}  # tell them tomorrow
+    with hub.locked("presence.lock"):
+        now = load()
+        now["watch"] = sorted({g["key"] for g in todo} - late)
+        pr.save(now)
     return fresh
 
 

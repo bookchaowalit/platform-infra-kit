@@ -1428,7 +1428,7 @@ def presence_page(q):
             view, body = "", presence_overview(pr, pm, data)
         return page("/presence", "โปรไฟล์", presence_tabs(view) + body)
     states = {"have": "มีแล้ว", "missing": "<b>ขาด</b>", "skip": "ไม่ใช้", "unknown": "ยังไม่ได้ตรวจ"}
-    items = [(esc(i["label"]), states[i["state"]], long(esc(short(i["note"], 200)) or "–"), i["at"][:10] or "–")
+    items = [(esc(i["label"]), states[i["state"]], long(esc(short(i["note"], 200)) or "–"), esc(i["at"][:10]) or "–")
              for i in one["items"]]
     p = data["profiles"][one["profile"]]
     own = p.get("own", {})

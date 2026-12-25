@@ -186,6 +186,38 @@ class Presence(unittest.TestCase):
         self.assertEqual(p["items"]["analytics"]["note"], "Vercel Analytics")
         self.assertEqual(p["out"], ["https://acme.test/privacy", "https://x.com/acme"])
 
+    def test_links_stay_when_one_page_does_not_answer(self):
+        page = b"<html><head><title>A</title></head><body><a href='https://x.com/a'>x</a></body></html>"
+
+        def fetch(u, limit=0):
+            if u.endswith("/more"):
+                raise pr.urllib.error.URLError("busy")
+            return ("text/html", page, u) if u == "https://acme.test/" else ("", b"", u)
+
+        data = pr.load()
+        data["profiles"]["acme-web"].update(pages=["/more"], out=["https://b.test/"])
+        pr.save(data)
+        with mock.patch.object(pr, "fetch", fetch):
+            _, problems = pr.check(("acme-web",))
+        self.assertEqual(pr.load()["profiles"]["acme-web"]["out"], ["https://b.test/"])
+        self.assertIn(
+            "acme-web: not every page could be read, its links stay", problems
+        )
+
+    def test_only_public_addresses(self):
+        for ip in (
+            "127.0.0.1",
+            "192.168.1.5",
+            "fec0::1",
+            "fd00::1",
+            "::1",
+            "64:ff9b::a00:1",
+        ):
+            self.assertFalse(pr.on_the_internet(ip), ip)
+        for ip in ("1.1.1.1", "2606:4700::1111"):
+            self.assertTrue(pr.on_the_internet(ip), ip)
+        self.assertFalse(pr.is_address("https://[2001:db8::1"))
+
     def test_a_look_is_not_undone_by_words_not_found(self):
         page = (
             b"<html><head><title>A</title></head><body>"
@@ -470,6 +502,69 @@ class Whole(unittest.TestCase):
         self.assertEqual(whole.status(data, "same-name"), "not-applicable")
         self.assertNotIn("same-name", whole.live(data))
         self.assertIn('"presence"', (hub.STATE / "audit.jsonl").read_text())
+
+    def test_import_does_not_replace_evidence(self):
+        claim = {"status": "claimed", "evidence": "a guess"}
+        for by in ("sync", "look"):
+            self.set(lambda d, by=by: d["profiles"]["shop"]["own"].update(by=by))
+            self.give({"profiles": {"shop": {"own": dict(claim)}}})
+            self.assertEqual(
+                whole.load()["profiles"]["shop"]["own"]["status"], "verified"
+            )
+
+    def test_a_short_name_that_is_taken_verifies_nothing(self):
+        self.set(lambda d: d["profiles"]["shop"].pop("own"))
+        lists = {
+            "vercel-projects.yaml": {
+                "projects": [{"url": "https://shop.test", "repository": "o/x"}]
+            },
+            "online-systems.yaml": {"systems": []},
+        }
+        with (
+            mock.patch.object(whole, "registry", lists.get),
+            mock.patch.object(whole.subprocess, "run"),
+        ):
+            whole.sync()
+        data = whole.load()
+        self.assertNotIn("own", data["profiles"]["shop"])
+        self.assertEqual(data["profiles"]["shop-test"]["url"], "https://shop.test")
+
+    def test_one_dead_link_beside_a_good_one(self):
+        def read(data):
+            data["profiles"]["website"]["out"] = [
+                "https://shop.acme.test/old",
+                "https://shop.acme.test/",
+            ]
+            data["links"]["https://shop.acme.test/old"] = {
+                "state": "broken",
+                "why": "404",
+                "at": pr.now(),
+            }
+
+        self.set(read)
+        self.assertEqual(self.edges()["website", "shop"], "ok")
+        self.set(lambda d: d["profiles"]["website"]["out"].pop())
+        self.assertEqual(self.edges()["website", "shop"], "broken")
+
+    def test_what_the_phone_did_not_get_is_told_again(self):
+        tell = self.root / "a/b/c"
+        tell.mkdir(parents=True)
+        (self.root / "a/bin").mkdir()
+        (self.root / "a/bin/prod-notify").touch()
+        answer = mock.Mock(returncode=1)
+        with (
+            mock.patch.object(whole, "__file__", str(tell / "m.py")),
+            mock.patch.object(whole.subprocess, "run", return_value=answer),
+            mock.patch.object(whole, "sync", return_value=([], [])),
+            mock.patch.object(pr, "check", return_value=([], [])),
+            mock.patch.object(whole, "check_links", return_value=[]),
+        ):
+            whole.watch()
+            pr.mark("shop", ["pricing=missing"])
+            self.assertEqual(len(whole.watch()), 1)
+            answer.returncode = 0
+            self.assertEqual(len(whole.watch()), 1)
+            self.assertEqual(whole.watch(), [])
 
     def test_what_is_not_open_yet_has_no_gaps(self):
         data = whole.load()
