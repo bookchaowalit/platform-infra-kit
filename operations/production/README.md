@@ -1225,7 +1225,7 @@ Free, on the CPU. Each writes an MP4 on a background, a transparent ProRes 4444 
 | `prod ai kinetictext <project> [STYLE=pop\|slide\|stack] [WPS=2.5] [ASPECT=9:16]` | Kinetic typography from `text.txt` (a line per screen) or `TEXT='..\|..'`: each word pops, slides or stacks in; Thai breaks between words; words written `*like this*` take the `ACCENT` colour; a pushed voice sets the length and plays under it. | `kinetic.mp4`, `kinetic_alpha.mov`, `kinetic_check.jpg` |
 | `prod ai explainer <project> [ASPECT=16:9] [MUSIC=song.mp3]` | An explainer from `explainer.txt`, a scene a line: `4 \| heading \| picture.png \| point \| point` (seconds optional). Headings slide in, the picture pops, points follow, scenes fade; a narration (`narration.*` or the first sound file) stretches the scenes to its length, `MUSIC` lies under it. | `explainer.mp4`, `explainer_alpha.mov`, `explainer_check.jpg` |
 | `prod ai character2d <project> [MOVE=idle\|wave\|nod\|talk\|dance\|all] [SECONDS=4]` | A 2D character from its parts exported as full-canvas PNGs (`body.png`, `head.png`, `arm_l.png`, `arm_r.png`, `leg_l.png` ...): pivots at the neck, shoulders and hips are found (or set in `rig.txt`: `head pivot=540,700 parent=body`); `eyes_closed.png` blinks, `mouth_open.png` opens with a pushed voice for `talk`. | `char_<move>.mp4`, `_alpha.mov`, `.gif`, `char_rig.jpg` (the pivots) |
-| `prod ai anime <project> [LAYERS=0] [FORCE=1]` | An anime shot from parts named in `anime.yaml` (see below). Change one part: only the shots that use it are made again. | `<shot>.mp4` or `.png`, `<project>_anime.mp4`, `cels/`, `effects/`, `looks/`, `layers/`, `psd/`, `sheets/`, `anime.json`, `anime.txt` |
+| `prod ai anime <project> [LAYERS=0] [FORCE=1]` | An anime shot from parts named in `anime.yaml` (see below). Change one part: only the shots that use it are made again. | `<shot>.mp4` or `.png`, `<project>_anime.mp4`, `cels/`, `effects/`, `looks/`, `layers/`, `psd/`, `sheets/`, `acting/`, `anime.json`, `anime.txt` |
 
 #### An anime shot in parts (`prod ai anime`)
 
@@ -1289,7 +1289,52 @@ shots:
   `mouth: {shape: vowels, width: 60, ...}`. Whisper listens (`language: th`, `en` or `ja` in the
   shot; a word in kanji goes by its loudness: write it in kana) and what it heard is in `words/voice.srt`: correct it, push it to the project, and the next
   run uses it. Quick speech and words heard wrong give a rough mouth, as in hand-made limited animation.
-- Not made: new poses or acting. A new pose is a new drawing; `wave` and `sway` only bend and swing the one there is.
+- One drawing can take new poses and change its face. Places are in pixels of the drawing:
+
+  ```yaml
+  cels:
+    hero:
+      file: hero.png
+      height: 900
+      joints:                                         # each turns what lies from at to to
+        chest: {at: [440, 520], to: [470, 200], width: 420}
+        head:  {at: [470, 190], to: [470, 20], width: 220, of: chest}   # carried by the chest
+        arm:   {at: [565, 250], to: [600, 400], of: chest, bone: LeftArm, area: [[525, 215], [590, 215], [640, 400], [548, 330]]}
+      face:                                           # middle x, y, width (and height of an eye)
+        eyes: [[447, 235, 62, 34], [527, 240, 46, 30]]
+        brows: [[450, 205, 66], [533, 211, 34]]
+        mouth: [488, 316, 50]
+        skin: "#fbe5da"
+  shots:
+    c01:
+      sound: voice.wav
+      use:
+        hero:
+          bend: {head: 12, arm: "0:0 0.8:-60 2:-50"}  # degrees, or second:degrees
+          face: {mood: "0:calm 1.2:joy", strength: 0.8, blush: 1, look_x: "0:0 1:0.5"}
+          talk: true                                  # talk and blink move the drawing's own face
+          blink: true
+          keys: {at: "0:900,500 1:960,480", turn: "0:0 1:5"}
+  ```
+
+  | Factor | What it moves |
+  |---|---|
+  | `mood`, `strength`, `fade` | calm joy smile sad crying angry shout surprised afraid shy sleepy smug, how much of it, how long it takes to come. `cels/<name>/moods.jpg` shows them all on your drawing |
+  | `brow`, `brow_tilt`, `eyes` | also one side at a time: `brow_l`, `eyes_r` ... (left and right as seen in the picture) |
+  | `smile`, `mouth`, `mouth_wide` | the corners, how open, round or wide |
+  | `look_x`, `look_y` | where the eyes look |
+  | `blush`, `tears`, `sweat` | drawn over the face |
+  | `bend: {<joint>: ..}` | one joint; `motion: dance.bvh` turns the joints that name a `bone`, as `prod ai mocap` read it from a video |
+  | `keys: {at, turn, scale, opacity}` | the whole layer |
+
+  A factor named in the shot wins over the mood, the captured face and the voice.
+- `acting/<shot>/<layer>.csv` has every number of every frame, face and joints. Change some, push the file and name it in
+  `use` (`hero: {acting: hero.csv, ...}`): it has the last word; delete a column to leave that to the shot again. A captured
+  face (`acting: clip_face.csv` from `prod ai mocap FACE=1`) goes under the factors the shot names.
+- `joint: head` beside `with: hero` fixes a layer (glasses, a sword) to a joint. What a limb covered is not in
+  the drawing: `fill` paints it in from the colours around, so give an arm that swings far a cel of its own.
+- What bends is what is drawn: the back of a head, a hidden hand or a real turn still needs a new drawing. Brows close to the
+  eyes and hair over them leave little room, so a big expression stays smaller there.
 
 ### Pre-production: brief, storyboard, shot list
 
@@ -1328,7 +1373,7 @@ Blender in the background (`~/.local/bin/blender`); renders use Cycles on the GP
 | `prod ai light3d <project> [LIGHT=studio\|...\|all] [ASPECT=1:1] [BG=]` | Renders under studio, soft, dramatic, top, neon or outdoor light, transparent or on a backdrop. | `<name>_<light>_<view>.png`, `light3d.jpg` |
 | `prod ai product3d <project> [BG=#hex] [ASPECT=4:5,9:16] [TURN=1]` | Product shots on a seamless backdrop (default: a tint of the brand colour): front, 3/4, side, top, close, and a 5 s turntable. | `<name>_<aspect>_<view>.png`, `<name>_studio_turntable.mp4`, `product3d.jpg` |
 | `prod ai physics <project> [COUNT=6] [SECONDS=4] [BOUNCE=0.35]` | Copies of the model dropped onto a floor, bouncing and settling (rigid bodies). Slow: `--night` for long ones. | `<name>_drop.mp4` |
-| `prod ai mocap <project> [SMOOTH=0.2] [START=0] [LENGTH=60] [FLOOR=1]` | How a person in a video moves, as a skeleton (BVH) that a scene's model, Blender or Unreal can use. Free, on the CPU, offline. | `<name>.bvh`, `<name>_mocap.mp4` (the points found \| the skeleton from the front and the side), `mocap.txt` |
+| `prod ai mocap <project> [PEOPLE=1-4] [CAMERA=still\|moving] [HANDS=1] [FACE=1] [PARTS=arms,head] [GAIN='arms=1.2,head=0.5'] [SMOOTH=0.2] [START=0] [LENGTH=60] [FLOOR=1]` | How people in a video move, as skeletons (BVH) that a scene's model, an anime drawing, Blender or Unreal can use (see below). Free, on the CPU, offline. | `<name>.bvh` (or `<name>_p1.bvh` ...), `<name>_face.csv`, `<name>_raw.bvh`, `<name>_mocap.mp4` (the points found \| the skeleton from the front and the side), `mocap.txt` |
 | `prod ai scene <project> [PASSES=still\|all\|0] [USD=0] [UNREAL=1] [SAMPLES=64] [FORCE=1]` | A 3D scene from parts named in `scene.yaml` (see below). Change one part: only the shots that use it are made again. | `<shot>.png` or `.mp4`, `<project>_scene.mp4`, `assets/`, `lights/`, `shots/`, `usd/`, `exr/`, `scene.json`, `scene.txt` |
 | `prod ai export3d <project> [TO=glb,fbx,obj,stl,ply,usdz]` | The model in other formats (an OBJ gets its textures beside it). | `<name>.<ext>`, `export3d.txt` |
 | `prod ai texture <project> [SIZE=2048] [NORMAL=2]` | A photo of a surface into a seamless PBR material: albedo (shading taken out), OpenGL normal map, roughness, height, and a preview on a sphere and a cube. | `<name>_albedo.png`, `_normal.png`, `_roughness.png`, `_height.png`, `_preview.png` |
@@ -1399,6 +1444,13 @@ prod ai mocap dance                 # clip.bvh, and clip_mocap.mp4 to look at
 prod pull dance/mocap               # then push clip.bvh with the model and name it: motion: clip.bvh
 ```
 
+- Each part of a performance is a file or a number of its own: `PEOPLE=2` gives a `.bvh` a person (`_p1` on the left at the
+  start; `mocap.txt` says where each stands), `HANDS=1` adds finger bones, `FACE=1` writes `<name>_face.csv` with the 52 ARKit
+  blendshapes a frame, `CAMERA=moving` takes the camera's own pan, tilt and shake out. `PARTS=arms,head` keeps only those parts and
+  `GAIN='arms=1.2,head=0.5'` makes parts move more or less; push the `<name>_raw.bvh` it leaves to tune again in seconds, with no video.
+- Limits: the whole body in the frame, a camera about as high as the person. How far one person is behind another is
+  guessed from their size, and steps towards the camera are not seen. Two people dressed alike can be swapped if one turns back while hidden. A camera that walks along
+  makes the way too short. Hands need about 40 pixels and a face about 60; small or fast hands are missed and rest instead. Look at `<name>_mocap.mp4` before you use it.
 - Any `.bvh` works, from mocap or a library. Bones are matched by name (Mixamo, VRM, Unreal, Blender
   and most others) or, without names, by where they are; other lengths and another rest pose are fine.
 - Checked against a made-up dance whose bones are known: limbs were 12 degrees off on average, and
@@ -2628,17 +2680,40 @@ prod animate walk LOOP=pingpong BG='#fdf6e3' REPEAT=5
 ```bash
 prod push teapot ~/Desktop/teapot.jpg               # one object, seen a little from above
 prod model3d teapot                                  # .glb, .usdz, .stl, turntable, preview
-prod model3d mug TEXTURE=2048 DETAIL=320 TURN=0      # sharper colours, finer mesh, no turntable
+prod model3d mug TEXTURE=4096 DETAIL=320 TURN=0      # sharper colours, finer grid, no turntable
+prod model3d mug METAL=1 ROUGH=0.3 DELIGHT=0.5       # another material, less of the photo's light
 prod model3d dog ENGINE=hunyuan                      # a cleaner shape (Hunyuan3D-2mini; not for EU, UK, KR use)
 open ~/Production/*/teapot-model3d/*.usdz            # after prod pull: Quick Look turns it
 ```
 
 - TripoSR (Stability AI and Tripo AI, MIT licence) on the GPU: the object is cut
   out with BiRefNet (as `prod ai rmbg`; `CUTOUT=0` for a ready transparent PNG),
-  the model builds its shape and colours in under a minute, and the colours are
-  baked into a texture (`TEXTURE=1024`, 512-2048, or 0 for colours on the mesh
-  corners). `DETAIL=256` (128-320) is the mesh grid; `FILL=0.85` how much of
-  the picture the object fills before it goes in.
+  the model builds its shape in under a minute, and the picture itself is laid on
+  the side it shows as a texture (`TEXTURE=2048`, 512-4096, or 0 for colours on
+  the mesh corners); the sides it does not show take the model's guess.
+  `DETAIL=256` (128-320) is the grid; `FILL=0.85` how much of the picture the
+  object fills before it goes in.
+- Each part of the look is a setting of its own:
+
+  | Setting | Default | What it changes |
+  |---|---|---|
+  | `SMOOTH` | 0.5 (Hunyuan 0) | irons the ripples out, the volume kept |
+  | `FACES` | 60000 (Hunyuan 100000) | the most faces, after a clean remesh |
+  | `TILT` | auto | stands an object photographed from above upright; degrees, or 0 |
+  | `DELIGHT` | 0 | takes the photo's own light and shade out of the colours |
+  | `ROUGH`, `METAL`, `COAT` | 0.8, 0, 0 | the material |
+  | `RELIEF`, `DISPLACE` | 0 | bumps from the picture's detail; the gain is small |
+
+- More sides: push `<name>_back.png`, `_left`, `_right`, `_top` beside
+  `<name>.png` (left and right as the viewer sees them) and real pixels replace
+  the guess there. The shape still comes from the front picture only, so an edge
+  can miss by a little.
+- `<name>_material.txt` gives one colour its own material:
+  `#c8a860: metal 1, rough 0.25` (`within 20` is how near a colour must be).
+- `<name>_parts/` holds `shape.obj`, `color.png`, `normal.png`, `roughness.png`,
+  `metallic.png`, `ao.png` and `parts.json`. Edit one, push the folder into a
+  project and run `prod model3d` again: the model is put together from the files
+  in seconds, with no AI and nothing else changed.
 - Job `<project>/model3d`, per picture: `<name>.glb` (Blender, the web, game
   engines), `<name>.usdz` (Quick Look and AR on the Mac and iPhone), `<name>.stl`
   (3D printing, longest side 100 mm; scale it in the slicer), `<name>_turntable.mp4`
@@ -2649,17 +2724,11 @@ open ~/Production/*/teapot-model3d/*.usdz            # after prod pull: Quick Lo
   model's true colours; `LIGHT=studio` is the old quick Workbench look. On a
   Hunyuan dog prod score went from 42 to 48.
 - `ENGINE=hunyuan`: Hunyuan3D-2mini (Tencent) makes the shape instead: smooth,
-  with clean ears, legs and backs where TripoSR's is ridged and lumpy. Its
-  texture model needs more than the 6 GB card, so the picture's own colours are
-  laid on straight through, front to back: the side the picture shows is found
-  by matching the shape's outline to the cut-out (every 15 degrees round), and
-  the back takes the front's colours (vertex colours, so `TEXTURE`, `DETAIL` and
-  `FILL` do not apply; TripoSR is not run). A drawing's outlines (dark lines
-  thinner than about 2% of the picture) are taken out first, so they do not
-  smear into dark patches; eyes and a nose stay. Parts the picture shows only at
-  a slant or not at all (edges, the insides of legs) take their neighbours'
-  colours. `FACES=100000` (20000-300000) caps the
-  mesh; `SEED=12345` draws another shape. About 35 s more a picture on the GPU.
+  with clean ears, legs and backs where TripoSR's is ridged and lumpy. Its own
+  texture model needs more than the 6 GB card, so the picture is laid on the side
+  it shows, and TripoSR is run too for the colours of the sides it does not.
+  Thin parts can come out as loose pieces. `SEED=12345` draws another shape. It
+  takes two to three minutes more a picture.
   Its licence (Tencent Hunyuan 3D 2.0 Community License) does not allow use in
   the EU, the UK or South Korea, and model3d.txt carries its notice: keep
   TripoSR for work going there.
@@ -2674,7 +2743,7 @@ open ~/Production/*/teapot-model3d/*.usdz            # after prod pull: Quick Lo
   (1.6 GB, pinned) in `~/.cache/prod/models/triposr`. `prod_model3d.py` runs in
   `ai-venv` and calls `prod_model3d_run.py` in that venv. Its CUDA marching
   cubes is replaced by scikit-image's (no compiler on WSL), and the texture is
-  baked with Mesa's software OpenGL (WSL has no display). Hunyuan3D-2 has its
+  baked on the CPU (`prod_model3d_surface.py`). Hunyuan3D-2 has its
   own `.venv` in `~/.local/share/prod/hunyuan3d` (torch 2.7, transformers 4.48:
   newer ones rename its image encoder's weights), its source at a pinned commit
   in `src/`, and the 2mini turbo shape model (1.6 GB, pinned) in

@@ -86,7 +86,9 @@ MODELS = {
     "face": [("GFPGAN (faces)", "Apache-2.0")], "upscale": [("Real-ESRGAN", "BSD-3-Clause")],
     "vupscale": [("Real-ESRGAN video models", "BSD-3-Clause")], "smooth": [("RIFE v4.26", "MIT")],
     "animate": [("RIFE v4.26", "MIT")], "eyes": [("MediaPipe face landmarker", "Apache-2.0"), YUNET],
-    "mocap": [("MediaPipe BlazePose (OpenCV model zoo)", "Apache-2.0")],
+    "mocap": [("MediaPipe BlazePose (OpenCV model zoo)", "Apache-2.0"),
+              ("MediaPipe palm and hand (OpenCV model zoo)", "Apache-2.0"),
+              ("YOLOX (OpenCV model zoo)", "Apache-2.0"), ("MediaPipe face landmarker, LiteRT", "Apache-2.0")],
     "blur": [YUNET, ("YOLOv9 plate finder (open-image-models)",
                      "MIT for its code; the weights' own licence is not stated (it may be GPL)")],
     "vector": [("VTracer", "MIT")],
@@ -109,13 +111,46 @@ def setting(s, tool, key):
     return (s.get(f"{tool.upper()}_{key}") or s.get(key) or "").strip().lower()
 
 
-def parts_for(tool, s):
-    """The models a tool ran, by the job's settings (cloud or here, which engine)."""
+HUNYUAN = (
+    "Hunyuan3D-2mini (3D)",
+    "! Tencent Hunyuan 3D licence: not for use or distribution in the EU, the UK or South Korea",
+)
+NO_ENGINE = (
+    "a 3D shape whose parts.json does not name its model",
+    "! not known: a Hunyuan3D shape may not be used in the EU, the UK or South Korea",
+)
+
+
+def shape_engines(folder):
+    """What made the 3D shapes in a prod model3d job, as its files say: a model put together
+    again from its <name>_parts/ has no ENGINE setting, but keeps the licence of the shape."""
+    out = set()
+    for f in folder.rglob("*_parts/parts.json"):
+        try:
+            engine = json.loads(f.read_text(encoding="utf-8"))["engine"]
+            out.add(engine.strip().lower())
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            out.add("")
+    for f in folder.rglob("model3d.txt"):  # also when the parts were cleaned away
+        for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.startswith("Shape by Hunyuan3D-2mini:"):  # prod_model3d HY_LICENCE
+                out.add("hunyuan")
+            elif line.startswith("A parts.json here does not say"):  # its NO_ENGINE
+                out.add("")
+    return out
+
+
+def parts_for(tool, s, folder=None):
+    """The models a tool ran, by the job's settings (cloud or here, which engine) and, for
+    3D shapes, by what the job's files say."""
     parts = list(MODELS.get(tool, []))
     cloud = setting(s, tool, "CLOUD") == "1"
-    if tool == "model3d" and setting(s, tool, "ENGINE") == "hunyuan":
-        parts = [("Hunyuan3D-2mini (3D)",
-                  "! Tencent Hunyuan 3D licence: not for use or distribution in the EU, the UK or South Korea")]  # fmt: skip
+    if tool == "model3d":
+        engines = shape_engines(folder) if folder else set()
+        if "hunyuan" in engines or setting(s, tool, "ENGINE") == "hunyuan":
+            parts.append(HUNYUAN)
+        if engines - {"hunyuan", "triposr"}:
+            parts.append(NO_ENGINE)
     if tool == "lora" and setting(s, tool, "LOCAL") != "1":
         parts = [FLUX]  # prod ai lora trains on fal.ai; prod lora (LOCAL=1) here
     if tool == "gen" and setting(s, tool, "LORA"):
@@ -247,7 +282,7 @@ def report(folder, renders=None, _above=()):
     tools = tools_of(folder, s)
     made, seen = [], set()
     for tool in tools:
-        for part in parts_for(tool, s):
+        for part in parts_for(tool, s, folder):
             if part not in seen:
                 seen.add(part)
                 made.append({"tool": tool, "model": part[0], "licence": part[1]})

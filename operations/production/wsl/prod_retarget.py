@@ -276,6 +276,55 @@ def by_name(bones):
     return got
 
 
+def fingers(bones):
+    """{"l_index1": bone ...}: up to three bones a finger, from the hand out, by their names."""
+    found = {}
+    for i, b in enumerate(bones):
+        name = re.sub(r"([a-z\d])([A-Z])", r"\1_\2", b["name"].split(":")[-1]).lower()
+        name = re.sub(r"[\s.\-]+", "_", name)
+        kind = re.search(r"thumb|index|middle|ring(?![a-z])|pinky|little", name)
+        side = re.search(r"(^|_)(left|right|l|r)(_|$)", name)
+        if (
+            not kind
+            or not side
+            or re.search(r"tip|end$|nub|twist|ik(_|$)|toe|foot", name)
+        ):
+            continue
+        if "carpal" in name and kind[0] != "thumb":  # in the palm
+            continue
+        word = "pinky" if kind[0] == "little" else kind[0]
+        found.setdefault(f"{side[2][0]}_{word}", []).append(i)
+    out = {}
+    for name, own in found.items():
+        chain = []
+        for i in sorted(own, key=lambda i: len(path_up(bones, i))):
+            if len(chain) < 3 and (not chain or chain[-1] in path_up(bones, i)):
+                chain.append(i)
+        out.update({f"{name}{k + 1}": i for k, i in enumerate(chain)})
+    return out
+
+
+def palm_frame(bones, got, name, hand=None):
+    """How a finger bone (or the hand) lies at rest: along it, and across the palm to the little
+    finger. None without the two fingers that show the palm."""
+    s = name[0]
+    a, b = got.get(f"{s}_index1"), got.get(f"{s}_pinky1", got.get(f"{s}_ring1"))
+    if a is None or b is None:
+        return None
+    if hand is not None:
+        mid = got.get(f"{s}_middle1")
+        end = bones[mid]["head"] if mid is not None else (bones[a]["head"] + bones[b]["head"]) / 2  # fmt: skip
+        along = end - bones[hand]["head"]
+    else:
+        then = got.get(f"{name[:-1]}{int(name[-1]) + 1}")
+        end = bones[then]["head"] if then is not None else bones[got[name]]["tail"]
+        along = end - bones[got[name]]["head"]
+    x = unit(along)
+    y = bones[b]["head"] - bones[a]["head"]
+    y = unit(y - x * (x @ y))
+    return np.stack([x, y, np.cross(x, y)], -1)
+
+
 def path_up(bones, i):
     out = [i]
     while bones[out[-1]]["parent"] is not None:
@@ -448,7 +497,8 @@ def hips_rest(source, hips):
 
 def retarget(source, target, times):
     """What each target bone is turned by from its rest, in the world: ([time, bone, 3, 3], where
-    the hips go from their rest [time, 3], {role: target bone name}). source: read_bvh's; target:
+    the hips go from their rest [time, 3], {role: target bone name}, the
+    fingers that turn too). source: read_bvh's; target:
     bones like its; times in seconds."""
     sg, sf = roles(source["bones"])
     tg, tf = roles(target)
@@ -489,6 +539,19 @@ def retarget(source, target, times):
         r = role_of.get(i)
         if r and r.endswith("hand"):
             first[i] = first.get(tg.get(r.replace("hand", "forearm")), np.eye(3))
+    s_fingers, t_fingers = fingers(sb), fingers(target)
+    finger = {}  # the target's finger bone -> the source's
+    for name, i in t_fingers.items():
+        frames = palm_frame(target, t_fingers, name), palm_frame(sb, s_fingers, name) if name in s_fingers else None  # fmt: skip
+        if i not in role_of and not any(m is None for m in frames):
+            finger[i] = s_fingers[name]
+            first[i] = yaw @ frames[1] @ frames[0].T
+    for s in "lr":  # with fingers on both, the palm is known too
+        hand = f"{s}_hand"
+        if hand in tg and hand in sg:
+            frames = palm_frame(target, t_fingers, hand, tg[hand]), palm_frame(sb, s_fingers, hand, sg[hand])  # fmt: skip
+            if not any(m is None for m in frames):
+                first[tg[hand]] = yaw @ frames[1] @ frames[0].T
     hips, chest = tg["hips"], tg.get("chest")
     between = []
     if chest is not None:
@@ -512,6 +575,8 @@ def retarget(source, target, times):
             p = target[i]["parent"]
             if i in role_of:
                 out[n, i] = now(source_role(role_of[i])) @ first[i]
+            elif i in finger:
+                out[n, i] = now(finger[i]) @ first[i]
             elif i in between:
                 out[n, i] = blend(
                     now(sg["hips"]),
@@ -521,4 +586,6 @@ def retarget(source, target, times):
             else:
                 out[n, i] = out[n, p] if p is not None else np.eye(3)
         move[n] = yaw @ (root[a] * (1 - k) + root[b] * k - start - rest) * size
-    return out, move, {r: target[i]["name"] for i, r in role_of.items()}
+    names = {r: target[i]["name"] for i, r in role_of.items()}
+    names |= {r: target[i]["name"] for r, i in t_fingers.items() if i in finger}
+    return out, move, names

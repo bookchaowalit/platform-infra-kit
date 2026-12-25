@@ -162,9 +162,11 @@ design goes) to use it too (`KEEP=1` keeps it for later).
 [STYLE=overlay|split|frame] [CAROUSEL=1]` lays the pushed pictures out as posters, posts,
 banners or a carousel with Thai text and the brand kit (a `pages.txt` gives each page its
 own text); print sizes also get the print-shop files.
-`prod model3d <project> [TEXTURE=1024] [DETAIL=256]` makes a 3D model from each pushed
-picture of an object (TripoSR, MIT): `.glb`, `.usdz` (Quick Look), `.stl` (print,
-100 mm), a turntable video and a preview; the back is a guess, check the turntable.
+`prod model3d <project> [TEXTURE=2048] [SMOOTH=0.5] [ROUGH=0.8] [METAL=0] [DELIGHT=0]` makes a 3D
+model from each pushed picture of an object (TripoSR, MIT): `.glb`, `.usdz` (Quick Look), `.stl` (print,
+100 mm), a turntable video and a preview; the back is a guess, check the turntable, or push `<name>_back.png`,
+`_left`, `_right`, `_top` too. Shape, colour, roughness and metal are files in `<name>_parts/`: edit one,
+push the folder and run it again to rebuild only that.
 `ENGINE=hunyuan` gives a cleaner shape (Hunyuan3D-2mini, the picture's colours laid on); its licence
 does not allow use in the EU, the UK or South Korea, so keep TripoSR for work going there.
 The turntable and preview have real light and shadows (`LIGHT=studio`: quick and flat).
@@ -281,7 +283,9 @@ its layer PNGs (idle, wave, nod, talk with a voice, dance).
 their drawings and colour swaps, effects, light and colour, a time sheet, a camera with depth; free, CPU): a video a
 shot, and each part as a file (`cels/`, transparent `layers/`, `.psd`, `.cube`, XDTS, a timeline). Change one part and
 run it again: only the shots that use it are made again; `anime.json` lists every part. A shot with `sound: voice.wav` moves the
-mouth by its loudness, or by the words (`talk: words`), and blinks (`talk`, `blink`). New poses need new drawings.
+mouth by its loudness, or by the words (`talk: words`), and blinks (`talk`, `blink`). One drawing
+bends at its `joints` (`bend`, or `motion: x.bvh`) and changes its `face` (12 moods, or brows, eyes, mouth, gaze, blush, tears,
+sweat one by one, over time); every number is in `acting/<shot>/<layer>.csv` to edit and push back. What is not drawn needs a new drawing.
 `prod ai brief|storyboard|shotlist <project>` are pre-production (offline language model on the GPU, or a pushed
 `shots.csv` on the CPU): a creative brief and prod plan from `brief.txt`, storyboard pages and a shoot-day call
 sheet from `script.txt`; `prod ai optimize|variants|abtest|brandcheck|a11y|roi <project>` check and follow up
@@ -296,8 +300,9 @@ backdrop, a drop simulation video, format conversion, and a seamless PBR materia
 as a file to edit (`.blend`, USD, multilayer EXR, a timeline). Change one part and run it again: only the shots that
 use it are made again; `scene.json` lists every part and what uses it. An asset can be cloth that moves (`shape: cloth`)
 or wear it, have `hair:`, and take a person's movement (`motion: x.bvh`); `UNREAL=1` packs the scene for Unreal Engine 5.
-`prod ai mocap <project>` reads how a person in a video moves into that `.bvh` (free, CPU; one person, whole body in the
-picture, a camera that stands still), with `<name>_mocap.mp4` to check it.
+`prod ai mocap <project> [PEOPLE=1-4] [CAMERA=moving] [HANDS=1] [FACE=1]` reads how people in a video move into such
+`.bvh` files, one a person (free, CPU; whole body in the picture), fingers and a face table (`_face.csv`, for `prod ai anime`
+too) if asked, with `<name>_mocap.mp4` to check it; `PARTS=arms,head` and `GAIN='arms=1.2'` tune parts of the `_raw.bvh` again without the video.
 `prod ai ebook|magazine|worksheet <project>` are publishing and teaching (free, CPU): an EPUB, a print PDF and a
 store cover from `book.md`, an A4 magazine with print-shop files from `magazine.md`, a worksheet and its answer
 key from `worksheet.txt`; `prod ai chart <project>` makes charts (PNG, SVG) in the brand look from `.csv` files

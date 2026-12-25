@@ -956,12 +956,33 @@ def is_timeline(rel):
     )
 
 
+def model_parts(folder):
+    """The files a <name>_parts/ folder of prod model3d is made of, as its parts.json names
+    them; empty for any other folder."""
+    note = folder / "parts.json"
+    if not folder.name.endswith("_parts") or note.is_symlink():
+        return set()
+    try:
+        files = json.loads(note.read_text(encoding="utf-8"))["files"]
+        if "shape" not in files:
+            return set()
+        return {
+            note,
+            *(folder / f for f in files.values() if pathlib.Path(f).name == f),
+        }
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return set()
+
+
 def deliver_files(folder):
     """(finals, sources) in a job folder: what the client posts or prints, and what they can edit."""
     finals, sources = [], []
     usd = {f.parent for f in folder.rglob("*.usdc")} - {folder}
     if any(folder.glob("*.usdc")):
         usd.add(folder / "textures")  # where the USD export puts them
+    models = {f.parent: model_parts(f.parent) for f in folder.rglob("parts.json")}
+    models = {d: files for d, files in models.items() if files}
+    named = set().union(*models.values())  # whatever they are called
     for f in sorted(folder.rglob("*")):
         rel = f.relative_to(folder)
         if (
@@ -969,7 +990,8 @@ def deliver_files(folder):
             or not f.resolve().is_relative_to(
                 folder.resolve()
             )  # a link to another place
-            or any(part.startswith(("_", ".")) for part in rel.parts)
+            or any(part.startswith(("_", ".")) for part in rel.parts[:-1])
+            or (f.name.startswith(("_", ".")) and f not in named)
             or "factory-" in str(rel)
         ):
             continue
@@ -990,6 +1012,11 @@ def deliver_files(folder):
             sources.append(
                 f
             )  # the pack for Unreal goes whole: pictures, places and its script
+            continue
+        if models.keys() & set(
+            f.parents
+        ):  # a 3D model apart: shape, maps and parts.json are
+            sources.append(f)  # one thing, which prod model3d puts together again
             continue
         if usd & set(f.parents):  # a USD scene goes with every texture under its folder
             sources.append(f)

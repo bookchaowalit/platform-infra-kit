@@ -210,6 +210,66 @@ class RetargetTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             rt.roles(body()[:5])
 
+    def with_fingers(self, style, bones=None):
+        """body() with two fingers and a thumb a hand; the names as `style` makes them."""
+        out = bones or body()
+        for side, sign, hand in (("Left", 1, 7), ("Right", -1, 10)):
+            for name, y in (("Index", -0.03), ("Pinky", 0.03), ("Thumb", -0.05)):
+                up, x = hand, 0.02 if name == "Thumb" else 0.1
+                for k in range(3):
+                    h = np.array([sign * (0.75 + x + 0.03 * k), y, 1.45])
+                    out.append({"name": style(side, name, k + 1), "parent": up, "head": h,
+                                "tail": h + [sign * 0.03, 0, 0]})  # fmt: skip
+                    up = len(out) - 1
+        return out
+
+    def test_fingers_go_by_their_names(self):
+        styles = [
+            lambda s, n, k: f"mixamorig:{s}Hand{n}{k}",
+            lambda s, n, k: f"{n.lower()}_0{k}_{s[0].lower()}",
+            lambda s, n, k: f"J_Bip_{s[0]}_{'Little' if n == 'Pinky' else n}{k}",
+            lambda s, n, k: f"{'' if n == 'Thumb' else 'f_'}{n.lower()}.0{k}.{s[0]}",
+            lambda s, n, k: s + ("Little" if n == "Pinky" else n) + ("Proximal", "Intermediate", "Distal")[k - 1],
+        ]  # fmt: skip
+        source_bones = self.with_fingers(lambda s, n, k: f"{s}Hand{n}{k}")
+        turns = np.tile(np.eye(3), (1, len(source_bones), 1, 1))
+        at = {b["name"]: i for i, b in enumerate(source_bones)}
+        for k, bend in ((1, 0.5), (2, 1.2), (3, 1.5)):  # closes towards the floor
+            turns[0, at[f"LeftHandIndex{k}"]] = rt.axis_turn(self.y, bend)
+        source = rt.read_bvh(rt.write_bvh(source_bones, turns, self.root[:1], 30))
+        for style in styles:
+            # a hand held palm forward at rest, on a body that looks another way
+            target = self.with_fingers(style)
+            m = rt.axis_turn(self.x, -1.0)
+            spin = rt.axis_turn(self.z, 2.0)
+            for i, b in enumerate(target):
+                for end in ("head", "tail"):
+                    v = b[end]
+                    if i == 7 or 17 <= i < 26:
+                        c = np.array([0.75, 0, 1.45])
+                        v = m @ (v - c) + c
+                    b[end] = spin @ v
+            got = rt.fingers(target)
+            self.assertEqual(len(got), 18, target[17]["name"])
+            out, _move, names = rt.retarget(source, target, [0])
+            # who sets the keys knows the fingers by these names
+            self.assertEqual({r: names.get(r) for r in got}, {r: target[i]["name"] for r, i in got.items()})  # fmt: skip
+            for k, bend in ((1, 0.5), (2, 1.2), (3, 1.5)):
+                i = got[f"l_index{k}"]
+                way = rt.unit(out[0, i] @ (target[i]["tail"] - target[i]["head"]))
+                want = spin @ rt.axis_turn(self.y, bend) @ self.x
+                self.assertGreater(way @ want, 0.999, (target[i]["name"], k))
+            i = got["r_index2"]  # the other hand stays flat
+            way = rt.unit(out[0, i] @ (target[i]["tail"] - target[i]["head"]))
+            self.assertGreater(way @ spin @ -self.x, 0.999)
+
+    def test_fingers_follow_the_hand_when_the_motion_has_none(self):
+        target = self.with_fingers(lambda s, n, k: f"{s}Hand{n}{k}")
+        out, _move, names = rt.retarget(self.source, target, [1 / 30])
+        self.assertFalse([r for r in names if r[-1].isdigit()])
+        for i in range(17, 26):
+            self.assertLess(np.abs(out[0, i] - out[0, 7]).max(), 1e-9)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -163,8 +163,8 @@
   prod-ai export3d <input> <out>  a model converted to other 3D formats (prod_3d.py; TO)
   prod-ai scene   <input> <out>   a 3D scene from parts (scene.yaml), only what changed made again
                                   (prod_scene.py; PASSES, USD, UNREAL, SAMPLES, FORCE)
-  prod-ai mocap   <input> <out>   how a person in a video moves, as a BVH skeleton (prod_mocap.py;
-                                  SMOOTH, START, LENGTH, FLOOR)
+  prod-ai mocap   <input> <out>   how people in a video move, as BVH skeletons (prod_mocap.py;
+                                  PEOPLE, CAMERA, HANDS, FACE, PARTS, GAIN, SMOOTH, START, LENGTH, FLOOR)
   prod-ai texture <input> <out>   a seamless PBR material from a photo of a surface (prod_3d.py; SIZE,
                                   NORMAL)
   prod-ai ebook   <input> <out>   an EPUB, a print PDF and a store cover from book.md (prod_publish.py;
@@ -257,8 +257,9 @@
                                   pictures and Thai text (prod_layout.py; TITLE,
                                   SUB, PRICE, CTA, INFO, SIZE=post, STYLE=overlay)
   prod-ai model3d <input> <out>   a 3D model from one picture of an object
-                                  (TripoSR; prod_model3d.py; TEXTURE=1024,
-                                  DETAIL=256, FILL=0.85, CUTOUT=1, TURN=120)
+                                  (TripoSR; prod_model3d.py; TEXTURE=2048,
+                                  SMOOTH, FACES, TILT, RELIEF, DELIGHT, ROUGH,
+                                  METAL, COAT, DETAIL=256, FILL=0.85, TURN=120)
   prod-ai rig     <input> <out>   bones in a 3D model and a looping motion
                                   (UniRig; prod_rig.py; MOVE=idle|wiggle|hop,
                                   SECONDS=4, STRENGTH=1, SEED, SIZE=720)

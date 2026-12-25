@@ -452,7 +452,7 @@ CAPS = {
     ),
     "anime": (
         "prod ai anime <project> [LAYERS=0] [FORCE=1]",
-        "an anime shot from parts named in anime.yaml: cels, effects, light, time sheet, camera, a voice that moves the mouth; change one part and only its shots are made again; layers for After Effects",
+        "an anime shot from parts in anime.yaml: cels that bend at their joints and show moods, effects, light, time sheet, camera, voice; change one part and only its shots are made again; layers as files",
         "video",
         [P, "text", "sound"],
         [
@@ -466,6 +466,7 @@ CAPS = {
             "psd/<shot>.psd",
             "sheets/<shot>.csv",
             "sheets/<shot>.xdts",
+            "acting/<shot>/<layer>.csv",
             "anime.json",
             "anime.txt",
         ],
@@ -674,11 +675,18 @@ CAPS = {
         None,
     ),
     "mocap": (
-        "prod ai mocap <project> [SMOOTH=0.2] [START=0] [LENGTH=60] [FLOOR=1]",
-        "how a person in a video moves, as a BVH skeleton for prod ai scene (motion:), Blender or Unreal, with a video to check it",
+        "prod ai mocap <project> [PEOPLE=1-4] [CAMERA=still|moving] [HANDS=1] [FACE=1] [PARTS=arms,head] [GAIN='arms=1.2,head=0.5'] [SMOOTH=0.2] [START=0] [LENGTH=60] [FLOOR=1]",
+        "how up to four people in a video move, as BVH skeletons for prod ai scene, anime, Blender or Unreal: fingers, face, moving camera, each body part tuned apart, a video to check it",
         "3d",
-        [V],
-        ["<name>.bvh", "<name>_mocap.mp4", "mocap.txt"],
+        [V, M3],
+        [
+            "<name>.bvh",
+            "<name>_p1.bvh",
+            "<name>_face.csv",
+            "<name>_raw.bvh",
+            "<name>_mocap.mp4",
+            "mocap.txt",
+        ],
         "cpu",
         None,
     ),
@@ -1471,8 +1479,8 @@ CAPS = {
     ),
     # ---- 3d
     "model3d": (
-        "prod model3d <project> [ENGINE=hunyuan]",
-        "a 3D model from one picture of an object: .glb, .usdz, .stl, turntable video",
+        "prod model3d <project> [ENGINE=hunyuan] [SMOOTH=0.5] [TEXTURE=2048] [ROUGH=0.8] [METAL=0] [DELIGHT=0]",
+        "a 3D model from one picture of an object (more sides when pushed): .glb, .usdz, .stl, turntable; shape, colour, roughness and metal as files of their own",
         "3d",
         [P],
         [
@@ -1481,6 +1489,7 @@ CAPS = {
             "<name>.stl",
             "<name>_turntable.mp4",
             "<name>_preview.jpg",
+            "<name>_parts/",
         ],
         "gpu",
         None,

@@ -46,6 +46,30 @@ talk: words) or {shape: eyelid, width: 80, ...} (one)
 covers what is there with skin and draws the mouth or the shut eye (line: its lines, inside: the
 mouth); lay it on the face with: {with: hero, at: [x, y]}.
 
+New poses from one drawing: a cel's joints (places in pixels of its picture)
+      joints:
+        chest: {at: [440, 520], to: [470, 200], width: 420}          # turns what lies from at to to
+        head: {at: [470, 190], to: [470, 20], width: 220, of: chest}  # carried by the chest
+        arm: {at: [565, 250], to: [600, 400], of: chest, bone: LeftArm, area: [[525, 215], ...], fill: [[...]]}
+(width, or area: its outline as corners; soft: how gradual the bend is, 0.35; under: true is drawn
+behind the rest; fill: true, or the corners of the body behind it, paints in what it covered), and in
+use: bend: {head: 12, arm: "0:0 0.8:-60 2:-50"} (degrees, or second:degrees ...), motion: dance.bvh
+(the joints with a bone point where that bone does, as in a video read by prod ai mocap; bend adds
+to it; motion_at: seconds into it). joint: head beside with: hero fixes a layer to a joint.
+keys: {turn: "0:0 1:20", at: "0:900,500 1:960,480", scale: .., opacity: ..} moves by a track.
+
+Expressions from one drawing: a cel's face (in pixels of its picture)
+      face: {eyes: [[447, 235, 62, 34], [527, 240, 46, 30]], brows: [[450, 205, 66], [533, 211, 34]],
+             mouth: [488, 316, 50], tilt: 3, skin: "#fbe5da", line: "#2a1c2c"}  # middle, width, height
+and in use: face: {mood: "0:calm 1.2:joy", strength: 0.8, blush: 1, look_x: "0:0 1:0.5"}. Moods: calm
+joy smile sad crying angry shout surprised afraid shy sleepy smug (all drawn in cels/<name>/moods.jpg).
+Factors, each on its own: brow, brow_tilt, eyes (with _l and _r for one side, as seen in the picture),
+smile, mouth, mouth_wide, look_x, look_y, blush, tears, sweat. fade: 0.25 is how long a mood takes to
+come. acting: talk_face.csv (in use, beside face) plays a captured face (prod ai mocap FACE=1). acting:
+hero.csv plays acting/<shot>/<layer>.csv of an earlier job with numbers changed: face and joints of every
+frame, and it has the last word (delete a column to leave that to the shot again). talk and blink then work on the drawing's own face, together.
+What bends is what is drawn: the back of a head or a hidden hand still needs a drawing.
+
 Without an anime.yaml the pushed pictures are stacked (full ones at the back, cut-out ones in
 front) in a 4 s shot with a slow push-in, and the anime.yaml that says so is written.
 
@@ -69,10 +93,12 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 
+import prod_act as act
 import prod_scene as ps
 from prod_3d import fail
 from prod_scene import colour, number, table
@@ -88,7 +114,8 @@ SOUNDS = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".aif", ".ai
 EASES = ("soft", "linear", "in", "out")
 TOP = {"size", "fps", "background", "cels", "effects", "looks", "shots"}
 KEYS = {
-    "cel": {"file", "files", "height", "width", "scale", "fill", "colors", "near", "line", "shade", "pivot", "shape", "skin", "inside"},
+    "cel": {"file", "files", "height", "width", "scale", "fill", "colors", "near", "line", "shade", "pivot", "shape", "skin", "inside",
+            "joints", "face"},
     "effect": {"kind", "amount", "speed", "size", "color", "angle", "seed", "loop"},
     "look": {"preset", "light", "shadow", "rim", "rim_color", "tint", "brightness", "contrast", "saturation",
              "bloom", "vignette"},
@@ -96,7 +123,7 @@ KEYS = {
     "shot": {"seconds", "look", "camera", "use", "sound", "sound_at", "language"},
     "use": {"cel", "effect", "at", "to", "turn", "turn_to", "scale", "scale_to", "opacity", "opacity_to", "depth",
             "blur", "flip", "mode", "with", "sheet", "wave", "wave_from", "sway", "sway_seconds", "hold", "ease",
-            "cast", "talk", "blink"},
+            "cast", "talk", "blink", "bend", "motion", "motion_at", "face", "acting", "joint", "keys"},
 }  # fmt: skip
 LOOK = {"light": 120, "shadow": "#8f86b8", "rim": 0.0, "rim_color": "#ffffff", "tint": "#ffffff", "brightness": 1.0,
         "contrast": 1.0, "saturation": 1.0, "bloom": 0.15, "vignette": 0.0}  # fmt: skip
@@ -162,6 +189,10 @@ def read_cel(v, where, src):
         out["line"] = colour(v["line"], f"{where}.line")
     out["shade"] = number(v.get("shade", 0), f"{where}.shade", 0, 1)
     out["pivot"] = pair(v.get("pivot", [0.5, 0.5]), f"{where}.pivot", -5, 5)
+    if "joints" in v:
+        out["joints"] = act.read_joints(v["joints"], f"{where}.joints")
+    if "face" in v:
+        out["face"] = act.read_face(v["face"], f"{where}.face")
     return out
 
 
@@ -243,7 +274,7 @@ def read_switch(v, k, where):
     return v.get(k, False)
 
 
-def read_use(name, v, where, spec):
+def read_use(name, v, where, spec, src=None):
     v = table(v, where, KEYS["use"])
     size = spec["size"]
     if "cel" in v and "effect" in v:
@@ -290,10 +321,43 @@ def read_use(name, v, where, spec):
             fail(f"{where}.{k}: {', '.join(allowed)}")
     out["flip"] = read_switch(v, "flip", where)
     if kind == "effect" and (
-        bad := {"with", "wave", "sway", "sheet", "cast", "talk", "blink"} & set(v)
+        bad := {
+            "with",
+            "wave",
+            "sway",
+            "sheet",
+            "cast",
+            "talk",
+            "blink",
+            "bend",
+            "motion",
+            "motion_at",
+            "face",
+            "acting",
+            "joint",
+        }
+        & set(v)
     ):
         fail(f"{where}: {', '.join(sorted(bad))} is for a cel")
-    if v.get("talk") == "words":
+    if "keys" in v:
+        out["keys"] = act.read_keys(v["keys"], f"{where}.keys")
+        if bad := {"to" if k == "at" else f"{k}_to" for k in out["keys"]} & set(v):
+            fail(f"{where}: {', '.join(sorted(bad))} or keys, not both")
+    cel = spec["cels"][part] if kind == "cel" else {}
+    if "face" in cel:
+        if v.get("talk", False) not in (True, False, "words"):
+            fail(f"{where}.talk: true, false or words")
+        if v.get("talk") or read_switch(v, "blink", where):
+            v = {"face": {}, **v}
+    doing = act.read_acting(v, where, cel, src)
+    if doing:
+        out["act"] = doing
+    if "face" in doing:
+        how = []
+        for k in ("talk", "blink"):
+            if v.get(k):
+                out[k] = v[k]
+    elif v.get("talk") == "words":
         if drawings != 6:
             fail(
                 f"{where}: talk: words needs six drawings (shut, a, i, u, e, o), or a cel {{shape: vowels}}"
@@ -311,6 +375,10 @@ def read_use(name, v, where, spec):
         if "depth" in v:
             fail(f"{where}: a layer with another one has that one's depth")
         out["with"] = v["with"]
+    if "joint" in v:
+        if "with" not in v:
+            fail(f"{where}: joint is one of the layer it goes with: give with too")
+        out["joint"] = v["joint"]
     return out
 
 
@@ -364,12 +432,22 @@ def read_shot(v, where, spec, src):
     if not 1 <= len(use) <= 200:
         fail(f"{where}: use 1 to 200 cels and effects")
     # a list, not a table: the order is the stack, and a new order is another picture
-    out["use"] = [[n, read_use(n, x, f"{where}.use.{n}", spec)] for n, x in use.items()]
+    out["use"] = [
+        [n, read_use(n, x, f"{where}.use.{n}", spec, src)] for n, x in use.items()
+    ]
     layers = dict(out["use"])
     for n, u in layers.items():
         if "talk" in u and "sound" not in out:
             fail(f"{where}.use.{n}: talk needs a sound in the shot")
         seen, up = {n}, u.get("with")
+        if "joint" in u and isinstance(up, str) and up in layers:
+            joints = (
+                spec["cels"].get(layers[up]["part"].split("/")[1], {}).get("joints", {})
+            )
+            if not isinstance(u["joint"], str) or u["joint"] not in joints:
+                fail(
+                    f"{where}.use.{n}.joint: a joint of {up} ({', '.join(joints) or 'it has none'})"
+                )
         while up is not None:
             if (
                 not isinstance(up, str)
@@ -521,8 +599,10 @@ def ease(t, kind):
     ]
 
 
-def between(u, k, t):
-    """A setting at t (0-1) on its way to <k>_to (at goes to `to`)."""
+def between(u, k, t, sec=0.0):
+    """A setting at t (0-1) on its way to <k>_to (at goes to `to`), or at a second of its track."""
+    if k in u.get("keys", ()):
+        return act.value(u["keys"][k], sec)
     a, b = u[k], u.get("to" if k == "at" else f"{k}_to", u[k])
     if isinstance(a, list):
         return [x + (y - x) * t for x, y in zip(a, b)]
@@ -675,6 +755,10 @@ def hear(spec, src, out):
         frames, loud = ps.frames_of(s, fps), None
         for n, u in s["use"]:
             _kind, part = u["part"].split("/")
+            mouth = blink = None
+            faced = "mood" in u.get(
+                "act", {}
+            )  # the drawing's own face talks and blinks
             if "talk" in u:
                 if loud is None:
                     loud = loudness(path, fps, frames, s["sound_at"])
@@ -682,11 +766,23 @@ def hear(spec, src, out):
                     from prod_lips import lip_sheet
 
                     spans = said[s["sound"], s["language"]]
-                    u["sheet"] = lip_sheet(spans, loud, fps, u["hold"], s["sound_at"])
+                    lips = lip_sheet(spans, loud, fps, u["hold"], s["sound_at"])
+                    if faced:
+                        mouth = [
+                            act.VOWELS[drawing(lips, f) - 1] for f in range(frames)
+                        ]
+                    else:
+                        u["sheet"] = lips
+                elif faced:
+                    lips = talk_sheet(loud, 6, u["hold"])
+                    mouth = [((drawing(lips, f) - 1) / 5, 0) for f in range(frames)]
                 else:
                     u["sheet"] = talk_sheet(
                         loud, drawings_of(spec["cels"][part]), u["hold"]
                     )
+            if "blink" in u and faced:
+                eyes = blink_sheet(f"{name} {n}", 3, frames, fps)
+                blink = [drawing(eyes, f) / 3 for f in range(frames)]
             elif "blink" in u:  # both eyes of one face at the same time
                 u["sheet"] = blink_sheet(
                     f"{name} {u.get('with', n)}",
@@ -694,6 +790,25 @@ def hear(spec, src, out):
                     frames,
                     fps,
                 )
+            if "act" in u:  # every frame's own numbers: they are part of the shot's key
+                doing, joints = u["act"], spec["cels"][part].get("joints", {})
+                rows = (
+                    act.read_table(src / doing["acting"]) if "acting" in doing else None
+                )
+                for k in (
+                    {k[5:] for k in rows[0][0][1] if k.startswith("bend ")}
+                    - set(joints)
+                    if rows
+                    else ()
+                ):
+                    fail(f"{doing['acting']}: its cel has no joint {k!r}")
+                turns = {}
+                if "motion" in doing:
+                    turns = act.bone_turns(
+                        src / doing["motion"], joints, doing["motion_at"], fps, frames
+                    )
+                u["plan"] = act.plan(u, joints, rows, turns, fps, frames, mouth, blink)
+                del u["act"]
         s.pop("language", None)  # it is in the sheets now
 
 
@@ -916,7 +1031,7 @@ def make_cel(name, cel, src, out):
 
     folder = out / "cels" / name
     shutil.rmtree(folder, ignore_errors=True)
-    files, size = [], None
+    files, size, first = [], None, None
     shapes = draw_shape(cel) if "shape" in cel else []
     for i, pic in enumerate(shapes, 1):
         write_picture(folder / f"{i:04d}.png", pic)
@@ -950,6 +1065,14 @@ def make_cel(name, cel, src, out):
             files += [f"cels/{name}/line/{i:04d}.png", f"cels/{name}/color/{i:04d}.png"]
         write_picture(folder / f"{i:04d}.png", done)
         files.append(f"cels/{name}/{i:04d}.png")
+        first = done if first is None else first
+    if "face" in cel:
+        from PIL import Image
+
+        Image.fromarray(act.mood_sheet(first, cel["face"])).save(
+            folder / "moods.jpg", quality=90
+        )
+        files.append(f"cels/{name}/moods.jpg")
     return files, {"source": ", ".join(cel["files"]), "drawings": len(cel["files"])}
 
 
@@ -1118,6 +1241,8 @@ class Cel:
             p[..., :3] *= p[..., 3:]
             self.pics.append(p)
         h, w = self.pics[0].shape[:2]
+        self.face, self.joints, self.cut = cel.get("face"), cel.get("joints"), {}
+        self.lock, drawn = threading.Lock(), w
         if "height" in cel:
             s = cel["height"] / h
         elif "width" in cel:
@@ -1132,15 +1257,37 @@ class Cel:
             self.pics = [
                 cv2.resize(p, to, interpolation=cv2.INTER_AREA) for p in self.pics
             ]
+        self.k = (
+            self.pics[0].shape[1] / drawn
+        )  # joints and faces are given in the drawing's own pixels
         self.w, self.h = w * s, h * s  # on the canvas
         self.px = self.pics[0].shape[1] / self.w
         self.pivot, self.shade = cel["pivot"], cel["shade"]
 
+    def acted(self, d, now, sec):
+        """A drawing with the face the plan gives it."""
+        pic = self.pics[d - 1]
+        return (
+            act.draw_face(pic, self.face, now["face"], self.k, sec)
+            if "face" in now
+            else pic
+        )
+
+    def bent(self, d, pic, now):
+        """(the drawing bent at its joints, how many pixels wider it is on each side)."""
+        if not any(now.get("bend", {}).values()):
+            return pic, 0
+        with self.lock:  # cut once
+            if d not in self.cut:
+                self.cut[d] = act.Bender(self.pics[d - 1], self.joints, self.k)
+            cut = self.cut[d]
+        return cut.draw(now["bend"], None if pic is self.pics[d - 1] else pic)
+
 
 def pose(u, cel, t, sec):
     """A cel's place on the canvas: from its own pixels to canvas pixels."""
-    x, y = between(u, "at", t)
-    s, turn = between(u, "scale", t), between(u, "turn", t)
+    x, y = between(u, "at", t, sec)
+    s, turn = between(u, "scale", t, sec), between(u, "turn", t, sec)
     turn += u["sway"] * math.sin(2 * math.pi * sec / u["sway_seconds"])
     px, py = (cel.pivot[0] - 0.5) * cel.w, (cel.pivot[1] - 0.5) * cel.h
     side = -1 if u["flip"] else 1
@@ -1172,13 +1319,15 @@ def wind(y, u, sec):
     return u["wave"] * far * (np.sin(slow) + 0.35 * np.sin(quick))
 
 
-def waved(pic, u, sec, px):
-    """The drawing bent by the wind: more the farther from the end that holds still."""
+def waved(pic, u, sec, px, pad=0):
+    """The drawing bent by the wind: more the farther from the end that holds still. pad: rows that
+    were added above and below it."""
     import cv2
     import numpy as np
 
     h, w = pic.shape[:2]
-    shift = wind(np.linspace(0, 1, h, dtype=np.float32), u, sec) * px
+    rows = (np.arange(h, dtype=np.float32) - pad) / max(1, h - 2 * pad - 1)
+    shift = wind(rows, u, sec) * px
     xs = np.arange(w, dtype=np.float32)[None] - shift.astype(np.float32)[:, None]
     ys = np.repeat(np.arange(h, dtype=np.float32)[:, None], w, 1)
     return cv2.remap(
@@ -1280,7 +1429,16 @@ def stack(under, pic, mode):
 
 
 def faded(u):
+    if "opacity" in u.get("keys", ()):
+        return min(v for _t, v in u["keys"]["opacity"]) < 1
     return min(u["opacity"], u.get("opacity_to", 1)) < 1
+
+
+def largest(u):
+    """(the scale it starts with, the largest it gets)."""
+    if tr := u.get("keys", {}).get("scale"):
+        return act.value(tr, 0), max(v for _t, v in tr)
+    return u["scale"], max(u["scale"], u.get("scale_to", u["scale"]))
 
 
 class Shot:
@@ -1297,8 +1455,8 @@ class Shot:
             most, up = 1.0, name
             while up:  # the largest it is ever shown: its own growth and that of what carries it
                 x = layers[up]
-                own = max(x["scale"], x.get("scale_to", x["scale"]))
-                most *= own if up == name else max(1.0, own / x["scale"])
+                start, own = largest(x)
+                most *= own if up == name else max(1.0, own / start)
                 depth, up = x["depth"], x.get("with")
             most *= max(1 + (z - 1) / (1 + depth) for z in (1, c["zoom"], c["zoom_to"]))
             self.parts[name] = Cel(
@@ -1317,14 +1475,26 @@ class Shot:
             carried, depth = self.place(up, f)
             on, under = self.layers[up], self.parts[up]
             rest = np.linalg.inv(pose(on, under, 0, 0))  # `at` was given for that pose
+            spot, bend = (
+                rest @ [*between(u, "at", ease(t, u["ease"]), held), 1],
+                np.eye(3),
+            )
+            if "joint" in u and "plan" in on:
+                bend = act.carried(
+                    under.joints,
+                    u["joint"],
+                    on["plan"][f].get("bend", {}),
+                    under.k,
+                    spot[:2],
+                )
             if on["wave"]:
-                y = (rest @ [*between(u, "at", ease(t, u["ease"])), 1])[1]
+                y = (bend @ spot)[1]
                 y /= max(1, under.pics[0].shape[0] - 1)  # as waved() counts its rows
                 late = f // on["hold"] * on["hold"] / self.spec["fps"]
                 carried = carried @ turn_about(
                     float(wind(np.float64(y), on, late)) * under.px, 0, 0, 1, 1
                 )
-            return carried @ rest @ m, depth
+            return carried @ bend @ rest @ m, depth
         return m, u["depth"]
 
     @property
@@ -1363,14 +1533,23 @@ class Shot:
 
         got = {}
         if isinstance(part, Effect):
-            pic, scale = part.draw(f), between(u, "scale", moved)
-            x, y = between(u, "at", moved)
+            pic, scale = part.draw(f), between(u, "scale", moved, sec)
+            x, y = between(u, "at", moved, sec)
             m = turn_about(
-                x, y, between(u, "turn", moved), scale * (-1 if u["flip"] else 1), scale
+                x,
+                y,
+                between(u, "turn", moved, sec),
+                scale * (-1 if u["flip"] else 1),
+                scale,
             )
             m = m @ turn_about(-w / 2, -h / 2, 0, 1, 1)
             # weather fills the frame wherever the camera is; one laid out by hand moves with it
-            fixed = u["depth"] == 0 and "to" not in u and u["at"] == [w / 2, h / 2]
+            fixed = (
+                u["depth"] == 0
+                and "to" not in u
+                and set(u.get("keys", ())) <= {"opacity"}
+                and u["at"] == [w / 2, h / 2]
+            )
             view = (
                 np.eye(3)
                 if fixed
@@ -1382,12 +1561,16 @@ class Shot:
             d = drawing(u["sheet"], f)
             if not d:
                 return {}
-            pic = part.pics[d - 1]
+            now = u["plan"][f] if "plan" in u else {}
+            pic = part.acted(d, now, f // u["hold"] * u["hold"] / self.spec["fps"])
+            m, depth = self.place(name, f)
+            pic, pad = part.bent(d, pic, now)
             if u["wave"]:
                 pic = waved(
-                    pic, u, f // u["hold"] * u["hold"] / self.spec["fps"], part.px
+                    pic, u, f // u["hold"] * u["hold"] / self.spec["fps"], part.px, pad
                 )
-            m, depth = self.place(name, f)
+            if pad:
+                m = m @ turn_about(-pad, -pad, 0, 1, 1)
             m = camera(c, ease(t, c["ease"]), sec, depth, self.size) @ m
             got[name] = warp(pic, m)
             if u["cast"]:
@@ -1409,7 +1592,7 @@ class Shot:
                     )
                 else:
                     got[f"{name} shadow"], got[f"{name} light"] = shadow, light
-        seen = np.float32(between(u, "opacity", moved))
+        seen = np.float32(between(u, "opacity", moved, sec))
         for k, pic in got.items():
             got[k] = (
                 cv2.GaussianBlur(pic, (0, 0), u["blur"]) if u["blur"] else pic
@@ -1549,6 +1732,11 @@ def make_shot(name, shot, spec, out, layers, src):
         {},
         [main, f"psd/{name}.psd", *write_sheets(out, name, shot, frames, spec["fps"])],
     )
+    for n, u in shot["use"]:
+        if "plan" in u and frames > 1:
+            (out / "acting" / name).mkdir(parents=True, exist_ok=True)
+            act.write_plan(out / "acting" / name / f"{n}.csv", u["plan"], spec["fps"])
+            files.append(f"acting/{name}/{n}.csv")
     if frames > 1:
         videos[None] = Video(out / main, spec["size"], spec["fps"], False)
         wide = max(2, len(str(len(made.stack()))))
@@ -1625,7 +1813,13 @@ def anime(src, out):
     with tempfile.TemporaryDirectory() as tmp:
         # a copy: a push while this runs must not end up under the key of what was there before
         sounds = {s["sound"] for s in spec["shots"].values() if "sound" in s}
-        for f in {f for c in spec["cels"].values() for f in c["files"]} | sounds:
+        doing = [
+            u["act"] for s in spec["shots"].values() for _n, u in s["use"] if "act" in u
+        ]
+        played = {a[k] for a in doing for k in ("motion", "acting") if k in a}
+        for f in (
+            {f for c in spec["cels"].values() for f in c["files"]} | sounds | played
+        ):
             shutil.copyfile(src / f, pathlib.Path(tmp, f))
         from prod_lips import files_for
 

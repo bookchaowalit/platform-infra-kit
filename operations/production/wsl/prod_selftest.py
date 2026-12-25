@@ -81,7 +81,14 @@ CHECKS = [
         "anime",
         "ani",
         {},
-        ["c01.mp4", "layers/c01/*_rain.mov", "psd/c01.psd", "sheets/c01.xdts"],
+        [
+            "c01.mp4",
+            "layers/c01/*_rain.mov",
+            "psd/c01.psd",
+            "sheets/c01.xdts",
+            "cels/hero/moods.jpg",
+            "acting/c01/hero.csv",
+        ],
     ),
     (
         "brandguide",
@@ -263,9 +270,10 @@ def make_inputs(base):
     shutil.copy(base / "vid/a.mp4", base / "cap/a.mp4")
     ff("-f", "lavfi", "-i", "color=c=red@0.5:s=200x200,format=rgba", "-frames:v", "1", str(base / "ani/hero.png"))  # fmt: skip
     (base / "ani/anime.yaml").write_text(
-        "size: 320x180\ncels: {hero: {file: hero.png, height: 90, shade: 0.5}}\n"
+        "size: 320x180\ncels: {hero: {file: hero.png, height: 90, shade: 0.5, joints: {arm: {at: [100, 100], to: [180, 100]}},"
+        " face: {eyes: [[70, 70, 30, 16], [130, 70, 30, 16]], mouth: [100, 140, 40]}}}\n"
         "effects: {rain: {kind: rain}}\n"
-        "shots: {c01: {seconds: 0.5, use: {hero: {wave: 4}, rain: {}}}}\n",
+        "shots: {c01: {seconds: 0.5, use: {hero: {wave: 4, bend: {arm: 20}, face: {mood: joy}}, rain: {}}}}\n",
         encoding="utf-8",
     )
     (base / "cap/a.srt").write_text(
