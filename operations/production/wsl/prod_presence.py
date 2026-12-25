@@ -11,6 +11,9 @@
                   [from=<asset>] [title=..]
   prod-ai presence asset approve <asset> [visibility=public] | list [--json]
   prod-ai presence platforms                     the items each platform is checked for
+  prod-ai presence sync|own|connect|links|graph|map|opps|gaps|task|metrics|watch ...
+                                                 whose it is, what links to what, places not used yet,
+                                                 the work to do (prod_presence_map.py explains each)
 
 An item nobody has looked at is "unknown", never "missing": the score counts only what was looked at,
 and says how much that is. `find` looks in this order: approved assets of the brand, assets not yet
@@ -25,6 +28,7 @@ An asset's id is the sha256 of its file, the same as in content-production's Pro
 """
 
 import argparse
+import concurrent.futures
 import datetime as dt
 import hashlib
 import html.parser
@@ -161,6 +165,29 @@ SITE = {
     "icon": ("ไอคอนเว็บ", "logo", 1, None),
     "share_image": ("ภาพตอนแชร์ลิงก์", "share", 2, (1200, 630)),
 }
+OWN_SITE = {
+    **SITE,
+    "seo": ("การตั้งค่าให้ Google เจอหน้า", "text", 2, None),
+    "contact": ("ช่องทางติดต่อ", "text", 2, None),
+    "cta": ("ปุ่มชวนทำต่อ", "text", 2, None),
+    "social": ("ลิงก์โซเชียล", "text", 1, None),
+    "privacy": ("นโยบายความเป็นส่วนตัว", "text", 1, None),
+    "analytics": ("ตัวนับผู้เข้าชม", "text", 2, None),
+}
+WORK = {
+    "avatar": ("รูปโปรไฟล์", "avatar", 2, (400, 400)),
+    "bio": ("คำแนะนำตัว", "text", 2, None),
+    "link": ("ลิงก์ไปเว็บหลัก", "text", 2, None),
+    "work": ("ผลงานที่ลงไว้", "text", 3, None),
+}
+SHOP = {
+    "avatar": ("รูปหรือโลโก้ร้าน", "logo", 2, (500, 500)),
+    "banner": ("ภาพปกร้าน", "banner", 2, (1200, 300)),
+    "bio": ("คำแนะนำร้าน", "text", 2, None),
+    "listings": ("สินค้าที่วางขาย", "text", 3, None),
+    "policies": ("เงื่อนไขร้าน", "text", 1, None),
+}
+SITES = ("website", "saas")
 PLATFORMS = {
     "fastwork": ("Fastwork", FREELANCE),
     "upwork": ("Upwork", FREELANCE),
@@ -187,15 +214,18 @@ PLATFORMS = {
             "pinned": ("โปรเจกต์ที่ปักหมุด", "text", 3, None),
         },
     ),
-    "website": ("เว็บไซต์", SITE),
+    "website": ("เว็บไซต์", OWN_SITE),
     "saas": (
         "หน้าขาย SaaS",
         {
-            **SITE,
+            **OWN_SITE,
             "pricing": ("ราคา", "text", 3, None),
             "screenshots": ("ภาพหน้าจอสินค้า", "screenshot", 3, None),
             "demo_video": ("วิดีโอสาธิต", "demo", 2, None),
             "brand_kit": ("ชุดแบรนด์", "brandkit", 2, None),
+            "docs": ("คู่มือการใช้", "text", 2, None),
+            "support": ("ช่องทางช่วยเหลือ", "text", 2, None),
+            "terms": ("ข้อกำหนดการใช้", "text", 1, None),
         },
     ),
     "facebook": (
@@ -207,6 +237,44 @@ PLATFORMS = {
     "threads": ("Threads", SOCIAL),
     "x": ("X", {**SOCIAL, "banner": ("ภาพปก", "banner", 2, (1500, 500))}),
     "youtube": ("YouTube", {**SOCIAL, "banner": ("ภาพปก", "banner", 2, (2560, 1440))}),
+    "pinterest": ("Pinterest", SOCIAL),
+    "line": (
+        "LINE OA",
+        {
+            "avatar": ("รูปโปรไฟล์", "avatar", 3, (640, 640)),
+            "banner": ("ภาพปก", "banner", 1, (1080, 878)),
+            "bio": ("คำแนะนำตัว", "text", 2, None),
+            "greeting": ("ข้อความต้อนรับ", "text", 2, None),
+            "menu": ("เมนูด้านล่าง (rich menu)", "text", 2, None),
+            "link": ("ลิงก์ไปเว็บหลัก", "text", 1, None),
+        },
+    ),
+    "devto": ("DEV", WORK),
+    "medium": ("Medium", WORK),
+    "huggingface": ("Hugging Face", WORK),
+    "dockerhub": ("Docker Hub", WORK),
+    "gitlab": ("GitLab", WORK),
+    "npm": ("npm", WORK),
+    "etsy": ("Etsy", SHOP),
+    "shop": ("ร้านค้าออนไลน์", SHOP),
+    "github-org": (
+        "GitHub organization",
+        {
+            "bio": ("คำอธิบาย", "text", 2, None),
+            "link": ("ลิงก์ไปเว็บหลัก", "text", 2, None),
+            "work": ("repo สาธารณะ", "text", 1, None),
+        },
+    ),
+    "directory": (
+        "เว็บรวมสินค้า",
+        {
+            "bio": ("คำอธิบายสินค้า", "text", 3, None),
+            "avatar": ("โลโก้", "logo", 2, (240, 240)),
+            "screenshots": ("ภาพหน้าจอสินค้า", "screenshot", 2, None),
+            "link": ("ลิงก์ไปหน้าขาย", "text", 3, None),
+            "pricing": ("ราคา", "text", 1, None),
+        },
+    ),
 }
 
 fail = hub.fail
@@ -332,14 +400,26 @@ def labels(row, keys):
 
 
 class Head(html.parser.HTMLParser):
-    """Title, meta tags and icon of a page."""
+    """Title, meta tags, icon, links, buttons and words of a page."""
 
     def __init__(self):
         super().__init__()
         self.title, self.meta, self.icon, self.inside = "", {}, "", False
+        self.links, self.scripts, self.canonical, self.data = [], [], "", False
+        self.text, self.hidden, self.press = [], "", None
 
     def handle_starttag(self, tag, attrs):
         a = {k: v or "" for k, v in attrs}
+        if tag in ("script", "style", "template"):
+            self.hidden = tag
+            if a.get("src"):
+                self.scripts.append(a["src"])
+            self.data = self.data or a.get("type") == "application/ld+json"
+        elif tag in ("a", "button"):
+            self.press = [a.get("href", ""), a.get("aria-label", "")]
+            self.links.append(self.press)
+        elif tag == "link" and a.get("rel", "").lower() == "canonical":
+            self.canonical = a.get("href", "")
         if tag == "title" and not self.title:
             self.inside = True
         elif tag == "meta":
@@ -352,10 +432,18 @@ class Head(html.parser.HTMLParser):
     def handle_endtag(self, tag):
         if tag == "title":
             self.inside = False
+        elif tag == self.hidden:
+            self.hidden = ""
+        elif tag in ("a", "button"):
+            self.press = None
 
     def handle_data(self, text):
         if self.inside:
             self.title += text
+        elif not self.hidden and text.strip():
+            self.text.append(text.strip())
+            if self.press:
+                self.press[1] += " " + text.strip()
 
 
 def outside(url):
@@ -398,8 +486,9 @@ class Outside(urllib.request.HTTPRedirectHandler):
 
 def fetch(url, limit=3_000_000):
     """(content type, bytes, the address it ended at)."""
+    url = urllib.parse.quote(outside(url), safe="%/:=&?~#+!$,;'@()*[]")
     req = urllib.request.Request(
-        outside(url), headers={"User-Agent": "Mozilla/5.0 (compatible; prod-presence)"}
+        url, headers={"User-Agent": "Mozilla/5.0 (compatible; prod-presence)"}
     )
     # ProxyHandler({}): a proxy would look the name up again, on its own network.
     opener = urllib.request.build_opener(
@@ -425,12 +514,138 @@ def reads(url):
         return None
 
 
+# What the address or the words of a link say it is for.
+LEADS = {
+    "contact": r"contact|mailto:|email-protection|tel:|line\.me|lin\.ee|ติดต่อ",
+    "support": r"support|\bhelp\b|\bfaq|ช่วยเหลือ|คำถามที่พบบ่อย|line\.me|lin\.ee",
+    "docs": r"\bdocs?\b|documentation|\bguide|api-reference|คู่มือ|วิธีใช้",
+    "privacy": r"privacy|ความเป็นส่วนตัว|\bpdpa\b",
+    "terms": r"\bterms\b|\btos\b|ข้อกำหนด|เงื่อนไข",
+    "pricing": r"pricing|\bprices?\b|ราคา|แพ็กเกจ",
+    "cta": r"\bstart|sign.?up|register|\btry\b|\bbuy\b|\border\b|\bbook\b|\bhire|download|get started|contact"
+    r"|เริ่ม|สมัคร|ทดลอง|ซื้อ|จอง|ดาวน์โหลด|ติดต่อ|ปรึกษา",
+    "social": r"(?:linkedin|facebook|instagram|tiktok|threads|youtube|twitter|github)\.(?:com|net)/|//x\.com/",
+}
+COUNTERS = {
+    "Google Analytics": r"googletagmanager\.com|google-analytics\.com",
+    "Vercel Analytics": r"/_vercel/insights",
+    "PostHog": r"posthog\.(?:com|init)",
+    "Plausible": r"plausible\.io",
+    "Umami": r"umami\.(?:is|js)",
+    "Cloudflare": r"cloudflareinsights\.com",
+    "Clarity": r"clarity\.ms",
+    "Meta Pixel": r"connect\.facebook\.net",
+}
+
+
+def same_site(url, at):
+    return urllib.parse.urlsplit(url).netloc == urllib.parse.urlsplit(at).netloc
+
+
+def counter(html_text, scripts, at):
+    """Which visitor counter a page loads: named in the page, or in its own scripts."""
+    for name, words in COUNTERS.items():
+        if re.search(words, html_text):
+            return ("have", name)
+    failed = False
+    for src in [
+        s for s in (urllib.parse.urljoin(at, x) for x in scripts) if same_site(s, at)
+    ][:40]:
+        try:
+            code = fetch(src)[1].decode("utf-8", "replace")
+        except (OSError, ValueError, http.client.HTTPException):
+            failed = True
+            continue
+        for name, words in COUNTERS.items():
+            if re.search(words, code):
+                return ("have", name)
+    return None if failed else ("missing", "ไม่พบโค้ดนับผู้เข้าชมในหน้าแรก")
+
+
+def site_leads(items, page, html_text, at):
+    """What the page's links and words show. A page drawn by its scripts says nothing about what it lacks."""
+    out, drawn = {}, len(" ".join(page.text)) < 200
+    no = (
+        ("unknown", "หน้านี้วาดด้วยสคริปต์ ต้องเปิดดูเอง")
+        if drawn
+        else ("missing", "ไม่พบในหน้าแรก")
+    )
+    for item, words in LEADS.items():
+        if item not in items:
+            continue
+        hit = next(
+            (x for x in page.links if re.search(words, f"{x[0]} {x[1]}", re.IGNORECASE)), None
+        )
+        out[item] = (
+            ("have", " ".join((hit[1].strip() or hit[0]).split())[:80]) if hit else no
+        )
+        if (
+            hit
+            and item in ("privacy", "terms")
+            and hit[0]
+            and not hit[0].startswith("#")
+        ):
+            there = reads(urllib.parse.urljoin(at, hit[0]))
+            if there is None:
+                out[item] = None
+            elif not there:
+                out[item] = ("missing", f"ลิงก์ {hit[0][:80]} เปิดไม่ได้")
+    price = re.search(
+        r"(?:฿|THB|\$)\s?\d[\d,]*|\d[\d,]*\s?(?:บาท|฿)", " ".join(page.text)
+    )
+    if out.get("pricing", ("have",))[0] != "have" and price:
+        out["pricing"] = ("have", price[0])
+    if "analytics" in items:
+        out["analytics"] = counter(html_text, page.scripts, at)
+    if "seo" in items:
+        lacks = [] if page.canonical else ["canonical"]
+        lacks += [] if page.data else ["ข้อมูลโครงสร้าง (JSON-LD)"]
+        there = reads(urllib.parse.urljoin(at, "/sitemap.xml"))
+        lacks += ["sitemap.xml"] if there is not None and "xml" not in there else []
+        if "noindex" in page.meta.get("robots", ""):
+            out["seo"] = ("missing", "ตั้งค่าไม่ให้ Google เก็บหน้านี้ (noindex)")
+        else:
+            out["seo"] = (
+                ("missing", "ยังไม่มี " + ", ".join(lacks)) if lacks else ("have", "ครบ")
+            )
+    return out
+
+
+def shown_links(page, at):
+    """The https links of a page to other addresses, and to its own pages that a visitor can open."""
+    out = {}
+    for href, _ in page.links:
+        try:
+            url = urllib.parse.urldefrag(urllib.parse.urljoin(at, href))[0]
+        except ValueError:
+            continue
+        # /cdn-cgi/: Cloudflare's own addresses, which open only from the page
+        if (
+            href
+            and not href.startswith("#")
+            and url.startswith("https://")
+            and "/cdn-cgi/" not in url
+        ):
+            out[url] = 1
+    return list(out)[:150]
+
+
 def check_site(p):
     kind, body, at = fetch(web_link(p["url"]))
     if kind != "text/html":
         raise ValueError(f"the page answers with {kind}")
     head = Head()
-    head.feed(body.decode("utf-8", "replace"))
+    html_text = body.decode("utf-8", "replace")
+    head.feed(html_text)
+    links = shown_links(head, at)
+    for more in p.get("pages", []):  # pages that list our other sites
+        try:
+            _, body, where = fetch(urllib.parse.urljoin(at, more))
+        except (OSError, ValueError, http.client.HTTPException):
+            continue
+        second = Head()
+        second.feed(body.decode("utf-8", "replace"))
+        links += [x for x in shown_links(second, where) if x not in links]
     out = {
         "title": ("have", head.title.strip()[:120])
         if head.title.strip()
@@ -438,6 +653,8 @@ def check_site(p):
         "description": ("have", head.meta["description"][:160])
         if head.meta.get("description")
         else ("missing", ""),
+        **site_leads(items_of(p), head, html_text, at),
+        LINKS: links,
     }
     icon = urllib.parse.urljoin(at, head.icon or "/favicon.ico")
     if icon.startswith("data:image/"):
@@ -472,7 +689,8 @@ def check_site(p):
 
 
 GITHUB = """query($u:String!){user(login:$u){bio websiteUrl pinnedItems(first:6){totalCount}
-repository(name:$u){isPrivate object(expression:"HEAD:README.md"){... on Blob{byteSize}}}}}"""
+repository(name:$u){isPrivate object(expression:"HEAD:README.md"){... on Blob{byteSize text}}}}}"""
+LINKS = "links"  # not an item: the addresses a page shows, for prod_presence_map
 
 
 def check_github(p):
@@ -495,7 +713,12 @@ def check_github(p):
     if repo.get("isPrivate"):  # GitHub does not show it on the profile
         size = 0
     pins = u["pinnedItems"]["totalCount"]
+    text = (repo.get("object") or {}).get("text") or "" if size else ""
+    shown = [x.rstrip(".,;:") for x in re.findall(r"https://[^\s)\"'<>\]]+", text)]
     return {
+        LINKS: list(
+            dict.fromkeys(([u["websiteUrl"]] if u["websiteUrl"] else []) + shown)
+        )[:150],
         "bio": ("have", u["bio"][:160]) if u["bio"] else ("missing", ""),
         "link": ("have", u["websiteUrl"]) if u["websiteUrl"] else ("missing", ""),
         "readme": ("have", f"{size} bytes") if size else ("missing", ""),
@@ -505,7 +728,38 @@ def check_github(p):
     }
 
 
-CHECKS = {"website": check_site, "saas": check_site, "github": check_github}
+def check_org(p):
+    name = urllib.parse.urlsplit(p["url"]).path.strip("/")
+    if not re.fullmatch(r"[A-Za-z0-9-]{1,39}", name):
+        raise ValueError("url: an organization's page, https://github.com/<name>")
+    r = subprocess.run(
+        ["gh", "api", f"orgs/{name}"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    if r.returncode:
+        raise ValueError("gh could not read the organization")
+    o = json.loads(r.stdout)
+    return {
+        "bio": ("have", o["description"][:160])
+        if o.get("description")
+        else ("missing", ""),
+        "link": ("have", o["blog"]) if o.get("blog") else ("missing", ""),
+        "work": ("have", f"{o['public_repos']} repo")
+        if o.get("public_repos")
+        else ("missing", ""),
+        LINKS: [o["blog"]] if str(o.get("blog") or "").startswith("https://") else [],
+    }
+
+
+CHECKS = {
+    "website": check_site,
+    "saas": check_site,
+    "github": check_github,
+    "github-org": check_org,
+}
 
 
 def check(names=()):
@@ -517,14 +771,22 @@ def check(names=()):
     todo = {
         n: p
         for n, p in data["profiles"].items()
-        if (n in names if names else p["platform"] in CHECKS and p.get("url"))
+        if (
+            n in names
+            if names
+            else p["platform"] in CHECKS
+            and p.get("url")
+            and p.get("life", data["brands"].get(p["brand"], {}).get("status", "live"))
+            == "live"
+        )
     }
     found, problems = {}, []
-    for n, p in todo.items():
+
+    def read(p):
         try:
             if not p.get("url"):
                 raise ValueError("it has no url")
-            found[n] = (p["url"], CHECKS[p["platform"]](p))
+            return CHECKS[p["platform"]](p), ""
         except (
             OSError,
             ValueError,
@@ -533,20 +795,32 @@ def check(names=()):
             http.client.HTTPException,
             subprocess.SubprocessError,
         ) as e:
-            problems.append(f"{n}: could not be read, left as it was ({str(e)[:120]})")
+            return None, str(e)[:120]
+
+    with concurrent.futures.ThreadPoolExecutor(6) as pool:
+        for n, (got, why) in zip(todo, pool.map(read, todo.values()), strict=True):
+            if got is None:
+                problems.append(f"{n}: could not be read, left as it was ({why})")
+            else:
+                found[n] = (todo[n]["url"], got)
     with hub.locked("presence.lock"):
         data = load()
         for n, (url, got) in found.items():
             p = data["profiles"].get(n)
             if not p or p.get("url") != url:  # changed meanwhile
                 continue
+            p["out"] = got.pop(LINKS, [])
             for item, result in got.items():
                 if result is None:
                     problems.append(f"{n}: {item} could not be read, left as it was")
                     continue
                 state, note = result
-                if p["items"].get(item, {}).get("state") == "skip":
+                old = p["items"].get(item, {})
+                if old.get("state") == "skip":
                     continue  # the owner said this one is not wanted
+                looked = old.get("state") == "have" and old.get("by") == "look"
+                if looked and state != "have" and item in LEADS:
+                    continue  # somebody saw it; the program only did not find the words
                 p["items"][item] = {
                     "state": state,
                     "note": note,
@@ -826,7 +1100,15 @@ def asset_approve(start, words):
 def change_brand(name, words):
     if not NAME.fullmatch(name):
         fail("brand: small letters, digits, . _ -")
-    v = pairs(words, ("title", "kit", "repos"))
+    v = pairs(
+        words, ("title", "kit", "repos", "kind", "status", "parent", "site", "group")
+    )
+    import prod_presence_map as whole
+
+    if v.get("kind", "brand") not in whole.KINDS:
+        fail(f"kind= one of {', '.join(whole.KINDS)}")
+    if v.get("status", "live") not in whole.LIFE:
+        fail(f"status= one of {', '.join(whole.LIFE)}")
     if v.get("kit") and not NAME.fullmatch(v["kit"]):
         fail("kit= a name from prod brand")
     if "repos" in v:
@@ -843,7 +1125,9 @@ def change_brand(name, words):
 def add_profile(name, words):
     if not NAME.fullmatch(name):
         fail("profile: small letters, digits, . _ -")
-    v = pairs(words, ("platform", "brand", "url", "account", "title"))
+    v = pairs(words, ("platform", "brand", "url", "account", "title", "life", "pages"))
+    if "pages" in v:
+        v["pages"] = [x for x in v["pages"].split(",") if x.startswith("/")]
     if v.get("url"):
         web_link(v["url"])
     with hub.locked("presence.lock"):
@@ -853,6 +1137,8 @@ def add_profile(name, words):
             fail(f"{name} is on {p['platform']}; add another profile instead")
         if p.get("url") and v.get("url", p["url"]) != p["url"]:
             p["items"] = {}  # what was seen on the old page says nothing of the new one
+            p.pop("own", None)
+            p.pop("out", None)
         p.update(v)
         if p.get("platform") not in PLATFORMS:
             fail(f"platform= one of {', '.join(PLATFORMS)}")
@@ -898,6 +1184,8 @@ def print_audit(rows):
 
 
 def cli(argv):
+    import prod_presence_map as whole
+
     ap = argparse.ArgumentParser(
         prog="prod-ai presence",
         description=__doc__,
@@ -917,18 +1205,31 @@ def cli(argv):
             "find",
             "asset",
             "platforms",
+            *whole.COMMANDS,
         ),
     )
     ap.add_argument("rest", nargs="*")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--all", action="store_true")
     a = ap.parse_args(argv)
     rest, least = (
         a.rest,
-        {"show": 1, "brand": 1, "add": 1, "mark": 2, "find": 1, "asset": 1},
+        {
+            "show": 1,
+            "brand": 1,
+            "add": 1,
+            "mark": 2,
+            "find": 1,
+            "asset": 1,
+            **whole.COMMANDS,
+        },
     )
     if len(rest) < least.get(a.cmd, 0):
         fail(f"presence {a.cmd}: more words needed, see prod-ai presence --help")
-    if a.cmd == "audit":
+    if a.cmd in whole.COMMANDS:
+        whole.run(a.cmd, rest, a.json, a.dry_run, a.all)
+    elif a.cmd == "audit":
         rows = audits(load())
         print(
             json.dumps(rows, ensure_ascii=False, indent=1)

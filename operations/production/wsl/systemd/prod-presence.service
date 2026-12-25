@@ -1,0 +1,9 @@
+[Unit]
+Description=Read our sites and profiles again and tell what is new (prod-ai presence watch)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/prod-ai presence watch
+TimeoutStartSec=20min
