@@ -430,9 +430,10 @@ def listed(data, sites, systems, coverage=()):
             or c.get("kind") not in ("product", "lab", "showcase")
             or not places
             or c.get("repo") in built
-            or any(norm(u) in seen for u in places)
+            or norm(places[0]) in seen
         ):
             continue
+        seen.add(norm(places[0]))
         said = data["systems"].get(c["id"], "")
         if said.startswith("product:"):
             n = said.split(":", 1)[1]
@@ -475,7 +476,7 @@ def merge(data, brands, profiles, opportunities=None, renew=False):
                     if {**v, "at": ""} != {**old["own"], "at": ""}:
                         old["own"] = v
                 elif k == "also":
-                    old["also"] = sorted({*old.get("also", []), *v})
+                    old["also"] = sorted({*(old.get("also") or []), *v})
                 elif k != "items":
                     old.setdefault(k, v)
         own = data["profiles"][n].get("own")
@@ -536,13 +537,15 @@ def sync(dry=False):
             if str(c.get("status")) in ("archived", "retired")
             for u in addresses(c)
         }
-        running = {norm(s["url"]) for s in (*sites, *systems) if s.get("url")}
+        on = [s for s in systems if s.get("status") == "online"]
+        running = {norm(s["url"]) for s in (*sites, *on) if s.get("url")}
         alive = {
             norm(u) for c in coverage if c.get("status") == "live" for u in addresses(c)
         }
         gone |= ended - running - alive
         for p in data["profiles"].values():
-            is_gone = bool(p.get("url")) and norm(p["url"]) in gone
+            places = [p["url"], *(p.get("also") or [])] if p.get("url") else []
+            is_gone = bool(places) and all(norm(u) in gone for u in places)
             if is_gone and "life" not in p:
                 p.update(life="retired", life_by="sync")
             elif (

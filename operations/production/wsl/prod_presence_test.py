@@ -863,7 +863,19 @@ class Whole(unittest.TestCase):
                 (pair["url"], pair["also"]),
                 ("https://one.test", ["https://two.acme.test"]),
             )
+            lists["online-systems.yaml"]["systems"].append(
+                {"id": "x", "status": "archived", "url": "https://money.acme.test"}
+            )
             lists["interface-coverage.yaml"]["inventory"][0]["status"] = "archived"
+            more = site("money-two", frontend_urls=["https://two-money.test"])
+            lists["interface-coverage.yaml"]["inventory"].append(
+                {**more, "url": "https://one.test"}  # its backend is a page we know
+            )
+            self.set(lambda d: d["systems"].update({"money-two": "product:money"}))
+            whole.sync()  # one address ended, another began: still alive
+            money = whole.load()["profiles"]["money"]
+            self.assertEqual(money["also"], ["https://two-money.test"])
+            lists["interface-coverage.yaml"]["inventory"][-1]["status"] = "archived"
             whole.sync()
             self.assertEqual(whole.load()["profiles"]["money"]["life"], "retired")
         data = whole.load()
