@@ -466,7 +466,7 @@ CAPS = {
             "psd/<shot>.psd",
             "sheets/<shot>.csv",
             "sheets/<shot>.xdts",
-            "acting/<shot>_<layer>.csv",
+            "acting/<shot>/<layer>.csv",
             "anime.json",
             "anime.txt",
         ],

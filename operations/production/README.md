@@ -1328,8 +1328,9 @@ shots:
   | `keys: {at, turn, scale, opacity}` | the whole layer |
 
   A factor named in the shot wins over the mood, the captured face and the voice.
-- `acting/<shot>_<layer>.csv` has every number of every frame. Change some, push the file and name it
-  (`face: {acting: c01_hero.csv}`). A captured face (`<name>_face.csv` of `prod ai mocap FACE=1`) goes in the same way.
+- `acting/<shot>/<layer>.csv` has every number of every frame, face and joints. Change some, push the file and name it in
+  `use` (`hero: {acting: hero.csv, ...}`): it has the last word; delete a column to leave that to the shot again. A captured
+  face (`acting: clip_face.csv` from `prod ai mocap FACE=1`) goes under the factors the shot names.
 - `joint: head` beside `with: hero` fixes a layer (glasses, a sword) to a joint. What a limb covered is not in
   the drawing: `fill` paints it in from the colours around, so give an arm that swings far a cel of its own.
 - What bends is what is drawn: the back of a head, a hidden hand or a real turn still needs a new drawing. Brows close to the

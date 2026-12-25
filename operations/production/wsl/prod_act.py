@@ -191,17 +191,21 @@ def read_acting(v, where, cel, src):
         out["motion_at"] = number(v.get("motion_at", 0), f"{where}.motion_at", 0, 3600)
     elif "motion_at" in v:
         fail(f"{where}: motion_at needs motion")
+    if "acting" in v:
+        if "face" not in cel and "joints" not in cel:
+            fail(f"{where}.acting: its cel has no face and no joints")
+        out["acting"] = pushed(v["acting"], f"{where}.acting", ".csv", src)
+        if "face" in cel:
+            v = {"face": {}, **v}
     if "face" in v:
         if "face" not in cel:
             fail(f"{where}.face: its cel does not say where its face is")
-        f = table(v["face"], f"{where}.face", {"mood", "strength", "fade", "acting", *names_of()})
+        f = table(v["face"], f"{where}.face", {"mood", "strength", "fade", *names_of()})
         out["face"] = {k: track(x, f"{where}.face.{k}", *limits(k)) for k, x in f.items()
                        if k in names_of()}  # fmt: skip
         out["strength"] = track(f.get("strength", 1), f"{where}.face.strength", 0, 1.5)
         out["fade"] = number(f.get("fade", 0.25), f"{where}.face.fade", 0, 10)
         out["mood"] = read_moods(f.get("mood", "calm"), f"{where}.face.mood")
-        if "acting" in f:
-            out["acting"] = pushed(f["acting"], f"{where}.face.acting", ".csv", src)
     return out
 
 
@@ -257,12 +261,13 @@ def from_arkit(row):
 
 
 def read_table(path):
-    """A pushed .csv of a face over time: `time` and either ARKit's names (prod ai mocap FACE=1) or
-    the factors here (acting/<shot>_<layer>.csv of an earlier job)."""
+    """(rows, ours): a pushed .csv over time: `time` and either ARKit's names (prod ai mocap FACE=1),
+    or the factors here and "bend <joint>" (acting/<shot>/<layer>.csv of an earlier job)."""
     with open(path, encoding="utf-8-sig", newline="") as f:
         rows = list(csv.DictReader(f))
     head = set(rows[0]) if rows else set()
-    ours = head & set(names_of())
+    bends = {k for k in head if k and k.startswith("bend ")}
+    ours = (head & set(names_of())) | bends
     if "time" not in head or not (ours or "jawOpen" in head):
         fail(f"{path.name}: a table with time and jawOpen ... (prod ai mocap FACE=1) or {', '.join(FACTORS)}")
     out = []
@@ -276,9 +281,9 @@ def read_table(path):
         if not all(map(math.isfinite, [at, *x.values()])) or (out and at <= out[-1][0]):
             fail(f"{path.name}, line {i}: the times must go up, and be numbers")
         if ours:
-            x = {k: min(limits(k)[1], max(limits(k)[0], v)) for k, v in x.items()}
-        out.append((at, x if ours else from_arkit(x)))
-    return out
+            x = {k: v if k in bends else min(limits(k)[1], max(limits(k)[0], v)) for k, v in x.items()}
+        out.append((at, both_sides(x) if ours else from_arkit(x)))
+    return out, bool(ours)
 
 
 def in_table(rows, sec):
@@ -346,6 +351,12 @@ def split_sides(x):
     return out
 
 
+def both_sides(x):
+    """The same, a side named by itself winning over the pair in any order."""
+    return split_sides({k: v for k, v in x.items() if not k.endswith(("_l", "_r"))}) | {
+        k: v for k, v in x.items() if k.endswith(("_l", "_r"))}  # fmt: skip
+
+
 def usual():
     return split_sides({k: v[0] for k, v in FACTORS.items()})
 
@@ -354,8 +365,7 @@ def mood_at(moods, sec, fade, strength):
     base = usual()
 
     def full(m):
-        own = split_sides({k: v for k, v in MOODS[m].items() if not k.endswith(("_l", "_r"))})
-        return base | own | {k: v for k, v in MOODS[m].items() if k.endswith(("_l", "_r"))}
+        return base | both_sides(MOODS[m])
 
     now = full(moods[0][1])
     for t, m in moods[1:]:
@@ -368,29 +378,31 @@ def mood_at(moods, sec, fade, strength):
     return {n: base[n] + (v - base[n]) * strength for n, v in now.items()}
 
 
-def plan(u, joints, table_rows, turns, fps, frames, mouth=None, blink=None):
+def plan(u, joints, table_, turns, fps, frames, mouth=None, blink=None):
     """[{"face": {factor: value}, "bend": {joint: degrees}}] a frame: the mood, then the captured
-    face, then the voice and the blinks, then the factors named in the shot."""
+    face, then the voice and the blinks, then the factors named in the shot. A table this tool wrote
+    is what was done, corrected by hand: it has the last word, frame by frame."""
     out, act = [], u["act"]
+    rows, ours = table_ or (None, False)
     for f in range(frames):
         sec = f // u["hold"] * u["hold"] / fps
-        one = {}
+        one, last = {}, in_table(rows, f / fps) if ours else {}
         if "mood" in act:
             x = mood_at(act["mood"], sec, act["fade"], value(act["strength"], sec))
-            if table_rows:
-                x |= in_table(table_rows, sec)
+            if rows and not ours:
+                x |= in_table(rows, sec)
             if mouth:
                 x["mouth"], x["mouth_wide"] = max(0, mouth[f][0]), mouth[f][1]
-            named = {k: value(tr, sec) for k, tr in act["face"].items()}
-            x |= split_sides({k: v for k, v in named.items() if not k.endswith(("_l", "_r"))})
-            x |= {k: v for k, v in named.items() if k.endswith(("_l", "_r"))}
             if blink:
                 for k in ("eyes_l", "eyes_r"):
-                    x[k] = min(x[k], x[k] * (1 - blink[f]))
+                    x[k] *= 1 - blink[f]
+            x |= both_sides({k: value(tr, sec) for k, tr in act["face"].items()})
+            x |= {k: v for k, v in last.items() if k in x}
             one["face"] = {k: round(min(limits(k)[1], max(limits(k)[0], v)), 4) for k, v in x.items()}
         bend = {k: turns[k][f // u["hold"] * u["hold"]] for k in turns}
         for k, tr in act.get("bend", {}).items():
             bend[k] = bend.get(k, 0) + value(tr, sec)
+        bend |= {k[5:]: v for k, v in last.items() if k.startswith("bend ")}
         if bend or joints:
             one["bend"] = {k: round(v, 3) for k, v in bend.items()}
         out.append(one)
@@ -398,7 +410,7 @@ def plan(u, joints, table_rows, turns, fps, frames, mouth=None, blink=None):
 
 
 def write_plan(path, rows, fps):
-    """What was done, as a table: change numbers and push it back as face: {acting: <file>}."""
+    """What was done, as a table: change numbers and push it back as acting: <file>."""
     heads = [*rows[0].get("face", {})]
     bends = [*rows[0].get("bend", {})]
     with open(path, "w", encoding="utf-8", newline="") as f:
@@ -421,14 +433,25 @@ def turned(p, at, deg):
     return np.stack([at[0] + c * x - s * y, at[1] + s * x + c * y], -1)
 
 
-def carried(joints, name, angles, k=1.0):
-    """3x3: where the end of a joint takes what is fixed to it, in the drawing's pixels (times k)."""
+def share(j, x, y, k=1.0):
+    """How much of a joint's turn the places x, y take: none before it, all of it past its bend."""
+    import numpy as np
+
+    (ax, ay), (bx, by), width = (j["at"][0] * k, j["at"][1] * k), (j["to"][0] * k, j["to"][1] * k), j["width"] * k
+    long, r = math.hypot(bx - ax, by - ay), max(1.0, j["soft"] * width)
+    t = np.clip((((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / long + r) / (2 * r), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def carried(joints, name, angles, k, point):
+    """3x3: where a joint takes what is fixed to it at a place, in the drawing's pixels (times k)."""
     import numpy as np
 
     m = np.eye(3)
     while name is not None:
         j = joints[name]
-        a, (x, y) = math.radians(angles.get(name, 0)), (j["at"][0] * k, j["at"][1] * k)
+        a = math.radians(angles.get(name, 0) * float(share(j, *point, k)))
+        x, y = j["at"][0] * k, j["at"][1] * k
         c, s = math.cos(a), math.sin(a)
         m = np.array([[c, -s, x - c * x + s * y], [s, c, y - s * x - c * y], [0, 0, 1]]) @ m
         name = j["of"]
@@ -455,15 +478,13 @@ class Bender:
             cv2.fillPoly(m, [np.int32(np.round(np.array(corners) * k))], 1)
             return m > 0
 
-        self.ramp, near, core, strip, ahead, within = {}, {}, {}, {}, {}, {}
+        near, core, strip, ahead, within = {}, {}, {}, {}, {}
         for n, j in self.joints.items():
             (ax, ay), (bx, by) = j["at"], j["to"]
             long = math.hypot(bx - ax, by - ay)
             dx, dy = (bx - ax) / long, (by - ay) / long
             along, off = (x - ax) * dx + (y - ay) * dy, np.abs((y - ay) * dx - (x - ax) * dy)
             r = max(1.0, j["soft"] * j["width"])
-            t = np.clip((along + r) / (2 * r), 0, 1)
-            self.ramp[n] = t * t * (3 - 2 * t)
             if "area" in j:
                 mine = inside(j["area"])
             else:  # a strip with a round end
@@ -522,20 +543,25 @@ class Bender:
         top = [n for n, j in self.joints.items() if j["of"] is None]
         mask = without(full, joints)
         self.shape = (h, w)
-        self.cuts = {None: (soft(mask), hidden(mask, top))}  # what of the drawing is whose
+        # what of the drawing is whose: (its left and top, its share of each pixel, what is under that)
+        self.cuts = {None: (0, 0, soft(mask), hidden(mask, top))}
         self.under = [n for n, j in self.joints.items() if j["under"]]
         self.over = [n for n, j in self.joints.items() if not j["under"]]
-        self.spots = {}
+        self.spots, self.turns = {}, {}
         for n in joints:
             mask = without(near[n], kids[n])
             if not (mask & (pic[..., 3] > 0)).any():
                 fail(f"joints.{n}: nothing is drawn along it")
             wide = cv2.dilate(mask.astype(np.uint8), np.ones((7, 7), np.uint8)) > 0
-            self.cuts[n] = (soft(mask), hidden(mask, [x for x, j in self.joints.items() if j["of"] == n]))
-            if self.cuts[n][1] is not None:
-                wide |= self.cuts[n][1][..., 3] > 0
+            under = hidden(mask, [x for x, j in self.joints.items() if j["of"] == n])
+            if under is not None:
+                wide |= under[..., 3] > 0
             ys, xs = np.nonzero(wide)
-            self.spots[n] = (xs, ys)
+            box = slice(ys.min(), ys.max() + 1), slice(xs.min(), xs.max() + 1)
+            self.cuts[n] = (int(xs.min()), int(ys.min()), soft(mask)[box].copy(),
+                            None if under is None else under[box].copy())  # fmt: skip
+            self.spots[n] = (xs.astype(np.float32), ys.astype(np.float32))
+            self.turns[n] = {m: share(self.joints[m], *self.spots[n]) for m in self.line(n)}
         self.layers = {n: self.layer(n, pic) for n in self.cuts}
         reach = max(math.dist(j["at"], j["to"]) + j["width"] for j in self.joints.values())
         chain = max(sum(math.dist(self.joints[a]["at"], self.joints[a]["to"]) for a in self.line(n)) for n in joints)
@@ -547,8 +573,8 @@ class Bender:
             name = self.joints[name]["of"]
 
     def layer(self, name, pic):
-        mask, under = self.cuts[name]
-        own = pic * mask
+        x, y, mask, under = self.cuts[name]
+        own = pic[y : y + mask.shape[0], x : x + mask.shape[1]] * mask
         return own if under is None else own + under * (1 - own[..., 3:])
 
     def draw(self, angles, pic=None):
@@ -569,10 +595,10 @@ class Bender:
 
         def limb(name):
             pic, (xs, ys) = layers[name], self.spots[name]
-            p = np.stack([xs, ys], -1).astype(np.float32)
+            p = np.stack([xs, ys], -1)
             for n in self.line(name):
                 if angles.get(n):
-                    p = turned(p, self.joints[n]["at"], angles[n] * self.ramp[n][ys, xs])
+                    p = turned(p, self.joints[n]["at"], angles[n] * self.turns[name][n])
             p += pad
             x0, y0 = np.floor(p.min(0)).astype(int) - 2
             x1, y1 = np.ceil(p.max(0)).astype(int) + 3
@@ -602,7 +628,8 @@ class Bender:
                 some[gap] = near[gap]
             good = some[..., 0] > 1e-4
             at = np.where(good[..., None], some[..., 1:] / np.maximum(some[..., :1], 1e-4), -10).astype(np.float32)
-            lay(cv2.remap(pic, at[..., 0], at[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT,
+            left, top = self.cuts[name][:2]
+            lay(cv2.remap(pic, at[..., 0] - left, at[..., 1] - top, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT,
                           borderValue=(0, 0, 0, 0)), y0, x0)  # fmt: skip
 
         for n in self.under:

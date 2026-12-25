@@ -283,7 +283,7 @@ shot, and each part as a file (`cels/`, transparent `layers/`, `.psd`, `.cube`, 
 run it again: only the shots that use it are made again; `anime.json` lists every part. A shot with `sound: voice.wav` moves the
 mouth by its loudness, or by the words (`talk: words`), and blinks (`talk`, `blink`). One drawing
 bends at its `joints` (`bend`, or `motion: x.bvh`) and changes its `face` (12 moods, or brows, eyes, mouth, gaze, blush, tears,
-sweat one by one, over time); every number is in `acting/*.csv` to edit and push back. What is not drawn needs a new drawing.
+sweat one by one, over time); every number is in `acting/<shot>/<layer>.csv` to edit and push back. What is not drawn needs a new drawing.
 `prod ai brief|storyboard|shotlist <project>` are pre-production (offline language model on the GPU, or a pushed
 `shots.csv` on the CPU): a creative brief and prod plan from `brief.txt`, storyboard pages and a shoot-day call
 sheet from `script.txt`; `prod ai optimize|variants|abtest|brandcheck|a11y|roi <project>` check and follow up
