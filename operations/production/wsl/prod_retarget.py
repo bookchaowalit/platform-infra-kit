@@ -497,7 +497,8 @@ def hips_rest(source, hips):
 
 def retarget(source, target, times):
     """What each target bone is turned by from its rest, in the world: ([time, bone, 3, 3], where
-    the hips go from their rest [time, 3], {role: target bone name}). source: read_bvh's; target:
+    the hips go from their rest [time, 3], {role: target bone name}, the
+    fingers that turn too). source: read_bvh's; target:
     bones like its; times in seconds."""
     sg, sf = roles(source["bones"])
     tg, tf = roles(target)
@@ -585,4 +586,6 @@ def retarget(source, target, times):
             else:
                 out[n, i] = out[n, p] if p is not None else np.eye(3)
         move[n] = yaw @ (root[a] * (1 - k) + root[b] * k - start - rest) * size
-    return out, move, {r: target[i]["name"] for i, r in role_of.items()}
+    names = {r: target[i]["name"] for i, r in role_of.items()}
+    names |= {r: target[i]["name"] for r, i in t_fingers.items() if i in finger}
+    return out, move, names

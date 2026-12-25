@@ -251,7 +251,9 @@ class RetargetTest(unittest.TestCase):
                     b[end] = spin @ v
             got = rt.fingers(target)
             self.assertEqual(len(got), 18, target[17]["name"])
-            out, _move, _names = rt.retarget(source, target, [0])
+            out, _move, names = rt.retarget(source, target, [0])
+            # who sets the keys knows the fingers by these names
+            self.assertEqual({r: names.get(r) for r in got}, {r: target[i]["name"] for r, i in got.items()})  # fmt: skip
             for k, bend in ((1, 0.5), (2, 1.2), (3, 1.5)):
                 i = got[f"l_index{k}"]
                 way = rt.unit(out[0, i] @ (target[i]["tail"] - target[i]["head"]))
@@ -263,7 +265,8 @@ class RetargetTest(unittest.TestCase):
 
     def test_fingers_follow_the_hand_when_the_motion_has_none(self):
         target = self.with_fingers(lambda s, n, k: f"{s}Hand{n}{k}")
-        out, _move, _names = rt.retarget(self.source, target, [1 / 30])
+        out, _move, names = rt.retarget(self.source, target, [1 / 30])
+        self.assertFalse([r for r in names if r[-1].isdigit()])
         for i in range(17, 26):
             self.assertLess(np.abs(out[0, i] - out[0, 7]).max(), 1e-9)
 

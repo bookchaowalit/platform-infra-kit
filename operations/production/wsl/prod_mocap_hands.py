@@ -153,8 +153,9 @@ def fits(got, p, s, size):
     return away[s] < 0.4 * size and 0.02 * size < span < 0.4 * size
 
 
-def follow_hands(frames, people, palm, hand):
+def follow_hands(frames, people, palm, hand, here=None):
     """The hands on every frame. people: [f, 33, 4] of each person in the frames' own pixels.
+    here: [f] of each person, where that person is in sight (the points between are made up).
     For each person (points [f, 2, 21, 2], metres [f, 2, 21, 3], seen [f, 2])."""
     n = len(people[0])
     out = [
@@ -167,6 +168,8 @@ def follow_hands(frames, people, palm, hand):
             break
         found = {}
         for who, flat in enumerate(people):
+            if here is not None and not here[who][f]:
+                continue
             p = flat[f]
             size = body_size(p)
             for s in (0, 1):
@@ -359,10 +362,11 @@ def share(seen, fps, gap=0.4, soft=0.3):
                 and (inside or (value and b - a < n))
             ):
                 on[a:b] = not value
-    far = np.full(n, float(n))
-    off = np.flatnonzero(~on)
-    if len(off):
-        far = np.abs(np.arange(n)[:, None] - off[None]).min(1)
+    # how many frames to the nearest one without the hand
+    i = np.arange(n)
+    before = np.maximum.accumulate(np.where(on, -n, i))
+    after = np.minimum.accumulate(np.where(on, 2 * n, i)[::-1])[::-1]
+    far = np.minimum(i - before, after - i)
     x = np.clip(far / max(1.0, soft * fps), 0, 1)
     return x * x * (3 - 2 * x)
 
@@ -401,12 +405,18 @@ def add_hands(bones, turns, got, fps, seconds, smooth, fill):
             k = use[:, s, None, None]
             arrows = found * k + rest * (1 - k)
             twist = np.zeros(n)
-            for f in np.flatnonzero(use[:, s]):
-                out[f, hand] = soft_blend(out[f, hand], palm[f], use[f, s])
-                twist[f] = roll(out[f, fore], out[f, hand], sign) * use[f, s]
+            on = np.r_[0, (use[:, s] > 0).astype(int), 0]
+            for a, b in np.flatnonzero(np.diff(on)).reshape(-1, 2):
+                # each time the hand is there by itself: what came before says nothing about it
+                way = np.unwrap(
+                    [roll(out[f, fore], palm[f], sign) for f in range(a, b)]
+                )
+                way -= 2 * math.pi * np.round(np.median(way) / (2 * math.pi))
+                twist[a:b] = np.clip(way, -math.pi / 2, math.pi / 2) * use[a:b, s]
+                for f in range(a, b):
+                    out[f, hand] = soft_blend(out[f, hand], palm[f], use[f, s])
             # half of the palm's roll is the forearm's: a wrist alone would wring the skin
-            twist = np.unwrap(twist)
-            twist = smooth(np.clip(twist, -math.pi / 2, math.pi / 2) / 2, fps, seconds)
+            twist = smooth(twist / 2, fps, seconds)
             for f in range(n):
                 along = out[f, fore] @ np.array([1.0, 0, 0])
                 out[f, fore] = rt.axis_turn(along, twist[f]) @ out[f, fore]

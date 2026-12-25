@@ -170,10 +170,32 @@ def head_square(p):
     return (ears + nose) / 2, side
 
 
-def read_faces(frames, people, count, task, window):
+def one_each(faces, people, here):
+    """A face is one person's: none for who is not in sight on a frame, and where two were given
+    the same one it stays with the head it is nearer to. Changes `found` in faces."""
+    for (_v, found, _w, _p), ok in zip(faces, here):
+        found &= ok[: len(found)]
+    on = np.array([found for _v, found, _w, _p in faces])
+    for f in np.flatnonzero(on.sum(0) > 1):
+        at, far = {}, {}
+        for who in np.flatnonzero(on[:, f]):
+            _v, _f, where, points = faces[who]
+            at[who] = points[f] * where[f, 2] + where[f, :2]
+            head = head_square(people[who][f])[0]
+            far[who] = np.linalg.norm(at[who].mean(0) - head)
+        kept = []
+        for who in sorted(far, key=far.get):
+            span = np.ptp(at[who], 0).max()
+            if any(np.linalg.norm(at[who] - at[k], axis=1).mean() < 0.4 * span for k in kept):  # fmt: skip
+                faces[who][1][f] = False
+            else:
+                kept.append(who)
+
+
+def read_faces(frames, people, count, task, window, here=None):
     """The values of each person's face: [(values [f, 51], found [f], where [f, 3] (left, top,
     side in the frame), points [f, 478, 2])]. people: [f, 33, 4] each in the frames' own pixels,
-    or nothing for one face anywhere in the picture."""
+    or nothing for one face anywhere in the picture. here: [f] of each, where that person is in sight."""
     if not PYTHON.exists():
         raise SystemExit("FACE=1: litert-venv is missing: run ai-setup")
     many = len(people or [0])
@@ -219,7 +241,9 @@ def read_faces(frames, people, count, task, window):
     out = []
     for who in range(many):
         mine = slice(who, n * many, many)
-        out.append((values[mine], found[mine], where[:n, who], points[mine]))
+        out.append((values[mine], found[mine].copy(), where[:n, who], points[mine]))
+    if here is not None:
+        one_each(out, people, here)
     return out
 
 

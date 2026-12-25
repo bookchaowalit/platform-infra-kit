@@ -89,7 +89,10 @@ def move(rig, motion, frames, fps):
             if x == carrier:
                 p.location = Vector(rest.T @ (into @ go[f]))
                 p.keyframe_insert("location", frame=f + 1)
-    print("motion:", ", ".join(f"{r}={n}" for r, n in names.items()), flush=True)
+    fingers = sum(r[-1].isdigit() for r in names)
+    said = [f"{r}={n}" for r, n in names.items() if not r[-1].isdigit()]
+    said += [f"{fingers} finger bones"] * (fingers > 0)
+    print("motion:", ", ".join(said), flush=True)
 
 
 def keyed(bones, names):

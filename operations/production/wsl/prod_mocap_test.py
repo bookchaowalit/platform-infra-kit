@@ -2,11 +2,14 @@
 
 The points of a made-up person in known poses go in; no model and no video is needed."""
 
+import itertools
 import math
 import pathlib
 import sys
 import tempfile
+import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 try:
@@ -206,6 +209,59 @@ class PeopleTest(unittest.TestCase):
         self.assertEqual(pm.best_pairs(np.array([[3.0]]), 1.8), [])
         self.assertEqual(pm.best_pairs(np.zeros((2, 0)), 1.8), [])
 
+    def test_pairs_are_the_best_there_are_and_quick(self):
+        dice = np.random.default_rng(4)
+        for _ in range(150):
+            r, c = dice.integers(1, 5, 2)
+            cost = dice.uniform(0, 3, (r, c))
+            cost[dice.random((r, c)) < 0.3] = np.inf
+            least = np.inf
+            for way in itertools.product(
+                range(-1, c), repeat=int(r)
+            ):  # every way there is
+                used = [x for x in way if x >= 0]
+                if len(set(used)) == len(used):
+                    least = min(least, sum(1.8 if x < 0 else cost[i, x] for i, x in enumerate(way)))  # fmt: skip
+            got = pm.best_pairs(cost, 1.8)
+            self.assertEqual(len({x for _i, x in got}), len(got))
+            total = sum(cost[p] for p in got) + 1.8 * (r - len(got))
+            self.assertAlmostEqual(total, least, places=9)
+        start = time.perf_counter()
+        self.assertEqual(len(pm.best_pairs(dice.uniform(0, 1, (60, 60)), 1.8)), 60)
+        self.assertLess(time.perf_counter() - start, 1)
+
+    def follow_whip(self, moving):
+        """Two dressed alike who stand still, 300 px apart, while the camera whips by 300 px at
+        once: who is found where, from follow_people without its models."""
+        shift = [0] * 12 + [300] * 12
+        path = [np.array([[1, 0, s], [0, 1, 0.0]]) for s in shift]
+        spots = np.array([[500.0, 300], [800.0, 300]])
+
+        def pose(_net, f, circle):
+            there = spots - [shift[f], 0]
+            far = np.linalg.norm(there - circle[0], axis=1)
+            who = int(np.argmin(far))
+            if far[who] > 60:
+                return None
+            p = np.zeros((35, 4))
+            p[:, :2] = there[who] + np.arange(35)[:, None] % 7 * 5
+            p[[23, 24, 33], :2] = there[who]
+            p[34, :2] = there[who] - [0, 100]
+            return p, np.full((35, 3), who), 1.0
+
+        def boxes(_net, f):
+            there = spots - [shift[f], 0]
+            return np.concatenate([there - [40, 100], there + [40, 100]], 1)
+
+        camera = mock.Mock(step=lambda f, _boxes: path[f]) if moving else None
+        with mock.patch.multiple(pm, model=lambda _w: None, find_pose=pose, find_people=boxes, clothes=lambda *_a: RED):  # fmt: skip
+            got = pm.follow_people(range(24), 2, 24, camera)
+        return [set(world[ok][:, 0, 0]) for _flat, world, ok in got]
+
+    def test_who_is_who_is_told_on_the_still_background(self):
+        self.assertEqual(self.follow_whip(True), [{0.0}, {1.0}])
+        self.assertNotEqual(self.follow_whip(False), [{0.0}, {1.0}])  # as it was
+
     def test_all_on_one_floor(self):
         """Two people 2 m apart, the second twice as far away."""
         flat, p, at = [], [], []
@@ -281,6 +337,52 @@ class HandTest(unittest.TestCase):
                     self.assertAlmostEqual(finger[k] @ [0, sign, 0], want[k], delta=0.03)  # fmt: skip
             for k in range(3):
                 self.assertAlmostEqual(np.linalg.norm(got[0, k]), 0.3, delta=0.03)
+
+    def test_how_much_a_hand_is_used_is_quick_to_tell(self):
+        dice = np.random.default_rng(2)
+        on = np.repeat(dice.random(40) < 0.6, 12)
+        off = np.flatnonzero(~on)
+        far = np.abs(np.arange(len(on))[:, None] - off[None]).min(1)
+        x = np.clip(far / 6, 0, 1)
+        self.assertTrue(np.allclose(hd.share(on, 20, gap=0), x * x * (3 - 2 * x)))
+        self.assertTrue((hd.share(np.ones(9, bool), 24) == 1).all())
+        long = np.ones(200000, bool)  # n x n of these would be 40 billion
+        long[1000:2000] = False
+        self.assertEqual(hd.share(long, 60)[1500], 0)
+
+    def test_the_forearm_is_let_go_with_the_hand(self):
+        """A palm rolled past half a round, then gone: nothing of it stays."""
+        flat, world = seen(np.array([person(1.0)] * 96))
+        p = pm.true_lengths(flat, pm.up_right(world), 24)
+        bones = pm.skeleton(p)
+        turns = pm.solve(p, bones)
+        names = [b["name"] for b in bones]
+        fore = turns[:, names.index("LeftForeArm")]
+        points = np.zeros((96, 2, 21, 3))
+        for f in range(96):
+            roll = rt.axis_turn(np.array([1.0, 0, 0]), math.radians(100 + 4 * min(f, 45)))  # fmt: skip
+            points[f, 0] = as_model(hand((0.2, 0.2, 0.2), palm=fore[f] @ roll)) * 0.09
+        there = np.zeros((96, 2), bool)
+        there[5:45, 0] = there[70:85, 0] = True
+        _more, out, use = hd.add_hands(bones, turns, (None, points, there), 24, 0.2, pm.smooth, pm.fill)  # fmt: skip
+        i = names.index("LeftForeArm")
+        rolled = [abs(hd.roll(turns[f, i], out[f, i], 1)) for f in range(96)]
+        self.assertAlmostEqual(max(rolled[15:35]), math.pi / 4, delta=0.02)
+        self.assertEqual(use[52:66, 0].max(), 0)
+        self.assertLess(max(rolled[52:66]), 1e-6)
+        self.assertLess(max(rolled[90:]), 1e-6)
+        self.assertLess(np.abs(np.diff(rolled)).max(), 0.25)
+
+    def test_no_hands_for_who_is_not_in_sight(self):
+        flat = np.zeros((4, 33, 4))
+        flat[..., 3] = 1
+        flat[:, 11:13, 1], flat[:, 23:25, 1] = 100, 200
+        got = (np.arange(42.0).reshape(21, 2), np.ones((21, 3)), 1.0, 0.0)
+        here = [np.array([True, False, False, True])]
+        with mock.patch.multiple(hd, look_for=lambda *_a: got, hand_points=lambda *_a: got, fits=lambda *_a: True,
+                                 drop_twice=lambda *_a: None):  # fmt: skip
+            out = hd.follow_hands(range(4), [flat], None, None, here)
+        self.assertEqual(out[0][2][:, 0].tolist(), here[0].tolist())
 
     def test_a_hand_that_comes_and_goes_does_not_jump(self):
         flat, world = seen(np.array([person(1.0)] * 72))
@@ -364,6 +466,54 @@ class PartsTest(unittest.TestCase):
         _turns, half = pm.tune(self.bones, self.turns, self.at, None, {"travel": 0.5})
         self.assertAlmostEqual(np.ptp(half[:, 0]), np.ptp(self.at[:, 0]) / 2, delta=1e-6)  # fmt: skip
 
+    def test_a_spin_goes_on_through_a_whole_round(self):
+        y, z = np.eye(3)[1:]
+        for steps in (24, 23):  # right on the round, and just past it
+            angles = np.arange(3 * steps) * 2 * math.pi / steps
+            v = pm.arrows([rt.axis_turn(z, a) for a in angles])
+            self.assertLess(np.abs(v - angles[:, None] * z).max(), 1e-6)
+        wobble = [rt.axis_turn(y, 0.08 * math.sin(3 * a)) @ rt.axis_turn(z, a) for a in angles]  # fmt: skip
+        for much in (0.5, 1.5):
+            turns = np.array(wobble)[:, None] @ self.turns[:1]
+            at = np.tile(self.at[:1], (len(turns), 1))
+            out, _at = pm.tune(self.bones, turns, at, None, {"hips": much})
+            step = [np.linalg.norm(hd.turn_vector(a.T @ b)) for a, b in itertools.pairwise(out[:, 0])]  # fmt: skip
+            self.assertAlmostEqual(np.mean(step), much * angles[1], delta=0.03)
+            self.assertLess(max(step), much * angles[1] + 0.15)  # it never snaps back
+
+    def test_raw_is_taken_before_the_tuned_one_of_its_own_kind(self):
+        def left(*names):
+            return [f.name for f in pm.as_found([pathlib.Path(n) for n in names])]
+
+        self.assertEqual(left("clip.bvh", "clip_raw_face.csv"), ["clip.bvh", "clip_raw_face.csv"])  # fmt: skip
+        self.assertEqual(left("clip_face.csv", "clip_raw.bvh"), ["clip_face.csv", "clip_raw.bvh"])  # fmt: skip
+        self.assertEqual(
+            left("clip.bvh", "clip_face.csv", "clip_raw.bvh", "clip_raw_face.csv"),
+            ["clip_raw.bvh", "clip_raw_face.csv"],
+        )
+
+    def test_two_files_that_would_write_one_name(self):
+        o = {"people": 1, "face": False, "parts": {"arms"}, "gain": {}}
+
+        def check(*names, **more):
+            pm.check_names([pathlib.Path(n) for n in names], {**o, **more})
+
+        with self.assertRaises(SystemExit) as e:
+            check("take.mp4", "take_raw.mp4")
+        self.assertIn("take_raw.bvh", str(e.exception))
+        check("take.mp4", "take_raw.mp4", parts=None)  # nothing raw is written then
+        check("take.mp4", "take_p1.mp4", people=2)
+        check("clip_raw.bvh", "clip_raw_face.csv")
+        with tempfile.TemporaryDirectory() as d:  # and before any work
+            src, out = pathlib.Path(d, "in"), pathlib.Path(d, "out")
+            src.mkdir()
+            for n in ("take.mp4", "take_raw.mp4"):
+                (src / n).write_bytes(b"")
+            with mock.patch.dict("os.environ", {"PARTS": "arms"}), mock.patch.object(pm, "one") as one, self.assertRaises(SystemExit):  # fmt: skip
+                pm.mocap(src, out)
+            one.assert_not_called()
+            self.assertFalse(out.exists())
+
     def test_what_is_written_wrong_is_named(self):
         self.assertEqual(pm.read_parts(" Arms, head "), {"arms", "head"})
         self.assertIsNone(pm.read_parts(""))
@@ -385,6 +535,25 @@ class PartsTest(unittest.TestCase):
 
 @unittest.skipUnless(HAVE, "numpy is not installed")
 class FaceTest(unittest.TestCase):
+    def test_a_face_is_one_persons(self):
+        """Frame 0: both crops took the face of the second one; 1: each its own; 2: the first is
+        not in sight."""
+        body_ = np.array([seen(np.array([person(at=(x, 0, 0))] * 3))[0] for x in (0, 0.15)])  # fmt: skip
+        shape = np.random.default_rng(3).uniform(-1, 1, (478, 2))
+        faces = []
+        for who in (0, 1):
+            where = np.zeros((3, 3))
+            points = np.zeros((3, 478, 2))
+            for f in range(3):
+                middle, side = fc.head_square(body_[who][f])
+                where[f] = (*(middle - side / 2), side)
+                own = body_[1 if f != 1 else who][f, 0, :2]
+                points[f] = (own + 25 * shape - where[f, :2]) / side
+            faces.append((np.zeros((3, 51)), np.ones(3, bool), where, points))
+        fc.one_each(faces, body_, [np.array([True, True, False]), np.ones(3, bool)])
+        self.assertEqual(faces[0][1].tolist(), [False, True, False])
+        self.assertEqual(faces[1][1].tolist(), [True, True, True])
+
     def test_the_file_others_read(self):
         names = [*fc.NAMES]
         self.assertEqual(len(set(names)), 52)
