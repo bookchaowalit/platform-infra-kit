@@ -60,10 +60,14 @@ class Board:
             return rows
         if path.endswith("/projects"):
             return [{"name": "demo", "id": "p1"}]
+        if path.endswith("/work-products") and method == "GET":
+            return []
         if method == "GET":
             self.before_read(self.cards[path.split("/")[-1]])
             return copy.deepcopy(self.cards[path.split("/")[-1]])
         self.writes.append((method, body))
+        if path.endswith("/work-products"):
+            return body
         if body["status"] == "blocked" and not body.get("unblockDescriptor"):
             raise t.SyncError("422 blocked")
         if body["status"] == "in_progress" and not body.get("assigneeUserId"):
@@ -151,6 +155,52 @@ class SyncTest(unittest.TestCase):
             with self.subTest(more):
                 board = Board(card(1, **more))
                 self.assertEqual(run(board, task(1, "done"))["counts"], {reason: 1})
+                self.assertEqual(board.writes, [])
+
+    def test_links_go_on_free_cards_only_also_when_the_status_is_right(self):
+        url = "https://github.com/bookchaowalit/demo/pull/7"
+        for more, wrote in (
+            ({}, 1),
+            ({"assigneeAgentId": "a"}, 0),
+            ({"executionRunId": "r"}, 0),
+            ({"blocks": [{"id": "x"}]}, 0),
+        ):
+            with self.subTest(more):
+                board = Board(card(1, **more))
+                result = run(
+                    board,
+                    task(1, external_url=url),
+                    exclude=re.compile("secretco"),
+                    runs=None,  # the run records could not be read: pull requests go on
+                    pr=lambda url: "merged",
+                )
+                self.assertEqual(result["counts"], {"right": 1})
+                self.assertEqual(len(board.writes), wrote)
+                self.assertIn("could not be read", result["links"]["problem"])
+
+    def test_a_new_card_gets_its_links_in_the_same_run(self):
+        url = "https://github.com/bookchaowalit/demo/pull/7"
+        board = Board(card(1))
+        words = {"exclude": re.compile("secretco"), "pr": lambda url: "merged"}
+        out = run(board, task(1), new=[task(2, external_url=url)], **words)
+        self.assertEqual((out["counts"]["added"], out["links"]["written"]), (1, 1))
+
+    def test_no_links_on_a_private_task_or_from_an_older_answer(self):
+        url = "https://github.com/bookchaowalit/demo/pull/7"
+        newer = {"empire-task": "1", "empire-task-uuid": UID % 1, "empire-version": "9"}
+        for more, labels, pattern in (
+            ({"description": "for Secretco"}, None, "secretco"),
+            ({}, None, None),
+            ({}, newer, "secretco"),
+        ):
+            with self.subTest(more=more, pattern=pattern):
+                board = Board(card(1, **({"kvLabels": labels} if labels else {})))
+                run(
+                    board,
+                    task(1, external_url=url, **more),
+                    exclude=re.compile(pattern, re.IGNORECASE) if pattern else None,
+                    pr=lambda url: "merged",
+                )
                 self.assertEqual(board.writes, [])
 
     def test_a_long_text_is_read_in_full(self):

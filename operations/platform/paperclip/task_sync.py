@@ -15,6 +15,9 @@ the answer is checked after it. If somebody assigned the card in between, the ru
 Paperclip has two rules of its own (tried on the installed version): "in progress" needs a holder, so the owner of the
 key holds those cards (label empire-held=sync, given back later); "blocked" needs to say who unblocks it: the board.
 
+Each card also gets, as Paperclip's own work products, the task's pull request and the Claude session of its newest agent
+run (task_links.py), so that the board leads to the proof.
+
 Environment: PAPERCLIP_SYNC_KEY, EMPIRE_AUTOMATION_TOKEN_CLAUDE_TASK_READER; PAPERCLIP_PORT (3100).
 New tasks get a card only when PAPERCLIP_SYNC_EXCLUDE is set: a pattern of words that must never be copied.
 """
@@ -35,6 +38,7 @@ from urllib.parse import urlencode
 from urllib.request import HTTPSHandler, ProxyHandler, Request, build_opener
 from uuid import NAMESPACE_URL, uuid5
 
+import task_links
 from import_tasks import COMPANY, priority
 from task_projection import (
     ASSIGNMENT_FIELDS,
@@ -265,7 +269,9 @@ def card_for(task, projects, me, now):
     return body
 
 
-def sync(call, lookup, listing, me, exclude, apply, limit=MAX_CHANGES):
+def sync(
+    call, lookup, listing, me, exclude, apply, limit=MAX_CHANGES, runs=None, pr=None
+):
     counts, changed, skipped = Counter(), [], []
     by_number, titles = {}, set()
     for card in all_cards(call):
@@ -284,6 +290,17 @@ def sync(call, lookup, listing, me, exclude, apply, limit=MAX_CHANGES):
     def skip(number, reason):
         counts[reason] += 1
         skipped.append({"task": number, "reason": reason})
+
+    def private(task):
+        """Words that must stay out of Paperclip; without the pattern nothing is known to be free of them."""
+        if exclude is None or not isinstance(task.get("tags"), list):
+            return True
+        # a field the answer left out stops the run (KeyError): it may be the one with the word
+        words = json.dumps(
+            [task[k] for k in ("title", "description", "project", "tags")],
+            ensure_ascii=False,
+        )
+        return bool(PRIVATE_TAGS.intersection(task["tags"]) or exclude.search(words))
 
     plan = []
     for number in numbers:
@@ -312,11 +329,7 @@ def sync(call, lookup, listing, me, exclude, apply, limit=MAX_CHANGES):
         for task in listing():
             if task["number"] in by_number:
                 continue
-            words = json.dumps(
-                [task[k] for k in ("title", "description", "project", "tags")],
-                ensure_ascii=False,
-            )
-            if PRIVATE_TAGS.intersection(task["tags"]) or exclude.search(words):
+            if private(task):
                 skip(task["number"], "excluded")
             elif task["title"] in titles:
                 skip(task["number"], "same_title_as_a_card")
@@ -353,7 +366,7 @@ def sync(call, lookup, listing, me, exclude, apply, limit=MAX_CHANGES):
             }
         )
 
-    projects = {}
+    projects, made_now = {}, []
     if fresh:
         rows = call("GET", f"/companies/{COMPANY}/projects")
         rows = rows if isinstance(rows, list) else rows["projects"]
@@ -365,6 +378,7 @@ def sync(call, lookup, listing, me, exclude, apply, limit=MAX_CHANGES):
             made = call("POST", f"/companies/{COMPANY}/issues", body)
             check(made, body)
             identifier = made.get("identifier")
+            made_now.append((task, made["id"]))
         counts["added" if apply else "to_add"] += 1
         changed.append(
             {
@@ -374,6 +388,34 @@ def sync(call, lookup, listing, me, exclude, apply, limit=MAX_CHANGES):
                 "to": body["status"],
             }
         )
+    links = None
+    if pr is not None:
+        # only cards that are this task's own: never a private task, never a card somebody works on in Paperclip
+        left = {row["task"] for row in skipped}
+        rows = [
+            (tasks[n], by_number[n][0]["id"])
+            for n in numbers
+            if n in tasks and n not in left and not private(tasks[n])
+        ]
+
+        def ours(task, card_id):
+            """Read again right before its links: a card with the right status was not asked who holds it."""
+            card = call("GET", f"/issues/{card_id}")
+            return (
+                number_of(card) == task["number"]
+                and change_for(card, task, me, datetime.now(UTC))[1] is None
+                and free(card, me)
+                and int((card.get("kvLabels") or {}).get("empire-version", "0"))
+                <= task["version"]
+                and not (card.get("parentId") or card.get("blocks"))
+            )
+
+        rows += made_now
+        turn = int(datetime.now(UTC).timestamp() // 600)
+        links = task_links.sync_links(
+            call, rows, runs, pr, apply, ours, turn, exclude, limit
+        )
+
     return {
         "at": iso(datetime.now(UTC).replace(microsecond=0)),
         "applied": apply,
@@ -381,6 +423,7 @@ def sync(call, lookup, listing, me, exclude, apply, limit=MAX_CHANGES):
         "counts": dict(counts),
         "changed": changed,
         "skipped": skipped,
+        **({"links": links} if links is not None else {}),
     }
 
 
@@ -448,11 +491,15 @@ def main():
             re.compile(pattern, re.IGNORECASE) if pattern else None,
             args.apply,
             args.limit,
+            task_links.read_runs(),
+            task_links.pull_request,
         )
         print(json.dumps(result, ensure_ascii=False))
         if args.apply:
             with owner_file(STATE / "last.json") as out:
                 json.dump(result, out, ensure_ascii=False)
+        if result["links"]["problem"]:
+            raise SyncError(result["links"]["problem"])
 
 
 if __name__ == "__main__":
