@@ -2,14 +2,18 @@
 
 The points of a made-up person in known poses go in; no model and no video is needed."""
 
+import math
 import pathlib
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 try:
     import numpy as np
     import prod_mocap as pm
+    import prod_mocap_face as fc
+    import prod_mocap_hands as hd
     import prod_retarget as rt
 
     HAVE = True
@@ -143,6 +147,268 @@ class StreamTest(unittest.TestCase):
         self.assertIs(pm.picture_stream([cover, side, main]), main)
         self.assertIs(pm.picture_stream([cover, side]), side)
         self.assertIs(pm.picture_stream([side]), side)
+
+
+RED, BLUE = (np.eye(128)[3], np.eye(128)[90]) if HAVE else (None, None)
+
+
+@unittest.skipUnless(HAVE, "numpy is not installed")
+class PeopleTest(unittest.TestCase):
+    def follow(self, ways, looks, hidden=()):
+        """The places given out for people who walk `ways` [person, frame, 2]; hidden: frames
+        where only the last one is seen."""
+        crowd = pm.Crowd(24)
+        for f in range(len(ways[0])):
+            seen = []
+            for who, way in enumerate(ways):
+                if f in hidden and who < len(ways) - 1:
+                    continue
+                seen.append({"at": np.array(way[f], float), "size": 200.0, "look": looks[who], "p": None, "who": who})  # fmt: skip
+            crowd.step(f, seen[::-1] if f % 2 else seen)  # in any order
+        return crowd.main(4)
+
+    def test_who_is_who_through_a_crossing(self):
+        n = 72
+        x = np.linspace(100, 1000, n)
+        ways = [np.stack([x, 0 * x + 300], 1), np.stack([x[::-1], 0 * x + 310], 1)]
+        gone = range(32, 41)  # one hides the other
+        for looks in ((RED, BLUE), (RED, RED)):  # dressed alike: by their way alone
+            got = self.follow(ways, looks, gone)
+            self.assertEqual(len(got), 2)
+            for who, w in enumerate(got):  # from left to right
+                self.assertEqual({s["who"] for s in w["rows"].values()}, {who})
+                self.assertGreaterEqual(len(w["rows"]), n - len(gone))
+
+    def test_who_turns_back_is_told_by_the_clothes(self):
+        x = np.r_[np.linspace(100, 540, 36), np.linspace(540, 100, 36)]
+        ways = [np.stack([x, 0 * x + 300], 1), np.stack([1100 - x, 0 * x + 310], 1)]
+        got = self.follow(ways, (RED, BLUE), range(32, 41))
+        for who, w in enumerate(got):
+            self.assertEqual({s["who"] for s in w["rows"].values()}, {who})
+
+    def test_rows_that_were_mixed_up_are_put_right(self):
+        x = np.linspace(100, 1000, 60)
+        rows = [{}, {}]
+        for f in range(60):
+            for who, at in enumerate((x[f], 1100 - x[f])):
+                if who == 0 and 27 <= f < 34:
+                    continue
+                keep = who if f < 30 else 1 - who  # swapped at the crossing
+                rows[keep][f] = {"at": np.array([at, 300.0]), "size": 200.0, "look": RED, "who": who}  # fmt: skip
+        pm.untangle(*rows, 24)
+        for who in (0, 1):
+            self.assertEqual({r["who"] for r in rows[who].values()}, {who})
+            self.assertEqual(list(rows[who]), sorted(rows[who]))
+
+    def test_pairs_cost_the_least_and_a_far_one_stays_alone(self):
+        cost = np.array([[1.0, 0.5], [0.6, np.inf]])
+        self.assertEqual(pm.best_pairs(cost, 5), [(0, 1), (1, 0)])
+        self.assertEqual(pm.best_pairs(np.array([[3.0]]), 1.8), [])
+        self.assertEqual(pm.best_pairs(np.zeros((2, 0)), 1.8), [])
+
+    def test_all_on_one_floor(self):
+        """Two people 2 m apart, the second twice as far away."""
+        flat, p, at = [], [], []
+        for place, scale in ((-1.0, 400), (1.0, 200)):
+            a = np.array([person()] * 8)
+            f, w = seen(a, scale)
+            f[..., 0] += place * scale
+            q = pm.true_lengths(f, pm.up_right(w), 24)
+            flat.append(f)
+            p.append(q)
+            at.append(pm.travel(f, q, 24, True))
+        got = pm.together(flat, p, at, 1280, 1000, 24)
+        self.assertAlmostEqual(got[0][0, 0], -1, delta=0.06)
+        self.assertAlmostEqual(got[1][0, 0], 1, delta=0.06)
+        self.assertAlmostEqual(got[0][0, 1], 0, delta=0.01)
+        self.assertAlmostEqual(got[1][0, 1], 1000 / 200 - 1000 / 400, delta=0.2)
+
+
+@unittest.skipUnless(HAVE, "numpy is not installed")
+class CameraTest(unittest.TestCase):
+    def test_a_camera_that_pans_rolls_and_zooms_is_taken_out(self):
+        points = np.array([person(0.1 * f, at=(0.01 * f, 0, 0)) for f in range(20)])
+        flat, world = seen(points)
+        path, there, world2 = [], flat.copy(), world.copy()
+        for f in range(20):
+            a, k = 0.02 * f, 1 + 0.01 * f
+            roll = np.array([[math.cos(a), -math.sin(a)], [math.sin(a), math.cos(a)]])
+            move = np.array([30.0 * f, -4 * f])
+            path.append(np.c_[k * roll, move])  # from this picture to the first
+            there[f, :, :2] = (flat[f, :, :2] - move) @ np.linalg.inv(k * roll).T
+            there[f, :, 2] /= k
+            world2[f, :, :2] = world[f, :, :2] @ roll
+        got, turned = pm.unmoved(there, world2, np.array(path))
+        self.assertLess(np.abs(got - flat).max(), 1e-6)
+        self.assertLess(np.abs(turned - world).max(), 1e-9)
+
+
+def hand(bends, thumb=0.0, sign=1, palm=None):
+    """21 points of a hand (z up) whose fingers are bent by known angles, and its turn."""
+    y = np.array([0, float(sign), 0])
+    p = np.zeros((21, 3))
+    for name, ids in hd.FINGERS:
+        along, front, parts = hd.HAND[name]
+        p[ids[0]] = (sign * along, -front, 0)
+        way, m = hd.rest_way(name, sign), np.eye(3)
+        for k in range(3):
+            if name == "Thumb":
+                m = m @ rt.axis_turn(hd.bend_axis(name, sign), thumb)
+            else:
+                m = m @ rt.axis_turn(y, bends[k])
+            p[ids[k + 1]] = p[ids[k]] + parts[k] * (m @ way)
+    return p @ (palm if palm is not None else np.eye(3)).T
+
+
+def as_model(p):
+    """Points with z up as the hand model gives them."""
+    return np.stack([p[..., 0], -p[..., 2], p[..., 1]], -1)
+
+
+@unittest.skipUnless(HAVE, "numpy is not installed")
+class HandTest(unittest.TestCase):
+    def test_bends_are_found_again_on_both_sides(self):
+        want = (0.4, 0.9, 0.6)
+        for sign in (1, -1):
+            turn = rt.axis_turn(rt.unit(np.array([0.3, -0.5, 0.8])), 1.1)
+            w = np.array([hand(want, 0.3, sign, turn)] * 4)
+            w = hd.steady(as_model(w) * 0.09, np.ones(4, bool), 24, 0, pm.smooth, pm.fill)  # fmt: skip
+            palm = hd.palm_turn(w, sign)
+            self.assertLess(np.abs(palm[0] - turn).max(), 0.02)
+            got = hd.finger_turns(w, palm, sign)[0].reshape(5, 3, 3)
+            for finger in got[1:]:
+                for k in range(3):
+                    self.assertAlmostEqual(finger[k] @ [0, sign, 0], want[k], delta=0.03)  # fmt: skip
+            for k in range(3):
+                self.assertAlmostEqual(np.linalg.norm(got[0, k]), 0.3, delta=0.03)
+
+    def test_a_hand_that_comes_and_goes_does_not_jump(self):
+        flat, world = seen(np.array([person(1.0)] * 72))
+        p = pm.true_lengths(flat, pm.up_right(world), 24)
+        bones = pm.skeleton(p)
+        turns = pm.solve(p, bones)
+        points = np.zeros((72, 2, 21, 3))
+        points[:, 0] = as_model(hand((1.2, 1.4, 1.0), 0.5)) * 0.09
+        there = np.zeros((72, 2), bool)
+        there[20:50, 0] = True
+        there[30:33, 0] = False  # lost for a moment
+        points[~there] = 0
+        more, out, use = hd.add_hands(bones, turns, (None, points, there), 24, 0.2, pm.smooth, pm.fill)  # fmt: skip
+        names = [b["name"] for b in more]
+        self.assertEqual(len(more), len(bones) + 30)
+        self.assertIn("RightHandPinky3", names)
+        self.assertEqual(use[31, 0], 1)
+        self.assertEqual(use[:, 1].max(), 0)
+
+        def bend(name, f):
+            i = names.index(name)
+            return np.linalg.norm(hd.turn_vector(out[f, more[i]["parent"]].T @ out[f, i]))  # fmt: skip
+
+        i = [bend("LeftHandIndex2", f) for f in range(72)]
+        self.assertAlmostEqual(i[35], 1.4, delta=0.05)
+        rest = np.linalg.norm(hd.loose(1)[4])
+        self.assertAlmostEqual(i[0], rest, delta=1e-6)
+        self.assertAlmostEqual(i[-1], rest, delta=1e-6)
+        self.assertLess(np.abs(np.diff(i)).max(), 0.35)  # 1.1 in all, spread
+        self.assertAlmostEqual(bend("RightHandIndex2", 35), rest, delta=1e-6)
+        hips = names.index("Hips")
+        self.assertTrue(np.array_equal(out[:, hips], turns[:, hips]))
+
+
+@unittest.skipUnless(HAVE, "numpy is not installed")
+class PartsTest(unittest.TestCase):
+    def setUp(self):
+        points = np.array([person(0.4 + 0.02 * f, 0.03 * f, 0.3, at=(0.02 * f, 0, 0)) for f in range(30)])  # fmt: skip
+        flat, world = seen(points)
+        p = pm.true_lengths(flat, pm.up_right(world), 24)
+        self.bones = pm.skeleton(p)
+        self.turns = pm.solve(p, self.bones)
+        self.at = pm.travel(flat, p, 24, True)
+        self.names = [b["name"] for b in self.bones]
+
+    def own(self, turns, name):
+        i = self.names.index(name)
+        p = self.bones[i]["parent"]
+        return turns[:, i] if p is None else turns[:, p].transpose(0, 2, 1) @ turns[:, i]  # fmt: skip
+
+    def from_rest(self, turns, name):
+        rest = pm.at_rest(self.bones, self.turns)[self.names.index(name)]
+        return np.array([np.linalg.norm(hd.turn_vector(rest.T @ m)) for m in self.own(turns, name)])  # fmt: skip
+
+    def test_nothing_asked_changes_nothing(self):
+        for keep, gain in ((None, {}), (None, {"arms": 1.0}), (set(pm.GROUPS), {})):
+            turns, at = pm.tune(self.bones, self.turns, self.at, keep, gain)
+            self.assertIs(turns, self.turns)
+            self.assertIs(at, self.at)
+
+    def test_gain_scales_the_turn_from_rest(self):
+        gain = {"arms": 1.5, "rightarm": 1.0, "head": 0.0}
+        turns, at = pm.tune(self.bones, self.turns, self.at, None, gain)
+        was, now = (self.from_rest(t, "LeftArm") for t in (self.turns, turns))
+        self.assertLess(np.abs(now - 1.5 * was).max(), 1e-6)
+        for name in ("RightArm", "RightUpLeg", "Chest"):
+            self.assertLess(np.abs(self.own(turns, name) - self.own(self.turns, name)).max(), 1e-9)  # fmt: skip
+        self.assertLess(self.from_rest(turns, "Head").max(), 1e-6)
+        self.assertLess(np.abs(at - self.at).max(), 1e-6)  # the feet as they were
+        big, _at = pm.tune(self.bones, self.turns, self.at, None, {"legs": 3.0})
+        self.assertLess(self.from_rest(big, "RightLeg").max(), math.radians(151))
+
+    def test_parts_keeps_only_those(self):
+        turns, at = pm.tune(self.bones, self.turns, self.at, {"arms"}, {})
+        self.assertLess(np.abs(self.own(turns, "LeftArm") - self.own(self.turns, "LeftArm")).max(), 1e-9)  # fmt: skip
+        for name in ("Hips", "RightUpLeg", "Head"):
+            self.assertLess(self.from_rest(turns, name).max(), 1e-6)
+        self.assertLess(np.ptp(at[:, :2], 0).max(), 1e-9)  # no legs, no way
+        _turns, at = pm.tune(self.bones, self.turns, self.at, {"arms", "travel"}, {})
+        self.assertAlmostEqual(np.ptp(at[:, 0]), np.ptp(self.at[:, 0]), delta=1e-6)
+        _turns, half = pm.tune(self.bones, self.turns, self.at, None, {"travel": 0.5})
+        self.assertAlmostEqual(np.ptp(half[:, 0]), np.ptp(self.at[:, 0]) / 2, delta=1e-6)  # fmt: skip
+
+    def test_what_is_written_wrong_is_named(self):
+        self.assertEqual(pm.read_parts(" Arms, head "), {"arms", "head"})
+        self.assertIsNone(pm.read_parts(""))
+        self.assertEqual(pm.read_gain("arms=1.2,head=0.5"), {"arms": 1.2, "head": 0.5})
+        for f, raw in ((pm.read_parts, "wings"), (pm.read_gain, "arms"), (pm.read_gain, "arms=9"), (pm.read_gain, "wing=1")):  # fmt: skip
+            with self.assertRaises(SystemExit):
+                f(raw)
+
+    def test_a_file_of_ours_is_known_and_tuned_again(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d) / "a_raw.bvh"
+            path.write_text(rt.write_bvh(self.bones, self.turns, self.at, 24))
+            got = pm.read_own(path)
+            order = [self.names.index(b["name"]) for b in got["bones"]]
+            self.assertLess(np.abs(got["turns"] - self.turns[:, order]).max(), 1e-5)
+            path.write_text(path.read_text().replace("LeftForeArm", "elbow"))
+            self.assertIsNone(pm.read_own(path))
+
+
+@unittest.skipUnless(HAVE, "numpy is not installed")
+class FaceTest(unittest.TestCase):
+    def test_the_file_others_read(self):
+        names = [*fc.NAMES]
+        self.assertEqual(len(set(names)), 52)
+        for x in ("browInnerUp", "jawOpen", "eyeBlinkLeft", "mouthSmileLeft", "tongueOut"):  # fmt: skip
+            self.assertIn(x, names)
+        n = 20
+        raw = np.full((n, 51), 0.5)
+        found = np.ones(n, bool)
+        found[8:12] = False
+        raw[~found] = 0
+        v = fc.rows(raw, found, 10, 0.2, pm.smooth, pm.fill)
+        self.assertEqual(v.shape, (n, 52))
+        k = names.index("jawOpen")
+        self.assertLess(np.abs(v[:, k] - 0.5).max(), 1e-6)  # filled from the neighbours
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d) / "a_face.csv"
+            fc.write_csv(path, v, 10)
+            lines = path.read_text().splitlines()
+            self.assertEqual(lines[0].split(","), ["time", *names])
+            self.assertEqual(len(lines), n + 1)
+            self.assertAlmostEqual(float(lines[4].split(",")[0]), 0.3, places=3)
+            got, times = fc.read_csv(path)
+        self.assertLess(np.abs(got - v).max(), 1e-3)
+        self.assertAlmostEqual(times[-1], 1.9, places=3)
 
 
 if __name__ == "__main__":

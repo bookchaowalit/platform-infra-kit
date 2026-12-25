@@ -298,8 +298,9 @@ backdrop, a drop simulation video, format conversion, and a seamless PBR materia
 as a file to edit (`.blend`, USD, multilayer EXR, a timeline). Change one part and run it again: only the shots that
 use it are made again; `scene.json` lists every part and what uses it. An asset can be cloth that moves (`shape: cloth`)
 or wear it, have `hair:`, and take a person's movement (`motion: x.bvh`); `UNREAL=1` packs the scene for Unreal Engine 5.
-`prod ai mocap <project>` reads how a person in a video moves into that `.bvh` (free, CPU; one person, whole body in the
-picture, a camera that stands still), with `<name>_mocap.mp4` to check it.
+`prod ai mocap <project> [PEOPLE=1-4] [CAMERA=moving] [HANDS=1] [FACE=1]` reads how people in a video move into such
+`.bvh` files, one a person (free, CPU; whole body in the picture), fingers and a face table (`_face.csv`, for `prod ai anime`
+too) if asked, with `<name>_mocap.mp4` to check it; `PARTS=arms,head` and `GAIN='arms=1.2'` tune parts of the `_raw.bvh` again without the video.
 `prod ai ebook|magazine|worksheet <project>` are publishing and teaching (free, CPU): an EPUB, a print PDF and a
 store cover from `book.md`, an A4 magazine with print-shop files from `magazine.md`, a worksheet and its answer
 key from `worksheet.txt`; `prod ai chart <project>` makes charts (PNG, SVG) in the brand look from `.csv` files
