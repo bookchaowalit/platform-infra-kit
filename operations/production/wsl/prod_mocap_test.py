@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 import unittest
+from importlib.util import find_spec
 from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
@@ -230,6 +231,37 @@ class PeopleTest(unittest.TestCase):
         self.assertEqual(len(pm.best_pairs(dice.uniform(0, 1, (60, 60)), 1.8)), 60)
         self.assertLess(time.perf_counter() - start, 1)
 
+    def test_who_is_long_gone_is_not_weighed(self):
+        cost = np.full((400, 2), 99.0)
+        cost[37, 1], cost[37, 0], cost[250, 1] = 0.2, 1.0, 0.4
+        cost[300] = 5  # nearer than nothing, but staying alone is cheaper
+        start = time.perf_counter()
+        for _ in range(100):
+            got = pm.best_pairs(cost, 1.8)
+        self.assertLess(time.perf_counter() - start, 1)
+        self.assertEqual(got, [(37, 0), (250, 1)])
+        self.assertEqual(pm.best_pairs(np.full((3, 2), 99.0), 1.8), [])
+
+    def test_a_short_one_still_shows_a_swap(self):
+        """Rows swapped at a crossing that one of the two is only 11 frames long for."""
+        crowd = pm.Crowd(24)
+        x = np.linspace(100, 1000, 60)
+        rows = [{}, {}]
+        for f in range(60):
+            for who, at in enumerate((x[f], 1100 - x[f])):
+                if who == 1 and not (24 <= f < 28 or 32 <= f < 39):
+                    continue
+                keep = who if f < 30 else 1 - who
+                rows[keep][f] = {"at": np.array([at, 300.0]), "size": 100.0, "look": RED, "who": who}  # fmt: skip
+        # the 21 frames after it that both have went to the wrong one
+        rows[1] = {f: r for f, r in rows[1].items() if f < 37}
+        self.assertLess(len(rows[1]), 12)
+        crowd.people = [{"rows": r} for r in rows]
+        got = crowd.main(4)
+        self.assertEqual(len(got), 1)  # who is short in truth is left out
+        self.assertEqual({r["who"] for r in got[0]["rows"].values()}, {0})
+        self.assertIn(36, got[0]["rows"])
+
     def follow_whip(self, moving):
         """Two dressed alike who stand still, 300 px apart, while the camera whips by 300 px at
         once: who is found where, from follow_people without its models."""
@@ -253,9 +285,20 @@ class PeopleTest(unittest.TestCase):
             there = spots - [shift[f], 0]
             return np.concatenate([there - [40, 100], there + [40, 100]], 1)
 
-        camera = mock.Mock(step=lambda f, _boxes: path[f]) if moving else None
+        def settle(
+            boxes,
+        ):  # the people of this very frame are hidden, not the last one's
+            f = camera.move.call_args.args[0]
+            self.assertEqual(len(boxes), 2)
+            for spot in spots - [shift[f], 0]:
+                self.assertEqual(sum((b[:2] < spot).all() and (spot < b[2:]).all() for b in boxes), 1)  # fmt: skip
+            return path[f]
+
+        camera = mock.Mock(move=mock.Mock(side_effect=lambda f: path[f]), settle=mock.Mock(side_effect=settle)) if moving else None  # fmt: skip
         with mock.patch.multiple(pm, model=lambda _w: None, find_pose=pose, find_people=boxes, clothes=lambda *_a: RED):  # fmt: skip
             got = pm.follow_people(range(24), 2, 24, camera)
+        if camera:
+            self.assertEqual(camera.settle.call_count, 24)
         return [set(world[ok][:, 0, 0]) for _flat, world, ok in got]
 
     def test_who_is_who_is_told_on_the_still_background(self):
@@ -282,6 +325,26 @@ class PeopleTest(unittest.TestCase):
 
 @unittest.skipUnless(HAVE, "numpy is not installed")
 class CameraTest(unittest.TestCase):
+    @unittest.skipUnless(find_spec("cv2"), "OpenCV is not installed")
+    def test_background_that_moves_to_where_a_person_was(self):
+        """The only detail of the background goes, in one frame, to where a person just stood."""
+        import cv2
+
+        dice = np.random.default_rng(1)
+        wide = np.full((300, 900, 3), 90, np.uint8)
+        for x, y in dice.integers((330, 30), (380, 270), (90, 2)):
+            cv2.circle(wide, (int(x), int(y)), 8, dice.integers(0, 255, 3).tolist(), -1)
+        place = [0, 0, 60, 60]  # the camera's
+        camera = pm.Camera()
+        for f, x in enumerate(place):
+            m = camera.move(wide[:, x : x + 600])
+            self.assertAlmostEqual(m[0, 2], x, delta=0.5)
+            person_ = [200, 0, 326, 300] if f < 2 else [0, 0, 100, 300]
+            m = camera.settle([person_])
+            self.assertAlmostEqual(m[0, 2], x, delta=0.5)
+        self.assertEqual(camera.blind, [])
+        self.assertTrue(pm.outside(camera.now, [person_]).all())
+
     def test_a_camera_that_pans_rolls_and_zooms_is_taken_out(self):
         points = np.array([person(0.1 * f, at=(0.01 * f, 0, 0)) for f in range(20)])
         flat, world = seen(points)
@@ -470,8 +533,10 @@ class PartsTest(unittest.TestCase):
         y, z = np.eye(3)[1:]
         for steps in (24, 23):  # right on the round, and just past it
             angles = np.arange(3 * steps) * 2 * math.pi / steps
-            v = pm.arrows([rt.axis_turn(z, a) for a in angles])
-            self.assertLess(np.abs(v - angles[:, None] * z).max(), 1e-6)
+            for much in (0.5, 1.3):
+                got = pm.scaled([rt.axis_turn(z, a) for a in angles], much, 99)
+                want = [rt.axis_turn(z, a * much) for a in angles]
+                self.assertLess(np.abs(got - want).max(), 1e-6)
         wobble = [rt.axis_turn(y, 0.08 * math.sin(3 * a)) @ rt.axis_turn(z, a) for a in angles]  # fmt: skip
         for much in (0.5, 1.5):
             turns = np.array(wobble)[:, None] @ self.turns[:1]
@@ -481,19 +546,38 @@ class PartsTest(unittest.TestCase):
             self.assertAlmostEqual(np.mean(step), much * angles[1], delta=0.03)
             self.assertLess(max(step), much * angles[1] + 0.15)  # it never snaps back
 
+    def test_an_axis_that_changes_near_a_whole_round(self):
+        x, _y, z = np.eye(3)
+        step = math.radians(2.5)
+        way = [rt.axis_turn(z, a) for a in np.arange(0, 2 * math.pi - 0.1, step)]
+        way += [rt.axis_turn(x, a) @ way[-1] for a in np.arange(step, 4, step)]
+        dice, walk = np.random.default_rng(5), [np.eye(3)]
+        axis = z
+        for _ in range(4000):  # and any way at all
+            axis = rt.unit(axis + 0.2 * dice.normal(size=3))
+            walk.append(rt.axis_turn(axis, step) @ walk[-1])
+        for turns in (way, walk):
+            for much in (0.5, 1.4):
+                got = pm.scaled(turns, much, math.radians(175))
+                far = [np.linalg.norm(hd.turn_vector(a.T @ b)) for a, b in itertools.pairwise(got)]  # fmt: skip
+                self.assertLess(max(far), 1.6 * step)  # no more than it is asked for
+
     def test_raw_is_taken_before_the_tuned_one_of_its_own_kind(self):
         def left(*names):
             return [f.name for f in pm.as_found([pathlib.Path(n) for n in names])]
 
         self.assertEqual(left("clip.bvh", "clip_raw_face.csv"), ["clip.bvh", "clip_raw_face.csv"])  # fmt: skip
         self.assertEqual(left("clip_face.csv", "clip_raw.bvh"), ["clip_face.csv", "clip_raw.bvh"])  # fmt: skip
+        self.assertEqual(left("take.bvh", "take_raw.BVH"), ["take_raw.BVH"])
+        self.assertEqual(left("take.BVH", "take_raw.bvh"), ["take_raw.bvh"])
+        self.assertEqual(left("a_face.CSV", "a_raw_face.csv"), ["a_raw_face.csv"])
         self.assertEqual(
             left("clip.bvh", "clip_face.csv", "clip_raw.bvh", "clip_raw_face.csv"),
             ["clip_raw.bvh", "clip_raw_face.csv"],
         )
 
     def test_two_files_that_would_write_one_name(self):
-        o = {"people": 1, "face": False, "parts": {"arms"}, "gain": {}}
+        o = {"people": 1, "face": False, "hands": False, "parts": {"arms"}, "gain": {}}
 
         def check(*names, **more):
             pm.check_names([pathlib.Path(n) for n in names], {**o, **more})
@@ -503,7 +587,14 @@ class PartsTest(unittest.TestCase):
         self.assertIn("take_raw.bvh", str(e.exception))
         check("take.mp4", "take_raw.mp4", parts=None)  # nothing raw is written then
         check("take.mp4", "take_p1.mp4", people=2)
-        check("clip_raw.bvh", "clip_raw_face.csv")
+        two = ("take.mp4", "take_raw.mp4")
+        check(*two, parts=None, gain={"arms": 1.0})  # nothing changes, so nothing raw
+        check(*two, parts=None, gain={"face": 0.5})  # without FACE
+        check(*two, parts=None, gain={"fingers": 0.5})  # without HANDS
+        check(*two, parts=set(pm.GROUPS) | {"face"}, face=True, hands=True)
+        for more in ({"gain": {"travel": 0.5}}, {"gain": {"face": 0.5}, "face": True}, {"gain": {"fingers": 0.5}, "hands": True}):  # fmt: skip
+            with self.assertRaises(SystemExit):
+                check(*two, **{"parts": None, **more})
         with tempfile.TemporaryDirectory() as d:  # and before any work
             src, out = pathlib.Path(d, "in"), pathlib.Path(d, "out")
             src.mkdir()
@@ -529,6 +620,10 @@ class PartsTest(unittest.TestCase):
             got = pm.read_own(path)
             order = [self.names.index(b["name"]) for b in got["bones"]]
             self.assertLess(np.abs(got["turns"] - self.turns[:, order]).max(), 1e-5)
+            o = {"people": 1, "face": False, "hands": False, "parts": None, "gain": {"arms": 1.0}}  # fmt: skip
+            self.assertEqual(pm.raw_files(path, o), set())
+            o["gain"] = {"arms": 1.2}
+            self.assertEqual(pm.raw_files(path, o), {"a_raw.bvh"})
             path.write_text(path.read_text().replace("LeftForeArm", "elbow"))
             self.assertIsNone(pm.read_own(path))
 

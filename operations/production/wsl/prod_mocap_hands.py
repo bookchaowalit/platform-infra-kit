@@ -254,6 +254,10 @@ def finger_bones(bones):
     return out
 
 
+def finger_names():
+    return [f"{word}Hand{name}{k}" for word, _s in SIDES for name, _p in FINGERS for k in (1, 2, 3)]  # fmt: skip
+
+
 def rest_way(name, sign):
     v = (THUMB[0], -THUMB[1], THUMB[2]) if name == "Thumb" else (1.0, 0, 0)
     return rt.unit(np.array([sign * v[0], v[1], v[2]]))

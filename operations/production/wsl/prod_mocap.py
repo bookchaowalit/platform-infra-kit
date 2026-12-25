@@ -283,6 +283,10 @@ def best_pairs(cost, skip):
     """[(row, column)] with the lowest sum of costs; a row may stay alone for `skip`. A cost of
     inf is not allowed. (The Hungarian method: each row in turn finds the cheapest way in, the
     others making room.)"""
+    # most who were ever seen are nowhere near: they stay alone, and are not weighed
+    good = np.flatnonzero((cost < skip).any(1))
+    if len(good) < len(cost):
+        return [(int(good[r]), c) for r, c in best_pairs(cost[good], skip)]
     rows, columns = cost.shape
     big = 1e6 + 2 * abs(skip) * (rows + 1)  # never cheaper than staying alone
     wide = np.full(
@@ -381,20 +385,28 @@ class Crowd:
     def main(self, many):
         """The `many` people who are in the picture most and largest, from left to right."""
         least = max(3, self.fps / 2)
-        good = [w for w in self.people if len(w["rows"]) >= least]
-        for i, a in enumerate(good):
-            for b in good[i + 1 :]:
+        # short ones too: a swap may have left one of the two short
+        for i, a in enumerate(self.people):
+            for b in self.people[i + 1 :]:
                 untangle(a["rows"], b["rows"], self.fps)
+        good = [w for w in self.people if len(w["rows"]) >= least]
         good.sort(key=lambda w: -sum(s["size"] for s in w["rows"].values()))
         return sorted(good[:many], key=lambda w: next(iter(w["rows"].values()))["at"][0])  # fmt: skip
+
+
+SURE = 4  # frames that show which way somebody goes
 
 
 def untangle(a, b, fps):
     """Two people's rows {frame: row}, put right after each time one hid the other: going on as
     before and dressed as before, on the other side of it, says who came out where."""
-    both = sorted(set(a) | set(b))
-    near = []  # the frames where one hides the other
-    for f in range(both[0], both[-1] + 1) if both else ():
+    if min(len(a), len(b)) < 2 * SURE:
+        return
+    fa, fb = list(a), list(b)
+    if max(fa[SURE - 1], fb[SURE - 1]) >= min(fa[-SURE], fb[-SURE]):
+        return  # never both seen long enough before it and after it
+    near = []  # the frames where one hides the other; who is not there yet is not hidden
+    for f in range(max(fa[0], fb[0]), min(fa[-1], fb[-1]) + 1):
         apart = np.inf if f in a and f in b else 0.0
         if apart:
             apart = np.linalg.norm(a[f]["at"] - b[f]["at"]) / max(a[f]["size"], b[f]["size"])  # fmt: skip
@@ -411,7 +423,7 @@ def untangle(a, b, fps):
     def way(rows, frames, middle):
         """(where it was going at the middle, how fast, how it was dressed)"""
         have = [f for f in frames if f in rows]
-        if len(have) < 4:
+        if len(have) < SURE:
             return None
         t = np.array(have) - middle
         fit = np.polyfit(t, np.array([rows[f]["at"] for f in have]), 1)
@@ -480,12 +492,12 @@ def follow_people(frames, many, fps, camera=None):
     """[(picture [f, 33, 4], world [f, 33, 3], found [f])] of up to `many` people. camera: a Camera
     that moves; who is who is then told by where each is on the still background."""
     finder, pose = model("people"), model("pose")
-    crowd, n, hidden = Crowd(fps), 0, []
+    crowd, n = Crowd(fps), 0
     for f, pic in enumerate(frames):
         n = f + 1
         m = np.eye(3)[:2]
-        if camera and f:  # past where the people just were
-            m = camera.step(pic, hidden)
+        if camera:
+            m = camera.move(pic)
         seen, lost = [], len(crowd.people) < many
         for w in crowd.people:
             if f - w["f"] > fps:  # gone: only the finder brings a person back
@@ -519,9 +531,8 @@ def follow_people(frames, many, fps, camera=None):
                 if got is not None:
                     seen.append(as_seen(pic, got))
             seen = no_twins(seen)
-        hidden = [person_box(s["p"][:33]) for s in seen]
-        if camera and not f:
-            camera.step(pic, hidden)
+        if camera:  # only now it is known where the people are
+            m = camera.settle([person_box(s["p"][:33]) for s in seen])
         crowd.step(f, [steadied(s, m) for s in seen] if camera else seen)
     out = []
     for w in crowd.main(many):
@@ -543,85 +554,106 @@ def person_box(p, much=0.25):
     return np.concatenate([low - room, high + room])
 
 
+def outside(p, boxes):
+    """Which of the points [n, 2] are in none of the boxes."""
+    ok = np.ones(len(p), bool)
+    for b in boxes:
+        ok &= ~((p > b[:2]).all(1) & (p < b[2:]).all(1))
+    return ok
+
+
 class Camera:
     """How the camera turned, frame by frame. Points of the background are followed from a key
     frame, and a new key is taken before too few are left, so that small errors do not add up on
-    every frame."""
+    every frame. For each frame move(), then settle() with where the people are in that frame."""
 
     def __init__(self):
-        self.path, self.blind, self.last = [], [], None
+        self.path, self.blind, self.gray = [], [], None
 
-    def step(self, pic, boxes):
-        """The next frame, boxes: what to look past in it (the people). The 2 x 3 matrix from this
-        picture to the first one."""
+    def move(self, pic):
+        """The 2 x 3 matrix from this picture to the first one, as far as can be told before the
+        people in it are known: good enough to look for them where they were."""
         import cv2
 
         h, w = pic.shape[:2]
         k = min(1.0, 960 / max(h, w))
+        self.size = np.diag([k, k, 1.0])  # from the frames' own pixels
         gray = cv2.cvtColor(pic, cv2.COLOR_BGR2GRAY)
         if k < 1:
             gray = cv2.resize(gray, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
-        boxes = np.array(boxes).reshape(-1, 4) * k
-
-        def free(p):
-            ok = np.ones(len(p), bool)
-            for b in boxes:
-                ok &= ~((p > b[:2]).all(1) & (p < b[2:]).all(1))
-            return ok
-
-        def points():
-            mask = np.full(gray.shape, 255, np.uint8)
-            for b in boxes:
-                a, t, r, u = np.maximum(b, 0).astype(int)
-                mask[t:u, a:r] = 0
-            got = cv2.goodFeaturesToTrack(
-                gray, 500, 0.01, 0.012 * max(gray.shape), mask=mask
-            )
-            return np.zeros((0, 2), np.float32) if got is None else got.reshape(-1, 2)
-
-        size = np.diag([k, k, 1.0])  # to the frames' own pixels
-        if self.last is None:
-            self.key, self.keyed = np.eye(3), points()
-            self.now, self.start = self.keyed.copy(), len(self.keyed)
-            self.path.append(np.eye(3))
-            self.last = gray
+        last, self.gray = self.gray, gray
+        if last is None:
             return np.eye(3)[:2]
-        m = None
-        if len(self.now) >= 8:
+        if len(self.now):
             flow = {"winSize": (21, 21), "maxLevel": 4}
-            new, ok, _e = cv2.calcOpticalFlowPyrLK(
-                self.last, gray, self.now, None, **flow
-            )
-            back, ok2, _e = cv2.calcOpticalFlowPyrLK(gray, self.last, new, None, **flow)
+            new, ok, _e = cv2.calcOpticalFlowPyrLK(last, gray, self.now, None, **flow)
+            back, ok2, _e = cv2.calcOpticalFlowPyrLK(gray, last, new, None, **flow)
             good = (ok[:, 0] > 0) & (ok2[:, 0] > 0)
             good &= np.linalg.norm(back - self.now, axis=1) < 1.0
-            good &= free(new)
             self.keyed, self.now = self.keyed[good], new[good]
-            if len(self.now) >= 8:
-                got, fit = cv2.estimateAffinePartial2D(self.now, self.keyed, method=cv2.RANSAC, ransacReprojThreshold=2.0,
-                                                       maxIters=2000, confidence=0.995)  # fmt: skip
-                if got is not None and fit.sum() >= max(8, 0.35 * len(self.now)):
-                    m = self.key @ np.vstack([got, [0, 0, 1]])
-                    fit = fit[:, 0] > 0
-                    self.keyed, self.now = self.keyed[fit], self.now[fit]
-        blind = m is None
-        if blind:
-            self.blind.append(len(self.path))
-            m = self.path[-1]
+        m = self.fit()[0]
+        return self.full(self.path[-1] if m is None else m)
+
+    def settle(self, boxes):
+        """The same matrix from the points past the people of this frame alone (boxes: the
+        people). New points are taken when few are left."""
+        boxes = np.array(boxes).reshape(-1, 4) * self.size[0, 0]
+        f, m = len(self.path), np.eye(3)
+        if f:
+            free = outside(self.now, boxes)
+            self.keyed, self.now = self.keyed[free], self.now[free]
+            m, fit = self.fit()
+            if m is None:
+                self.blind.append(f)
+                m = self.path[-1]
+            else:
+                self.keyed, self.now = self.keyed[fit], self.now[fit]
         self.path.append(m)
-        far = np.linalg.norm(m[:2, 2] - self.key[:2, 2]) > 0.25 * max(gray.shape)
-        if len(self.now) < max(40, 0.4 * self.start) or far or blind:
-            self.key, self.keyed = m, points()
+        if (
+            not f
+            or self.blind[-1:] == [f]
+            or len(self.now) < max(40, 0.4 * self.start)
+            or np.linalg.norm(m[:2, 2] - self.key[:2, 2]) > 0.25 * max(self.gray.shape)
+        ):
+            self.key, self.keyed = m, self.points(boxes)
             self.now, self.start = self.keyed.copy(), len(self.keyed)
-        self.last = gray
-        return (np.linalg.inv(size) @ m @ size)[:2]
+        return self.full(m)
+
+    def full(self, m):
+        """For the frames' own pixels."""
+        return (np.linalg.inv(self.size) @ m @ self.size)[:2]
+
+    def fit(self):
+        """(the matrix that most points agree on, which ones do); (None, None): too few."""
+        import cv2
+
+        if len(self.now) >= 8:
+            got, fit = cv2.estimateAffinePartial2D(self.now, self.keyed, method=cv2.RANSAC, ransacReprojThreshold=2.0,
+                                                   maxIters=2000, confidence=0.995)  # fmt: skip
+            if got is not None and fit.sum() >= max(8, 0.35 * len(self.now)):
+                return self.key @ np.vstack([got, [0, 0, 1]]), fit[:, 0] > 0
+        return None, None
+
+    def points(self, boxes):
+        """Corners in this frame that can be followed, none of them on a person."""
+        import cv2
+
+        mask = np.full(self.gray.shape, 255, np.uint8)
+        for b in boxes:
+            a, t, r, u = np.maximum(b, 0).astype(int)
+            mask[t:u, a:r] = 0
+        far = 0.012 * max(self.gray.shape)
+        got = cv2.goodFeaturesToTrack(self.gray, 500, 0.01, far, mask=mask)
+        return np.zeros((0, 2), np.float32) if got is None else got.reshape(-1, 2)
 
 
 def camera_path(frames, hidden):
     """(2 x 3 matrices [f] from each frame's picture to the first one's, the frames where the
     background gave no answer). hidden(f): boxes to look past."""
-    camera = Camera()
-    path = [camera.step(pic, hidden(f)) for f, pic in enumerate(frames)]
+    camera, path = Camera(), []
+    for f, pic in enumerate(frames):
+        camera.move(pic)
+        path.append(camera.settle(hidden(f)))
     return np.array(path), camera.blind
 
 
@@ -915,6 +947,8 @@ GROUPS = {  # the general names first: a finer one after it wins
     "rightleg": r"Right(UpLeg|Leg|Foot)",
 }
 ALONE = ("travel", "face")  # no bones
+BONES = ("Hips", "Spine", "Chest", "Neck", "Head", *(f"{s}{p}" for s in ("Left", "Right") for p in (
+    "Shoulder", "Arm", "ForeArm", "Hand", "UpLeg", "Leg", "Foot")))  # fmt: skip
 
 
 def read_parts(raw):
@@ -967,29 +1001,31 @@ def at_rest(bones, turns):
     return out
 
 
-def arrows(ms):
-    """Turns over time as arrows (axis times angle) that go on smoothly past half a round."""
-    out = np.array([hd.turn_vector(m) for m in ms])
-    for f in range(1, len(out)):
-        long, far = np.linalg.norm(out[f]), np.linalg.norm(out[f - 1])
-        if long < 0.35 and far > math.pi:
-            # nearly round again: its own axis says little here, the one it turned about goes on
-            way = out[f - 1] / far
-            out[f] = way * (2 * math.pi * round(far / (2 * math.pi)) + out[f] @ way)
-        elif long > 1e-6:
-            way = out[f] / long
-            rounds = round((out[f - 1] @ way - long) / (2 * math.pi))
-            out[f] = way * (long + 2 * math.pi * rounds)
-    return out
-
-
 def scaled(ms, much, most):
-    """Turns over time made larger or smaller; not past `most`, where they were not."""
-    v = arrows(ms)
-    long = np.linalg.norm(v, axis=1)
-    new = np.minimum(long * much, np.maximum(long, most))
-    v = v * (new / np.maximum(long, 1e-9))[:, None]
-    return np.array([hd.turn_matrix(a) for a in v])
+    """Turns over time made larger or smaller; not past `most`, where they were not. Each is told
+    as an arrow (axis times angle) that goes on smoothly past half a round. A whole round has no
+    axis of its own, so well before it the round is put aside, scaled about the axis it has there,
+    and the arrow goes on from the other side: whatever axis comes next, nothing jumps."""
+
+    def size(long):  # how long an arrow becomes; one that points back, below 0
+        a = abs(long)
+        return math.copysign(min(a * much, max(a, most)), long)
+
+    whole, last, out = np.eye(3), np.zeros(3), []
+    for m in ms:
+        v = hd.turn_vector(m)
+        long = np.linalg.norm(v)
+        way = v / long if long > 1e-9 else np.zeros(3)
+        long += 2 * math.pi * round((last @ way - long) / (2 * math.pi)) if long > 1e-9 else 0.0  # fmt: skip
+        if long < 0:
+            way, long = -way, -long
+        if long > 1.5 * math.pi:
+            less = long - 2 * math.pi
+            whole = whole @ rt.axis_turn(way, size(long) - size(less))
+            long = less
+        last = way * long
+        out.append(whole @ hd.turn_matrix(way * size(long)))
+    return np.array(out)
 
 
 def scaled_hips(ms, much, most):
@@ -1010,21 +1046,37 @@ def lowest(heads, tails, bones):
     return np.minimum(tails[:, feet, 2], heads[:, feet, 2] - sole).min(1)
 
 
-def tune(bones, turns, at, keep, gain):
-    """The motion with only the parts in `keep` (None: all) and each as large as `gain` says."""
-    much = np.ones(len(bones))
+def amounts(names, keep, gain):
+    """(how much of each bone's turn is kept, how much of the way over the floor)"""
+    much = np.ones(len(names))
     for part, pattern in GROUPS.items():
-        for i, b in enumerate(bones):
-            if part in gain and re.fullmatch(pattern, b["name"]):
+        for i, name in enumerate(names):
+            if part in gain and re.fullmatch(pattern, name):
                 much[i] = gain[part]
     if keep is not None:
-        for i, b in enumerate(bones):
-            if not any(re.fullmatch(GROUPS[p], b["name"]) for p in keep if p in GROUPS):
+        for i, name in enumerate(names):
+            if not any(re.fullmatch(GROUPS[p], name) for p in keep if p in GROUPS):
                 much[i] = 0
     way = gain.get("travel", 1.0)
     if keep is not None and not keep & {"travel", "legs", "leftleg", "rightleg"}:
         way = 0.0
-    if way == 1 and (much == 1).all():
+    return much, way
+
+
+def changes(much, way):
+    return way != 1 or bool((much != 1).any())
+
+
+def face_amount(o):
+    if o["parts"] is not None and "face" not in o["parts"]:
+        return 0.0
+    return o["gain"].get("face", 1.0)
+
+
+def tune(bones, turns, at, keep, gain):
+    """The motion with only the parts in `keep` (None: all) and each as large as `gain` says."""
+    much, way = amounts([b["name"] for b in bones], keep, gain)
+    if not changes(much, way):
         return turns, at
     rest = at_rest(bones, turns)
     out = np.empty_like(turns)
@@ -1326,9 +1378,7 @@ def body(flat, world, found, fps, smooth_s, floor):
 
 def write_face(out, stem, v, fps, o):
     """The face's file; tuned, the one as found stays beside it. What was written."""
-    much = o["gain"].get("face", 1.0)
-    if o["parts"] is not None and "face" not in o["parts"]:
-        much = 0.0
+    much = face_amount(o)
     if much != 1:
         fc.write_csv(out / f"{stem}_raw_face.csv", v, fps)
         v = np.clip(v * much, 0, 1)
@@ -1500,10 +1550,7 @@ def read_own(path):
     except (ValueError, KeyError, IndexError):
         return None
     names = [b["name"] for b in got["bones"]]
-    want = {"Hips", "Spine", "Chest", "Neck", "Head"} | {
-        f"{s}{p}" for s in ("Left", "Right")
-        for p in ("Shoulder", "Arm", "ForeArm", "Hand", "UpLeg", "Leg", "Foot")}  # fmt: skip
-    if not want <= set(names) or names[0] != "Hips":
+    if not set(BONES) <= set(names) or names[0] != "Hips":
         return None
     arm = got["bones"][names.index("LeftArm")]
     way = rt.unit(arm["tail"] - arm["head"])
@@ -1512,31 +1559,47 @@ def read_own(path):
 
 def as_found(files):
     """Of a motion and the same one with _raw (as found), the raw one; the same for the faces."""
-    names = {f.name for f in files}
 
-    def raw(f):
-        if f.suffix.lower() == ".csv":
-            return f"{f.stem[: -len('_face')]}_raw_face{f.suffix}"
-        return f"{f.stem}_raw{f.suffix}"
+    def key(f):
+        kind = f.suffix.lower()
+        return (f.stem[: -len("_face")] if kind == ".csv" else f.stem, kind)
 
-    return [f for f in files if raw(f) not in names]
+    names = {key(f) for f in files}
+    return [f for f in files if (key(f)[0] + "_raw", key(f)[1]) not in names]
+
+
+def raw_files(f, o):
+    """The names of the files with the motion as found that are kept beside this one's tuned ones."""
+    kind = f.suffix.lower()
+    face = "_raw_face.csv" if face_amount(o) != 1 else None
+    if kind == ".csv":
+        return {f.stem[: -len("_face")].removesuffix("_raw") + face} if face else set()
+    if kind == ".bvh":
+        names = re.findall(r"^\s*(?:ROOT|JOINT)\s+(\S+)", f.read_text(encoding="utf-8", errors="replace"), re.MULTILINE)  # fmt: skip
+        stems = [f.stem.removesuffix("_raw")]
+    else:
+        names = [*BONES, *hd.finger_names()] if o["hands"] else [*BONES]
+        many = o["people"]
+        stems = [f.stem] if many == 1 else [f"{f.stem}_p{i + 1}" for i in range(many)]
+    ends = ["_raw.bvh"] if changes(*amounts(names, o["parts"], o["gain"])) else []
+    if kind != ".bvh" and o["face"] and face:
+        ends.append(face)
+    return {s + e for s in stems for e in ends}
 
 
 def will_write(f, o):
     """The names of the files that this one makes."""
-    tuned = o["parts"] is not None or bool(o["gain"])
-    if f.suffix.lower() == ".csv":
+    kind = f.suffix.lower()
+    if kind == ".csv":
         stem = f.stem[: -len("_face")].removesuffix("_raw")
-        return {f"{stem}_face.csv", f"{stem}_raw_face.csv"}
-    if f.suffix.lower() == ".bvh":
+        return {f"{stem}_face.csv"} | raw_files(f, o)
+    if kind == ".bvh":
         stem = f.stem.removesuffix("_raw")
-        return {f"{stem}.bvh", f"{stem}_raw.bvh", f"{stem}_mocap.mp4"}
+        return {f"{stem}.bvh", f"{stem}_mocap.mp4"} | raw_files(f, o)
     many = o["people"]
     stems = [f.stem] if many == 1 else [f"{f.stem}_p{i + 1}" for i in range(many)]
-    ends = [".bvh"] + ["_raw.bvh"] * tuned
-    if o["face"]:
-        ends += ["_face.csv"] + ["_raw_face.csv"] * tuned
-    return {f"{f.stem}_mocap.mp4"} | {s + e for s in stems for e in ends}
+    ends = [".bvh"] + ["_face.csv"] * o["face"]
+    return {f"{f.stem}_mocap.mp4"} | {s + e for s in stems for e in ends} | raw_files(f, o)  # fmt: skip
 
 
 def check_names(files, o):
@@ -1605,7 +1668,11 @@ def mocap(src, out):
     used += ["faces: MediaPipe face landmarker (Google)"] * o["face"]
     if o["parts"] is not None or o["gain"]:
         said = [f"{k}={os.environ[k].strip()}" for k in ("PARTS", "GAIN") if os.environ.get(k, "").strip()]  # fmt: skip
-        lines.append(f"Tuned with {', '.join(said)}; the motion as found is in <name>_raw.bvh. Push that file to tune again.")  # fmt: skip
+        kept = sorted({n[n.rindex("_raw") :] for f in tuned or files for n in raw_files(f, o)})  # fmt: skip
+        if kept:
+            lines.append(f"Tuned with {', '.join(said)}; as found it is in {' and '.join('<name>' + n for n in kept)}. Push that to tune again.")  # fmt: skip
+        else:
+            lines.append(f"{', '.join(said)} leaves everything as found.")
     lines += ["", "Watch <name>_mocap.mp4: orange lines were guessed. To put a motion on a model, push the .bvh with it and",
               "name it as that asset's motion in scene.yaml: hero: {file: hero_rig.glb, height: 1.8, motion: <name>.bvh}"]  # fmt: skip
     if o["people"] > 1:
