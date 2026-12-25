@@ -574,7 +574,12 @@ def site_leads(items, page, html_text, at):
         if item not in items:
             continue
         hit = next(
-            (x for x in page.links if re.search(words, f"{x[0]} {x[1]}", re.IGNORECASE)), None
+            (
+                x
+                for x in page.links
+                if re.search(words, f"{x[0]} {x[1]}", re.IGNORECASE)
+            ),
+            None,
         )
         out[item] = (
             ("have", " ".join((hit[1].strip() or hit[0]).split())[:80]) if hit else no
