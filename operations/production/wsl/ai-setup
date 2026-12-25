@@ -212,8 +212,7 @@ LITERT_PY="$HOME/.local/share/prod/litert-venv/bin/python"
 uv pip install -q --python "$LITERT_PY" "ai-edge-litert==2.4.0" "numpy==2.5.5"
 # model3d: TripoSR (MIT). Its pins (transformers 4.x, numpy < 2) clash with ai-venv.
 # torchmcubes is not installed (it needs cmake and nvcc): prod_model3d_run.py uses
-# scikit-image's marching cubes in its place. Texture baking renders with moderngl on
-# Mesa's software EGL (WSL has no display).
+# scikit-image's marching cubes in its place; prod_model3d_surface.py bakes the texture.
 [ -d "$TSR/.git" ] || git clone -q https://github.com/VAST-AI-Research/TripoSR.git "$TSR"
 git -C "$TSR" -c advice.detachedHead=false checkout -q "$TSR_COMMIT"
 [ -x "$TSR_PY" ] || uv venv -q --python 3.11 "$(dirname "$(dirname "$TSR_PY")")"

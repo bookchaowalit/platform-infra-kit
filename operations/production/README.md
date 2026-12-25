@@ -2680,17 +2680,40 @@ prod animate walk LOOP=pingpong BG='#fdf6e3' REPEAT=5
 ```bash
 prod push teapot ~/Desktop/teapot.jpg               # one object, seen a little from above
 prod model3d teapot                                  # .glb, .usdz, .stl, turntable, preview
-prod model3d mug TEXTURE=2048 DETAIL=320 TURN=0      # sharper colours, finer mesh, no turntable
+prod model3d mug TEXTURE=4096 DETAIL=320 TURN=0      # sharper colours, finer grid, no turntable
+prod model3d mug METAL=1 ROUGH=0.3 DELIGHT=0.5       # another material, less of the photo's light
 prod model3d dog ENGINE=hunyuan                      # a cleaner shape (Hunyuan3D-2mini; not for EU, UK, KR use)
 open ~/Production/*/teapot-model3d/*.usdz            # after prod pull: Quick Look turns it
 ```
 
 - TripoSR (Stability AI and Tripo AI, MIT licence) on the GPU: the object is cut
   out with BiRefNet (as `prod ai rmbg`; `CUTOUT=0` for a ready transparent PNG),
-  the model builds its shape and colours in under a minute, and the colours are
-  baked into a texture (`TEXTURE=1024`, 512-2048, or 0 for colours on the mesh
-  corners). `DETAIL=256` (128-320) is the mesh grid; `FILL=0.85` how much of
-  the picture the object fills before it goes in.
+  the model builds its shape in under a minute, and the picture itself is laid on
+  the side it shows as a texture (`TEXTURE=2048`, 512-4096, or 0 for colours on
+  the mesh corners); the sides it does not show take the model's guess.
+  `DETAIL=256` (128-320) is the grid; `FILL=0.85` how much of the picture the
+  object fills before it goes in.
+- Each part of the look is a setting of its own:
+
+  | Setting | Default | What it changes |
+  |---|---|---|
+  | `SMOOTH` | 0.5 (Hunyuan 0) | irons the ripples out, the volume kept |
+  | `FACES` | 60000 (Hunyuan 100000) | the most faces, after a clean remesh |
+  | `TILT` | auto | stands an object photographed from above upright; degrees, or 0 |
+  | `DELIGHT` | 0 | takes the photo's own light and shade out of the colours |
+  | `ROUGH`, `METAL`, `COAT` | 0.8, 0, 0 | the material |
+  | `RELIEF`, `DISPLACE` | 0 | bumps from the picture's detail; the gain is small |
+
+- More sides: push `<name>_back.png`, `_left`, `_right`, `_top` beside
+  `<name>.png` (left and right as the viewer sees them) and real pixels replace
+  the guess there. The shape still comes from the front picture only, so an edge
+  can miss by a little.
+- `<name>_material.txt` gives one colour its own material:
+  `#c8a860: metal 1, rough 0.25` (`within 20` is how near a colour must be).
+- `<name>_parts/` holds `shape.obj`, `color.png`, `normal.png`, `roughness.png`,
+  `metallic.png`, `ao.png` and `parts.json`. Edit one, push the folder into a
+  project and run `prod model3d` again: the model is put together from the files
+  in seconds, with no AI and nothing else changed.
 - Job `<project>/model3d`, per picture: `<name>.glb` (Blender, the web, game
   engines), `<name>.usdz` (Quick Look and AR on the Mac and iPhone), `<name>.stl`
   (3D printing, longest side 100 mm; scale it in the slicer), `<name>_turntable.mp4`
@@ -2701,17 +2724,11 @@ open ~/Production/*/teapot-model3d/*.usdz            # after prod pull: Quick Lo
   model's true colours; `LIGHT=studio` is the old quick Workbench look. On a
   Hunyuan dog prod score went from 42 to 48.
 - `ENGINE=hunyuan`: Hunyuan3D-2mini (Tencent) makes the shape instead: smooth,
-  with clean ears, legs and backs where TripoSR's is ridged and lumpy. Its
-  texture model needs more than the 6 GB card, so the picture's own colours are
-  laid on straight through, front to back: the side the picture shows is found
-  by matching the shape's outline to the cut-out (every 15 degrees round), and
-  the back takes the front's colours (vertex colours, so `TEXTURE`, `DETAIL` and
-  `FILL` do not apply; TripoSR is not run). A drawing's outlines (dark lines
-  thinner than about 2% of the picture) are taken out first, so they do not
-  smear into dark patches; eyes and a nose stay. Parts the picture shows only at
-  a slant or not at all (edges, the insides of legs) take their neighbours'
-  colours. `FACES=100000` (20000-300000) caps the
-  mesh; `SEED=12345` draws another shape. About 35 s more a picture on the GPU.
+  with clean ears, legs and backs where TripoSR's is ridged and lumpy. Its own
+  texture model needs more than the 6 GB card, so the picture is laid on the side
+  it shows, and TripoSR is run too for the colours of the sides it does not.
+  Thin parts can come out as loose pieces. `SEED=12345` draws another shape. It
+  takes two to three minutes more a picture.
   Its licence (Tencent Hunyuan 3D 2.0 Community License) does not allow use in
   the EU, the UK or South Korea, and model3d.txt carries its notice: keep
   TripoSR for work going there.
@@ -2726,7 +2743,7 @@ open ~/Production/*/teapot-model3d/*.usdz            # after prod pull: Quick Lo
   (1.6 GB, pinned) in `~/.cache/prod/models/triposr`. `prod_model3d.py` runs in
   `ai-venv` and calls `prod_model3d_run.py` in that venv. Its CUDA marching
   cubes is replaced by scikit-image's (no compiler on WSL), and the texture is
-  baked with Mesa's software OpenGL (WSL has no display). Hunyuan3D-2 has its
+  baked on the CPU (`prod_model3d_surface.py`). Hunyuan3D-2 has its
   own `.venv` in `~/.local/share/prod/hunyuan3d` (torch 2.7, transformers 4.48:
   newer ones rename its image encoder's weights), its source at a pinned commit
   in `src/`, and the 2mini turbo shape model (1.6 GB, pinned) in

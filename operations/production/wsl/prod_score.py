@@ -301,6 +301,7 @@ def pick_files(folder):
             or HELPERS.search(f.stem)
             or f.name in sheets
             or rel.parts[0] in parts
+            or (tool == "model3d" and rel.parts[0].endswith("_parts"))
             or (endings and f.stem.endswith(endings))
         ):
             continue

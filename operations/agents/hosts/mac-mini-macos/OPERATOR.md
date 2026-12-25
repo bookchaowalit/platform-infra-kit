@@ -162,9 +162,11 @@ design goes) to use it too (`KEEP=1` keeps it for later).
 [STYLE=overlay|split|frame] [CAROUSEL=1]` lays the pushed pictures out as posters, posts,
 banners or a carousel with Thai text and the brand kit (a `pages.txt` gives each page its
 own text); print sizes also get the print-shop files.
-`prod model3d <project> [TEXTURE=1024] [DETAIL=256]` makes a 3D model from each pushed
-picture of an object (TripoSR, MIT): `.glb`, `.usdz` (Quick Look), `.stl` (print,
-100 mm), a turntable video and a preview; the back is a guess, check the turntable.
+`prod model3d <project> [TEXTURE=2048] [SMOOTH=0.5] [ROUGH=0.8] [METAL=0] [DELIGHT=0]` makes a 3D
+model from each pushed picture of an object (TripoSR, MIT): `.glb`, `.usdz` (Quick Look), `.stl` (print,
+100 mm), a turntable video and a preview; the back is a guess, check the turntable, or push `<name>_back.png`,
+`_left`, `_right`, `_top` too. Shape, colour, roughness and metal are files in `<name>_parts/`: edit one,
+push the folder and run it again to rebuild only that.
 `ENGINE=hunyuan` gives a cleaner shape (Hunyuan3D-2mini, the picture's colours laid on); its licence
 does not allow use in the EU, the UK or South Korea, so keep TripoSR for work going there.
 The turntable and preview have real light and shadows (`LIGHT=studio`: quick and flat).

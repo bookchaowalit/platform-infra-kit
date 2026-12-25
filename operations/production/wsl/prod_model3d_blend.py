@@ -2,8 +2,10 @@
 
   blender -b --factory-startup -P prod_model3d_blend.py -- <in.glb> <out-stem> <frames> <size>
 
-Writes <out-stem>_turntable.mp4 (one turn), <out-stem>_preview.png (front, 3/4
-and side), <out-stem>.usdz (opens in Quick Look on a Mac or iPhone) and
+  blender ... -- lighter <in.npz> (<out.npz> <faces>)...   (a mesh at its face budget)
+
+Writes <out-stem>_frames/ (one turn; frames 0: none), <out-stem>_view0-3.png (front,
+3/4, side and back), <out-stem>.usdz (opens in Quick Look on a Mac or iPhone) and
 <out-stem>.stl (for a 3D printer, in millimetres, longest side 100 mm). The model is
 centred, and put on a floor. PROD_MODEL3D_LIGHT=real (prod_model3d.py sets it
 from LIGHT): real light and shadows, Cycles on the GPU (prod_blend_light.py);
@@ -21,6 +23,38 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import prod_blend_light as blend_light  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1 :]
+
+
+def lighter(src, jobs):
+    """Edge collapse: small and flat faces go first, the form stays."""
+    import numpy as np
+
+    d = np.load(src)
+    verts, faces = d["verts"], d["faces"]
+    me = bpy.data.meshes.new("m")
+    me.from_pydata(verts.tolist(), [], faces.tolist())
+    me.validate()
+    ob = bpy.data.objects.new("m", me)
+    bpy.context.scene.collection.objects.link(ob)
+    mod = ob.modifiers.new("lighter", "DECIMATE")
+    mod.use_collapse_triangulate = True
+    for dst, budget in jobs:
+        mod.ratio = min(1.0, budget / len(faces))
+        ob.update_tag()
+        shown = ob.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        got = shown.to_mesh()
+        v = np.empty(len(got.vertices) * 3, np.float64)
+        got.vertices.foreach_get("co", v)
+        got.calc_loop_triangles()
+        f = np.empty(len(got.loop_triangles) * 3, np.int32)
+        got.loop_triangles.foreach_get("vertices", f)
+        np.savez(dst, verts=v.reshape(-1, 3), faces=f.reshape(-1, 3))
+        shown.to_mesh_clear()
+
+
+if argv[0] == "lighter":
+    lighter(argv[1], [(a, int(b)) for a, b in zip(argv[2::2], argv[3::2], strict=True)])
+    sys.exit(0)
 src, stem, frames, size = argv[0], argv[1], int(argv[2]), int(argv[3])
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -100,27 +134,28 @@ if os.environ.get("PROD_MODEL3D_LIGHT", "studio") == "real":
     else:
         print("light: no GPU for Cycles, kept the studio look")
 
-# preview: front (the side the picture showed: glTF +Z, Blender -Y, so the
-# camera starts opposite), three-quarter, side
+# preview: front (the side the picture showed: glTF -Z, Blender +Y, so the
+# camera starts opposite), three-quarter, side, back
 FRONT = 180
 views = []
-for i, angle in enumerate((FRONT, FRONT + 45, FRONT + 90)):
+for i, angle in enumerate((FRONT, FRONT + 45, FRONT + 90, FRONT + 180)):
     pivot.rotation_euler = (0, 0, math.radians(angle))
     scene.render.filepath = f"{stem}_view{i}.png"
     bpy.ops.render.render(write_still=True)
     views.append(scene.render.filepath)
 
 # turntable
-scene.frame_start, scene.frame_end = 1, frames
+scene.frame_start, scene.frame_end = 1, max(frames, 1)
 bpy.context.preferences.edit.keyframe_new_interpolation_type = "LINEAR"
 pivot.rotation_euler = (0, 0, math.radians(FRONT))
 pivot.keyframe_insert("rotation_euler", index=2, frame=1)
 pivot.rotation_euler = (0, 0, math.radians(FRONT + 360 * frames / (frames + 1)))
-pivot.keyframe_insert("rotation_euler", index=2, frame=frames)
+pivot.keyframe_insert("rotation_euler", index=2, frame=max(frames, 1))
 scene.render.fps = 30
 scene.render.filepath = f"{stem}_frames/"
 scene.render.image_settings.file_format = "PNG"
-bpy.ops.render.render(animation=True)
+if frames:
+    bpy.ops.render.render(animation=True)
 
 # files for other programs: only the model, not the floor or camera
 for o in scene.objects:

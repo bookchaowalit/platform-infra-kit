@@ -116,7 +116,7 @@ def parts_for(tool, s):
     parts = list(MODELS.get(tool, []))
     cloud = setting(s, tool, "CLOUD") == "1"
     if tool == "model3d" and setting(s, tool, "ENGINE") == "hunyuan":
-        parts = [("Hunyuan3D-2mini (3D)",
+        parts = [*parts, ("Hunyuan3D-2mini (3D)",
                   "! Tencent Hunyuan 3D licence: not for use or distribution in the EU, the UK or South Korea")]  # fmt: skip
     if tool == "lora" and setting(s, tool, "LOCAL") != "1":
         parts = [FLUX]  # prod ai lora trains on fal.ai; prod lora (LOCAL=1) here

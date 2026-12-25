@@ -257,8 +257,9 @@
                                   pictures and Thai text (prod_layout.py; TITLE,
                                   SUB, PRICE, CTA, INFO, SIZE=post, STYLE=overlay)
   prod-ai model3d <input> <out>   a 3D model from one picture of an object
-                                  (TripoSR; prod_model3d.py; TEXTURE=1024,
-                                  DETAIL=256, FILL=0.85, CUTOUT=1, TURN=120)
+                                  (TripoSR; prod_model3d.py; TEXTURE=2048,
+                                  SMOOTH, FACES, TILT, RELIEF, DELIGHT, ROUGH,
+                                  METAL, COAT, DETAIL=256, FILL=0.85, TURN=120)
   prod-ai rig     <input> <out>   bones in a 3D model and a looping motion
                                   (UniRig; prod_rig.py; MOVE=idle|wiggle|hop,
                                   SECONDS=4, STRENGTH=1, SEED, SIZE=720)
