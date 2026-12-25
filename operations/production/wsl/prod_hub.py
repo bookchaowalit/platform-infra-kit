@@ -476,6 +476,41 @@ def models_cli(argv):
 AI_PARTS = {"quality", "framing", "brief", "speech", "script", "follows"}
 
 
+L2_SCORE = 60  # 3.0 of 5, the L2 line of the taste standard (knowledge store, knowledge/taste/levels.yaml)
+
+
+def quality_level(score, failed):
+    """The level a job can show with what prod knows, as [(level, text)] lines, never higher.
+
+    L1 = the files pass the checks. L2 = also scored L2_SCORE or more with the AI look on every picture
+    and video, and no part under 2.5. L3 and up need a judge who did not make the work and a blind
+    comparison with two named competitors, which no job score can stand in for."""
+    if failed:
+        return [("L0", "a check failed: not ready for anything")]
+    missing = []
+    files = (score or {}).get("files") or []
+    if not files or score.get("score") is None:
+        missing.append("a prod score")
+    else:
+        if score["score"] < L2_SCORE:
+            missing.append(f"a score of {L2_SCORE} or more (now {score['score']})")
+        if any(
+            r.get("kind") in ("picture", "video")
+            and not any(v is not None and k in AI_PARTS for k, v in (r.get("parts") or {}).items())
+            for r in files
+        ):
+            missing.append("the AI look on every picture and video")
+        if any(v is not None and v < 2.5 for r in files for v in (r.get("parts") or {}).values()):
+            missing.append("no part under 2.5/5")
+    if missing:
+        return [("L1", "the files work"), ("NEXT", f"L2, for a client: {', '.join(missing)}")]
+    return [
+        ("L2", "professional baseline: may go to a client"),
+        ("NEXT", "L3, to sell on its own or for the portfolio: a judge who did not make it and a blind"
+         " comparison with two named competitors (skill taste-and-judgment)"),
+    ]  # fmt: skip
+
+
 def qa_job(folder, renders=None):
     """One job's gate: automated checks (files, measured score parts, licences), AI-assisted
     parts of its score, and the human decision on its review link; a verdict from all three."""
@@ -524,6 +559,7 @@ def qa_job(folder, renders=None):
     if not flagged:
         auto.append(("OK", "no model with a licence to check"))
     score_file = folder / "_score.json"
+    s = None
     if score_file.is_file():
         s = json.loads(score_file.read_text(encoding="utf-8"))
         measured, judged = [], []
@@ -551,7 +587,7 @@ def qa_job(folder, renders=None):
                 )
             )
         else:
-            ai.append(("WARN" if weak or total < 50 else "OK",
+            ai.append(("WARN" if weak or total < L2_SCORE else "OK",
                        f"prod score {total}/100" + (" (with the AI look)" if s.get("ai") else " (measured only)")))  # fmt: skip
         looked = {f for f, _k, v in judged if v is not None}
         unseen = [r["file"] for r in s.get("files", []) if r.get("kind") in ("picture", "video")
@@ -640,6 +676,7 @@ def qa_job(folder, renders=None):
         "automated": auto,
         "ai_assisted": ai,
         "human": human,
+        "quality": quality_level(s, "FAIL" in [lv for lv, _t in auto]),
         "confirm": rights["confirm"],
     }
 
@@ -684,6 +721,7 @@ def qa_cli(argv):
             ("automated", "automated checks"),
             ("ai_assisted", "AI-assisted"),
             ("human", "human approval"),
+            ("quality", "quality level (for us, not in the client's QA.txt)"),
         ):
             print(f"  {label}:")
             for level, text in r[key]:

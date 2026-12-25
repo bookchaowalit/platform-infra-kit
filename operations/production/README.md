@@ -3932,6 +3932,12 @@ LOOK, BLOCKED; exit 1 when blocked):
 
 and it lists what to confirm before delivery (the files and voices are yours to use, the music).
 
+It also names the quality level the job can show, from the taste standard (knowledge store,
+`knowledge/taste/levels.yaml`): L1 the files work, L2 may go to a client (score 60 or more with the AI look,
+no part under 2.5/5). A job score never proves L3 (sell on its own, portfolio): that needs a judge who did not
+make it and a blind comparison with two named competitors (skill `taste-and-judgment`). This part is for us and
+is left out of the client's `QA.txt`.
+
 `prod deliver <job|project> [--client 'name']` makes the hand-over package and copies its zip to
 `~/Production/deliveries/` on the Mac:
 
