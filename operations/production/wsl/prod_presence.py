@@ -660,7 +660,8 @@ def check_site(p):
     head.feed(html_text)
     at = urllib.parse.urljoin(at, head.base)
     links, drawn = shown_links(head, at), head.drawn()
-    whole = len(body) < PAGE
+    cut = len(body) >= PAGE  # what is not in it may be in the rest of the page
+    whole = not cut
     for more in p.get("pages", []):  # pages that list our other sites
         try:
             _, body, where = fetch(urllib.parse.urljoin(at, more))
@@ -681,7 +682,10 @@ def check_site(p):
         "description": ("have", head.meta["description"][:160])
         if head.meta.get("description")
         else ("missing", ""),
-        **site_leads(items_of(p), head, html_text, at),
+        **{
+            item: None if result and result[0] == "missing" and cut else result
+            for item, result in site_leads(items_of(p), head, html_text, at).items()
+        },
         # Half a list would call the other half missing. A page its scripts draw says nothing.
         **({} if drawn and whole else {LINKS: links if whole else None}),
     }

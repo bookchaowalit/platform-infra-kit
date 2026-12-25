@@ -607,6 +607,7 @@ class Whole(unittest.TestCase):
         self.assertEqual(
             whole.load()["profiles"]["website"]["out"], ["https://x.com/acme"]
         )
+        self.assertNotIn("contact", whole.load()["profiles"]["website"]["items"])
 
     def test_a_dead_link_stays_dead_until_it_answers(self):
         self.set(lambda d: d["profiles"]["website"].update(out=["https://dead.test/"]))

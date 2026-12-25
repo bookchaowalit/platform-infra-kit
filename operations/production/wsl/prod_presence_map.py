@@ -121,7 +121,7 @@ EDGE = {
     "broken": "ลิงก์เสีย",
     "unknown": "ยังไม่รู้",
 }
-LINKS_A_RUN = 500
+LINKS_A_RUN = 250  # none answers: 8 at a time, 25 seconds each, 13 minutes
 LINK_DAYS = 6
 # The name does not exist, or has no address. EAI_AGAIN (no answer now) is not one of them.
 NO_NAME = {socket.EAI_NONAME, getattr(socket, "EAI_NODATA", socket.EAI_NONAME)}
@@ -643,7 +643,10 @@ def check_links(everything=False):
                 state == "unknown"
                 and data["links"].get(url, {}).get("state") == "broken"
             ):
-                continue  # no clear answer today; it was dead yesterday
+                data["links"][url]["at"] = (
+                    pr.now()
+                )  # tried; it was dead and may still be
+                continue
             data["links"][url] = {"state": state, "why": why, "at": pr.now()}
         data["links"] = {u: v for u, v in data["links"].items() if u in there}
         pr.save(data)
