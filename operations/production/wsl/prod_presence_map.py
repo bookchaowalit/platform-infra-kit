@@ -382,7 +382,9 @@ def listed(data, sites, systems):
                 "url": url,
                 "items": {},
             }
-        if same and old.get("own", {}).get("by") != "look":
+        if not same:  # one more address of a product whose page we have
+            profiles.setdefault(n, {}).setdefault("also", []).append(url)
+        elif old.get("own", {}).get("by") != "look":
             where = "โดเมนของเรา" if ours else "ที่อยู่ที่ทะเบียนระบุ"
             profiles.setdefault(n, {})["own"] = {
                 "status": "verified",
@@ -407,7 +409,7 @@ def listed(data, sites, systems):
     return brands, profiles, open_
 
 
-def merge(data, brands, profiles, opportunities=None):
+def merge(data, brands, profiles, opportunities=None, renew=False):
     """Adds what is not there. A value somebody set stays; only `sync` renews its own evidence."""
     new = []
     for n, b in brands.items():
@@ -435,9 +437,11 @@ def merge(data, brands, profiles, opportunities=None):
             data["profiles"][n] = {"items": {}, **p}
         else:
             for k, v in p.items():
-                if k == "own" and old.get("own", {}).get("by") == v.get("by") == "sync":
+                if k == "own" and renew and old.get("own", {}).get("by") == "sync":
                     if {**v, "at": ""} != {**old["own"], "at": ""}:
                         old["own"] = v
+                elif k == "also":
+                    old["also"] = sorted({*old.get("also", []), *v})
                 elif k != "items":
                     old.setdefault(k, v)
         own = data["profiles"][n].get("own")
@@ -485,9 +489,13 @@ def sync(dry=False):
         data["unclassified"] = open_
         gone = {norm(s["url"]) for s in sites if s.get("status") and s.get("url")}
         for p in data["profiles"].values():
-            if p.get("url") and norm(p["url"]) in gone and "life" not in p:
-                p["life"] = "retired"
-        return merge(data, brands, profiles)
+            is_gone = bool(p.get("url")) and norm(p["url"]) in gone
+            if is_gone and "life" not in p:
+                p.update(life="retired", life_by="sync")
+            elif not is_gone and p.get("life_by") == "sync":  # it came back
+                p.pop("life")
+                p.pop("life_by")
+        return merge(data, brands, profiles, renew=True)
 
     if dry:
         return work(load()), left
@@ -616,6 +624,11 @@ def check_links(everything=False):
     with hub.locked("presence.lock"):
         data = load()
         for url, (state, why) in got.items():
+            if (
+                state == "unknown"
+                and data["links"].get(url, {}).get("state") == "broken"
+            ):
+                continue  # no clear answer today; it was dead yesterday
             data["links"][url] = {"state": state, "why": why, "at": pr.now()}
         data["links"] = {u: v for u, v in data["links"].items() if u in there}
         pr.save(data)
@@ -770,6 +783,7 @@ def brand_map(data, brand):
                 "ownership": ownership(p),
                 "evidence": p.get("own", {}).get("evidence", ""),
                 "connection": connection(p),
+                "also": p.get("also", []),
                 **{k: v for k, v in pr.audit(p).items() if k != "items"},
             }
             for n, p in sorted(data["profiles"].items())

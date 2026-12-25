@@ -160,7 +160,7 @@ class Presence(unittest.TestCase):
             "<script type='application/ld+json'>{}</script><script src='/a.js'></script></head><body>"
             + "<p>Tools for small shops.</p>"
             * 20
-            + "<a href='mailto:x'>ติดต่อเรา</a><a href='/privacy'>ความเป็นส่วนตัว</a><button>เริ่มใช้</button>"
+            + "<a href='mailto:x'>ติดต่อเรา</a><a href='/privacy'>ความเป็นส่วนตัว</a><a href='/old-terms'>terms</a><a href='/terms'>terms</a><button>เริ่มใช้</button>"
             "<a href='https://x.com/acme'>X</a><a href='/cdn-cgi/l/email-protection'>e</a></body></html>"
         ).encode()
 
@@ -168,6 +168,8 @@ class Presence(unittest.TestCase):
             kinds = {
                 "https://acme.test/": ("text/html", body),
                 "https://acme.test/privacy": ("", b""),
+                "https://acme.test/old-terms": ("", b""),
+                "https://acme.test/terms": ("text/html", b""),
                 "https://acme.test/sitemap.xml": ("application/xml", b""),
                 "https://acme.test/a.js": ("text/javascript", b"'/_vercel/insights'"),
                 "https://acme.test/favicon.ico": ("image/x-icon", b""),
@@ -184,10 +186,19 @@ class Presence(unittest.TestCase):
         self.assertEqual(state["seo"], "have")
         self.assertEqual(state["privacy"], "missing")  # its link does not open
         self.assertEqual(p["items"]["analytics"]["note"], "Vercel Analytics")
-        self.assertEqual(p["out"], ["https://acme.test/privacy", "https://x.com/acme"])
+        self.assertEqual(
+            p["out"],
+            [f"https://acme.test/{x}" for x in ("privacy", "old-terms", "terms")]
+            + ["https://x.com/acme"],
+        )
 
     def test_links_stay_when_one_page_does_not_answer(self):
-        page = b"<html><head><title>A</title></head><body><a href='https://x.com/a'>x</a></body></html>"
+        words = b"word " * 100
+        page = (
+            b"<html><head><title>A</title></head><body><a href='https://x.com/a'>x</a>"
+            + words
+            + b"</body></html>"
+        )
 
         def fetch(u, limit=0):
             if u.endswith("/more"):
@@ -201,7 +212,8 @@ class Presence(unittest.TestCase):
             _, problems = pr.check(("acme-web",))
         self.assertEqual(pr.load()["profiles"]["acme-web"]["out"], ["https://b.test/"])
         self.assertIn(
-            "acme-web: not every page could be read, its links stay", problems
+            "acme-web: not every page could be read, its links stay as they were",
+            problems,
         )
 
     def test_only_public_addresses(self):
@@ -528,6 +540,46 @@ class Whole(unittest.TestCase):
         data = whole.load()
         self.assertNotIn("own", data["profiles"]["shop"])
         self.assertEqual(data["profiles"]["shop-test"]["url"], "https://shop.test")
+
+    def test_a_site_that_comes_back(self):
+        site = {
+            "url": "https://shop.acme.test",
+            "repository": "o/x",
+            "status": "archived",
+        }
+        lists = {
+            "vercel-projects.yaml": {"projects": [site]},
+            "online-systems.yaml": {
+                "systems": [
+                    {
+                        "id": "api",
+                        "kind": "service",
+                        "status": "online",
+                        "url": "https://api.acme.test",
+                    },
+                ]
+            },
+        }
+        self.set(lambda d: d["systems"].update(api="product:shop"))
+        with (
+            mock.patch.object(whole, "registry", lists.get),
+            mock.patch.object(whole.subprocess, "run"),
+        ):
+            whole.sync()
+            p = whole.load()["profiles"]["shop"]
+            self.assertEqual(
+                (p["life"], p["also"]), ("retired", ["https://api.acme.test"])
+            )
+            site.pop("status")
+            whole.sync()
+        self.assertNotIn("life", whole.load()["profiles"]["shop"])
+
+    def test_a_dead_link_stays_dead_until_it_answers(self):
+        self.set(lambda d: d["profiles"]["website"].update(out=["https://dead.test/"]))
+        for state, seen in (("broken", "broken"), ("unknown", "broken"), ("ok", "ok")):
+            with mock.patch.object(whole, "open_link", return_value=(state, "")):
+                whole.check_links()
+            self.assertEqual(whole.load()["links"]["https://dead.test/"]["state"], seen)
 
     def test_one_dead_link_beside_a_good_one(self):
         def read(data):

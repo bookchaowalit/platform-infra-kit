@@ -407,6 +407,7 @@ class Head(html.parser.HTMLParser):
         self.title, self.meta, self.icon, self.inside = "", {}, "", False
         self.links, self.scripts, self.canonical, self.data = [], [], "", False
         self.text, self.hidden, self.press = [], "", None
+        self.base = ""
 
     def handle_starttag(self, tag, attrs):
         a = {k: v or "" for k, v in attrs}
@@ -420,6 +421,8 @@ class Head(html.parser.HTMLParser):
             self.links.append(self.press)
         elif tag == "link" and a.get("rel", "").lower() == "canonical":
             self.canonical = a.get("href", "")
+        elif tag == "base":
+            self.base = self.base or a.get("href", "")
         if tag == "title" and not self.title:
             self.inside = True
         elif tag == "meta":
@@ -444,6 +447,10 @@ class Head(html.parser.HTMLParser):
             self.text.append(text.strip())
             if self.press:
                 self.press[1] += " " + text.strip()
+
+    def drawn(self):
+        """Almost no words: its scripts draw it, so what is not in it may still be on the screen."""
+        return len(" ".join(self.text)) < 200
 
 
 def outside(url):
@@ -571,7 +578,7 @@ def counter(html_text, scripts, at):
 
 def site_leads(items, page, html_text, at):
     """What the page's links and words show. A page drawn by its scripts says nothing about what it lacks."""
-    out, drawn = {}, len(" ".join(page.text)) < 200
+    out, drawn = {}, page.drawn()
     no = (
         ("unknown", "หน้านี้วาดด้วยสคริปต์ ต้องเปิดดูเอง")
         if drawn
@@ -580,28 +587,20 @@ def site_leads(items, page, html_text, at):
     for item, words in LEADS.items():
         if item not in items:
             continue
-        hit = next(
-            (
-                x
-                for x in page.links
-                if re.search(words, f"{x[0]} {x[1]}", re.IGNORECASE)
-            ),
-            None,
-        )
-        out[item] = (
-            ("have", " ".join((hit[1].strip() or hit[0]).split())[:80]) if hit else no
-        )
-        if (
-            hit
-            and item in ("privacy", "terms")
-            and hit[0]
-            and not hit[0].startswith("#")
-        ):
-            there = reads(urllib.parse.urljoin(at, hit[0]))
-            if there is None:
-                out[item] = None
-            elif not there:
-                out[item] = ("missing", f"ลิงก์ {hit[0][:80]} เปิดไม่ได้")
+        hits = [
+            x for x in page.links if re.search(words, f"{x[0]} {x[1]}", re.IGNORECASE)
+        ]
+        out[item] = no
+        for href, text in hits[:4]:
+            out[item] = ("have", " ".join((text.strip() or href).split())[:80])
+            if item not in ("privacy", "terms") or not href or href.startswith("#"):
+                break
+            there = reads(urllib.parse.urljoin(at, href))
+            if there:
+                break
+            out[item] = (
+                None if there is None else ("missing", f"ลิงก์ {href[:80]} เปิดไม่ได้")
+            )
     price = re.search(
         r"(?:฿|THB|\$)\s?\d[\d,]*|\d[\d,]*\s?(?:บาท|฿)", " ".join(page.text)
     )
@@ -623,6 +622,9 @@ def site_leads(items, page, html_text, at):
     return out
 
 
+MOST_LINKS = 1000  # a list cut short would call the rest missing
+
+
 def shown_links(page, at):
     """The https links of a page to other addresses, and to its own pages that a visitor can open."""
     out = {}
@@ -639,7 +641,7 @@ def shown_links(page, at):
             and "/cdn-cgi/" not in url
         ):
             out[url] = 1
-    return list(out)[:150]
+    return list(out)[:MOST_LINKS]
 
 
 def is_address(url):
@@ -656,7 +658,8 @@ def check_site(p):
     head = Head()
     html_text = body.decode("utf-8", "replace")
     head.feed(html_text)
-    links, whole = shown_links(head, at), True
+    at = urllib.parse.urljoin(at, head.base)
+    links, whole, drawn = shown_links(head, at), True, head.drawn()
     for more in p.get("pages", []):  # pages that list our other sites
         try:
             _, body, where = fetch(urllib.parse.urljoin(at, more))
@@ -666,6 +669,8 @@ def check_site(p):
             continue
         second = Head()
         second.feed(body.decode("utf-8", "replace"))
+        where = urllib.parse.urljoin(where, second.base)
+        drawn = drawn or second.drawn()
         links += [x for x in shown_links(second, where) if x not in links]
     out = {
         "title": ("have", head.title.strip()[:120])
@@ -675,9 +680,8 @@ def check_site(p):
         if head.meta.get("description")
         else ("missing", ""),
         **site_leads(items_of(p), head, html_text, at),
-        LINKS: links
-        if whole
-        else None,  # half a list would call the other half missing
+        # Half a list would call the other half missing. A page its scripts draw says nothing.
+        **({} if drawn and whole else {LINKS: links if whole else None}),
     }
     icon = urllib.parse.urljoin(at, head.icon or "/favicon.ico")
     if icon.startswith("data:image/"):
@@ -741,7 +745,7 @@ def check_github(p):
     return {
         LINKS: list(
             dict.fromkeys(([u["websiteUrl"]] if u["websiteUrl"] else []) + shown)
-        )[:150],
+        )[:MOST_LINKS],
         "bio": ("have", u["bio"][:160]) if u["bio"] else ("missing", ""),
         "link": ("have", u["websiteUrl"]) if u["websiteUrl"] else ("missing", ""),
         "readme": ("have", f"{size} bytes") if size else ("missing", ""),
@@ -832,9 +836,13 @@ def check(names=()):
             p = data["profiles"].get(n)
             if not p or p.get("url") != url:  # changed meanwhile
                 continue
-            links = got.pop(LINKS, [])
-            if links is None:
-                problems.append(f"{n}: not every page could be read, its links stay")
+            links = got.pop(LINKS, ())
+            if links == ():
+                pass
+            elif links is None:
+                problems.append(
+                    f"{n}: not every page could be read, its links stay as they were"
+                )
             else:
                 p["out"] = [x for x in links if is_address(x)]
             for item, result in got.items():
@@ -846,7 +854,7 @@ def check(names=()):
                 if old.get("state") == "skip":
                     continue  # the owner said this one is not wanted
                 looked = old.get("state") == "have" and old.get("by") == "look"
-                if looked and item in LEADS:
+                if looked and (item in LEADS or item == "analytics"):
                     continue  # somebody saw it; the program only looks for words
                 p["items"][item] = {
                     "state": state,
