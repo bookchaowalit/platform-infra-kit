@@ -3987,6 +3987,7 @@ what, places not used yet, and which task closes each gap.
 ```bash
 prod presence import first.json          # {"root": "example.com", "owner": "ann", "brands": .., "profiles": .., "opportunities": ..}
 prod presence sync [--dry-run]           # adds what the hub registry lists: live sites, systems said to be products
+                                         # (a live site only its coverage registry has: a gap, until you say what it is)
 prod presence system <id> product=acme   # or internal: what a service in the registry is
 prod presence own acme-x status=verified evidence='signed in with prod post' connection=connected
 prod presence connect acme crm=missing revenue=have note='Stripe link'

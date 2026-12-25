@@ -804,6 +804,54 @@ class Whole(unittest.TestCase):
             [("https://x.com/ann2", ["ann-x"])],
         )
 
+    def test_sync_sees_a_site_only_the_coverage_registry_has(self):
+        def site(name, **more):
+            return {
+                "id": name,
+                "url": f"https://{name}.acme.test",
+                "status": "live",
+                "kind": "lab",
+                "repo": f"o/{name}",
+                **more,
+            }
+
+        lists = {
+            "vercel-projects.yaml": {
+                "projects": [
+                    {
+                        "url": "https://rest.acme.test",
+                        "repository": "o/rest",
+                        "status": "archived 2026; paused",
+                    }
+                ]
+            },
+            "online-systems.yaml": {"systems": []},
+            "interface-coverage.yaml": {
+                "inventory": [
+                    site("money"),
+                    site("rest", kind="showcase"),
+                    site("api", kind="product-cell"),
+                    site("gone", status="archived"),
+                    site("friend"),
+                    site("same-code", repo="o/rest"),
+                    site("two-names", frontend_urls=["https://rest.acme.test"]),
+                ]
+            },
+        }
+        self.set(lambda d: d["systems"].update({"friend": "internal"}))
+        with (
+            mock.patch.object(whole, "registry", lists.get),
+            mock.patch.object(whole.subprocess, "run"),
+        ):
+            self.assertEqual(whole.sync(), ([], ["money"]))
+            self.assertIn("system:money", [g["key"] for g in whole.gaps(whole.load())])
+            self.set(lambda d: d["systems"].update({"money": "product:money"}))
+            self.assertEqual(whole.sync(), (["brand money", "profile money"], []))
+            self.assertEqual(whole.sync(), ([], []))
+        data = whole.load()
+        self.assertEqual(data["profiles"]["money"]["url"], "https://money.acme.test")
+        self.assertEqual(data["brands"]["money"]["kind"], "product")
+
     def test_sync(self):
         self.set(
             lambda d: d["profiles"]["shop"].update(

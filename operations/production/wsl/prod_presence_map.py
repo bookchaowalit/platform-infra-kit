@@ -349,7 +349,7 @@ def clone_of(repo):
     return ""
 
 
-def listed(data, sites, systems):
+def listed(data, sites, systems, coverage=()):
     """(brands, profiles, systems nobody has classified) the registry says there are."""
     root = data.get("root", "")
     owner = data.get("owner", "")
@@ -409,6 +409,33 @@ def listed(data, sites, systems):
             add(s["url"], repo, said.split(":", 1)[1], "saas", s.get("name", ""))
         elif not said and s.get("kind") in ("service", "web"):
             open_.append(s["id"])
+    # A site with no Vercel line and no system of its own is still in the coverage registry.
+    seen = {host_of(s["url"]) for s in sites if s.get("url")} | {
+        host_of(u)
+        for p in (*data["profiles"].values(), *profiles.values())
+        for u in (p.get("url"), *p.get("also", []))
+        if u
+    }
+    built = {s["repository"] for s in sites if s.get("repository")}
+    for c in coverage:
+        url = str(c.get("url") or "")
+        # its other addresses are often the names we know the site by
+        places = [url, *(c.get("frontend_urls") or [])]
+        if (
+            c.get("status") != "live"
+            or c.get("kind") not in ("product", "lab", "showcase")
+            or not url.startswith("https://")
+            or c.get("repo") in built
+            or any(host_of(u) in seen for u in places)
+        ):
+            continue
+        said = data["systems"].get(c["id"], "")
+        if said.startswith("product:"):
+            n = said.split(":", 1)[1]
+            kind = data["brands"].get(n, {}).get("kind", "product")
+            add(url, c.get("repo", ""), n, kind, c.get("name", ""))
+        elif not said and c["id"] not in open_:
+            open_.append(c["id"])
     return brands, profiles, open_
 
 
@@ -487,6 +514,7 @@ def sync(dry=False):
     )
     sites = registry("vercel-projects.yaml")["projects"]
     systems = registry("online-systems.yaml")["systems"]
+    coverage = (registry("interface-coverage.yaml") or {}).get("inventory", [])
     if not load().get("root"):
         fail(
             "first say which domain is ours: presence import a file with root and owner"
@@ -494,7 +522,7 @@ def sync(dry=False):
     left = []
 
     def work(data):
-        brands, profiles, open_ = listed(data, sites, systems)
+        brands, profiles, open_ = listed(data, sites, systems, coverage)
         left.extend(open_)
         data["unclassified"] = open_
         gone = {norm(s["url"]) for s in sites if switched_off(s) and s.get("url")}
