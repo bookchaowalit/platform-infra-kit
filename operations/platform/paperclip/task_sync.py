@@ -412,7 +412,9 @@ def sync(
 
         rows += made_now
         turn = int(datetime.now(UTC).timestamp() // 600)
-        links = task_links.sync_links(call, rows, runs, pr, apply, ours, turn, exclude)
+        links = task_links.sync_links(
+            call, rows, runs, pr, apply, ours, turn, exclude, limit
+        )
 
     return {
         "at": iso(datetime.now(UTC).replace(microsecond=0)),

@@ -162,6 +162,15 @@ class LinksTest(unittest.TestCase):
         words = re.compile("demo")
         t.sync_links(self.board, rows, [run()], self.pr, True, exclude=words)
         self.assertEqual((self.board.writes, self.asked), (0, 0))
+        other = [({"number": 1, "external_url": PR.replace("demo", "open")}, "c1")]
+        t.sync_links(self.board, other, [run()], self.pr, True, exclude=words)
+        self.assertEqual(self.board.writes, 0)  # also when only its run is there
+
+    def test_the_limit_of_the_run_holds_for_links(self):
+        out = t.sync_links(
+            self.board, [({"number": 1}, "c1")], [run()], self.pr, True, limit=1
+        )
+        self.assertEqual((out["written"], out["later"], self.board.writes), (1, 1, 1))
 
     def test_a_look_writes_nothing(self):
         self.assertEqual(self.go([run()], apply=False)["written"], 2)

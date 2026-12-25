@@ -19,12 +19,16 @@ SESSION = re.compile(r"https://claude\.ai/code/session_[A-Za-z0-9]+")
 BRANCH = re.compile(r"agents/task-t([1-9][0-9]*)")
 OURS = {"pull_request": "empire-task-pr", "preview_url": "empire-task-session"}
 FINAL = ("merged", "closed")
-# strict: one record that cannot be read may be the newest one, and an older session must not pass for it
+# one record that cannot be read, or is damaged, may be the newest one: an older session must not pass for it
 READ = """
 import json, sys
 sys.path.insert(0, sys.argv[1])
 import run_records
-print(json.dumps(run_records.listing(30, "", False, strict=True)))
+rows = run_records.listing(30, "", False, strict=True)
+names = [p.stem for p in run_records.root().glob("*.json") if run_records.RUN_ID.fullmatch(p.stem)]
+if any(run_records.read(n) is None and (run_records.root() / f"{n}.json").exists() for n in names):
+    sys.exit("a damaged run record")
+print(json.dumps(rows))
 """
 MAX_WRITES = 80  # a first run fills the board over a few rounds
 MAX_ASKED = 40  # pull requests asked about in one run
@@ -114,7 +118,15 @@ def pr_url(task, runs):
 
 
 def sync_links(
-    call, rows, runs, pr, apply, ours=lambda task, card: True, turn=0, exclude=None
+    call,
+    rows,
+    runs,
+    pr,
+    apply,
+    ours=lambda task, card: True,
+    turn=0,
+    exclude=None,
+    limit=MAX_WRITES,
 ):
     """`rows`: (task, card id). Writes only what differs, so a second run right after writes nothing.
     `ours`: may this card be written now? `turn`: each run starts at another card, so that no pull request waits for ever."""
@@ -135,8 +147,9 @@ def sync_links(
     for task, card in rows:
         mine = by_task.get(task["number"], [])
         url, want = pr_url(task, mine), {}
-        if url and exclude is not None and exclude.search(url):
-            continue  # the repository's name is one of the words that stay out
+        words = [url, *(row.get(k) for row in mine for k in ("repo", "branch", "pr"))]
+        if exclude is not None and exclude.search(json.dumps(words)):
+            continue  # it is about a repository whose name is one of the words that stay out
         session = session_of(mine)
         if session:
             want["preview_url"] = session
@@ -171,7 +184,7 @@ def sync_links(
                 continue  # nothing to mark as past
             if old and all(old.get(k) == v for k, v in body.items()):
                 out["right"] += 1
-            elif out["written"] >= MAX_WRITES:
+            elif out["written"] >= min(limit, MAX_WRITES):
                 out["later"] += 1
             elif not ours(task, card):
                 out["left"] += 1
