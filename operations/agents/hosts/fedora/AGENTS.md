@@ -15,7 +15,7 @@ Mac mini (`~/.config/agents/OPERATOR.md`) and the homelab inventory in the
 | Service | Detail |
 |---|---|
 | `solo-empire-registry` (Docker) | private container registry, port 5000 bound to the LAN IP, TLS + login required |
-| `ci-runner-local` (Docker) | GitHub Actions self-hosted runners (labels `self-hosted,linux,x64,railway,local`) for the repos/orgs in the container's `RUNNERS` env. The second set (`ci-runner-local-2`, runners `local2-*`) moved to VM 210 on asus-pve (`ssh ci-s14`) on 2026-12-10 to take load off this machine; never start it here as well (same registrations) |
+| `ci-runner-local` (Docker) | GitHub Actions self-hosted runners (labels `self-hosted,linux,x64,railway,local`) for the repos/orgs in the container's `RUNNERS` env. The second set (`ci-runner-local-2`, runners `local2-*`) moved to VM 210 on asus-pve (`ssh ci-s14`) on 2026-12-10 to take load off this machine; never start it here as well (same registrations). Memory limit 9 GiB + 6 GiB swap since 2026-12-25 (was 6 + 6: full with 22 jobs, page checks timed out); undo with `docker update --memory 6g --memory-swap 12g ci-runner-local` |
 | `paperclip` (rootless podman, user unit) | pilot of the Paperclip agent dashboard since 2026-12-22, loopback port 3100, opened from the Mac at `http://localhost:3100`; rules and removal: `operations/platform/paperclip/` |
 | `corosync-qnetd` | Proxmox QDevice (third quorum vote); TCP 5403 only from 192.168.152.10/31 |
 | Cockpit 9090 | only over Tailscale (firewalld zone `internal` = `tailscale0`) |
