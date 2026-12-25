@@ -4050,8 +4050,42 @@ Google Drive is not read from WSL; an agent with the Drive connector adds what i
 Only an approved asset marked `public` counts as ready, and `private` or `restricted` ones are never
 offered. Nothing here changes a profile or posts anything.
 
+The whole picture is one step further: every brand and product, whose each account is, what links to
+what, places not used yet, and which task closes each gap.
+
+```bash
+prod presence import first.json          # {"root": "example.com", "owner": "ann", "brands": .., "profiles": .., "opportunities": ..}
+prod presence sync [--dry-run]           # adds what the hub registry lists: live sites, systems said to be products
+                                         # (a live site only its coverage registry has: a gap, until you say what it is)
+prod presence system <id> product=acme   # or internal: what a service in the registry is
+prod presence own acme-x status=verified evidence='signed in with prod post' connection=connected
+prod presence connect acme crm=missing revenue=have note='Stripe link'
+prod presence links                      # opens every link our pages show and names the dead ones
+prod presence graph acme                 # what should link to what, and whether it does
+prod presence map acme                   # all of one brand
+prod presence opps                       # places not used yet, best first; opp <id> state=approval|planned|using|later|rejected
+prod presence gaps                       # work to do in groups; task <group> <number> ties a group to its task
+prod presence metrics                    # completeness, connectivity, ownership, opportunities, tasks
+prod presence watch                      # what prod-presence.timer runs every morning
+```
+
+- An account is never called ours because its name matches. `verified`: signed in, or on our own domain;
+  `claimed`: only our side says so; `unverified`: nothing shown yet. Each needs its evidence.
+- `import` and `sync` only add. A value somebody set stays, and what a person looked at is not undone by
+  a program that did not find the words for it.
+- A link is dead only when the answer is 404 or 410, or the name does not exist. A site that refuses
+  programs (403, 429, 999) is "unknown".
+- A brand with `status=planned`, `paused` or `retired` has no gaps: what is not open cannot lack a page.
+- Gaps on our own pages can be closed with a pull request. Those on an outside account wait for the
+  owner, because they change what the public sees.
+- An opportunity has six scores of 1 to 5 where 5 is always the good end (cheap, easy and safe score high).
+- `prod-presence.timer` reads everything again each morning, keeps one line of numbers a day in
+  `presence-history.jsonl`, and tells the phone only about gaps that were not there the day before.
+  Changes are in `prod audit --kind presence`.
+
 The records are in `~/.local/state/prod/presence.json` on WSL, not in this public repository.
-`prod studio` shows them on its page "โปรไฟล์" (read only).
+`prod studio` shows them on its page "โปรไฟล์" (read only): the numbers, each brand's map, the work to do
+and the places not used yet.
 
 ### Benchmark: is the work still as good and as fast?
 
@@ -4079,7 +4113,7 @@ install -m 755 wsl/prod-install wsl/prod-run wsl/prod-status wsl/prod-notify wsl
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
 install -D -m 644 wsl/gallery.html -t ~/.local/share/prod/                                                    # on WSL
 install -D -m 644 wsl/prod_*.py -t ~/.local/share/prod/ && install -D -m 644 wsl/mockups/* -t ~/.local/share/prod/mockups/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh wsl/jobs/footage.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
-install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer prod-post.timer prod-post-stats.timer   # on WSL
+install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer prod-post.timer prod-post-stats.timer prod-presence.timer   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```
 

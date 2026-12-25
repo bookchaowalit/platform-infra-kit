@@ -16,6 +16,9 @@
 #                                                      central AI Gateway; runs nothing (prod_route.py)
 #   prod-ai presence [show|find|check|mark|add|brand|asset ...]  every profile: what it has, what is
 #                                                      missing, where to get it (prod_presence.py)
+#   prod-ai presence metrics|gaps|map|graph|links|opps|sync|watch|own|connect|opp|task ...
+#                                                      whose it is, what links to what, places not used
+#                                                      yet, the work to do (prod_presence_map.py)
 #   prod-ai cost [--days 30] [PROJECT] [--json]      what the jobs cost per project: power
 #                                                      and paid cloud tools (prod_cost.py)
 #   prod-ai project add|set|list|show ...             projects: client, due date, price, status,
