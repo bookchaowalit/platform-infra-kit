@@ -393,7 +393,7 @@ def listed(data, sites, systems):
             }
 
     for s in sites:
-        if not s.get("status") and s.get("url"):
+        if not switched_off(s) and s.get("url"):
             add(s["url"], s.get("repository", ""))
     for s in systems:
         if s.get("status") != "online" or not str(s.get("url") or "").startswith(
@@ -468,6 +468,13 @@ def change(action, work):
     return said
 
 
+def switched_off(site):
+    """The hub writes a sentence there; a note that a site is active or answers again is not an end."""
+    return bool(
+        re.match(r"archived|paused|redirect only", str(site.get("status") or ""))
+    )
+
+
 def sync(dry=False):
     subprocess.run(
         ["git", "-C", str(HUB), "fetch", "-q", "origin", "main"],
@@ -487,7 +494,7 @@ def sync(dry=False):
         brands, profiles, open_ = listed(data, sites, systems)
         left.extend(open_)
         data["unclassified"] = open_
-        gone = {norm(s["url"]) for s in sites if s.get("status") and s.get("url")}
+        gone = {norm(s["url"]) for s in sites if switched_off(s) and s.get("url")}
         for p in data["profiles"].values():
             is_gone = bool(p.get("url")) and norm(p["url"]) in gone
             if is_gone and "life" not in p:

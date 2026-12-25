@@ -581,6 +581,32 @@ class Whole(unittest.TestCase):
                 whole.check_links()
             self.assertEqual(whole.load()["links"]["https://dead.test/"]["state"], seen)
 
+    def test_only_a_site_that_is_off_is_retired(self):
+        for said, off in (
+            ("", False),
+            ("active; a second project", False),
+            ("repo archived 2026-12-10; the site answered 200 again", False),
+            ("archived 2026-10-13; moved", True),
+            ("paused 2026-12-11", True),
+        ):
+            self.assertEqual(whole.switched_off({"status": said}), off, said)
+
+    def test_a_pause_by_hand_stays(self):
+        self.set(
+            lambda d: d["profiles"]["website"].update(life="retired", life_by="sync")
+        )
+        pr.add_profile("website", ["life=paused"])
+        lists = {
+            "vercel-projects.yaml": {"projects": []},
+            "online-systems.yaml": {"systems": []},
+        }
+        with (
+            mock.patch.object(whole, "registry", lists.get),
+            mock.patch.object(whole.subprocess, "run"),
+        ):
+            whole.sync()
+        self.assertEqual(whole.load()["profiles"]["website"]["life"], "paused")
+
     def test_one_dead_link_beside_a_good_one(self):
         def read(data):
             data["profiles"]["website"]["out"] = [

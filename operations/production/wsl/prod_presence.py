@@ -622,7 +622,7 @@ def site_leads(items, page, html_text, at):
     return out
 
 
-MOST_LINKS = 1000  # a list cut short would call the rest missing
+MOST_LINKS = 1000
 
 
 def shown_links(page, at):
@@ -641,7 +641,7 @@ def shown_links(page, at):
             and "/cdn-cgi/" not in url
         ):
             out[url] = 1
-    return list(out)[:MOST_LINKS]
+    return list(out)
 
 
 def is_address(url):
@@ -659,7 +659,10 @@ def check_site(p):
     html_text = body.decode("utf-8", "replace")
     head.feed(html_text)
     at = urllib.parse.urljoin(at, head.base)
-    links, whole, drawn = shown_links(head, at), True, head.drawn()
+    links, drawn = shown_links(head, at), head.drawn()
+    whole = (
+        len(links) <= MOST_LINKS
+    )  # a directory: a list cut short calls the rest missing
     for more in p.get("pages", []):  # pages that list our other sites
         try:
             _, body, where = fetch(urllib.parse.urljoin(at, more))
@@ -741,7 +744,11 @@ def check_github(p):
         size = 0
     pins = u["pinnedItems"]["totalCount"]
     text = (repo.get("object") or {}).get("text") or "" if size else ""
-    shown = [x.rstrip(".,;:") for x in re.findall(r"https://[^\s)\"'<>\]]+", text)]
+    # An address may hold a pair of brackets: .../Thing_(product)
+    shown = [
+        x.rstrip(".,;:")
+        for x in re.findall(r"https://(?:[^\s()\"'<>\]]|\([^\s()\"'<>]*\))+", text)
+    ]
     return {
         LINKS: list(
             dict.fromkeys(([u["websiteUrl"]] if u["websiteUrl"] else []) + shown)
@@ -854,8 +861,8 @@ def check(names=()):
                 if old.get("state") == "skip":
                     continue  # the owner said this one is not wanted
                 looked = old.get("state") == "have" and old.get("by") == "look"
-                if looked and (item in LEADS or item == "analytics"):
-                    continue  # somebody saw it; the program only looks for words
+                if looked and state != "have" and "เปิดไม่ได้" not in note:
+                    continue  # somebody saw it; the program may only not have found it
                 p["items"][item] = {
                     "state": state,
                     "note": note,
@@ -1175,6 +1182,10 @@ def add_profile(name, words):
             p.pop("own", None)
             p.pop("out", None)
         p.update(v)
+        if "life" in v:
+            p.pop(
+                "life_by", None
+            )  # a person set it; prod_presence_map's sync leaves it
         if p.get("platform") not in PLATFORMS:
             fail(f"platform= one of {', '.join(PLATFORMS)}")
         if p.get("brand") not in data["brands"]:
