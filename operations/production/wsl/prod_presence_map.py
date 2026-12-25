@@ -519,7 +519,20 @@ def sync(dry=False):
     )
     sites = registry("vercel-projects.yaml")["projects"]
     systems = registry("online-systems.yaml")["systems"]
-    coverage = (registry("interface-coverage.yaml") or {}).get("inventory", [])
+    book = registry("interface-coverage.yaml") or {}
+    extra = (book.get("authored") or {}).get("static_sweep_extra") or []
+    coverage = [
+        *book.get("inventory", []),
+        *(  # sites it knows by address only
+            {
+                "id": host_of(e["url"]).replace(".", "-"),
+                "url": e["url"],
+                "status": "live",
+                "kind": "product",
+            }
+            for e in extra
+        ),
+    ]
     if not load().get("root"):
         fail(
             "first say which domain is ours: presence import a file with root and owner"

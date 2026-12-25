@@ -827,6 +827,12 @@ class Whole(unittest.TestCase):
             },
             "online-systems.yaml": {"systems": []},
             "interface-coverage.yaml": {
+                "authored": {
+                    "static_sweep_extra": [
+                        {"url": "https://rest.acme.test", "reason": "paused"},
+                        {"url": "https://clip.test", "reason": "new"},
+                    ]
+                },
                 "inventory": [
                     site("money"),
                     site("rest", kind="showcase"),
@@ -835,7 +841,7 @@ class Whole(unittest.TestCase):
                     site("friend"),
                     site("same-code", repo="o/rest"),
                     site("two-names", frontend_urls=["https://rest.acme.test"]),
-                ]
+                ],
             },
         }
         self.set(lambda d: d["systems"].update({"friend": "internal"}))
@@ -843,7 +849,8 @@ class Whole(unittest.TestCase):
             mock.patch.object(whole, "registry", lists.get),
             mock.patch.object(whole.subprocess, "run"),
         ):
-            self.assertEqual(whole.sync(), ([], ["money"]))
+            self.assertEqual(whole.sync(), ([], ["money", "clip-test"]))
+            self.set(lambda d: d["systems"].update({"clip-test": "internal"}))
             self.assertIn("system:money", [g["key"] for g in whole.gaps(whole.load())])
             self.set(lambda d: d["systems"].update({"money": "product:money"}))
             self.assertEqual(whole.sync(), (["brand money", "profile money"], []))
