@@ -181,7 +181,10 @@ class SyncTest(unittest.TestCase):
     def test_a_new_card_gets_its_links_in_the_same_run(self):
         url = "https://github.com/bookchaowalit/demo/pull/7"
         board = Board(card(1))
-        words = {"exclude": re.compile("secretco"), "pr": lambda url: {"status": "merged"}}
+        words = {
+            "exclude": re.compile("secretco"),
+            "pr": lambda url: {"status": "merged"},
+        }
         out = run(board, task(1), new=[task(2, external_url=url)], **words)
         self.assertEqual((out["counts"]["added"], out["links"]["written"]), (1, 1))
 

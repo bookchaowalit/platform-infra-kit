@@ -48,11 +48,11 @@ class Board:
 class LinksTest(unittest.TestCase):
     def setUp(self):
         self.board, self.state, self.asked = Board(), "ready_for_review", 0
-        self.words = "checks running"
+        self.words = "checks passed · commit abc"
 
     def pr(self, url):
         self.asked += 1
-        return self.state and {"status": self.state, "summary": self.words}
+        return self.state and {"status": self.state, "words": self.words}
 
     def go(self, runs, task=None, apply=True):
         rows = [(task or {"number": 1}, "c1"), ({"number": 2}, "c2")]
@@ -74,10 +74,21 @@ class LinksTest(unittest.TestCase):
         self.assertEqual(self.asked, asked)  # merged is final
 
     def test_a_change_of_the_checks_alone_reaches_the_card(self):
+        self.words = "checks running · commit abc"
         self.go([run()])
-        self.words = "checks passed"
+        self.words = "checks passed · commit abc"
         self.assertEqual(self.go([run()])["written"], 1)
         self.assertEqual(self.go([run()])["written"], 0)
+        titles = [p.get("title") for p in self.board.products.values()]
+        self.assertIn("bookchaowalit/demo#7 · checks passed · commit abc", titles)
+
+    def test_a_pull_request_merged_while_its_checks_ran_is_asked_until_they_end(self):
+        self.state, self.words = "merged", "checks running · commit abc"
+        self.go([run()])
+        self.words = "checks passed · commit abc"
+        self.assertEqual(self.go([run()])["written"], 1)
+        self.asked = 0
+        self.assertEqual((self.go([run()])["written"], self.asked), (0, 0))
 
     def test_a_merged_card_from_before_the_checks_is_asked_about_once(self):
         self.state = "merged"
@@ -85,11 +96,12 @@ class LinksTest(unittest.TestCase):
         product = next(
             p for p in self.board.products.values() if p["type"] == "pull_request"
         )
-        del product["summary"]
+        product["title"], product["summary"] = "bookchaowalit/demo#7", "mine"
         self.asked = 0
         self.assertEqual(self.go([run()])["written"], 1)
         self.go([run()])
-        self.assertEqual((self.asked, product["summary"]), (1, self.words))
+        self.assertEqual((self.asked, product["summary"]), (1, "mine"))
+        self.assertTrue(product["title"].endswith(self.words))
 
     def test_what_github_says_in_the_words_of_the_card(self):
         def said(**more):
@@ -109,7 +121,7 @@ class LinksTest(unittest.TestCase):
                 lambda *a, **k: subprocess.CompletedProcess(a, 0, json.dumps(now), ""),
             )
             return got and tuple(
-                got[k] for k in ("status", "reviewState", "healthStatus", "summary")
+                got[k] for k in ("status", "reviewState", "healthStatus", "words")
             )
 
         end = " · no review on GitHub · commit abcdef0"
@@ -130,12 +142,8 @@ class LinksTest(unittest.TestCase):
             self.assertEqual(
                 said(statusCheckRollup=[row])[2:], ("unknown", "checks running" + end)
             )
-        self.assertEqual(
-            said(statusCheckRollup=[])[2:], ("unknown", "no checks" + end)
-        )
-        self.assertEqual(
-            said(reviewDecision="APPROVED")[:2], ("approved", "approved")
-        )
+        self.assertEqual(said(statusCheckRollup=[])[2:], ("unknown", "no checks" + end))
+        self.assertEqual(said(reviewDecision="APPROVED")[:2], ("approved", "approved"))
         self.assertEqual(
             said(reviewDecision="CHANGES_REQUESTED")[:2],
             ("changes_requested", "changes_requested"),
@@ -185,9 +193,7 @@ class LinksTest(unittest.TestCase):
         self.assertEqual(product["summary"], "mine")
         self.state = "merged"
         self.go([run()])
-        self.assertEqual(
-            (product["summary"], product["status"]), (self.words, "merged")
-        )
+        self.assertEqual((product["summary"], product["status"]), ("mine", "merged"))
         self.assertEqual(t.runs_by_task([run(host="mac")]), {})
 
     def test_every_pull_request_gets_its_turn(self):

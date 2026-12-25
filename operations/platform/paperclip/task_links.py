@@ -25,6 +25,7 @@ REVIEWS = {
     "CHANGES_REQUESTED": ("changes_requested", "changes requested"),
     "REVIEW_REQUIRED": ("none", "review required"),
 }
+RUNNING = "checks running"
 OPEN = {"approved": "approved", "changes_requested": "changes_requested"}
 # one record that cannot be read, or is damaged, may be the newest one: an older session must not pass for it
 READ = """
@@ -74,13 +75,15 @@ def checks(rollup):
         if unfinished or result in ("PENDING", "EXPECTED"):
             running += 1
         elif result not in ("SUCCESS", "NEUTRAL", "SKIPPED"):
-            name = " ".join(str(row.get("name") or row.get("context") or "check").split())
+            name = " ".join(
+                str(row.get("name") or row.get("context") or "check").split()
+            )
             failing.append(name[:60])
     if failing:
         more = f" and {len(failing) - 3} more" if len(failing) > 3 else ""
         return "checks failed: " + ", ".join(sorted(failing)[:3]) + more, "unhealthy"
     if running:
-        return "checks running", "unknown"
+        return RUNNING, "unknown"
     return ("checks passed", "healthy") if seen else ("no checks", "unknown")
 
 
@@ -117,7 +120,7 @@ def pull_request(url, run=subprocess.run):
         "status": status,
         "reviewState": review,
         "healthStatus": health,
-        "summary": f"{ci} · {words} · commit {head[:7]}",
+        "words": f"{ci} · {words} · commit {head[:7]}",
     }
 
 
@@ -197,8 +200,8 @@ def sync_links(
     for task, card in rows:
         mine = by_task.get(task["number"], [])
         url, want = pr_url(task, mine), {}
-        words = [url, *(row.get(k) for row in mine for k in ("repo", "branch", "pr"))]
-        if exclude is not None and exclude.search(json.dumps(words)):
+        names = [url, *(row.get(k) for row in mine for k in ("repo", "branch", "pr"))]
+        if exclude is not None and exclude.search(json.dumps(names)):
             continue  # it is about a repository whose name is one of the words that stay out
         session = session_of(mine)
         if session:
@@ -211,9 +214,10 @@ def sync_links(
                 have.setdefault(row["type"], row)
         if url:
             old = have.get("pull_request") or {}
-            now = None
+            now, title = None, str(old.get("title"))
             done = old.get("url") == url and old.get("status") in FINAL
-            if done and old.get("summary"):  # a merged one is not asked about again
+            # a merged one is not asked about again, once its card has the end of its checks
+            if done and " · commit " in title and RUNNING not in title:
                 now = {"status": old["status"]}
             else:
                 if asked >= MAX_ASKED or spent >= MAX_SECONDS:
@@ -225,11 +229,10 @@ def sync_links(
                     spent += time.monotonic() - began
             if now:
                 repo, number = PR.fullmatch(url).groups()
-                want["pull_request"] = {
-                    "title": f"{repo}#{number}",
-                    "url": url,
-                    **now,
-                }
+                want["pull_request"] = {"url": url, **now}
+                # in the title, which is ours: the summary may hold somebody's own note
+                if words := want["pull_request"].pop("words", None):
+                    want["pull_request"]["title"] = f"{repo}#{number} · {words}"
         for kind, body in want.items():
             old = have.get(kind)
             if not old and "url" not in body:
