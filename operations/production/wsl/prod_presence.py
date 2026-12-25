@@ -622,9 +622,6 @@ def site_leads(items, page, html_text, at):
     return out
 
 
-MOST_LINKS = 1000
-
-
 def shown_links(page, at):
     """The https links of a page to other addresses, and to its own pages that a visitor can open."""
     out = {}
@@ -660,9 +657,7 @@ def check_site(p):
     head.feed(html_text)
     at = urllib.parse.urljoin(at, head.base)
     links, drawn = shown_links(head, at), head.drawn()
-    whole = (
-        len(links) <= MOST_LINKS
-    )  # a directory: a list cut short calls the rest missing
+    whole = True
     for more in p.get("pages", []):  # pages that list our other sites
         try:
             _, body, where = fetch(urllib.parse.urljoin(at, more))
@@ -752,7 +747,7 @@ def check_github(p):
     return {
         LINKS: list(
             dict.fromkeys(([u["websiteUrl"]] if u["websiteUrl"] else []) + shown)
-        )[:MOST_LINKS],
+        ),
         "bio": ("have", u["bio"][:160]) if u["bio"] else ("missing", ""),
         "link": ("have", u["websiteUrl"]) if u["websiteUrl"] else ("missing", ""),
         "readme": ("have", f"{size} bytes") if size else ("missing", ""),
@@ -861,8 +856,11 @@ def check(names=()):
                 if old.get("state") == "skip":
                     continue  # the owner said this one is not wanted
                 looked = old.get("state") == "have" and old.get("by") == "look"
-                if looked and state != "have" and "เปิดไม่ได้" not in note:
-                    continue  # somebody saw it; the program may only not have found it
+                # Somebody saw it. The program looks for these by their words, so it may only not
+                # have found it, unless it says why.
+                words = item in LEADS or item in ("analytics", "seo")
+                if looked and words and not re.search("เปิดไม่ได้|noindex", note):
+                    continue
                 p["items"][item] = {
                     "state": state,
                     "note": note,

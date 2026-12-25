@@ -591,6 +591,21 @@ class Whole(unittest.TestCase):
         ):
             self.assertEqual(whole.switched_off({"status": said}), off, said)
 
+    def test_what_a_person_saw_stays_until_the_program_knows_better(self):
+        for state, note, kept in (
+            ("have", "/contact", True),
+            ("missing", "", True),
+            ("missing", "หน้าเว็บตั้ง noindex", False),
+            ("missing", "ลิงก์ /x เปิดไม่ได้", False),
+        ):
+            pr.mark("website", ["seo=have", "note=seen"])
+            with mock.patch.dict(
+                pr.CHECKS, {"website": lambda p, s=state, n=note: {"seo": (s, n)}}
+            ):
+                pr.check(("website",))
+            now = whole.load()["profiles"]["website"]["items"]["seo"]
+            self.assertEqual(now["note"] == "seen", kept, note)
+
     def test_a_pause_by_hand_stays(self):
         self.set(
             lambda d: d["profiles"]["website"].update(life="retired", life_by="sync")

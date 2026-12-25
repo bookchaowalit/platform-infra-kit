@@ -499,7 +499,9 @@ def sync(dry=False):
             is_gone = bool(p.get("url")) and norm(p["url"]) in gone
             if is_gone and "life" not in p:
                 p.update(life="retired", life_by="sync")
-            elif not is_gone and p.get("life_by") == "sync":  # it came back
+            elif (
+                not is_gone and p.get("life_by") == "sync" and p["life"] == "retired"
+            ):  # it came back
                 p.pop("life")
                 p.pop("life_by")
         return merge(data, brands, profiles, renew=True)
