@@ -1300,41 +1300,143 @@ def sales_page(q):
     return page("/sales", "ยอดขาย", "".join(body), period_tools("/sales", days))
 
 
+def presence_score(r):
+    text = "ยังไม่ได้ตรวจ" if r["score"] is None else f"{r['score']}%"
+    return text + (" <small>ผลเก่าเกิน 90 วัน</small>" if r["stale"] else "")
+
+
+def long(text):
+    return f"<div class='long'>{text}</div>"
+
+
+PRESENCE_VIEWS = (("", "ภาพรวม"), ("profiles", "โปรไฟล์"), ("work", "งานที่ต้องทำ"), ("opps", "ช่องทางใหม่"))
+
+
+def presence_tabs(now):
+    return "<p class='inline'>" + "".join(
+        f"<a class='btn{'' if k == now else ' quiet'}'{' aria-current=page' if k == now else ''} "
+        f"href='/presence{'?v=' + k if k else ''}'>{v}</a>" for k, v in PRESENCE_VIEWS) + "</p>"
+
+
+def presence_overview(pr, pm, data):
+    """The numbers, and one row a brand or product in use."""
+    m, edges, todo = pm.metrics(data), pm.graph(data), pm.gaps(data)
+
+    def tile(label, key, note):
+        value = "–" if m[key] is None else f"{m[key]}%"
+        return f"<div class='tile'><span>{label}</span><b>{value}</b><small>{note}</small></div>"
+
+    tiles = "<div class='tiles'>" + "".join((
+        tile("ความครบของโปรไฟล์", "completeness", f"ตรวจแล้ว {m['looked_at']}% ของรายการ"),
+        tile("การเชื่อมต่อ", "connectivity", f"ขาด {m['links_missing']} เสีย {m['links_broken']} ยังไม่รู้ {m['links_unknown']}"),
+        tile("ยืนยันเจ้าของแล้ว", "verified", f"จาก {m['profiles_live']} โปรไฟล์และเว็บ"),
+        tile("ช่องทางใหม่ที่ตัดสินแล้ว", "opportunity_coverage", f"จาก {m['opportunities']} ช่องทาง"),
+        tile("เรื่องที่มีงานรองรับ", "gaps_with_task", f"จาก {m['gaps']} เรื่อง รอคุณ {m['gaps_for_owner']}"),
+    )) + "</div>"
+    per = {}
+    for g in todo:
+        per[g["brand"]] = per.get(g["brand"], 0) + 1
+    rows = []
+    for n, b in data["brands"].items():
+        if b.get("status", "live") != "live":
+            continue
+        scores = [r["score"] for r in (pr.audit(p) for p in pm.live(data).values() if p["brand"] == n)
+                  if r["score"] is not None]
+        mine = [e["state"] for e in pm.brand_edges(data, n, edges)]
+        known = sum(s != "unknown" for s in mine)
+        rows.append((per.get(n, 0), (
+            f"<a href='/presence?brand={esc(n)}'>{esc(b.get('title') or n)}</a>",
+            pm.KINDS[b.get("kind", "brand")], f"{round(sum(scores) / len(scores))}%" if scores else "–",
+            f"{mine.count('ok')}/{known}" if known else "–", num(per.get(n, 0)))))
+    rows = [r for _, r in sorted(rows, key=lambda x: -x[0])]
+    later = [esc(b.get("title") or n) for n, b in data["brands"].items() if b.get("status", "live") != "live"]
+    return (tiles + "<h2>แบรนด์และสินค้าที่ใช้งาน</h2>"
+            + table((("ชื่อ", False), ("ประเภท", False), ("ความครบ", True), ("เชื่อมแล้ว", True),
+                     ("เรื่องที่ต้องทำ", True)), rows, "ยังไม่มีแบรนด์ในทะเบียน")
+            + (f"<details><summary>ยังไม่เปิดหรือพักไว้ {len(later)} รายการ</summary><p>{', '.join(later)}</p></details>"
+               if later else ""))
+
+
+def presence_brand(pm, data, name):
+    """The map of one brand: its pages, what they link to, and what is left to do."""
+    m = pm.brand_map(data, name)
+    body = [f"<p class='dim'>{pm.KINDS[m['kind']]} · {pm.LIFE[m['status']]}</p>"]
+    body.append(table(
+        (("หน้า", False), ("สถานะ", False), ("ความครบ", True), ("เจ้าของ", False), ("เชื่อมสิทธิ์", False)),
+        [(f"<a href='/presence?p={esc(p['profile'])}'>{esc(p['title'])}</a>", pm.STATUS[p["status"]],
+          presence_score(p), long(f"{pm.OWN[p['ownership']]}<br><small>{esc(short(p['evidence'], 120))}</small>"),
+          pm.CONNECTION[p["connection"]]) for p in m["profiles"]], "ยังไม่มีหน้าในทะเบียน"))
+    picture = pm.svg(data, name, pm.graph(data))
+    if picture:
+        body.append("<h2>เชื่อมกับอะไรบ้าง</h2><p class='dim'>เส้นทึบ: เชื่อมแล้ว เส้นประ: ขาด เสีย หรือยังไม่รู้</p>"
+                    f"<div class='card plot' tabindex='0'>{picture}</div>")
+        body.append("<h2>จุดที่ยังไม่เชื่อม</h2>" + table((("จาก", False), ("ไป", False), ("สถานะ", False)),
+                          [(esc(pm.node_name(data, e["from"])), esc(pm.node_name(data, e["to"])),
+                            pm.EDGE[e["state"]]) for e in m["edges"] if e["state"] != "ok"], "เชื่อมครบแล้ว"))
+    todo = [g for g in pm.gaps(data) if g["brand"] == name]
+    body.append("<h2>เรื่องที่ต้องทำ</h2>" + table(
+        (("เรื่อง", False), ("ใครทำ", False), ("งาน", True)),
+        [(long(esc(g["what"])), "รอคุณ" if g["approval"] else "AI ทำได้", f"#{g['task']}" if g["task"] else "–")
+         for g in todo], "ไม่มีเรื่องค้าง"))
+    return page("/presence", m["title"], "".join(body), "<a class='btn quiet' href='/presence'>ทุกแบรนด์</a>")
+
+
 def presence_page(q):
-    """Read only: what each profile has, what is missing and where that can come from."""
+    """Read only: what each brand and profile has, what is missing and where that can come from."""
     try:
         if PRESENCE_DIR not in sys.path:
             sys.path.insert(0, PRESENCE_DIR)
         import prod_presence as pr
+        import prod_presence_map as pm
     except ImportError:
         return page("/presence", "โปรไฟล์", "<div class='note err'>ยังไม่ได้ติดตั้งตัวตรวจโปรไฟล์ พิมพ์ "
                     "<code>prod update</code> ในเทอร์มินัลของ Mac</div>")
-    data = pr.load()
+    data = pm.load()
+    if q.get("brand") in data["brands"]:
+        return presence_brand(pm, data, q["brand"])
     rows = pr.audits(data)
     one = next((r for r in rows if r["profile"] == q.get("p")), None)
-
-    def score(r):
-        text = "ยังไม่ได้ตรวจ" if r["score"] is None else f"{r['score']}%"
-        return text + (" <small>ผลเก่าเกิน 90 วัน</small>" if r["stale"] else "")
 
     def brand(r):
         return esc(data["brands"].get(r["brand"], {}).get("title") or r["brand"])
 
-    def long(text):
-        return f"<div class='long'>{text}</div>"
-
     if not one:
-        out = [(f"<a href='/presence?p={esc(r['profile'])}'>{esc(r['title'])}</a>", brand(r), score(r),
-                f"{r['seen']}/{r['of']}", long(esc(pr.labels(r, r["missing"])) or "–")) for r in rows]
-        return page("/presence", "โปรไฟล์",
-                    "<p class='dim'>คะแนนคิดเฉพาะรายการที่ตรวจแล้ว รายการที่ยังไม่ได้ดูไม่ถือว่าขาด</p>"
-                    + table((("โปรไฟล์", False), ("แบรนด์", False), ("คะแนน", True), ("ตรวจแล้ว", True),
-                             ("สิ่งที่ขาด", False)), out, "ยังไม่มีโปรไฟล์ในทะเบียน"))
+        view = q.get("v", "")
+        if view == "profiles":
+            edges = pm.graph(data)
+            out = [(f"<a href='/presence?p={esc(r['profile'])}'>{esc(r['title'])}</a>", brand(r),
+                    pm.STATUS[pm.status(data, r["profile"], edges)], presence_score(r), f"{r['seen']}/{r['of']}",
+                    long(esc(pr.labels(r, r["missing"])) or "–")) for r in rows]
+            body = ("<p class='dim'>คะแนนคิดเฉพาะรายการที่ตรวจแล้ว รายการที่ยังไม่ได้ดูไม่ถือว่าขาด</p>"
+                    + table((("โปรไฟล์", False), ("แบรนด์", False), ("สถานะ", False), ("คะแนน", True),
+                             ("ตรวจแล้ว", True), ("สิ่งที่ขาด", False)), out, "ยังไม่มีโปรไฟล์ในทะเบียน"))
+        elif view == "work":
+            def lines(words):
+                return long("<br>".join(esc(short(w, 120)) for w in words[:12])
+                            + (f"<br>และอีก {len(words) - 12}" if len(words) > 12 else "")) if words else "–"
+            body = table((("กลุ่มงาน", False), ("งาน", True), ("AI ทำได้", False), ("รอคุณ", False)),
+                         [(esc(g["group"]), f"#{g['task']}" if g["task"] else "–", lines(g["do"]), lines(g["approval"]))
+                          for g in pm.groups(data)], "ไม่มีเรื่องค้าง")
+        elif view == "opps":
+            body = ("<p class='dim'>คะแนนรวมจากรายได้ ตรงกลุ่มลูกค้า ผลที่คาด ค่าใช้จ่าย แรงที่ใช้ และความเสี่ยง</p>"
+                    + table((("ช่องทาง", False), ("คะแนน", True), ("สถานะ", False), ("เหตุผล", False)),
+                            [(link(o["url"], o.get("title") or o["id"]) if o.get("url") else esc(o["id"]),
+                              num(o["score"]), pm.OPP_STATES[o["state"]],
+                              long(esc(o.get("note") or o.get("why", "")))) for o in pm.opps(data)],
+                            "ยังไม่มีช่องทางใหม่ในรายการ"))
+        else:
+            view, body = "", presence_overview(pr, pm, data)
+        return page("/presence", "โปรไฟล์", presence_tabs(view) + body)
     states = {"have": "มีแล้ว", "missing": "<b>ขาด</b>", "skip": "ไม่ใช้", "unknown": "ยังไม่ได้ตรวจ"}
-    items = [(esc(i["label"]), states[i["state"]], long(esc(short(i["note"], 200)) or "–"), i["at"][:10] or "–")
+    items = [(esc(i["label"]), states[i["state"]], long(esc(short(i["note"], 200)) or "–"), esc(i["at"][:10]) or "–")
              for i in one["items"]]
-    body = [f"<p class='dim'>{brand(one)} · คะแนน {score(one)} · ตรวจแล้ว {one['seen']}/{one['of']}"
+    p = data["profiles"][one["profile"]]
+    own = p.get("own", {})
+    body = [f"<p class='dim'><a href='/presence?brand={esc(one['brand'])}'>{brand(one)}</a> · คะแนน "
+            f"{presence_score(one)} · ตรวจแล้ว {one['seen']}/{one['of']}"
             + (f" · {link(one['url'], 'เปิดหน้าจริง')}" if one["url"] else "") + "</p>",
+            (f"<p>{pm.OWN[pm.ownership(p)]}{': ' + esc(own['evidence']) if own.get('evidence') else ''}"
+            f"{' (' + esc(own['at'][:10]) + ')' if own.get('at') else ''} · {pm.CONNECTION[pm.connection(p)]}</p>"),
             table((("รายการ", False), ("สถานะ", False), ("รายละเอียด", False), ("ตรวจเมื่อ", False)), items, "")]
     if one["missing"]:
         body.append("<h2>จะหาของที่ขาดได้จากไหน</h2><p class='dim'>เรียงจากใกล้มือที่สุด</p>")
@@ -1342,7 +1444,7 @@ def presence_page(q):
                    long("<br>".join(esc(pr.place_line(c)) for c in pr.find(data, one["profile"], k)[:6])))
                   for k in one["missing"]]
         body.append(table((("สิ่งที่ขาด", False), ("แหล่ง", False)), places, ""))
-    return page("/presence", one["title"], "".join(body), "<a class='btn quiet' href='/presence'>ทุกโปรไฟล์</a>")
+    return page("/presence", one["title"], "".join(body), "<a class='btn quiet' href='/presence'>ทุกแบรนด์</a>")
 
 
 PAGES = {"/": overview, "/presence": presence_page, "/posts": posts_page, "/posts/new": new_post, "/ads": ads_page,

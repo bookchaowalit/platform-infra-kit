@@ -188,8 +188,10 @@ class Access(Base):
         self.assertNotIn("<script>", self.req("/sales")[1])
 
     def test_profiles_page_says_what_is_missing_and_escapes(self):
-        self.assertIn("ยังไม่มีโปรไฟล์", self.req("/presence")[1])
+        self.assertIn("ยังไม่มีแบรนด์", self.req("/presence")[1])
+        self.assertIn("ยังไม่มีโปรไฟล์", self.req("/presence?v=profiles")[1])
         import prod_presence as pr
+        import prod_presence_map as whole
 
         old = pr.hub.STATE
         self.addCleanup(setattr, pr.hub, "STATE", old)
@@ -197,12 +199,34 @@ class Access(Base):
         pr.change_brand("acme", ["title=<b>Acme</b>"])
         pr.add_profile("acme-in", ["platform=linkedin", "brand=acme"])
         pr.mark("acme-in", ["banner=missing", "bio=have", "note=<script>x</script>"])
-        for p in ("/presence", "/presence?p=acme-in", "/presence?p=nobody"):
+        whole.own("acme-in", ["status=claimed", "evidence=<script>y</script>"])
+        whole.change(
+            "test",
+            lambda d: d["opportunities"].update(
+                {
+                    "hunt": {
+                        "state": "new",
+                        "title": "<script>h</script>",
+                        "url": "https://hunt.test/",
+                    }
+                }
+            ),
+        )
+        for p, words in (
+            ("/presence", "ความครบของโปรไฟล์"),
+            ("/presence?p=nobody", "ความครบของโปรไฟล์"),
+            ("/presence?brand=nobody", "ความครบของโปรไฟล์"),
+            ("/presence?p=acme-in", "ภาพปก"),
+            ("/presence?v=profiles", "ภาพปก"),
+            ("/presence?v=work", "ภาพปก"),
+            ("/presence?v=opps", "https://hunt.test/"),
+            ("/presence?brand=acme", "ภาพปก"),
+        ):
             code, text = self.req(p)[:2]
-            self.assertEqual(code, 200)
-            self.assertIn("ภาพปก", text)
-            self.assertNotIn("<script>", text)
-            self.assertNotIn("<b>Acme", text)
+            self.assertEqual(code, 200, p)
+            self.assertIn(words, text, p)
+            self.assertNotIn("<script>", text, p)
+            self.assertNotIn("<b>Acme", text, p)
         self.assertIn("SIZE=1584x396", self.req("/presence?p=acme-in")[1])
 
     def test_file_stays_in_the_jobs(self):

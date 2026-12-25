@@ -9,12 +9,14 @@ import datetime as dt
 import pathlib
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import prod_hub as hub
 import prod_presence as pr
+import prod_presence_map as whole
 
 PAGE = b"""<html><head><title>Acme</title><meta name="description" content="Tools">
 <link rel="shortcut icon" href="/i.png"><meta property="og:image" content="/og.svg"></head></html>"""
@@ -130,6 +132,7 @@ class Presence(unittest.TestCase):
             "https://acme.test/": ("text/html", PAGE),
             "https://acme.test/i.png": ("image/png", b""),
             "https://acme.test/og.svg": ("image/svg+xml", b""),
+            "https://acme.test/sitemap.xml": ("application/xml", b""),
         }
         pr.mark("acme-web", ["icon=skip"])
         with mock.patch.object(pr, "fetch", lambda u, limit=0: (*kinds[u], u)):
@@ -142,8 +145,108 @@ class Presence(unittest.TestCase):
                 "description": "have",
                 "icon": "skip",
                 "share_image": "missing",
+                "seo": "missing",
+                "analytics": "missing",
+                # Almost no words in the page: its scripts draw it, so nothing is called missing.
+                "contact": "unknown",
+                "cta": "unknown",
+                "social": "unknown",
+                "privacy": "unknown",
             },
         )
+
+    def test_what_the_links_of_a_page_say(self):
+        body = (
+            "<html><head><title>Acme</title><link rel='canonical' href='https://acme.test/'>"
+            "<script type='application/ld+json'>{}</script><script src='/a.js'></script></head><body>"
+            + "<p>Tools for small shops.</p>"
+            * 20
+            + "<a href='mailto:x'>ติดต่อเรา</a><a href='/privacy'>ความเป็นส่วนตัว</a><a href='/old-terms'>terms</a><a href='/terms'>terms</a><button>เริ่มใช้</button>"
+            "<a href='https://x.com/acme'>X</a><a href='/cdn-cgi/l/email-protection'>e</a></body></html>"
+        ).encode()
+
+        def fetch(u, limit=0):
+            kinds = {
+                "https://acme.test/": ("text/html", body),
+                "https://acme.test/privacy": ("", b""),
+                "https://acme.test/old-terms": ("", b""),
+                "https://acme.test/terms": ("text/html", b""),
+                "https://acme.test/sitemap.xml": ("application/xml", b""),
+                "https://acme.test/a.js": ("text/javascript", b"'/_vercel/insights'"),
+                "https://acme.test/favicon.ico": ("image/x-icon", b""),
+            }
+            return (*kinds[u], u)
+
+        with mock.patch.object(pr, "fetch", fetch):
+            pr.check(("acme-web",))
+        p = pr.load()["profiles"]["acme-web"]
+        state = {k: v["state"] for k, v in p["items"].items()}
+        self.assertEqual(state["contact"], "have")
+        self.assertEqual(state["cta"], "have")
+        self.assertEqual(state["social"], "have")
+        self.assertEqual(state["seo"], "have")
+        self.assertEqual(state["privacy"], "missing")  # its link does not open
+        self.assertEqual(p["items"]["analytics"]["note"], "Vercel Analytics")
+        self.assertEqual(
+            p["out"],
+            [f"https://acme.test/{x}" for x in ("privacy", "old-terms", "terms")]
+            + ["https://x.com/acme"],
+        )
+
+    def test_links_stay_when_one_page_does_not_answer(self):
+        words = b"word " * 100
+        page = (
+            b"<html><head><title>A</title></head><body><a href='https://x.com/a'>x</a>"
+            + words
+            + b"</body></html>"
+        )
+
+        def fetch(u, limit=0):
+            if u.endswith("/more"):
+                raise pr.urllib.error.URLError("busy")
+            return ("text/html", page, u) if u == "https://acme.test/" else ("", b"", u)
+
+        data = pr.load()
+        data["profiles"]["acme-web"].update(pages=["/more"], out=["https://b.test/"])
+        pr.save(data)
+        with mock.patch.object(pr, "fetch", fetch):
+            _, problems = pr.check(("acme-web",))
+        self.assertEqual(pr.load()["profiles"]["acme-web"]["out"], ["https://b.test/"])
+        self.assertIn(
+            "acme-web: not every page could be read, its links stay as they were",
+            problems,
+        )
+
+    def test_only_public_addresses(self):
+        for ip in (
+            "127.0.0.1",
+            "192.168.1.5",
+            "fec0::1",
+            "fd00::1",
+            "::1",
+            "64:ff9b::a00:1",
+        ):
+            self.assertFalse(pr.on_the_internet(ip), ip)
+        for ip in ("1.1.1.1", "2606:4700::1111"):
+            self.assertTrue(pr.on_the_internet(ip), ip)
+        self.assertFalse(pr.is_address("https://[2001:db8::1"))
+
+    def test_a_look_is_not_undone_by_words_not_found(self):
+        page = (
+            b"<html><head><title>A</title></head><body>"
+            + b"word " * 100
+            + b"</body></html>"
+        )
+
+        def fetch(u, limit=0):
+            return ("text/html", page, u) if u == "https://acme.test/" else ("", b"", u)
+
+        pr.mark("acme-web", ["contact=have", "title=have"])
+        with mock.patch.object(pr, "fetch", fetch):
+            pr.check(("acme-web",))
+        items = pr.load()["profiles"]["acme-web"]["items"]
+        self.assertEqual(items["contact"]["by"], "look")
+        self.assertEqual(items["title"]["by"], "check")
 
     def test_a_page_cannot_point_at_this_machine_or_the_home_network(self):
         def where(host, port, **kw):
@@ -319,6 +422,463 @@ class Presence(unittest.TestCase):
             for _, kind, weight, _ in items.values():
                 self.assertIn(kind, pr.TYPES)
                 self.assertGreater(weight, 0)
+
+
+class Whole(unittest.TestCase):
+    """The map: whose it is, what links to what, what is left to do."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = pathlib.Path(tmp.name)
+        for target, name, value in (
+            (hub, "STATE", root / "state"),
+            (hub, "ROOT", root / "art"),
+            (pr, "REPOS", root / "repos"),
+        ):
+            p = mock.patch.object(target, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        self.root = root
+        ours = {"status": "verified", "evidence": "our domain", "at": pr.now()}
+        self.give(
+            {
+                "root": "acme.test",
+                "owner": "ann",
+                "brands": {
+                    "ann": {"kind": "person"},
+                    "shop": {"kind": "saas", "parent": "ann"},
+                    "later": {"kind": "brand", "status": "planned"},
+                },
+                "profiles": {
+                    "website": {
+                        "platform": "website",
+                        "brand": "ann",
+                        "url": "https://acme.test/",
+                        "own": ours,
+                    },
+                    "ann-x": {
+                        "platform": "x",
+                        "brand": "ann",
+                        "url": "https://x.com/ann",
+                        "own": ours,
+                    },
+                    "shop": {
+                        "platform": "saas",
+                        "brand": "shop",
+                        "url": "https://shop.acme.test/",
+                        "own": ours,
+                    },
+                    "same-name": {
+                        "platform": "gitlab",
+                        "brand": "ann",
+                        "url": "https://gitlab.com/ann",
+                    },
+                    "later-x": {"platform": "x", "brand": "later"},
+                },
+                "opportunities": {
+                    "hunt": dict.fromkeys(whole.OPP_WEIGHTS, 5),
+                    "half": {"revenue": 3},
+                },
+            }
+        )
+
+    def give(self, records):
+        f = self.root / "in.json"
+        f.write_text(pr.json.dumps(records))
+        return whole.import_file(f)
+
+    def set(self, work):
+        data = whole.load()
+        work(data)
+        pr.save(data)
+
+    def edges(self):
+        return {(e["from"], e["to"]): e["state"] for e in whole.graph(whole.load())}
+
+    def test_import_adds_and_never_overwrites(self):
+        pr.change_brand("ann", ["title=Ann"])
+        self.assertEqual(self.give({"brands": {"ann": {"title": "Other"}}}), [])
+        self.assertEqual(whole.load()["brands"]["ann"]["title"], "Ann")
+        with self.assertRaises(SystemExit):
+            self.give({"profiles": {"new": {"platform": "nope", "brand": "ann"}}})
+
+    def test_the_same_name_is_not_ours(self):
+        data = whole.load()
+        self.assertEqual(whole.status(data, "same-name"), "unverified")
+        self.assertIn("same-name:own", {g["key"] for g in whole.gaps(data)})
+        for words in (["status=verified"], ["status=mine", "evidence=x"]):
+            with self.assertRaises(SystemExit):
+                whole.own("same-name", words)
+        whole.own("same-name", ["status=not-ours", "evidence=another person"])
+        data = whole.load()
+        self.assertEqual(whole.status(data, "same-name"), "not-applicable")
+        self.assertNotIn("same-name", whole.live(data))
+        self.assertIn('"presence"', (hub.STATE / "audit.jsonl").read_text())
+
+    def test_import_does_not_replace_evidence(self):
+        claim = {"status": "claimed", "evidence": "a guess"}
+        for by in ("sync", "look"):
+            self.set(lambda d, by=by: d["profiles"]["shop"]["own"].update(by=by))
+            self.give({"profiles": {"shop": {"own": dict(claim)}}})
+            self.assertEqual(
+                whole.load()["profiles"]["shop"]["own"]["status"], "verified"
+            )
+
+    def test_a_short_name_that_is_taken_verifies_nothing(self):
+        self.set(lambda d: d["profiles"]["shop"].pop("own"))
+        lists = {
+            "vercel-projects.yaml": {
+                "projects": [{"url": "https://shop.test", "repository": "o/x"}]
+            },
+            "online-systems.yaml": {"systems": []},
+        }
+        with (
+            mock.patch.object(whole, "registry", lists.get),
+            mock.patch.object(whole.subprocess, "run"),
+        ):
+            whole.sync()
+        data = whole.load()
+        self.assertNotIn("own", data["profiles"]["shop"])
+        self.assertEqual(data["profiles"]["shop-test"]["url"], "https://shop.test")
+
+    def test_a_site_that_comes_back(self):
+        site = {
+            "url": "https://shop.acme.test",
+            "repository": "o/x",
+            "status": "archived",
+        }
+        lists = {
+            "vercel-projects.yaml": {"projects": [site]},
+            "online-systems.yaml": {
+                "systems": [
+                    {
+                        "id": "api",
+                        "kind": "service",
+                        "status": "online",
+                        "url": "https://api.acme.test",
+                    },
+                ]
+            },
+        }
+        self.set(lambda d: d["systems"].update(api="product:shop"))
+        with (
+            mock.patch.object(whole, "registry", lists.get),
+            mock.patch.object(whole.subprocess, "run"),
+        ):
+            whole.sync()
+            p = whole.load()["profiles"]["shop"]
+            self.assertEqual(
+                (p["life"], p["also"]), ("retired", ["https://api.acme.test"])
+            )
+            site.pop("status")
+            whole.sync()
+        self.assertNotIn("life", whole.load()["profiles"]["shop"])
+
+    def test_a_long_list_of_links_is_opened_in_parts(self):
+        urls = [f"https://a{i}.test/" for i in range(5)]
+        self.set(lambda d: d["profiles"]["website"].update(out=urls))
+        seen = []
+        with (
+            mock.patch.object(whole, "LINKS_A_RUN", 3),
+            mock.patch.object(
+                whole,
+                "open_link",
+                side_effect=lambda u: (seen.append(u), ("unknown", ""))[1],
+            ),
+        ):
+            whole.check_links()
+            whole.check_links()
+        self.assertEqual(len(seen), 6)
+        self.assertLessEqual(set(urls), set(seen))
+
+    def test_a_slow_site_holds_nobody(self):
+        stop = threading.Event()
+        self.addCleanup(stop.set)
+        urls = ["https://slow.test/", "https://dead.test/"]
+        self.set(lambda d: d["profiles"]["website"].update(out=urls))
+
+        def slow(url):
+            if "slow" in url:
+                stop.wait(30)
+            return "broken", "404"
+
+        with (
+            mock.patch.object(whole, "LINK_WAIT", 0.2),
+            mock.patch.object(whole, "open_link", slow),
+        ):
+            whole.check_links()
+        links = whole.load()["links"]
+        self.assertEqual([links[u]["state"] for u in urls], ["unknown", "broken"])
+
+    def test_a_page_cut_short_changes_no_link(self):
+        self.set(lambda d: d["profiles"]["website"].update(out=["https://x.com/acme"]))
+        page = b"<title>A</title><a href='https://y.test/'>y</a>" + b"word " * 100
+        url = whole.load()["profiles"]["website"]["url"]
+        with (
+            mock.patch.object(pr, "PAGE", len(page)),
+            mock.patch.object(
+                pr,
+                "fetch",
+                lambda u, limit=0: ("text/html", page if u == url else b"", u),
+            ),
+        ):
+            pr.check(("website",))
+        self.assertEqual(
+            whole.load()["profiles"]["website"]["out"], ["https://x.com/acme"]
+        )
+        self.assertNotIn("contact", whole.load()["profiles"]["website"]["items"])
+
+    def test_a_dead_link_stays_dead_until_it_answers(self):
+        self.set(lambda d: d["profiles"]["website"].update(out=["https://dead.test/"]))
+        for state, seen in (("broken", "broken"), ("unknown", "broken"), ("ok", "ok")):
+            with mock.patch.object(whole, "open_link", return_value=(state, "")):
+                whole.check_links()
+            self.assertEqual(whole.load()["links"]["https://dead.test/"]["state"], seen)
+
+    def test_only_a_site_that_is_off_is_retired(self):
+        for said, off in (
+            ("", False),
+            ("active; a second project", False),
+            ("repo archived 2026-12-10; the site answered 200 again", False),
+            ("archived 2026-10-13; moved", True),
+            ("paused 2026-12-11", True),
+        ):
+            self.assertEqual(whole.switched_off({"status": said}), off, said)
+
+    def test_what_a_person_saw_stays_until_the_program_knows_better(self):
+        for state, note, kept in (
+            ("have", "/contact", True),
+            ("have", "Contact us about noindex", True),
+            ("missing", "", True),
+            ("missing", "หน้าเว็บตั้ง noindex", False),
+            ("missing", "ลิงก์ /x เปิดไม่ได้", False),
+        ):
+            pr.mark("website", ["seo=have", "note=seen"])
+            with mock.patch.dict(
+                pr.CHECKS, {"website": lambda p, s=state, n=note: {"seo": (s, n)}}
+            ):
+                pr.check(("website",))
+            now = whole.load()["profiles"]["website"]["items"]["seo"]
+            self.assertEqual(now["note"] == "seen", kept, note)
+
+    def test_a_pause_by_hand_stays(self):
+        self.set(
+            lambda d: d["profiles"]["website"].update(life="retired", life_by="sync")
+        )
+        pr.add_profile("website", ["life=paused"])
+        lists = {
+            "vercel-projects.yaml": {"projects": []},
+            "online-systems.yaml": {"systems": []},
+        }
+        with (
+            mock.patch.object(whole, "registry", lists.get),
+            mock.patch.object(whole.subprocess, "run"),
+        ):
+            whole.sync()
+        self.assertEqual(whole.load()["profiles"]["website"]["life"], "paused")
+
+    def test_one_dead_link_beside_a_good_one(self):
+        def read(data):
+            data["profiles"]["website"]["out"] = [
+                "https://shop.acme.test/old",
+                "https://shop.acme.test/",
+            ]
+            data["links"]["https://shop.acme.test/old"] = {
+                "state": "broken",
+                "why": "404",
+                "at": pr.now(),
+            }
+
+        self.set(read)
+        self.assertEqual(self.edges()["website", "shop"], "ok")
+        self.set(lambda d: d["profiles"]["website"]["out"].pop())
+        self.assertEqual(self.edges()["website", "shop"], "broken")
+
+    def test_what_the_phone_did_not_get_is_told_again(self):
+        tell = self.root / "a/b/c"
+        tell.mkdir(parents=True)
+        (self.root / "a/bin").mkdir()
+        (self.root / "a/bin/prod-notify").touch()
+        answer = mock.Mock(returncode=1)
+        with (
+            mock.patch.object(whole, "__file__", str(tell / "m.py")),
+            mock.patch.object(whole.subprocess, "run", return_value=answer),
+            mock.patch.object(whole, "sync", return_value=([], [])),
+            mock.patch.object(pr, "check", return_value=([], [])),
+            mock.patch.object(whole, "check_links", return_value=[]),
+        ):
+            whole.watch()
+            pr.mark("shop", ["pricing=missing"])
+            self.assertEqual(len(whole.watch()), 1)
+            answer.returncode = 0
+            self.assertEqual(len(whole.watch()), 1)
+            self.assertEqual(whole.watch(), [])
+
+    def test_what_is_not_open_yet_has_no_gaps(self):
+        data = whole.load()
+        self.assertEqual(whole.status(data, "later-x"), "not-applicable")
+        self.assertFalse([g for g in whole.gaps(data) if g["key"].startswith("later")])
+
+    def test_the_graph(self):
+        self.assertEqual(
+            self.edges()["website", "ann-x"], "unknown"
+        )  # nobody read the page
+
+        def read(data):
+            data["profiles"]["website"]["out"] = [
+                "https://twitter.com/Ann/",
+                "https://dead.test/a",
+            ]
+            data["profiles"]["shop"]["out"] = ["https://acme.test/en"]
+            data["profiles"]["ann-x"]["items"]["link"] = {
+                "state": "missing",
+                "at": pr.now(),
+            }
+            data["links"]["https://dead.test/a"] = {
+                "state": "broken",
+                "why": "404",
+                "at": pr.now(),
+            }
+
+        self.set(read)
+        e = self.edges()
+        self.assertEqual(e["website", "ann-x"], "ok")
+        self.assertEqual(e["ann-x", "website"], "missing")
+        self.assertEqual(e["shop", "website"], "ok")
+        self.assertEqual(e["website", "shop"], "missing")
+        self.assertEqual(e["b:shop", "x:crm"], "unknown")
+        self.assertNotIn(("website", "same-name"), e)
+        data = whole.load()
+        keys = {g["key"] for g in whole.gaps(data)}
+        self.assertIn("dead:website>dead.test/a", keys)
+        self.assertIn("link:website>shop", keys)
+        m = whole.metrics(data)
+        self.assertEqual((m["links_ok"], m["links_missing"]), (2, 2))
+        self.assertIn("<svg", whole.svg(data, "ann", whole.graph(data)))
+
+    def test_only_not_here_makes_a_link_dead(self):
+        def answer(problem):
+            with mock.patch.object(pr, "fetch", side_effect=problem):
+                return whole.open_link("https://a.test/")[0]
+
+        error = pr.urllib.error.HTTPError
+        self.assertEqual(answer(error("", 404, "", {}, None)), "broken")
+        for code in (403, 429, 500, 999):
+            self.assertEqual(answer(error("", code, "", {}, None)), "unknown")
+        gone = whole.socket.gaierror(whole.socket.EAI_NONAME, "")
+        self.assertEqual(answer(pr.urllib.error.URLError(gone)), "broken")
+        busy = whole.socket.gaierror(whole.socket.EAI_AGAIN, "")
+        self.assertEqual(answer(pr.urllib.error.URLError(busy)), "unknown")
+
+    def test_an_account_nobody_registered_is_named(self):
+        def read(data):
+            data["profiles"]["website"]["out"] = [
+                "https://x.com/ann2",
+                "https://x.com/intent/post?text=a",
+                "https://github.com/ann/repo",
+            ]
+
+        self.set(read)
+        found = whole.strangers(whole.load())
+        self.assertEqual(
+            [(s["url"], s["registered"]) for s in found],
+            [("https://x.com/ann2", ["ann-x"])],
+        )
+
+    def test_sync(self):
+        self.set(
+            lambda d: d["profiles"]["shop"].update(
+                own={"status": "claimed", "evidence": "seen", "by": "look"}
+            )
+        )
+        lists = {
+            "vercel-projects.yaml": {
+                "projects": [
+                    {"url": "https://acme.test", "repository": "o/site"},
+                    {"url": "https://tool.acme.test", "repository": "o/tool"},
+                    {"url": "https://law.agency.acme.test", "repository": "o/law"},
+                    {
+                        "url": "https://old.acme.test",
+                        "repository": "o/old",
+                        "status": "archived",
+                    },
+                ]
+            },
+            "online-systems.yaml": {
+                "systems": [
+                    {
+                        "id": "shop-api",
+                        "kind": "service",
+                        "status": "online",
+                        "url": "https://shop.acme.test",
+                    },
+                    {
+                        "id": "fresh",
+                        "kind": "service",
+                        "status": "online",
+                        "url": "https://fresh.test",
+                    },
+                    {
+                        "id": "cell",
+                        "kind": "cell",
+                        "status": "online",
+                        "url": "https://cell.test",
+                    },
+                ]
+            },
+        }
+        self.set(lambda d: d["systems"].update({"shop-api": "product:shop"}))
+        with (
+            mock.patch.object(whole, "registry", lists.get),
+            mock.patch.object(whole.subprocess, "run"),
+        ):
+            new, left = whole.sync()
+            self.assertEqual(whole.sync()[0], [])
+        self.assertEqual(
+            new,
+            ["brand tool", "brand agency-law", "profile tool", "profile agency-law"],
+        )
+        self.assertEqual(left, ["fresh"])
+        data = whole.load()
+        self.assertEqual(data["profiles"]["tool"]["own"]["status"], "verified")
+        self.assertEqual(data["profiles"]["shop"]["own"]["evidence"], "seen")
+        self.assertEqual(data["brands"]["agency-law"]["kind"], "agency")
+        self.assertIn("system:fresh", {g["key"] for g in whole.gaps(data)})
+
+    def test_opportunities(self):
+        rows = whole.opps(whole.load())
+        self.assertEqual(
+            [(r["id"], r["score"]) for r in rows], [("hunt", 100), ("half", None)]
+        )
+        self.assertEqual(whole.metrics(whole.load())["opportunity_coverage"], 0)
+        whole.opp_change("hunt", ["state=approval", "cost=1"])
+        self.assertEqual(whole.opp_score(whole.load()["opportunities"]["hunt"]), 92)
+        self.assertEqual(whole.metrics(whole.load())["opportunity_coverage"], 50)
+        for words in (["state=maybe"], ["risk=9"]):
+            with self.assertRaises(SystemExit):
+                whole.opp_change("hunt", words)
+
+    def test_a_task_covers_its_group(self):
+        pr.mark("shop", ["pricing=missing"])
+        self.assertEqual(whole.metrics(whole.load())["gaps_with_task"], 0)
+        whole.set_task("site-shop", "#12")
+        g = next(g for g in whole.gaps(whole.load()) if g["key"] == "shop:pricing")
+        self.assertEqual((g["task"], g["approval"]), (12, False))
+        with self.assertRaises(SystemExit):
+            whole.set_task("nothing-here", "12")
+
+    def test_the_first_watch_is_quiet_and_the_next_tells_what_is_new(self):
+        with (
+            mock.patch.object(whole, "sync", return_value=([], [])),
+            mock.patch.object(pr, "check", return_value=([], [])),
+            mock.patch.object(whole, "check_links", return_value=[]),
+        ):
+            self.assertEqual(whole.watch(), [])
+            pr.mark("shop", ["pricing=missing"])
+            self.assertEqual([g["key"] for g in whole.watch()], ["shop:pricing"])
+            self.assertEqual(whole.watch(), [])
+        self.assertEqual(len(whole.history().read_text().splitlines()), 1)
 
 
 if __name__ == "__main__":

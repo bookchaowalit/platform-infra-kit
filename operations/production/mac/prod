@@ -76,6 +76,10 @@
 #                                          (approved assets, brand kit, jobs, repos, then how to make it)
 #   prod presence check [profile]          reads the public pages again (websites, GitHub)
 #   prod presence mark|add|brand|asset ... keeps the records (prod presence --help); files are on WSL
+#   prod presence metrics|gaps|opps        the numbers; the work to do and its tasks; places not used yet
+#   prod presence map|graph <brand>        all of one brand; what should link to what, and whether it does
+#   prod presence links|sync|watch         dead links; new sites from the registry; the morning round
+#   prod presence own|connect|opp|task ... whose an account is and what shows it, and the rest of the records
 #   prod jobstats [--days 90]              machine minutes and cost per run of each tool and factory
 #   prod insights [--days 90]              what has worked in your posts: platform, day, time of
 #                                          day and tool, from prod post's scores

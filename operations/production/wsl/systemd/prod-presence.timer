@@ -1,0 +1,10 @@
+[Unit]
+Description=Read our sites and profiles again every morning
+
+[Timer]
+OnCalendar=*-*-* 08:10
+RandomizedDelaySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
