@@ -291,6 +291,16 @@ def sync(
         counts[reason] += 1
         skipped.append({"task": number, "reason": reason})
 
+    def private(task):
+        """Words that must stay out of Paperclip; without the pattern nothing is known to be free of them."""
+        words = json.dumps(
+            [task.get(k) for k in ("title", "description", "project", "tags")],
+            ensure_ascii=False,
+        )
+        return exclude is None or bool(
+            PRIVATE_TAGS.intersection(task.get("tags") or []) or exclude.search(words)
+        )
+
     plan = []
     for number in numbers:
         if len(by_number[number]) > 1:
@@ -318,11 +328,7 @@ def sync(
         for task in listing():
             if task["number"] in by_number:
                 continue
-            words = json.dumps(
-                [task[k] for k in ("title", "description", "project", "tags")],
-                ensure_ascii=False,
-            )
-            if PRIVATE_TAGS.intersection(task["tags"]) or exclude.search(words):
+            if private(task):
                 skip(task["number"], "excluded")
             elif task["title"] in titles:
                 skip(task["number"], "same_title_as_a_card")
@@ -366,7 +372,7 @@ def sync(
         rows = [
             (tasks[n], by_number[n][0]["id"])
             for n in numbers
-            if n in tasks and n not in left
+            if n in tasks and n not in left and not private(tasks[n])
         ]
 
         def ours(task, card_id):
@@ -376,6 +382,8 @@ def sync(
                 number_of(card) == task["number"]
                 and change_for(card, task, me, datetime.now(UTC))[1] is None
                 and free(card, me)
+                and int((card.get("kvLabels") or {}).get("empire-version", "0"))
+                <= task["version"]
                 and not (card.get("parentId") or card.get("blocks"))
             )
 

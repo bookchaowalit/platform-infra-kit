@@ -170,12 +170,31 @@ class SyncTest(unittest.TestCase):
                 result = run(
                     board,
                     task(1, external_url=url),
+                    exclude=re.compile("secretco"),
                     runs=None,  # the run records could not be read: pull requests go on
                     pr=lambda url: "merged",
                 )
                 self.assertEqual(result["counts"], {"right": 1})
                 self.assertEqual(len(board.writes), wrote)
                 self.assertIn("could not be read", result["links"]["problem"])
+
+    def test_no_links_on_a_private_task_or_from_an_older_answer(self):
+        url = "https://github.com/bookchaowalit/demo/pull/7"
+        newer = {"empire-task": "1", "empire-task-uuid": UID % 1, "empire-version": "9"}
+        for more, labels, pattern in (
+            ({"description": "for Secretco"}, None, "secretco"),
+            ({}, None, None),
+            ({}, newer, "secretco"),
+        ):
+            with self.subTest(more=more, pattern=pattern):
+                board = Board(card(1, **({"kvLabels": labels} if labels else {})))
+                run(
+                    board,
+                    task(1, external_url=url, **more),
+                    exclude=re.compile(pattern, re.IGNORECASE) if pattern else None,
+                    pr=lambda url: "merged",
+                )
+                self.assertEqual(board.writes, [])
 
     def test_a_long_text_is_read_in_full(self):
         row = card(1)

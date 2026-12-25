@@ -110,13 +110,19 @@ def sync_links(call, rows, runs, pr, apply, ours=lambda task, card: True, turn=0
     """`rows`: (task, card id). Writes only what differs, so a second run right after writes nothing.
     `ours`: may this card be written now? `turn`: each run starts at another card, so that no pull request waits for ever."""
     out = {"right": 0, "written": 0, "later": 0, "unread": 0, "left": 0, "problem": ""}
-    start = turn * MAX_ASKED % len(rows) if rows else 0
-    rows = rows[start:] + rows[:start]
     if runs is None:
         out["problem"] = (
             "the agent run records could not be read: session links are not updated"
         )
     by_task, asked, spent = runs_by_task(runs), 0, 0.0
+    rows = [
+        (task, card)
+        for task, card in rows
+        if by_task.get(task["number"]) or pr_url(task, [])
+    ]
+    # five further each run: also with GitHub at its slowest, one run asks about more than that
+    start = turn * 5 % len(rows) if rows else 0
+    rows = rows[start:] + rows[:start]
     for task, card in rows:
         mine = by_task.get(task["number"], [])
         url, want = pr_url(task, mine), {}

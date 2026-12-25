@@ -110,7 +110,7 @@ class LinksTest(unittest.TestCase):
             ({"number": n, "external_url": PR + str(n)}, str(n)) for n in range(many)
         ]
         seen = set()
-        for turn in range(2):
+        for turn in range(9):
             t.sync_links(
                 self.board, tasks, [], lambda url: seen.add(url), True, turn=turn
             )
