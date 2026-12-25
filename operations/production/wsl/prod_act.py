@@ -10,6 +10,7 @@ goes and when. Everything is a number of its own, so one can be changed and the 
 A value over time is a track: "0:0 1.2:-60 2:-60" (second:value), eased from one to the next.
 """
 
+import itertools
 import csv
 import math
 import pathlib
@@ -73,7 +74,7 @@ def track(v, where, lo, hi, much=1):
         out.append([t, xs if much > 1 else xs[0]])
     if not out:
         fail(f'{where}: a number, or second:value like "0:0 1.5:30"')
-    if any(b[0] <= a[0] for a, b in zip(out, out[1:])):
+    if any(b[0] <= a[0] for a, b in itertools.pairwise(out)):
         fail(f"{where}: the seconds must go up")
     return out
 
@@ -90,7 +91,7 @@ def value(tr, sec):
     """A track at a time: eased between its points, still before the first and after the last."""
     if sec <= tr[0][0]:
         return tr[0][1]
-    for (a, x), (b, y) in zip(tr, tr[1:]):
+    for (a, x), (b, y) in itertools.pairwise(tr):
         if sec < b:
             t = (sec - a) / (b - a)
             t = t * t * (3 - 2 * t)
@@ -182,7 +183,7 @@ def read_acting(v, where, cel, src):
             fail(f"{where}.bend: its cel has no joints")
         rows = table(v["bend"], f"{where}.bend")
         if bad := set(rows) - set(joints):
-            fail(f"{where}.bend: no joint {sorted(bad)[0]!r} ({', '.join(joints)})")
+            fail(f"{where}.bend: no joint {min(bad)!r} ({', '.join(joints)})")
         out["bend"] = {k: track(x, f"{where}.bend.{k}", -3600, 3600) for k, x in rows.items()}
     if "motion" in v:
         if not any("bone" in j for j in cel.get("joints", {}).values()):
@@ -230,7 +231,7 @@ def read_moods(v, where):
         if m not in MOODS or not 0 <= t <= 3600:
             fail(f'{where}: a mood, or second:mood like "0:calm 1.5:joy" ({", ".join(MOODS)})')
         out.append([t, m])
-    if not out or any(b[0] <= a[0] for a, b in zip(out, out[1:])):
+    if not out or any(b[0] <= a[0] for a, b in itertools.pairwise(out)):
         fail(f'{where}: second:mood like "0:calm 1.5:joy", the seconds going up')
     return out
 

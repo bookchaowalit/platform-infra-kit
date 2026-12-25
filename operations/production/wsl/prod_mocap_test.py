@@ -546,6 +546,18 @@ class PartsTest(unittest.TestCase):
             self.assertAlmostEqual(np.mean(step), much * angles[1], delta=0.03)
             self.assertLess(max(step), much * angles[1] + 0.15)  # it never snaps back
 
+    def test_a_joint_made_livelier_ends_a_whole_turn_where_it_was(self):
+        axis = np.array([0.6, 0, 0.8])
+        for rounds in (1, 2, -1):
+            angles = np.radians(np.arange(0, 360 * abs(rounds) + 1, 5)) * np.sign(rounds)
+            turns = [rt.axis_turn(axis, a) for a in angles]
+            got = pm.scaled(turns, 1.5, math.radians(175))
+            np.testing.assert_allclose(got[-1], np.eye(3), atol=1e-6)
+            np.testing.assert_allclose(got[6], rt.axis_turn(axis, angles[6] * 1.5), atol=1e-6)  # fmt: skip
+            for a, b in itertools.pairwise(got):
+                step = np.linalg.norm(pm.hd.turn_vector(a.T @ b))
+                self.assertLess(step, math.radians(5 * 1.5) + 1e-6)
+
     def test_an_axis_that_changes_near_a_whole_round(self):
         x, _y, z = np.eye(3)
         step = math.radians(2.5)

@@ -1011,6 +1011,12 @@ def scaled(ms, much, most):
         a = abs(long)
         return math.copysign(min(a * much, max(a, most)), long)
 
+    if much > 1 and most <= math.pi:
+        # what is added fades to nothing by `most`, before half a round: no rounds to count,
+        # and a joint that turns all the way comes back to where it was
+        vs = [hd.turn_vector(m) for m in ms]
+        longs = [max(np.linalg.norm(v), 1e-12) for v in vs]
+        return np.array([m @ hd.turn_matrix(v * (size(a) - a) / a) for m, v, a in zip(ms, vs, longs)])  # fmt: skip
     whole, last, out = np.eye(3), np.zeros(3), []
     for m in ms:
         v = hd.turn_vector(m)
