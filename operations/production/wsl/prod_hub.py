@@ -956,12 +956,24 @@ def is_timeline(rel):
     )
 
 
+def is_model_parts(folder):
+    """A <name>_parts/ folder of prod model3d: its parts.json names the shape and the maps."""
+    note = folder / "parts.json"
+    if not folder.name.endswith("_parts") or note.is_symlink():
+        return False
+    try:
+        return "shape" in json.loads(note.read_text(encoding="utf-8"))["files"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 def deliver_files(folder):
     """(finals, sources) in a job folder: what the client posts or prints, and what they can edit."""
     finals, sources = [], []
     usd = {f.parent for f in folder.rglob("*.usdc")} - {folder}
     if any(folder.glob("*.usdc")):
         usd.add(folder / "textures")  # where the USD export puts them
+    models = {f.parent for f in folder.rglob("parts.json") if is_model_parts(f.parent)}
     for f in sorted(folder.rglob("*")):
         rel = f.relative_to(folder)
         if (
@@ -990,6 +1002,9 @@ def deliver_files(folder):
             sources.append(
                 f
             )  # the pack for Unreal goes whole: pictures, places and its script
+            continue
+        if models & set(f.parents):  # a 3D model apart: shape, maps and parts.json are
+            sources.append(f)  # one thing, which prod model3d puts together again
             continue
         if usd & set(f.parents):  # a USD scene goes with every texture under its folder
             sources.append(f)

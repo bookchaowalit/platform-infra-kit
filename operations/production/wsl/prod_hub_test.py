@@ -317,6 +317,43 @@ class Hub(unittest.TestCase):
         self.assertEqual([f.name for f in finals], ["c01.png"])
         self.assertIn("0001.png", [f.name for f in sources])
 
+    def test_the_parts_of_a_3d_model_go_whole(self):
+        root = self.base / "art/renders"
+        job = root / "acme/model3d/v001"
+        parts = job / "jar_parts"
+        parts.mkdir(parents=True)
+        files = {"shape": "shape.obj", "color": "color.png", "ao": "ao_mask.png"}
+        for f in files.values():
+            (parts / f).write_text("x")
+        (parts / "parts.json").write_text(
+            json.dumps({"engine": "hunyuan", "files": files})
+        )
+        (job / "odd_parts").mkdir()  # not a model apart: as any other folder
+        (job / "odd_parts/b.png").write_text("x")
+        (job / "odd_parts/parts.json").write_text("[]")
+        for f in ("jar.glb", "jar_preview.jpg"):
+            (job / f).write_text("x")
+        (job / "_job.env").write_text("setting=TOOL=model3d\n")
+        (job / "_job.log").write_text("done in 1s\n")
+        ok = {"verdict": "READY", "automated": [], "ai_assisted": [], "human": []}
+        with mock.patch.object(
+            self.hub, "qa_job", lambda f, r: {**ok, "job": str(f.relative_to(r))}
+        ):
+            dest, _zip, _blocked = self.hub.deliver(
+                "acme/model3d", renders=root, dest_root=self.base / "out"
+            )
+
+        def names(kind):
+            top = dest / kind / "acme_model3d_v001"
+            return sorted(
+                f.relative_to(top).as_posix() for f in top.rglob("*") if f.is_file()
+            )
+
+        self.assertEqual(names("final"), ["jar_preview.jpg", "odd_parts/b.png"])
+        whole = [f"jar_parts/{f}" for f in ("ao_mask.png", "color.png", "parts.json", "shape.obj")]  # fmt: skip
+        self.assertEqual(names("source"), ["jar.glb", *whole, "odd_parts/parts.json"])
+        self.assertIn("South Korea", (dest / "LICENCES.txt").read_text())
+
     def test_a_usd_beside_the_finals_leaves_them(self):
         job = self.base / "model"
         job.mkdir(parents=True)

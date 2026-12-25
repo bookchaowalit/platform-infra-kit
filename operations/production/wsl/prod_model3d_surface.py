@@ -320,16 +320,21 @@ def to_camera(points, cam):
 
 
 def draw(verts, faces, cam, w, h):
-    """(face, b, c, depth) as this camera sees the model."""
+    """(face, b, c, depth) as this camera sees the model. Through a lens the far half of a
+    slanted face takes less room than the near half: what runs evenly over the picture is
+    1/distance, so depth is compared, and the shares b and c are weighed, by that."""
     col, row, d = project(verts, cam)
+    lens = np.maximum(1 - cam["near"] * d, 0.2)  # as in project()
     xy = np.stack([col, row], 1)[faces]
-    face, b, c = raster(xy, w, h, d[faces])
-    depth = np.full(h * w, -np.inf)
-    hit = face.ravel() >= 0
-    depth[hit] = mix(
-        d[:, None], faces, face.ravel()[hit], b.ravel()[hit], c.ravel()[hit]
-    )[:, 0]
-    return face, b, c, depth.reshape(h, w)
+    face, b, c = raster(xy, w, h, (d / lens)[faces])
+    depth = np.full((h, w), -np.inf)
+    hit = face >= 0
+    corners = faces[face[hit]]
+    share = np.stack([1 - b[hit] - c[hit], b[hit], c[hit]], 1) / lens[corners]
+    share /= share.sum(1, keepdims=True)
+    b[hit], c[hit] = share[:, 1], share[:, 2]
+    depth[hit] = (d[corners] * share).sum(1)
+    return face, b, c, depth
 
 
 def overlap(a, b):
@@ -956,6 +961,21 @@ def grey(path, size=None):
     return np.asarray(im)
 
 
+def varnish(factor, **more):
+    """glTF's clear coat, for a material's "extensions"."""
+    coat = {"clearcoatFactor": factor, "clearcoatRoughnessFactor": 0.05, **more}
+    return {"KHR_materials_clearcoat": coat}
+
+
+def plain_material(settings):
+    """The material of a model without maps (TEXTURE=0): the same factors all over."""
+    pbr = {"metallicFactor": settings["metal"], "roughnessFactor": settings["rough"]}
+    out = {"name": "model", "pbrMetallicRoughness": pbr, "doubleSided": True}
+    if settings["coat"] > 0:
+        out["extensions"] = varnish(settings["coat"])
+    return out
+
+
 def pack_glb(path, verts, normals, faces, material, images=(), uvs=None, colours=None):
     """A .glb written by hand: one mesh, one material, the pictures inside. `images` are
     (bytes, mime); `material` refers to them by number."""
@@ -1029,17 +1049,41 @@ def pack_glb(path, verts, normals, faces, material, images=(), uvs=None, colours
         f.write(struct.pack("<I4s", len(data), b"BIN\0") + data)
 
 
+def parts_files(folder):
+    """(what parts.json says, {what: file}) of a parts folder, checked: it may come from
+    somebody else, so every file must be a real one inside the folder itself, never a link
+    or a path to another place. A map that was taken away is left out."""
+    folder = pathlib.Path(folder)
+    if folder.is_symlink():
+        raise ValueError("the folder is a link, not a folder")
+    root = folder.resolve()
+
+    def own(name):
+        if not isinstance(name, str) or name in ("", ".", "..") or "/" in name:
+            raise ValueError(f"parts.json: not the name of a file here: {name!r}")
+        f = folder / name
+        if f.is_symlink() or f.resolve().parent != root:
+            raise ValueError(f"{name} is a link to another place")
+        if f.exists() and not f.is_file():
+            raise ValueError(f"{name} is not a file")
+        return f
+
+    note = json.loads(own("parts.json").read_text(encoding="utf-8"))
+    named = note.get("files") if isinstance(note, dict) else None
+    if not isinstance(named, dict) or "shape" not in named:
+        raise ValueError("parts.json does not say which file is the shape")
+    files = {k: own(named[k]) for k in ("shape", "picture", *MAPS) if k in named}
+    if not files["shape"].is_file():
+        raise ValueError(f"{files['shape'].name} is missing")
+    return note, {k: f for k, f in files.items() if f.is_file()}
+
+
 def build(parts, glb):
-    """The .glb from a parts folder: whatever is in the files now, nothing else. A map
-    that was taken away is left out. Returns what went in."""
-    parts = pathlib.Path(parts)
-    note = json.loads((parts / "parts.json").read_text(encoding="utf-8"))
-    # names only: a parts folder never reads outside itself
-    files = {k: pathlib.Path(v).name for k, v in note["files"].items()}
-    verts, normals, uvs, faces = read_obj(parts / files["shape"])
-    have = {
-        m: parts / files[m] for m in MAPS if m in files and (parts / files[m]).is_file()
-    }
+    """The .glb from a parts folder: whatever is in the files now, nothing else. Returns
+    what went in."""
+    _, files = parts_files(parts)
+    verts, normals, uvs, faces = read_obj(files["shape"])
+    have = {m: files[m] for m in MAPS if m in files}
     images = []
 
     def png(array, mode, **kw):
@@ -1076,13 +1120,7 @@ def build(parts, glb):
             material["occlusionTexture"] = dict(tex)
     if "coat" in have:
         tex = png(grey(have["coat"]), "L")
-        material["extensions"] = {
-            "KHR_materials_clearcoat": {
-                "clearcoatFactor": 1.0,
-                "clearcoatTexture": tex,
-                "clearcoatRoughnessFactor": 0.05,
-            }
-        }
+        material["extensions"] = varnish(1.0, clearcoatTexture=tex)
     pack_glb(glb, verts, normals, faces, material, images, uvs)
     return {
         "faces": len(faces),
@@ -1097,7 +1135,8 @@ def build(parts, glb):
 def picture_match(view, verts, faces, uvs, uv_faces, texture):
     """The model drawn from the picture's camera, flat (its colours only), against the
     picture: mean colour difference (0-255), how well the fine detail agrees (0-1), and
-    the drawing."""
+    the drawing. None for a number that cannot be had: they do not overlap, or one of
+    them has no detail at all (a plain ball)."""
     from scipy import ndimage
 
     hit = view.face >= 0
@@ -1110,13 +1149,15 @@ def picture_match(view, verts, faces, uvs, uv_faces, texture):
             texture[..., i].astype(np.float32), at, order=1, mode="nearest"
         )
     both = hit & view.alpha
-    diff = float(np.abs(got[both] - view.plain[both]).mean())
+    diff = float(np.abs(got[both] - view.plain[both]).mean()) if both.any() else None
     inner = ndimage.binary_erosion(both, iterations=max(2, round(0.01 * view.span)))
     fine = []
     for im in (got, view.plain):
         lum = luminance(np.where(both[..., None], im, 0.0))
         fine.append((lum - ndimage.gaussian_filter(lum, 0.006 * view.span))[inner])
-    detail = float(np.corrcoef(*fine)[0, 1]) if len(fine[0]) > 10 else 0.0
+    detail = None
+    if len(fine[0]) > 10 and min(x.std() for x in fine) > 1e-3:  # of 255
+        detail = float(np.corrcoef(*fine)[0, 1])
     return diff, detail, got
 
 
@@ -1271,8 +1312,12 @@ def unwrap(verts, faces, size):
     corners = uv.reshape(-1, 2)[first]
     corners = (corners - corners.min(0)) / np.ptp(verts, axis=0).max()
     atlas = xatlas.Atlas()
+    # each piece named as a material of its own: pieces that begin at the same place (the
+    # six sides of a box) would otherwise be packed as one, on top of each other
     atlas.add_uv_mesh(
-        corners.astype(np.float32), inverse.reshape(-1, 3).astype(np.uint32)
+        corners.astype(np.float32),
+        inverse.reshape(-1, 3).astype(np.uint32),
+        piece.astype(np.uint32)[:, None],
     )
     options = xatlas.PackOptions()
     options.resolution = size
@@ -1473,10 +1518,8 @@ def surface(item, req, tmp):
 
     if not s["texture"]:  # colours on the corners: quick, no maps
         colours = real * known[:, None] + fill * (1 - known[:, None])
-        rough = {"metallicFactor": s["metal"], "roughnessFactor": s["rough"]}
-        pack_glb(item["glb"], v, normals, f,
-                 {"name": "model", "pbrMetallicRoughness": rough, "doubleSided": True},
-                 colours=np.clip(colours, 0, 255))  # fmt: skip
+        colours = np.clip(colours, 0, 255)
+        pack_glb(item["glb"], v, normals, f, plain_material(s), colours=colours)
         share = face_share(v, f, known)
         return {**result, "real": share, "faces": len(f), "vertices": len(v)}
 
@@ -1578,8 +1621,8 @@ def surface(item, req, tmp):
     result.update(
         real=round(believed / max(len(at), 1), 4),
         by_view={w.name: round(x / max(len(at), 1), 4) for w, x in zip(good, by_view, strict=True)},
-        colour_difference=round(diff, 1),
-        detail=round(detail, 3),
+        colour_difference=None if diff is None else round(diff, 1),
+        detail=None if detail is None else round(detail, 3),
         faces=len(f),
         vertices=len(v),
         regions=[round(float((np.abs(whole[0] - r["rough"]) < 0.02).mean()), 4) if "rough" in r
@@ -1609,7 +1652,7 @@ def surface(item, req, tmp):
     }
     note["about"] = {k: t for k, t in note["about"].items() if k in files}
     (parts / "parts.json").write_text(
-        json.dumps(note, indent=1) + "\n", encoding="utf-8"
+        json.dumps(note, indent=1, allow_nan=False) + "\n", encoding="utf-8"
     )
     return result
 
@@ -1636,7 +1679,9 @@ def main():
         done[item["name"]]["took"] = round(time.time() - t0, 1)
         if req["settings"]["texture"]:
             done[item["name"]].update(build(item["parts"], item["glb"]))
-    pathlib.Path(req["result"]).write_text(json.dumps(done, indent=1), encoding="utf-8")
+    pathlib.Path(req["result"]).write_text(
+        json.dumps(done, indent=1, allow_nan=False), encoding="utf-8"
+    )
 
 
 if __name__ == "__main__":

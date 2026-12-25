@@ -12,6 +12,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -28,6 +29,9 @@ import prod_model3d_surface as p
 
 SCIPY = importlib.util.find_spec("scipy") is not None
 needs_scipy = unittest.skipUnless(SCIPY, "scipy is not here")
+needs_xatlas = unittest.skipUnless(
+    SCIPY and importlib.util.find_spec("xatlas"), "xatlas or scipy is not here"
+)
 
 
 def ball(rows=48, cols=96):
@@ -150,6 +154,22 @@ class Unfold(unittest.TestCase):
             covered = (p.raster(tri, w, h)[0] >= 0).sum()
             self.assertLess(area - covered, 0.05 * area + 2 * (w + h))
 
+    @needs_xatlas
+    def test_every_side_of_a_cube_has_its_own_place(self):
+        verts, faces = box(1)
+        size = 256
+        own, uv_faces, uvs = p.unwrap(verts, faces, size)
+        np.testing.assert_array_equal(own[uv_faces], faces)
+        tri = uvs[uv_faces] * size
+        normal = p.unit(p.face_cross(verts, faces))
+        side = np.where(normal.sum(1) > 0, 0, 3) + np.abs(normal).argmax(1)
+        taken = np.zeros((size, size), int)
+        for one in range(6):
+            covered = p.raster(tri[side == one], size, size)[0] >= 0
+            self.assertGreater(covered.sum(), 0.05 * size**2)
+            taken += covered
+        self.assertEqual(taken.max(), 1)
+
     def test_a_piece_thinner_than_a_pixel_gets_its_own_colour(self):
         tri = np.array([[[2.6, 1.0], [2.9, 1.0], [2.75, 9.0]]])
         found = p.raster(tri, 12, 12)
@@ -174,6 +194,28 @@ class Unfold(unittest.TestCase):
 
 
 class Projection(unittest.TestCase):
+    def test_a_slanted_near_face_hides_a_flat_one_behind_it(self):
+        lens = cam(near=0.5)  # looks from z = -2
+        slant = [[-0.4, -1, -1.5], [-0.4, 1, -1.5], [2, -1, 1], [2, 1, 1]]
+        flat = [[-9, -9, -0.6], [-9, 9, -0.6], [9, -9, -0.6], [9, 9, -0.6]]
+        verts = np.array(slant + flat, float)
+        faces = np.array([[0, 1, 2], [2, 1, 3], [4, 5, 6], [6, 5, 7]])
+        face, b, c, depth = p.draw(verts, faces, lens, 200, 200)
+        row, col = np.nonzero(face >= 0)
+        at = p.mix(verts, faces, face[row, col], b[row, col], c[row, col])
+        # the point each pixel names is the one that is seen in that pixel ...
+        x, y, d = p.project(at, lens)
+        np.testing.assert_allclose(x, col + 0.5, atol=0.01)
+        np.testing.assert_allclose(y, row + 0.5, atol=0.01)
+        np.testing.assert_allclose(d, depth[row, col], atol=1e-4)
+        # ... and the slanted face is in front wherever it is nearer than the flat one
+        near = face[row, col] < 2
+        self.assertTrue((d[near] > 0.6 - 1e-6).all())
+        # it crosses the flat one at z = -0.6; seen from the side, x there is 0.464
+        edge = p.project(np.array([[0.464, 0, -0.6]]), lens)[0][0]
+        middle = row == 100
+        self.assertAlmostEqual(col[middle & near].min() + 0.5, edge, delta=1.1)
+
     def test_a_known_point_lands_in_a_known_place(self):
         # the picture's side is -Z: someone looking at it has +X on the left hand
         points = np.array([[0, 0, -1.0], [0.5, 0, -1], [0, 0.5, -1]])
@@ -213,7 +255,50 @@ class Projection(unittest.TestCase):
         self.assertLess(weight.max(), 0.01)
 
 
+class Match(unittest.TestCase):
+    def match(self, picture, texture, alpha=True):
+        class Seen:
+            h = w = 40
+            face = np.zeros((40, 40), int)
+            b = c = np.full((40, 40), 0.25, np.float32)
+            plain = picture.astype(np.float32)
+            span = 40
+
+        Seen.alpha = np.full((40, 40), alpha)
+        verts, faces = np.eye(3), np.array([[0, 1, 2]])
+        uvs = np.array([[0, 0], [1, 0], [0, 1.0]])
+        return p.picture_match(Seen, verts, faces, uvs, faces, texture)
+
+    @needs_scipy
+    def test_nothing_to_compare_is_none_not_nan(self):
+        one = np.full((40, 40, 3), 200, np.uint8)
+        diff, detail, _ = self.match(one, one)
+        self.assertEqual((diff, detail), (0.0, None))
+        self.assertIsNone(self.match(one, one, alpha=False)[0])
+        json.dumps([diff, detail], allow_nan=False)
+
+    def test_the_report_leaves_such_a_number_out(self):
+        d = {"cameras": {"front": {"match": 0.97}}, "real": 0.2}
+        d.update(colour_difference=2.55, detail=None)
+        text = "\n".join(tool.report(d, []))
+        self.assertIn("colour off by 1%", text)
+        self.assertNotIn("detail", text)
+
+
 class Materials(unittest.TestCase):
+    def test_varnish_without_maps(self):
+        s = {"metal": 0.0, "rough": 0.4, "coat": 1.0}
+        verts, faces = ball(8, 16)
+        with tempfile.TemporaryDirectory() as tmp:
+            glb = pathlib.Path(tmp, "a.glb")
+            colours = np.full((len(verts), 3), 90)
+            p.pack_glb(glb, verts, p.unit(verts), faces, p.plain_material(s), colours=colours)  # fmt: skip
+            head, _ = glb_json(glb)
+        self.assertEqual(head["extensionsUsed"], ["KHR_materials_clearcoat"])
+        coat = head["materials"][0]["extensions"]["KHR_materials_clearcoat"]
+        self.assertEqual(coat["clearcoatFactor"], 1.0)
+        self.assertNotIn("extensions", p.plain_material({**s, "coat": 0.0}))
+
     def test_lines(self):
         got = p.parse_materials(
             "// brass\n#c0a060: metal 1, rough 0.25\n\n2a5a50: coat=0.6"
@@ -340,6 +425,80 @@ class Parts(unittest.TestCase):
         note, head, _, _ = self.made()
         self.assertNotIn("coat", note["maps"])
         self.assertNotIn("extensions", head["materials"][0])
+
+    def again(self, src, **env):
+        """prod model3d on a project, Blender left out: (model3d.txt, what was shown)."""
+        out = pathlib.Path(self.tmp.name, "out")
+        out.mkdir(exist_ok=True)
+        shown = []
+        keep = {k: v for k, v in os.environ.items() if k not in ("ONLY", "ENGINE")}
+        with (
+            mock.patch.dict(os.environ, {**keep, **env}, clear=True),
+            mock.patch.object(tool, "show", lambda *a: shown.append(a)),
+        ):
+            tool.model3d(src, out)
+        return (out / "model3d.txt").read_text(encoding="utf-8"), shown
+
+    def engine(self, name):
+        note = json.loads((self.parts / "parts.json").read_text())
+        note["engine"] = name
+        (self.parts / "parts.json").write_text(json.dumps(note))
+
+    def test_only_a_parts_folder_beside_unrelated_pictures(self):
+        src = self.parts.parent
+        Image.new("RGB", (8, 8)).save(src / "chair.png")
+        self.engine("triposr")
+        text, shown = self.again(src, ONLY="a_parts")
+        self.assertEqual(len(shown), 1)
+        self.assertIn("a: put together from a_parts/", text)
+
+    def test_a_rebuilt_shape_keeps_its_licence(self):
+        self.engine("hunyuan")
+        text, _ = self.again(self.parts)
+        self.assertIn("EU, the UK or South Korea", text)
+        self.engine("triposr")
+        text, _ = self.again(self.parts)
+        self.assertNotIn("South Korea", text)
+        self.engine(None)
+        text, _ = self.again(self.parts)
+        self.assertIn("does not say which model", text)
+
+    def test_nothing_comes_from_outside_the_folder(self):
+        self.engine("triposr")
+        outside = pathlib.Path(self.tmp.name, "private.png")
+        Image.new("L", (8, 8)).save(outside)
+        whole = json.loads((self.parts / "parts.json").read_text())
+
+        def refused(why):
+            with self.assertRaisesRegex(ValueError, why):
+                p.build(self.parts, pathlib.Path(self.tmp.name, "a.glb"))
+            with self.assertRaisesRegex(SystemExit, why):
+                self.again(self.parts)
+            self.assertFalse(list(pathlib.Path(self.tmp.name, "out").rglob("*.png")))
+
+        for key in ("picture", "ao"):
+            for bad in ("../private.png", str(outside), "..", 5):
+                note = {**whole, "files": {**whole["files"], key: bad}}
+                (self.parts / "parts.json").write_text(json.dumps(note))
+                refused("not the name of a file here")
+        (self.parts / "parts.json").write_text(json.dumps(whole))
+        (self.parts / "ao.png").unlink()
+        (self.parts / "ao.png").symlink_to(outside)
+        refused("link to another place")
+
+    def test_a_file_that_is_not_named_stays_behind(self):
+        self.engine("triposr")
+        (self.parts / "extra.png").symlink_to("/etc/hosts")
+        self.again(self.parts)
+        out = pathlib.Path(self.tmp.name, "out/a_parts")
+        self.assertFalse((out / "extra.png").exists())
+        self.assertTrue((out / "shape.obj").is_file())
+
+    def test_a_parts_folder_that_is_a_link_is_refused(self):
+        link = pathlib.Path(self.tmp.name, "b_parts")
+        link.symlink_to(self.parts)
+        with self.assertRaisesRegex(ValueError, "a link"):
+            p.parts_files(link)
 
     def test_a_shape_without_uvs_is_told(self):
         (self.parts / "shape.obj").write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")

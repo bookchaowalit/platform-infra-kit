@@ -90,6 +90,11 @@ HY_LICENCE = (
     "Colours from the pictures; a side no picture shows takes TripoSR's guess (MIT)."
 )
 
+NO_ENGINE = (
+    "A parts.json here does not say which model made its shape: find out before the work "
+    "is sold (a Hunyuan3D shape may not be used in the EU, the UK or South Korea)."
+)
+
 
 def env_int(name, default, low, high):
     return int(env_float(name, default, low, high))
@@ -369,9 +374,13 @@ def report(d, regions):
         + "; the rest is the model's guess",
         f"  seen from the picture's side: outline overlap {front['match']:.0%}"
         + (
-            f", colour off by {d['colour_difference'] / 2.55:.0f}% on average,"
-            f" fine detail agrees {max(d['detail'], 0):.0%}"
-            if "detail" in d
+            f", colour off by {d['colour_difference'] / 2.55:.0f}% on average"
+            if d.get("colour_difference") is not None
+            else ""
+        )
+        + (
+            f", fine detail agrees {max(d['detail'], 0):.0%}"
+            if d.get("detail") is not None
             else ""
         ),
     ]
@@ -397,11 +406,16 @@ def report(d, regions):
 def model3d(src, out):
     src, out = pathlib.Path(src), pathlib.Path(out)
     ready = parts_folders(src)
+    only = os.environ.get("ONLY")
+    # pictures are asked for (and missed) only when no parts folder answers: ONLY=jar_parts
+    # is whole without them, whatever else lies in the project
     pictures = not (src / "parts.json").is_file() and (
         src.is_file()
         or not ready
         or any(
-            p.suffix.lower() in IMAGE and not p.name.startswith((".", "_"))
+            p.suffix.lower() in IMAGE
+            and not p.name.startswith((".", "_"))
+            and (not only or fnmatch.fnmatch(p.name, only))
             for p in src.iterdir()
             if p.is_file()
         )
@@ -481,13 +495,17 @@ def model3d(src, out):
     engines = set()
     for name, folder in ready.items():
         parts = out / f"{name}_parts"
-        shutil.copytree(folder, parts, dirs_exist_ok=True)
         try:
+            # only the files it names, each checked to lie in it, are taken along
+            _, given = surface.parts_files(folder)
+            parts.mkdir(parents=True, exist_ok=True)
+            for f in (folder / "parts.json", *given.values()):
+                shutil.copyfile(f, parts / f.name)
             d = surface.build(parts, out / f"{name}.glb")
-            note = json.loads((parts / "parts.json").read_text(encoding="utf-8"))
+            note, files = surface.parts_files(parts)
         except (ValueError, KeyError, OSError) as e:
             sys.exit(f"{name}_parts: {e}")
-        engines.add(note.get("engine"))
+        engines.add(str(note.get("engine") or "").strip().lower())
         print(f"{name}: put together from its parts, no AI", flush=True)
         finish(
             name,
@@ -495,7 +513,7 @@ def model3d(src, out):
                 f"{name}: put together from {folder.name}/ as pushed, without the AI",
                 f"  {d['faces']:,} faces; maps: {', '.join(d['maps']) or 'none'}",
             ],
-            parts / note["files"].get("picture", "picture.png"),
+            files.get("picture"),
         )
     if items:
         engines.add(engine)
@@ -545,6 +563,8 @@ def model3d(src, out):
     ]
     if engines & {"hunyuan"}:
         log.append(HY_LICENCE)
-    if engines - {"hunyuan"}:
+    if engines & {"triposr"}:
         log.append(LICENCE)
+    if engines - {"hunyuan", "triposr"}:
+        log.append(NO_ENGINE)
     (out / "model3d.txt").write_text("\n".join(log) + "\n", encoding="utf-8")

@@ -67,6 +67,35 @@ class RightsTest(unittest.TestCase):
             )
         )
 
+    def test_a_rebuilt_3d_shape_keeps_its_licence(self):
+        def licences(rel, *engines, settings=None, text=None):
+            d = self.job(rel, settings or {"TOOL": "model3d"})
+            for i, note in enumerate(engines):
+                (d / f"m{i}_parts").mkdir()
+                (d / f"m{i}_parts/parts.json").write_text(json.dumps(note))
+            if text:
+                (d / "model3d.txt").write_text(text)
+            r = pr.report(d, self.renders)
+            return [m["model"] for m in r["made_with"]], r["confirm"]
+
+        hy, tri = {"engine": "hunyuan"}, {"engine": "triposr"}
+        limit = "a licence marked ! above: read it before the work is sold"
+        models, confirm = licences("a/m/v001", hy)  # put together again: no ENGINE
+        self.assertIn(pr.HUNYUAN[0], models)
+        self.assertIn(limit, confirm)
+        models, _ = licences("a/m/v002", tri, hy)  # one of each
+        self.assertIn(pr.HUNYUAN[0], models)
+        self.assertIn("TripoSR (3D from a picture)", models)
+        models, confirm = licences("a/m/v003", tri)
+        self.assertEqual(models, ["TripoSR (3D from a picture)"])
+        self.assertNotIn(limit, confirm)
+        for i, odd in enumerate(({}, {"engine": None}, [])):  # not known is said
+            models, confirm = licences(f"a/m/v01{i}", odd)
+            self.assertIn(pr.NO_ENGINE[0], models)
+            self.assertIn(limit, confirm)
+        models, _ = licences("a/m/v004", text="Shape by Hunyuan3D-2mini: ...")
+        self.assertIn(pr.HUNYUAN[0], models)
+
     def test_what_a_used_file_was_made_with_goes_along(self):
         self.job("voice/tts/v001", {"TOOL": "tts", "PROJECT": "voice"})
         d = self.job("shop/layout/v001", {"TOOL": "layout", "PROJECT": "shop"})
