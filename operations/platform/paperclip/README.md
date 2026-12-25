@@ -112,7 +112,7 @@ holder, and `blocked` without a word on who unblocks it. So the owner of the key
 `empire-held=sync`, given back when the work stops), and blocked cards name the board. The requests that
 `--plan-projection` shows do not have these fields yet, so Paperclip would refuse them for those two states.
 
-Each card also shows the task's pull request (with its state on GitHub) and the Claude session of its newest agent run,
+Each card also shows the task's pull request (its state, checks, review and newest commit on GitHub) and the Claude session of its newest agent run,
 as Paperclip work products (`task_links.py`): one of each per card, changed in place, only for runs on WSL.
 
 Known limit: Paperclip cannot check a card and change it in one step. The sync reads each card again right before its

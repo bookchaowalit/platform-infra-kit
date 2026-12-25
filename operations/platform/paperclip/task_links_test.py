@@ -1,5 +1,6 @@
 """python3 -m unittest task_links_test   (made-up data only, no network)"""
 
+import json
 import re
 import subprocess
 import unittest
@@ -47,10 +48,11 @@ class Board:
 class LinksTest(unittest.TestCase):
     def setUp(self):
         self.board, self.state, self.asked = Board(), "ready_for_review", 0
+        self.words = "checks running"
 
     def pr(self, url):
         self.asked += 1
-        return self.state
+        return self.state and {"status": self.state, "summary": self.words}
 
     def go(self, runs, task=None, apply=True):
         rows = [(task or {"number": 1}, "c1"), ({"number": 2}, "c2")]
@@ -70,6 +72,82 @@ class LinksTest(unittest.TestCase):
         asked = self.asked
         self.go([run()])
         self.assertEqual(self.asked, asked)  # merged is final
+
+    def test_a_change_of_the_checks_alone_reaches_the_card(self):
+        self.go([run()])
+        self.words = "checks passed"
+        self.assertEqual(self.go([run()])["written"], 1)
+        self.assertEqual(self.go([run()])["written"], 0)
+
+    def test_a_merged_card_from_before_the_checks_is_asked_about_once(self):
+        self.state = "merged"
+        self.go([run()])
+        product = next(
+            p for p in self.board.products.values() if p["type"] == "pull_request"
+        )
+        del product["summary"]
+        self.asked = 0
+        self.assertEqual(self.go([run()])["written"], 1)
+        self.go([run()])
+        self.assertEqual((self.asked, product["summary"]), (1, self.words))
+
+    def test_what_github_says_in_the_words_of_the_card(self):
+        def said(**more):
+            now = {
+                "state": "OPEN",
+                "isDraft": False,
+                "reviewDecision": "",
+                "headRefOid": "abcdef0123",
+                "statusCheckRollup": [
+                    {"name": "test", "status": "COMPLETED", "conclusion": "SUCCESS"},
+                    {"context": "site", "state": "SUCCESS"},
+                ],
+                **more,
+            }
+            got = t.pull_request(
+                PR,
+                lambda *a, **k: subprocess.CompletedProcess(a, 0, json.dumps(now), ""),
+            )
+            return got and tuple(
+                got[k] for k in ("status", "reviewState", "healthStatus", "summary")
+            )
+
+        end = " · no review on GitHub · commit abcdef0"
+        self.assertEqual(
+            said(), ("ready_for_review", "none", "healthy", "checks passed" + end)
+        )
+        failed = [
+            {"name": n, "status": "COMPLETED", "conclusion": "FAILURE"} for n in "dcba"
+        ]
+        self.assertEqual(
+            said(statusCheckRollup=failed)[2:],
+            ("unhealthy", "checks failed: a, b, c and 1 more" + end),
+        )
+        for row in (
+            {"name": "x", "status": "IN_PROGRESS", "conclusion": ""},
+            {"context": "x", "state": "PENDING"},
+        ):
+            self.assertEqual(
+                said(statusCheckRollup=[row])[2:], ("unknown", "checks running" + end)
+            )
+        self.assertEqual(
+            said(statusCheckRollup=[])[2:], ("unknown", "no checks" + end)
+        )
+        self.assertEqual(
+            said(reviewDecision="APPROVED")[:2], ("approved", "approved")
+        )
+        self.assertEqual(
+            said(reviewDecision="CHANGES_REQUESTED")[:2],
+            ("changes_requested", "changes_requested"),
+        )
+        self.assertEqual(
+            said(reviewDecision="REVIEW_REQUIRED")[:2], ("ready_for_review", "none")
+        )
+        self.assertEqual(said(isDraft=True, reviewDecision="APPROVED")[0], "draft")
+        self.assertEqual(
+            said(state="MERGED", reviewDecision="APPROVED")[:2], ("merged", "approved")
+        )
+        self.assertIsNone(said(state="NEW"))
 
     def test_a_newer_run_replaces_the_session(self):
         self.go([run()])
@@ -107,7 +185,9 @@ class LinksTest(unittest.TestCase):
         self.assertEqual(product["summary"], "mine")
         self.state = "merged"
         self.go([run()])
-        self.assertEqual((product["summary"], product["status"]), ("mine", "merged"))
+        self.assertEqual(
+            (product["summary"], product["status"]), (self.words, "merged")
+        )
         self.assertEqual(t.runs_by_task([run(host="mac")]), {})
 
     def test_every_pull_request_gets_its_turn(self):
