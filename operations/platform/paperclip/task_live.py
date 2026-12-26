@@ -25,6 +25,7 @@ import sys
 import time
 
 import task_links
+from task_projection import IMPORT_MARKER
 from task_sync import (
     CARDS,
     KEY_NAME,
@@ -176,10 +177,13 @@ def cards_of(now):
 def ours(call, me, card_id, uuid, version, number):
     """Read right before a write: still this very task's card, and nobody else's."""
     card = call("GET", f"/issues/{card_id}")
+    known = (card.get("kvLabels") or {}).get("empire-task-uuid")
+    if known is None:  # an imported card, before its first change: its text says whose it is
+        marker = IMPORT_MARKER.search(card.get("description") or "")
+        known = uuid if marker and int(marker[1]) == number else None
     return (
         number_of(card) == number
-        # an imported card has no such label until its first change: the sync knew it by its text
-        and (card.get("kvLabels") or {}).get("empire-task-uuid") in (None, uuid)
+        and known == uuid
         and version_of(card) <= version
         and free(card, me)
         and not (card.get("parentId") or card.get("blocks"))
@@ -229,11 +233,15 @@ def look(call, me, cards, tasks, seen, signs, now):
             continue
         if number not in cards or missing(seen, number, now):
             continue  # (asked again at each look: the sync names a new card within a minute or two)
-        card_id, uuid, version = cards[number]
+        card_id, uuid, _ = cards[number]
         said = [digest(rows, card_id), now]
 
-        def allowed(card_id=card_id, uuid=uuid, version=version, number=number):
-            return ours(call, me, card_id, uuid, version, number)
+        def allowed(card_id=card_id, uuid=uuid, number=number):
+            """Asked right before each write: the sync may have taken the task off its list meanwhile."""
+            listed = cards_of(now).get(number)
+            return bool(listed) and (
+                listed[:2] == (card_id, uuid) and ours(call, me, *listed, number)
+            )
 
         try:
             done = number not in changed or write_steps(
@@ -292,9 +300,10 @@ def main():
     if args.wait:
         sys.exit(wait())
     if not args.apply:
-        tasks = by_task(read_runs())
         now = time.time()
-        for number in due(tasks, load(), now, cards_of(now)):
+        cards = cards_of(now)
+        tasks = {n: r for n, r in by_task(read_runs()).items() if n in cards}
+        for number in due(tasks, load(), now, cards):
             print(f"#{number}\n{text_of(tasks[number])}")
         return
     key = os.environ.get(KEY_NAME)

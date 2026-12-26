@@ -230,6 +230,28 @@ class LiveTest(unittest.TestCase):
         self.go(second, [over()])
         self.assertEqual(second.doc["body"], first.doc["body"])
 
+    def test_a_task_taken_off_the_list_during_the_look(self):
+        board = Board()
+
+        def private(method, path, body=None):
+            if path.endswith("/documents"):
+                self.cards({}, at=self.now)
+            return board(method, path, body)
+
+        self.go(private, [over()], [])
+        self.assertEqual(board.writes, [])
+
+    def test_an_imported_card_is_known_by_its_text(self):
+        labels = {"empire-task": "1"}
+        text = "สำเนาจาก Solo Empire งาน #{} (สถานะตอนนำเข้า: todo)"
+        for number, written in ((2, 0), (None, 0), (1, 2)):
+            words = text.format(number) if number else ""
+            board = Board(kvLabels=labels, description=words)
+            t.SEEN.unlink(missing_ok=True)
+            self.cards({"1": ["c1", "u1", 5]}, at=self.now)
+            self.go(board, [over()], [])
+            self.assertEqual(len(board.writes), written)
+
     def test_the_sync_leaves_what_is_live(self):
         board, rows = Board(), [({"number": 1}, "c1")]
         with mock.patch.object(task_sync.time, "time", lambda: self.now):

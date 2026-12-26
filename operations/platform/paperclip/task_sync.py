@@ -469,13 +469,10 @@ def sync(
         rows += made_now
         if keep:  # the cards task_live.py may write to until the next run
             late = {
-                n
-                for n in numbers
-                if n in tasks
-                and not (
-                    free(by_number[n][0], me)
-                    and version_of(by_number[n][0]) <= tasks[n]["version"]
-                )
+                task["number"]
+                for task, card in rows
+                for old in by_number.get(task["number"], ())
+                if not (free(old, me) and version_of(old) <= task["version"])
             }
             keep(
                 {

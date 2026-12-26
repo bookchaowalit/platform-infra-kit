@@ -331,10 +331,12 @@ def sync_links(
                 out["left"] += 1
             elif apply and kind == "agent" and agent_turn:
                 with agent_turn(task["number"]) as live:
-                    if not live:
-                        # read again: the live service may have made it since
-                        write_product(call, card, kind, body, product(call, card, kind))
-                out["right" if live else "written"] += 1
+                    # read again: the live service may have made it since, or somebody taken the card
+                    old = None if live else product(call, card, kind)
+                    mine = not live and ours(task, card)
+                    if mine:
+                        write_product(call, card, kind, body, old)
+                out["written" if mine else "right" if live else "left"] += 1
             else:
                 if apply:
                     write_product(call, card, kind, body, old)
