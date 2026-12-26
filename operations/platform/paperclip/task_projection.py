@@ -25,6 +25,13 @@ STATES = {
     "unknown",
 }
 PRIVATE_TAGS = {"client", "company", "confidential", "private", "restricted"}
+
+
+def tagged_private(tags):
+    """Does one of the tags keep the task out of Paperclip, however it is written?"""
+    return any(str(tag).strip().casefold() in PRIVATE_TAGS for tag in tags or [])
+
+
 ASSIGNMENT_FIELDS = (
     "assigneeAgentId",
     "assigneeUserId",
@@ -316,7 +323,7 @@ def plan_projection(bundle, now, priorities):
         elif (
             task.get("archived_at")
             or not isinstance(task.get("tags"), list)
-            or PRIVATE_TAGS.intersection(task["tags"])
+            or tagged_private(task["tags"])
         ):
             reason = "excluded"
         elif (

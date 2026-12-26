@@ -67,28 +67,14 @@ def same_settings():
     return mark == os.environ.get("PAPERCLIP_SETTINGS", "")
 
 
-# the steps, and of each task where all its runs of 30 days worked: the sync looks for the words that stay out in them too
-FEED = """
-import json, sys
-sys.path.insert(0, sys.argv[1])
-import run_records
-got = run_records.told_steps(float(sys.argv[2]))
-got["places"] = [
-    {k: r.get(k) for k in ("task_number", "repo", "branch", "pr")}
-    for r in run_records.going(run_records.KEEP_DAYS * 24)
-]
-print(json.dumps(got))
-"""
-
-
 def read_runs(run=subprocess.run):
     """The runs with their steps, newest first; None when they cannot be read, when a newer one may be missing (the Mac's
     report is damaged), or when the hub is older than its steps."""
     asked = [
         "python3",
-        "-c",
-        FEED,
-        str(task_links.RECORDS.parent),
+        str(task_links.RECORDS),
+        "progress",
+        "--hours",
         str(HOURS),
     ]
     try:
@@ -96,10 +82,13 @@ def read_runs(run=subprocess.run):
         said = json.loads(got.stdout)
         if said["whole"] is not True:
             return None
-        places = {}
+        places = {}  # where all its runs worked, from the same reading: the sync looks for the words that stay out there too
         for place in said["places"]:
             places.setdefault(place["task_number"], []).append(place)
         rows = [{**r, "places": places[r["task_number"]]} for r in said["runs"]]
+        known = {place["run_id"] for place in said["places"]}
+        if not all(r["run_id"] in known for r in rows):
+            return None
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
         return None
     return rows
@@ -147,7 +136,8 @@ def exclude():
 
 
 def by_task(runs):
-    """The runs of each task that may be shown, newest first. One word that must stay out hides the whole task."""
+    """The runs of each task that may be shown, newest first. One word that must stay out hides the whole task. A pattern for
+    the whole list is looked for in cards_of, which knows the task's own link too."""
     found, hidden = {}, set()
     if (stay_out := exclude()) is None:
         return {}
@@ -161,7 +151,13 @@ def by_task(runs):
     return {
         n: rows
         for n, rows in found.items()
-        if n not in hidden and not task_links.stays_out({}, everywhere(rows), stay_out)
+        if n not in hidden
+        and not any(
+            stay_out.search(str(row[k]))
+            for row in everywhere(rows)
+            for k in ("repo", "branch", "pr")
+            if row.get(k) is not None
+        )
     }
 
 

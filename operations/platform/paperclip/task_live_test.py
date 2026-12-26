@@ -274,7 +274,9 @@ class LiveTest(unittest.TestCase):
             ("project-y", True),
         ):
             with mock.patch.dict(os.environ, {"PAPERCLIP_SYNC_EXCLUDE": pattern}):
-                self.assertEqual(bool(t.by_task(rows)), shown)
+                self.cards({"1": ["c1", "u1", 5]}, at=self.now)
+                cards = t.cards_of(self.now, t.by_task(rows))
+                self.assertEqual(bool(cards), shown)
 
     def test_a_new_step_is_in_the_title_at_once(self):
         board = Board()
@@ -305,17 +307,37 @@ class LiveTest(unittest.TestCase):
     def test_a_run_that_is_not_shown_keeps_the_task_out_too(self):
         said = {"whole": True, "runs": [over()], "places": []}
         for repo, shown in (("o/demo", [1]), ("o/secret-x", [])):
-            said["places"] = [{"task_number": 1, "repo": repo, "branch": "", "pr": ""}]
+            said["places"] = [
+                {
+                    "run_id": "wsl-1",
+                    "task_number": 1,
+                    "repo": repo,
+                    "branch": "",
+                    "pr": "",
+                }
+            ]
             fake = mock.Mock(return_value=mock.Mock(stdout=json.dumps(said)))
             with mock.patch.dict(os.environ, {"PAPERCLIP_SYNC_EXCLUDE": "secret-x"}):
                 self.assertEqual(list(t.by_task(t.read_runs(fake))), shown)
 
     def test_a_pattern_for_the_whole_list_sees_each_run_once(self):
         said = {"whole": True, "runs": [over()], "places": []}
-        said["places"] = [{"task_number": 1, "repo": "o/x", "branch": "", "pr": ""}]
+        said["places"] = [
+            {"run_id": "wsl-1", "task_number": 1, "repo": "o/x", "branch": "", "pr": ""}
+        ]
         fake = mock.Mock(return_value=mock.Mock(stdout=json.dumps(said)))
         rows = t.read_runs(fake)
         self.assertEqual(t.everywhere(rows), said["places"])
+
+    def test_a_run_that_nobody_can_place_stops_the_reading(self):
+        place = {"run_id": "mac-9", "task_number": 1, "repo": "o/x", "branch": ""}
+        said = {"whole": True, "runs": [over()], "places": [place]}
+        fake = mock.Mock(return_value=mock.Mock(stdout=json.dumps(said)))
+        self.assertIsNone(t.read_runs(fake))
+
+    def test_a_pattern_for_the_whole_list_waits_for_the_tasks_own_link(self):
+        with mock.patch.dict(os.environ, {"PAPERCLIP_SYNC_EXCLUDE": r"^\[null,"}):
+            self.assertEqual(list(t.by_task([over()])), [1])
 
     def test_waiting_keeps_what_another_one_wrote_meanwhile(self):
         old = {"2": ["said", self.now, "c1", self.now]}

@@ -401,8 +401,12 @@ class SyncTest(unittest.TestCase):
             self.assertIs(t.is_private(row, re.compile(pattern)), private)
 
     def test_archived_and_private_tasks_stay_as_they_are(self):
-        private = next(iter(t.PRIVATE_TAGS))
-        for more in ({"archived_at": "2026-01-01"}, {"tags": [private]}):
+        private = "private"
+        for more in (
+            {"archived_at": "2026-01-01"},
+            {"tags": [private]},
+            {"tags": [private.title()]},
+        ):
             counts = run(Board(card(1)), task(1, "done", **more))["counts"]
             self.assertEqual(counts, {"excluded": 1})
 

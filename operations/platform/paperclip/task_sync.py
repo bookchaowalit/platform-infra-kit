@@ -51,7 +51,7 @@ from import_tasks import COMPANY, priority
 from task_projection import (
     ASSIGNMENT_FIELDS,
     IMPORT_MARKER,
-    PRIVATE_TAGS,
+    tagged_private,
     STATUSES,
     canonical_uuid,
     iso,
@@ -213,7 +213,7 @@ def change_for(card, task, me, now, waits=None):
             return None, "card_not_ours"
     elif known != task["id"]:
         return None, "other_task"
-    if task.get("archived_at") or PRIVATE_TAGS.intersection(task.get("tags") or []):
+    if task.get("archived_at") or tagged_private(task.get("tags")):
         return None, "excluded"
     if task["status"] not in STATUSES:
         return None, "unknown_status"
@@ -269,7 +269,7 @@ def is_private(task, exclude):
     # a field the answer left out stops the run (KeyError): it may be the one with the word
     words = [task[k] for k in ("title", "description", "project", "tags")]
     return bool(
-        PRIVATE_TAGS.intersection(task["tags"])
+        tagged_private(task["tags"])
         or exclude.search(json.dumps(words, ensure_ascii=False))
         or task_links.named(exclude, words[:3] + task["tags"])
     )

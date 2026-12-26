@@ -33,7 +33,7 @@ from urllib.request import HTTPSHandler, ProxyHandler, Request, build_opener
 from uuid import NAMESPACE_URL, uuid5
 
 from import_tasks import COMPANY, PRIORITY
-from task_projection import ASSIGNMENT_FIELDS, PRIVATE_TAGS, canonical_uuid, iso
+from task_projection import ASSIGNMENT_FIELDS, canonical_uuid, iso, tagged_private
 from task_projection_live import TASKS_HOST, RejectRedirects, decode_response
 from task_sync import (
     KEY_NAME,
@@ -313,7 +313,7 @@ def carry_out(tasks, number, uid, kind, value, comment, exclude, now):
     if uid is not None and task["id"] != uid:
         raise Refused("การ์ดนี้ชี้ไปงานอื่น เลยไม่ได้เปลี่ยนอะไร")
     tags = task.get("tags")
-    if not isinstance(tags, list) or PRIVATE_TAGS.intersection(tags):
+    if not isinstance(tags, list) or tagged_private(tags):
         raise Refused("งานนี้สั่งจาก Paperclip ไม่ได้")
     if task.get("archived_at"):
         raise Refused("งานนี้ถูกเก็บเข้าคลังแล้ว")
