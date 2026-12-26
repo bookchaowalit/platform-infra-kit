@@ -52,7 +52,13 @@ names = [p.stem for p in run_records.root().glob("*.json") if run_records.RUN_ID
 if any(run_records.read(n) is None and (run_records.root() / f"{n}.json").exists() for n in names):
     sys.exit("a damaged run record")
 if hasattr(run_records, "mac_runs"):
-    rows["runs"] = sorted(rows["runs"] + run_records.mac_runs(), key=lambda r: -float(r.get("created") or 0))
+    far = run_records.mac_runs()
+    steps = getattr(run_records, "st", None)
+    for r in far:  # (the Mac sends what happened, not the line that says where the run is)
+        p = steps.progress(r, r["state"]) if steps else None
+        if p:
+            r.update(progress={"last_seen": p["last_seen"]}, headline=steps.headline(r, p))
+    rows["runs"] = sorted(rows["runs"] + far, key=lambda r: -float(r.get("created") or 0))
 print(json.dumps(rows))
 """
 MAX_WRITES = 80  # a first run fills the board over a few rounds
