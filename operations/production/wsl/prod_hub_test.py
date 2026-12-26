@@ -237,6 +237,36 @@ class Hub(unittest.TestCase):
         self.assertEqual(r["verdict"], "BLOCKED")
         self.assertTrue(any("b.jpg" in t for _l, t in r["ai_assisted"]))
 
+    def test_quality_level_never_goes_past_what_the_score_can_show(self):
+        level = self.hub.quality_level
+        good = {
+            "score": 95,
+            "files": [{"file": "a.jpg", "kind": "picture", "parts": {"quality": 5}}],
+        }
+        self.assertEqual(level(good, False)[0][0], "L2")  # never L3 from a job score
+        self.assertIn("blind", level(good, False)[1][1])
+        self.assertEqual(level(good, True)[0][0], "L0")
+        self.assertEqual(level(None, False)[0][0], "L1")
+        for worse in (
+            {**good, "score": 55},
+            {**good, "score": None},
+            {
+                "score": 90,
+                "files": [{"file": "a.jpg", "kind": "picture", "parts": {"tech": 5}}],
+            },
+            {
+                "score": 90,
+                "files": [
+                    {
+                        "file": "a.jpg",
+                        "kind": "picture",
+                        "parts": {"quality": 5, "tech": 2},
+                    }
+                ],
+            },
+        ):
+            self.assertEqual(level(worse, False)[0][0], "L1", worse)
+
     def test_kind_stats(self):
         h = self.hub
         data = {
