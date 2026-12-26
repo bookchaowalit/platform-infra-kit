@@ -340,7 +340,7 @@ def sync_links(
                 with agent_turn(task["number"], card, began) as title:
                     # read again: the live service may have made it since, or somebody taken the card
                     old = None if title.live else product(call, card, kind)
-                    mine = not title.live and ours(task, card)
+                    mine = not title.live and ours(task, card) and title.may()
                     if mine and apply:
                         write_product(call, card, kind, body, old)
                         title.wrote = True

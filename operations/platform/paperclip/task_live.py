@@ -37,6 +37,7 @@ from task_sync import (
     card_lock,
     free,
     in_sight,
+    let_go,
     may_title,
     maybe_written,
     number_of,
@@ -386,6 +387,7 @@ def release(seen, tasks, now):
             del seen[number]
         elif at:
             seen[number] = ["", 0, card, created]
+            let_go(card)
         else:
             continue
         changed = True

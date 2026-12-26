@@ -630,6 +630,12 @@ def titled(card, began, live_at=0):
     os.replace(part, path)
 
 
+def let_go(card):
+    """The title of this card is not the live one's any more."""
+    with card_lock():
+        titled(card, titles().get(card, (0, 0))[0])
+
+
 def may_title(card, began):
     """Under card_lock(): False when the "agent" title of this card is about a newer run than the one that `began` then, by
     whichever of the two writers."""
@@ -649,16 +655,16 @@ def agent_turn(number, card, began=0):
     with card_lock():
         try:
             said, at, its, newest = json.loads(LIVE.read_text())[str(number)]
-            # its last try failed: the title that it wrote before is not older for that
-            if said == NO_CARD:
-                at = titles().get(card, (0, 0))[1]
+            # also when its last try failed, or nobody knows whether the title got through
+            at = max(0 if said == NO_CARD else at, titles().get(card, (0, 0))[1])
             lease = 0 <= time.time() - at < LIVE_OWNS
             live = its == card and (lease or 0 < began < newest)
         except (OSError, ValueError, KeyError, TypeError):
             live = False
         # nothing more is written either once the file with the words that stay out has changed
         live = live or not may_title(card, began) or not same_settings()
-        turn = types.SimpleNamespace(live=live, wrote=False)
+        # `may`: asked once more right before the write, after what is read for it
+        turn = types.SimpleNamespace(live=live, wrote=False, may=same_settings)
         try:
             yield turn
         except SyncError as error:

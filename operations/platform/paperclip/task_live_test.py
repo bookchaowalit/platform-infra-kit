@@ -617,6 +617,7 @@ class LiveTest(unittest.TestCase):
         board.locked = True
         lines = [*run()["lines"], "\u25b6\ufe0f 2. x"]
         self.go(board, [run(lines=lines)], [])
+        task_sync.titled("c1", START, at)  # (the last look let it go)
         t.save({"1": [t.NO_CARD, at, "c1", START]})
         for later, live in ((60, True), (2 * task_sync.LIVE_OWNS, False)):
             with (
@@ -624,6 +625,52 @@ class LiveTest(unittest.TestCase):
                 task_sync.agent_turn(1, "c1", START) as turn,
             ):
                 self.assertEqual(turn.live, live)
+
+    def test_a_live_title_whose_answer_was_lost_is_the_live_ones(self):
+        board = Board()
+
+        def call(method, path, body=None):
+            got = board(method, path, body)
+            if method == "POST":
+                raise SyncError("Paperclip did not answer (POST)")
+            return got
+
+        with self.assertRaises(SyncError):
+            self.go(call, [run()])
+        with (
+            mock.patch.object(task_sync.time, "time", lambda: self.now + 5),
+            task_sync.agent_turn(1, "c1", START) as turn,
+        ):
+            self.assertTrue(turn.live)
+        task_sync.let_go("c1")
+        with (
+            mock.patch.object(task_sync.time, "time", lambda: self.now + 5),
+            task_sync.agent_turn(1, "c1", START) as turn,
+        ):
+            self.assertFalse(turn.live)
+
+    def test_the_words_change_while_the_sync_reads_the_card(self):
+        def ours(*_):
+            task_sync.CONF.write_text("PAPERCLIP_SYNC_EXCLUDE='more'")
+            return True
+
+        board = Board()
+        got = task_links.sync_links(
+            board,
+            [({"number": 1}, "c1")],
+            [run()],
+            mock.Mock(return_value=None),
+            True,
+            ours=lambda *_: True,
+            agent_turn=task_sync.agent_turn,
+        )
+        self.assertEqual((got["written"], len(board.writes)), (1, 1))
+        again = [run(headline="x")]
+        links = {"agent_turn": task_sync.agent_turn, "ours": ours}
+        task_links.sync_links(
+            board, [({"number": 1}, "c1")], again, mock.Mock(), True, **links
+        )
+        self.assertEqual(len(board.writes), 1)
 
     def test_the_sync_writes_no_title_after_the_words_changed(self):
         with task_sync.agent_turn(1, "c1", START) as turn:
