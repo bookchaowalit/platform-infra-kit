@@ -10,6 +10,7 @@ import task_links as t
 
 PR = "https://github.com/bookchaowalit/demo/pull/7"
 SESSION = "https://claude.ai/code/session_01Abc"
+CHAT = "https://openbot.run/app?chat=server-1&chatAgent=agent-1"
 
 
 def run(number=1, **more):
@@ -25,6 +26,8 @@ def run(number=1, **more):
         "outcome": "pr_opened",
         "pr": PR,
         "remote": {"url": SESSION},
+        "ended": 1766720700,
+        "last_activity": 1766720640,
         **more,
     }
 
@@ -59,16 +62,16 @@ class LinksTest(unittest.TestCase):
         return t.sync_links(self.board, rows, runs, self.pr, apply)
 
     def test_both_links_then_nothing_until_something_changes(self):
-        self.assertEqual(self.go([run()])["written"], 2)
+        self.assertEqual(self.go([run()])["written"], 3)
         got = {p["type"]: p for p in self.board.products.values()}
         self.assertEqual(got["pull_request"]["url"], PR)
         self.assertEqual(got["pull_request"]["status"], "ready_for_review")
         self.assertEqual(got["preview_url"]["url"], SESSION)
         self.assertEqual({p["card"] for p in got.values()}, {"c1"})
-        self.assertEqual((self.go([run()])["right"], self.board.writes), (2, 2))
+        self.assertEqual((self.go([run()])["right"], self.board.writes), (3, 3))
         self.state = "merged"
         self.assertEqual(self.go([run()])["written"], 1)
-        self.assertEqual(len(self.board.products), 2)  # changed in place
+        self.assertEqual(len(self.board.products), 3)  # changed in place
         asked = self.asked
         self.go([run()])
         self.assertEqual(self.asked, asked)  # merged is final
@@ -177,7 +180,7 @@ class LinksTest(unittest.TestCase):
     def test_a_newest_run_without_a_session_shows_no_older_one_as_present(self):
         self.go([run(remote={}), run()])
         kinds = [p["type"] for p in self.board.products.values()]
-        self.assertEqual(kinds, ["pull_request"])
+        self.assertEqual(sorted(kinds), ["pull_request", "runtime_service"])
         self.go([run()])
         self.go([run(remote={}), run()])
         got = [p for p in self.board.products.values() if p["type"] == "preview_url"]
@@ -194,7 +197,7 @@ class LinksTest(unittest.TestCase):
         self.state = "merged"
         self.go([run()])
         self.assertEqual((product["summary"], product["status"]), ("mine", "merged"))
-        self.assertEqual(t.runs_by_task([run(host="mac")]), {})
+        self.assertEqual(t.runs_by_task([run(host="elsewhere")]), {})
 
     def test_every_pull_request_gets_its_turn(self):
         many = t.MAX_ASKED + 5
@@ -224,7 +227,7 @@ class LinksTest(unittest.TestCase):
         out = t.sync_links(
             self.board, rows, [run()], self.pr, True, lambda task, card: False
         )
-        self.assertEqual((out["left"], self.board.writes), (2, 0))
+        self.assertEqual((out["left"], self.board.writes), (3, 0))
 
     def test_what_cannot_be_read_is_not_guessed(self):
         self.state = None
@@ -241,7 +244,9 @@ class LinksTest(unittest.TestCase):
                 [run(pr=url, remote={"url": url}), "damaged"],
                 {"number": 1, "external_url": url},
             )
-            self.assertEqual((out["written"], self.board.writes), (0, 0))
+            kinds = {p["type"] for p in self.board.products.values()}
+            self.assertEqual((out["unread"], kinds), (0, {"runtime_service"}))
+            self.assertNotIn(url, json.dumps(self.board.products))
 
     def test_a_repository_whose_name_stays_out(self):
         rows = [({"number": 1}, "c1")]
@@ -256,11 +261,91 @@ class LinksTest(unittest.TestCase):
         out = t.sync_links(
             self.board, [({"number": 1}, "c1")], [run()], self.pr, True, limit=1
         )
-        self.assertEqual((out["written"], out["later"], self.board.writes), (1, 1, 1))
+        self.assertEqual((out["written"], out["later"], self.board.writes), (1, 2, 1))
 
     def test_a_look_writes_nothing(self):
-        self.assertEqual(self.go([run()], apply=False)["written"], 2)
+        self.assertEqual(self.go([run()], apply=False)["written"], 3)
         self.assertEqual(self.board.writes, 0)
+
+    def test_is_the_ai_still_at_work(self):
+        def said(**more):
+            got = t.agent_of([run(**{"phase": "working", "outcome": "", **more})])
+            return got["title"], got["status"], got["healthStatus"]
+
+        seen = "last sign 26 Dec 10:44"
+        self.assertEqual(
+            said(state="working"), (f"AI working · {seen} · WSL", "active", "healthy")
+        )
+        self.assertEqual(
+            said(state="stale"), (f"AI is quiet · {seen} · WSL", "active", "unhealthy")
+        )
+        self.assertEqual(
+            said(state="unknown", host="mac", host_label="Mac mini"),
+            (
+                f"AI: not known if it still works · {seen} · Mac mini",
+                "archived",
+                "unknown",
+            ),
+        )
+        self.assertEqual(
+            said(phase="ended", outcome="pr_opened"),
+            ("AI finished: pr_opened · 26 Dec 10:45 · WSL", "closed", "unknown"),
+        )
+        self.assertEqual(said(phase="ended", outcome="failed")[1], "failed")
+        self.assertIn(
+            "last sign ?", said(state="queued", last_activity=None, created=None)[0]
+        )
+        self.assertIsNone(t.agent_of([]))
+
+    def test_a_sign_of_life_moves_and_a_quiet_card_is_not_written(self):
+        going = {"phase": "working", "state": "working", "outcome": "", "pr": None}
+        self.go([run(**going)])
+        self.assertEqual(self.go([run(**going)])["written"], 0)
+        later = self.go([run(**going, last_activity=1766720940)])
+        self.assertEqual(later["written"], 1)
+
+    def test_a_run_on_the_mac_counts_and_the_newest_wins(self):
+        mac = run(host="mac", host_label="Mac mini", phase="working", state="working")
+        self.go([mac, run()])
+        titles = " ".join(str(p.get("title")) for p in self.board.products.values())
+        self.assertIn("AI working", titles)
+        self.assertIn("Mac mini", titles)
+        self.assertNotIn("AI finished", titles)
+
+    def test_the_way_to_openbot(self):
+        rows = [
+            ({"number": 1, "tags": ["agent:claude"], "status": "todo"}, "c1"),
+            ({"number": 2, "tags": ["agent:claude"], "status": "done"}, "c2"),
+            ({"number": 3, "tags": [], "status": "todo"}, "c3"),
+        ]
+
+        def go(link):
+            return t.sync_links(self.board, rows, [], self.pr, True, openbot=link)
+
+        self.assertEqual(go(None)["written"], 0)
+        for bad in ("openbot://chat/a/b", "https://evil.example/app?chat=a&chatAgent=b"):
+            out = go(bad)
+            self.assertEqual(out["written"], 0)
+            self.assertIn("no OpenBot chat link", out["problem"])
+        self.assertEqual((go(CHAT)["written"], go(CHAT)["written"]), (1, 0))
+        (got,) = self.board.products.values()
+        self.assertEqual((got["card"], got["url"]), ("c1", CHAT))
+
+    def test_the_session_and_the_chat_have_the_same_type_and_stay_apart(self):
+        rows = [({"number": 1}, "c1")]
+        for _ in range(2):
+            out = t.sync_links(
+                self.board, rows, [run()], self.pr, True, openbot=CHAT
+            )
+        self.assertEqual((out["written"], out["right"]), (0, 4))
+        urls = {
+            p["externalId"]: p.get("url")
+            for p in self.board.products.values()
+            if p["type"] == "preview_url"
+        }
+        self.assertEqual(
+            urls, {"empire-task-session": SESSION, "empire-task-openbot": CHAT}
+        )
 
     def test_a_product_of_somebody_else_stays(self):
         mine = {

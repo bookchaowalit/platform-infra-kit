@@ -1,14 +1,17 @@
-"""The proof behind a task card: its pull request and the Claude session of its newest agent run.
+"""The proof behind a task card: its pull request, the Claude session of its newest agent run, whether that run is still
+alive, and the way to the chat in OpenBot.
 
-Both are kept as Paperclip work products, one of each per card, found again by their external id and changed in place.
-The runs come from the hub's run records on this machine and the state of a pull request from GitHub; what could not be
-read is left as it is on the card, never guessed. Nothing here starts, assigns or closes anything.
+Each is kept as a Paperclip work product, one of each per card, found again by its external id and changed in place.
+The runs come from the hub's run records (this machine's, and the Mac's as it last sent them) and the state of a pull
+request from GitHub; what could not be read is left as it is on the card, never guessed. Nothing here starts, assigns or
+closes anything.
 """
 
 import json
 import re
 import subprocess
 import time
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 RECORDS = (
@@ -17,8 +20,18 @@ RECORDS = (
 PR = re.compile(r"https://github\.com/(bookchaowalit[\w-]*/[\w.-]+)/pull/([1-9][0-9]*)")
 SESSION = re.compile(r"https://claude\.ai/code/session_[A-Za-z0-9]+")
 BRANCH = re.compile(r"agents/task-t([1-9][0-9]*)")
-OURS = {"pull_request": "empire-task-pr", "preview_url": "empire-task-session"}
+# what the card shows: (Paperclip's type, our external id, provider)
+KINDS = {
+    "pull_request": ("pull_request", "empire-task-pr", "github"),
+    "session": ("preview_url", "empire-task-session", "claude"),
+    "agent": ("runtime_service", "empire-task-agent", "claude"),
+    "openbot": ("preview_url", "empire-task-openbot", "openbot"),
+}
+# Paperclip opens http(s) links only, and OpenBot links lead to the chat with one bot: rooms and tasks have none
+OPENBOT = re.compile(r"https://openbot\.run/app\?chat=[\w.:-]{1,128}&chatAgent=[\w.:-]{1,128}")
+BANGKOK = timezone(timedelta(hours=7))
 FINAL = ("merged", "closed")
+OPEN_TASK = ("todo", "in_progress", "blocked")
 # GitHub's review decision: (the card's review state, the words). The AI review of the merge job is not one of these.
 REVIEWS = {
     "APPROVED": ("approved", "approved"),
@@ -36,6 +49,8 @@ rows = run_records.listing(30, "", False, strict=True)
 names = [p.stem for p in run_records.root().glob("*.json") if run_records.RUN_ID.fullmatch(p.stem)]
 if any(run_records.read(n) is None and (run_records.root() / f"{n}.json").exists() for n in names):
     sys.exit("a damaged run record")
+if hasattr(run_records, "mac_runs"):
+    rows["runs"] = sorted(rows["runs"] + run_records.mac_runs(), key=lambda r: -float(r.get("created") or 0))
 print(json.dumps(rows))
 """
 MAX_WRITES = 80  # a first run fills the board over a few rounds
@@ -44,10 +59,11 @@ MAX_SECONDS = (
     90  # and the time for that: the timer's service is stopped after eight minutes
 )
 ACTIVE = ("queued", "starting", "working")
+HOSTS = ("wsl", "mac")
 
 
 def read_runs(run=subprocess.run):
-    """This machine's agent runs of 30 days, newest first; None when they cannot be read."""
+    """The agent runs of 30 days on this machine and the Mac, newest first; None when they cannot be read."""
     try:
         got = run(
             ["python3", "-c", READ, str(RECORDS.parent)],
@@ -128,7 +144,7 @@ def runs_by_task(runs):
     """The runs of each task number, newest first: a fix run is found by the branch of the task."""
     found = {}
     for row in runs or ():
-        if not isinstance(row, dict) or row.get("host") != "wsl":
+        if not isinstance(row, dict) or row.get("host") not in HOSTS:
             continue
         number = row.get("task_number")
         if not isinstance(number, int):
@@ -162,6 +178,48 @@ def session_of(runs):
     }
 
 
+def clock(seconds):
+    """The time in Bangkok, as the owner reads it."""
+    if not isinstance(seconds, (int, float)) or isinstance(seconds, bool):
+        return "?"
+    return datetime.fromtimestamp(seconds, UTC).astimezone(BANGKOK).strftime("%d %b %H:%M")
+
+
+def agent_of(runs):
+    """Is the AI of the newest run still at work, and when was it last seen? The time stands in the title: a card can be
+    as old as the last sync, so "working" alone would say too much."""
+    if not runs:
+        return None
+    row = runs[0]
+    where = row.get("host_label") or row.get("host")
+    seen = clock(row.get("last_activity") or row.get("created"))
+    if row.get("phase") == "ended":
+        failed = row.get("outcome") in ("failed", "cannot", "stopped", "not_started")
+        return {
+            "title": f"AI finished: {row.get('outcome') or 'no outcome'} · {clock(row.get('ended'))} · {where}",
+            "status": "failed" if failed else "closed",
+            "healthStatus": "unknown",
+        }
+    state = row.get("state")
+    words, health = {
+        "stale": ("AI is quiet", "unhealthy"),
+        **{s: (f"AI {s}", "healthy") for s in ACTIVE},
+    }.get(state, ("AI: not known if it still works", "unknown"))
+    return {
+        "title": f"{words} · last sign {seen} · {where}",
+        "status": "active" if state in (*ACTIVE, "stale") else "archived",
+        "healthStatus": health,
+    }
+
+
+def openbot_of(task, runs, url):
+    """The chat where the owner asks about the work, on the cards of work that is given to agents."""
+    given = "agent:claude" in (task.get("tags") or []) and task.get("status") in OPEN_TASK
+    if not url or not (runs or given):
+        return None
+    return {"title": "Ask in OpenBot (Chief of Staff)", "url": url, "status": "active"}
+
+
 def pr_url(task, runs):
     """The task's own link first: it is what the owner sees in the Tasks API."""
     for url in (task.get("external_url"), *(row.get("pr") for row in runs)):
@@ -180,6 +238,7 @@ def sync_links(
     turn=0,
     exclude=None,
     limit=MAX_WRITES,
+    openbot=None,
 ):
     """`rows`: (task, card id). Writes only what differs, so a second run right after writes nothing.
     `ours`: may this card be written now? `turn`: each run starts at another card, so that no pull request waits for ever."""
@@ -188,11 +247,16 @@ def sync_links(
         out["problem"] = (
             "the agent run records could not be read: session links are not updated"
         )
+    if openbot and not OPENBOT.fullmatch(openbot):
+        openbot = None
+        out["problem"] = out["problem"] or "PAPERCLIP_SYNC_OPENBOT_URL is no OpenBot chat link"
     by_task, asked, spent = runs_by_task(runs), 0, 0.0
     rows = [
         (task, card)
         for task, card in rows
-        if by_task.get(task["number"]) or pr_url(task, [])
+        if by_task.get(task["number"])
+        or pr_url(task, [])
+        or openbot_of(task, [], openbot)
     ]
     # five further each run: also with GitHub at its slowest, one run asks about more than that
     start = turn * 5 % len(rows) if rows else 0
@@ -203,15 +267,20 @@ def sync_links(
         names = [url, *(row.get(k) for row in mine for k in ("repo", "branch", "pr"))]
         if exclude is not None and exclude.search(json.dumps(names)):
             continue  # it is about a repository whose name is one of the words that stay out
-        session = session_of(mine)
-        if session:
-            want["preview_url"] = session
+        for kind, body in (
+            ("session", session_of(mine)),
+            ("agent", agent_of(mine)),
+            ("openbot", openbot_of(task, mine, openbot)),
+        ):
+            if body:
+                want[kind] = body
         if not url and not want:
             continue
         have = {}
         for row in call("GET", f"/issues/{card}/work-products"):
-            if OURS.get(row.get("type")) == row.get("externalId"):
-                have.setdefault(row["type"], row)
+            for kind, (sort, name, _) in KINDS.items():
+                if (row.get("type"), row.get("externalId")) == (sort, name):
+                    have.setdefault(kind, row)
         if url:
             old = have.get("pull_request") or {}
             now, title = None, str(old.get("title"))
@@ -235,7 +304,7 @@ def sync_links(
                     want["pull_request"]["title"] = f"{repo}#{number} · {words}"
         for kind, body in want.items():
             old = have.get(kind)
-            if not old and "url" not in body:
+            if not old and kind == "session" and "url" not in body:
                 continue  # nothing to mark as past
             if old and all(old.get(k) == v for k, v in body.items()):
                 out["right"] += 1
@@ -247,15 +316,15 @@ def sync_links(
                 if apply and old:
                     call("PATCH", f"/work-products/{old['id']}", body)
                 elif apply:
-                    provider = "github" if kind == "pull_request" else "claude"
+                    sort, name, provider = KINDS[kind]
                     call(
                         "POST",
                         f"/issues/{card}/work-products",
                         {
                             **body,
-                            "type": kind,
+                            "type": sort,
                             "provider": provider,
-                            "externalId": OURS[kind],
+                            "externalId": name,
                         },
                     )
                 out["written"] += 1

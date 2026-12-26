@@ -112,8 +112,21 @@ holder, and `blocked` without a word on who unblocks it. So the owner of the key
 `empire-held=sync`, given back when the work stops), and blocked cards name the board. The requests that
 `--plan-projection` shows do not have these fields yet, so Paperclip would refuse them for those two states.
 
-Each card also shows the task's pull request (its state, checks, review and newest commit on GitHub) and the Claude session of its newest agent run,
-as Paperclip work products (`task_links.py`): one of each per card, changed in place, only for runs on WSL.
+Each card also shows, as Paperclip work products (`task_links.py`, one of each per card, changed in place):
+
+- the task's pull request: its state, checks, review and newest commit on GitHub;
+- the Claude session of its newest agent run, on WSL or the Mac;
+- whether that AI is still at work, with the time of its last sign (Bangkok time). "Quiet" is no sign for 20 minutes. The
+  card is as old as the last sync (10 minutes, 20 at night), so go by the time in it;
+- the OpenBot chat to ask about it, on open tasks tagged `agent:claude` and on tasks with a run. OpenBot can link to the
+  chat with one bot only, not to a room or a task, so it is the same link on every card: `PAPERCLIP_SYNC_OPENBOT_URL` in
+  `~/.config/paperclip-task-sync.conf`, in quotes (in OpenBot: the chat's menu, Copy link).
+
+The label `empire-waits-for` names the unfinished tasks this one waits for (`#12 #13`). They are not Paperclip's own
+blockers, which can wake agents.
+
+Runs on the Mac reach WSL with the Mac's report of every minute (hub `run_records.py`, `send_runs`). When the Mac sleeps, a
+run that had not ended there shows as not known. A Claude session somebody opened by hand is no agent run and is not shown.
 
 Known limit: Paperclip cannot check a card and change it in one step. The sync reads each card again right before its
 change and checks the answer; when an agent got the card in between, the run stops and names it.
