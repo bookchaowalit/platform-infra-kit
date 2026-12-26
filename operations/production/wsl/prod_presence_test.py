@@ -1016,7 +1016,11 @@ class Whole(unittest.TestCase):
         self.assertIn("website", done)
 
     def test_a_purpose_that_makes_no_sense_is_refused(self):
-        for name, purpose in (("ann-x", "fun"), ("website", "artistic"), ("no", "none")):
+        for name, purpose in (
+            ("ann-x", "fun"),
+            ("website", "artistic"),
+            ("no", "none"),
+        ):
             with self.assertRaises(SystemExit):
                 whole.set_purpose(name, purpose)
 
