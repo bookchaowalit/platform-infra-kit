@@ -68,9 +68,9 @@ class Board:
         self.writes.append((method, body))
         if path.endswith("/work-products"):
             return body
-        if body["status"] == "blocked" and not body.get("unblockDescriptor"):
+        if body.get("status") == "blocked" and not body.get("unblockDescriptor"):
             raise t.SyncError("422 blocked")
-        if body["status"] == "in_progress" and not body.get("assigneeUserId"):
+        if body.get("status") == "in_progress" and not body.get("assigneeUserId"):
             raise t.SyncError("422 in_progress")
         if method == "POST":
             row = card(int(body["kvLabels"]["empire-task"]))
@@ -82,13 +82,19 @@ class Board:
         return copy.deepcopy(row)
 
 
-def run(board, *tasks, new=(), exclude=None, apply=True, **more):
+def run(board, *tasks, new=(), exclude=None, apply=True, waits=None, **more):
     known = {x["number"]: x for x in tasks}
 
     def lookup(numbers):
         return {
             "items": [
-                {"number": n, "outcome": "found", "task": known[n]}
+                {
+                    "number": n,
+                    "outcome": "found",
+                    "task": known[n],
+                    "dependencies_truncated": False,
+                    **({"blocked_by": waits.get(n, [])} if waits is not None else {}),
+                }
                 if n in known
                 else {"number": n, "outcome": "not_found"}
                 for n in numbers
@@ -205,6 +211,48 @@ class SyncTest(unittest.TestCase):
                     pr=lambda url: {"status": "merged"},
                 )
                 self.assertEqual(board.writes, [])
+
+    def test_what_a_task_waits_for_is_a_label_also_when_the_status_is_right(self):
+        board = Board(card(1), card(2, "todo"))
+        both = task(1), task(2)
+        self.assertEqual(
+            run(board, *both, waits={1: [9, 7]})["counts"], {"right": 1, "updated": 1}
+        )
+        self.assertEqual(board.writes, [("PATCH", {"kvLabels": {t.WAITS: "#7 #9"}})])
+        self.assertEqual(run(board, *both, waits={1: [7, 9]})["counts"], {"right": 2})
+        self.assertEqual(run(board, *both)["counts"], {"right": 2})  # not known: stays
+        run(board, *both, waits={})
+        self.assertNotIn(t.WAITS, board.cards["0001"]["kvLabels"])
+        self.assertEqual(len(board.writes), 2)
+
+    def test_what_it_waits_for_goes_with_a_change_of_status(self):
+        board = Board(card(1))
+        run(board, task(1, "blocked"), waits={1: [7]})
+        self.assertEqual(len(board.writes), 1)
+        self.assertEqual(board.cards["0001"]["kvLabels"][t.WAITS], "#7")
+
+    def test_a_card_in_use_gets_no_label(self):
+        newer = {"empire-task": "1", "empire-task-uuid": UID % 1, "empire-version": "9"}
+        for more in (
+            {"assigneeAgentId": "a"},
+            {"parentId": "x"},
+            {"blocks": [{"id": "x"}]},
+            {"kvLabels": newer},
+        ):
+            with self.subTest(more):
+                board = Board(card(1, **more))
+                counts = run(board, task(1), waits={1: [7]})["counts"]
+                self.assertEqual((counts, board.writes), ({"right": 1}, []))
+
+    def test_a_long_or_cut_list_of_waits(self):
+        said = t.waits_of(
+            {"blocked_by": list(range(1, 31)), "dependencies_truncated": False}
+        )
+        self.assertTrue(said.startswith("#1 #2 ") and said.endswith("#12 +18"))
+        self.assertIsNone(
+            t.waits_of({"blocked_by": [1], "dependencies_truncated": True})
+        )
+        self.assertIsNone(t.waits_of({}))
 
     def test_a_long_text_is_read_in_full(self):
         row = card(1)

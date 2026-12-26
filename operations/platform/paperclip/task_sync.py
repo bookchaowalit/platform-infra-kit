@@ -15,10 +15,14 @@ the answer is checked after it. If somebody assigned the card in between, the ru
 Paperclip has two rules of its own (tried on the installed version): "in progress" needs a holder, so the owner of the
 key holds those cards (label empire-held=sync, given back later); "blocked" needs to say who unblocks it: the board.
 
-Each card also gets, as Paperclip's own work products, the task's pull request and the Claude session of its newest agent
-run (task_links.py), so that the board leads to the proof.
+Each card also gets, as Paperclip's own work products, the task's pull request, the Claude session of its newest agent
+run, whether that run is still alive, and the chat in OpenBot (task_links.py), so that the board leads to the proof.
+
+The tasks it waits for stand in the label empire-waits-for. They are never Paperclip's own blockers: those can wake
+agents, and a card that has them is left alone here.
 
 Environment: PAPERCLIP_SYNC_KEY, EMPIRE_AUTOMATION_TOKEN_CLAUDE_TASK_READER; PAPERCLIP_PORT (3100).
+PAPERCLIP_SYNC_OPENBOT_URL: the link of the OpenBot chat ("Copy link" there); without it cards get no such link.
 New tasks get a card only when PAPERCLIP_SYNC_EXCLUDE is set: a pattern of words that must never be copied.
 """
 
@@ -59,6 +63,8 @@ STATE = Path.home() / ".local/state/paperclip-task-sync"
 KEY_NAME = "PAPERCLIP_SYNC_KEY"
 TASKS_NAME = "EMPIRE_AUTOMATION_TOKEN_CLAUDE_TASK_READER"
 HELD = "empire-held"
+WAITS = "empire-waits-for"
+WAITS_SHOWN = 12  # Paperclip takes 256 bytes in a label
 PAGE = 100
 MAX_CHANGES = 60  # more than this in one run looks like a fault, not a day's work
 OPEN = ("todo", "in_progress", "blocked")
@@ -173,7 +179,17 @@ def free(card, me):
     return True
 
 
-def change_for(card, task, me, now):
+def waits_of(item):
+    """What the label says of the tasks this one waits for: "" when there are none, None when that is not known."""
+    numbers = item.get("blocked_by")
+    if not isinstance(numbers, list) or item.get("dependencies_truncated") is not False:
+        return None
+    numbers = sorted(set(numbers))
+    more = f" +{len(numbers) - WAITS_SHOWN}" if len(numbers) > WAITS_SHOWN else ""
+    return " ".join(f"#{n}" for n in numbers[:WAITS_SHOWN]) + more
+
+
+def change_for(card, task, me, now, waits=None):
     """(change, None), (None, reason it is left alone) or (None, None) when it is right already."""
     labels = card.get("kvLabels") or {}
     known = labels.get("empire-task-uuid")
@@ -188,10 +204,19 @@ def change_for(card, task, me, now):
     if task["status"] not in STATUSES:
         return None, "unknown_status"
     want, have = STATUSES[task["status"]], card["status"]
+    relabel = {}
+    if waits is not None and waits != labels.get(WAITS, ""):
+        relabel = {WAITS: waits or None}
+    usable = (
+        free(card, me)
+        and not (card.get("parentId") or card.get("blocks"))
+        and int(labels.get("empire-version", "0")) <= task["version"]
+    )
     # the owner may have moved an open card from backlog to todo: both mean "not started"
     if have == want or (want == "backlog" and have == "todo"):
         if want == "in_progress" or not held_by_us(card, me):
-            return None, None
+            # only the label: the status is not sent, so a card moved meanwhile is not moved back
+            return ({"kvLabels": relabel} if relabel and usable else None), None
         want = have  # somebody moved it by hand: only let go of it
     if not free(card, me):
         return None, "held_in_paperclip"
@@ -206,6 +231,7 @@ def change_for(card, task, me, now):
             "empire-version": str(task["version"]),
             "empire-status": task["status"],
             "empire-synced-at": iso(now.replace(microsecond=0)),
+            **relabel,
         },
     }
     if want == "in_progress":
@@ -230,8 +256,11 @@ def check(answer, change):
             f"{answer.get('identifier')} got an agent while it was changed: look at it in Paperclip"
         )
     if (
-        answer.get("status") != change["status"]
-        or answer.get("assigneeUserId") != change.get("assigneeUserId")
+        "status" in change
+        and (
+            answer.get("status") != change["status"]
+            or answer.get("assigneeUserId") != change.get("assigneeUserId")
+        )
         or any(labels.get(k) != v for k, v in change["kvLabels"].items())
     ):
         raise SyncError(f"{answer.get('identifier')} did not take the change")
@@ -270,7 +299,16 @@ def card_for(task, projects, me, now):
 
 
 def sync(
-    call, lookup, listing, me, exclude, apply, limit=MAX_CHANGES, runs=None, pr=None
+    call,
+    lookup,
+    listing,
+    me,
+    exclude,
+    apply,
+    limit=MAX_CHANGES,
+    runs=None,
+    pr=None,
+    openbot=None,
 ):
     counts, changed, skipped = Counter(), [], []
     by_number, titles = {}, set()
@@ -281,11 +319,12 @@ def sync(
     if not by_number:
         raise SyncError("no task cards found: wrong company or key")
     numbers = sorted(by_number)
-    tasks = {}
+    tasks, waits = {}, {}
     for start in range(0, len(numbers), 100):
         for item in lookup(numbers[start : start + 100])["items"]:
             if item.get("outcome") == "found":
                 tasks[item["number"]] = item["task"]
+                waits[item["number"]] = waits_of(item)
 
     def skip(number, reason):
         counts[reason] += 1
@@ -311,11 +350,15 @@ def sync(
             skip(number, "task_not_found")
             continue
         card = by_number[number][0]
-        change, reason = change_for(card, tasks[number], me, datetime.now(UTC))
+        change, reason = change_for(
+            card, tasks[number], me, datetime.now(UTC), waits[number]
+        )
         if reason == "card_not_ours":
             # the list cuts long texts, and the importer's line is at the end
             card = call("GET", f"/issues/{card['id']}")
-            change, reason = change_for(card, tasks[number], me, datetime.now(UTC))
+            change, reason = change_for(
+                card, tasks[number], me, datetime.now(UTC), waits[number]
+            )
         if reason:
             skip(number, reason)
         elif change is None:
@@ -350,7 +393,7 @@ def sync(
             if number_of(card) != number:
                 skip(number, "card_not_ours")
                 continue
-        change, reason = change_for(card, task, me, datetime.now(UTC))
+        change, reason = change_for(card, task, me, datetime.now(UTC), waits[number])
         if change is None:
             skip(number, reason or "changed_meanwhile")
             continue
@@ -362,7 +405,7 @@ def sync(
                 "task": number,
                 "card": card.get("identifier"),
                 "from": card["status"],
-                "to": change["status"],
+                "to": change.get("status", card["status"]),
             }
         )
 
@@ -413,7 +456,7 @@ def sync(
         rows += made_now
         turn = int(datetime.now(UTC).timestamp() // 600)
         links = task_links.sync_links(
-            call, rows, runs, pr, apply, ours, turn, exclude, limit
+            call, rows, runs, pr, apply, ours, turn, exclude, limit, openbot
         )
 
     return {
@@ -493,6 +536,7 @@ def main():
             args.limit,
             task_links.read_runs(),
             task_links.pull_request,
+            os.environ.get("PAPERCLIP_SYNC_OPENBOT_URL") or None,
         )
         print(json.dumps(result, ensure_ascii=False))
         if args.apply:
