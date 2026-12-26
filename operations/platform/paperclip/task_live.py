@@ -178,7 +178,8 @@ def ours(call, me, card_id, uuid, version, number):
     """Read right before a write: still this very task's card, and nobody else's."""
     card = call("GET", f"/issues/{card_id}")
     known = (card.get("kvLabels") or {}).get("empire-task-uuid")
-    if known is None:  # an imported card, before its first change: its text says whose it is
+    if known is None:
+        # an imported card, before its first change: its text says whose it is
         marker = IMPORT_MARKER.search(card.get("description") or "")
         known = uuid if marker and int(marker[1]) == number else None
     return (
@@ -224,7 +225,7 @@ def write_sign(call, card_id, row, allowed):
     return True
 
 
-def look(call, me, cards, tasks, seen, signs, now):
+def look(call, me, cards, tasks, seen, signs, now, clock=time.time):
     """Write what is due; the task numbers written. `seen` and `signs` are changed in place."""
     wrote, changed = [], due(tasks, seen, now, cards)
     for number, rows in tasks.items():
@@ -238,7 +239,7 @@ def look(call, me, cards, tasks, seen, signs, now):
 
         def allowed(card_id=card_id, uuid=uuid, number=number):
             """Asked right before each write: the sync may have taken the task off its list meanwhile."""
-            listed = cards_of(now).get(number)
+            listed = cards_of(clock()).get(number)
             return bool(listed) and (
                 listed[:2] == (card_id, uuid) and ours(call, me, *listed, number)
             )
@@ -282,7 +283,7 @@ def apply(call, me, reader=read_runs, sleep=time.sleep, clock=time.time):
         now, runs = clock(), reader()
         if runs is not None:
             tasks, cards = by_task(runs), cards_of(now)
-            for number in look(call, me, cards, tasks, seen, signs, now):
+            for number in look(call, me, cards, tasks, seen, signs, now, clock):
                 print(f"#{number} written", flush=True)
             save(seen)
             if active({n: r for n, r in tasks.items() if n in cards}, seen, now):

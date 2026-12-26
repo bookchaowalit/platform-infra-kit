@@ -168,7 +168,9 @@ def number_of(card):
 
 
 def version_of(card):
-    return int((card.get("kvLabels") or {}).get("empire-version", "0"))
+    """The task version the card was copied from; one that is no number is newer than any: such a card is left alone."""
+    value = str((card.get("kvLabels") or {}).get("empire-version", "0"))
+    return int(value) if re.fullmatch(r"[0-9]{1,15}", value) else float("inf")
 
 
 def held_by_us(card, me):
@@ -473,12 +475,16 @@ def sync(
                 for task, card in rows
                 for old in by_number.get(task["number"], ())
                 if not (free(old, me) and version_of(old) <= task["version"])
+                or old.get("parentId")
+                or old.get("blocks")
             }
             keep(
                 {
                     str(task["number"]): [card, task["id"], task["version"]]
                     for task, card in rows
                     if task["number"] not in late
+                    # as in sync_links: its pull request is in a repository that stays out
+                    and not (exclude and exclude.search(str(task.get("external_url"))))
                 }
             )
         turn = int(datetime.now(UTC).timestamp() // 600)

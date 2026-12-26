@@ -160,11 +160,13 @@ class LiveTest(unittest.TestCase):
     def test_a_card_that_is_missing_or_somebodys_is_left_alone(self):
         agent = {next(f for f in ASSIGNMENT_FIELDS if f != "assigneeUserId"): "a"}
         other = {"empire-task": "1", "empire-task-uuid": "u2"}
+        mine = {"empire-task": "1", "empire-task-uuid": "u1"}
         two = {"empire-task": "2", "empire-task-uuid": "u1"}
         for board in (
             Board(kvLabels=other),
             Board(kvLabels=two),
-            Board(kvLabels={"empire-task": "1", "empire-version": "6"}),
+            Board(kvLabels={**mine, "empire-version": "6"}),
+            Board(kvLabels={**mine, "empire-version": "x"}),
             Board(parentId="p"),
             Board(**agent),
         ):
@@ -240,6 +242,18 @@ class LiveTest(unittest.TestCase):
 
         self.go(private, [over()], [])
         self.assertEqual(board.writes, [])
+
+    def test_a_list_made_anew_during_the_look(self):
+        board = Board()
+
+        def refreshed(method, path, body=None):
+            if path.endswith("/documents"):
+                self.now += 1
+                self.cards({"1": ["c1", "u1", 6]}, at=self.now)
+            return board(method, path, body)
+
+        self.go(refreshed, [over()], [])
+        self.assertEqual(len(board.writes), 2)
 
     def test_an_imported_card_is_known_by_its_text(self):
         labels = {"empire-task": "1"}
