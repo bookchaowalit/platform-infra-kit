@@ -23,6 +23,7 @@ import re
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import task_links
 from task_projection import IMPORT_MARKER
@@ -53,6 +54,17 @@ WAITING = 10  # exit code: there is something to show
 RELOAD = 11  # exit code: nothing yet; the settings are read again
 SETTINGS = 300  # seconds one wait goes on with the settings it began with
 SEEN = LIVE
+CONF = Path.home() / ".config" / "paperclip-task-sync.conf"
+
+
+def same_settings():
+    """Is the file with the words that stay out still the one task_sync.sh read? After a change nothing more is written."""
+    try:
+        now = CONF.stat()
+        mark = f"{int(now.st_mtime)}-{now.st_size}-{now.st_ino}"
+    except OSError:
+        mark = ""
+    return mark == os.environ.get("PAPERCLIP_SETTINGS", "")
 
 
 def read_runs(run=subprocess.run):
@@ -117,13 +129,14 @@ def by_task(runs):
         if isinstance(row, dict) and isinstance(row.get("task_number"), int):
             number = row["task_number"]
             found.setdefault(number, []).append(row)
-            names = [row.get(k) for k in ("repo", "branch", "pr")]
             # a hub that does not say where a run works: nobody knows whether it may be shown
-            if not {"repo", "branch"} <= row.keys() or task_links.named(
-                stay_out, names
-            ):
+            if not {"repo", "branch"} <= row.keys():
                 hidden.add(number)
-    return {n: rows for n, rows in found.items() if n not in hidden}
+    return {
+        n: rows
+        for n, rows in found.items()
+        if n not in hidden and not task_links.stays_out({}, rows, stay_out)
+    }
 
 
 def digest(rows, card_id):
@@ -240,7 +253,10 @@ def look(call, me, cards, tasks, seen, signs, now, clock=time.time):
     """Write what is due; the task numbers written. `seen` and `signs` are changed in place."""
     wrote, changed = [], due(tasks, seen, now, cards)
     for number, rows in tasks.items():
-        sign = now - signs.get(number, 0) >= SIGN or not going(rows[0])
+        # the title: at once when it says something new, else once a minute for the last sign
+        what = [rows[0].get(k) for k in ("run_id", "state", "headline")]
+        at, before = signs.get(number) or (0, None)
+        sign = now - at >= SIGN or what != before or not going(rows[0])
         if number not in changed and not (going(rows[0]) and sign):
             continue
         if number not in cards or missing(seen, number, now, cards):
@@ -252,7 +268,9 @@ def look(call, me, cards, tasks, seen, signs, now, clock=time.time):
             """Asked right before each write: the sync may have taken the task off its list meanwhile."""
             listed = cards_of(clock()).get(number)
             return bool(listed) and (
-                listed[:2] == (card_id, uuid) and ours(call, me, *listed, number)
+                listed[:2] == (card_id, uuid)
+                and ours(call, me, *listed, number)
+                and same_settings()
             )
 
         try:
@@ -270,11 +288,13 @@ def look(call, me, cards, tasks, seen, signs, now, clock=time.time):
             if not re.search(r"answered 4(04|09|22|23) ", str(error)):
                 raise  # the key, or Paperclip itself
             done = False  # this card only: locked, gone, or changed by somebody
+        if not done and not same_settings():
+            break  # (the card is not at fault: it is tried with the new settings)
         seen[str(number)] = said if done else [NO_CARD, now, card_id]
         if done and number in changed:
             wrote.append(number)
         if done and sign:
-            signs[number] = now
+            signs[number] = (now, what)
     for number in [n for n in seen if int(n) not in tasks]:
         del seen[number]
     return wrote
@@ -294,6 +314,8 @@ def wait(reader=read_runs, sleep=time.sleep, clock=time.time):
         if due(tasks, seen, now, cards) or active(tasks, seen, now, cards):
             return WAITING
         sleep(EVERY)
+        if not same_settings():
+            break
     return RELOAD
 
 
@@ -301,6 +323,8 @@ def apply(call, me, reader=read_runs, sleep=time.sleep, clock=time.time):
     seen, signs, last = load(), {}, clock()
     while True:
         now, runs = clock(), reader()
+        if not same_settings():
+            return
         if runs is not None:
             tasks, cards = by_task(runs), cards_of(now)
             for number in look(call, me, cards, tasks, seen, signs, now, clock):

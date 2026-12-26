@@ -100,9 +100,13 @@ class LiveTest(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
         self.now = 1000.0
-        env = mock.patch.dict(os.environ, {"PAPERCLIP_SYNC_EXCLUDE": "secret-client"})
+        words = {"PAPERCLIP_SYNC_EXCLUDE": "secret-client", "PAPERCLIP_SETTINGS": ""}
+        env = mock.patch.dict(os.environ, words)
         env.start()
         self.addCleanup(env.stop)
+        conf = mock.patch.object(t, "CONF", Path(tmp.name) / "settings.conf")
+        conf.start()
+        self.addCleanup(conf.stop)
         turn = mock.patch.object(task_sync, "LIVE", Path(tmp.name) / "live.json")
         turn.start()
         self.addCleanup(turn.stop)
@@ -237,6 +241,45 @@ class LiveTest(unittest.TestCase):
             t.wait(lambda: [over()], self.sleep, lambda: self.now), t.RELOAD
         )
         self.assertEqual(list(t.load()), ["1"])
+
+    def test_new_settings_stop_the_writing_at_once(self):
+        board = Board()
+
+        def call(method, path, body=None):
+            if method == "GET" and path.endswith(t.DOCUMENT):
+                t.CONF.write_text("changed")
+            return board(method, path, body)
+
+        self.go(call, [run()])
+        self.assertEqual((board.writes, t.load()), ([], {}))
+        began = self.now
+        self.assertEqual(t.wait(lambda: [], self.sleep, lambda: self.now), t.RELOAD)
+        self.assertEqual(self.now - began, t.EVERY)
+
+    def test_words_are_looked_for_in_all_runs_of_a_task(self):
+        rows = [over(branch="internal"), over(repo="o/project-x")]
+        for pattern, shown in (
+            ("(?=.*project-x)(?=.*internal)", False),
+            ("project-x.*null", False),
+            ("project-y", True),
+        ):
+            with mock.patch.dict(os.environ, {"PAPERCLIP_SYNC_EXCLUDE": pattern}):
+                self.assertEqual(bool(t.by_task(rows)), shown)
+
+    def test_a_new_step_is_in_the_title_at_once(self):
+        board = Board()
+
+        second = run("ขั้นที่ 2 จาก 4: เขียนเอกสาร")
+        titles = []
+
+        def call(method, path, body=None):
+            if method != "GET" and "work-products" in path:
+                titles.append((self.now, body["title"]))
+            return board(method, path, body)
+
+        self.go(call, [run()], [second], [over()])
+        self.assertIn("เขียนเอกสาร", titles[1][1])
+        self.assertEqual(titles[1][0] - titles[0][0], t.EVERY)
 
     def test_another_card_for_the_task_is_tried_at_once(self):
         locked, board = Board(), Board()

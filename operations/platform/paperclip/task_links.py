@@ -345,9 +345,15 @@ def sync_links(
 
 def stays_out(task, runs, exclude):
     """Is the task about a repository whose name has one of the words of `exclude`?"""
+    if exclude is None:
+        return False
     names = [row.get(k) for row in runs for k in ("repo", "branch", "pr")]
-    names += [task.get("external_url"), pr_url(task, runs)]
-    return exclude is not None and named(exclude, names)
+    names.insert(0, pr_url(task, runs))
+    # also as one text, empty places too: a pattern that was written for that goes on working
+    whole = json.dumps(names)
+    return named(exclude, [task.get("external_url"), *names]) or bool(
+        exclude.search(whole)
+    )
 
 
 def named(exclude, values):

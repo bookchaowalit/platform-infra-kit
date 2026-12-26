@@ -167,6 +167,8 @@ what comes next, and how earlier runs ended. The title of the "agent" work produ
 - The title of the "agent" work product has one writer at a time: for a quarter of an hour after a live write the sync leaves
   it alone.
 - A locked document or a card that changed meanwhile is left for ten minutes; the others go on.
+- When `~/.config/paperclip-task-sync.conf` changes, nothing more is written until the next `task_sync.py --apply` made its
+  list with the new words.
 - Only fixed words, numbers and times: never a prompt, an answer or what a check said.
 
 It needs the hub with `run_records.py progress`; with an older one it waits and writes nothing.

@@ -8,18 +8,24 @@ here=$(cd "$(dirname "$0")" && pwd)
 store=(python3 "$HOME/.local/share/bookchaowalit/hub/infra/scripts/agent/secret.py")
 conf="$HOME/.config/paperclip-task-sync.conf"
 settings() { # the same settings by hand as from the timer
-  [[ -r "$conf" ]] || return 0
+  # task_live.py stops writing as soon as this is not the file any more
+  PAPERCLIP_SETTINGS=$(stat -Lc '%Y-%s-%i' "$conf" 2>/dev/null || true)
+  export PAPERCLIP_SETTINGS
+  if [[ ! -r "$conf" ]]; then
+    [[ "${1:-}" != --live* ]] || unset PAPERCLIP_SYNC_EXCLUDE # nothing is shown without the words that stay out
+    return 0
+  fi
   unset PAPERCLIP_SYNC_EXCLUDE # a pattern taken out of the file is gone
   set -a
   # shellcheck source=/dev/null
   . "$conf"
   set +a
 }
-settings
+settings "${1:-}"
 if [[ "${1:-}" == --live ]]; then
   while true; do
     code=0
-    settings
+    settings --live
     python3 "$here/task_live.py" --wait || code=$?
     [[ "$code" == 11 ]] && continue
     [[ "$code" == 10 ]] || exit "$code"
