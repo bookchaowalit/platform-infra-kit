@@ -18,6 +18,8 @@ key holds those cards (label empire-held=sync, given back later); "blocked" need
 Each card also gets, as Paperclip's own work products, the task's pull request, the Claude session of its newest agent
 run, whether that run is still alive, and the chat in OpenBot (task_links.py), so that the board leads to the proof.
 
+The other way, the owner's commands in comments, is task_commands.py.
+
 The tasks it waits for stand in the label empire-waits-for. They are never Paperclip's own blockers: those can wake
 agents, and a card that has them is left alone here.
 
@@ -243,9 +245,21 @@ def change_for(card, task, me, now, waits=None):
     if want == "blocked":
         change["unblockDescriptor"] = {
             "owner": "board",
-            "action": f"Solo Empire #{task['number']}: change it in the Tasks API, not here.",
+            "action": f'Solo Empire #{task["number"]}: comment "สั่ง: พร้อมทำ" here, or change it in the Tasks API.',
         }
     return change, None
+
+
+def is_private(task, exclude):
+    """Words that must stay out of Paperclip; without the pattern nothing is known to be free of them."""
+    if exclude is None or not isinstance(task.get("tags"), list):
+        return True
+    # a field the answer left out stops the run (KeyError): it may be the one with the word
+    words = json.dumps(
+        [task[k] for k in ("title", "description", "project", "tags")],
+        ensure_ascii=False,
+    )
+    return bool(PRIVATE_TAGS.intersection(task["tags"]) or exclude.search(words))
 
 
 def check(answer, change):
@@ -271,7 +285,7 @@ def card_for(task, projects, me, now):
     body = {
         "title": task["title"],
         "description": f"สำเนาจาก Solo Empire งาน #{task['number']} (สถานะตอนนำเข้า: {task['status']}) "
-        "แก้ตัวจริงที่ Tasks API",
+        "แก้ตัวจริงที่ Tasks API หรือคอมเมนต์ว่า สั่ง: ช่วย",
         "status": status,
         "priority": priority(task),
         "kvLabels": {
@@ -293,7 +307,7 @@ def card_for(task, projects, me, now):
     if status == "blocked":
         body["unblockDescriptor"] = {
             "owner": "board",
-            "action": f"Solo Empire #{task['number']}: change it in the Tasks API, not here.",
+            "action": f'Solo Empire #{task["number"]}: comment "สั่ง: พร้อมทำ" here, or change it in the Tasks API.',
         }
     return body
 
@@ -330,17 +344,6 @@ def sync(
         counts[reason] += 1
         skipped.append({"task": number, "reason": reason})
 
-    def private(task):
-        """Words that must stay out of Paperclip; without the pattern nothing is known to be free of them."""
-        if exclude is None or not isinstance(task.get("tags"), list):
-            return True
-        # a field the answer left out stops the run (KeyError): it may be the one with the word
-        words = json.dumps(
-            [task[k] for k in ("title", "description", "project", "tags")],
-            ensure_ascii=False,
-        )
-        return bool(PRIVATE_TAGS.intersection(task["tags"]) or exclude.search(words))
-
     plan = []
     for number in numbers:
         if len(by_number[number]) > 1:
@@ -372,7 +375,7 @@ def sync(
         for task in listing():
             if task["number"] in by_number:
                 continue
-            if private(task):
+            if is_private(task, exclude):
                 skip(task["number"], "excluded")
             elif task["title"] in titles:
                 skip(task["number"], "same_title_as_a_card")
@@ -438,7 +441,7 @@ def sync(
         rows = [
             (tasks[n], by_number[n][0]["id"])
             for n in numbers
-            if n in tasks and n not in left and not private(tasks[n])
+            if n in tasks and n not in left and not is_private(tasks[n], exclude)
         ]
 
         def ours(task, card_id):

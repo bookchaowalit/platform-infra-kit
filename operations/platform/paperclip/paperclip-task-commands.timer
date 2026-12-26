@@ -1,0 +1,12 @@
+[Unit]
+Description=Every minute (10 at night): look for the owner's commands on Paperclip cards
+
+[Timer]
+# Only Paperclip is asked; the tasks database (Neon, free plan) is woken by a command, never by a look.
+OnCalendar=*-*-* 07..23:*:00
+OnCalendar=*-*-* 00..06:00/10:00
+AccuracySec=5s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

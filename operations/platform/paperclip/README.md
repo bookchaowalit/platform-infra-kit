@@ -150,6 +150,43 @@ systemctl --user daemon-reload && systemctl --user enable --now paperclip-task-s
 New tasks get a card only when `PAPERCLIP_SYNC_EXCLUDE` (in `~/.config/paperclip-task-sync.conf`) holds the pattern of
 words that must stay out, in quotes: `PAPERCLIP_SYNC_EXCLUDE="word|other"`. Off: `systemctl --user disable --now paperclip-task-sync.timer`.
 
+## Commands from the cards
+
+Write a comment on a card whose first line starts with `สั่ง:` (or `cmd:`). It is carried out on the task in the Tasks
+API within about a minute (10 at night, 00:00-07:00), the answer comes under it, and the card follows. `สั่ง: ช่วย` lists
+them:
+
+| Comment | What it does |
+|---|---|
+| `สั่ง: เสร็จ` / `พร้อมทำ` / `กำลังทำ` / `ยกเลิก` | the task's status |
+| `สั่ง: ติด <reason>` | blocked, with the reason in the notes |
+| `สั่ง: ด่วน`, `สั่ง: ความสำคัญ สูง` | priority |
+| `สั่ง: กำหนด 2027-01-15` | due date (`ไม่มี` takes it away) |
+| `สั่ง: โน้ต <text>` | a line in the task's notes |
+| `สั่ง: ให้ AI ทำ owner/repo` | puts the task in the agent queue (`agent:claude`, `repo:`); the queue's own rules still hold |
+| `สั่ง: สร้างงาน` | on a card made by hand: makes a task from it and ties the card to it |
+
+- **Only the owner's own comments count**: written by the user of the key, with no agent and no agent run behind them.
+  Moving a card is no command and is moved back by the sync, which works with the owner's key, so that Paperclip cannot
+  tell the two apart.
+- The Tasks API stays the only truth. Each change goes with the version that was read (`If-Match`), and a newer change is
+  never overwritten; closing a task has no such check in the API, so the note before it carries it.
+- A command is done once: the task's notes keep the comment's id. One older than 24 hours is not carried out.
+- Refused: tasks that are private, archived or an approval gate (`agent:gate`), and an AI job or a new task with the words
+  of `PAPERCLIP_SYNC_EXCLUDE`. A card that a Paperclip agent works on is left alone, without an answer.
+- A running AI job is not stopped by `ยกเลิก`; it is only not merged any more.
+- Record: `~/.local/state/paperclip-task-sync/commands.jsonl` on WSL (no comment text). The key that may change tasks is
+  fetched only when a command waits, and never gets near the container.
+
+```bash
+./task_sync.sh --commands --look   # what is waiting; changes no task and no card
+cp task_commands.py ~/.local/share/paperclip-task-sync/   # with the files above
+cp paperclip-task-commands.{service,timer} ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now paperclip-task-commands.timer
+```
+
+Off: `systemctl --user disable --now paperclip-task-commands.timer`.
+
 ## Install or update
 
 ```bash
