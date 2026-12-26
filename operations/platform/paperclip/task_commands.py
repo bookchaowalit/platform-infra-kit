@@ -32,7 +32,7 @@ from urllib.parse import quote, urlencode
 from urllib.request import HTTPSHandler, ProxyHandler, Request, build_opener
 from uuid import NAMESPACE_URL, uuid5
 
-from import_tasks import COMPANY
+from import_tasks import COMPANY, PRIORITY
 from task_projection import ASSIGNMENT_FIELDS, PRIVATE_TAGS, canonical_uuid, iso
 from task_projection_live import TASKS_HOST, RejectRedirects, decode_response
 from task_sync import (
@@ -382,7 +382,10 @@ def act(call, tasks, card, comment, command, exclude, now):
             raise Refused(f"การ์ดนี้มีงาน #{number} อยู่แล้ว")
         return f"สร้างงาน #{number} แล้ว", False
     uid = (card.get("kvLabels") or {}).get("empire-task-uuid")
-    return carry_out(tasks, number, uid, kind, value, comment, exclude, now)
+    done = carry_out(tasks, number, uid, kind, value, comment, exclude, now)
+    if kind == "priority":  # the sync moves a card's status only
+        call("PATCH", f"/issues/{card['id']}", {"priority": PRIORITY[value]})
+    return done
 
 
 def answer_to(call, tasks_for, card, comment, command, exclude, now):
