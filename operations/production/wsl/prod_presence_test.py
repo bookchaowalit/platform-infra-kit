@@ -1030,7 +1030,9 @@ class Whole(unittest.TestCase):
             opened.reset_mock()
             self.assertEqual(whole.check_links(True), [])
         opened.assert_not_called()
-        self.assertEqual(whole.load()["links"], {})
+        self.assertEqual(whole.metrics(whole.load())["dead_links"], 0)
+        whole.set_purpose("ann-x", "none")  # what was known of it is still there
+        self.assertEqual(whole.metrics(whole.load())["dead_links"], 1)
 
     def test_one_spelling_names_one_account(self):
         self.assertEqual(pr.norm("https://github.com./Ann"), "github.com/ann")
@@ -1061,6 +1063,8 @@ class Whole(unittest.TestCase):
         private = {"youtube.com/@ann"}
         self.assertTrue(pr.is_private("https://youtube.com/@ann/videos", private))
         self.assertFalse(pr.is_private("https://youtube.com/@anna", private))
+        own = {"ann.bandcamp.com"}
+        self.assertTrue(pr.is_private("https://ann.bandcamp.com/album/x", own))
 
     def test_a_dead_link_is_remembered_while_its_page_is_paused(self):
         url = "https://gone.test/x"
@@ -1087,14 +1091,30 @@ class Whole(unittest.TestCase):
             whole.check_links(True)
         self.assertEqual(whole.strangers(whole.load()), [])
 
-    def test_a_shared_personal_address_makes_no_connection(self):
+    def test_profiles_at_one_personal_address_change_together(self):
         url = whole.load()["profiles"]["ann-x"]["url"]
         twin = {"platform": "x", "brand": "ann", "url": url, "items": {}}
         self.set(lambda d: d["profiles"].update(twin=twin))
-        self.assertIn("twin", whole.live(whole.load()))
-        whole.set_purpose("ann-x", "personal")
+        with self.assertRaisesRegex(SystemExit, "twin"):
+            whole.set_purpose("ann-x", "personal")
+        whole.set_purpose("ann-x,twin", "personal")
         self.assertNotIn("twin", whole.live(whole.load()))
-        self.assertEqual(whole.load()["profiles"]["twin"]["purpose"], "personal")
+        with self.assertRaises(SystemExit):
+            whole.set_purpose("ann-x", "none")
+        whole.set_purpose("ann-x,twin", "none")
+        self.assertIn("twin", whole.live(whole.load()))
+
+    def test_a_link_to_a_personal_page_on_our_site_is_no_way_to_the_site(self):
+        page = {"platform": "x", "brand": "ann", "items": {}}
+        page.update(url="https://ann.test/me", purpose="personal")
+
+        def work(d):
+            d["profiles"].update(me=page)
+            d["profiles"]["website"]["url"] = "https://ann.test"
+            d["profiles"]["ann-x"]["out"] = ["https://ann.test/me"]
+
+        self.set(work)
+        self.assertEqual(whole.goes_to(whole.load(), "ann-x", "website"), "missing")
 
     def test_a_personal_account_is_no_social_link_of_a_site(self):
         self.addCleanup(pr.PRIVATE.clear)
@@ -1123,19 +1143,11 @@ class Whole(unittest.TestCase):
             one["url"] = "https://github.com/ann"
             d["profiles"].update(me={**one, "purpose": "personal"}, again=dict(one))
 
-        self.set(two)
-        self.addCleanup(pr.PRIVATE.clear)
-        read = mock.Mock(return_value={})
-        with mock.patch.dict(pr.CHECKS, {"github": read}):
-            done, problems = pr.check(["again"])
-        read.assert_not_called()
-        self.assertNotIn("again", done)
-        self.assertIn("personal", problems[0])
+        with self.assertRaisesRegex(SystemExit, "again"):
+            self.set(two)
+        self.assertNotIn("again", whole.load()["profiles"])
         with mock.patch.object(pr, "fetch", side_effect=pr.Private):
             self.assertEqual(whole.open_link("https://a.test")[0], "ok")
-        before = whole.metrics(whole.load())["profiles"]
-        whole.set_purpose("me", "none")
-        self.assertEqual(whole.metrics(whole.load())["profiles"], before + 1)
 
     def test_no_way_leads_to_a_personal_page(self):
         def private(d):

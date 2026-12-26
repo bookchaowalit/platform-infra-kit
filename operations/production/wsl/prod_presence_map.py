@@ -634,18 +634,8 @@ def allowed(name, p, purpose):
 def set_purpose(names, purpose):
 
     def work(data):
-        chosen = [pr.profile_of(data, n) for n in names.split(",")]
-        if (
-            purpose == "personal"
-        ):  # another entry for the same account is the same account
-            at = {norm(p["url"]) for p in chosen if p.get("url")}
-            chosen += [
-                p
-                for p in data["profiles"].values()
-                if p.get("url") and norm(p["url"]) in at and p not in chosen
-            ]
-        for p in chosen:
-            n = next(k for k, v in data["profiles"].items() if v is p)
+        for n in names.split(","):
+            p = pr.profile_of(data, n)
             if purpose == "none":
                 p.pop("purpose", None)
             else:
@@ -762,13 +752,8 @@ def check_links(everything=False):
             save_links(dict(zip(part, pool.map(open_in_time, part), strict=True)))
     with hub.locked("presence.lock"):
         data = load()
-        private = pr.private_of(data)
-        kept = {
-            u
-            for p in data["profiles"].values()
-            for u in p.get("out", [])
-            if not pr.is_private(u, private)
-        }  # what was found stays while any page, also a paused one, names the link
+        # What was found stays while any page names the link, also a paused one.
+        kept = {u for p in data["profiles"].values() for u in p.get("out", [])}
         data["links"] = {u: v for u, v in data["links"].items() if u in kept}
         pr.save(data)
     return [
@@ -832,8 +817,10 @@ def goes_to(data, a, b):
     p, url = data["profiles"][a], data["profiles"][b].get("url", "")
     if not url or "out" not in p:
         return "unknown"
-    want, dead = norm(url), False
+    want, dead, private = norm(url), False, pr.private_of(data)
     for x in p["out"]:
+        if pr.is_private(x, private):
+            continue
         at = norm(x)
         if at == want or (
             data["profiles"][b]["platform"] in pr.SITES

@@ -332,6 +332,10 @@ def load():
 
 
 def save(data):
+    if both := half_private(data):
+        fail(
+            f"{', '.join(both)}: at the address of a personal account; give them all the same purpose at once"
+        )
     hub.save_projects(data, path())
 
 
@@ -556,9 +560,22 @@ def private_of(data):
 
 
 def is_private(url, private):
-    """A personal account or a page of it, as the videos of a channel."""
+    """A personal account or a page of it, as the videos of a channel or an album of a site."""
     at = norm(url)
-    return at in private or any("/" in p and at.startswith(p + "/") for p in private)
+    return at in private or any(at.startswith(p + "/") for p in private)
+
+
+def half_private(data):
+    """Two profiles at one personal address, but only one says so: the other would still be judged."""
+    private = private_of(data)
+    return sorted(
+        n
+        for n, p in data["profiles"].items()
+        if p.get("purpose") != "personal"
+        and any(
+            is_private(u, private) for u in (p.get("url"), *(p.get("also") or [])) if u
+        )
+    )
 
 
 def keep_private(data):

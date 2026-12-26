@@ -117,7 +117,7 @@ def fields(data, book):
             p["platform"]
             for n, p in data["profiles"].items()
             if (n in at or d["id"] in p.get("disciplines", []))
-            and pm.life(data, p) == "live"
+            and pm.life(data, p) in ("live", "paused")
             and pm.ownership(p) != "not-ours"
             and not {n, p["platform"]} & set(d.get("platforms") or [])
         }
