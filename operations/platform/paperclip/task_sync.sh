@@ -7,16 +7,21 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 store=(python3 "$HOME/.local/share/bookchaowalit/hub/infra/scripts/agent/secret.py")
 conf="$HOME/.config/paperclip-task-sync.conf"
-if [[ -r "$conf" ]]; then # the same settings by hand as from the timer
+settings() { # the same settings by hand as from the timer
+  [[ -r "$conf" ]] || return 0
+  unset PAPERCLIP_SYNC_EXCLUDE # a pattern taken out of the file is gone
   set -a
   # shellcheck source=/dev/null
   . "$conf"
   set +a
-fi
+}
+settings
 if [[ "${1:-}" == --live ]]; then
   while true; do
     code=0
+    settings
     python3 "$here/task_live.py" --wait || code=$?
+    [[ "$code" == 11 ]] && continue
     [[ "$code" == 10 ]] || exit "$code"
     # a key that ran out or a machine that is off: not asked again every few seconds
     bash "$here/task_sync.sh" --live-write || sleep 300

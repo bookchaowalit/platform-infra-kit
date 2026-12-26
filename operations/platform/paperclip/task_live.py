@@ -50,6 +50,8 @@ AGAIN = 600  # seconds before a card that could not be written is tried again
 CARDS_AGE = 7200  # the sync comes every hour, and at once when a run begins
 HOURS = 24  # runs shown, also those before the newest: they are the history of retries
 WAITING = 10  # exit code: there is something to show
+RELOAD = 11  # exit code: nothing yet; the settings are read again
+SETTINGS = 300  # seconds one wait goes on with the settings it began with
 SEEN = LIVE
 
 
@@ -279,13 +281,20 @@ def look(call, me, cards, tasks, seen, signs, now, clock=time.time):
 
 
 def wait(reader=read_runs, sleep=time.sleep, clock=time.time):
-    while True:
-        tasks, seen, now = by_task(reader()), load(), clock()
-        cards = cards_of(now)
+    end = clock() + SETTINGS
+    while (now := clock()) < end:
+        runs, seen, cards = reader(), load(), cards_of(now)
+        tasks = by_task(runs)
+        if runs is not None and (gone := [n for n in seen if int(n) not in tasks]):
+            # shown no more (a resumed run has no steps): the sync writes its title again
+            for number in gone:
+                del seen[number]
+            save(seen)
         tasks = {n: rows for n, rows in tasks.items() if n in cards}
         if due(tasks, seen, now, cards) or active(tasks, seen, now, cards):
             return WAITING
         sleep(EVERY)
+    return RELOAD
 
 
 def apply(call, me, reader=read_runs, sleep=time.sleep, clock=time.time):

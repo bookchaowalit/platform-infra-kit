@@ -332,6 +332,15 @@ class SyncTest(unittest.TestCase):
         with self.assertRaises(t.SyncError):
             t.check({"status": "done", "assigneeAgentId": "a"}, change)
 
+    def test_a_pattern_may_name_a_field_or_the_whole(self):
+        row = {"title": "a", "description": "", "project": None, "tags": ["internal"]}
+        for pattern, private in (
+            (r'\["internal"\]', True),
+            ("^internal$", True),
+            ("^intern$", False),
+        ):
+            self.assertIs(t.is_private(row, re.compile(pattern)), private)
+
     def test_archived_and_private_tasks_stay_as_they_are(self):
         private = next(iter(t.PRIVATE_TAGS))
         for more in ({"archived_at": "2026-01-01"}, {"tags": [private]}):

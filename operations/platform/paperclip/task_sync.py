@@ -267,9 +267,11 @@ def is_private(task, exclude):
     if exclude is None or not isinstance(task.get("tags"), list):
         return True
     # a field the answer left out stops the run (KeyError): it may be the one with the word
-    words = [task[k] for k in ("title", "description", "project")] + task["tags"]
-    return bool(PRIVATE_TAGS.intersection(task["tags"])) or task_links.named(
-        exclude, words
+    words = [task[k] for k in ("title", "description", "project", "tags")]
+    return bool(
+        PRIVATE_TAGS.intersection(task["tags"])
+        or exclude.search(json.dumps(words, ensure_ascii=False))
+        or task_links.named(exclude, words[:3] + task["tags"])
     )
 
 

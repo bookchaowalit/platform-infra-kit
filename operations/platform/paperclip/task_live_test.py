@@ -132,7 +132,9 @@ class LiveTest(unittest.TestCase):
 
     def wait(self, *answers):
         left = list(answers)
-        got = t.wait(lambda: left.pop(0), self.sleep, lambda: self.now)
+        got = t.RELOAD
+        while got == t.RELOAD:  # as task_sync.sh does
+            got = t.wait(lambda: left.pop(0), self.sleep, lambda: self.now)
         self.assertEqual(got, t.WAITING)
         return len(answers) - len(left)
 
@@ -225,6 +227,16 @@ class LiveTest(unittest.TestCase):
         both = re.compile("(?=.*project-x)(?=.*internal)")
         self.assertTrue(task_links.named(both, ["project-x", None, "internal"]))
         self.assertFalse(task_links.named(both, ["project-x"]))
+
+    def test_a_wait_ends_to_read_the_settings_and_gives_the_title_back(self):
+        t.save({"1": ["said", self.now], "2": ["said", self.now]})
+        self.cards({}, at=self.now)
+        self.assertEqual(t.wait(lambda: None, self.sleep, lambda: self.now), t.RELOAD)
+        self.assertEqual(list(t.load()), ["1", "2"])  # the records were not read
+        self.assertEqual(
+            t.wait(lambda: [over()], self.sleep, lambda: self.now), t.RELOAD
+        )
+        self.assertEqual(list(t.load()), ["1"])
 
     def test_another_card_for_the_task_is_tried_at_once(self):
         locked, board = Board(), Board()
