@@ -138,12 +138,6 @@ def exclude():
     return re.compile(pattern, re.IGNORECASE) if pattern else None
 
 
-def placed(row):
-    """Does the record say where the run worked? "" is a job without a repository (a document); without the words, or with
-    null, nobody knows whether it may be shown."""
-    return isinstance(row.get("repo"), str) and isinstance(row.get("branch"), str)
-
-
 def by_task(runs):
     """The runs of each task that may be shown, newest first. One word that must stay out hides the whole task. A pattern for
     the whole list is looked for in cards_of, which knows the task's own link too."""
@@ -157,7 +151,7 @@ def by_task(runs):
     return {
         n: rows
         for n, rows in found.items()
-        if all(placed(row) for row in (*rows, *everywhere(rows)))
+        if all(task_links.placed(row) for row in (*rows, *everywhere(rows)))
         and not any(
             stay_out.search(str(row[k]))
             for row in everywhere(rows)
@@ -194,8 +188,11 @@ def save(seen):
 def missing(seen, number, now, cards, rows):
     """Could this very card not be written a moment ago, or does it show a newer run than these (the Mac's report is not
     there for now)? Another card for the same task is tried at once."""
+    here = (cards.get(number) or [""])[0]
+    if here and not may_title(here, began(rows)):
+        return True  # (the sync wrote of a newer one)
     said, at, card, created = seen.get(str(number)) or ["", 0, "", 0]
-    if card != (cards.get(number) or [""])[0]:
+    if card != here:
         return False
     return said == NO_CARD and now - at < AGAIN or began(rows) < created
 
@@ -330,6 +327,8 @@ def look(call, me, cards, tasks, seen, signs, now, clock=time.time):
         try:
             # the sync takes nothing off its list, and writes no title, from the last look at the card to the write
             with card_lock():
+                if not may_title(card_id, began(rows)):
+                    continue  # the sync wrote of a newer run meanwhile: the steps stay with the title
                 done = number not in changed or write_steps(
                     call, card_id, text_of(rows), allowed
                 )

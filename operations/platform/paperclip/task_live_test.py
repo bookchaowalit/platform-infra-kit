@@ -561,7 +561,7 @@ class LiveTest(unittest.TestCase):
             with task_sync.agent_turn(1, "c1", START) as turn:
                 self.assertEqual(turn.live, wrote)
         self.go(board, [over()])
-        self.assertEqual((board.products, bool(board.doc)), ([], True))
+        self.assertEqual(board.writes, [])  # neither the title nor the steps
         self.go(board, [over(created=START + 60)])
         self.assertEqual(len(board.products), 1)
         rows = {"1": [t.NO_CARD, self.now, "c1", START + 90]}  # tried in vain since
@@ -581,6 +581,16 @@ class LiveTest(unittest.TestCase):
         self.assertTrue(task_sync.may_title("c1", START - 60))
         t.write_sign(Board(), "c1", over(), lambda: True)
         self.assertFalse(task_sync.may_title("c1", START - 60))
+
+    def test_the_syncs_title_names_no_step_of_a_run_that_nobody_can_place(self):
+        for bad, named in (
+            ({}, True),
+            ({"repo": None}, False),
+            ({"branch": None}, False),
+        ):
+            title = task_links.agent_of([run(), run(**bad)])["title"]
+            self.assertEqual("หาข้อมูล" in title, named)
+            self.assertTrue(title.startswith("AI working"))
 
     def test_a_run_whose_place_is_not_known_keeps_the_task_out(self):
         place = {

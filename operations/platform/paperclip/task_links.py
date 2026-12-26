@@ -189,6 +189,12 @@ def clock(seconds):
     )
 
 
+def placed(row):
+    """Does the record say where the run worked? "" is a job without a repository (a document); without the words, or with
+    null, nobody knows whether it may be shown."""
+    return isinstance(row.get("repo"), str) and isinstance(row.get("branch"), str)
+
+
 def agent_of(runs):
     """Is the AI of the newest run still at work, and when was it last seen? The time stands in the title: a card can be
     as old as the last sync, so "working" alone would say too much."""
@@ -211,7 +217,8 @@ def agent_of(runs):
     )
     # (the live reader has the line beside the steps, the list has it in them)
     now = steps.get("now") or (row.get("headline") if steps else None)
-    now = f" · {now}" if now else ""
+    # (the words that stay out are looked for in where the runs worked: without that no step is named)
+    now = f" · {now}" if now and all(placed(r) for r in runs) else ""
     words, health = {
         "stale": ("AI is quiet", "unhealthy"),
         **{s: (f"AI {s}", "healthy") for s in ACTIVE},
