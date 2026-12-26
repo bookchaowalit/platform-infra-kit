@@ -38,6 +38,7 @@ from task_sync import (
     card_lock,
     free,
     in_sight,
+    may_title,
     number_of,
     owner_file,
     paperclip,
@@ -281,12 +282,16 @@ def write_steps(call, card_id, text, allowed):
 
 
 def write_sign(call, card_id, row, allowed):
-    """Change the title of the card's "agent" work product in place, or make it. False when the card is not ours now."""
+    """Change the title of the card's "agent" work product in place, or make it. False when the card is not ours now. Nothing
+    is left to do when the sync wrote of a newer run since these were read."""
+    if not may_title(card_id, began([row]), False):
+        return True
     want, old = task_links.agent_of([row]), task_links.product(call, card_id, "agent")
     if old and all(old.get(k) == v for k, v in want.items()):
         return True
     if not allowed():
         return False
+    may_title(card_id, began([row]), True)
     task_links.write_product(call, card_id, "agent", want, old)
     return True
 

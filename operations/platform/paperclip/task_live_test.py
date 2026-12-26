@@ -551,6 +551,19 @@ class LiveTest(unittest.TestCase):
             )
         self.assertEqual(looked["written"], 0)
 
+    def test_a_title_never_goes_back_to_an_older_run(self):
+        board = Board()
+        with task_sync.agent_turn(1, "c1", START + 60, True) as live:  # by the sync
+            self.assertFalse(live)
+        self.go(board, [over()])
+        self.assertEqual((board.products, bool(board.doc)), ([], True))
+        self.go(board, [over(created=START + 60)])
+        self.assertEqual(len(board.products), 1)
+        rows = {"1": [t.NO_CARD, self.now, "c1", START + 90]}  # tried in vain since
+        task_sync.LIVE.write_text(json.dumps(rows))
+        with task_sync.agent_turn(1, "c1", START + 60) as live:
+            self.assertTrue(live)
+
     def test_what_the_agent_does_this_moment_makes_no_revision(self):
         board, lines = Board(), run()["lines"]
         self.go(board, *([run(lines=[*lines, f"💬 {k}"])] for k in range(4)), [])

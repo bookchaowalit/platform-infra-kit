@@ -68,7 +68,10 @@ class Board:
             return []
         if method == "GET":
             self.before_read(self.cards[path.split("/")[-1]])
-            return copy.deepcopy(self.cards[path.split("/")[-1]])
+            row = copy.deepcopy(self.cards[path.split("/")[-1]])
+            if row.get("projectId") and "project" not in row:  # as the server does
+                row["project"] = {"id": row["projectId"], "visibility": "open"}
+            return row
         self.writes.append((method, body))
         if path.endswith("/work-products"):
             return body
@@ -308,6 +311,8 @@ class SyncTest(unittest.TestCase):
             ({}, True),
             ({"visibility": "private"}, False),
             ({"project": {"visibility": "private"}}, False),
+            ({"projectId": "p1", "project": None}, False),
+            ({"projectId": "p1", "project": {"visibility": "open"}}, True),
             ({"hiddenAt": "2026-12-26"}, False),
         ):
             board = Board(card(1, **more))

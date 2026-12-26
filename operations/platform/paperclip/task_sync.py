@@ -68,6 +68,7 @@ KEY_NAME = "PAPERCLIP_SYNC_KEY"
 CARDS = STATE / "live-cards.json"
 LIVE = STATE / "live.json"  # {task number: [what task_live.py wrote, when]}
 NO_CARD = "no card"  # there: it could not be written
+TITLES_MAX = 500  # cards whose newest titled run is kept
 LIVE_OWNS = 900  # seconds: longer than one run here, so what it read before cannot undo what is live
 TASKS_NAME = "EMPIRE_AUTOMATION_TOKEN_CLAUDE_TASK_READER"
 HELD = "empire-held"
@@ -181,11 +182,17 @@ def held_by_us(card, me):
     )
 
 
+def open_itself(card):
+    """Neither private nor hidden, as far as a card in a list says it."""
+    return card.get("visibility") in (None, "open") and not card.get("hiddenAt")
+
+
 def in_sight(card):
-    """Neither private, by itself or by its project, nor hidden in Paperclip: only then what the AI does is told on it."""
-    return not card.get("hiddenAt") and all(
-        (place or {}).get("visibility") in (None, "open")
-        for place in (card, card.get("project"))
+    """The same of a card read by itself, which names its project too. A project that this key may not read is private: only
+    what is open to all gets told what the AI does."""
+    project = card.get("project") or {}
+    return open_itself(card) and (
+        not (project or card.get("projectId")) or project.get("visibility") == "open"
     )
 
 
@@ -502,7 +509,7 @@ def sync(
                 for task, card in rows
                 for old in by_number.get(task["number"], ())
                 if not (free(old, me) and version_of(old) <= task["version"])
-                or not in_sight(old)
+                or not open_itself(old)
                 or old.get("parentId")
                 or old.get("blocks")
             }
@@ -586,18 +593,37 @@ def card_lock():
         yield
 
 
+def may_title(card, began, note):
+    """Under card_lock(): False when the "agent" title of this card is about a newer run than the one that `began` then, by
+    whichever of the two writers. With `note` the run is kept as the one the title is about."""
+    path = LIVE.with_name("titles.json")
+    try:
+        got = {k: float(v) for k, v in json.loads(path.read_text()).items()}
+    except (OSError, ValueError, TypeError, AttributeError):
+        got = {}
+    if 0 < began < got.get(card, 0):
+        return False
+    if note and began > got.get(card, 0):
+        newest = sorted({**got, card: began}.items(), key=lambda row: -row[1])
+        part = path.with_suffix(".tmp")
+        with owner_file(part) as out:
+            json.dump(dict(newest[:TITLES_MAX]), out)
+        os.replace(part, path)
+    return True
+
+
 @contextlib.contextmanager
-def agent_turn(number, card, began=0):
-    """One writer at a time for the "agent" product; True when task_live.py wrote this very card's a moment ago, or about a
-    newer run than the one that `began` then (the Mac's report is away for now)."""
+def agent_turn(number, card, began=0, note=False):
+    """One writer at a time for the "agent" product; True when task_live.py wrote this very card's a moment ago, or when it
+    is about a newer run than the one that `began` then (the Mac's report is away for now)."""
     with card_lock():
         try:
             said, at, its, newest = json.loads(LIVE.read_text())[str(number)]
-            live = said != NO_CARD and its == card
-            live = live and (0 <= time.time() - at < LIVE_OWNS or 0 < began < newest)
+            lease = said != NO_CARD and 0 <= time.time() - at < LIVE_OWNS
+            live = its == card and (lease or 0 < began < newest)
         except (OSError, ValueError, KeyError, TypeError):
             live = False
-        yield live
+        yield live or not may_title(card, began, note)
 
 
 def owner_file(path):
