@@ -74,7 +74,7 @@ class World:
             self.answers.setdefault(body["clientRequestId"], body["body"])
             return {}
         found = self.cards[parts[-1]]
-        found["kvLabels"].update(body["kvLabels"])
+        found["kvLabels"].update(body.get("kvLabels", {}))
         found.update({k: v for k, v in body.items() if k != "kvLabels"})
         return copy.deepcopy(found)
 
@@ -320,6 +320,7 @@ class Commands(unittest.TestCase):
         world.comments.append(("0007", comment("c2", "สั่ง: กำหนด 2027-01-15", 0)))
         world.run()
         self.assertEqual(world.tasks[7]["priority"], 2)
+        self.assertEqual(world.cards["0007"]["priority"], "high")
         self.assertEqual(world.tasks[7]["due_date"], "2027-01-15")
 
     def test_to_the_ai(self):

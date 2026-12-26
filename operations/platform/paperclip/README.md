@@ -160,7 +160,7 @@ them:
 |---|---|
 | `สั่ง: เสร็จ` / `พร้อมทำ` / `กำลังทำ` / `ยกเลิก` | the task's status |
 | `สั่ง: ติด <reason>` | blocked, with the reason in the notes |
-| `สั่ง: ด่วน`, `สั่ง: ความสำคัญ สูง` | priority |
+| `สั่ง: ด่วน`, `สั่ง: ความสำคัญ สูง` | priority, on the card too |
 | `สั่ง: กำหนด 2027-01-15` | due date (`ไม่มี` takes it away) |
 | `สั่ง: โน้ต <text>` | a line in the task's notes |
 | `สั่ง: ให้ AI ทำ owner/repo` | puts the task in the agent queue (`agent:claude`, `repo:`); the queue's own rules still hold |
