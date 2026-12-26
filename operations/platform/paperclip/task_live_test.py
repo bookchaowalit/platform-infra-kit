@@ -336,6 +336,9 @@ class LiveTest(unittest.TestCase):
         self.go(board, [run()], [run(state="unknown")])
         self.assertNotIn("AI working", board.products[0]["title"])
         self.assertEqual(board.doc["latestRevisionId"], "1")
+        self.go(board, [run()])
+        self.cards({"1": ["c1", "u1", 5]}, at=self.now)
+        self.assertEqual(self.wait([run(state="unknown")]), 1)  # also after a restart
 
     def test_another_card_for_the_task_is_tried_at_once(self):
         locked, board = Board(), Board()

@@ -141,8 +141,10 @@ def by_task(runs):
 
 
 def digest(rows, card_id):
-    """What was written, and where: a new card for the same task has none of it yet."""
-    return hashlib.sha256(f"{card_id}\n{text_of(rows)}".encode()).hexdigest()[:16]
+    """What was written, and where: a new card for the same task has none of it yet. With the state: a run that went silent
+    may have the same text, but it has another title."""
+    what = f"{card_id}\n{rows[0].get('state')}\n{text_of(rows)}"
+    return hashlib.sha256(what.encode()).hexdigest()[:16]
 
 
 def load():
@@ -273,9 +275,7 @@ def look(call, me, cards, tasks, seen, signs, now, clock=time.time):
         what.append((cards.get(number) or [""])[0])
         at, before = signs.get(number) or (0, None)
         sign = now - at >= SIGN or what != before or not going(rows[0])
-        # it went silent: no new text, but another title
-        quiet = before is not None and what != before
-        if number not in changed and not (going(rows[0]) and sign or quiet):
+        if number not in changed and not (going(rows[0]) and sign):
             continue
         if number not in cards or missing(seen, number, now, cards, rows):
             continue  # (asked again at each look: the sync names a new card within a minute or two)
