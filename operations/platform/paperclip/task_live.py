@@ -294,6 +294,11 @@ def look(call, me, cards, tasks, seen, signs, now, clock=time.time):
                 done = number not in changed or write_steps(
                     call, card_id, text_of(rows), allowed
                 )
+                if done and number in changed:
+                    # the document shows this run now, whatever becomes of the title
+                    failed[3] = began(rows)
+                    seen[str(number)] = ["", 0, card_id, began(rows)]
+                    save(seen)
                 if done and sign:
                     done = write_sign(call, card_id, rows[0], allowed)
                 if done:

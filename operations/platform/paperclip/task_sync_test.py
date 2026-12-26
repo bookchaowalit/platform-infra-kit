@@ -1,8 +1,12 @@
 """python3 -m unittest task_sync_test   (made-up data only, no network)"""
 
 import copy
+import json
 import re
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 import task_sync as t
 
@@ -135,6 +139,29 @@ class SyncTest(unittest.TestCase):
             keep=kept.append,
         )
         self.assertEqual(kept, [{"1": ["0001", UID % 1, 2, None]}])
+
+    def test_a_task_that_must_stay_out_leaves_the_list_before_anything_else(self):
+        listed = {str(n): [f"000{n}", "u", 1, None] for n in range(1, 5)}
+        with tempfile.TemporaryDirectory() as tmp:
+            cards = Path(tmp) / "live-cards.json"
+            cards.write_text(json.dumps({"at": 1, "words": "w", "cards": listed}))
+            with (
+                mock.patch.object(t, "CARDS", cards),
+                mock.patch.object(t, "LIVE", Path(tmp) / "live.json"),
+                mock.patch.object(t, "check", side_effect=t.SyncError("no")),
+                self.assertRaises(t.SyncError),
+            ):
+                run(
+                    Board(*(card(n) for n in range(1, 5))),
+                    task(1, "done"),
+                    task(2, tags=["client"]),
+                    task(3),
+                    runs=[{"host": "wsl", "task_number": 3, "repo": "o/secret-x"}],
+                    exclude=re.compile("secret-x"),
+                    drop=t.drop_cards,
+                )
+            got = json.loads(cards.read_text())
+        self.assertEqual((got["at"], list(got["cards"])), (1, ["1"]))
 
     def test_every_status_then_a_second_run_writes_nothing(self):
         board = Board(*(card(n) for n in range(1, 6)))

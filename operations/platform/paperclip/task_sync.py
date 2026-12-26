@@ -338,6 +338,7 @@ def sync(
     openbot=None,
     keep=None,
     agent_turn=None,
+    drop=None,
 ):
     counts, changed, skipped = Counter(), [], []
     by_number, titles = {}, set()
@@ -354,6 +355,18 @@ def sync(
             if item.get("outcome") == "found":
                 tasks[item["number"]] = item["task"]
                 waits[item["number"]] = waits_of(item)
+
+    if drop:  # first of all: whatever stops this run, task_live.py writes nothing about these any more
+        by_task = task_links.runs_by_task(runs)
+        drop(
+            {
+                n
+                for n in numbers
+                if n not in tasks
+                or is_private(tasks[n], exclude)
+                or task_links.stays_out(tasks[n], by_task.get(n, []), exclude)
+            }
+        )
 
     def skip(number, reason):
         counts[reason] += 1
@@ -539,6 +552,21 @@ def keep_cards(cards):
         os.replace(part, CARDS)
 
 
+def drop_cards(numbers):
+    """Take these tasks off that list at once. A list that cannot be read lets task_live.py write nothing anyway."""
+    with card_lock():
+        try:
+            got = json.loads(CARDS.read_text())
+            left = {n: row for n, row in got["cards"].items() if int(n) not in numbers}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return
+        if left != got["cards"]:
+            part = CARDS.with_suffix(".tmp")
+            with owner_file(part) as out:
+                json.dump({**got, "cards": left}, out)
+            os.replace(part, CARDS)
+
+
 @contextlib.contextmanager
 def card_lock():
     with owner_file(LIVE.with_name("agent.lock")) as lock:
@@ -627,6 +655,7 @@ def main():
             os.environ.get("PAPERCLIP_SYNC_OPENBOT_URL") or None,
             keep_cards if args.apply else None,
             agent_turn,
+            drop_cards if args.apply else None,
         )
         print(json.dumps(result, ensure_ascii=False))
         if args.apply:

@@ -313,6 +313,24 @@ class LiveTest(unittest.TestCase):
         self.go(board, [over(created=START + 120)])
         self.assertGreater(len(board.writes), writes)
 
+    def test_the_run_in_the_document_is_known_when_the_title_fails(self):
+        for error in (None, SyncError("Paperclip answered 500 to POST")):
+            board = Board()
+            t.SEEN.unlink(missing_ok=True)
+            with (
+                mock.patch.object(
+                    t, "write_sign", return_value=False, side_effect=error
+                ),
+                contextlib.suppress(SyncError),
+            ):
+                self.go(board, [over(created=START + 60)])
+            self.assertEqual(t.load()["1"][3], START + 60)
+            writes = len(board.writes)
+            self.now += t.AGAIN + 1
+            self.cards({"1": ["c1", "u1", 5]}, at=self.now)
+            self.go(board, [over()])
+            self.assertEqual(len(board.writes), writes)
+
     def test_another_card_for_the_task_is_tried_at_once(self):
         locked, board = Board(), Board()
         locked.locked = True
