@@ -674,6 +674,8 @@ def open_link(url):
     try:
         pr.fetch(url, 20_000)
         return "ok", ""
+    except pr.Private:  # it answered, by sending us on to a personal account
+        return "ok", ""
     except urllib.error.HTTPError as e:
         e.close()
         return ("broken" if e.code in (404, 410) else "unknown"), f"ตอบ {e.code}"
@@ -752,7 +754,12 @@ def check_links(everything=False):
 
 def strangers(data):
     """Accounts our pages link to that no profile has: a forgotten account, or two that disagree."""
-    known = {norm(p["url"]) for p in data["profiles"].values() if p.get("url")}
+    known = {
+        norm(u)
+        for p in data["profiles"].values()
+        for u in (p.get("url"), *(p.get("also") or []))
+        if u
+    }
     out = []
     for url, where in shown(data).items():
         at = platform_of(url)
@@ -1179,7 +1186,9 @@ def metrics(data):
         "brands_live": sum(
             b.get("status", "live") == "live" for b in data["brands"].values()
         ),
-        "profiles": len(data["profiles"]),
+        "profiles": sum(
+            p.get("purpose") != "personal" for p in data["profiles"].values()
+        ),
         "profiles_live": len(ours),
         "completeness": share(got, total),
         "looked_at": share(seen, items),

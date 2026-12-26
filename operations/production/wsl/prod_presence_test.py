@@ -1032,6 +1032,26 @@ class Whole(unittest.TestCase):
         opened.assert_not_called()
         self.assertEqual(whole.load()["links"], {})
 
+    def test_a_second_profile_does_not_open_a_personal_page(self):
+        def two(d):
+            one = {"platform": "github", "brand": "ann", "items": {}}
+            one["url"] = "https://github.com/ann"
+            d["profiles"].update(me={**one, "purpose": "personal"}, again=dict(one))
+
+        self.set(two)
+        self.addCleanup(pr.PRIVATE.clear)
+        read = mock.Mock(return_value={})
+        with mock.patch.dict(pr.CHECKS, {"github": read}):
+            done, problems = pr.check(["again"])
+        read.assert_not_called()
+        self.assertNotIn("again", done)
+        self.assertIn("personal", problems[0])
+        with mock.patch.object(pr, "fetch", side_effect=pr.Private):
+            self.assertEqual(whole.open_link("https://a.test")[0], "ok")
+        before = whole.metrics(whole.load())["profiles"]
+        whole.set_purpose("me", "none")
+        self.assertEqual(whole.metrics(whole.load())["profiles"], before + 1)
+
     def test_no_way_leads_to_a_personal_page(self):
         def private(d):
             d["profiles"]["ann-x"].update(
@@ -1066,6 +1086,17 @@ class Whole(unittest.TestCase):
         )
         self.assertEqual(len(whole.strangers(whole.load())), 1)
         whole.set_purpose("ann-x", "artistic")
+        self.assertEqual(whole.strangers(whole.load()), [])
+
+    def test_another_address_of_an_account_is_not_a_stranger(self):
+        def link(d):
+            d["profiles"]["website"]["out"] = ["https://github.com/other"]
+
+        self.set(link)
+        self.assertEqual(len(whole.strangers(whole.load())), 1)
+        self.set(
+            lambda d: d["profiles"]["ann-x"].update(also=["https://github.com/other"])
+        )
         self.assertEqual(whole.strangers(whole.load()), [])
 
     def test_a_check_writes_nothing_an_art_page_is_not_asked(self):
@@ -1227,6 +1258,19 @@ class Whole(unittest.TestCase):
         self.assertEqual([w["id"] for w in film], ["loop"], "not the work by others")
         others = prod_works.works(data, book, made="third-party")
         self.assertEqual([w["id"] for w in others], ["clip"])
+
+    def test_a_place_the_list_lacks_is_shown_when_it_is_used(self):
+        book = self.book()
+        self.assertEqual(prod_works.fields(whole.load(), book)[1]["places"], [])
+        prod_works.set_disciplines("ann-x", "film")
+        film = prod_works.fields(whole.load(), book)[1]["places"]
+        self.assertEqual([(p["platform"], p["state"]) for p in film], [("x", "using")])
+
+    def test_a_credit_never_goes_without_how_it_was_made(self):
+        book = self.book()
+        book["works"][1]["credits"] = {"line_th": "Ann"}
+        loop = prod_works.works(whole.load(), book, made="ai-generated")
+        self.assertEqual(loop[0]["credit"], "Ann · สร้างด้วย AI")
 
     def test_no_works_file_is_said(self):
         self.assertTrue(self.book(disciplines=[])["why"])

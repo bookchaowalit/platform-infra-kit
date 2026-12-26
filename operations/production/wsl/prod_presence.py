@@ -928,6 +928,8 @@ def check(names=()):
         try:
             if not p.get("url"):
                 raise ValueError("it has no url")
+            if norm(p["url"]) in PRIVATE:
+                raise Private("a personal account: not opened")
             return CHECKS[p["platform"]](p), ""
         except (
             OSError,

@@ -109,7 +109,14 @@ def fields(data, book):
         ours = [w for w in mine if w.get("made_by") != "third-party"]
         at = {p.get("profile") for w in ours for p in w.get("publications") or []}
         places = []
-        for key in d.get("platforms") or []:
+        extra = {
+            p["platform"]
+            for n, p in pm.live(data).items()
+            if (n in at or d["id"] in p.get("disciplines", []))
+            and p["platform"] not in pr.SITES
+            and not {n, p["platform"]} & set(d.get("platforms") or [])
+        }
+        for key in [*(d.get("platforms") or []), *sorted(extra)]:
             state, who = channel(data, d["id"], key, at)
             places.append(
                 {"platform": key, "title": place(key), "state": state, "profiles": who}
@@ -145,14 +152,18 @@ def works(data, book, discipline="", collection="", made=""):
             or (w.get("made_by") == "third-party" != made)
         ):
             continue
+        how = MADE.get(w.get("made_by"), "ไม่ได้บอกวิธีทำ")
+        credit = (w.get("credits") or {}).get("line_th", "")
+        if how not in credit:  # a name alone would say it was made by hand
+            credit = f"{credit} · {how}" if credit else how
         out.append(
             {
                 "id": w["id"],
                 "title": w.get("title") or w["id"],
                 "disciplines": [names.get(d, d) for d in mine],
                 "collection": sets.get(w.get("collection"), ""),
-                "made": MADE.get(w.get("made_by"), "ไม่ได้บอกวิธีทำ"),
-                "credit": (w.get("credits") or {}).get("line_th", ""),
+                "made": how,
+                "credit": credit,
                 "stage": STAGE.get(w.get("stage"), str(w.get("stage") or "–")),
                 "shown": [
                     {**p, "known": p.get("profile") in data["profiles"]}
