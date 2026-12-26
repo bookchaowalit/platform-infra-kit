@@ -6,6 +6,9 @@ Commands of `prod-ai presence` (prod_presence.py):
   import <file.json>          brands, profiles, opportunities; adds only, what is there stays as it is
   system <id> product=<brand>|internal   say what a system in the registry is
   own <profile> status=verified|claimed|unverified|not-ours evidence=.. [connection=..] [responsible=..]
+  purpose <profile>[,<profile>] personal|artistic|academic|professional|commercial|none
+                              what an account is for: a personal one is left alone, an art or academic
+                              one is never asked for posts, a full profile or links; none takes it off
   connect <brand>[,<brand>] <part>=have|missing|skip     crm, funnel, revenue, support ...
   links [--all]               open every link our pages show; says which are dead
   graph [<brand>] [--json]    what should link to what, and whether it does
@@ -153,27 +156,7 @@ HOSTS = {
     "hub.docker.com": "dockerhub",
     "gitlab.com": "gitlab",
 }
-SAME_HOST = {
-    "twitter.com": "x.com",
-    "threads.net": "threads.com",
-    "fb.com": "facebook.com",
-    "lin.ee": "line.me",
-}
-
-
-def norm(url):
-    """One spelling of an address: no www., no trailing slash, no query except a Facebook page's id."""
-    u = urllib.parse.urlsplit(url)
-    host = (u.hostname or "").lower()
-    for start in ("www.", "m.", "th."):
-        host = host.removeprefix(start)
-    host = SAME_HOST.get(host, host)
-    page = re.search(r"(?:^|&)id=(\d+)", u.query) if host == "facebook.com" else None
-    return (
-        host
-        + urllib.parse.unquote(u.path).rstrip("/").lower()
-        + (f"?{page[1]}" if page else "")
-    )
+norm = pr.norm
 
 
 def host_of(url):
@@ -240,13 +223,16 @@ def life(data, p):
 
 
 def live(data):
-    """Profiles that count: in use and ours, or not known not to be."""
+    """Profiles that count: in use, ours or not known not to be, and not the owner's private life."""
+    private = pr.private_of(data)  # also of a second profile with the same address
     return {
         n: p
         for n, p in data["profiles"].items()
         if life(data, p) == "live"
+        and not (p.get("url") and pr.is_private(p["url"], private))
         and p.get("own", {}).get("status") != "not-ours"
         and not p.get("duplicate_of")
+        and p.get("purpose") != "personal"
     }
 
 
@@ -281,7 +267,11 @@ def status(data, name, edges=None):
     """One word for a profile, the first that applies."""
     p = data["profiles"][name]
     row = pr.audit(p)
-    if life(data, p) != "live" or ownership(p) == "not-ours":
+    if (
+        life(data, p) != "live"
+        or ownership(p) == "not-ours"
+        or p.get("purpose") == "personal"
+    ):
         return "not-applicable"
     if p.get("duplicate_of"):
         return "duplicate"
@@ -445,6 +435,13 @@ def listed(data, sites, systems, coverage=()):
 
 
 def merge(data, brands, profiles, opportunities=None, renew=False):
+    before = pr.private_of(data)
+    new = merged(data, brands, profiles, opportunities, renew)
+    settle(data, before)
+    return new
+
+
+def merged(data, brands, profiles, opportunities, renew):
     """Adds what is not there. A value somebody set stays; only `sync` renews its own evidence."""
     new = []
     for n, b in brands.items():
@@ -479,6 +476,17 @@ def merge(data, brands, profiles, opportunities=None, renew=False):
                     old["also"] = sorted({*(old.get("also") or []), *v})
                 elif k != "items":
                     old.setdefault(k, v)
+        if (
+            "purpose" in p
+        ):  # what the file says, also when the value kept is another one
+            allowed(n, data["profiles"][n], p["purpose"])
+        fields = p.get("disciplines", [])
+        if not isinstance(fields, list) or not all(isinstance(x, str) for x in fields):
+            fail(f"profile {n}: disciplines is a list of names")
+        if fields:
+            import prod_works
+
+            prod_works.known(fields)
         own = data["profiles"][n].get("own")
         if own is not None:
             if own.get("status") not in OWN or not own.get("evidence"):
@@ -627,6 +635,55 @@ def own(name, words):
     return change("own", work)
 
 
+def allowed(name, p, purpose):
+    if not isinstance(purpose, str) or purpose not in pr.PURPOSES:
+        fail(f"{name}: purpose is one of {', '.join(pr.PURPOSES)}, or none")
+    if purpose in pr.UNSCORED and p["platform"] in pr.SITES:
+        fail(f"{name} is a site of ours, which is judged as a site")
+
+
+def settle(data, before):
+    """After purposes changed: what was found because of a personal account, or in spite of it, is not known."""
+    private = pr.private_of(data)
+    new, gone = private - before, before - private
+
+    def about(url, those):
+        return str(url).startswith("https://") and pr.to_private_in(url, those)
+
+    if gone:  # where a link led to such an account is looked at again
+        data["links"] = {
+            u: x for u, x in data["links"].items() if not about(x.get("to", ""), gone)
+        }
+    for p in data["profiles"].values() if new else ():
+        shows = any(about(u, new) for u in p.get("out", []))
+        # A check may have written the words of the link in place of its address.
+        p["items"] = {
+            k: x
+            for k, x in p.get("items", {}).items()
+            if not about(x.get("note", ""), new)
+            and not (
+                shows and x.get("by") == "check" and (k == "link" or k in pr.LEADS)
+            )
+        }
+
+
+def set_purpose(names, purpose):
+
+    def work(data):
+        before = pr.private_of(data)
+        for n in names.split(","):
+            p = pr.profile_of(data, n)
+            if purpose == "none":
+                p.pop("purpose", None)
+            else:
+                allowed(n, p, purpose)
+                p["purpose"] = purpose
+        settle(data, before)
+        return f"{names}: {purpose}"
+
+    return change("purpose", work)
+
+
 def connect(names, words):
     """names: one brand, or several with commas between them."""
     notes = [w[5:] for w in words if w.startswith("note=")]
@@ -652,11 +709,18 @@ def connect(names, words):
 # ---------- links ----------
 
 
+PRIVATE_END = "ไปที่บัญชีส่วนตัว ไม่ได้เปิดดู"
+
+
 def open_link(url):
-    """ok, broken or unknown, and why. Only an answer that says "not here" makes a link broken."""
+    """ok, broken or unknown, why, and the personal account it led to. Only an answer that says "not here"
+    makes a link broken."""
     try:
+        pr.PRIVATE.update(pr.private_of(load()))  # one may be made personal meanwhile
         pr.fetch(url, 20_000)
         return "ok", ""
+    except pr.Private as e:  # it answered, by sending us on to a personal account
+        return "ok", PRIVATE_END, getattr(e, "url", "")
     except urllib.error.HTTPError as e:
         e.close()
         return ("broken" if e.code in (404, 410) else "unknown"), f"ตอบ {e.code}"
@@ -670,11 +734,15 @@ def open_link(url):
 
 
 def shown(data):
-    """{address: profiles that show it} over the pages that are in use."""
+    """{address: profiles that show it} over the pages that are in use. A personal page is not opened from here."""
+    private = pr.private_of(data)
     out = collections.defaultdict(list)
     for n, p in live(data).items():
+        if p.get("exists") == "no":
+            continue  # a page that is gone shows nothing
         for url in p.get("out", []):
-            out[url].append(n)
+            if not pr.is_private(url, private):
+                out[url].append(n)
     return out
 
 
@@ -690,11 +758,13 @@ def open_in_time(url):
 def save_links(got):
     with hub.locked("presence.lock"):
         data = load()
-        for url, (state, why) in got.items():
+        for url, (state, why, *to) in got.items():
             old = data["links"].get(url, {})
             if state == "unknown" and old.get("state") == "broken":
                 state, why = "broken", old["why"]  # no clear answer now; it was dead
             data["links"][url] = {"state": state, "why": why, "at": pr.now()}
+            if to and to[0]:
+                data["links"][url]["to"] = to[0]
         pr.save(data)
 
 
@@ -708,6 +778,7 @@ def check_links(everything=False):
             return True
         return (now - dt.datetime.fromisoformat(rec["at"])).days >= LINK_DAYS
 
+    pr.keep_private(data)
     there = shown(data)
     todo = [u for u in there if u.startswith("https://") and old(u)]
     if (
@@ -722,8 +793,11 @@ def check_links(everything=False):
             save_links(dict(zip(part, pool.map(open_in_time, part), strict=True)))
     with hub.locked("presence.lock"):
         data = load()
-        data["links"] = {u: v for u, v in data["links"].items() if u in there}
+        # What was found stays while any page names the link, also a paused one.
+        kept = {u for p in data["profiles"].values() for u in p.get("out", [])}
+        data["links"] = {u: v for u, v in data["links"].items() if u in kept}
         pr.save(data)
+    there = shown(data)  # an account may have become personal meanwhile
     return [
         (u, data["links"][u]["why"], there[u])
         for u in sorted(there)
@@ -733,11 +807,21 @@ def check_links(everything=False):
 
 def strangers(data):
     """Accounts our pages link to that no profile has: a forgotten account, or two that disagree."""
-    known = {norm(p["url"]) for p in data["profiles"].values() if p.get("url")}
+    known = {
+        norm(u)
+        for p in data["profiles"].values()
+        for u in (p.get("url"), *(p.get("also") or []))
+        if u
+    }
     out = []
     for url, where in shown(data).items():
         at = platform_of(url)
-        if at and norm(url) not in known and account_like(url):
+        where = [
+            n for n in where if data["profiles"][n].get("purpose") not in pr.UNSCORED
+        ]
+        if data["links"].get(url, {}).get("why") == PRIVATE_END:
+            continue  # it is that personal account, under an older address
+        if where and at and norm(url) not in known and account_like(url):
             same = [
                 n
                 for n, p in live(data).items()
@@ -775,8 +859,13 @@ def goes_to(data, a, b):
     p, url = data["profiles"][a], data["profiles"][b].get("url", "")
     if not url or "out" not in p:
         return "unknown"
-    want, dead = norm(url), False
+    want, dead, private = norm(url), False, pr.private_of(data)
     for x in p["out"]:
+        if (
+            pr.is_private(x, private)
+            or data["links"].get(x, {}).get("why") == PRIVATE_END
+        ):
+            continue
         at = norm(x)
         if at == want or (
             data["profiles"][b]["platform"] in pr.SITES
@@ -810,6 +899,8 @@ def graph(data):
                 continue
             if p.get("exists") == "no" or ownership(p) == "unverified":
                 continue
+            if p.get("purpose") in pr.UNSCORED:
+                continue  # left unlinked on purpose is not a fault
             if site:
                 back = goes_to(data, n, site)
                 if back == "unknown":
@@ -1040,7 +1131,7 @@ def gaps(data):
         row = pr.audit(p)
         for i in row["items"]:
             made = site and i["type"] in MEDIA
-            if i["state"] == "missing":
+            if i["asked"] and i["state"] == "missing":
                 g = (
                     "assets-" + p["brand"]
                     if made and group_of(n).startswith("site-")
@@ -1125,12 +1216,12 @@ def share(part, whole):
 
 
 def metrics(data):
-    ours, edges = live(data), graph(data)
+    ours, edges = pr.accounts(data, live(data)), graph(data)
     got = total = seen = items = 0
     for p in ours.values():
         if p.get("exists") == "no":
             continue
-        for key, (_, _, weight, _) in pr.items_of(p).items():
+        for key, (_, _, weight, _) in pr.asked(p).items():
             state = p.get("items", {}).get(key, {}).get("state", "unknown")
             items += 1
             seen += state != "unknown"
@@ -1142,12 +1233,17 @@ def metrics(data):
     o = list(data["opportunities"].values())
     judged = [x for x in o if opp_score(x) is not None and x["state"] != "new"]
     todo = gaps(data)
+    accounts = pr.accounts(data).values()
+    outside = [p for p in accounts if p["platform"] not in pr.SITES]
     return {
+        "purposes": dict(
+            collections.Counter(p.get("purpose", "") or "none" for p in outside)
+        ),
         "brands": len(data["brands"]),
         "brands_live": sum(
             b.get("status", "live") == "live" for b in data["brands"].values()
         ),
-        "profiles": len(data["profiles"]),
+        "profiles": sum(p.get("purpose") != "personal" for p in accounts),
         "profiles_live": len(ours),
         "completeness": share(got, total),
         "looked_at": share(seen, items),
@@ -1156,7 +1252,9 @@ def metrics(data):
         "links_missing": count["missing"],
         "links_broken": count["broken"],
         "links_unknown": count["unknown"],
-        "dead_links": sum(v["state"] == "broken" for v in data["links"].values()),
+        "dead_links": sum(
+            data["links"].get(u, {}).get("state") == "broken" for u in shown(data)
+        ),
         "verified": share(
             sum(ownership(p) == "verified" for p in ours.values()), len(ours)
         ),
@@ -1256,6 +1354,10 @@ def print_metrics(m):
         f"  ลิงก์: เชื่อม {m['links_ok']}, ขาด {m['links_missing']}, เสีย {m['links_broken']}, ยังไม่รู้ {m['links_unknown']}"
     )
     print(f"  ช่องว่าง {m['gaps']} ข้อ, รอเจ้าของ {m['gaps_for_owner']}")
+    names = {**pr.PURPOSES, "none": "ยังไม่ระบุ"}
+    kinds = [f"{v} {m['purposes'][k]}" for k, v in names.items() if k in m["purposes"]]
+    if kinds:
+        print(f"  บัญชีแยกตามประเภท: {', '.join(kinds)}")
 
 
 COMMANDS = {
@@ -1263,6 +1365,10 @@ COMMANDS = {
     "import": 1,
     "system": 2,
     "own": 2,
+    "purpose": 2,
+    "disciplines": 0,
+    "discipline": 2,
+    "works": 0,
     "connect": 2,
     "links": 0,
     "graph": 0,
@@ -1303,6 +1409,12 @@ def run(cmd, rest, as_json=False, dry=False, everything=False):
         print(f"{rest[0]}: {said}")
     elif cmd == "own":
         print(own(rest[0], rest[1:]))
+    elif cmd == "purpose":
+        print(set_purpose(rest[0], rest[1]))
+    elif cmd in ("disciplines", "discipline", "works"):
+        import prod_works
+
+        prod_works.run(cmd, rest, as_json)
     elif cmd == "connect":
         print(connect(rest[0], rest[1:]))
     elif cmd == "links":

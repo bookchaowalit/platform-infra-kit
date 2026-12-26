@@ -1301,6 +1301,8 @@ def sales_page(q):
 
 
 def presence_score(r):
+    if r["purpose"] in ("personal", "artistic", "academic"):
+        return "ไม่ให้คะแนน"
     text = "ยังไม่ได้ตรวจ" if r["score"] is None else f"{r['score']}%"
     return text + (" <small>ผลเก่าเกิน 90 วัน</small>" if r["stale"] else "")
 
@@ -1309,13 +1311,63 @@ def long(text):
     return f"<div class='long'>{text}</div>"
 
 
-PRESENCE_VIEWS = (("", "ภาพรวม"), ("profiles", "โปรไฟล์"), ("work", "งานที่ต้องทำ"), ("opps", "ช่องทางใหม่"))
+PRESENCE_VIEWS = (("", "ภาพรวม"), ("profiles", "โปรไฟล์"), ("fields", "แขนง"), ("works", "ผลงาน"), ("work", "งานที่ต้องทำ"), ("opps", "ช่องทางใหม่"))
 
 
 def presence_tabs(now):
     return "<p class='inline'>" + "".join(
         f"<a class='btn{'' if k == now else ' quiet'}'{' aria-current=page' if k == now else ''} "
         f"href='/presence{'?v=' + k if k else ''}'>{v}</a>" for k, v in PRESENCE_VIEWS) + "</p>"
+
+
+def pick(view, choices, q):
+    """A row of filters. choices: (name in the address, label, pairs)."""
+    boxes = "".join(f"<label class='inline'>{label} <select name='{name}'>{options([('', 'ทั้งหมด'), *pairs], q.get(name, ''))}"
+                    "</select></label>" for name, label, pairs in choices)
+    clear = f"<a class='btn quiet' href='/presence?v={view}'>ล้าง</a>" if any(q.get(c[0]) for c in choices) else ""
+    return f"<form class='inline'><input type='hidden' name='v' value='{view}'>{boxes}<button>กรอง</button>{clear}</form>"
+
+
+def presence_fields(pm, pw, data):
+    """Each field: where it could be shown, how we stand there, and the works in it. No viewer numbers."""
+    book = pw.load()
+    if book["why"]:
+        return f"<div class='card dim'>{esc(book['why'])}</div>"
+    rows = []
+    for r in pw.fields(data, book):
+        by = {}
+        for p in r["places"]:
+            by.setdefault(p["state"], []).append(p["title"])
+        lines = [f"{label}: {esc(', '.join(by[k]))}" for k, label in pw.CHANNEL.items() if k in by]
+        if r["own_site"]:
+            lines.append("ใช้เว็บของเราเอง")
+        rows.append((esc(r["th"]), long("<br>".join(lines) or "–"),
+                     f"<a href='/presence?v=works&discipline={esc(r['id'])}'>{num(r['works'])}</a>" if r["works"] else "–",
+                     num(r["by_hand"]) if r["by_hand"] else "–"))
+    return ("<p class='dim'>ช่องทางที่ไม่ได้ใช้ไม่นับว่าขาด</p>"
+            + table((("แขนง", False), ("ช่องทาง", False), ("ผลงานของเรา", True), ("ทำเองล้วน", True)), rows, "ยังไม่มีแขนง"))
+
+
+def presence_works(pw, data, q):
+    """The works, by field, set and how they were made; each with its credit and where it is shown."""
+    book = pw.load()
+    if book["why"]:
+        return f"<div class='card dim'>{esc(book['why'])}</div>"
+    rows = pw.works(data, book, q.get("discipline", ""), q.get("collection", ""), q.get("made", ""))
+
+    def shown(w):
+        return long("<br>".join(
+            link(p["url"], p["url"].removeprefix("https://")) + ("" if p["known"] else " <small>บัญชีนี้ไม่อยู่ในทะเบียน</small>")
+            for p in w["shown"]) or "–")
+
+    filters = pick("works", (("discipline", "แขนง", [(d["id"], d["th"]) for d in book["disciplines"]]),
+                             ("collection", "ชุด", [(c["id"], c.get("th") or c["title"]) for c in book["collections"]]),
+                             ("made", "วิธีทำ", list(pw.MADE.items()))), q)
+    return (filters + f"<p class='dim'>{len(rows)} ชิ้น</p>"
+            + table((("ผลงาน", False), ("เครดิต", False), ("แขนงและชุด", False), ("แสดงอยู่ที่", False)),
+                    [(f"{esc(short(w['title'], 120))}<br><small>{esc(w['stage'])}</small>", long(esc(w["credit"] or w["made"])),
+                      long((esc(", ".join(w["disciplines"])) or "–")
+                           + (f"<br><small>ชุด {esc(w['collection'])}</small>" if w["collection"] else "")), shown(w)) for w in rows], "ไม่มีผลงานตามที่เลือก"))
 
 
 def presence_overview(pr, pm, data):
@@ -1388,6 +1440,7 @@ def presence_page(q):
             sys.path.insert(0, PRESENCE_DIR)
         import prod_presence as pr
         import prod_presence_map as pm
+        import prod_works as pw
     except ImportError:
         return page("/presence", "โปรไฟล์", "<div class='note err'>ยังไม่ได้ติดตั้งตัวตรวจโปรไฟล์ พิมพ์ "
                     "<code>prod update</code> ในเทอร์มินัลของ Mac</div>")
@@ -1404,12 +1457,26 @@ def presence_page(q):
         view = q.get("v", "")
         if view == "profiles":
             edges = pm.graph(data)
-            out = [(f"<a href='/presence?p={esc(r['profile'])}'>{esc(r['title'])}</a>", brand(r),
+            fields = [(d["id"], d["th"]) for d in pw.load()["disciplines"]]
+            names = dict(fields)
+            want, field = q.get("purpose", ""), q.get("discipline", "")
+            some = [r for r in rows if want in ("", r["purpose"] or "none") and (not field or field in r["disciplines"])]
+            choices = [("purpose", "ประเภท", [*pr.PURPOSES.items(), ("none", "ยังไม่ระบุ")])]
+            if fields:
+                choices.append(("discipline", "แขนง", fields))
+            out = [(f"<a href='/presence?p={esc(r['profile'])}'>{esc(r['title'])}</a>"
+                    + (f"<br><small>{esc(', '.join(names.get(d, d) for d in r['disciplines']))}</small>" if r["disciplines"] else ""), brand(r),
+                    esc(pr.PURPOSES.get(r["purpose"], "–")),
                     pm.STATUS[pm.status(data, r["profile"], edges)], presence_score(r), f"{r['seen']}/{r['of']}",
-                    long(esc(pr.labels(r, r["missing"])) or "–")) for r in rows]
-            body = ("<p class='dim'>คะแนนคิดเฉพาะรายการที่ตรวจแล้ว รายการที่ยังไม่ได้ดูไม่ถือว่าขาด</p>"
-                    + table((("โปรไฟล์", False), ("แบรนด์", False), ("สถานะ", False), ("คะแนน", True),
-                             ("ตรวจแล้ว", True), ("สิ่งที่ขาด", False)), out, "ยังไม่มีโปรไฟล์ในทะเบียน"))
+                    long(esc(pr.labels(r, r["missing"])) or "–")) for r in some]
+            body = (pick("profiles", choices, q) + "<p class='dim'>คะแนนคิดเฉพาะรายการที่ตรวจแล้ว รายการที่ยังไม่ได้ดูไม่ถือว่าขาด</p>"
+                    + table((("โปรไฟล์", False), ("แบรนด์", False), ("ประเภท", False), ("สถานะ", False), ("คะแนน", True),
+                             ("ตรวจแล้ว", True), ("สิ่งที่ขาด", False)), out,
+                            "ไม่มีโปรไฟล์ตามที่เลือก" if rows else "ยังไม่มีโปรไฟล์ในทะเบียน"))
+        elif view == "fields":
+            body = presence_fields(pm, pw, data)
+        elif view == "works":
+            body = presence_works(pw, data, q)
         elif view == "work":
             def lines(words):
                 return long("<br>".join(esc(short(w, 120)) for w in words[:12])
@@ -1428,7 +1495,7 @@ def presence_page(q):
             view, body = "", presence_overview(pr, pm, data)
         return page("/presence", "โปรไฟล์", presence_tabs(view) + body)
     states = {"have": "มีแล้ว", "missing": "<b>ขาด</b>", "skip": "ไม่ใช้", "unknown": "ยังไม่ได้ตรวจ"}
-    items = [(esc(i["label"]), states[i["state"]], long(esc(short(i["note"], 200)) or "–"), esc(i["at"][:10]) or "–")
+    items = [(esc(i["label"]), states[i["state"]] if i["asked"] else "ไม่ตรวจกับบัญชีประเภทนี้", long(esc(short(i["note"], 200)) or "–"), esc(i["at"][:10]) or "–")
              for i in one["items"]]
     p = data["profiles"][one["profile"]]
     own = p.get("own", {})

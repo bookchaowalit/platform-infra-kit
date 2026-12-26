@@ -11,7 +11,9 @@
                   [from=<asset>] [title=..]
   prod-ai presence asset approve <asset> [visibility=public] | list [--json]
   prod-ai presence platforms                     the items each platform is checked for
-  prod-ai presence sync|own|connect|links|graph|map|opps|gaps|task|metrics|watch ...
+  prod-ai presence disciplines|discipline|works  the fields we make things in, the places for each, and our
+                                                 works with their credit (prod_works.py explains each)
+  prod-ai presence sync|own|purpose|connect|links|graph|map|opps|gaps|task|metrics|watch ...
                                                  whose it is, what links to what, places not used yet,
                                                  the work to do (prod_presence_map.py explains each)
 
@@ -37,6 +39,7 @@ import ipaddress
 import json
 import os
 import pathlib
+import posixpath
 import re
 import shlex
 import socket
@@ -51,6 +54,17 @@ STATES = ("have", "missing", "skip", "unknown")
 MARK = {"have": "✓", "missing": "✗", "skip": "–", "unknown": "?"}
 VISIBILITY = ("public", "internal", "private", "restricted")
 STALE_DAYS = 90
+# What an account is for decides what may be called missing on it. An account without a purpose is
+# judged by every item of its platform, as before there were purposes.
+PURPOSES = {
+    "personal": "ส่วนตัว",
+    "artistic": "ศิลปะ",
+    "academic": "วิชาการ",
+    "professional": "อาชีพ",
+    "commercial": "การค้า",
+}
+# Kept for the owner's own life or work: nothing on them is a target to reach.
+UNSCORED = ("personal", "artistic", "academic")
 NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,59}$")
 REPOS = pathlib.Path(
     os.environ.get(
@@ -255,6 +269,33 @@ PLATFORMS = {
     "dockerhub": ("Docker Hub", WORK),
     "gitlab": ("GitLab", WORK),
     "npm": ("npm", WORK),
+    # Where art, books, music, games and research are shown (the fields: prod_works.py).
+    "behance": ("Behance", WORK),
+    "dribbble": ("Dribbble", WORK),
+    "artstation": ("ArtStation", WORK),
+    "cara": ("Cara", WORK),
+    "webtoon": ("WEBTOON", WORK),
+    "pixiv": ("Pixiv", WORK),
+    "tapas": ("Tapas", WORK),
+    "flickr": ("Flickr", WORK),
+    "500px": ("500px", WORK),
+    "vimeo": ("Vimeo", WORK),
+    "bandcamp": ("Bandcamp", WORK),
+    "soundcloud": ("SoundCloud", WORK),
+    "apple-music": ("Apple Music", WORK),
+    "readawrite": ("ReadAWrite", WORK),
+    "dek-d": ("Dek-D", WORK),
+    "substack": ("Substack", WORK),
+    "world-anvil": ("World Anvil", WORK),
+    "figma-community": ("Figma Community", WORK),
+    "sketchfab": ("Sketchfab", WORK),
+    "itch": ("itch.io", WORK),
+    "steam": ("Steam", WORK),
+    "openprocessing": ("OpenProcessing", WORK),
+    "orcid": ("ORCID", WORK),
+    "researchgate": ("ResearchGate", WORK),
+    "google-scholar": ("Google Scholar", WORK),
+    "kaggle": ("Kaggle", WORK),
     "etsy": ("Etsy", SHOP),
     "shop": ("ร้านค้าออนไลน์", SHOP),
     "github-org": (
@@ -292,6 +333,10 @@ def load():
 
 
 def save(data):
+    if both := half_private(data):
+        fail(
+            f"{', '.join(both)}: at the address of a personal account; give them all the same purpose at once"
+        )
     hub.save_projects(data, path())
 
 
@@ -328,6 +373,16 @@ def items_of(p):
     return PLATFORMS[p["platform"]][1]
 
 
+def asked(p):
+    """The items this account is judged by: none on a personal or art account, and only an account that
+    sells is asked to post often."""
+    purpose = p.get("purpose", "")
+    if purpose in UNSCORED:
+        return {}
+    skip = ("recent_post",) if purpose == "professional" else ()
+    return {k: v for k, v in items_of(p).items() if k not in skip}
+
+
 # ---------- score ----------
 
 
@@ -336,6 +391,7 @@ def audit(p, today=None):
     today = today or dt.datetime.now().astimezone()
     got = total = seen = 0
     items, missing, unknown, dates = [], [], [], []
+    judged = asked(p)
     for key, (label, kind, weight, size) in items_of(p).items():
         rec = p.get("items", {}).get(key, {})
         state = rec.get("state", "unknown")
@@ -344,13 +400,17 @@ def audit(p, today=None):
                 "item": key,
                 "label": label,
                 "type": kind,
-                "state": state,
+                "state": state if key in judged else "not-asked",
                 "size": size,
-                "note": rec.get("note", ""),
-                "at": rec.get("at", ""),
-                "by": rec.get("by", ""),
+                **{
+                    k: rec.get(k, "") if key in judged else ""
+                    for k in ("note", "at", "by")
+                },
+                "asked": key in judged,
             }
         )
+        if key not in judged:
+            continue
         if state == "unknown":
             unknown.append(key)
             continue
@@ -370,11 +430,13 @@ def audit(p, today=None):
     return {
         "platform": p["platform"],
         "brand": p["brand"],
+        "purpose": p.get("purpose", ""),
+        "disciplines": p.get("disciplines", []),
         "url": p.get("url", ""),
         "title": p.get("title") or PLATFORMS[p["platform"]][0],
         "score": round(100 * got / total) if total else None,
         "seen": seen,
-        "of": len(items),
+        "of": len(judged),
         "missing": missing,
         "unknown": unknown,
         "oldest": oldest,
@@ -453,9 +515,115 @@ class Head(html.parser.HTMLParser):
         return len(" ".join(self.text)) < 200
 
 
+SAME_HOST = {
+    "twitter.com": "x.com",
+    "threads.net": "threads.com",
+    "fb.com": "facebook.com",
+    "lin.ee": "line.me",
+}
+
+
+def norm(url):
+    """One spelling of an address: no www., no trailing slash, no query except the part that names a
+    Facebook page or a Google Scholar profile."""
+    u = urllib.parse.urlsplit(url)
+    host = urllib.parse.unquote(u.hostname or "").lower().rstrip(".")
+    for start in ("www.", "m.", "th."):
+        host = host.removeprefix(start)
+    host = SAME_HOST.get(host, host)
+    who = {"facebook.com": "id", "scholar.google.com": "user"}.get(host)
+    page = urllib.parse.parse_qs(u.query).get(who, [""])[0] if who else ""
+    return (
+        host
+        + posixpath.normpath("/" + urllib.parse.unquote(u.path).lstrip("/"))
+        .rstrip("/")
+        .lower()
+        + (f"?{page}" if page else "")
+    )
+
+
+class Private(OSError):
+    """The address is a personal account of ours. An OSError: what is there stays not known."""
+
+
+PRIVATE = (
+    set()
+)  # set before pages are read, so no link and no redirect opens one of these
+
+
+def private_of(data):
+    """The addresses of the personal accounts, their other addresses included."""
+    return {
+        norm(u)
+        for p in data["profiles"].values()
+        if p.get("purpose") == "personal"
+        for u in (p.get("url"), *(p.get("also") or []))
+        if u
+    }
+
+
+def is_private(url, private):
+    """A personal account or a page of it, as the videos of a channel or an album of a site."""
+    at = norm(url)
+    return at in private or any(at.startswith(p + "/") for p in private)
+
+
+def half_private(data):
+    """Two profiles at one personal address, but only one says so: the other would still be judged."""
+    private = private_of(data)
+    return sorted(
+        n
+        for n, p in data["profiles"].items()
+        if p.get("purpose") != "personal"
+        and any(
+            is_private(u, private) for u in (p.get("url"), *(p.get("also") or [])) if u
+        )
+    )
+
+
+def accounts(data, among=None):
+    """The profiles (only those in `among`), one for each account: records that share an address, also
+    another one, are one account."""
+    groups = []  # (addresses, names); a record that knows two of them joins them
+    for n, p in data["profiles"].items():
+        at = {norm(u) for u in (p.get("url"), *(p.get("also") or [])) if u}
+        same = [g for g in groups if g[0] & at]
+        groups = [g for g in groups if g not in same]
+        groups.append(
+            (at.union(*(g[0] for g in same)), [x for g in same for x in g[1]] + [n])
+        )
+    among = data["profiles"] if among is None else among
+    kept = [[n for n in names if n in among] for _, names in groups]
+    return {names[0]: data["profiles"][names[0]] for names in kept if names}
+
+
+def keep_private(data):
+    PRIVATE.clear()
+    PRIVATE.update(private_of(data))
+
+
+def to_private(at, href):
+    try:
+        return is_private(urllib.parse.urljoin(at, href or ""), PRIVATE)
+    except ValueError:
+        return False
+
+
+def to_private_in(url, private):
+    try:
+        return is_private(url, private)
+    except ValueError:
+        return False
+
+
 def outside(url):
     if urllib.parse.urlsplit(url).scheme != "https":
         raise ValueError("not an https address")
+    PRIVATE.update(private_of(load()))  # one may be made personal during the check
+    if is_private(url, PRIVATE):
+        stop = Private("a personal account: not opened")
+        stop.url = url
+        raise stop
     return url
 
 
@@ -591,7 +759,10 @@ def site_leads(items, page, html_text, at):
         if item not in items:
             continue
         hits = [
-            x for x in page.links if re.search(words, f"{x[0]} {x[1]}", re.IGNORECASE)
+            x
+            for x in page.links
+            if re.search(words, f"{x[0]} {x[1]}", re.IGNORECASE)
+            and not to_private(at, x[0])  # a personal account speaks for no site
         ]
         out[item] = no
         for href, text in hits[:4]:
@@ -666,6 +837,8 @@ def check_site(p):
     for more in p.get("pages", []):  # pages that list our other sites
         try:
             _, body, where = fetch(urllib.parse.urljoin(at, more))
+        except Private:
+            continue  # left out on purpose; the list of the others is still whole
         except (OSError, ValueError, http.client.HTTPException) as e:
             if getattr(e, "code", 0) not in (404, 410):
                 whole = False
@@ -725,7 +898,7 @@ LINKS = "links"  # not an item: the addresses a page shows, for prod_presence_ma
 
 
 def check_github(p):
-    user = urllib.parse.urlsplit(p["url"]).path.strip("/")
+    user = norm(p["url"]).removeprefix("github.com/")  # another host keeps its dots
     if not re.fullmatch(r"[A-Za-z0-9-]{1,39}", user):
         raise ValueError("url: a user's page, https://github.com/<user>")
     r = subprocess.run(
@@ -739,6 +912,9 @@ def check_github(p):
     u = (json.loads(r.stdout or "{}").get("data") or {}).get("user")
     if not u:
         raise ValueError("gh could not read the profile")
+    site = u["websiteUrl"]
+    if to_private(p["url"], site):  # no way to our work
+        site = ""
     repo = u["repository"] or {}
     size = (repo.get("object") or {}).get("byteSize") or 0
     if repo.get("isPrivate"):  # GitHub does not show it on the profile
@@ -755,7 +931,7 @@ def check_github(p):
             dict.fromkeys(([u["websiteUrl"]] if u["websiteUrl"] else []) + shown)
         ),
         "bio": ("have", u["bio"][:160]) if u["bio"] else ("missing", ""),
-        "link": ("have", u["websiteUrl"]) if u["websiteUrl"] else ("missing", ""),
+        "link": ("have", site) if site else ("missing", ""),
         "readme": ("have", f"{size} bytes") if size else ("missing", ""),
         "pinned": ("have", f"{pins} โปรเจกต์")
         if pins
@@ -764,7 +940,7 @@ def check_github(p):
 
 
 def check_org(p):
-    name = urllib.parse.urlsplit(p["url"]).path.strip("/")
+    name = norm(p["url"]).removeprefix("github.com/")
     if not re.fullmatch(r"[A-Za-z0-9-]{1,39}", name):
         raise ValueError("url: an organization's page, https://github.com/<name>")
     r = subprocess.run(
@@ -777,11 +953,12 @@ def check_org(p):
     if r.returncode:
         raise ValueError("gh could not read the organization")
     o = json.loads(r.stdout)
+    site = "" if to_private(p["url"], o.get("blog")) else o.get("blog")
     return {
         "bio": ("have", o["description"][:160])
         if o.get("description")
         else ("missing", ""),
-        "link": ("have", o["blog"]) if o.get("blog") else ("missing", ""),
+        "link": ("have", site) if site else ("missing", ""),
         "work": ("have", f"{o['public_repos']} repo")
         if o.get("public_repos")
         else ("missing", ""),
@@ -800,9 +977,12 @@ CHECKS = {
 def check(names=()):
     """Reads each page first, then writes: a slow page never holds the records."""
     data = load()
+    keep_private(data)
     for n in names:
         if profile_of(data, n)["platform"] not in CHECKS:
             fail(f"{n}: its page needs a sign-in or a look; use presence mark")
+        if data["profiles"][n].get("purpose") == "personal":
+            fail(f"{n} is a personal account: its page is not read")
     todo = {
         n: p
         for n, p in data["profiles"].items()
@@ -811,6 +991,7 @@ def check(names=()):
             if names
             else p["platform"] in CHECKS
             and p.get("url")
+            and p.get("purpose") != "personal"
             and p.get("life", data["brands"].get(p["brand"], {}).get("status", "live"))
             == "live"
         )
@@ -821,6 +1002,9 @@ def check(names=()):
         try:
             if not p.get("url"):
                 raise ValueError("it has no url")
+            PRIVATE.update(private_of(load()))  # one may be made personal meanwhile
+            if is_private(p["url"], PRIVATE):
+                raise Private("a personal account: not opened")
             return CHECKS[p["platform"]](p), ""
         except (
             OSError,
@@ -842,7 +1026,8 @@ def check(names=()):
         data = load()
         for n, (url, got) in found.items():
             p = data["profiles"].get(n)
-            if not p or p.get("url") != url:  # changed meanwhile
+            if not p or p.get("url") != url or is_private(url, private_of(data)):
+                # changed, or made personal, meanwhile
                 continue
             links = got.pop(LINKS, ())
             if links == ():
@@ -853,7 +1038,10 @@ def check(names=()):
                 )
             else:
                 p["out"] = [x for x in links if is_address(x)]
+            wanted = asked(p)
             for item, result in got.items():
+                if item in items_of(p) and item not in wanted:
+                    continue  # not judged on an account of this purpose
                 if result is None:
                     problems.append(f"{n}: {item} could not be read, left as it was")
                     continue
@@ -1227,6 +1415,9 @@ def print_audit(rows):
     if not rows:
         print("no profiles yet: presence brand <name>, then presence add <profile> ...")
     for r in rows:
+        if r["purpose"] in UNSCORED:
+            print(f"{r['profile']}  {PURPOSES[r['purpose']]}: ไม่ให้คะแนน")
+            continue
         score = "ยังไม่ได้ตรวจ" if r["score"] is None else f"{r['score']}%"
         old = "  ผลเก่าเกิน 90 วัน" if r["stale"] else ""
         print(f"{r['profile']}  {score}  (ตรวจแล้ว {r['seen']}/{r['of']}){old}")
@@ -1295,7 +1486,7 @@ def cli(argv):
         print_audit([{"profile": rest[0], **r}])
         for i in r["items"]:
             print(
-                f"  {MARK[i['state']]} {i['item']:<15} {i['label']}{'  ' + i['note'] if i['note'] else ''}"
+                f"  {MARK[i['state'] if i['asked'] else 'skip']} {i['item']:<15} {i['label']}{'  ' + i['note'] if i['note'] else ''}"
             )
     elif a.cmd == "brand":
         change_brand(rest[0], rest[1:])
