@@ -141,7 +141,7 @@ class SyncTest(unittest.TestCase):
         self.assertEqual(kept, [{"1": ["0001", UID % 1, 2, None]}])
 
     def test_a_task_that_must_stay_out_leaves_the_list_before_anything_else(self):
-        listed = {str(n): [f"000{n}", "u", 1, None] for n in range(1, 5)}
+        listed = {str(n): [f"000{n}", "u", 1, None] for n in range(1, 6)}
         with tempfile.TemporaryDirectory() as tmp:
             cards = Path(tmp) / "live-cards.json"
             cards.write_text(json.dumps({"at": 1, "words": "w", "cards": listed}))
@@ -152,8 +152,9 @@ class SyncTest(unittest.TestCase):
                 self.assertRaises(t.SyncError),
             ):
                 run(
-                    Board(*(card(n) for n in range(1, 5))),
+                    Board(*(card(n) for n in range(1, 6))),
                     task(1, "done"),
+                    task(5, archived_at="2026-01-01"),
                     task(2, tags=["client"]),
                     task(3),
                     runs=[{"host": "wsl", "task_number": 3, "repo": "o/secret-x"}],

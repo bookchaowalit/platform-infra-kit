@@ -67,7 +67,8 @@ def same_settings():
 
 
 def read_runs(run=subprocess.run):
-    """The runs with their steps, newest first; None when they cannot be read (or the hub is older than its steps)."""
+    """The runs with their steps, newest first; None when they cannot be read, when a newer one may be missing (the Mac's
+    report is damaged), or when the hub is older than its steps."""
     asked = [
         "python3",
         str(task_links.RECORDS),
@@ -77,7 +78,8 @@ def read_runs(run=subprocess.run):
     ]
     try:
         got = run(asked, capture_output=True, text=True, timeout=60)
-        rows = json.loads(got.stdout)["runs"]
+        said = json.loads(got.stdout)
+        rows = said["runs"] if said["whole"] is True else None
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
         return None
     return rows if isinstance(rows, list) else None
@@ -268,6 +270,7 @@ def look(call, me, cards, tasks, seen, signs, now, clock=time.time):
     for number, rows in tasks.items():
         # the title: at once when it says something new, else once a minute for the last sign
         what = [rows[0].get(k) for k in ("run_id", "state", "headline")]
+        what.append((cards.get(number) or [""])[0])
         at, before = signs.get(number) or (0, None)
         sign = now - at >= SIGN or what != before or not going(rows[0])
         if number not in changed and not (going(rows[0]) and sign):

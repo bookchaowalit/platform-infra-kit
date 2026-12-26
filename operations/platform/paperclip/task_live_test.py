@@ -464,6 +464,11 @@ class LiveTest(unittest.TestCase):
     def test_records_that_cannot_be_read_write_nothing(self):
         fake = mock.Mock(return_value=mock.Mock(stdout="usage: ..."))
         self.assertIsNone(t.read_runs(fake))
+        for whole, got in ((True, []), (False, None)):
+            fake.return_value.stdout = json.dumps({"whole": whole, "runs": []})
+            self.assertEqual(t.read_runs(fake), got)
+        fake.return_value.stdout = json.dumps({"runs": []})  # an older hub
+        self.assertIsNone(t.read_runs(fake))
         board = Board()
         self.go(board, None)
         self.assertEqual(board.writes, [])

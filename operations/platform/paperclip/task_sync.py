@@ -363,6 +363,7 @@ def sync(
                 n
                 for n in numbers
                 if n not in tasks
+                or tasks[n].get("archived_at")
                 or is_private(tasks[n], exclude)
                 or task_links.stays_out(tasks[n], by_task.get(n, []), exclude)
             }
