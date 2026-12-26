@@ -244,7 +244,13 @@ class LiveTest(unittest.TestCase):
         self.assertEqual(
             t.wait(lambda: [over()], self.sleep, lambda: self.now), t.RELOAD
         )
-        self.assertEqual(list(t.load()), ["1"])
+        self.assertEqual(
+            [(n, v[1] > 0) for n, v in t.load().items()], [("1", True), ("2", False)]
+        )
+        self.assertFalse(t.release(t.load(), {1: []}, self.now))  # said once
+        old = {"2": ["", 0, "c1", self.now - 3 * 86400]}
+        self.assertTrue(t.release(old, {}, self.now))
+        self.assertEqual(old, {})
 
     def test_new_settings_stop_the_writing_at_once(self):
         board = Board()
@@ -301,7 +307,7 @@ class LiveTest(unittest.TestCase):
         newer = {**over(created=START + 60), "headline": "รอบบน Mac"}
         self.go(board, [newer, over()])
         writes = len(board.writes)
-        self.go(board, [over()])  # the Mac's report is not there for now
+        self.go(board, [], [over()])  # the Mac's report is not there for now
         self.assertEqual(len(board.writes), writes)
         self.assertIn("รอบบน Mac", board.doc["body"])
         self.go(board, [over(created=START + 120)])

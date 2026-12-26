@@ -17,6 +17,7 @@ settings() { # the same settings by hand as from the timer
     return 0
   fi
   unset PAPERCLIP_SYNC_EXCLUDE # a pattern taken out of the file is gone
+  [[ "${1:-}" != --live ]] || unset PAPERCLIP_LIVE_PORT # that shell goes on for days
   set -a
   # shellcheck source=/dev/null
   . "$conf"

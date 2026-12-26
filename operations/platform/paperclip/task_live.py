@@ -310,9 +310,24 @@ def look(call, me, cards, tasks, seen, signs, now, clock=time.time):
             wrote.append(number)
         if done and sign:
             signs[number] = (now, what)
-    for number in [n for n in seen if int(n) not in tasks]:
-        del seen[number]
+    release(seen, tasks, now)
     return wrote
+
+
+def release(seen, tasks, now):
+    """A task that is shown no more: the sync writes its title again, and only when its newest run began stays known (the Mac's
+    report may be away for a moment). True when something changed."""
+    changed = False
+    for number in [n for n in seen if int(n) not in tasks]:
+        _, at, card, created = seen[number]
+        if now - created > 2 * HOURS * 3600:
+            del seen[number]
+        elif at:
+            seen[number] = ["", 0, card, created]
+        else:
+            continue
+        changed = True
+    return changed
 
 
 def wait(reader=read_runs, sleep=time.sleep, clock=time.time):
@@ -321,10 +336,7 @@ def wait(reader=read_runs, sleep=time.sleep, clock=time.time):
         runs, seen = reader(), load()
         tasks = by_task(runs)
         cards = cards_of(now, tasks)
-        if runs is not None and (gone := [n for n in seen if int(n) not in tasks]):
-            # shown no more: the sync writes its title again
-            for number in gone:
-                del seen[number]
+        if runs is not None and release(seen, tasks, now):
             save(seen)
         tasks = {n: rows for n, rows in tasks.items() if n in cards}
         if due(tasks, seen, now, cards) or active(tasks, seen, now, cards):
