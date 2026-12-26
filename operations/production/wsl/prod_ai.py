@@ -31,7 +31,7 @@
                                   (prod_reframe.py; ASPECT=9:16)
   prod-ai thumb   <input> <out>   YouTube thumbnails (1280x720) from the best
                                   frames, with a big title and the brand logo
-                                  (prod_thumb.py; TITLE, COUNT=3, AT, SIDE)
+                                  (prod_thumb.py; TITLE, COUNT=3, AT, STYLE, SIDE)
   prod-ai captions <input> <out>  animated captions burned in, each word lit
                                   up as it is spoken (prod_captions.py; STYLE,
                                   POS, COLOR, SIZE, MAXCHARS, WORDS)
@@ -208,7 +208,7 @@
                                   .pdf and a picture a slide, in the brand look
                                   (prod_slides.py; ASPECT, THEME, ACCENT, NUMBERS)
   prod-ai mograph <input> <out>   motion graphics from mograph.txt (title, words, number,
-                                  price, lower third, button, logo), on a gradient or over
+                                  price, lower third, button, logo), on flat colours or over
                                   each pushed picture or video (prod_mograph.py; ASPECT, BG,
                                   ACCENT, INK, DIM, FPS, ALPHA, TITLE, PRICE, CTA)
   prod-ai uipop   <input> <out>   phone-screen pop-ups over video (notification, AirDrop
