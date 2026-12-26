@@ -351,8 +351,10 @@ def stays_out(task, runs, exclude):
 
 
 def named(exclude, values):
-    """Does one of the values, each as it is (^ and $ mean its own ends), have a word that stays out?"""
-    return any(exclude.search(str(v)) for v in values if v is not None)
+    """Does one of the values, each as it is (^ and $ mean its own ends), or all of them together, match what stays out?"""
+    values = [str(v) for v in values if v is not None]
+    together = json.dumps(values, ensure_ascii=False)
+    return any(exclude.search(v) for v in (*values, together))
 
 
 def product(call, card, kind):

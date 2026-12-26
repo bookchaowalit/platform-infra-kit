@@ -39,6 +39,7 @@ from task_sync import (
     owner_file,
     paperclip,
     version_of,
+    words_mark,
 )
 
 DOCUMENT, TITLE = "empire-progress", "ความคืบหน้าของ AI (สด)"
@@ -172,7 +173,7 @@ def cards_of(now):
     """{task number: (card id, task id, version)} as the last sync left them: it knows the tasks, so it says which cards are safe."""
     try:
         got = json.loads(CARDS.read_text())
-        if not 0 <= now - got["at"] < CARDS_AGE:
+        if not 0 <= now - got["at"] < CARDS_AGE or got["words"] != words_mark():
             return {}
         return {int(n): (c, uuid, int(v)) for n, (c, uuid, v) in got["cards"].items()}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -198,10 +199,13 @@ def ours(call, me, card_id, uuid, version, number):
 
 def write_steps(call, card_id, text, allowed):
     """Put the text into the document, unless it is there already. False when the document or the card is somebody else's."""
-    docs = call("GET", f"/issues/{card_id}/documents")
-    old = None
-    if any(d.get("key") == DOCUMENT for d in docs):
+    try:  # (the list would bring the text of every document of the card)
         old = call("GET", f"/issues/{card_id}/documents/{DOCUMENT}")
+    except SyncError as error:
+        if "answered 404 " not in str(error):
+            raise
+        old = None  # not made yet; `allowed` finds out whether the card is there
+    if old:
         if old.get("title") != TITLE:
             return False
         if old.get("body") == text:

@@ -31,6 +31,7 @@ New tasks get a card only when PAPERCLIP_SYNC_EXCLUDE is set: a pattern of words
 import argparse
 import contextlib
 import fcntl
+import hashlib
 import http.client
 import json
 import os
@@ -516,11 +517,17 @@ def sync(
     }
 
 
+def words_mark():
+    """Which words stayed out when the list was made: with others it says nothing."""
+    pattern = os.environ.get("PAPERCLIP_SYNC_EXCLUDE") or ""
+    return hashlib.sha256(pattern.encode()).hexdigest()[:16]
+
+
 def keep_cards(cards):
     """{task number: [card id, task id, version]} of the cards that passed every rule here, for task_live.py."""
     part = CARDS.with_suffix(".tmp")
     with owner_file(part) as out:
-        json.dump({"at": time.time(), "cards": cards}, out)
+        json.dump({"at": time.time(), "words": words_mark(), "cards": cards}, out)
     with card_lock():  # a card that is being written now was still on the list
         os.replace(part, CARDS)
 

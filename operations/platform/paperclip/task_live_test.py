@@ -5,6 +5,7 @@ import fcntl
 import io
 import json
 import os
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -84,6 +85,8 @@ class Board:
                 "key": parts[3],
                 "latestRevisionId": str(int(base or 0) + 1),
             }
+        if len(parts) == 4 and not self.doc:
+            raise SyncError("Paperclip answered 404 to GET")
         if len(parts) == 4:
             return self.doc
         return [{"key": self.doc["key"]}] if self.doc else []
@@ -109,7 +112,8 @@ class LiveTest(unittest.TestCase):
         self.cards({"1": ["c1", "u1", 5]}, at=1000.0)
 
     def cards(self, cards, at):
-        t.CARDS.write_text(json.dumps({"at": at, "cards": cards}))
+        listed = {"at": at, "words": t.words_mark(), "cards": cards}
+        t.CARDS.write_text(json.dumps(listed))
 
     def sleep(self, seconds):
         self.now += seconds
@@ -213,6 +217,15 @@ class LiveTest(unittest.TestCase):
                 )
         self.assertEqual(board.writes, [])
 
+    def test_a_list_made_with_other_words_names_no_card(self):
+        board = Board()
+        with mock.patch.dict(os.environ, {"PAPERCLIP_SYNC_EXCLUDE": "one more"}):
+            self.go(board, [over()])
+        self.assertEqual(board.writes, [])
+        both = re.compile("(?=.*project-x)(?=.*internal)")
+        self.assertTrue(task_links.named(both, ["project-x", None, "internal"]))
+        self.assertFalse(task_links.named(both, ["project-x"]))
+
     def test_another_card_for_the_task_is_tried_at_once(self):
         locked, board = Board(), Board()
         locked.locked = True
@@ -272,7 +285,7 @@ class LiveTest(unittest.TestCase):
         board = Board()
 
         def private(method, path, body=None):
-            if path.endswith("/documents"):
+            if method == "GET" and path.endswith(t.DOCUMENT):
                 self.cards({}, at=self.now)
             return board(method, path, body)
 
@@ -299,7 +312,7 @@ class LiveTest(unittest.TestCase):
         board = Board()
 
         def refreshed(method, path, body=None):
-            if path.endswith("/documents"):
+            if method == "GET" and path.endswith(t.DOCUMENT):
                 self.now += 1
                 self.cards({"1": ["c1", "u1", 6]}, at=self.now)
             return board(method, path, body)
