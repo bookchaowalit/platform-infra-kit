@@ -4072,8 +4072,8 @@ prod presence watch                      # what prod-presence.timer runs every m
 
 - An account is never called ours because its name matches. `verified`: signed in, or on our own domain;
   `claimed`: only our side says so; `unverified`: nothing shown yet. Each needs its evidence.
-- What an account is for decides what may be missing on it. `personal`: left alone, its page is not read and it
-  is in no number. `artistic`, `academic`: only whose it is and dead links; no score, no posts, no links asked for.
+- What an account is for decides what may be missing on it. `personal`: left alone, its page is not read and
+  nothing on it is judged; it counts only in how many accounts there are of each kind. `artistic`, `academic`: only whose it is and dead links; no score, no posts, no links asked for.
   `professional`: a full profile, but not a post every month. `commercial`: everything. Without a purpose an
   account is judged as `commercial`. Our own sites are always judged as sites.
 - `import` and `sync` only add. A value somebody set stays, and what a person looked at is not undone by

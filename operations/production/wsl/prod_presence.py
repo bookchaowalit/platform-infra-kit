@@ -829,6 +829,8 @@ def check(names=()):
     for n in names:
         if profile_of(data, n)["platform"] not in CHECKS:
             fail(f"{n}: its page needs a sign-in or a look; use presence mark")
+        if data["profiles"][n].get("purpose") == "personal":
+            fail(f"{n} is a personal account: its page is not read")
     todo = {
         n: p
         for n, p in data["profiles"].items()
@@ -1325,7 +1327,7 @@ def cli(argv):
         print_audit([{"profile": rest[0], **r}])
         for i in r["items"]:
             print(
-                f"  {MARK[i['state']]} {i['item']:<15} {i['label']}{'  ' + i['note'] if i['note'] else ''}"
+                f"  {MARK[i['state'] if i['asked'] else 'skip']} {i['item']:<15} {i['label']}{'  ' + i['note'] if i['note'] else ''}"
             )
     elif a.cmd == "brand":
         change_brand(rest[0], rest[1:])

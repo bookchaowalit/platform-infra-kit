@@ -487,6 +487,9 @@ def merge(data, brands, profiles, opportunities=None, renew=False):
                     old["also"] = sorted({*(old.get("also") or []), *v})
                 elif k != "items":
                     old.setdefault(k, v)
+        purpose = data["profiles"][n].get("purpose")
+        if purpose is not None:
+            allowed(n, data["profiles"][n], purpose)
         own = data["profiles"][n].get("own")
         if own is not None:
             if own.get("status") not in OWN or not own.get("evidence"):
@@ -635,18 +638,22 @@ def own(name, words):
     return change("own", work)
 
 
+def allowed(name, p, purpose):
+    if not isinstance(purpose, str) or purpose not in pr.PURPOSES:
+        fail(f"{name}: purpose is one of {', '.join(pr.PURPOSES)}, or none")
+    if purpose in pr.UNSCORED and p["platform"] in pr.SITES:
+        fail(f"{name} is a site of ours, which is judged as a site")
+
+
 def set_purpose(names, purpose):
-    if purpose != "none" and purpose not in pr.PURPOSES:
-        fail(f"purpose: one of {', '.join(pr.PURPOSES)}, or none")
 
     def work(data):
         for n in names.split(","):
             p = pr.profile_of(data, n)
             if purpose == "none":
                 p.pop("purpose", None)
-            elif purpose in pr.UNSCORED and p["platform"] in pr.SITES:
-                fail(f"{n} is a site of ours, which is judged as a site")
             else:
+                allowed(n, p, purpose)
                 p["purpose"] = purpose
         return f"{names}: {purpose}"
 

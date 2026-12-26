@@ -1014,6 +1014,19 @@ class Whole(unittest.TestCase):
             done, _ = pr.check()
         self.assertNotIn("me", done)
         self.assertIn("website", done)
+        with self.assertRaises(SystemExit):
+            pr.check(["me"])
+
+    def test_import_refuses_a_purpose_that_makes_no_sense(self):
+        for platform, purpose in (
+            ("website", "personal"),
+            ("x", ["personal"]),
+            ("x", "fun"),
+        ):
+            one = {"platform": platform, "brand": "ann", "purpose": purpose}
+            with self.assertRaises(SystemExit):
+                self.give({"profiles": {"new-one": one}})
+        self.assertNotIn("new-one", whole.load()["profiles"])
 
     def test_a_purpose_that_makes_no_sense_is_refused(self):
         for name, purpose in (

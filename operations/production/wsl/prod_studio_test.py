@@ -228,6 +228,10 @@ class Access(Base):
             self.assertNotIn("<script>", text, p)
             self.assertNotIn("<b>Acme", text, p)
         self.assertIn("SIZE=1584x396", self.req("/presence?p=acme-in")[1])
+        whole.set_purpose("acme-in", "personal")
+        text = self.req("/presence?p=acme-in")[1]
+        self.assertIn("ไม่ตรวจกับบัญชีประเภทนี้", text)
+        self.assertNotIn("<b>ขาด</b>", text)
 
     def test_file_stays_in_the_jobs(self):
         d = pathlib.Path(self.tmp.name, "art/renders/shop/social/v001")
