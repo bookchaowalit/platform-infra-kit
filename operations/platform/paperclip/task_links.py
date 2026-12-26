@@ -318,6 +318,7 @@ def sync_links(
                 # in the title, which is ours: the summary may hold somebody's own note
                 if words := want["pull_request"].pop("words", None):
                     want["pull_request"]["title"] = f"{repo}#{number} · {words}"
+        began = float(mine[0].get("created") or 0) if mine else 0
         for kind, body in want.items():
             old = have.get(kind)
             if not old and kind == "session" and "url" not in body:
@@ -329,7 +330,7 @@ def sync_links(
             elif not ours(task, card):
                 out["left"] += 1
             elif kind == "agent" and agent_turn:
-                with agent_turn(task["number"], card) as live:
+                with agent_turn(task["number"], card, began) as live:
                     # read again: the live service may have made it since, or somebody taken the card
                     old = None if live else product(call, card, kind)
                     mine = not live and ours(task, card)

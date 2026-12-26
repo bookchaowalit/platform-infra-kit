@@ -307,6 +307,7 @@ class SyncTest(unittest.TestCase):
         for more, made in (
             ({}, True),
             ({"visibility": "private"}, False),
+            ({"project": {"visibility": "private"}}, False),
             ({"hiddenAt": "2026-12-26"}, False),
         ):
             board = Board(card(1, **more))

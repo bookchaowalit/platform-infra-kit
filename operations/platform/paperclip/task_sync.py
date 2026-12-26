@@ -182,8 +182,11 @@ def held_by_us(card, me):
 
 
 def in_sight(card):
-    """Neither private nor hidden in Paperclip: only then what the AI does is told on it."""
-    return card.get("visibility") in (None, "open") and not card.get("hiddenAt")
+    """Neither private, by itself or by its project, nor hidden in Paperclip: only then what the AI does is told on it."""
+    return not card.get("hiddenAt") and all(
+        (place or {}).get("visibility") in (None, "open")
+        for place in (card, card.get("project"))
+    )
 
 
 def free(card, me):
@@ -584,13 +587,14 @@ def card_lock():
 
 
 @contextlib.contextmanager
-def agent_turn(number, card):
-    """One writer at a time for the "agent" product; True when task_live.py wrote this very card's a moment ago."""
+def agent_turn(number, card, began=0):
+    """One writer at a time for the "agent" product; True when task_live.py wrote this very card's a moment ago, or about a
+    newer run than the one that `began` then (the Mac's report is away for now)."""
     with card_lock():
         try:
-            said, at, its, _ = json.loads(LIVE.read_text())[str(number)]
+            said, at, its, newest = json.loads(LIVE.read_text())[str(number)]
             live = said != NO_CARD and its == card
-            live = live and 0 <= time.time() - at < LIVE_OWNS
+            live = live and (0 <= time.time() - at < LIVE_OWNS or 0 < began < newest)
         except (OSError, ValueError, KeyError, TypeError):
             live = False
         yield live

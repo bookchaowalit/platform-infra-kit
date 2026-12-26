@@ -534,6 +534,13 @@ class LiveTest(unittest.TestCase):
             for card, live in (("c1", True), ("c9", False)):
                 with task_sync.agent_turn(1, card) as owned:
                     self.assertEqual(owned, live)
+            later = self.now + task_sync.LIVE_OWNS + 1
+            for began, live in ((START - 60, True), (START, False), (0, False)):
+                with (
+                    mock.patch.object(task_sync.time, "time", lambda: later),
+                    task_sync.agent_turn(1, "c1", began) as owned,
+                ):
+                    self.assertEqual(owned, live)
             looked = task_links.sync_links(
                 board,
                 [({"number": 1}, "c1")],
