@@ -196,7 +196,6 @@ def agent_of(runs):
         return None
     row = runs[0]
     where = row.get("host_label") or row.get("host")
-    seen = clock(row.get("last_activity") or row.get("created"))
     if row.get("phase") == "ended":
         failed = row.get("outcome") in ("failed", "cannot", "stopped", "not_started")
         return {
@@ -206,12 +205,17 @@ def agent_of(runs):
             "healthStatus": "unknown",
         }
     state = row.get("state")
+    steps = row.get("progress") if isinstance(row.get("progress"), dict) else {}
+    seen = clock(
+        steps.get("last_seen") or row.get("last_activity") or row.get("created")
+    )
+    now = f" · {steps['now']}" if steps.get("now") else ""
     words, health = {
         "stale": ("AI is quiet", "unhealthy"),
         **{s: (f"AI {s}", "healthy") for s in ACTIVE},
     }.get(state, ("AI: not known if it still works", "unknown"))
     return {
-        "title": f"{words} · last sign {seen} · {where}",
+        "title": f"{words}{now} · last sign {seen} · {where}",
         "status": "active" if state in (*ACTIVE, "stale") else "archived",
         "healthStatus": health,
     }

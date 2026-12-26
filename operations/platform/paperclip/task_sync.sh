@@ -1,6 +1,7 @@
 #!/bin/bash
 # Run task_sync.py on WSL against Paperclip on fedora, through an SSH tunnel that lives as long as the run.
 # Arguments go to task_sync.py: none = look only, --apply = change cards, --login = make the key.
+# --live: keep the steps of a running task on its card (task_live.py), for ever.
 # --commands [--look]: carry out the owner's commands in comments (task_commands.py), then start a sync.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -12,7 +13,17 @@ if [[ -r "$conf" ]]; then # the same settings by hand as from the timer
   . "$conf"
   set +a
 fi
-# a port of its own: the two run side by side
+if [[ "${1:-}" == --live ]]; then
+  while true; do
+    code=0
+    python3 "$here/task_live.py" --wait || code=$?
+    [[ "$code" == 10 ]] || exit "$code"
+    # a key that ran out or a machine that is off: not asked again every few seconds
+    bash "$here/task_sync.sh" --live-write || sleep 300
+  done
+fi
+# a port of its own: they run side by side
+[[ "${1:-}" == --live-write ]] && PAPERCLIP_PORT="${PAPERCLIP_LIVE_PORT:-3177}"
 [[ "${1:-}" == --commands ]] && PAPERCLIP_PORT="${PAPERCLIP_COMMANDS_PORT:-3176}"
 export PAPERCLIP_PORT="${PAPERCLIP_PORT:-3175}"
 
@@ -33,6 +44,10 @@ done
 if [[ "${1:-}" == --login ]]; then
   python3 "$here/task_sync.py" --login
   "${store[@]}" put /homelab PAPERCLIP_SYNC_KEY --file "$HOME/.local/state/paperclip-task-sync/new-key"
+  exit
+fi
+if [[ "${1:-}" == --live-write ]]; then
+  "${store[@]}" run --from /homelab:PAPERCLIP_SYNC_KEY -- python3 "$here/task_live.py" --apply
   exit
 fi
 if [[ "${1:-}" == --commands ]]; then

@@ -150,6 +150,30 @@ systemctl --user daemon-reload && systemctl --user enable --now paperclip-task-s
 New tasks get a card only when `PAPERCLIP_SYNC_EXCLUDE` (in `~/.config/paperclip-task-sync.conf`) holds the pattern of
 words that must stay out, in quotes: `PAPERCLIP_SYNC_EXCLUDE="word|other"`. Off: `systemctl --user disable --now paperclip-task-sync.timer`.
 
+## The steps of a running task, live
+
+`task_live.py` shows on the card what the AI is doing now, about ten seconds after it happens: the document "ความคืบหน้าของ AI
+(สด)" has a line for each step (done, going, not begun), each round with its time, how the check went, what stopped the run,
+what comes next, and how earlier runs ended. The title of the "agent" work product has the step and the last sign.
+
+- It reads the hub's run records (`run_records.py progress`), never the tasks database. What a task waits on is in the label
+  `empire-waits-for`, from the sync.
+- The document is changed in place, only when a step changed (Paperclip keeps each as a revision); the last sign at most once a
+  minute. No comment is written, so nobody is notified and no agent wakes.
+- The same cards as the sync: the task's own, held by nobody else. The key and the tunnel are there only while a run goes.
+- Only fixed words, numbers and times: never a prompt, an answer or what a check said.
+
+It needs the hub with `run_records.py progress`; with an older one it waits and writes nothing.
+
+```bash
+python3 task_live.py   # what would be written now; sends nothing
+cp task_live.py task_links.py task_sync.sh ~/.local/share/paperclip-task-sync/   # with the files above
+cp paperclip-task-live.service ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now paperclip-task-live.service
+```
+
+Off: `systemctl --user disable --now paperclip-task-live.service`. The document stays on the cards as it was.
+
 ## Commands from the cards
 
 Write a comment on a card whose first line starts with `สั่ง:` (or `cmd:`). It is carried out on the task in the Tasks
