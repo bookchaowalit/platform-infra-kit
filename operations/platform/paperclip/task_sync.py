@@ -184,8 +184,10 @@ def held_by_us(card, me):
 
 
 def open_itself(card):
-    """Neither private nor hidden, as far as a card in a list says it."""
-    return card.get("visibility") in (None, "open") and not card.get("hiddenAt")
+    """Neither private nor hidden, as far as a card in a list says it. One in a channel stays out: the card does not say who
+    is in there."""
+    closed = [card.get(k) for k in ("hiddenAt", "channelId", "externalChannelBinding")]
+    return card.get("visibility") in (None, "open") and not any(closed)
 
 
 def in_sight(card):

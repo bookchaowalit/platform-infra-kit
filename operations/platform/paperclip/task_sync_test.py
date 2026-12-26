@@ -312,6 +312,8 @@ class SyncTest(unittest.TestCase):
             ({"visibility": "private"}, False),
             ({"project": {"visibility": "private"}}, False),
             ({"projectId": "p1", "project": None}, False),
+            ({"channelId": "ch1"}, False),
+            ({"externalChannelBinding": {"id": "b1"}}, False),
             ({"projectId": "p1", "project": {"visibility": "open"}}, True),
             ({"hiddenAt": "2026-12-26"}, False),
         ):

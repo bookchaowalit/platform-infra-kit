@@ -589,6 +589,27 @@ class LiveTest(unittest.TestCase):
             self.go(board, [over(created=START + 60)])  # the same run goes on
             self.assertEqual(len(board.products), 1)
 
+    def test_a_document_refused_for_the_key_leaves_the_state_as_it_was(self):
+        for before in ({}, {"1": ["", 0, "c1", START - 60]}):
+            board = Board()
+            t.save(before)
+
+            def call(method, path, body=None, board=board):
+                if method == "PUT":
+                    raise SyncError(
+                        "Paperclip refused the key: run task_sync.py --login"
+                    )
+                return board(method, path, body)
+
+            with self.assertRaises(SyncError):
+                self.go(call, [over(created=START + 60)])
+            self.assertEqual(t.load(), before)
+
+    def test_a_card_moved_into_a_channel_gets_nothing_more(self):
+        board = Board(channelId="ch1")
+        self.go(board, [over()])
+        self.assertEqual(board.writes, [])
+
     def test_a_document_that_paperclip_refused_holds_no_older_run_up(self):
         board = Board()
         board.locked = True

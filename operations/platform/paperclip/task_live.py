@@ -332,6 +332,7 @@ def look(call, me, cards, tasks, seen, signs, now, clock=time.time):
         said = [digest(rows, card_id), now, card_id, began(rows)]
         _, _, shown, newest = seen.get(str(number)) or ["", 0, "", 0]
         failed = [NO_CARD, now, card_id, newest if shown == card_id else 0]
+        prior = seen.get(str(number))
 
         def allowed(card_id=card_id, uuid=uuid, number=number, rows=rows):
             """Asked right before each write: the sync may have taken the task off its list meanwhile."""
@@ -366,7 +367,12 @@ def look(call, me, cards, tasks, seen, signs, now, clock=time.time):
                     save(seen)  # before the lock goes: the sync leaves it alone now
         except SyncError as error:
             if not re.search(r"answered 4(04|09|22|23) ", str(error)):
-                raise  # the key, or Paperclip itself
+                # the key, or Paperclip itself; a document that it did not take shows what it did before
+                if failed[3] != began(rows) and not maybe_written(error):
+                    seen.pop(str(number), None)
+                    seen.update({str(number): prior} if prior else {})
+                    save(seen)
+                raise
             done = False  # this card only: locked, gone, or changed by somebody
         if not done and not same_settings():
             break  # (the card is not at fault: it is tried with the new settings)
@@ -464,7 +470,8 @@ def main():
         for number in due(tasks, load(), now, cards):
             print(f"#{number}\n{text_of(tasks[number])}")
         for number in titles_due(tasks, load(), now, cards):
-            print(f"#{number}: {task_links.agent_of(tasks[number][:1])['title']}")
+            title = task_links.agent_of(tasks[number][:1])["title"]
+            print(f"#{number} (the title only, unless it says so already): {title}")
         return
     key = os.environ.get(KEY_NAME)
     if not key:
