@@ -104,7 +104,7 @@ class LiveTest(unittest.TestCase):
         env = mock.patch.dict(os.environ, words)
         env.start()
         self.addCleanup(env.stop)
-        conf = mock.patch.object(t, "CONF", Path(tmp.name) / "settings.conf")
+        conf = mock.patch.object(task_sync, "CONF", Path(tmp.name) / "settings.conf")
         conf.start()
         self.addCleanup(conf.stop)
         turn = mock.patch.object(task_sync, "LIVE", Path(tmp.name) / "live.json")
@@ -257,7 +257,7 @@ class LiveTest(unittest.TestCase):
 
         def call(method, path, body=None):
             if method == "GET" and path.endswith(t.DOCUMENT):
-                t.CONF.write_text("changed")
+                task_sync.CONF.write_text("changed")
             return board(method, path, body)
 
         self.go(call, [run()])
@@ -609,6 +609,28 @@ class LiveTest(unittest.TestCase):
         board = Board(channelId="ch1")
         self.go(board, [over()])
         self.assertEqual(board.writes, [])
+
+    def test_a_document_that_failed_leaves_the_title_to_the_live_one(self):
+        board = Board()
+        self.go(board, [run()])
+        at = self.now
+        board.locked = True
+        lines = [*run()["lines"], "\u25b6\ufe0f 2. x"]
+        self.go(board, [run(lines=lines)], [])
+        t.save({"1": [t.NO_CARD, at, "c1", START]})
+        for later, live in ((60, True), (2 * task_sync.LIVE_OWNS, False)):
+            with (
+                mock.patch.object(task_sync.time, "time", lambda late=later: at + late),
+                task_sync.agent_turn(1, "c1", START) as turn,
+            ):
+                self.assertEqual(turn.live, live)
+
+    def test_the_sync_writes_no_title_after_the_words_changed(self):
+        with task_sync.agent_turn(1, "c1", START) as turn:
+            self.assertFalse(turn.live)
+        task_sync.CONF.write_text("PAPERCLIP_SYNC_EXCLUDE='more'")
+        with task_sync.agent_turn(1, "c1", START) as turn:
+            self.assertTrue(turn.live)
 
     def test_a_document_that_paperclip_refused_holds_no_older_run_up(self):
         board = Board()

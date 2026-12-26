@@ -183,6 +183,18 @@ def held_by_us(card, me):
     )
 
 
+CONF = Path.home() / ".config" / "paperclip-task-sync.conf"
+
+
+def same_settings():
+    """Is the file with the words that stay out still the one task_sync.sh read? After a change nothing more is written."""
+    try:
+        mark = hashlib.sha256(CONF.read_bytes()).hexdigest()
+    except OSError:
+        mark = ""
+    return mark == os.environ.get("PAPERCLIP_SETTINGS", "")
+
+
 def open_itself(card):
     """Neither private nor hidden, as far as a card in a list says it. One in a channel stays out: the card does not say who
     is in there."""
@@ -597,20 +609,20 @@ def card_lock():
 
 
 def titles():
-    """{card id: when the newest run that its "agent" title was about began}"""
+    """{card id: (when the newest run that its "agent" title was about began, when task_live.py last wrote it)}"""
     try:
         got = json.loads(LIVE.with_name("titles.json").read_text())
-        return {k: float(v) for k, v in got.items()}
+        return {k: (float(began), float(at)) for k, (began, at) in got.items()}
     except (OSError, ValueError, TypeError, AttributeError):
         return {}
 
 
-def titled(card, began):
-    """Under card_lock(), after the title was written: keep which run it is about."""
+def titled(card, began, live_at=0):
+    """Under card_lock(), after the title was written: keep which run it is about, and when it was the live one's."""
     got = titles()
-    if began <= got.get(card, 0):
+    if began < got.get(card, (0, 0))[0] or (began, live_at) == got.get(card):
         return
-    newest = sorted({**got, card: began}.items(), key=lambda row: -row[1])
+    newest = sorted({**got, card: (began, live_at)}.items(), key=lambda row: -row[1][0])
     path = LIVE.with_name("titles.json")
     part = path.with_suffix(".tmp")
     with owner_file(part) as out:
@@ -621,7 +633,7 @@ def titled(card, began):
 def may_title(card, began):
     """Under card_lock(): False when the "agent" title of this card is about a newer run than the one that `began` then, by
     whichever of the two writers."""
-    return not 0 < began < titles().get(card, 0)
+    return not 0 < began < titles().get(card, (0, 0))[0]
 
 
 def maybe_written(error):
@@ -637,13 +649,16 @@ def agent_turn(number, card, began=0):
     with card_lock():
         try:
             said, at, its, newest = json.loads(LIVE.read_text())[str(number)]
-            lease = said != NO_CARD and 0 <= time.time() - at < LIVE_OWNS
+            # its last try failed: the title that it wrote before is not older for that
+            if said == NO_CARD:
+                at = titles().get(card, (0, 0))[1]
+            lease = 0 <= time.time() - at < LIVE_OWNS
             live = its == card and (lease or 0 < began < newest)
         except (OSError, ValueError, KeyError, TypeError):
             live = False
-        turn = types.SimpleNamespace(
-            live=live or not may_title(card, began), wrote=False
-        )
+        # nothing more is written either once the file with the words that stay out has changed
+        live = live or not may_title(card, began) or not same_settings()
+        turn = types.SimpleNamespace(live=live, wrote=False)
         try:
             yield turn
         except SyncError as error:

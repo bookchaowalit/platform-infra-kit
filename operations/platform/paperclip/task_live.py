@@ -24,7 +24,6 @@ import re
 import subprocess
 import sys
 import time
-from pathlib import Path
 
 import task_links
 from task_projection import IMPORT_MARKER
@@ -43,6 +42,7 @@ from task_sync import (
     number_of,
     owner_file,
     paperclip,
+    same_settings,
     version_of,
     words_mark,
     titled,
@@ -59,16 +59,6 @@ WAITING = 10  # exit code: there is something to show
 RELOAD = 11  # exit code: nothing yet; the settings are read again
 SETTINGS = 300  # seconds one wait goes on with the settings it began with
 SEEN = LIVE
-CONF = Path.home() / ".config" / "paperclip-task-sync.conf"
-
-
-def same_settings():
-    """Is the file with the words that stay out still the one task_sync.sh read? After a change nothing more is written."""
-    try:
-        mark = hashlib.sha256(CONF.read_bytes()).hexdigest()
-    except OSError:
-        mark = ""
-    return mark == os.environ.get("PAPERCLIP_SETTINGS", "")
 
 
 def read_runs(run=subprocess.run):
@@ -295,13 +285,14 @@ def write_steps(call, card_id, text, allowed, sending=lambda: None):
     return True
 
 
-def write_sign(call, card_id, row, allowed):
+def write_sign(call, card_id, row, allowed, now=0):
     """Change the title of the card's "agent" work product in place, or make it. False when the card is not ours now. Nothing
     is left to do when the sync wrote of a newer run since these were read."""
     if not may_title(card_id, began([row])):
         return True
     want, old = task_links.agent_of([row]), task_links.product(call, card_id, "agent")
     if old and all(old.get(k) == v for k, v in want.items()):
+        titled(card_id, began([row]), now)
         return True
     if not allowed():
         return False
@@ -309,9 +300,9 @@ def write_sign(call, card_id, row, allowed):
         task_links.write_product(call, card_id, "agent", want, old)
     except SyncError as error:
         if maybe_written(error):
-            titled(card_id, began([row]))
+            titled(card_id, began([row]), now)
         raise
-    titled(card_id, began([row]))
+    titled(card_id, began([row]), now)
     return True
 
 
@@ -361,7 +352,7 @@ def look(call, me, cards, tasks, seen, signs, now, clock=time.time):
                     failed[3] = began(rows)
                     shows()
                 if done and sign:
-                    done = write_sign(call, card_id, rows[0], allowed)
+                    done = write_sign(call, card_id, rows[0], allowed, now)
                 if done:
                     seen[str(number)] = said
                     save(seen)  # before the lock goes: the sync leaves it alone now
