@@ -105,6 +105,14 @@ def channel(data, field, key, at=()):
     }.get(state, "unassessed"), []
 
 
+def place_of(url, known):
+    """The platform of an address: one with a rule of its own, else the one its site is named after."""
+    site = pm.host_of(url).split(".")[-2:][0]
+    return pm.platform_of(url) or (
+        site if site in pr.PLATFORMS or site in known else ""
+    )
+
+
 def fields(data, book):
     """One row a field: its places and its works. Works by others are counted apart."""
     out = []
@@ -115,7 +123,7 @@ def fields(data, book):
         places = []
         # A work shown at an account the registry does not have is still shown there.
         elsewhere = {
-            pm.platform_of(p.get("url") or "")
+            place_of(p.get("url") or "", d.get("platforms") or [])
             for w in ours
             for p in w.get("publications") or []
             if p.get("profile") not in data["profiles"]

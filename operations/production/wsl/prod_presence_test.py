@@ -1075,7 +1075,9 @@ class Whole(unittest.TestCase):
     def test_a_finding_that_rests_on_a_personal_page_is_forgotten(self):
         url = whole.load()["profiles"]["ann-x"]["url"]
         rec = {"state": "have", "note": url, "at": pr.now(), "by": "check"}
-        end = {"state": "ok", "why": whole.PRIVATE_END, "at": pr.now()}
+        end = {"state": "ok", "why": whole.PRIVATE_END, "at": pr.now(), "to": url}
+        other = dict(end, to="https://x.com/somebody")
+        named = dict(rec, note="X")
 
         def work(d):
             d["profiles"]["website"]["items"] = {
@@ -1083,6 +1085,9 @@ class Whole(unittest.TestCase):
                 "title": dict(rec, note="t"),
             }
             d["links"]["https://old.test"] = end
+            d["links"]["https://other.test"] = other
+            d["profiles"]["website"]["items"]["contact"] = named
+            d["profiles"]["website"]["out"] = [url]
 
         self.set(work)
         whole.set_purpose("ann-x", "personal")
@@ -1090,12 +1095,23 @@ class Whole(unittest.TestCase):
         self.assertEqual(list(got["profiles"]["website"]["items"]), ["title"])
         self.assertIn("https://old.test", got["links"])
         whole.set_purpose("ann-x", "none")
-        self.assertNotIn("https://old.test", whole.load()["links"])
+        self.assertEqual(list(whole.load()["links"]), ["https://other.test"])
 
     def test_a_record_that_knows_two_addresses_joins_them(self):
         a, b = "https://x.com/a", "https://x.com/b"
         rows = {"a": {"url": a}, "b": {"url": b}, "c": {"url": a, "also": [b]}}
         self.assertEqual(list(pr.accounts({"profiles": rows})), ["a"])
+        self.assertEqual(list(pr.accounts({"profiles": rows}, ["b", "a"])), ["a"])
+        self.assertEqual(list(pr.accounts({"profiles": rows}, ["b"])), ["b"])
+
+    def test_an_address_is_named_after_its_site(self):
+        for url, want in (
+            ("https://gone.bandcamp.com/album/x", "bandcamp"),
+            ("https://www.artstation.com/ann", "artstation"),
+            ("https://github.com/a", "github"),
+            ("https://somewhere.test", ""),
+        ):
+            self.assertEqual(prod_works.place_of(url, ["artstation"]), want)
 
     def test_two_records_of_one_account_count_once(self):
         def two(d):

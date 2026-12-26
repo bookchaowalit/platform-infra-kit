@@ -155,7 +155,6 @@ HOSTS = {
     "pinterest.com": "pinterest",
     "hub.docker.com": "dockerhub",
     "gitlab.com": "gitlab",
-    "bandcamp.com": "bandcamp",
 }
 norm = pr.norm
 
@@ -168,8 +167,6 @@ def platform_of(url):
     host = host_of(url)
     if host.endswith(".line.me"):
         host = "line.me"
-    if host.endswith(".bandcamp.com"):  # each artist has a host there
-        host = "bandcamp.com"
     return HOSTS.get(host, "")
 
 
@@ -438,6 +435,13 @@ def listed(data, sites, systems, coverage=()):
 
 
 def merge(data, brands, profiles, opportunities=None, renew=False):
+    before = pr.private_of(data)
+    new = merged(data, brands, profiles, opportunities, renew)
+    settle(data, before)
+    return new
+
+
+def merged(data, brands, profiles, opportunities, renew):
     """Adds what is not there. A value somebody set stays; only `sync` renews its own evidence."""
     new = []
     for n, b in brands.items():
@@ -638,6 +642,31 @@ def allowed(name, p, purpose):
         fail(f"{name} is a site of ours, which is judged as a site")
 
 
+def settle(data, before):
+    """After purposes changed: what was found because of a personal account, or in spite of it, is not known."""
+    private = pr.private_of(data)
+    new, gone = private - before, before - private
+
+    def about(url, those):
+        return str(url).startswith("https://") and pr.to_private_in(url, those)
+
+    if gone:  # where a link led to such an account is looked at again
+        data["links"] = {
+            u: x for u, x in data["links"].items() if not about(x.get("to", ""), gone)
+        }
+    for p in data["profiles"].values() if new else ():
+        shows = any(about(u, new) for u in p.get("out", []))
+        # A check may have written the words of the link in place of its address.
+        p["items"] = {
+            k: x
+            for k, x in p.get("items", {}).items()
+            if not about(x.get("note", ""), new)
+            and not (
+                shows and x.get("by") == "check" and (k == "link" or k in pr.LEADS)
+            )
+        }
+
+
 def set_purpose(names, purpose):
 
     def work(data):
@@ -649,21 +678,7 @@ def set_purpose(names, purpose):
             else:
                 allowed(n, p, purpose)
                 p["purpose"] = purpose
-        private = pr.private_of(data)
-        if (
-            before - private
-        ):  # where a link led to a personal account is looked at again
-            data["links"] = {
-                u: x for u, x in data["links"].items() if x.get("why") != PRIVATE_END
-            }
-        if private - before:  # and a finding that rests on a personal page is not known
-            for p in data["profiles"].values():
-                p["items"] = {
-                    k: x
-                    for k, x in p.get("items", {}).items()
-                    if not str(x.get("note", "")).startswith("https://")
-                    or not pr.to_private_in(x["note"], private)
-                }
+        settle(data, before)
         return f"{names}: {purpose}"
 
     return change("purpose", work)
@@ -698,13 +713,14 @@ PRIVATE_END = "ไปที่บัญชีส่วนตัว ไม่ไ�
 
 
 def open_link(url):
-    """ok, broken or unknown, and why. Only an answer that says "not here" makes a link broken."""
+    """ok, broken or unknown, why, and the personal account it led to. Only an answer that says "not here"
+    makes a link broken."""
     try:
         pr.PRIVATE.update(pr.private_of(load()))  # one may be made personal meanwhile
         pr.fetch(url, 20_000)
         return "ok", ""
-    except pr.Private:  # it answered, by sending us on to a personal account
-        return "ok", PRIVATE_END
+    except pr.Private as e:  # it answered, by sending us on to a personal account
+        return "ok", PRIVATE_END, getattr(e, "url", "")
     except urllib.error.HTTPError as e:
         e.close()
         return ("broken" if e.code in (404, 410) else "unknown"), f"ตอบ {e.code}"
@@ -742,11 +758,13 @@ def open_in_time(url):
 def save_links(got):
     with hub.locked("presence.lock"):
         data = load()
-        for url, (state, why) in got.items():
+        for url, (state, why, *to) in got.items():
             old = data["links"].get(url, {})
             if state == "unknown" and old.get("state") == "broken":
                 state, why = "broken", old["why"]  # no clear answer now; it was dead
             data["links"][url] = {"state": state, "why": why, "at": pr.now()}
+            if to and to[0]:
+                data["links"][url]["to"] = to[0]
         pr.save(data)
 
 
@@ -1198,7 +1216,7 @@ def share(part, whole):
 
 
 def metrics(data):
-    ours, edges = pr.accounts({"profiles": live(data)}), graph(data)
+    ours, edges = pr.accounts(data, live(data)), graph(data)
     got = total = seen = items = 0
     for p in ours.values():
         if p.get("exists") == "no":

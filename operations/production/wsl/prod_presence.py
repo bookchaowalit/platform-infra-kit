@@ -581,8 +581,9 @@ def half_private(data):
     )
 
 
-def accounts(data):
-    """The profiles, one for each account: records that share an address, also another one, are one account."""
+def accounts(data, among=None):
+    """The profiles (only those in `among`), one for each account: records that share an address, also
+    another one, are one account."""
     groups = []  # (addresses, names); a record that knows two of them joins them
     for n, p in data["profiles"].items():
         at = {norm(u) for u in (p.get("url"), *(p.get("also") or [])) if u}
@@ -591,7 +592,9 @@ def accounts(data):
         groups.append(
             (at.union(*(g[0] for g in same)), [x for g in same for x in g[1]] + [n])
         )
-    return {names[0]: data["profiles"][names[0]] for _, names in groups}
+    among = data["profiles"] if among is None else among
+    kept = [[n for n in names if n in among] for _, names in groups]
+    return {names[0]: data["profiles"][names[0]] for names in kept if names}
 
 
 def keep_private(data):
@@ -618,7 +621,9 @@ def outside(url):
         raise ValueError("not an https address")
     PRIVATE.update(private_of(load()))  # one may be made personal during the check
     if is_private(url, PRIVATE):
-        raise Private("a personal account: not opened")
+        stop = Private("a personal account: not opened")
+        stop.url = url
+        raise stop
     return url
 
 
