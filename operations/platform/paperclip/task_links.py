@@ -343,6 +343,12 @@ def sync_links(
                 continue  # nothing to mark as past
             if old and all(old.get(k) == v for k, v in body.items()):
                 out["right"] += 1
+                if kind == "agent" and agent_turn and apply and began:
+                    with agent_turn(task["number"], card, began) as title:
+                        if not title.live and not title.known:
+                            # which run it shows is kept too: an older one must not take its place
+                            old = product(call, card, kind) or {}
+                            title.wrote = all(old.get(k) == v for k, v in body.items())
             elif out["written"] >= min(limit, MAX_WRITES):
                 out["later"] += 1
             elif not ours(task, card):

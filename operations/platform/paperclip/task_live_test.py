@@ -6,6 +6,8 @@ import io
 import json
 import os
 import re
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -279,6 +281,56 @@ class LiveTest(unittest.TestCase):
         with mock.patch.object(t, "save", slow):
             self.go(board, [run()])
         self.assertEqual((board.writes, t.load()), ([], {}))
+
+    def test_what_is_taken_out_of_the_settings_is_gone_in_the_next_round(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            here = Path(tmp)
+            (here / ".config").mkdir()
+            conf = here / ".config" / "paperclip-task-sync.conf"
+            conf.write_text("AGENT_RUNS_DIR=/old\nPAPERCLIP_SYNC_EXCLUDE=a\n")
+            shutil.copy(Path(t.__file__).with_name("task_sync.sh"), here)
+            (here / "task_live.py").write_text(  # (writes what it was given, and ends)
+                "import os, pathlib, sys\n"
+                f"out, conf = pathlib.Path({str(here / 'out')!r}), pathlib.Path({str(conf)!r})\n"
+                "names = ('AGENT_RUNS_DIR', 'PAPERCLIP_SYNC_EXCLUDE')\n"
+                "first = not out.exists()\n"
+                "with out.open('a') as f:\n"
+                "    print([os.environ.get(k) for k in names], file=f)\n"
+                "conf.write_text('PAPERCLIP_SYNC_EXCLUDE=b')\n"
+                "sys.exit(11 if first else 3)\n"
+            )
+            env = {"HOME": tmp, "PATH": os.environ["PATH"]}
+            line = ["bash", str(here / "task_sync.sh"), "--live"]
+            got = subprocess.run(line, check=False, env=env, timeout=30)
+            said = (here / "out").read_text().splitlines()
+        self.assertEqual((got.returncode, said), (3, ["['/old', 'a']", "[None, 'b']"]))
+
+    def test_a_right_title_is_kept_as_the_newest_runs(self):
+        board, old, new = Board(), run(created=START), run(created=START + 60)
+        rows = [({"number": 1}, "c1")]
+
+        def sync(runs):
+            task_links.sync_links(
+                board,
+                rows,
+                runs,
+                mock.Mock(return_value=None),
+                True,
+                ours=lambda *_: True,
+                agent_turn=task_sync.agent_turn,
+            )
+
+        with mock.patch.object(
+            task_sync, "titled"
+        ):  # (a title from before it was kept)
+            sync([new])
+        self.assertEqual(task_sync.titles(), {})
+        sync([new])
+        self.assertEqual(
+            (task_sync.titles()["c1"][0], len(board.writes)), (START + 60, 1)
+        )
+        sync([old])  # the Mac's report is gone
+        self.assertEqual(len(board.writes), 1)
 
     def test_words_are_looked_for_in_all_runs_of_a_task(self):
         rows = [over(branch="internal"), over(repo="o/project-x")]

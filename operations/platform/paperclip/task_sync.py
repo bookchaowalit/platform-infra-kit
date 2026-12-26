@@ -682,7 +682,10 @@ def agent_turn(number, card, began=0):
         # nothing more is written either once the file with the words that stay out has changed
         live = live or not may_title(card, began) or not same_settings()
         # `may`: asked once more right before the write, after what is read for it
-        turn = types.SimpleNamespace(live=live, wrote=False, may=same_settings)
+        known = titles().get(card, (0, 0))[0] == began
+        turn = types.SimpleNamespace(
+            live=live, wrote=False, may=same_settings, known=known
+        )
         try:
             yield turn
         except SyncError as error:

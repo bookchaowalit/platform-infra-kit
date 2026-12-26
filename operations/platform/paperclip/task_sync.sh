@@ -16,24 +16,25 @@ settings() { # the same settings by hand as from the timer
     [[ "${1:-}" != --live* ]] || unset PAPERCLIP_SYNC_EXCLUDE # nothing is shown without the words that stay out
     return 0
   fi
-  # what was taken out of the file is gone: that shell goes on for days
   [[ "${1:-}" != --live* ]] || unset PAPERCLIP_SYNC_EXCLUDE
-  [[ "${1:-}" != --live ]] || unset PAPERCLIP_LIVE_PORT
   set -a
   # shellcheck source=/dev/null
   . "$conf"
   set +a
 }
-settings "${1:-}"
+# (--live goes on for days and reads no settings itself: what is taken out of the file would stay with it)
+[[ "${1:-}" == --live ]] || settings "${1:-}"
 if [[ "${1:-}" == --live-look ]]; then # what would be written now: no key, no tunnel
   python3 "$here/task_live.py"
   exit
 fi
+if [[ "${1:-}" == --live-wait ]]; then # one round of --live
+  exec python3 "$here/task_live.py" --wait
+fi
 if [[ "${1:-}" == --live ]]; then
   while true; do
     code=0
-    settings --live
-    python3 "$here/task_live.py" --wait || code=$?
+    bash "$here/task_sync.sh" --live-wait || code=$?
     [[ "$code" == 11 ]] && continue
     [[ "$code" == 10 ]] || exit "$code"
     # a key that ran out or a machine that is off: not asked again every few seconds
