@@ -186,13 +186,21 @@ def held_by_us(card, me):
 CONF = Path.home() / ".config" / "paperclip-task-sync.conf"
 
 
+def settings_mark():
+    try:
+        return hashlib.sha256(CONF.read_bytes()).hexdigest()
+    except OSError:
+        return ""
+
+
 def same_settings():
     """Is the file with the words that stay out still the one task_sync.sh read? After a change nothing more is written."""
-    try:
-        mark = hashlib.sha256(CONF.read_bytes()).hexdigest()
-    except OSError:
-        mark = ""
-    return mark == os.environ.get("PAPERCLIP_SETTINGS", "")
+    return settings_mark() == os.environ.get("PAPERCLIP_SETTINGS", "")
+
+
+def know_settings():
+    """Started without task_sync.sh: the file as it is now is what a change is seen against."""
+    os.environ.setdefault("PAPERCLIP_SETTINGS", settings_mark())
 
 
 def open_itself(card):
@@ -710,6 +718,7 @@ def main():
     parser.add_argument("--login", action="store_true")
     parser.add_argument("--limit", type=int, default=MAX_CHANGES)
     args = parser.parse_args()
+    know_settings()
     if args.login:
         login()
         return

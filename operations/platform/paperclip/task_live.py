@@ -37,6 +37,7 @@ from task_sync import (
     card_lock,
     free,
     in_sight,
+    know_settings,
     let_go,
     may_title,
     maybe_written,
@@ -373,13 +374,17 @@ def look(call, me, cards, tasks, seen, signs, now, clock=time.time):
             wrote.append(number)
         if done and sign:
             signs[number] = (now, what)
-    release(seen, tasks, now)
+    freed = []
+    if release(seen, tasks, now, freed):
+        save(seen)
+        for card in freed:
+            let_go(card)
     return wrote
 
 
-def release(seen, tasks, now):
+def release(seen, tasks, now, freed):
     """A task that is shown no more: the sync writes its title again, and only when its newest run began stays known (the Mac's
-    report may be away for a moment). True when something changed."""
+    report may be away for a moment). True when something changed; `freed` gets the cards to let_go(), once that is saved."""
     changed = False
     for number in [n for n in seen if int(n) not in tasks]:
         _, at, card, created = seen[number]
@@ -387,7 +392,7 @@ def release(seen, tasks, now):
             del seen[number]
         elif at:
             seen[number] = ["", 0, card, created]
-            let_go(card)
+            freed.append(card)
         else:
             continue
         changed = True
@@ -415,11 +420,14 @@ def wait(reader=read_runs, sleep=time.sleep, clock=time.time):
         runs = reader()
         tasks = by_task(runs)
         cards = cards_of(now, tasks)
-        if runs is not None and release(seen, tasks, now):
+        freed = []
+        if runs is not None and release(seen, tasks, now, freed):
             with writing() as alone:
                 # (else the one that writes does it; what it wrote after these runs were read is looked at the next time)
                 if alone and load() == before:
                     save(seen)
+                    for card in freed:
+                        let_go(card)
         tasks = {n: rows for n, rows in tasks.items() if n in cards}
         if due(tasks, seen, now, cards) or active(tasks, seen, now, cards):
             return WAITING
@@ -453,6 +461,7 @@ def main():
     parser.add_argument("--wait", action="store_true")
     parser.add_argument("--apply", action="store_true")
     args = parser.parse_args()
+    know_settings()
     if args.wait:
         sys.exit(wait())
     if not args.apply:

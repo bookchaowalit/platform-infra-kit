@@ -99,6 +99,9 @@ class LiveTest(unittest.TestCase):
         patch = mock.patch.object(t, "SEEN", Path(tmp.name) / "live.json")
         patch.start()
         self.addCleanup(patch.stop)
+        state = mock.patch.object(t, "STATE", Path(tmp.name))
+        state.start()
+        self.addCleanup(state.stop)
         self.now = 1000.0
         words = {"PAPERCLIP_SYNC_EXCLUDE": "secret-client", "PAPERCLIP_SETTINGS": ""}
         env = mock.patch.dict(os.environ, words)
@@ -247,9 +250,9 @@ class LiveTest(unittest.TestCase):
         self.assertEqual(
             [(n, v[1] > 0) for n, v in t.load().items()], [("1", True), ("2", False)]
         )
-        self.assertFalse(t.release(t.load(), {1: []}, self.now))  # said once
+        self.assertFalse(t.release(t.load(), {1: []}, self.now, []))  # said once
         old = {"2": ["", 0, "c1", self.now - 3 * 86400]}
-        self.assertTrue(t.release(old, {}, self.now))
+        self.assertTrue(t.release(old, {}, self.now, []))
         self.assertEqual(old, {})
 
     def test_new_settings_stop_the_writing_at_once(self):
@@ -648,6 +651,26 @@ class LiveTest(unittest.TestCase):
             task_sync.agent_turn(1, "c1", START) as turn,
         ):
             self.assertFalse(turn.live)
+
+    def test_one_that_only_waits_ends_no_title_of_the_one_that_writes(self):
+        for alone in (False, True):
+            t.save({"1": ["said", self.now, "c1", START]})
+            task_sync.titled("c1", START, self.now)
+            with contextlib.ExitStack() as stack:
+                if not alone:
+                    stack.enter_context(t.writing())
+                self.wait([], [run(task_number=1)])
+            at = task_sync.titles()["c1"][1]
+            self.assertEqual(bool(at), not alone)
+
+    def test_started_by_hand_the_file_is_known_as_it_is(self):
+        task_sync.CONF.write_text("PAPERCLIP_SYNC_EXCLUDE='x'")
+        with mock.patch.dict(os.environ):
+            del os.environ["PAPERCLIP_SETTINGS"]
+            task_sync.know_settings()
+            self.assertTrue(task_sync.same_settings())
+            task_sync.CONF.write_text("PAPERCLIP_SYNC_EXCLUDE='y'")
+            self.assertFalse(task_sync.same_settings())
 
     def test_the_words_change_while_the_sync_reads_the_card(self):
         def ours(*_):
