@@ -156,27 +156,7 @@ HOSTS = {
     "hub.docker.com": "dockerhub",
     "gitlab.com": "gitlab",
 }
-SAME_HOST = {
-    "twitter.com": "x.com",
-    "threads.net": "threads.com",
-    "fb.com": "facebook.com",
-    "lin.ee": "line.me",
-}
-
-
-def norm(url):
-    """One spelling of an address: no www., no trailing slash, no query except a Facebook page's id."""
-    u = urllib.parse.urlsplit(url)
-    host = (u.hostname or "").lower()
-    for start in ("www.", "m.", "th."):
-        host = host.removeprefix(start)
-    host = SAME_HOST.get(host, host)
-    page = re.search(r"(?:^|&)id=(\d+)", u.query) if host == "facebook.com" else None
-    return (
-        host
-        + urllib.parse.unquote(u.path).rstrip("/").lower()
-        + (f"?{page[1]}" if page else "")
-    )
+norm = pr.norm
 
 
 def host_of(url):
@@ -708,11 +688,7 @@ def open_link(url):
 
 def shown(data):
     """{address: profiles that show it} over the pages that are in use. A personal page is not opened from here."""
-    private = {
-        norm(p["url"])
-        for p in data["profiles"].values()
-        if p.get("url") and p.get("purpose") == "personal"
-    }
+    private = pr.keep_private(data)
     out = collections.defaultdict(list)
     for n, p in live(data).items():
         for url in p.get("out", []):
@@ -1212,7 +1188,9 @@ def metrics(data):
         "links_missing": count["missing"],
         "links_broken": count["broken"],
         "links_unknown": count["unknown"],
-        "dead_links": sum(v["state"] == "broken" for v in data["links"].values()),
+        "dead_links": sum(
+            data["links"].get(u, {}).get("state") == "broken" for u in shown(data)
+        ),
         "verified": share(
             sum(ownership(p) == "verified" for p in ours.values()), len(ours)
         ),

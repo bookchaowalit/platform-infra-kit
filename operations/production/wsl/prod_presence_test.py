@@ -1032,6 +1032,34 @@ class Whole(unittest.TestCase):
         opened.assert_not_called()
         self.assertEqual(whole.load()["links"], {})
 
+    def test_no_way_leads_to_a_personal_page(self):
+        def private(d):
+            d["profiles"]["ann-x"].update(
+                purpose="personal", also=["https://ann.example/me"]
+            )
+            d["links"]["https://ann.example/me"] = {"state": "broken", "why": "404"}
+            d["profiles"]["website"]["out"] = ["https://ann.example/me"]
+
+        self.set(private)
+        data = whole.load()
+        url = data["profiles"]["ann-x"]["url"]
+        self.assertEqual(whole.metrics(data)["dead_links"], 0)
+        self.assertEqual(whole.shown(data), {})
+        self.addCleanup(pr.PRIVATE.clear)
+        with mock.patch.object(pr.socket, "getaddrinfo") as looked_up:
+            for address in (url, "https://www.ann.example/me/"):
+                self.assertIsNone(pr.reads(address), "not known, so not missing")
+                with self.assertRaises(pr.Private):
+                    pr.Outside().redirect_request(
+                        pr.urllib.request.Request("https://acme.test"),
+                        None,
+                        302,
+                        "",
+                        {},
+                        address,
+                    )
+        looked_up.assert_not_called()
+
     def test_an_art_page_may_link_to_any_account(self):
         self.set(
             lambda d: d["profiles"]["ann-x"].update(out=["https://github.com/other"])
@@ -1176,6 +1204,7 @@ class Whole(unittest.TestCase):
         self.assertEqual({g["key"] for g in whole.gaps(whole.load())}, before)
         music, film = prod_works.fields(whole.load(), book)
         self.assertEqual((music["works"], music["by_hand"]), (2, 1))
+        self.assertEqual(music["titles"], {"song": "Song", "loop": "Loop"})
         prod_works.set_disciplines("ann-x", "none")
         shown = prod_works.fields(whole.load(), book)[0]["places"][0]
         self.assertEqual((shown["state"], shown["profiles"]), ("using", ["ann-x"]))

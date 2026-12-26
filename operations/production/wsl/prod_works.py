@@ -123,6 +123,7 @@ def fields(data, book):
                 "own_site": bool(d.get("own_site")),
                 "places": places,
                 "works": len(ours),
+                "titles": {w["id"]: w.get("title") or w["id"] for w in ours},
                 "by_hand": sum(w.get("made_by") == "human" for w in ours),
                 "by_others": len(mine) - len(ours),
             }
@@ -201,6 +202,8 @@ def run(cmd, rest, as_json=False):
                 print(f"    {p['title']}: {CHANNEL[p['state']]}")
             if r["own_site"]:
                 print("    ใช้เว็บของเราเอง")
+            for title in r["titles"].values():
+                print(f"    - {title}")
         return
     v = pr.pairs(rest, ("discipline", "collection", "made"))
     for key, known in (

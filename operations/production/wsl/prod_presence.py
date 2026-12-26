@@ -509,9 +509,56 @@ class Head(html.parser.HTMLParser):
         return len(" ".join(self.text)) < 200
 
 
+SAME_HOST = {
+    "twitter.com": "x.com",
+    "threads.net": "threads.com",
+    "fb.com": "facebook.com",
+    "lin.ee": "line.me",
+}
+
+
+def norm(url):
+    """One spelling of an address: no www., no trailing slash, no query except a Facebook page's id."""
+    u = urllib.parse.urlsplit(url)
+    host = (u.hostname or "").lower()
+    for start in ("www.", "m.", "th."):
+        host = host.removeprefix(start)
+    host = SAME_HOST.get(host, host)
+    page = re.search(r"(?:^|&)id=(\d+)", u.query) if host == "facebook.com" else None
+    return (
+        host
+        + urllib.parse.unquote(u.path).rstrip("/").lower()
+        + (f"?{page[1]}" if page else "")
+    )
+
+
+class Private(OSError):
+    """The address is a personal account of ours. An OSError: what is there stays not known."""
+
+
+PRIVATE = (
+    set()
+)  # set before pages are read, so no link and no redirect opens one of these
+
+
+def keep_private(data):
+    """The addresses of the personal accounts, their other addresses included."""
+    PRIVATE.clear()
+    PRIVATE.update(
+        norm(u)
+        for p in data["profiles"].values()
+        if p.get("purpose") == "personal"
+        for u in (p.get("url"), *(p.get("also") or []))
+        if u
+    )
+    return PRIVATE
+
+
 def outside(url):
     if urllib.parse.urlsplit(url).scheme != "https":
         raise ValueError("not an https address")
+    if norm(url) in PRIVATE:
+        raise Private("a personal account: not opened")
     return url
 
 
@@ -856,6 +903,7 @@ CHECKS = {
 def check(names=()):
     """Reads each page first, then writes: a slow page never holds the records."""
     data = load()
+    keep_private(data)
     for n in names:
         if profile_of(data, n)["platform"] not in CHECKS:
             fail(f"{n}: its page needs a sign-in or a look; use presence mark")
