@@ -172,7 +172,7 @@ what comes next, and how earlier runs ended. The title of the "agent" work produ
 - Only fixed words, numbers and times: never a prompt, an answer or what a check said.
 
 It needs the hub from bookchaowalit/bookchaowalit-empire#289 on: its `run_records.py progress` says in which repository and on
-which branch each run works, and leaves out a task whose newest run has no steps (a resumed session). With an older one it
+which branch each run works, and says so of a newest run that has no steps (a resumed session). With an older one it
 waits and writes nothing.
 
 ```bash

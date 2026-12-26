@@ -116,7 +116,11 @@ class LiveTest(unittest.TestCase):
         self.cards({"1": ["c1", "u1", 5]}, at=1000.0)
 
     def cards(self, cards, at):
-        listed = {"at": at, "words": t.words_mark(), "cards": cards}
+        listed = {
+            "at": at,
+            "words": t.words_mark(),
+            "cards": {n: [*c, None][:4] for n, c in cards.items()},
+        }
         t.CARDS.write_text(json.dumps(listed))
 
     def sleep(self, seconds):
@@ -233,7 +237,7 @@ class LiveTest(unittest.TestCase):
         self.assertFalse(task_links.named(both, ["project-x"]))
 
     def test_a_wait_ends_to_read_the_settings_and_gives_the_title_back(self):
-        t.save({"1": ["said", self.now], "2": ["said", self.now]})
+        t.save({n: ["said", self.now, "c1", START] for n in "12"})
         self.cards({}, at=self.now)
         self.assertEqual(t.wait(lambda: None, self.sleep, lambda: self.now), t.RELOAD)
         self.assertEqual(list(t.load()), ["1", "2"])  # the records were not read
@@ -280,6 +284,28 @@ class LiveTest(unittest.TestCase):
         self.go(call, [run()], [second], [over()])
         self.assertIn("เขียนเอกสาร", titles[1][1])
         self.assertEqual(titles[1][0] - titles[0][0], t.EVERY)
+
+    def test_a_run_that_began_since_is_held_against_the_tasks_link(self):
+        board = Board()
+        link = "https://github.com/o/project-x/pull/1"
+        both = {"PAPERCLIP_SYNC_EXCLUDE": "(?=.*project-x)(?=.*internal)"}
+        with mock.patch.dict(os.environ, both):
+            self.cards({"1": ["c1", "u1", 5, link]}, at=self.now)
+            self.go(board, [over(branch="internal")])
+            self.assertEqual(board.writes, [])
+            self.go(board, [over(branch="public")])
+            self.assertEqual(len(board.writes), 2)
+
+    def test_an_older_run_does_not_take_the_place_of_a_newer_one(self):
+        board = Board()
+        newer = {**over(created=START + 60), "headline": "รอบบน Mac"}
+        self.go(board, [newer, over()])
+        writes = len(board.writes)
+        self.go(board, [over()])  # the Mac's report is not there for now
+        self.assertEqual(len(board.writes), writes)
+        self.assertIn("รอบบน Mac", board.doc["body"])
+        self.go(board, [over(created=START + 120)])
+        self.assertGreater(len(board.writes), writes)
 
     def test_another_card_for_the_task_is_tried_at_once(self):
         locked, board = Board(), Board()

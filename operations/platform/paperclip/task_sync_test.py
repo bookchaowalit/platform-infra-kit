@@ -134,7 +134,7 @@ class SyncTest(unittest.TestCase):
             runs=[{"host": "wsl", "task_number": 9, "repo": "o/task 4"}],
             keep=kept.append,
         )
-        self.assertEqual(kept, [{"1": ["0001", UID % 1, 2]}])
+        self.assertEqual(kept, [{"1": ["0001", UID % 1, 2, None]}])
 
     def test_every_status_then_a_second_run_writes_nothing(self):
         board = Board(*(card(n) for n in range(1, 6)))

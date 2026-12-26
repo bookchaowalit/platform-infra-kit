@@ -148,7 +148,9 @@ def load():
         got = json.loads(SEEN.read_text())
     except (FileNotFoundError, ValueError):
         return {}  # everything is compared with the cards again
-    return got if isinstance(got, dict) else {}
+    if not isinstance(got, dict):
+        return {}
+    return {n: v for n, v in got.items() if isinstance(v, list) and len(v) == 4}
 
 
 def save(seen):
@@ -158,11 +160,17 @@ def save(seen):
     os.replace(part, SEEN)
 
 
-def missing(seen, number, now, cards):
-    """Could this very card not be written a moment ago? Another card for the same task is tried at once."""
-    said, at, *failed = seen.get(str(number)) or ["", 0]
-    card = (cards.get(number) or [""])[0]
-    return said == NO_CARD and now - at < AGAIN and failed == [card]
+def missing(seen, number, now, cards, rows):
+    """Could this very card not be written a moment ago, or does it show a newer run than these (the Mac's report is not
+    there for now)? Another card for the same task is tried at once."""
+    said, at, card, created = seen.get(str(number)) or ["", 0, "", 0]
+    if card != (cards.get(number) or [""])[0]:
+        return False
+    return said == NO_CARD and now - at < AGAIN or began(rows) < created
+
+
+def began(rows):
+    return float(rows[0].get("created") or 0)
 
 
 def due(tasks, seen, now, cards):
@@ -170,7 +178,7 @@ def due(tasks, seen, now, cards):
     return [
         n
         for n, rows in tasks.items()
-        if not missing(seen, n, now, cards)
+        if not missing(seen, n, now, cards, rows)
         and (seen.get(str(n)) or [""])[0] != digest(rows, (cards.get(n) or [""])[0])
     ]
 
@@ -178,18 +186,24 @@ def due(tasks, seen, now, cards):
 def active(tasks, seen, now, cards):
     """Is a run going whose card can be written?"""
     return any(
-        n in cards and going(r[0]) and not missing(seen, n, now, cards)
+        n in cards and going(r[0]) and not missing(seen, n, now, cards, r)
         for n, r in tasks.items()
     )
 
 
-def cards_of(now):
-    """{task number: (card id, task id, version)} as the last sync left them: it knows the tasks, so it says which cards are safe."""
+def cards_of(now, tasks):
+    """{task number: (card id, task id, version)} as the last sync left them: it knows the tasks, so it says which cards are safe.
+    Of these `tasks` only, and not where a run that began since has, with the task's own link, a word that stays out."""
     try:
         got = json.loads(CARDS.read_text())
         if not 0 <= now - got["at"] < CARDS_AGE or got["words"] != words_mark():
             return {}
-        return {int(n): (c, uuid, int(v)) for n, (c, uuid, v) in got["cards"].items()}
+        return {
+            int(n): (card, uuid, int(version))
+            for n, (card, uuid, version, url) in got["cards"].items()
+            if (rows := tasks.get(int(n)))
+            and not task_links.stays_out({"external_url": url}, rows, exclude())
+        }
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return {}
 
@@ -258,14 +272,16 @@ def look(call, me, cards, tasks, seen, signs, now, clock=time.time):
         sign = now - at >= SIGN or what != before or not going(rows[0])
         if number not in changed and not (going(rows[0]) and sign):
             continue
-        if number not in cards or missing(seen, number, now, cards):
+        if number not in cards or missing(seen, number, now, cards, rows):
             continue  # (asked again at each look: the sync names a new card within a minute or two)
         card_id, uuid, _ = cards[number]
-        said = [digest(rows, card_id), now]
+        said = [digest(rows, card_id), now, card_id, began(rows)]
+        _, _, shown, newest = seen.get(str(number)) or ["", 0, "", 0]
+        failed = [NO_CARD, now, card_id, newest if shown == card_id else 0]
 
-        def allowed(card_id=card_id, uuid=uuid, number=number):
+        def allowed(card_id=card_id, uuid=uuid, number=number, rows=rows):
             """Asked right before each write: the sync may have taken the task off its list meanwhile."""
-            listed = cards_of(clock()).get(number)
+            listed = cards_of(clock(), {number: rows}).get(number)
             return bool(listed) and (
                 listed[:2] == (card_id, uuid)
                 and ours(call, me, *listed, number)
@@ -289,7 +305,7 @@ def look(call, me, cards, tasks, seen, signs, now, clock=time.time):
             done = False  # this card only: locked, gone, or changed by somebody
         if not done and not same_settings():
             break  # (the card is not at fault: it is tried with the new settings)
-        seen[str(number)] = said if done else [NO_CARD, now, card_id]
+        seen[str(number)] = said if done else failed
         if done and number in changed:
             wrote.append(number)
         if done and sign:
@@ -302,10 +318,11 @@ def look(call, me, cards, tasks, seen, signs, now, clock=time.time):
 def wait(reader=read_runs, sleep=time.sleep, clock=time.time):
     end = clock() + SETTINGS
     while (now := clock()) < end:
-        runs, seen, cards = reader(), load(), cards_of(now)
+        runs, seen = reader(), load()
         tasks = by_task(runs)
+        cards = cards_of(now, tasks)
         if runs is not None and (gone := [n for n in seen if int(n) not in tasks]):
-            # shown no more (a resumed run has no steps): the sync writes its title again
+            # shown no more: the sync writes its title again
             for number in gone:
                 del seen[number]
             save(seen)
@@ -325,7 +342,8 @@ def apply(call, me, reader=read_runs, sleep=time.sleep, clock=time.time):
         if not same_settings():
             return
         if runs is not None:
-            tasks, cards = by_task(runs), cards_of(now)
+            tasks = by_task(runs)
+            cards = cards_of(now, tasks)
             for number in look(call, me, cards, tasks, seen, signs, now, clock):
                 print(f"#{number} written", flush=True)
             save(seen)
@@ -345,8 +363,9 @@ def main():
         sys.exit(wait())
     if not args.apply:
         now = time.time()
-        cards = cards_of(now)
-        tasks = {n: r for n, r in by_task(read_runs()).items() if n in cards}
+        tasks = by_task(read_runs())
+        cards = cards_of(now, tasks)
+        tasks = {n: r for n, r in tasks.items() if n in cards}
         for number in due(tasks, load(), now, cards):
             print(f"#{number}\n{text_of(tasks[number])}")
         return

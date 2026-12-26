@@ -483,7 +483,12 @@ def sync(
             by_task = task_links.runs_by_task(runs)
             keep(
                 {
-                    str(task["number"]): [card, task["id"], task["version"]]
+                    str(task["number"]): [
+                        card,
+                        task["id"],
+                        task["version"],
+                        task.get("external_url"),
+                    ]
                     for task, card in rows
                     # without the records nobody knows which repository a task is about
                     if runs is not None
@@ -526,7 +531,7 @@ def words_mark():
 
 
 def keep_cards(cards):
-    """{task number: [card id, task id, version]} of the cards that passed every rule here, for task_live.py."""
+    """{task number: [card id, task id, version, its own link]} of the cards that passed every rule here, for task_live.py."""
     part = CARDS.with_suffix(".tmp")
     with owner_file(part) as out:
         json.dump({"at": time.time(), "words": words_mark(), "cards": cards}, out)
