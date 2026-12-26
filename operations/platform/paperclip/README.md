@@ -164,6 +164,8 @@ what comes next, and how earlier runs ended. The title of the "agent" work produ
   before each write: the task's own, not private, held by nobody else. A run whose repository, branch or pull request has a
   word of `PAPERCLIP_SYNC_EXCLUDE` is not shown, and nothing is without that pattern. The key and the tunnel are there only
   while a run goes.
+- The title of the "agent" work product has one writer at a time: for a quarter of an hour after a live write the sync leaves
+  it alone.
 - A locked document or a card that changed meanwhile is left for ten minutes; the others go on.
 - Only fixed words, numbers and times: never a prompt, an answer or what a check said.
 

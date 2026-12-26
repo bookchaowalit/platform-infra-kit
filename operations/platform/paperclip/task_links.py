@@ -252,8 +252,10 @@ def sync_links(
     exclude=None,
     limit=MAX_WRITES,
     openbot=None,
+    agent_turn=None,
 ):
     """`rows`: (task, card id). Writes only what differs, so a second run right after writes nothing.
+    `agent_turn`: a lock for the "agent" product of a task, which says whether task_live.py is writing it.
     `ours`: may this card be written now? `turn`: each run starts at another card, so that no pull request waits for ever."""
     out = {"right": 0, "written": 0, "later": 0, "unread": 0, "left": 0, "problem": ""}
     if runs is None:
@@ -327,20 +329,31 @@ def sync_links(
                 out["later"] += 1
             elif not ours(task, card):
                 out["left"] += 1
+            elif apply and kind == "agent" and agent_turn:
+                with agent_turn(task["number"]) as live:
+                    if not live:
+                        # read again: the live service may have made it since
+                        write_product(call, card, kind, body, product(call, card, kind))
+                out["right" if live else "written"] += 1
             else:
-                if apply and old:
-                    call("PATCH", f"/work-products/{old['id']}", body)
-                elif apply:
-                    sort, name, provider = KINDS[kind]
-                    call(
-                        "POST",
-                        f"/issues/{card}/work-products",
-                        {
-                            **body,
-                            "type": sort,
-                            "provider": provider,
-                            "externalId": name,
-                        },
-                    )
+                if apply:
+                    write_product(call, card, kind, body, old)
                 out["written"] += 1
     return out
+
+
+def product(call, card, kind):
+    sort, name, _ = KINDS[kind]
+    for row in call("GET", f"/issues/{card}/work-products"):
+        if (row.get("type"), row.get("externalId")) == (sort, name):
+            return row
+    return None
+
+
+def write_product(call, card, kind, body, old):
+    if old:
+        call("PATCH", f"/work-products/{old['id']}", body)
+        return
+    sort, name, provider = KINDS[kind]
+    made = {**body, "type": sort, "provider": provider, "externalId": name}
+    call("POST", f"/issues/{card}/work-products", made)

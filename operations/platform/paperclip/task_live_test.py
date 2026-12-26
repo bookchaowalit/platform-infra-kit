@@ -9,11 +9,14 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import task_links
 import task_live as t
+import task_sync
 from task_projection import ASSIGNMENT_FIELDS
 from task_sync import SyncError
 
 ME = "owner-1"
+AGENT = task_links.KINDS["agent"][1]
 START = 1766720640  # 26 Dec 2025 10:44 in Bangkok
 
 
@@ -31,6 +34,8 @@ def run(headline="ขั้นที่ 1 จาก 4: หาข้อมูล�
         "state": "working",
         "outcome": None,
         "pr": None,
+        "repo": "bookchaowalit/demo",
+        "branch": "",
         "progress": {"last_seen": sign},
         "headline": headline,
         "lines": ["▶️ 1. หาข้อมูลจากเว็บ · 10:44", "   🔴 รอบ 1 · 10:44"],
@@ -94,10 +99,13 @@ class LiveTest(unittest.TestCase):
         env = mock.patch.dict(os.environ, {"PAPERCLIP_SYNC_EXCLUDE": "secret-client"})
         env.start()
         self.addCleanup(env.stop)
+        turn = mock.patch.object(task_sync, "LIVE", Path(tmp.name) / "live.json")
+        turn.start()
+        self.addCleanup(turn.stop)
         file = mock.patch.object(t, "CARDS", Path(tmp.name) / "cards.json")
         file.start()
         self.addCleanup(file.stop)
-        self.cards({"1": ["c1", "u1"]}, at=1000.0)
+        self.cards({"1": ["c1", "u1", 5]}, at=1000.0)
 
     def cards(self, cards, at):
         t.CARDS.write_text(json.dumps({"at": at, "cards": cards}))
@@ -156,11 +164,12 @@ class LiveTest(unittest.TestCase):
         for board in (
             Board(kvLabels=other),
             Board(kvLabels=two),
+            Board(kvLabels={"empire-task": "1", "empire-version": "6"}),
             Board(parentId="p"),
             Board(**agent),
         ):
             t.SEEN.unlink(missing_ok=True)
-            self.cards({"1": ["c1", "u1"]}, at=self.now)
+            self.cards({"1": ["c1", "u1", 5]}, at=self.now)
             self.go(board, [run()])  # it goes on for ever: the job lets go all the same
             self.assertEqual(board.writes, [])
             began = self.now
@@ -178,14 +187,15 @@ class LiveTest(unittest.TestCase):
         pr = "https://github.com/bookchaowalit/secret-client/pull/7"
         self.go(board, [over(pr=pr)])
         self.go(board, [over(), over(repo="bookchaowalit/Secret-Client")])
+        self.go(board, [{k: v for k, v in over().items() if k != "repo"}])
         with mock.patch.dict(os.environ, {"PAPERCLIP_SYNC_EXCLUDE": ""}):
             self.go(board, [over()])
-        self.cards({"2": ["c2", "u2"]}, at=self.now)
+        self.cards({"2": ["c2", "u2", 5]}, at=self.now)
         self.go(board, [over()])
-        self.cards({"1": ["c1", "u1"]}, at=self.now - t.CARDS_AGE)
+        self.cards({"1": ["c1", "u1", 5]}, at=self.now - t.CARDS_AGE)
         self.go(board, [over()])
         self.assertEqual(board.writes, [])
-        self.cards({"1": ["c1", "u1"]}, at=self.now)
+        self.cards({"1": ["c1", "u1", 5]}, at=self.now)
         self.go(board, [over()])
         self.assertIn("จบแล้ว", board.doc["body"])
 
@@ -193,7 +203,7 @@ class LiveTest(unittest.TestCase):
         locked, board = Board(), Board()
         locked.locked = True
         board.card["kvLabels"] = {"empire-task": "2", "empire-task-uuid": "u2"}
-        self.cards({"1": ["c1", "u1"], "2": ["c2", "u2"]}, at=self.now)
+        self.cards({"1": ["c1", "u1", 5], "2": ["c2", "u2", 5]}, at=self.now)
 
         def call(method, path, body=None):
             return (locked if "/c1" in path else board)(method, path, body)
@@ -201,6 +211,37 @@ class LiveTest(unittest.TestCase):
         self.go(call, [run(), {**run(), "task_number": 2}], [])
         self.assertIsNone(locked.doc)
         self.assertIn("ขั้นที่ 1", board.doc["body"])
+
+    def test_a_card_claimed_between_two_writes_and_a_new_card(self):
+        board = Board()
+
+        def claimed(method, path, body=None):
+            got = board(method, path, body)
+            if method == "PUT":
+                board.card["parentId"] = "p"
+            return got
+
+        self.go(claimed, [over()])
+        self.assertEqual(len(board.writes), 1)
+        first, second = Board(), Board()
+        t.SEEN.unlink()
+        self.go(first, [over()])
+        self.cards({"1": ["c2", "u1", 5]}, at=self.now)
+        self.go(second, [over()])
+        self.assertEqual(second.doc["body"], first.doc["body"])
+
+    def test_the_sync_leaves_what_is_live(self):
+        board, rows = Board(), [({"number": 1}, "c1")]
+        with mock.patch.object(task_sync.time, "time", lambda: self.now):
+            for owned in (True, False):
+                self.go(board, [over()])
+                self.now += 0 if owned else task_sync.LIVE_OWNS + 60
+                old = [run(last_activity=START)]
+                pr = mock.Mock(return_value=None)
+                turn = task_sync.agent_turn
+                task_links.sync_links(board, rows, old, pr, True, agent_turn=turn)
+                [got] = [p for p in board.products if p["externalId"] == AGENT]
+                self.assertEqual("AI working" in got["title"], not owned)
 
     def test_what_the_agent_does_this_moment_makes_no_revision(self):
         board, lines = Board(), run()["lines"]

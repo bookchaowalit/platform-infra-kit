@@ -29,6 +29,7 @@ New tasks get a card only when PAPERCLIP_SYNC_EXCLUDE is set: a pattern of words
 """
 
 import argparse
+import contextlib
 import fcntl
 import http.client
 import json
@@ -64,6 +65,9 @@ from task_projection_live import (
 STATE = Path.home() / ".local/state/paperclip-task-sync"
 KEY_NAME = "PAPERCLIP_SYNC_KEY"
 CARDS = STATE / "live-cards.json"
+LIVE = STATE / "live.json"  # {task number: [what task_live.py wrote, when]}
+NO_CARD = "no card"  # there: it could not be written
+LIVE_OWNS = 900  # seconds: longer than one run here, so what it read before cannot undo what is live
 TASKS_NAME = "EMPIRE_AUTOMATION_TOKEN_CLAUDE_TASK_READER"
 HELD = "empire-held"
 WAITS = "empire-waits-for"
@@ -161,6 +165,10 @@ def all_cards(call):
 def number_of(card):
     value = (card.get("kvLabels") or {}).get("empire-task", "")
     return int(value) if re.fullmatch(r"[1-9][0-9]{0,9}", value) else None
+
+
+def version_of(card):
+    return int((card.get("kvLabels") or {}).get("empire-version", "0"))
 
 
 def held_by_us(card, me):
@@ -325,6 +333,7 @@ def sync(
     pr=None,
     openbot=None,
     keep=None,
+    agent_turn=None,
 ):
     counts, changed, skipped = Counter(), [], []
     by_number, titles = {}, set()
@@ -453,17 +462,41 @@ def sync(
                 number_of(card) == task["number"]
                 and change_for(card, task, me, datetime.now(UTC))[1] is None
                 and free(card, me)
-                and int((card.get("kvLabels") or {}).get("empire-version", "0"))
-                <= task["version"]
+                and version_of(card) <= task["version"]
                 and not (card.get("parentId") or card.get("blocks"))
             )
 
         rows += made_now
         if keep:  # the cards task_live.py may write to until the next run
-            keep({str(task["number"]): [card, task["id"]] for task, card in rows})
+            late = {
+                n
+                for n in numbers
+                if n in tasks
+                and not (
+                    free(by_number[n][0], me)
+                    and version_of(by_number[n][0]) <= tasks[n]["version"]
+                )
+            }
+            keep(
+                {
+                    str(task["number"]): [card, task["id"], task["version"]]
+                    for task, card in rows
+                    if task["number"] not in late
+                }
+            )
         turn = int(datetime.now(UTC).timestamp() // 600)
         links = task_links.sync_links(
-            call, rows, runs, pr, apply, ours, turn, exclude, limit, openbot
+            call,
+            rows,
+            runs,
+            pr,
+            apply,
+            ours,
+            turn,
+            exclude,
+            limit,
+            openbot,
+            agent_turn,
         )
 
     return {
@@ -478,11 +511,24 @@ def sync(
 
 
 def keep_cards(cards):
-    """{task number: [card id, task id]} of the cards that passed every rule here, for task_live.py."""
+    """{task number: [card id, task id, version]} of the cards that passed every rule here, for task_live.py."""
     part = CARDS.with_suffix(".tmp")
     with owner_file(part) as out:
         json.dump({"at": time.time(), "cards": cards}, out)
     os.replace(part, CARDS)
+
+
+@contextlib.contextmanager
+def agent_turn(number):
+    """One writer at a time for the "agent" product; True when task_live.py wrote this task's a moment ago."""
+    with owner_file(LIVE.with_name("agent.lock")) as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            said, at = json.loads(LIVE.read_text())[str(number)]
+            live = said != NO_CARD and 0 <= time.time() - at < LIVE_OWNS
+        except (OSError, ValueError, KeyError, TypeError):
+            live = False
+        yield live
 
 
 def owner_file(path):
@@ -553,6 +599,7 @@ def main():
             task_links.pull_request,
             os.environ.get("PAPERCLIP_SYNC_OPENBOT_URL") or None,
             keep_cards if args.apply else None,
+            agent_turn,
         )
         print(json.dumps(result, ensure_ascii=False))
         if args.apply:
