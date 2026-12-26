@@ -39,6 +39,7 @@ from task_sync import (
     free,
     in_sight,
     may_title,
+    maybe_written,
     number_of,
     owner_file,
     paperclip,
@@ -211,6 +212,16 @@ def due(tasks, seen, now, cards):
     ]
 
 
+def titles_due(tasks, seen, now, cards):
+    """The tasks whose steps are on their card, but whose title gets the last sign of the run each minute."""
+    steps = due(tasks, seen, now, cards)
+    return [
+        n
+        for n, rows in tasks.items()
+        if n not in steps and going(rows[0]) and not missing(seen, n, now, cards, rows)
+    ]
+
+
 def active(tasks, seen, now, cards):
     """Is a run going whose card can be written?"""
     return any(
@@ -256,8 +267,9 @@ def ours(call, me, card_id, uuid, version, number):
     )
 
 
-def write_steps(call, card_id, text, allowed):
-    """Put the text into the document, unless it is there already. False when the document or the card is somebody else's."""
+def write_steps(call, card_id, text, allowed, sending=lambda: None):
+    """Put the text into the document, unless it is there already. False when the document or the card is somebody else's.
+    `sending` is called right before the write."""
     try:  # (the list would bring the text of every document of the card)
         old = call("GET", f"/issues/{card_id}/documents/{DOCUMENT}")
     except SyncError as error:
@@ -278,6 +290,7 @@ def write_steps(call, card_id, text, allowed):
         # Paperclip refuses the write when somebody changed it since it was read
         "baseRevisionId": old["latestRevisionId"] if old else None,
     }
+    sending()
     call("PUT", f"/issues/{card_id}/documents/{DOCUMENT}", body)
     return True
 
@@ -292,7 +305,12 @@ def write_sign(call, card_id, row, allowed):
         return True
     if not allowed():
         return False
-    task_links.write_product(call, card_id, "agent", want, old)
+    try:
+        task_links.write_product(call, card_id, "agent", want, old)
+    except SyncError as error:
+        if maybe_written(error):
+            titled(card_id, began([row]))
+        raise
     titled(card_id, began([row]))
     return True
 
@@ -324,19 +342,23 @@ def look(call, me, cards, tasks, seen, signs, now, clock=time.time):
                 and same_settings()
             )
 
+        def shows(card_id=card_id, number=number, rows=rows):
+            """The document is about this run from here on: kept before the write too, whose answer may be lost."""
+            seen[str(number)] = ["", 0, card_id, began(rows)]
+            save(seen)
+
         try:
             # the sync takes nothing off its list, and writes no title, from the last look at the card to the write
             with card_lock():
                 if not may_title(card_id, began(rows)):
                     continue  # the sync wrote of a newer run meanwhile: the steps stay with the title
                 done = number not in changed or write_steps(
-                    call, card_id, text_of(rows), allowed
+                    call, card_id, text_of(rows), allowed, shows
                 )
                 if done and number in changed:
                     # the document shows this run now, whatever becomes of the title
                     failed[3] = began(rows)
-                    seen[str(number)] = ["", 0, card_id, began(rows)]
-                    save(seen)
+                    shows()
                 if done and sign:
                     done = write_sign(call, card_id, rows[0], allowed)
                 if done:
@@ -441,6 +463,8 @@ def main():
         tasks = {n: r for n, r in tasks.items() if n in cards}
         for number in due(tasks, load(), now, cards):
             print(f"#{number}\n{text_of(tasks[number])}")
+        for number in titles_due(tasks, load(), now, cards):
+            print(f"#{number}: {task_links.agent_of(tasks[number][:1])['title']}")
         return
     key = os.environ.get(KEY_NAME)
     if not key:

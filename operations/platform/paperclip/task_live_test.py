@@ -569,6 +569,53 @@ class LiveTest(unittest.TestCase):
         with task_sync.agent_turn(1, "c1", START + 60) as turn:
             self.assertTrue(turn.live)
 
+    def test_a_write_whose_answer_was_lost_is_not_undone_by_an_older_run(self):
+        for lost in ("PUT", "POST"):
+            board = Board()
+            t.SEEN.unlink(missing_ok=True)
+            task_sync.LIVE.with_name("titles.json").unlink(missing_ok=True)
+
+            def call(method, path, body=None, board=board, lost=lost):
+                got = board(method, path, body)
+                if method == lost:
+                    raise SyncError(f"Paperclip did not answer ({method})")
+                return got
+
+            with self.assertRaises(SyncError):
+                self.go(call, [over(created=START + 60)])
+            made = len(board.writes)
+            self.go(board, [over()])
+            self.assertEqual(len(board.writes), made)
+            self.go(board, [over(created=START + 60)])  # the same run goes on
+            self.assertEqual(len(board.products), 1)
+
+    def test_a_document_that_paperclip_refused_holds_no_older_run_up(self):
+        board = Board()
+        board.locked = True
+        self.go(board, [over(created=START + 60)])
+        self.assertEqual(t.load()["1"][3], 0)
+
+    def test_a_lost_title_of_the_sync_counts_and_a_refused_one_does_not(self):
+        for words, counts in (
+            ("did not answer (PATCH)", True),
+            ("answered 409 to PATCH", False),
+            ("did not answer (GET)", False),
+            ("answered 502 to POST", True),
+        ):
+            with (
+                self.assertRaises(SyncError),
+                task_sync.agent_turn(1, "c1", START + 60),
+            ):
+                raise SyncError(f"Paperclip {words}")
+            self.assertEqual(task_sync.may_title("c1", START), not counts)
+            task_sync.LIVE.with_name("titles.json").unlink(missing_ok=True)
+
+    def test_the_look_names_a_title_that_only_gets_a_new_sign(self):
+        tasks, cards = {1: [run()]}, {1: ("c1", "u1", 5)}
+        seen = {"1": [t.digest(tasks[1], "c1"), self.now, "c1", START]}
+        self.assertEqual(t.titles_due(tasks, seen, self.now, cards), [1])
+        self.assertEqual(t.titles_due(tasks, {}, self.now, cards), [])  # with its steps
+
     def test_a_title_that_paperclip_refused_is_not_counted(self):
         def refuse(*_):
             raise SyncError("Paperclip answered 409 (PATCH)")

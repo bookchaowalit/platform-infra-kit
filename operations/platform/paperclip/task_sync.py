@@ -622,6 +622,12 @@ def may_title(card, began):
     return not 0 < began < titles().get(card, 0)
 
 
+def maybe_written(error):
+    """Paperclip may have done a write whose answer was lost; one that it refused it did not, and a read is none."""
+    lost = r"Paperclip (did not answer \(|answered 5\d\d to )(?!GET)"
+    return bool(re.search(lost, str(error)))
+
+
 @contextlib.contextmanager
 def agent_turn(number, card, began=0):
     """One writer at a time for the "agent" product. `live` when task_live.py wrote this very card's a moment ago, or when it
@@ -636,9 +642,14 @@ def agent_turn(number, card, began=0):
         turn = types.SimpleNamespace(
             live=live or not may_title(card, began), wrote=False
         )
-        yield turn
-        if turn.wrote:  # only a title that Paperclip took counts
-            titled(card, began)
+        try:
+            yield turn
+        except SyncError as error:
+            turn.wrote = maybe_written(error)
+            raise
+        finally:
+            if turn.wrote:  # not a title that Paperclip refused
+                titled(card, began)
 
 
 def owner_file(path):
