@@ -212,8 +212,13 @@ def agent_of(runs):
         }
     state = row.get("state")
     steps = row.get("progress") if isinstance(row.get("progress"), dict) else {}
+    # (last_seen is also the job around the AI: a quiet one shows when the AI itself did something)
+    quiet = row.get("last_activity") if state == "stale" else None
     seen = clock(
-        steps.get("last_seen") or row.get("last_activity") or row.get("created")
+        quiet
+        or steps.get("last_seen")
+        or row.get("last_activity")
+        or row.get("created")
     )
     # (the live reader has the line beside the steps, the list has it in them)
     now = steps.get("now") or (row.get("headline") if steps else None)

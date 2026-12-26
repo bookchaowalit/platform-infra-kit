@@ -63,7 +63,10 @@ class Board:
                 row["description"] = row["description"][:1200]
             return rows
         if path.endswith("/projects"):
-            return [{"name": "demo", "id": "p1"}]
+            return [
+                {"name": "demo", "id": "p1", "visibility": "open"},
+                {"name": "hidden", "id": "p2", "visibility": "private"},
+            ]
         if path.endswith("/work-products") and method == "GET":
             return []
         if method == "GET":
@@ -142,6 +145,18 @@ class SyncTest(unittest.TestCase):
             keep=kept.append,
         )
         self.assertEqual(kept, [{"1": ["0001", UID % 1, 2, None]}])
+
+    def test_a_card_in_a_project_that_is_not_open_is_not_on_the_list(self):
+        kept, homes = [], (None, "p1", "p2", "p9")
+        run(
+            Board(*(card(n, projectId=p) for n, p in enumerate(homes, 1))),
+            *(task(n) for n in range(1, 5)),
+            exclude=re.compile("nothing-like-it"),
+            pr=lambda url: None,
+            runs=[],
+            keep=kept.append,
+        )
+        self.assertEqual([list(cards) for cards in kept], [["1", "2"]])
 
     def test_a_task_that_must_stay_out_leaves_the_list_before_anything_else(self):
         listed = {str(n): [f"000{n}", "u", 1, None] for n in range(1, 6)}

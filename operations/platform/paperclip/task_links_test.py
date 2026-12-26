@@ -279,6 +279,10 @@ class LinksTest(unittest.TestCase):
         self.assertEqual(
             said(state="stale"), (f"AI is quiet · {seen} · WSL", "active", "unhealthy")
         )
+        # the job around it goes on: a quiet one shows when the AI itself did something
+        job = {"last_seen": 1.0}
+        self.assertIn(seen, said(state="stale", progress=job)[0])
+        self.assertIn("01 Jan 07:00", said(state="working", progress=job)[0])
         self.assertEqual(
             said(state="unknown", host="mac", host_label="Mac mini"),
             (

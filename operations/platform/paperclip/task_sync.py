@@ -481,11 +481,15 @@ def sync(
             }
         )
 
-    projects, made_now = {}, []
-    if fresh:
-        rows = call("GET", f"/companies/{COMPANY}/projects")
-        rows = rows if isinstance(rows, list) else rows["projects"]
-        projects = {p["name"]: p["id"] for p in rows}
+    homes = {
+        old["id"]: old.get("projectId") for olds in by_number.values() for old in olds
+    }
+    project_rows, made_now = [], []
+    if fresh or (keep and any(homes.values())):
+        project_rows = call("GET", f"/companies/{COMPANY}/projects")
+        if not isinstance(project_rows, list):
+            project_rows = project_rows["projects"]
+    projects = {p["name"]: p["id"] for p in project_rows}
     for task in fresh:
         body = card_for(task, projects, me, datetime.now(UTC))
         identifier = None
@@ -494,6 +498,7 @@ def sync(
             check(made, body)
             identifier = made.get("identifier")
             made_now.append((task, made["id"]))
+            homes[made["id"]] = body.get("projectId")
         counts["added" if apply else "to_add"] += 1
         changed.append(
             {
@@ -527,6 +532,10 @@ def sync(
 
         rows += made_now
         if keep:  # the cards task_live.py may write to until the next run
+            # (a project that is not listed, or not as open, is private: see in_sight)
+            open_to_all = {None} | {
+                p["id"] for p in project_rows if p.get("visibility") == "open"
+            }
             late = {
                 task["number"]
                 for task, card in rows
@@ -548,6 +557,7 @@ def sync(
                     # without the records nobody knows which repository a task is about
                     if runs is not None
                     and task["number"] not in late
+                    and homes.get(card) in open_to_all
                     and not task_links.stays_out(
                         task, by_task.get(task["number"], []), exclude
                     )
