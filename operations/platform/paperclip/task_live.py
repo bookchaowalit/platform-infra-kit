@@ -106,8 +106,8 @@ def read_runs(run=subprocess.run):
 
 
 def everywhere(rows):
-    """These runs of a task, and the ones that are not shown."""
-    return [*rows, *(rows[0].get("places") or ())]
+    """All runs of a task, also the ones that are not shown, each once and in the order the sync has them."""
+    return rows[0].get("places") or rows
 
 
 def going(row):
@@ -388,7 +388,8 @@ def wait(reader=read_runs, sleep=time.sleep, clock=time.time):
         cards = cards_of(now, tasks)
         if runs is not None and release(seen, tasks, now):
             with writing() as alone:
-                if alone:  # (else the one that writes does it)
+                # (else the one that writes does it), and read again: it may have written meanwhile
+                if alone and release(seen := load(), tasks, now):
                     save(seen)
         tasks = {n: rows for n, rows in tasks.items() if n in cards}
         if due(tasks, seen, now, cards) or active(tasks, seen, now, cards):

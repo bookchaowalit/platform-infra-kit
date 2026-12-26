@@ -310,6 +310,29 @@ class LiveTest(unittest.TestCase):
             with mock.patch.dict(os.environ, {"PAPERCLIP_SYNC_EXCLUDE": "secret-x"}):
                 self.assertEqual(list(t.by_task(t.read_runs(fake))), shown)
 
+    def test_a_pattern_for_the_whole_list_sees_each_run_once(self):
+        said = {"whole": True, "runs": [over()], "places": []}
+        said["places"] = [{"task_number": 1, "repo": "o/x", "branch": "", "pr": ""}]
+        fake = mock.Mock(return_value=mock.Mock(stdout=json.dumps(said)))
+        rows = t.read_runs(fake)
+        self.assertEqual(t.everywhere(rows), said["places"])
+
+    def test_waiting_keeps_what_another_one_wrote_meanwhile(self):
+        old = {"2": ["said", self.now, "c1", self.now]}
+        new = {**old, "3": ["", 0, "c3", self.now]}
+        t.save(old)
+        real = t.writing
+
+        @contextlib.contextmanager
+        def later():
+            t.save(new)
+            with real() as alone:
+                yield alone
+
+        with mock.patch.object(t, "writing", later):
+            self.wait([over()])
+        self.assertEqual(t.load(), {**new, "2": ["", 0, "c1", self.now]})
+
     def test_waiting_leaves_the_state_to_the_one_that_writes(self):
         before = {"2": ["said", self.now, "c1", self.now]}
         t.save(before)
