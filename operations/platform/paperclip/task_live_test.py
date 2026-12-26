@@ -418,7 +418,11 @@ class LiveTest(unittest.TestCase):
         self.assertEqual(t.load(), new)
 
     def test_a_card_that_was_made_private_or_hidden_is_left(self):
-        for more in ({"visibility": "private"}, {"hiddenAt": "2026-12-26"}):
+        for more in (
+            {"visibility": "private"},
+            {"hiddenAt": "2026-12-26"},
+            {"harnessKind": "x"},
+        ):
             board = Board()
 
             def call(method, path, body=None, more=more, board=board):

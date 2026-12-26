@@ -331,6 +331,7 @@ class SyncTest(unittest.TestCase):
             ({"externalChannelBinding": {"id": "b1"}}, False),
             ({"projectId": "p1", "project": {"visibility": "open"}}, True),
             ({"hiddenAt": "2026-12-26"}, False),
+            ({"harnessKind": "review"}, False),
         ):
             board = Board(card(1, **more))
             run(
