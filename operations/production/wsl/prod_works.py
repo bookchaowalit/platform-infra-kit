@@ -200,7 +200,8 @@ def known(want):
 
 def set_disciplines(names, words):
     want = [] if words == "none" else list(dict.fromkeys(words.split(",")))
-    known(want)
+    if want:  # nothing to look up when they are taken off
+        known(want)
 
     def work(data):
         for n in names.split(","):

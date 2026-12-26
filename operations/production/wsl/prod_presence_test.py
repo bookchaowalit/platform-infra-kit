@@ -1067,6 +1067,36 @@ class Whole(unittest.TestCase):
                     read({"url": "https://github.example.com/ann"})
         run.assert_not_called()
 
+    def test_dots_in_a_path_are_the_same_page(self):
+        for path in ("/x/../ann", "/./ann", "//ann", "/%2e/ann/"):
+            self.assertEqual(pr.norm("https://github.com" + path), "github.com/ann")
+        self.assertEqual(pr.norm("https://a.test/"), "a.test")
+
+    def test_a_finding_that_rests_on_a_personal_page_is_forgotten(self):
+        url = whole.load()["profiles"]["ann-x"]["url"]
+        rec = {"state": "have", "note": url, "at": pr.now(), "by": "check"}
+        end = {"state": "ok", "why": whole.PRIVATE_END, "at": pr.now()}
+
+        def work(d):
+            d["profiles"]["website"]["items"] = {
+                "social": rec,
+                "title": dict(rec, note="t"),
+            }
+            d["links"]["https://old.test"] = end
+
+        self.set(work)
+        whole.set_purpose("ann-x", "personal")
+        got = whole.load()
+        self.assertEqual(list(got["profiles"]["website"]["items"]), ["title"])
+        self.assertIn("https://old.test", got["links"])
+        whole.set_purpose("ann-x", "none")
+        self.assertNotIn("https://old.test", whole.load()["links"])
+
+    def test_a_record_that_knows_two_addresses_joins_them(self):
+        a, b = "https://x.com/a", "https://x.com/b"
+        rows = {"a": {"url": a}, "b": {"url": b}, "c": {"url": a, "also": [b]}}
+        self.assertEqual(list(pr.accounts({"profiles": rows})), ["a"])
+
     def test_two_records_of_one_account_count_once(self):
         def two(d):
             one = {"platform": "x", "brand": "ann", "items": {}}
@@ -1085,14 +1115,14 @@ class Whole(unittest.TestCase):
         book["works"][0]["publications"] = [
             {
                 "profile": "gone",
-                "url": "https://github.com/gone/x",
+                "url": "https://gone.bandcamp.com/x",
                 "seen": "2026-12-27",
             }
         ]
         field = book["works"][0]["disciplines"][0]
         row = next(r for r in prod_works.fields(whole.load(), book) if r["id"] == field)
         got = {p["platform"]: p["state"] for p in row["places"]}
-        self.assertEqual(got["github"], "using")
+        self.assertEqual(got["bandcamp"], "using")
 
     def test_a_page_of_a_personal_account_is_private_too(self):
         private = {"youtube.com/@ann"}

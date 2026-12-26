@@ -39,6 +39,7 @@ import ipaddress
 import json
 import os
 import pathlib
+import posixpath
 import re
 import shlex
 import socket
@@ -534,7 +535,9 @@ def norm(url):
     page = urllib.parse.parse_qs(u.query).get(who, [""])[0] if who else ""
     return (
         host
-        + urllib.parse.unquote(u.path).rstrip("/").lower()
+        + posixpath.normpath("/" + urllib.parse.unquote(u.path).lstrip("/"))
+        .rstrip("/")
+        .lower()
         + (f"?{page}" if page else "")
     )
 
@@ -580,13 +583,15 @@ def half_private(data):
 
 def accounts(data):
     """The profiles, one for each account: records that share an address, also another one, are one account."""
-    seen, out = set(), {}
+    groups = []  # (addresses, names); a record that knows two of them joins them
     for n, p in data["profiles"].items():
         at = {norm(u) for u in (p.get("url"), *(p.get("also") or [])) if u}
-        if not at & seen:
-            out[n] = p
-        seen |= at
-    return out
+        same = [g for g in groups if g[0] & at]
+        groups = [g for g in groups if g not in same]
+        groups.append(
+            (at.union(*(g[0] for g in same)), [x for g in same for x in g[1]] + [n])
+        )
+    return {names[0]: data["profiles"][names[0]] for _, names in groups}
 
 
 def keep_private(data):
@@ -597,6 +602,13 @@ def keep_private(data):
 def to_private(at, href):
     try:
         return is_private(urllib.parse.urljoin(at, href or ""), PRIVATE)
+    except ValueError:
+        return False
+
+
+def to_private_in(url, private):
+    try:
+        return is_private(url, private)
     except ValueError:
         return False
 
@@ -895,8 +907,9 @@ def check_github(p):
     u = (json.loads(r.stdout or "{}").get("data") or {}).get("user")
     if not u:
         raise ValueError("gh could not read the profile")
-    if to_private(p["url"], u["websiteUrl"]):  # no way to our work
-        u["websiteUrl"] = ""
+    site = u["websiteUrl"]
+    if to_private(p["url"], site):  # no way to our work
+        site = ""
     repo = u["repository"] or {}
     size = (repo.get("object") or {}).get("byteSize") or 0
     if repo.get("isPrivate"):  # GitHub does not show it on the profile
@@ -913,7 +926,7 @@ def check_github(p):
             dict.fromkeys(([u["websiteUrl"]] if u["websiteUrl"] else []) + shown)
         ),
         "bio": ("have", u["bio"][:160]) if u["bio"] else ("missing", ""),
-        "link": ("have", u["websiteUrl"]) if u["websiteUrl"] else ("missing", ""),
+        "link": ("have", site) if site else ("missing", ""),
         "readme": ("have", f"{size} bytes") if size else ("missing", ""),
         "pinned": ("have", f"{pins} โปรเจกต์")
         if pins
@@ -935,13 +948,12 @@ def check_org(p):
     if r.returncode:
         raise ValueError("gh could not read the organization")
     o = json.loads(r.stdout)
-    if to_private(p["url"], o.get("blog")):
-        o["blog"] = ""
+    site = "" if to_private(p["url"], o.get("blog")) else o.get("blog")
     return {
         "bio": ("have", o["description"][:160])
         if o.get("description")
         else ("missing", ""),
-        "link": ("have", o["blog"]) if o.get("blog") else ("missing", ""),
+        "link": ("have", site) if site else ("missing", ""),
         "work": ("have", f"{o['public_repos']} repo")
         if o.get("public_repos")
         else ("missing", ""),

@@ -155,6 +155,7 @@ HOSTS = {
     "pinterest.com": "pinterest",
     "hub.docker.com": "dockerhub",
     "gitlab.com": "gitlab",
+    "bandcamp.com": "bandcamp",
 }
 norm = pr.norm
 
@@ -167,6 +168,8 @@ def platform_of(url):
     host = host_of(url)
     if host.endswith(".line.me"):
         host = "line.me"
+    if host.endswith(".bandcamp.com"):  # each artist has a host there
+        host = "bandcamp.com"
     return HOSTS.get(host, "")
 
 
@@ -638,6 +641,7 @@ def allowed(name, p, purpose):
 def set_purpose(names, purpose):
 
     def work(data):
+        before = pr.private_of(data)
         for n in names.split(","):
             p = pr.profile_of(data, n)
             if purpose == "none":
@@ -645,10 +649,21 @@ def set_purpose(names, purpose):
             else:
                 allowed(n, p, purpose)
                 p["purpose"] = purpose
-        # Where a link led to a personal account is looked at again: it may not be one any more.
-        data["links"] = {
-            u: x for u, x in data["links"].items() if x.get("why") != PRIVATE_END
-        }
+        private = pr.private_of(data)
+        if (
+            before - private
+        ):  # where a link led to a personal account is looked at again
+            data["links"] = {
+                u: x for u, x in data["links"].items() if x.get("why") != PRIVATE_END
+            }
+        if private - before:  # and a finding that rests on a personal page is not known
+            for p in data["profiles"].values():
+                p["items"] = {
+                    k: x
+                    for k, x in p.get("items", {}).items()
+                    if not str(x.get("note", "")).startswith("https://")
+                    or not pr.to_private_in(x["note"], private)
+                }
         return f"{names}: {purpose}"
 
     return change("purpose", work)
@@ -1183,7 +1198,7 @@ def share(part, whole):
 
 
 def metrics(data):
-    ours, edges = live(data), graph(data)
+    ours, edges = pr.accounts({"profiles": live(data)}), graph(data)
     got = total = seen = items = 0
     for p in ours.values():
         if p.get("exists") == "no":
