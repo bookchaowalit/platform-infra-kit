@@ -33,7 +33,7 @@ from task_sync import (
     NO_CARD,
     STATE,
     SyncError,
-    agent_turn,
+    card_lock,
     free,
     number_of,
     owner_file,
@@ -245,14 +245,16 @@ def look(call, me, cards, tasks, seen, signs, now, clock=time.time):
             )
 
         try:
-            done = number not in changed or write_steps(
-                call, card_id, text_of(rows), allowed
-            )
-            if done and sign:
-                with agent_turn(number):
-                    if done := write_sign(call, card_id, rows[0], allowed):
-                        seen[str(number)] = said
-                        save(seen)  # before the lock goes: the sync leaves it alone now
+            # the sync takes nothing off its list, and writes no title, from the last look at the card to the write
+            with card_lock():
+                done = number not in changed or write_steps(
+                    call, card_id, text_of(rows), allowed
+                )
+                if done and sign:
+                    done = write_sign(call, card_id, rows[0], allowed)
+                if done:
+                    seen[str(number)] = said
+                    save(seen)  # before the lock goes: the sync leaves it alone now
         except SyncError as error:
             if not re.search(r"answered 4(04|09|22|23) ", str(error)):
                 raise  # the key, or Paperclip itself

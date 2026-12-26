@@ -478,13 +478,17 @@ def sync(
                 or old.get("parentId")
                 or old.get("blocks")
             }
+            by_task = task_links.runs_by_task(runs)
             keep(
                 {
                     str(task["number"]): [card, task["id"], task["version"]]
                     for task, card in rows
-                    if task["number"] not in late
-                    # as in sync_links: its pull request is in a repository that stays out
-                    and not (exclude and exclude.search(str(task.get("external_url"))))
+                    # without the records nobody knows which repository a task is about
+                    if runs is not None
+                    and task["number"] not in late
+                    and not task_links.stays_out(
+                        task, by_task.get(task["number"], []), exclude
+                    )
                 }
             )
         turn = int(datetime.now(UTC).timestamp() // 600)
@@ -518,14 +522,21 @@ def keep_cards(cards):
     part = CARDS.with_suffix(".tmp")
     with owner_file(part) as out:
         json.dump({"at": time.time(), "cards": cards}, out)
-    os.replace(part, CARDS)
+    with card_lock():  # a card that is being written now was still on the list
+        os.replace(part, CARDS)
+
+
+@contextlib.contextmanager
+def card_lock():
+    with owner_file(LIVE.with_name("agent.lock")) as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
 
 
 @contextlib.contextmanager
 def agent_turn(number):
     """One writer at a time for the "agent" product; True when task_live.py wrote this task's a moment ago."""
-    with owner_file(LIVE.with_name("agent.lock")) as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with card_lock():
         try:
             said, at = json.loads(LIVE.read_text())[str(number)]
             live = said != NO_CARD and 0 <= time.time() - at < LIVE_OWNS

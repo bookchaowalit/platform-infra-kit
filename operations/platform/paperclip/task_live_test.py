@@ -1,6 +1,7 @@
 """python3 -m unittest task_live_test   (made-up data only, no network)"""
 
 import contextlib
+import fcntl
 import io
 import json
 import os
@@ -242,6 +243,22 @@ class LiveTest(unittest.TestCase):
 
         self.go(private, [over()], [])
         self.assertEqual(board.writes, [])
+
+    def test_the_list_does_not_change_during_a_write(self):
+        board, free = Board(), []
+
+        def call(method, path, body=None):
+            if method != "GET":
+                with (t.SEEN.with_name("agent.lock")).open("w") as lock:
+                    try:
+                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        free.append(path)
+                    except BlockingIOError:
+                        pass
+            return board(method, path, body)
+
+        self.go(call, [over()], [])
+        self.assertEqual((len(board.writes), free), (2, []))
 
     def test_a_list_made_anew_during_the_look(self):
         board = Board()

@@ -281,8 +281,7 @@ def sync_links(
     for task, card in rows:
         mine = by_task.get(task["number"], [])
         url, want = pr_url(task, mine), {}
-        names = [url, *(row.get(k) for row in mine for k in ("repo", "branch", "pr"))]
-        if exclude is not None and exclude.search(json.dumps(names)):
+        if stays_out(task, mine, exclude):
             continue  # it is about a repository whose name is one of the words that stay out
         for kind, body in (
             ("session", session_of(mine)),
@@ -342,6 +341,13 @@ def sync_links(
                     write_product(call, card, kind, body, old)
                 out["written"] += 1
     return out
+
+
+def stays_out(task, runs, exclude):
+    """Is the task about a repository whose name is one of the words of `exclude`?"""
+    names = [row.get(k) for row in runs for k in ("repo", "branch", "pr")]
+    names += [task.get("external_url"), pr_url(task, runs)]
+    return exclude is not None and bool(exclude.search(json.dumps(names)))
 
 
 def product(call, card, kind):
