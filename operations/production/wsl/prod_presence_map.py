@@ -645,6 +645,10 @@ def set_purpose(names, purpose):
             else:
                 allowed(n, p, purpose)
                 p["purpose"] = purpose
+        # Where a link led to a personal account is looked at again: it may not be one any more.
+        data["links"] = {
+            u: x for u, x in data["links"].items() if x.get("why") != PRIVATE_END
+        }
         return f"{names}: {purpose}"
 
     return change("purpose", work)
@@ -760,6 +764,7 @@ def check_links(everything=False):
         kept = {u for p in data["profiles"].values() for u in p.get("out", [])}
         data["links"] = {u: v for u, v in data["links"].items() if u in kept}
         pr.save(data)
+    there = shown(data)  # an account may have become personal meanwhile
     return [
         (u, data["links"][u]["why"], there[u])
         for u in sorted(there)
@@ -1195,11 +1200,8 @@ def metrics(data):
     o = list(data["opportunities"].values())
     judged = [x for x in o if opp_score(x) is not None and x["state"] != "new"]
     todo = gaps(data)
-    outside = {  # two records at one address are one account
-        norm(p["url"]) if p.get("url") else n: p
-        for n, p in data["profiles"].items()
-        if p["platform"] not in pr.SITES
-    }.values()
+    accounts = pr.accounts(data).values()
+    outside = [p for p in accounts if p["platform"] not in pr.SITES]
     return {
         "purposes": dict(
             collections.Counter(p.get("purpose", "") or "none" for p in outside)
@@ -1208,9 +1210,7 @@ def metrics(data):
         "brands_live": sum(
             b.get("status", "live") == "live" for b in data["brands"].values()
         ),
-        "profiles": sum(
-            p.get("purpose") != "personal" for p in data["profiles"].values()
-        ),
+        "profiles": sum(p.get("purpose") != "personal" for p in accounts),
         "profiles_live": len(ours),
         "completeness": share(got, total),
         "looked_at": share(seen, items),

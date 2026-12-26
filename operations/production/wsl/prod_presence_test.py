@@ -1059,6 +1059,41 @@ class Whole(unittest.TestCase):
         me = whole.load()["profiles"]["me"]
         self.assertEqual((me["items"], me.get("out")), ({}, None))
 
+    def test_other_spellings_and_hosts_do_not_reach_a_personal_account(self):
+        self.assertEqual(pr.norm("https://git%68ub.com/ann"), "github.com/ann")
+        with mock.patch.object(pr.subprocess, "run") as run:
+            for read in (pr.check_github, pr.check_org):
+                with self.assertRaises(ValueError):
+                    read({"url": "https://github.example.com/ann"})
+        run.assert_not_called()
+
+    def test_two_records_of_one_account_count_once(self):
+        def two(d):
+            one = {"platform": "x", "brand": "ann", "items": {}}
+            d["profiles"] = {
+                "a": {**one, "url": "https://x.com/a", "also": ["https://x.com/b"]},
+                "b": {**one, "url": "https://x.com/b"},
+            }
+
+        self.set(two)
+        self.assertEqual(list(pr.accounts(whole.load())), ["a"])
+        whole.set_purpose("a,b", "personal")
+        self.assertEqual(whole.metrics(whole.load())["purposes"], {"personal": 1})
+
+    def test_a_work_shown_at_an_unknown_account_is_shown_there(self):
+        book = self.book()
+        book["works"][0]["publications"] = [
+            {
+                "profile": "gone",
+                "url": "https://github.com/gone/x",
+                "seen": "2026-12-27",
+            }
+        ]
+        field = book["works"][0]["disciplines"][0]
+        row = next(r for r in prod_works.fields(whole.load(), book) if r["id"] == field)
+        got = {p["platform"]: p["state"] for p in row["places"]}
+        self.assertEqual(got["github"], "using")
+
     def test_a_page_of_a_personal_account_is_private_too(self):
         private = {"youtube.com/@ann"}
         self.assertTrue(pr.is_private("https://youtube.com/@ann/videos", private))

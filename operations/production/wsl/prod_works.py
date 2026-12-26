@@ -113,7 +113,14 @@ def fields(data, book):
         ours = [w for w in mine if w.get("made_by") != "third-party"]
         at = {p.get("profile") for w in ours for p in w.get("publications") or []}
         places = []
-        extra = {
+        # A work shown at an account the registry does not have is still shown there.
+        elsewhere = {
+            pm.platform_of(p.get("url") or "")
+            for w in ours
+            for p in w.get("publications") or []
+            if p.get("profile") not in data["profiles"]
+        } - {""}
+        extra = (elsewhere - set(d.get("platforms") or [])) | {
             p["platform"]
             for n, p in data["profiles"].items()
             if (n in at or d["id"] in p.get("disciplines", []))
@@ -123,6 +130,8 @@ def fields(data, book):
         }
         for key in [*(d.get("platforms") or []), *sorted(extra)]:
             state, who = channel(data, d["id"], key, at)
+            if key in elsewhere:
+                state = "using"
             places.append(
                 {"platform": key, "title": place(key), "state": state, "profiles": who}
             )

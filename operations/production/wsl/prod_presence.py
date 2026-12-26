@@ -526,7 +526,7 @@ def norm(url):
     """One spelling of an address: no www., no trailing slash, no query except the part that names a
     Facebook page or a Google Scholar profile."""
     u = urllib.parse.urlsplit(url)
-    host = (u.hostname or "").lower().rstrip(".")
+    host = urllib.parse.unquote(u.hostname or "").lower().rstrip(".")
     for start in ("www.", "m.", "th."):
         host = host.removeprefix(start)
     host = SAME_HOST.get(host, host)
@@ -576,6 +576,17 @@ def half_private(data):
             is_private(u, private) for u in (p.get("url"), *(p.get("also") or [])) if u
         )
     )
+
+
+def accounts(data):
+    """The profiles, one for each account: records that share an address, also another one, are one account."""
+    seen, out = set(), {}
+    for n, p in data["profiles"].items():
+        at = {norm(u) for u in (p.get("url"), *(p.get("also") or [])) if u}
+        if not at & seen:
+            out[n] = p
+        seen |= at
+    return out
 
 
 def keep_private(data):
@@ -870,7 +881,7 @@ LINKS = "links"  # not an item: the addresses a page shows, for prod_presence_ma
 
 
 def check_github(p):
-    user = urllib.parse.urlsplit(p["url"]).path.strip("/")
+    user = norm(p["url"]).removeprefix("github.com/")  # another host keeps its dots
     if not re.fullmatch(r"[A-Za-z0-9-]{1,39}", user):
         raise ValueError("url: a user's page, https://github.com/<user>")
     r = subprocess.run(
@@ -884,6 +895,8 @@ def check_github(p):
     u = (json.loads(r.stdout or "{}").get("data") or {}).get("user")
     if not u:
         raise ValueError("gh could not read the profile")
+    if to_private(p["url"], u["websiteUrl"]):  # no way to our work
+        u["websiteUrl"] = ""
     repo = u["repository"] or {}
     size = (repo.get("object") or {}).get("byteSize") or 0
     if repo.get("isPrivate"):  # GitHub does not show it on the profile
@@ -909,7 +922,7 @@ def check_github(p):
 
 
 def check_org(p):
-    name = urllib.parse.urlsplit(p["url"]).path.strip("/")
+    name = norm(p["url"]).removeprefix("github.com/")
     if not re.fullmatch(r"[A-Za-z0-9-]{1,39}", name):
         raise ValueError("url: an organization's page, https://github.com/<name>")
     r = subprocess.run(
@@ -922,6 +935,8 @@ def check_org(p):
     if r.returncode:
         raise ValueError("gh could not read the organization")
     o = json.loads(r.stdout)
+    if to_private(p["url"], o.get("blog")):
+        o["blog"] = ""
     return {
         "bio": ("have", o["description"][:160])
         if o.get("description")
