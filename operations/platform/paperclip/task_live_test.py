@@ -269,6 +269,17 @@ class LiveTest(unittest.TestCase):
         self.assertEqual(t.wait(list, self.sleep, lambda: self.now), t.RELOAD)
         self.assertEqual(self.now - began, t.EVERY)
 
+    def test_settings_that_change_while_the_state_is_kept_stop_the_write(self):
+        board, save = Board(), t.save
+
+        def slow(seen):
+            save(seen)
+            task_sync.CONF.write_text("changed")
+
+        with mock.patch.object(t, "save", slow):
+            self.go(board, [run()])
+        self.assertEqual((board.writes, t.load()), ([], {}))
+
     def test_words_are_looked_for_in_all_runs_of_a_task(self):
         rows = [over(branch="internal"), over(repo="o/project-x")]
         for pattern, shown in (

@@ -259,9 +259,9 @@ def ours(call, me, card_id, uuid, version, number):
     )
 
 
-def write_steps(call, card_id, text, allowed, sending=lambda: None):
+def write_steps(call, card_id, text, allowed, sending=lambda: True):
     """Put the text into the document, unless it is there already. False when the document or the card is somebody else's.
-    `sending` is called right before the write."""
+    `sending` is called right before the write, which is left out when it says no."""
     try:  # (the list would bring the text of every document of the card)
         old = call("GET", f"/issues/{card_id}/documents/{DOCUMENT}")
     except SyncError as error:
@@ -282,7 +282,8 @@ def write_steps(call, card_id, text, allowed, sending=lambda: None):
         # Paperclip refuses the write when somebody changed it since it was read
         "baseRevisionId": old["latestRevisionId"] if old else None,
     }
-    sending()
+    if not sending():
+        return False
     call("PUT", f"/issues/{card_id}/documents/{DOCUMENT}", body)
     return True
 
@@ -341,13 +342,26 @@ def look(call, me, cards, tasks, seen, signs, now, clock=time.time):
             seen[str(number)] = ["", 0, card_id, began(rows)]
             save(seen)
 
+        def take_back(number=number, prior=prior):
+            """The document shows what it did before."""
+            seen.pop(str(number), None)
+            seen.update({str(number): prior} if prior else {})
+            save(seen)
+
+        def sending(shows=shows, take_back=take_back):
+            shows()
+            if same_settings():  # (they may have changed while that was kept)
+                return True
+            take_back()
+            return False
+
         try:
             # the sync takes nothing off its list, and writes no title, from the last look at the card to the write
             with card_lock():
                 if not may_title(card_id, began(rows)):
                     continue  # the sync wrote of a newer run meanwhile: the steps stay with the title
                 done = number not in changed or write_steps(
-                    call, card_id, text_of(rows), allowed, shows
+                    call, card_id, text_of(rows), allowed, sending
                 )
                 if done and number in changed:
                     # the document shows this run now, whatever becomes of the title
@@ -362,9 +376,7 @@ def look(call, me, cards, tasks, seen, signs, now, clock=time.time):
             if not re.search(r"answered 4(04|09|22|23) ", str(error)):
                 # the key, or Paperclip itself; a document that it did not take shows what it did before
                 if failed[3] != began(rows) and not maybe_written(error):
-                    seen.pop(str(number), None)
-                    seen.update({str(number): prior} if prior else {})
-                    save(seen)
+                    take_back()
                 raise
             done = False  # this card only: locked, gone, or changed by somebody
         if not done and not same_settings():
