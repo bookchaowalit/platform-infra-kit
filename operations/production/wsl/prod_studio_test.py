@@ -228,6 +228,60 @@ class Access(Base):
             self.assertNotIn("<script>", text, p)
             self.assertNotIn("<b>Acme", text, p)
         self.assertIn("SIZE=1584x396", self.req("/presence?p=acme-in")[1])
+        self.assertIn("ยังไม่มีทะเบียนผลงาน", self.req("/presence?v=works")[1])
+        self.assertIn("ยังไม่มีทะเบียนผลงาน", self.req("/presence?v=fields")[1])
+        root = pathlib.Path(self.tmp.name, "catalog")
+        (root / "data").mkdir(parents=True)
+        evil = "<script>z</script>"
+        (root / "data" / "ip-register.json").write_text(
+            json.dumps(
+                {
+                    "disciplines": [
+                        {"id": "music", "th": "ดนตรี", "en": "M", "platforms": [evil]}
+                    ],
+                    "collections": [{"id": "night", "title": evil, "th": evil}],
+                    "works": [
+                        {
+                            "id": "a",
+                            "title": f"Song {evil}",
+                            "made_by": "human",
+                            "disciplines": ["music"],
+                            "collection": "night",
+                            "credits": {"line_th": f"Ann · ทำเอง {evil}"},
+                            "publications": [
+                                {"profile": "p", "url": "https://a.test/"},
+                                {"profile": "p", "url": "javascript:alert(1)"},
+                            ],
+                        },
+                        {
+                            "id": "b",
+                            "title": "Other",
+                            "made_by": "ai-generated",
+                            "disciplines": [],
+                        },
+                    ],
+                }
+            )
+        )
+        os.environ["SOLO_BUSINESS_CATALOG_ROOT"] = str(root)
+        whole.change(
+            "test", lambda d: d["profiles"]["acme-in"].update(disciplines=["music"])
+        )
+        for p, words, absent in (
+            ("/presence?v=fields", "ดนตรี", "ยอดคนดู"),
+            ("/presence?v=works", "Other", "javascript:alert(1)'"),
+            ("/presence?v=works&discipline=music", "https://a.test/", "Other"),
+            ("/presence?v=works&made=ai-generated", "Other", "Song"),
+            ("/presence?v=works&discipline=nope", "ไม่มีผลงานตามที่เลือก", "Song"),
+            ("/presence?v=profiles&discipline=music", "p=acme-in", evil),
+            ("/presence?v=profiles&purpose=personal", "ไม่มีโปรไฟล์ตามที่เลือก", "p=acme-in"),
+            ("/presence?v=profiles&purpose=none", "p=acme-in", evil),
+        ):
+            code, text = self.req(p)[:2]
+            self.assertEqual(code, 200, p)
+            self.assertIn(words, text, p)
+            self.assertNotIn(absent, text, p)
+            self.assertNotIn("<script>", text, p)
         whole.set_purpose("acme-in", "personal")
         text = self.req("/presence?p=acme-in")[1]
         self.assertIn("ไม่ตรวจกับบัญชีประเภทนี้", text)

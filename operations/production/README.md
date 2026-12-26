@@ -4060,6 +4060,9 @@ prod presence sync [--dry-run]           # adds what the hub registry lists: liv
 prod presence system <id> product=acme   # or internal: what a service in the registry is
 prod presence own acme-x status=verified evidence='signed in with prod post' connection=connected
 prod presence purpose acme-x,acme-in professional   # or personal, artistic, academic, commercial; none takes it off
+prod presence disciplines                # each field: the places for it, whether they are used, the works in it
+prod presence discipline acme-x photography,film   # what an account shows; none takes it off
+prod presence works collection=night-market        # also discipline=, made=human: credit, set, where each is shown
 prod presence connect acme crm=missing revenue=have note='Stripe link'
 prod presence links                      # opens every link our pages show and names the dead ones
 prod presence graph acme                 # what should link to what, and whether it does
@@ -4076,6 +4079,9 @@ prod presence watch                      # what prod-presence.timer runs every m
   nothing on it is judged; it counts only in how many accounts there are of each kind. `artistic`, `academic`: only whose it is and dead links; no score, no posts, no links asked for.
   `professional`: a full profile, but not a post every month. `commercial`: everything. Without a purpose an
   account is judged as `commercial`. Our own sites are always judged as sites.
+- The fields, the sets and the works are read from `data/ip-register.json` of the private business catalog
+  (`SOLO_BUSINESS_CATALOG_ROOT`, else its clone); a new field is a row there, no code. A credit always says how
+  the work was made. A place not used is `unassessed`, `known`, `planned` or `not-used`, and never a gap.
 - `import` and `sync` only add. A value somebody set stays, and what a person looked at is not undone by
   a program that did not find the words for it.
 - A link is dead only when the answer is 404 or 410, or the name does not exist. A site that refuses
@@ -4089,8 +4095,8 @@ prod presence watch                      # what prod-presence.timer runs every m
   Changes are in `prod audit --kind presence`.
 
 The records are in `~/.local/state/prod/presence.json` on WSL, not in this public repository.
-`prod studio` shows them on its page "โปรไฟล์" (read only): the numbers, each brand's map, the work to do
-and the places not used yet.
+`prod studio` shows them on its page "โปรไฟล์" (read only): the numbers, each brand's map, the accounts by
+purpose and field, the fields, the works, the work to do and the places not used yet.
 
 ### Benchmark: is the work still as good and as fast?
 

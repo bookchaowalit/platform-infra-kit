@@ -6,6 +6,8 @@ changes nothing. No network, made-up names. Standard library only.
 """
 
 import datetime as dt
+import json
+import os
 import pathlib
 import sys
 import tempfile
@@ -17,6 +19,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import prod_hub as hub
 import prod_presence as pr
 import prod_presence_map as whole
+import prod_works
 
 PAGE = b"""<html><head><title>Acme</title><meta name="description" content="Tools">
 <link rel="shortcut icon" href="/i.png"><meta property="og:image" content="/og.svg"></head></html>"""
@@ -1036,6 +1039,124 @@ class Whole(unittest.TestCase):
         ):
             with self.assertRaises(SystemExit):
                 whole.set_purpose(name, purpose)
+
+    def book(self, **more):
+        """The works file as the business catalog writes it, with made-up works."""
+        f = self.root / "catalog" / prod_works.EXPORT
+        f.parent.mkdir(parents=True, exist_ok=True)
+        works = [
+            {
+                "id": "song",
+                "title": "Song",
+                "made_by": "human",
+                "disciplines": ["music"],
+                "collection": "night",
+                "stage": "published",
+                "credits": {"line_th": "Ann · ทำเอง"},
+                "publications": [
+                    {"profile": "ann-x", "url": "https://x.com/ann/1"},
+                    {"profile": "gone", "url": "https://gone.test/1"},
+                ],
+            },
+            {
+                "id": "loop",
+                "title": "Loop",
+                "made_by": "ai-generated",
+                "disciplines": ["music", "film"],
+                "credits": {"line_th": "Ann · สร้างด้วย AI"},
+            },
+            {
+                "id": "clip",
+                "title": "Clip",
+                "made_by": "third-party",
+                "disciplines": ["film"],
+                "credits": {"line_th": "งานของผู้อื่น"},
+            },
+        ]
+        f.write_text(
+            json.dumps(
+                {
+                    "disciplines": [
+                        {
+                            "id": "music",
+                            "th": "ดนตรี",
+                            "en": "Music",
+                            "platforms": ["x", "bandcamp", "hunt"],
+                        },
+                        {"id": "film", "th": "หนัง", "en": "Film", "platforms": []},
+                    ],
+                    "collections": [{"id": "night", "title": "Night", "th": "กลางคืน"}],
+                    "works": works,
+                    **more,
+                }
+            )
+        )
+        env = mock.patch.dict(
+            os.environ, {"SOLO_BUSINESS_CATALOG_ROOT": str(self.root / "catalog")}
+        )
+        env.start()
+        self.addCleanup(env.stop)
+        return prod_works.load()
+
+    def test_a_place_we_do_not_use_is_no_gap(self):
+        book = self.book()
+        before = {g["key"] for g in whole.gaps(whole.load())}
+
+        def state(place="x"):
+            return prod_works.channel(whole.load(), "music", place)[0]
+
+        self.assertEqual(state(), "account")
+        whole.set_purpose("ann-x", "personal")
+        self.assertEqual(state(), "personal")
+        whole.set_purpose("ann-x", "none")
+        prod_works.set_disciplines("ann-x", "music,film")
+        self.assertEqual(state(), "using")
+        self.assertEqual(
+            pr.audit(whole.load()["profiles"]["ann-x"])["disciplines"],
+            ["music", "film"],
+        )
+        self.assertEqual(state("bandcamp"), "unassessed")
+        for said, want in (
+            ("later", "known"),
+            ("approval", "planned"),
+            ("rejected", "not-used"),
+        ):
+            whole.opp_change("hunt", [f"state={said}"])
+            self.assertEqual(state("hunt"), want)
+        self.assertEqual({g["key"] for g in whole.gaps(whole.load())}, before)
+        music, film = prod_works.fields(whole.load(), book)
+        self.assertEqual((music["works"], music["by_hand"]), (2, 1))
+        self.assertEqual((film["works"], film["by_others"]), (1, 1))
+        prod_works.set_disciplines("ann-x", "none")
+        self.assertEqual(state(), "account")
+        for words in ("magic", "music,"):
+            with self.assertRaises(SystemExit):
+                prod_works.set_disciplines("ann-x", words)
+
+    def test_a_work_says_how_it_was_made_and_where_it_is(self):
+        book, data = self.book(), whole.load()
+        song = prod_works.works(data, book, collection="night")
+        self.assertEqual([w["id"] for w in song], ["song"])
+        self.assertEqual(song[0]["credit"], "Ann · ทำเอง")
+        self.assertEqual([p["known"] for p in song[0]["shown"]], [True, False])
+        both = prod_works.works(data, book, discipline="film", made="ai-generated")
+        self.assertEqual([w["id"] for w in both], ["loop"])
+
+    def test_no_works_file_is_said(self):
+        self.assertTrue(self.book(disciplines=[])["why"])
+        for words in ("not json", "[]"):
+            (self.root / "catalog" / prod_works.EXPORT).write_text(words)
+            self.assertTrue(prod_works.load()["why"])
+        with self.assertRaises(SystemExit):
+            prod_works.run("works", [])
+
+    def test_every_new_place_has_items(self):
+        for key in ("artstation", "orcid", "world-anvil", "steam"):
+            self.assertTrue(pr.PLATFORMS[key][1])
+        with self.assertRaises(SystemExit):
+            self.give(
+                {"profiles": {"n": {"platform": "x", "brand": "ann", "disciplines": 1}}}
+            )
 
     def test_a_task_covers_its_group(self):
         pr.mark("shop", ["pricing=missing"])

@@ -490,6 +490,9 @@ def merge(data, brands, profiles, opportunities=None, renew=False):
         purpose = data["profiles"][n].get("purpose")
         if purpose is not None:
             allowed(n, data["profiles"][n], purpose)
+        fields = data["profiles"][n].get("disciplines", [])
+        if not isinstance(fields, list) or not all(isinstance(x, str) for x in fields):
+            fail(f"profile {n}: disciplines is a list of names")
         own = data["profiles"][n].get("own")
         if own is not None:
             if own.get("status") not in OWN or not own.get("evidence"):
@@ -1311,6 +1314,9 @@ COMMANDS = {
     "system": 2,
     "own": 2,
     "purpose": 2,
+    "disciplines": 0,
+    "discipline": 2,
+    "works": 0,
     "connect": 2,
     "links": 0,
     "graph": 0,
@@ -1353,6 +1359,10 @@ def run(cmd, rest, as_json=False, dry=False, everything=False):
         print(own(rest[0], rest[1:]))
     elif cmd == "purpose":
         print(set_purpose(rest[0], rest[1]))
+    elif cmd in ("disciplines", "discipline", "works"):
+        import prod_works
+
+        prod_works.run(cmd, rest, as_json)
     elif cmd == "connect":
         print(connect(rest[0], rest[1:]))
     elif cmd == "links":
