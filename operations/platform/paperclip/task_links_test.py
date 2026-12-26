@@ -289,7 +289,7 @@ class LinksTest(unittest.TestCase):
         )
         self.assertEqual(
             said(phase="ended", outcome="pr_opened"),
-            ("AI finished: pr_opened · 26 Dec 10:45 · WSL", "closed", "unknown"),
+            ("AI finished: pr_opened · 26 Dec 10:45 · WSL", "archived", "unknown"),
         )
         self.assertEqual(said(phase="ended", outcome="failed")[1], "failed")
         self.assertIn(
@@ -323,7 +323,10 @@ class LinksTest(unittest.TestCase):
             return t.sync_links(self.board, rows, [], self.pr, True, openbot=link)
 
         self.assertEqual(go(None)["written"], 0)
-        for bad in ("openbot://chat/a/b", "https://evil.example/app?chat=a&chatAgent=b"):
+        for bad in (
+            "openbot://chat/a/b",
+            "https://evil.example/app?chat=a&chatAgent=b",
+        ):
             out = go(bad)
             self.assertEqual(out["written"], 0)
             self.assertIn("no OpenBot chat link", out["problem"])
@@ -334,9 +337,7 @@ class LinksTest(unittest.TestCase):
     def test_the_session_and_the_chat_have_the_same_type_and_stay_apart(self):
         rows = [({"number": 1}, "c1")]
         for _ in range(2):
-            out = t.sync_links(
-                self.board, rows, [run()], self.pr, True, openbot=CHAT
-            )
+            out = t.sync_links(self.board, rows, [run()], self.pr, True, openbot=CHAT)
         self.assertEqual((out["written"], out["right"]), (0, 4))
         urls = {
             p["externalId"]: p.get("url")

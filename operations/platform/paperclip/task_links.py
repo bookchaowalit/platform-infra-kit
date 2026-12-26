@@ -28,7 +28,9 @@ KINDS = {
     "openbot": ("preview_url", "empire-task-openbot", "openbot"),
 }
 # Paperclip opens http(s) links only, and OpenBot links lead to the chat with one bot: rooms and tasks have none
-OPENBOT = re.compile(r"https://openbot\.run/app\?chat=[\w.:-]{1,128}&chatAgent=[\w.:-]{1,128}")
+OPENBOT = re.compile(
+    r"https://openbot\.run/app\?chat=[\w.:-]{1,128}&chatAgent=[\w.:-]{1,128}"
+)
 BANGKOK = timezone(timedelta(hours=7))
 FINAL = ("merged", "closed")
 OPEN_TASK = ("todo", "in_progress", "blocked")
@@ -182,7 +184,9 @@ def clock(seconds):
     """The time in Bangkok, as the owner reads it."""
     if not isinstance(seconds, (int, float)) or isinstance(seconds, bool):
         return "?"
-    return datetime.fromtimestamp(seconds, UTC).astimezone(BANGKOK).strftime("%d %b %H:%M")
+    return (
+        datetime.fromtimestamp(seconds, UTC).astimezone(BANGKOK).strftime("%d %b %H:%M")
+    )
 
 
 def agent_of(runs):
@@ -197,7 +201,8 @@ def agent_of(runs):
         failed = row.get("outcome") in ("failed", "cannot", "stopped", "not_started")
         return {
             "title": f"AI finished: {row.get('outcome') or 'no outcome'} · {clock(row.get('ended'))} · {where}",
-            "status": "failed" if failed else "closed",
+            # not "closed": the board shows that as a red "Stopped", also after good work
+            "status": "failed" if failed else "archived",
             "healthStatus": "unknown",
         }
     state = row.get("state")
@@ -214,7 +219,9 @@ def agent_of(runs):
 
 def openbot_of(task, runs, url):
     """The chat where the owner asks about the work, on the cards of work that is given to agents."""
-    given = "agent:claude" in (task.get("tags") or []) and task.get("status") in OPEN_TASK
+    given = (
+        "agent:claude" in (task.get("tags") or []) and task.get("status") in OPEN_TASK
+    )
     if not url or not (runs or given):
         return None
     return {"title": "Ask in OpenBot (Chief of Staff)", "url": url, "status": "active"}
@@ -249,7 +256,9 @@ def sync_links(
         )
     if openbot and not OPENBOT.fullmatch(openbot):
         openbot = None
-        out["problem"] = out["problem"] or "PAPERCLIP_SYNC_OPENBOT_URL is no OpenBot chat link"
+        out["problem"] = (
+            out["problem"] or "PAPERCLIP_SYNC_OPENBOT_URL is no OpenBot chat link"
+        )
     by_task, asked, spent = runs_by_task(runs), 0, 0.0
     rows = [
         (task, card)

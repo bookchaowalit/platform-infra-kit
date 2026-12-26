@@ -249,7 +249,9 @@ class SyncTest(unittest.TestCase):
             {"blocked_by": list(range(1, 31)), "dependencies_truncated": False}
         )
         self.assertTrue(said.startswith("#1 #2 ") and said.endswith("#12 +18"))
-        self.assertIsNone(t.waits_of({"blocked_by": [1], "dependencies_truncated": True}))
+        self.assertIsNone(
+            t.waits_of({"blocked_by": [1], "dependencies_truncated": True})
+        )
         self.assertIsNone(t.waits_of({}))
 
     def test_a_long_text_is_read_in_full(self):
