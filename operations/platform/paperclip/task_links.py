@@ -344,10 +344,15 @@ def sync_links(
 
 
 def stays_out(task, runs, exclude):
-    """Is the task about a repository whose name is one of the words of `exclude`?"""
+    """Is the task about a repository whose name has one of the words of `exclude`?"""
     names = [row.get(k) for row in runs for k in ("repo", "branch", "pr")]
     names += [task.get("external_url"), pr_url(task, runs)]
-    return exclude is not None and bool(exclude.search(json.dumps(names)))
+    return exclude is not None and named(exclude, names)
+
+
+def named(exclude, values):
+    """Does one of the values, each as it is (^ and $ mean its own ends), have a word that stays out?"""
+    return any(exclude.search(str(v)) for v in values if v is not None)
 
 
 def product(call, card, kind):

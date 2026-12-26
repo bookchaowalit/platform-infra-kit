@@ -202,6 +202,41 @@ class LiveTest(unittest.TestCase):
         self.go(board, [over()])
         self.assertIn("จบแล้ว", board.doc["body"])
 
+    def test_a_pattern_is_held_against_each_name_as_it_is(self):
+        board = Board()
+        for pattern, name in (("^o/hidden$", "o/hidden"), ("ลับ", "o/งานลับ")):
+            with mock.patch.dict(os.environ, {"PAPERCLIP_SYNC_EXCLUDE": pattern}):
+                self.go(board, [over(repo=name)])
+                task = {"external_url": None}
+                self.assertTrue(
+                    task_links.stays_out(task, [{"repo": name}], t.exclude())
+                )
+        self.assertEqual(board.writes, [])
+
+    def test_another_card_for_the_task_is_tried_at_once(self):
+        locked, board = Board(), Board()
+        locked.locked = True
+
+        def call(method, path, body=None):
+            return (locked if "/c1" in path else board)(method, path, body)
+
+        def later(seconds):
+            self.now += seconds
+            self.cards({"1": ["c3", "u1", 5]}, at=self.now)
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            left, began = [[run()], [run()], []], self.now
+            t.apply(
+                call,
+                ME,
+                lambda: left.pop(0) if len(left) > 1 else left[0],
+                later,
+                lambda: self.now,
+            )
+        self.assertLess(self.now - began, t.AGAIN)
+        self.assertIsNone(locked.doc)
+        self.assertIsNotNone(board.doc)
+
     def test_a_locked_document_does_not_stop_the_other_cards(self):
         locked, board = Board(), Board()
         locked.locked = True

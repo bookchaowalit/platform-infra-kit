@@ -116,8 +116,8 @@ def by_task(runs):
             found.setdefault(number, []).append(row)
             names = [row.get(k) for k in ("repo", "branch", "pr")]
             # a hub that does not say where a run works: nobody knows whether it may be shown
-            if not {"repo", "branch"} <= row.keys() or stay_out.search(
-                json.dumps(names, ensure_ascii=False)
+            if not {"repo", "branch"} <= row.keys() or task_links.named(
+                stay_out, names
             ):
                 hidden.add(number)
     return {n: rows for n, rows in found.items() if n not in hidden}
@@ -143,9 +143,11 @@ def save(seen):
     os.replace(part, SEEN)
 
 
-def missing(seen, number, now):
-    said, at = seen.get(str(number)) or ["", 0]
-    return said == NO_CARD and now - at < AGAIN
+def missing(seen, number, now, cards):
+    """Could this very card not be written a moment ago? Another card for the same task is tried at once."""
+    said, at, *failed = seen.get(str(number)) or ["", 0]
+    card = (cards.get(number) or [""])[0]
+    return said == NO_CARD and now - at < AGAIN and failed == [card]
 
 
 def due(tasks, seen, now, cards):
@@ -153,14 +155,17 @@ def due(tasks, seen, now, cards):
     return [
         n
         for n, rows in tasks.items()
-        if not missing(seen, n, now)
+        if not missing(seen, n, now, cards)
         and (seen.get(str(n)) or [""])[0] != digest(rows, (cards.get(n) or [""])[0])
     ]
 
 
-def active(tasks, seen, now):
+def active(tasks, seen, now, cards):
     """Is a run going whose card can be written?"""
-    return any(going(r[0]) and not missing(seen, n, now) for n, r in tasks.items())
+    return any(
+        n in cards and going(r[0]) and not missing(seen, n, now, cards)
+        for n, r in tasks.items()
+    )
 
 
 def cards_of(now):
@@ -232,7 +237,7 @@ def look(call, me, cards, tasks, seen, signs, now, clock=time.time):
         sign = now - signs.get(number, 0) >= SIGN or not going(rows[0])
         if number not in changed and not (going(rows[0]) and sign):
             continue
-        if number not in cards or missing(seen, number, now):
+        if number not in cards or missing(seen, number, now, cards):
             continue  # (asked again at each look: the sync names a new card within a minute or two)
         card_id, uuid, _ = cards[number]
         said = [digest(rows, card_id), now]
@@ -259,7 +264,7 @@ def look(call, me, cards, tasks, seen, signs, now, clock=time.time):
             if not re.search(r"answered 4(04|09|22|23) ", str(error)):
                 raise  # the key, or Paperclip itself
             done = False  # this card only: locked, gone, or changed by somebody
-        seen[str(number)] = said if done else [NO_CARD, now]
+        seen[str(number)] = said if done else [NO_CARD, now, card_id]
         if done and number in changed:
             wrote.append(number)
         if done and sign:
@@ -274,7 +279,7 @@ def wait(reader=read_runs, sleep=time.sleep, clock=time.time):
         tasks, seen, now = by_task(reader()), load(), clock()
         cards = cards_of(now)
         tasks = {n: rows for n, rows in tasks.items() if n in cards}
-        if due(tasks, seen, now, cards) or active(tasks, seen, now):
+        if due(tasks, seen, now, cards) or active(tasks, seen, now, cards):
             return WAITING
         sleep(EVERY)
 
@@ -288,7 +293,7 @@ def apply(call, me, reader=read_runs, sleep=time.sleep, clock=time.time):
             for number in look(call, me, cards, tasks, seen, signs, now, clock):
                 print(f"#{number} written", flush=True)
             save(seen)
-            if active({n: r for n, r in tasks.items() if n in cards}, seen, now):
+            if active(tasks, seen, now, cards):
                 last = now
         if now - last >= QUIET:
             return

@@ -266,11 +266,10 @@ def is_private(task, exclude):
     if exclude is None or not isinstance(task.get("tags"), list):
         return True
     # a field the answer left out stops the run (KeyError): it may be the one with the word
-    words = json.dumps(
-        [task[k] for k in ("title", "description", "project", "tags")],
-        ensure_ascii=False,
+    words = [task[k] for k in ("title", "description", "project")] + task["tags"]
+    return bool(PRIVATE_TAGS.intersection(task["tags"])) or task_links.named(
+        exclude, words
     )
-    return bool(PRIVATE_TAGS.intersection(task["tags"]) or exclude.search(words))
 
 
 def check(answer, change):
@@ -538,7 +537,7 @@ def agent_turn(number):
     """One writer at a time for the "agent" product; True when task_live.py wrote this task's a moment ago."""
     with card_lock():
         try:
-            said, at = json.loads(LIVE.read_text())[str(number)]
+            said, at, *_ = json.loads(LIVE.read_text())[str(number)]
             live = said != NO_CARD and 0 <= time.time() - at < LIVE_OWNS
         except (OSError, ValueError, KeyError, TypeError):
             live = False
