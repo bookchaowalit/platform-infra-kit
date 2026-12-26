@@ -127,8 +127,7 @@ def due(tasks, seen, now):
     return [
         n
         for n, rows in tasks.items()
-        if not missing(seen, n, now)
-        and (seen.get(str(n)) or [""])[0] != digest(rows)
+        if not missing(seen, n, now) and (seen.get(str(n)) or [""])[0] != digest(rows)
     ]
 
 
