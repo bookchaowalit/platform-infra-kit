@@ -107,7 +107,9 @@ def parse(body):
     text = re.sub("[\u00a0\u200b]", " ", body or "")
     text = text.replace("\u0e4d\u0e32", "\u0e33")  # the two ways to type "ำ"
     first, _, rest = text.strip().partition("\n")
-    said = re.fullmatch(r"[*_`]*(?:สั่ง|cmd)\s*[:\uff1a]\s*(.*?)[*_`]*\s*", first, re.I)
+    said = re.fullmatch(
+        r"[*_`]*(?:สั่ง|cmd)\s*[:\uff1a]\s*(.*?)[*_`]*\s*", first, re.IGNORECASE
+    )
     if not said:
         return None
     words, more = " ".join(said[1].split()), rest.strip()
@@ -116,18 +118,20 @@ def parse(body):
     if not more and words.lower() in PLAIN:
         return PLAIN[words.lower()]
     long = "\n".join(filter(None, (words, more)))
-    if got := re.match(r"(?:ติด|พัก|หยุด|blocked)(?:\s+|$)(.*)", long, re.S | re.I):
+    if got := re.match(
+        r"(?:ติด|พัก|หยุด|blocked)(?:\s+|$)(.*)", long, re.DOTALL | re.IGNORECASE
+    ):
         return "blocked", got[1].strip()
-    if got := re.match(r"(?:โน้ต|note)(?:\s+|$)(.*)", long, re.S | re.I):
+    if got := re.match(r"(?:โน้ต|note)(?:\s+|$)(.*)", long, re.DOTALL | re.IGNORECASE):
         return "note", got[1].strip()
     if more:
         return "unknown", None
-    if got := re.fullmatch(r"(?:ความสำคัญ|priority)\s+(\S+)", words, re.I):
+    if got := re.fullmatch(r"(?:ความสำคัญ|priority)\s+(\S+)", words, re.IGNORECASE):
         level = LEVELS.get(got[1].lower())
         return ("priority", level) if level else ("unknown", None)
-    if got := re.fullmatch(r"(?:กำหนด|due)\s+(\S+)", words, re.I):
+    if got := re.fullmatch(r"(?:กำหนด|due)\s+(\S+)", words, re.IGNORECASE):
         return "due", got[1]
-    if got := re.fullmatch(r"(?:ให้\s*AI\s*ทำ|ai)(?:\s+(\S+))?", words, re.I):
+    if got := re.fullmatch(r"(?:ให้\s*AI\s*ทำ|ai)(?:\s+(\S+))?", words, re.IGNORECASE):
         return "agent", got[1]
     return "unknown", None
 
@@ -152,7 +156,7 @@ def by_the_owner(comment, me):
 
 
 def when(value):
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return datetime.fromisoformat(value)
 
 
 def new_comments(call, since, me):
@@ -284,7 +288,9 @@ def change_of(task, kind, value, exclude):
         raise Refused(f"งานนี้{STATUS_NAMES[status]} ต้องสั่ง `สั่ง: พร้อมทำ` ก่อน")
     repos = [tag for tag in tags if tag.startswith(REPO)]
     if value:
-        if not re.fullmatch(r"[\w.-]+/[\w.-]+", value, re.A) or exclude.search(value):
+        if not re.fullmatch(r"[\w.-]+/[\w.-]+", value, re.ASCII) or exclude.search(
+            value
+        ):
             raise Refused("ชื่อ repo ต้องเป็นแบบ owner/repo และเป็นของส่วนตัว")
         repos = [REPO + value]
     if len(repos) != 1:

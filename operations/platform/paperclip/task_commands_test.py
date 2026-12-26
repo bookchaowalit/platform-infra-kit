@@ -11,7 +11,7 @@ from task_sync_test import UID, card, task
 
 ME = "owner-1"
 NOW = datetime(2027, 1, 5, 3, 0, tzinfo=UTC)
-WORDS = re.compile("secretshop", re.I)
+WORDS = re.compile("secretshop", re.IGNORECASE)
 
 
 def at(minutes=0):
