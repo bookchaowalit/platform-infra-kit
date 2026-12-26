@@ -1,0 +1,13 @@
+[Unit]
+Description=Show the steps of a running AI task on its Paperclip card
+
+[Service]
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# no EnvironmentFile: task_sync.sh reads the settings anew in each round, and what is taken out of the file is gone then
+# waits on files of this machine; the key and the tunnel are held only while a run goes
+ExecStart=/bin/bash %h/.local/share/paperclip-task-sync/task_sync.sh --live
+Restart=always
+RestartSec=60
+
+[Install]
+WantedBy=default.target

@@ -150,6 +150,41 @@ systemctl --user daemon-reload && systemctl --user enable --now paperclip-task-s
 New tasks get a card only when `PAPERCLIP_SYNC_EXCLUDE` (in `~/.config/paperclip-task-sync.conf`) holds the pattern of
 words that must stay out, in quotes: `PAPERCLIP_SYNC_EXCLUDE="word|other"`. Off: `systemctl --user disable --now paperclip-task-sync.timer`.
 
+## The steps of a running task, live
+
+`task_live.py` shows on the card what the AI is doing now, about ten seconds after it happens: the document "ความคืบหน้าของ AI
+(สด)" has a line for each step (done, going, not begun), each round with its time, how the check went, what stopped the run,
+what comes next, and how earlier runs ended. The title of the "agent" work product has the step and the last sign.
+
+- It reads the hub's run records (`run_records.py progress`), never the tasks database. What a task waits on is in the label
+  `empire-waits-for`, from the sync.
+- The document is changed in place, only when a step changed (Paperclip keeps each as a revision); the last sign at most once a
+  minute. No comment is written, so nobody is notified and no agent wakes.
+- Only the cards that the last `task_sync.py --apply` found safe (`live-cards.json`, at most two hours old), read again right
+  before each write: the task's own, not private, held by nobody else. A run whose repository, branch or pull request has a
+  word of `PAPERCLIP_SYNC_EXCLUDE` is not shown, and nothing is without that pattern. The key and the tunnel are there only
+  while a run goes.
+- The title of the "agent" work product has one writer at a time: for a quarter of an hour after a live write the sync leaves
+  it alone.
+- A locked document or a card that changed meanwhile is left for ten minutes; the others go on.
+- When `~/.config/paperclip-task-sync.conf` changes, the writing stops and goes on with the new settings; with other words in
+  `PAPERCLIP_SYNC_EXCLUDE` only after the next `task_sync.py --apply` made its list with them.
+- Only fixed words, numbers and times: never a prompt, an answer or what a check said.
+
+It needs the hub from bookchaowalit/bookchaowalit-empire#289 on: its `run_records.py progress` says in which repository and on
+which branch each run works, and says so of a newest run that has no steps (a resumed session). With an older one it
+waits and writes nothing.
+
+```bash
+bash task_sync.sh --live-look   # what would be written now, with the settings of the file; sends nothing
+cp import_tasks.py task_projection.py task_projection_live.py task_commands.py task_live.py task_links.py task_sync.py task_sync.sh \
+  ~/.local/share/paperclip-task-sync/   # all together: they use each other
+cp paperclip-task-live.service paperclip-task-sync.service paperclip-task-commands.service ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now paperclip-task-live.service
+```
+
+Off: `systemctl --user disable --now paperclip-task-live.service`. The document stays on the cards as it was.
+
 ## Commands from the cards
 
 Write a comment on a card whose first line starts with `สั่ง:` (or `cmd:`). It is carried out on the task in the Tasks
@@ -180,7 +215,7 @@ them:
 
 ```bash
 ./task_sync.sh --commands --look   # what is waiting; changes no task and no card
-cp task_commands.py ~/.local/share/paperclip-task-sync/   # with the files above
+cp task_projection.py task_commands.py ~/.local/share/paperclip-task-sync/   # with the files above
 cp paperclip-task-commands.{service,timer} ~/.config/systemd/user/
 systemctl --user daemon-reload && systemctl --user enable --now paperclip-task-commands.timer
 ```

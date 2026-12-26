@@ -18,7 +18,7 @@ import urllib.parse
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
-from task_projection import PRIVATE_TAGS
+from task_projection import tagged_private
 
 BASE = "http://localhost:3100"
 COMPANY = "a06c261e-f9ed-4193-b51e-85ce221c1db5"
@@ -136,11 +136,7 @@ def main():
         print_projection(Path(sys.argv[2]), PRIORITY)
         return
     loaded = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-    tasks = [
-        t
-        for t in loaded
-        if t["status"] in OPEN and not PRIVATE_TAGS.intersection(t["tags"] or [])
-    ]
+    tasks = [t for t in loaded if t["status"] in OPEN and not tagged_private(t["tags"])]
     if len(tasks) < len(loaded):
         say(f"left out: {len(loaded) - len(tasks)} finished or private tasks")
     tasks.sort(key=lambda t: t["id"])

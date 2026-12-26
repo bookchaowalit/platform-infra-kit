@@ -52,7 +52,13 @@ names = [p.stem for p in run_records.root().glob("*.json") if run_records.RUN_ID
 if any(run_records.read(n) is None and (run_records.root() / f"{n}.json").exists() for n in names):
     sys.exit("a damaged run record")
 if hasattr(run_records, "mac_runs"):
-    rows["runs"] = sorted(rows["runs"] + run_records.mac_runs(), key=lambda r: -float(r.get("created") or 0))
+    far = run_records.mac_runs()
+    steps = getattr(run_records, "st", None)
+    for r in far:  # (the Mac sends what happened, not the line that says where the run is)
+        p = steps.progress(r, r["state"]) if steps else None
+        if p:
+            r.update(progress={"last_seen": p["last_seen"]}, headline=steps.headline(r, p))
+    rows["runs"] = sorted(rows["runs"] + far, key=lambda r: -float(r.get("created") or 0))
 print(json.dumps(rows))
 """
 MAX_WRITES = 80  # a first run fills the board over a few rounds
@@ -189,6 +195,12 @@ def clock(seconds):
     )
 
 
+def placed(row):
+    """Does the record say where the run worked? "" is a job without a repository (a document); without the words, or with
+    null, nobody knows whether it may be shown."""
+    return isinstance(row.get("repo"), str) and isinstance(row.get("branch"), str)
+
+
 def agent_of(runs):
     """Is the AI of the newest run still at work, and when was it last seen? The time stands in the title: a card can be
     as old as the last sync, so "working" alone would say too much."""
@@ -196,7 +208,6 @@ def agent_of(runs):
         return None
     row = runs[0]
     where = row.get("host_label") or row.get("host")
-    seen = clock(row.get("last_activity") or row.get("created"))
     if row.get("phase") == "ended":
         failed = row.get("outcome") in ("failed", "cannot", "stopped", "not_started")
         return {
@@ -206,12 +217,25 @@ def agent_of(runs):
             "healthStatus": "unknown",
         }
     state = row.get("state")
+    steps = row.get("progress") if isinstance(row.get("progress"), dict) else {}
+    # (last_seen is also the job around the AI: a quiet one shows when the AI itself did something)
+    quiet = row.get("last_activity") if state == "stale" else None
+    seen = clock(
+        quiet
+        or steps.get("last_seen")
+        or row.get("last_activity")
+        or row.get("created")
+    )
+    # (the live reader has the line beside the steps, the list has it in them)
+    now = steps.get("now") or (row.get("headline") if steps else None)
+    # (the words that stay out are looked for in where the runs worked: without that no step is named)
+    now = f" · {now}" if now and all(placed(r) for r in runs) else ""
     words, health = {
         "stale": ("AI is quiet", "unhealthy"),
         **{s: (f"AI {s}", "healthy") for s in ACTIVE},
     }.get(state, ("AI: not known if it still works", "unknown"))
     return {
-        "title": f"{words} · last sign {seen} · {where}",
+        "title": f"{words}{now} · last sign {seen} · {where}",
         "status": "active" if state in (*ACTIVE, "stale") else "archived",
         "healthStatus": health,
     }
@@ -246,8 +270,10 @@ def sync_links(
     exclude=None,
     limit=MAX_WRITES,
     openbot=None,
+    agent_turn=None,
 ):
     """`rows`: (task, card id). Writes only what differs, so a second run right after writes nothing.
+    `agent_turn`: a lock for the "agent" product of a task, which says whether task_live.py is writing it.
     `ours`: may this card be written now? `turn`: each run starts at another card, so that no pull request waits for ever."""
     out = {"right": 0, "written": 0, "later": 0, "unread": 0, "left": 0, "problem": ""}
     if runs is None:
@@ -273,8 +299,7 @@ def sync_links(
     for task, card in rows:
         mine = by_task.get(task["number"], [])
         url, want = pr_url(task, mine), {}
-        names = [url, *(row.get(k) for row in mine for k in ("repo", "branch", "pr"))]
-        if exclude is not None and exclude.search(json.dumps(names)):
+        if stays_out(task, mine, exclude):
             continue  # it is about a repository whose name is one of the words that stay out
         for kind, body in (
             ("session", session_of(mine)),
@@ -311,30 +336,71 @@ def sync_links(
                 # in the title, which is ours: the summary may hold somebody's own note
                 if words := want["pull_request"].pop("words", None):
                     want["pull_request"]["title"] = f"{repo}#{number} · {words}"
+        began = float(mine[0].get("created") or 0) if mine else 0
         for kind, body in want.items():
             old = have.get(kind)
             if not old and kind == "session" and "url" not in body:
                 continue  # nothing to mark as past
             if old and all(old.get(k) == v for k, v in body.items()):
                 out["right"] += 1
+                if kind == "agent" and agent_turn and apply and began:
+                    with agent_turn(task["number"], card, began) as title:
+                        if not title.live and not title.known:
+                            # which run it shows is kept too: an older one must not take its place
+                            old = product(call, card, kind) or {}
+                            title.wrote = all(old.get(k) == v for k, v in body.items())
             elif out["written"] >= min(limit, MAX_WRITES):
                 out["later"] += 1
             elif not ours(task, card):
                 out["left"] += 1
+            elif kind == "agent" and agent_turn:
+                with agent_turn(task["number"], card, began) as title:
+                    # read again: the live service may have made it since, or somebody taken the card
+                    old = None if title.live else product(call, card, kind)
+                    mine = not title.live and ours(task, card) and title.may()
+                    if mine and apply:
+                        write_product(call, card, kind, body, old)
+                        title.wrote = True
+                out["written" if mine else "right" if title.live else "left"] += 1
             else:
-                if apply and old:
-                    call("PATCH", f"/work-products/{old['id']}", body)
-                elif apply:
-                    sort, name, provider = KINDS[kind]
-                    call(
-                        "POST",
-                        f"/issues/{card}/work-products",
-                        {
-                            **body,
-                            "type": sort,
-                            "provider": provider,
-                            "externalId": name,
-                        },
-                    )
+                if apply:
+                    write_product(call, card, kind, body, old)
                 out["written"] += 1
     return out
+
+
+def stays_out(task, runs, exclude):
+    """Is the task about a repository whose name has one of the words of `exclude`?"""
+    if exclude is None:
+        return False
+    names = [row.get(k) for row in runs for k in ("repo", "branch", "pr")]
+    names.insert(0, pr_url(task, runs))
+    # also as one text, empty places too: a pattern that was written for that goes on working
+    whole = json.dumps(names)
+    return named(exclude, [task.get("external_url"), *names]) or bool(
+        exclude.search(whole)
+    )
+
+
+def named(exclude, values):
+    """Does one of the values, each as it is (^ and $ mean its own ends), or all of them together, match what stays out?"""
+    values = [str(v) for v in values if v is not None]
+    together = json.dumps(values, ensure_ascii=False)
+    return any(exclude.search(v) for v in (*values, together))
+
+
+def product(call, card, kind):
+    sort, name, _ = KINDS[kind]
+    for row in call("GET", f"/issues/{card}/work-products"):
+        if (row.get("type"), row.get("externalId")) == (sort, name):
+            return row
+    return None
+
+
+def write_product(call, card, kind, body, old):
+    if old:
+        call("PATCH", f"/work-products/{old['id']}", body)
+        return
+    sort, name, provider = KINDS[kind]
+    made = {**body, "type": sort, "provider": provider, "externalId": name}
+    call("POST", f"/issues/{card}/work-products", made)

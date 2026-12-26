@@ -29,13 +29,16 @@ New tasks get a card only when PAPERCLIP_SYNC_EXCLUDE is set: a pattern of words
 """
 
 import argparse
+import contextlib
 import fcntl
+import hashlib
 import http.client
 import json
 import os
 import re
 import sys
 import time
+import types
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
@@ -49,7 +52,7 @@ from import_tasks import COMPANY, priority
 from task_projection import (
     ASSIGNMENT_FIELDS,
     IMPORT_MARKER,
-    PRIVATE_TAGS,
+    tagged_private,
     STATUSES,
     canonical_uuid,
     iso,
@@ -63,6 +66,11 @@ from task_projection_live import (
 
 STATE = Path.home() / ".local/state/paperclip-task-sync"
 KEY_NAME = "PAPERCLIP_SYNC_KEY"
+CARDS = STATE / "live-cards.json"
+LIVE = STATE / "live.json"  # {task number: [what task_live.py wrote, when]}
+NO_CARD = "no card"  # there: it could not be written
+TITLES_MAX = 500  # cards whose newest titled run is kept
+LIVE_OWNS = 900  # seconds: longer than one run here, so what it read before cannot undo what is live
 TASKS_NAME = "EMPIRE_AUTOMATION_TOKEN_CLAUDE_TASK_READER"
 HELD = "empire-held"
 WAITS = "empire-waits-for"
@@ -162,10 +170,54 @@ def number_of(card):
     return int(value) if re.fullmatch(r"[1-9][0-9]{0,9}", value) else None
 
 
+def version_of(card):
+    """The task version the card was copied from; one that is no number is newer than any: such a card is left alone."""
+    value = str((card.get("kvLabels") or {}).get("empire-version", "0"))
+    return int(value) if re.fullmatch(r"[0-9]{1,15}", value) else float("inf")
+
+
 def held_by_us(card, me):
     return (
         card.get("assigneeUserId") == me
         and (card.get("kvLabels") or {}).get(HELD) == "sync"
+    )
+
+
+CONF = Path.home() / ".config" / "paperclip-task-sync.conf"
+
+
+def settings_mark():
+    try:
+        return hashlib.sha256(CONF.read_bytes()).hexdigest()
+    except OSError:
+        return ""
+
+
+def same_settings():
+    """Is the file with the words that stay out still the one task_sync.sh read? After a change nothing more is written."""
+    return settings_mark() == os.environ.get("PAPERCLIP_SETTINGS", "")
+
+
+def know_settings():
+    """Started without task_sync.sh: the file as it is now is what a change is seen against."""
+    os.environ.setdefault("PAPERCLIP_SETTINGS", settings_mark())
+
+
+def open_itself(card):
+    """Neither private nor hidden, as far as a card in a list says it. One in a channel stays out: the card does not say who
+    is in there."""
+    # (one with a harnessKind is Paperclip's own work: it hides that from the lists)
+    names = ("hiddenAt", "harnessKind", "channelId", "externalChannelBinding")
+    closed = [card.get(k) for k in names]
+    return card.get("visibility") in (None, "open") and not any(closed)
+
+
+def in_sight(card):
+    """The same of a card read by itself, which names its project too. A project that this key may not read is private: only
+    what is open to all gets told what the AI does."""
+    project = card.get("project") or {}
+    return open_itself(card) and (
+        not (project or card.get("projectId")) or project.get("visibility") == "open"
     )
 
 
@@ -201,7 +253,7 @@ def change_for(card, task, me, now, waits=None):
             return None, "card_not_ours"
     elif known != task["id"]:
         return None, "other_task"
-    if task.get("archived_at") or PRIVATE_TAGS.intersection(task.get("tags") or []):
+    if task.get("archived_at") or tagged_private(task.get("tags")):
         return None, "excluded"
     if task["status"] not in STATUSES:
         return None, "unknown_status"
@@ -255,11 +307,12 @@ def is_private(task, exclude):
     if exclude is None or not isinstance(task.get("tags"), list):
         return True
     # a field the answer left out stops the run (KeyError): it may be the one with the word
-    words = json.dumps(
-        [task[k] for k in ("title", "description", "project", "tags")],
-        ensure_ascii=False,
+    words = [task[k] for k in ("title", "description", "project", "tags")]
+    return bool(
+        tagged_private(task["tags"])
+        or exclude.search(json.dumps(words, ensure_ascii=False))
+        or task_links.named(exclude, words[:3] + task["tags"])
     )
-    return bool(PRIVATE_TAGS.intersection(task["tags"]) or exclude.search(words))
 
 
 def check(answer, change):
@@ -323,6 +376,9 @@ def sync(
     runs=None,
     pr=None,
     openbot=None,
+    keep=None,
+    agent_turn=None,
+    drop=None,
 ):
     counts, changed, skipped = Counter(), [], []
     by_number, titles = {}, set()
@@ -334,11 +390,26 @@ def sync(
         raise SyncError("no task cards found: wrong company or key")
     numbers = sorted(by_number)
     tasks, waits = {}, {}
+    # whatever stops this run later, task_live.py writes nothing more on a card that must not have it
+    drop = drop or (lambda numbers: None)
+    drop({n for n, found in by_number.items() if len(found) > 1})
+    by_task = task_links.runs_by_task(runs)
     for start in range(0, len(numbers), 100):
-        for item in lookup(numbers[start : start + 100])["items"]:
+        batch = numbers[start : start + 100]
+        for item in lookup(batch)["items"]:
             if item.get("outcome") == "found":
                 tasks[item["number"]] = item["task"]
                 waits[item["number"]] = waits_of(item)
+        drop(
+            {
+                n
+                for n in batch
+                if n not in tasks
+                or tasks[n].get("archived_at")
+                or is_private(tasks[n], exclude)
+                or task_links.stays_out(tasks[n], by_task.get(n, []), exclude)
+            }
+        )
 
     def skip(number, reason):
         counts[reason] += 1
@@ -412,11 +483,15 @@ def sync(
             }
         )
 
-    projects, made_now = {}, []
-    if fresh:
-        rows = call("GET", f"/companies/{COMPANY}/projects")
-        rows = rows if isinstance(rows, list) else rows["projects"]
-        projects = {p["name"]: p["id"] for p in rows}
+    homes = {
+        old["id"]: old.get("projectId") for olds in by_number.values() for old in olds
+    }
+    project_rows, made_now = [], []
+    if fresh or (keep and any(homes.values())):
+        project_rows = call("GET", f"/companies/{COMPANY}/projects")
+        if not isinstance(project_rows, list):
+            project_rows = project_rows["projects"]
+    projects = {p["name"]: p["id"] for p in project_rows}
     for task in fresh:
         body = card_for(task, projects, me, datetime.now(UTC))
         identifier = None
@@ -425,6 +500,7 @@ def sync(
             check(made, body)
             identifier = made.get("identifier")
             made_now.append((task, made["id"]))
+            homes[made["id"]] = body.get("projectId")
         counts["added" if apply else "to_add"] += 1
         changed.append(
             {
@@ -451,15 +527,57 @@ def sync(
                 number_of(card) == task["number"]
                 and change_for(card, task, me, datetime.now(UTC))[1] is None
                 and free(card, me)
-                and int((card.get("kvLabels") or {}).get("empire-version", "0"))
-                <= task["version"]
+                and in_sight(card)
+                and version_of(card) <= task["version"]
                 and not (card.get("parentId") or card.get("blocks"))
             )
 
         rows += made_now
+        if keep:  # the cards task_live.py may write to until the next run
+            # (a project that is not listed, or not as open, is private: see in_sight)
+            open_to_all = {None} | {
+                p["id"] for p in project_rows if p.get("visibility") == "open"
+            }
+            late = {
+                task["number"]
+                for task, card in rows
+                for old in by_number.get(task["number"], ())
+                if not (free(old, me) and version_of(old) <= task["version"])
+                or not open_itself(old)
+                or old.get("parentId")
+                or old.get("blocks")
+            }
+            keep(
+                {
+                    str(task["number"]): [
+                        card,
+                        task["id"],
+                        task["version"],
+                        task.get("external_url"),
+                    ]
+                    for task, card in rows
+                    # without the records nobody knows which repository a task is about
+                    if runs is not None
+                    and task["number"] not in late
+                    and homes.get(card) in open_to_all
+                    and not task_links.stays_out(
+                        task, by_task.get(task["number"], []), exclude
+                    )
+                }
+            )
         turn = int(datetime.now(UTC).timestamp() // 600)
         links = task_links.sync_links(
-            call, rows, runs, pr, apply, ours, turn, exclude, limit, openbot
+            call,
+            rows,
+            runs,
+            pr,
+            apply,
+            ours,
+            turn,
+            exclude,
+            limit,
+            openbot,
+            agent_turn,
         )
 
     return {
@@ -471,6 +589,113 @@ def sync(
         "skipped": skipped,
         **({"links": links} if links is not None else {}),
     }
+
+
+def words_mark():
+    """Which words stayed out when the list was made: with others it says nothing."""
+    pattern = os.environ.get("PAPERCLIP_SYNC_EXCLUDE") or ""
+    return hashlib.sha256(pattern.encode()).hexdigest()[:16]
+
+
+def keep_cards(cards):
+    """{task number: [card id, task id, version, its own link]} of the cards that passed every rule here, for task_live.py."""
+    part = CARDS.with_suffix(".tmp")
+    with owner_file(part) as out:
+        json.dump({"at": time.time(), "words": words_mark(), "cards": cards}, out)
+    with card_lock():  # a card that is being written now was still on the list
+        os.replace(part, CARDS)
+
+
+def drop_cards(numbers):
+    """Take these tasks off that list at once. A list that cannot be read lets task_live.py write nothing anyway."""
+    with card_lock():
+        try:
+            got = json.loads(CARDS.read_text())
+            left = {n: row for n, row in got["cards"].items() if int(n) not in numbers}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return
+        if left != got["cards"]:
+            part = CARDS.with_suffix(".tmp")
+            with owner_file(part) as out:
+                json.dump({**got, "cards": left}, out)
+            os.replace(part, CARDS)
+
+
+@contextlib.contextmanager
+def card_lock():
+    with owner_file(LIVE.with_name("agent.lock")) as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def titles():
+    """{card id: (when the newest run that its "agent" title was about began, when task_live.py last wrote it)}"""
+    try:
+        got = json.loads(LIVE.with_name("titles.json").read_text())
+        return {k: (float(began), float(at)) for k, (began, at) in got.items()}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}
+
+
+def titled(card, began, live_at=0):
+    """Under card_lock(), after the title was written: keep which run it is about, and when it was the live one's."""
+    got = titles()
+    if began < got.get(card, (0, 0))[0] or (began, live_at) == got.get(card):
+        return
+    newest = sorted({**got, card: (began, live_at)}.items(), key=lambda row: -row[1][0])
+    path = LIVE.with_name("titles.json")
+    part = path.with_suffix(".tmp")
+    with owner_file(part) as out:
+        json.dump(dict(newest[:TITLES_MAX]), out)
+    os.replace(part, path)
+
+
+def let_go(card):
+    """The title of this card is not the live one's any more."""
+    with card_lock():
+        titled(card, titles().get(card, (0, 0))[0])
+
+
+def may_title(card, began):
+    """Under card_lock(): False when the "agent" title of this card is about a newer run than the one that `began` then, by
+    whichever of the two writers."""
+    return not 0 < began < titles().get(card, (0, 0))[0]
+
+
+def maybe_written(error):
+    """Paperclip may have done a write whose answer was lost; one that it refused it did not, and a read is none."""
+    lost = r"Paperclip (did not answer \(|answered 5\d\d to )(?!GET)"
+    return bool(re.search(lost, str(error)))
+
+
+@contextlib.contextmanager
+def agent_turn(number, card, began=0):
+    """One writer at a time for the "agent" product. `live` when task_live.py wrote this very card's a moment ago, or when it
+    is about a newer run than the one that `began` then (the Mac's report is away for now)."""
+    with card_lock():
+        try:
+            said, at, its, newest = json.loads(LIVE.read_text())[str(number)]
+            # also when its last try failed, or nobody knows whether the title got through
+            at = max(0 if said == NO_CARD else at, titles().get(card, (0, 0))[1])
+            lease = 0 <= time.time() - at < LIVE_OWNS
+            live = its == card and (lease or 0 < began < newest)
+        except (OSError, ValueError, KeyError, TypeError):
+            live = False
+        # nothing more is written either once the file with the words that stay out has changed
+        live = live or not may_title(card, began) or not same_settings()
+        # `may`: asked once more right before the write, after what is read for it
+        known = titles().get(card, (0, 0))[0] == began
+        turn = types.SimpleNamespace(
+            live=live, wrote=False, may=same_settings, known=known
+        )
+        try:
+            yield turn
+        except SyncError as error:
+            turn.wrote = maybe_written(error)
+            raise
+        finally:
+            if turn.wrote:  # not a title that Paperclip refused
+                titled(card, began)
 
 
 def owner_file(path):
@@ -508,6 +733,7 @@ def main():
     parser.add_argument("--login", action="store_true")
     parser.add_argument("--limit", type=int, default=MAX_CHANGES)
     args = parser.parse_args()
+    know_settings()
     if args.login:
         login()
         return
@@ -540,6 +766,9 @@ def main():
             task_links.read_runs(),
             task_links.pull_request,
             os.environ.get("PAPERCLIP_SYNC_OPENBOT_URL") or None,
+            keep_cards if args.apply else None,
+            agent_turn,
+            drop_cards if args.apply else None,
         )
         print(json.dumps(result, ensure_ascii=False))
         if args.apply:

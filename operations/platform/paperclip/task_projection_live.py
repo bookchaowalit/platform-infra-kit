@@ -17,7 +17,7 @@ from urllib.request import (
 from uuid import NAMESPACE_URL, uuid5
 
 from task_projection import (
-    PRIVATE_TAGS,
+    tagged_private,
     ProjectionError,
     assignment_clear,
     canonical_uuid,
@@ -131,7 +131,7 @@ def eligible_identity(policy, item):
         and task.get("number") == policy["number"]
         and not task.get("archived_at")
         and isinstance(tags, list)
-        and not PRIVATE_TAGS.intersection(tags)
+        and not tagged_private(tags)
     )
 
 

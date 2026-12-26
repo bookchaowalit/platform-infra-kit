@@ -3,7 +3,9 @@
 import json
 import re
 import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import task_links as t
@@ -279,6 +281,10 @@ class LinksTest(unittest.TestCase):
         self.assertEqual(
             said(state="stale"), (f"AI is quiet · {seen} · WSL", "active", "unhealthy")
         )
+        # the job around it goes on: a quiet one shows when the AI itself did something
+        job = {"last_seen": 1.0}
+        self.assertIn(seen, said(state="stale", progress=job)[0])
+        self.assertIn("01 Jan 07:00", said(state="working", progress=job)[0])
         self.assertEqual(
             said(state="unknown", host="mac", host_label="Mac mini"),
             (
@@ -366,6 +372,24 @@ class LinksTest(unittest.TestCase):
 
         self.assertIsNone(t.pull_request(PR, bad))
         self.assertIsNone(t.read_runs(bad))
+
+    def test_the_line_of_a_run_on_the_mac_is_made_here(self):
+        far = {**run(repo="o/r"), "host": "mac", "phase": "working", "state": "stale"}
+        with tempfile.TemporaryDirectory() as tmp:
+            hub = Path(tmp) / "run_records.py"
+            hub.write_text(
+                "import re, pathlib, types\nRUN_ID = re.compile('x')\n"
+                "root = lambda: pathlib.Path('/nowhere')\n"
+                "listing = lambda *a, **k: {'runs': []}\n"
+                f"mac_runs = lambda: [{far!r}, {{**{far!r}, 'plan': ''}}]\n"
+                "st = types.SimpleNamespace(\n"
+                "    progress=lambda r, s: None if 'plan' in r else {'last_seen': 5},\n"
+                "    headline=lambda r, p: 'step 2')\n"
+            )
+            with mock.patch.object(t, "RECORDS", hub):
+                rows = t.read_runs()
+        self.assertIn(" · step 2 · ", t.agent_of(rows[:1])["title"])
+        self.assertNotIn("headline", rows[1])  # (one without steps)
 
 
 if __name__ == "__main__":

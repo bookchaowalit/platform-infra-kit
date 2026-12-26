@@ -1,8 +1,12 @@
 """python3 -m unittest task_sync_test   (made-up data only, no network)"""
 
 import copy
+import json
 import re
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 import task_sync as t
 
@@ -59,12 +63,18 @@ class Board:
                 row["description"] = row["description"][:1200]
             return rows
         if path.endswith("/projects"):
-            return [{"name": "demo", "id": "p1"}]
+            return [
+                {"name": "demo", "id": "p1", "visibility": "open"},
+                {"name": "hidden", "id": "p2", "visibility": "private"},
+            ]
         if path.endswith("/work-products") and method == "GET":
             return []
         if method == "GET":
             self.before_read(self.cards[path.split("/")[-1]])
-            return copy.deepcopy(self.cards[path.split("/")[-1]])
+            row = copy.deepcopy(self.cards[path.split("/")[-1]])
+            if row.get("projectId") and "project" not in row:  # as the server does
+                row["project"] = {"id": row["projectId"], "visibility": "open"}
+            return row
         self.writes.append((method, body))
         if path.endswith("/work-products"):
             return body
@@ -105,6 +115,104 @@ def run(board, *tasks, new=(), exclude=None, apply=True, waits=None, **more):
 
 
 class SyncTest(unittest.TestCase):
+    def test_the_cards_for_the_live_steps_passed_every_rule(self):
+        kept = []
+        run(
+            Board(
+                card(1),
+                card(2),
+                card(3, parentId="p", status="todo"),
+                card(4),
+                card(5, kvLabels={"empire-task": "5", "empire-version": "9"}),
+                card(6, kvLabels={"empire-task": "6", "empire-version": "x"}),
+                {**card(6), "id": "0066"},
+                card(7),
+                card(9),
+                card(8, parentId="p", status="todo"),
+            ),
+            task(1),
+            task(5),
+            task(6),
+            task(8),
+            task(9),
+            task(7, external_url="https://github.com/o/task 4/pull/1"),
+            task(2, tags=["client"]),
+            task(3, "done"),
+            task(4),
+            exclude=re.compile("task 4"),
+            pr=lambda url: None,
+            runs=[{"host": "wsl", "task_number": 9, "repo": "o/task 4"}],
+            keep=kept.append,
+        )
+        self.assertEqual(kept, [{"1": ["0001", UID % 1, 2, None]}])
+
+    def test_a_card_in_a_project_that_is_not_open_is_not_on_the_list(self):
+        kept, homes = [], (None, "p1", "p2", "p9")
+        run(
+            Board(*(card(n, projectId=p) for n, p in enumerate(homes, 1))),
+            *(task(n) for n in range(1, 5)),
+            exclude=re.compile("nothing-like-it"),
+            pr=lambda url: None,
+            runs=[],
+            keep=kept.append,
+        )
+        self.assertEqual([list(cards) for cards in kept], [["1", "2"]])
+
+    def test_a_task_that_must_stay_out_leaves_the_list_before_anything_else(self):
+        listed = {str(n): [f"000{n}", "u", 1, None] for n in range(1, 6)}
+        with tempfile.TemporaryDirectory() as tmp:
+            cards = Path(tmp) / "live-cards.json"
+            cards.write_text(json.dumps({"at": 1, "words": "w", "cards": listed}))
+            with (
+                mock.patch.object(t, "CARDS", cards),
+                mock.patch.object(t, "LIVE", Path(tmp) / "live.json"),
+                mock.patch.object(t, "check", side_effect=t.SyncError("no")),
+                self.assertRaises(t.SyncError),
+            ):
+                run(
+                    Board(*(card(n) for n in range(1, 6))),
+                    task(1, "done"),
+                    task(5, archived_at="2026-01-01"),
+                    task(2, tags=["client"]),
+                    task(3),
+                    runs=[{"host": "wsl", "task_number": 3, "repo": "o/secret-x"}],
+                    exclude=re.compile("secret-x"),
+                    drop=t.drop_cards,
+                )
+            got = json.loads(cards.read_text())
+        self.assertEqual((got["at"], list(got["cards"])), (1, ["1"]))
+
+    def test_what_must_stay_out_leaves_the_list_batch_by_batch(self):
+        dropped = []
+
+        def lookup(numbers):
+            if numbers[0] > 100:
+                raise t.SyncError("timeout")
+            return {
+                "items": [
+                    {
+                        "number": n,
+                        "outcome": "found",
+                        "task": task(n, tags=["client"] if n == 7 else []),
+                        "dependencies_truncated": False,
+                    }
+                    for n in numbers
+                ]
+            }
+
+        board = Board(*(card(n) for n in range(1, 151)), {**card(120), "id": "x"})
+        with self.assertRaises(t.SyncError):
+            t.sync(
+                board,
+                lookup,
+                list,
+                ME,
+                re.compile("nothing-like-it"),
+                True,
+                drop=dropped.append,
+            )
+        self.assertEqual(dropped, [{120}, {7}])
+
     def test_every_status_then_a_second_run_writes_nothing(self):
         board = Board(*(card(n) for n in range(1, 6)))
         states = ("todo", "blocked", "in_progress", "done", "cancelled")
@@ -212,6 +320,28 @@ class SyncTest(unittest.TestCase):
                 )
                 self.assertEqual(board.writes, [])
 
+    def test_a_private_or_hidden_card_gets_no_links(self):
+        url = "https://github.com/bookchaowalit/demo/pull/7"
+        for more, made in (
+            ({}, True),
+            ({"visibility": "private"}, False),
+            ({"project": {"visibility": "private"}}, False),
+            ({"projectId": "p1", "project": None}, False),
+            ({"channelId": "ch1"}, False),
+            ({"externalChannelBinding": {"id": "b1"}}, False),
+            ({"projectId": "p1", "project": {"visibility": "open"}}, True),
+            ({"hiddenAt": "2026-12-26"}, False),
+            ({"harnessKind": "review"}, False),
+        ):
+            board = Board(card(1, **more))
+            run(
+                board,
+                task(1, external_url=url),
+                exclude=re.compile("secretco"),
+                pr=lambda url: {"status": "merged"},
+            )
+            self.assertEqual(bool(board.writes), made, more)
+
     def test_what_a_task_waits_for_is_a_label_also_when_the_status_is_right(self):
         board = Board(card(1), card(2, "todo"))
         both = task(1), task(2)
@@ -301,9 +431,22 @@ class SyncTest(unittest.TestCase):
         with self.assertRaises(t.SyncError):
             t.check({"status": "done", "assigneeAgentId": "a"}, change)
 
+    def test_a_pattern_may_name_a_field_or_the_whole(self):
+        row = {"title": "a", "description": "", "project": None, "tags": ["internal"]}
+        for pattern, private in (
+            (r'\["internal"\]', True),
+            ("^internal$", True),
+            ("^intern$", False),
+        ):
+            self.assertIs(t.is_private(row, re.compile(pattern)), private)
+
     def test_archived_and_private_tasks_stay_as_they_are(self):
-        private = next(iter(t.PRIVATE_TAGS))
-        for more in ({"archived_at": "2026-01-01"}, {"tags": [private]}):
+        private = "private"
+        for more in (
+            {"archived_at": "2026-01-01"},
+            {"tags": [private]},
+            {"tags": [private.title()]},
+        ):
             counts = run(Board(card(1)), task(1, "done", **more))["counts"]
             self.assertEqual(counts, {"excluded": 1})
 
