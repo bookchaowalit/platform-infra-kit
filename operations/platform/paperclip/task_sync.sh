@@ -2,6 +2,7 @@
 # Run task_sync.py on WSL against Paperclip on fedora, through an SSH tunnel that lives as long as the run.
 # Arguments go to task_sync.py: none = look only, --apply = change cards, --login = make the key.
 # --live: keep the steps of a running task on its card (task_live.py), for ever.
+# --live-look: print what that would write now, and send nothing.
 # --commands [--look]: carry out the owner's commands in comments (task_commands.py), then start a sync.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -9,7 +10,7 @@ store=(python3 "$HOME/.local/share/bookchaowalit/hub/infra/scripts/agent/secret.
 conf="$HOME/.config/paperclip-task-sync.conf"
 settings() { # the same settings by hand as from the timer
   # task_live.py stops writing as soon as this is not the file any more
-  PAPERCLIP_SETTINGS=$(stat -Lc '%Y-%s-%i' "$conf" 2>/dev/null || true)
+  PAPERCLIP_SETTINGS=$(sha256sum 2>/dev/null <"$conf" | cut -d' ' -f1 || true)
   export PAPERCLIP_SETTINGS
   if [[ ! -r "$conf" ]]; then
     [[ "${1:-}" != --live* ]] || unset PAPERCLIP_SYNC_EXCLUDE # nothing is shown without the words that stay out
@@ -22,6 +23,10 @@ settings() { # the same settings by hand as from the timer
   set +a
 }
 settings "${1:-}"
+if [[ "${1:-}" == --live-look ]]; then # what would be written now: no key, no tunnel
+  python3 "$here/task_live.py"
+  exit
+fi
 if [[ "${1:-}" == --live ]]; then
   while true; do
     code=0

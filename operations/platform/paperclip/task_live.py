@@ -60,8 +60,7 @@ CONF = Path.home() / ".config" / "paperclip-task-sync.conf"
 def same_settings():
     """Is the file with the words that stay out still the one task_sync.sh read? After a change nothing more is written."""
     try:
-        now = CONF.stat()
-        mark = f"{int(now.st_mtime)}-{now.st_size}-{now.st_ino}"
+        mark = hashlib.sha256(CONF.read_bytes()).hexdigest()
     except OSError:
         mark = ""
     return mark == os.environ.get("PAPERCLIP_SETTINGS", "")

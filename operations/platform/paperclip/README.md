@@ -171,10 +171,12 @@ what comes next, and how earlier runs ended. The title of the "agent" work produ
   list with the new words.
 - Only fixed words, numbers and times: never a prompt, an answer or what a check said.
 
-It needs the hub with `run_records.py progress`; with an older one it waits and writes nothing.
+It needs the hub from bookchaowalit/bookchaowalit-empire#289 on: its `run_records.py progress` says in which repository and on
+which branch each run works, and leaves out a task whose newest run has no steps (a resumed session). With an older one it
+waits and writes nothing.
 
 ```bash
-python3 task_live.py   # what would be written now; sends nothing
+bash task_sync.sh --live-look   # what would be written now, with the settings of the file; sends nothing
 cp task_live.py task_links.py task_sync.py task_sync.sh ~/.local/share/paperclip-task-sync/   # with the files above
 cp paperclip-task-live.service ~/.config/systemd/user/
 systemctl --user daemon-reload && systemctl --user enable --now paperclip-task-live.service

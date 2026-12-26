@@ -253,7 +253,7 @@ class LiveTest(unittest.TestCase):
         self.go(call, [run()])
         self.assertEqual((board.writes, t.load()), ([], {}))
         began = self.now
-        self.assertEqual(t.wait(lambda: [], self.sleep, lambda: self.now), t.RELOAD)
+        self.assertEqual(t.wait(list, self.sleep, lambda: self.now), t.RELOAD)
         self.assertEqual(self.now - began, t.EVERY)
 
     def test_words_are_looked_for_in_all_runs_of_a_task(self):
