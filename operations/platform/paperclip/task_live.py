@@ -8,8 +8,10 @@ The steps come from the hub's run records (`run_records.py progress`: this machi
 They stand in one document of the card, "empire-progress", changed in place only when a step changed; the time of the last
 sign stands in the title of the "agent" work product, at most once a minute. The tasks database is never asked.
 
-Only a card that task_sync.py would write itself is touched: the task's own, held by nobody else. A task without a card
-gets none here. No agent is assigned, woken or started. Environment for --apply: PAPERCLIP_SYNC_KEY, PAPERCLIP_PORT.
+Only a card that the last task_sync.py --apply found safe is touched (its list, live-cards.json, at most two hours old): the
+task's own, not private, held by nobody else. A run whose repository, branch or pull request has one of the words of
+PAPERCLIP_SYNC_EXCLUDE is not shown, and nothing is without that pattern. A task without a card gets none here. No agent is
+assigned, woken or started. Environment for --apply: also PAPERCLIP_SYNC_KEY, PAPERCLIP_PORT.
 """
 
 import argparse
@@ -17,16 +19,17 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
 
 import task_links
 from task_sync import (
+    CARDS,
     KEY_NAME,
     STATE,
     SyncError,
-    all_cards,
     free,
     number_of,
     owner_file,
@@ -37,7 +40,8 @@ DOCUMENT, TITLE = "empire-progress", "ความคืบหน้าของ
 EVERY = 10  # seconds between looks at the records
 QUIET = 60  # seconds without a run before the key and the tunnel are given back
 SIGN = 60  # seconds between two writes of the last sign
-AGAIN = 600  # seconds before a card that was not there, or was not ours, is looked for again
+AGAIN = 600  # seconds before a card that could not be written is tried again
+CARDS_AGE = 7200  # the sync comes every hour, and at once when a run begins
 HOURS = 24  # runs shown, also those before the newest: they are the history of retries
 WAITING = 10  # exit code: there is something to show
 NO_CARD = "no card"
@@ -79,6 +83,8 @@ def text_of(rows):
     )
     out = [f"**{row['headline']}**", "", who, ""]
     for line in row["lines"]:
+        if line.startswith("💬"):
+            continue  # what the agent does this very moment: a new revision each time would bury the steps
         out.append(f"{'  ' if line.startswith(' ') else ''}- {line.strip()}")
     pr = str(row.get("pr") or "")
     if task_links.PR.fullmatch(pr):
@@ -90,12 +96,24 @@ def text_of(rows):
     return "\n".join(out) + "\n"
 
 
+def exclude():
+    pattern = os.environ.get("PAPERCLIP_SYNC_EXCLUDE")
+    return re.compile(pattern, re.IGNORECASE) if pattern else None
+
+
 def by_task(runs):
-    found = {}
+    """The runs of each task that may be shown, newest first. One word that must stay out hides the whole task."""
+    found, hidden = {}, set()
+    if (stay_out := exclude()) is None:
+        return {}
     for row in runs or ():
         if isinstance(row, dict) and isinstance(row.get("task_number"), int):
-            found.setdefault(row["task_number"], []).append(row)
-    return found
+            number = row["task_number"]
+            found.setdefault(number, []).append(row)
+            names = [row.get(k) for k in ("repo", "branch", "pr")]
+            if stay_out.search(json.dumps(names, ensure_ascii=False)):
+                hidden.add(number)
+    return {n: rows for n, rows in found.items() if n not in hidden}
 
 
 def digest(rows):
@@ -136,31 +154,27 @@ def active(tasks, seen, now):
     return any(going(r[0]) and not missing(seen, n, now) for n, r in tasks.items())
 
 
-class Cards:
-    """The card of a task number. The whole list is read once, and again when one is missing."""
+def cards_of(now):
+    """{task number: (card id, task id)} as the last sync left them: it knows the tasks, so it says which cards are safe."""
+    try:
+        got = json.loads(CARDS.read_text())
+        if not 0 <= now - got["at"] < CARDS_AGE:
+            return {}
+        return {int(n): (card, uuid) for n, (card, uuid) in got["cards"].items()}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
 
-    def __init__(self, call, me):
-        self.call, self.me, self.ids, self.at = call, me, {}, None
 
-    def find(self, number, now):
-        if number not in self.ids and (self.at is None or now - self.at >= SIGN):
-            found = {}
-            for card in all_cards(self.call):
-                if (n := number_of(card)) is not None:
-                    found.setdefault(n, []).append(card["id"])
-            self.ids = {n: c[0] for n, c in found.items() if len(c) == 1}
-            self.at = now
-        return self.ids.get(number)
-
-    def ours(self, card_id, number):
-        """Read right before a write: still this task's own card, and nobody else's."""
-        card = self.call("GET", f"/issues/{card_id}")
-        return (
-            number_of(card) == number
-            and bool((card.get("kvLabels") or {}).get("empire-task-uuid"))
-            and free(card, self.me)
-            and not (card.get("parentId") or card.get("blocks"))
-        )
+def ours(call, me, card_id, uuid, number):
+    """Read right before a write: still this very task's card, and nobody else's."""
+    card = call("GET", f"/issues/{card_id}")
+    return (
+        number_of(card) == number
+        # an imported card has no such label until its first change: the sync knew it by its text
+        and (card.get("kvLabels") or {}).get("empire-task-uuid") in (None, uuid)
+        and free(card, me)
+        and not (card.get("parentId") or card.get("blocks"))
+    )
 
 
 def write_steps(call, card_id, text):
@@ -202,24 +216,32 @@ def write_sign(call, card_id, row):
     call("POST", f"/issues/{card_id}/work-products", made)
 
 
-def look(call, cards, tasks, seen, signs, now):
+def look(call, me, cards, tasks, seen, signs, now):
     """Write what is due; the task numbers written. `seen` and `signs` are changed in place."""
     wrote, changed = [], due(tasks, seen, now)
     for number, rows in tasks.items():
         sign = going(rows[0]) and now - signs.get(number, 0) >= SIGN
         if number not in changed and (not sign or missing(seen, number, now)):
             continue
-        card_id = cards.find(number, now)
-        if not card_id or not cards.ours(card_id, number):
+        if number not in cards:
+            continue  # (asked again at each look: the sync names a new card within a minute or two)
+        card_id, uuid = cards[number]
+        try:
+            if not ours(call, me, card_id, uuid, number) or (
+                number in changed and not write_steps(call, card_id, text_of(rows))
+            ):
+                seen[str(number)] = [NO_CARD, now]
+                continue
+            write_sign(call, card_id, rows[0])
+        except SyncError as error:
+            if not re.search(r"answered 4(04|09|22|23) ", str(error)):
+                raise  # the key, or Paperclip itself
+            # this card only: locked, gone, or changed by somebody meanwhile
             seen[str(number)] = [NO_CARD, now]
             continue
         if number in changed:
-            if not write_steps(call, card_id, text_of(rows)):
-                seen[str(number)] = [NO_CARD, now]
-                continue
             seen[str(number)] = [digest(rows), now]
             wrote.append(number)
-        write_sign(call, card_id, rows[0])
         signs[number] = now
     for number in [n for n in seen if int(n) not in tasks]:
         del seen[number]
@@ -229,21 +251,23 @@ def look(call, cards, tasks, seen, signs, now):
 def wait(reader=read_runs, sleep=time.sleep, clock=time.time):
     while True:
         tasks, seen, now = by_task(reader()), load(), clock()
+        cards = cards_of(now)
+        tasks = {n: rows for n, rows in tasks.items() if n in cards}
         if due(tasks, seen, now) or active(tasks, seen, now):
             return WAITING
         sleep(EVERY)
 
 
 def apply(call, me, reader=read_runs, sleep=time.sleep, clock=time.time):
-    cards, seen, signs, last = Cards(call, me), load(), {}, clock()
+    seen, signs, last = load(), {}, clock()
     while True:
         now, runs = clock(), reader()
         if runs is not None:
-            tasks = by_task(runs)
-            for number in look(call, cards, tasks, seen, signs, now):
+            tasks, cards = by_task(runs), cards_of(now)
+            for number in look(call, me, cards, tasks, seen, signs, now):
                 print(f"#{number} written", flush=True)
             save(seen)
-            if active(tasks, seen, now):
+            if active({n: r for n, r in tasks.items() if n in cards}, seen, now):
                 last = now
         if now - last >= QUIET:
             return

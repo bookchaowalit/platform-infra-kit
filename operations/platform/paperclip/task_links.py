@@ -209,7 +209,9 @@ def agent_of(runs):
     seen = clock(
         steps.get("last_seen") or row.get("last_activity") or row.get("created")
     )
-    now = f" · {steps['now']}" if steps.get("now") else ""
+    # (the live reader has the line beside the steps, the list has it in them)
+    now = steps.get("now") or (row.get("headline") if steps else None)
+    now = f" · {now}" if now else ""
     words, health = {
         "stale": ("AI is quiet", "unhealthy"),
         **{s: (f"AI {s}", "healthy") for s in ACTIVE},

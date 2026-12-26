@@ -63,6 +63,7 @@ from task_projection_live import (
 
 STATE = Path.home() / ".local/state/paperclip-task-sync"
 KEY_NAME = "PAPERCLIP_SYNC_KEY"
+CARDS = STATE / "live-cards.json"
 TASKS_NAME = "EMPIRE_AUTOMATION_TOKEN_CLAUDE_TASK_READER"
 HELD = "empire-held"
 WAITS = "empire-waits-for"
@@ -323,6 +324,7 @@ def sync(
     runs=None,
     pr=None,
     openbot=None,
+    keep=None,
 ):
     counts, changed, skipped = Counter(), [], []
     by_number, titles = {}, set()
@@ -457,6 +459,8 @@ def sync(
             )
 
         rows += made_now
+        if keep:  # the cards task_live.py may write to until the next run
+            keep({str(task["number"]): [card, task["id"]] for task, card in rows})
         turn = int(datetime.now(UTC).timestamp() // 600)
         links = task_links.sync_links(
             call, rows, runs, pr, apply, ours, turn, exclude, limit, openbot
@@ -471,6 +475,14 @@ def sync(
         "skipped": skipped,
         **({"links": links} if links is not None else {}),
     }
+
+
+def keep_cards(cards):
+    """{task number: [card id, task id]} of the cards that passed every rule here, for task_live.py."""
+    part = CARDS.with_suffix(".tmp")
+    with owner_file(part) as out:
+        json.dump({"at": time.time(), "cards": cards}, out)
+    os.replace(part, CARDS)
 
 
 def owner_file(path):
@@ -540,6 +552,7 @@ def main():
             task_links.read_runs(),
             task_links.pull_request,
             os.environ.get("PAPERCLIP_SYNC_OPENBOT_URL") or None,
+            keep_cards if args.apply else None,
         )
         print(json.dumps(result, ensure_ascii=False))
         if args.apply:

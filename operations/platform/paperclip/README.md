@@ -160,14 +160,18 @@ what comes next, and how earlier runs ended. The title of the "agent" work produ
   `empire-waits-for`, from the sync.
 - The document is changed in place, only when a step changed (Paperclip keeps each as a revision); the last sign at most once a
   minute. No comment is written, so nobody is notified and no agent wakes.
-- The same cards as the sync: the task's own, held by nobody else. The key and the tunnel are there only while a run goes.
+- Only the cards that the last `task_sync.py --apply` found safe (`live-cards.json`, at most two hours old), read again right
+  before each write: the task's own, not private, held by nobody else. A run whose repository, branch or pull request has a
+  word of `PAPERCLIP_SYNC_EXCLUDE` is not shown, and nothing is without that pattern. The key and the tunnel are there only
+  while a run goes.
+- A locked document or a card that changed meanwhile is left for ten minutes; the others go on.
 - Only fixed words, numbers and times: never a prompt, an answer or what a check said.
 
 It needs the hub with `run_records.py progress`; with an older one it waits and writes nothing.
 
 ```bash
 python3 task_live.py   # what would be written now; sends nothing
-cp task_live.py task_links.py task_sync.sh ~/.local/share/paperclip-task-sync/   # with the files above
+cp task_live.py task_links.py task_sync.py task_sync.sh ~/.local/share/paperclip-task-sync/   # with the files above
 cp paperclip-task-live.service ~/.config/systemd/user/
 systemctl --user daemon-reload && systemctl --user enable --now paperclip-task-live.service
 ```

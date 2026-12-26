@@ -2,6 +2,8 @@
 
 import contextlib
 import io
+import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -29,7 +31,7 @@ def run(headline="ขั้นที่ 1 จาก 4: หาข้อมูล�
         "state": "working",
         "outcome": None,
         "pr": None,
-        "progress": {"now": headline, "last_seen": sign},
+        "progress": {"last_seen": sign},
         "headline": headline,
         "lines": ["▶️ 1. หาข้อมูลจากเว็บ · 10:44", "   🔴 รอบ 1 · 10:44"],
         **more,
@@ -43,11 +45,11 @@ def over(**more):
 class Board:
     """Paperclip as far as this job uses it; a write on an old revision is refused as there."""
 
-    def __init__(self, number=1, **card):
-        self.doc, self.products, self.writes, self.lists = None, [], [], 0
+    def __init__(self, **card):
+        self.doc, self.products, self.writes, self.locked = None, [], [], False
         self.card = {
             "id": "c1",
-            "kvLabels": {"empire-task": str(number), "empire-task-uuid": "u1"},
+            "kvLabels": {"empire-task": "1", "empire-task-uuid": "u1"},
             **dict.fromkeys(ASSIGNMENT_FIELDS),
             **card,
         }
@@ -56,9 +58,6 @@ class Board:
         parts = path.split("?")[0].split("/")[1:]
         if method != "GET":
             self.writes.append((method, path))
-        if parts[0] == "companies":
-            self.lists += 1
-            return [self.card]
         if parts[0] == "work-products":
             self.products[int(parts[1])].update(body)
             return self.products[int(parts[1])]
@@ -68,6 +67,8 @@ class Board:
             if method == "POST":
                 self.products.append({"id": str(len(self.products)), **body})
             return self.products
+        if method == "PUT" and self.locked:
+            raise SyncError("Paperclip answered 409 to PUT")
         if method == "PUT":
             base = self.doc and self.doc["latestRevisionId"]
             if base != body["baseRevisionId"]:
@@ -90,6 +91,16 @@ class LiveTest(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
         self.now = 1000.0
+        env = mock.patch.dict(os.environ, {"PAPERCLIP_SYNC_EXCLUDE": "secret-client"})
+        env.start()
+        self.addCleanup(env.stop)
+        file = mock.patch.object(t, "CARDS", Path(tmp.name) / "cards.json")
+        file.start()
+        self.addCleanup(file.stop)
+        self.cards({"1": ["c1", "u1"]}, at=1000.0)
+
+    def cards(self, cards, at):
+        t.CARDS.write_text(json.dumps({"at": at, "cards": cards}))
 
     def sleep(self, seconds):
         self.now += seconds
@@ -117,7 +128,7 @@ class LiveTest(unittest.TestCase):
         self.go(board, [run()], [run()], [second], [over()])
         self.assertEqual(board.doc["latestRevisionId"], "3")
         self.assertIn("**จบแล้ว**", board.doc["body"])
-        self.assertEqual((len(board.products), board.lists), (1, 1))
+        self.assertEqual(len(board.products), 1)
         before = len(board.writes)
         self.go(board, [over()])
         t.SEEN.unlink()  # also when it forgot what it wrote
@@ -140,10 +151,18 @@ class LiveTest(unittest.TestCase):
 
     def test_a_card_that_is_missing_or_somebodys_is_left_alone(self):
         agent = {next(f for f in ASSIGNMENT_FIELDS if f != "assigneeUserId"): "a"}
-        for board in (Board(2), Board(parentId="p"), Board(**agent)):
+        other = {"empire-task": "1", "empire-task-uuid": "u2"}
+        two = {"empire-task": "2", "empire-task-uuid": "u1"}
+        for board in (
+            Board(kvLabels=other),
+            Board(kvLabels=two),
+            Board(parentId="p"),
+            Board(**agent),
+        ):
             t.SEEN.unlink(missing_ok=True)
+            self.cards({"1": ["c1", "u1"]}, at=self.now)
             self.go(board, [run()])  # it goes on for ever: the job lets go all the same
-            self.assertEqual((board.writes, board.lists), ([], 1))
+            self.assertEqual(board.writes, [])
             began = self.now
             self.wait(*([[run()]] * 100))  # and looks for the card again later
             self.assertGreaterEqual(self.now - began, t.AGAIN - 2 * t.QUIET)
@@ -153,6 +172,41 @@ class LiveTest(unittest.TestCase):
         board.doc = {"key": t.DOCUMENT, "title": "notes", "latestRevisionId": "1"}
         self.go(board, [run()])
         self.assertEqual(board.writes, [])
+
+    def test_words_that_stay_out_and_cards_the_sync_did_not_name(self):
+        board = Board()
+        pr = "https://github.com/bookchaowalit/secret-client/pull/7"
+        self.go(board, [over(pr=pr)])
+        self.go(board, [over(), over(repo="bookchaowalit/Secret-Client")])
+        with mock.patch.dict(os.environ, {"PAPERCLIP_SYNC_EXCLUDE": ""}):
+            self.go(board, [over()])
+        self.cards({"2": ["c2", "u2"]}, at=self.now)
+        self.go(board, [over()])
+        self.cards({"1": ["c1", "u1"]}, at=self.now - t.CARDS_AGE)
+        self.go(board, [over()])
+        self.assertEqual(board.writes, [])
+        self.cards({"1": ["c1", "u1"]}, at=self.now)
+        self.go(board, [over()])
+        self.assertIn("จบแล้ว", board.doc["body"])
+
+    def test_a_locked_document_does_not_stop_the_other_cards(self):
+        locked, board = Board(), Board()
+        locked.locked = True
+        board.card["kvLabels"] = {"empire-task": "2", "empire-task-uuid": "u2"}
+        self.cards({"1": ["c1", "u1"], "2": ["c2", "u2"]}, at=self.now)
+
+        def call(method, path, body=None):
+            return (locked if "/c1" in path else board)(method, path, body)
+
+        self.go(call, [run(), {**run(), "task_number": 2}], [])
+        self.assertIsNone(locked.doc)
+        self.assertIn("ขั้นที่ 1", board.doc["body"])
+
+    def test_what_the_agent_does_this_moment_makes_no_revision(self):
+        board, lines = Board(), run()["lines"]
+        self.go(board, *([run(lines=[*lines, f"💬 {k}"])] for k in range(4)), [])
+        self.assertEqual(board.doc["latestRevisionId"], "1")
+        self.assertIn("หาข้อมูลจากเว็บ", board.products[0]["title"])
 
     def test_waiting_ends_with_a_run_or_news(self):
         self.assertEqual(self.wait(None, [], [run()]), 3)

@@ -105,6 +105,20 @@ def run(board, *tasks, new=(), exclude=None, apply=True, waits=None, **more):
 
 
 class SyncTest(unittest.TestCase):
+    def test_the_cards_for_the_live_steps_passed_every_rule(self):
+        kept = []
+        run(
+            Board(card(1), card(2), card(3, parentId="p", status="todo"), card(4)),
+            task(1),
+            task(2, tags=["client"]),
+            task(3, "done"),
+            task(4),
+            exclude=re.compile("task 4"),
+            pr=lambda url: None,
+            keep=kept.append,
+        )
+        self.assertEqual(kept, [{"1": ["0001", UID % 1]}])
+
     def test_every_status_then_a_second_run_writes_nothing(self):
         board = Board(*(card(n) for n in range(1, 6)))
         states = ("todo", "blocked", "in_progress", "done", "cancelled")
