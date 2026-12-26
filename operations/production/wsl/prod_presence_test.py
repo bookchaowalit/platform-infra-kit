@@ -1116,6 +1116,25 @@ class Whole(unittest.TestCase):
         self.set(work)
         self.assertEqual(whole.goes_to(whole.load(), "ann-x", "website"), "missing")
 
+        def older(d):
+            d["profiles"]["ann-x"]["out"] = ["https://ann.test/old"]
+            d["links"]["https://ann.test/old"] = {
+                "state": "ok",
+                "why": whole.PRIVATE_END,
+                "at": pr.now(),
+            }
+
+        self.set(older)
+        self.assertEqual(whole.goes_to(whole.load(), "ann-x", "website"), "missing")
+
+    def test_an_address_made_personal_meanwhile_is_closed_at_once(self):
+        self.addCleanup(pr.PRIVATE.clear)
+        url = whole.load()["profiles"]["ann-x"]["url"]
+        self.assertEqual(pr.outside(url), url)
+        whole.set_purpose("ann-x", "personal")
+        with self.assertRaises(pr.Private):
+            pr.outside(url)
+
     def test_a_personal_account_is_no_social_link_of_a_site(self):
         self.addCleanup(pr.PRIVATE.clear)
         page = mock.Mock(links=[("https://github.com/ann", "GitHub")], text=[])

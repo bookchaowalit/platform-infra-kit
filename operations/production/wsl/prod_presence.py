@@ -593,6 +593,7 @@ def to_private(at, href):
 def outside(url):
     if urllib.parse.urlsplit(url).scheme != "https":
         raise ValueError("not an https address")
+    PRIVATE.update(private_of(load()))  # one may be made personal during the check
     if is_private(url, PRIVATE):
         raise Private("a personal account: not opened")
     return url
@@ -808,6 +809,8 @@ def check_site(p):
     for more in p.get("pages", []):  # pages that list our other sites
         try:
             _, body, where = fetch(urllib.parse.urljoin(at, more))
+        except Private:
+            continue  # left out on purpose; the list of the others is still whole
         except (OSError, ValueError, http.client.HTTPException) as e:
             if getattr(e, "code", 0) not in (404, 410):
                 whole = False

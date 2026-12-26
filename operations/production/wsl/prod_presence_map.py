@@ -476,6 +476,10 @@ def merge(data, brands, profiles, opportunities=None, renew=False):
         fields = p.get("disciplines", [])
         if not isinstance(fields, list) or not all(isinstance(x, str) for x in fields):
             fail(f"profile {n}: disciplines is a list of names")
+        if fields:
+            import prod_works
+
+            prod_works.known(fields)
         own = data["profiles"][n].get("own")
         if own is not None:
             if own.get("status") not in OWN or not own.get("evidence"):
@@ -819,7 +823,10 @@ def goes_to(data, a, b):
         return "unknown"
     want, dead, private = norm(url), False, pr.private_of(data)
     for x in p["out"]:
-        if pr.is_private(x, private):
+        if (
+            pr.is_private(x, private)
+            or data["links"].get(x, {}).get("why") == PRIVATE_END
+        ):
             continue
         at = norm(x)
         if at == want or (
@@ -1188,7 +1195,11 @@ def metrics(data):
     o = list(data["opportunities"].values())
     judged = [x for x in o if opp_score(x) is not None and x["state"] != "new"]
     todo = gaps(data)
-    outside = [p for p in data["profiles"].values() if p["platform"] not in pr.SITES]
+    outside = {  # two records at one address are one account
+        norm(p["url"]) if p.get("url") else n: p
+        for n, p in data["profiles"].items()
+        if p["platform"] not in pr.SITES
+    }.values()
     return {
         "purposes": dict(
             collections.Counter(p.get("purpose", "") or "none" for p in outside)

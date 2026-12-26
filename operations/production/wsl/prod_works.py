@@ -117,7 +117,7 @@ def fields(data, book):
             p["platform"]
             for n, p in data["profiles"].items()
             if (n in at or d["id"] in p.get("disciplines", []))
-            and pm.life(data, p) in ("live", "paused")
+            and pm.life(data, p) != "retired"
             and pm.ownership(p) != "not-ours"
             and not {n, p["platform"]} & set(d.get("platforms") or [])
         }
@@ -179,14 +179,19 @@ def works(data, book, discipline="", collection="", made=""):
     return out
 
 
-def set_disciplines(names, words):
+def known(want):
+    """Stops on a discipline the catalog does not have."""
     book = load()
     if book["why"]:
         pr.fail(book["why"])
-    known = [d["id"] for d in book["disciplines"]]
+    ids = [d["id"] for d in book["disciplines"]]
+    if any(w not in ids for w in want):
+        pr.fail(f"discipline: one or more of {', '.join(ids)}, or none")
+
+
+def set_disciplines(names, words):
     want = [] if words == "none" else list(dict.fromkeys(words.split(",")))
-    if any(w not in known for w in want):
-        pr.fail(f"discipline: one or more of {', '.join(known)}, or none")
+    known(want)
 
     def work(data):
         for n in names.split(","):
