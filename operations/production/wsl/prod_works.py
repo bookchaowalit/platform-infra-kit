@@ -69,8 +69,8 @@ def place(key):
     return pr.PLATFORMS[key][0] if key in pr.PLATFORMS else NAMES.get(key, key)
 
 
-def channel(data, field, key):
-    """How one place stands for one field: (state, the profiles there)."""
+def channel(data, field, key, at=()):
+    """How one place stands for one field: (state, the profiles there). `at`: profiles that show such a work."""
     here = {
         n: p
         for n, p in data["profiles"].items()
@@ -80,10 +80,10 @@ def channel(data, field, key):
         and not p.get("duplicate_of")
     }
     live = {n: p for n, p in here.items() if pm.life(data, p) == "live"}
-    shown = sorted(n for n, p in live.items() if field in p.get("disciplines", []))
+    work = sorted(n for n, p in live.items() if p.get("purpose") != "personal")
+    shown = [n for n in work if n in at or field in live[n].get("disciplines", [])]
     if shown:
         return "using", shown
-    work = sorted(n for n, p in live.items() if p.get("purpose") != "personal")
     if work:
         return "account", work
     if live:
@@ -107,9 +107,10 @@ def fields(data, book):
     for d in book["disciplines"]:
         mine = [w for w in book["works"] if d["id"] in (w.get("disciplines") or [])]
         ours = [w for w in mine if w.get("made_by") != "third-party"]
+        at = {p.get("profile") for w in ours for p in w.get("publications") or []}
         places = []
         for key in d.get("platforms") or []:
-            state, who = channel(data, d["id"], key)
+            state, who = channel(data, d["id"], key, at)
             places.append(
                 {"platform": key, "title": place(key), "state": state, "profiles": who}
             )
@@ -130,7 +131,7 @@ def fields(data, book):
 
 
 def works(data, book, discipline="", collection="", made=""):
-    """The works that match, each with its credit and where it is shown."""
+    """Our works that match, each with its credit and where it is shown. Works by others only when asked for."""
     sets = {c["id"]: c.get("th") or c["title"] for c in book["collections"]}
     names = {d["id"]: d["th"] for d in book["disciplines"]}
     out = []
@@ -140,6 +141,7 @@ def works(data, book, discipline="", collection="", made=""):
             (discipline and discipline not in mine)
             or (collection and w.get("collection") != collection)
             or (made and w.get("made_by") != made)
+            or (w.get("made_by") == "third-party" != made)
         ):
             continue
         out.append(

@@ -395,7 +395,7 @@ def audit(p, today=None):
                 "item": key,
                 "label": label,
                 "type": kind,
-                "state": state,
+                "state": state if key in judged else "not-asked",
                 "size": size,
                 "note": rec.get("note", ""),
                 "at": rec.get("at", ""),
@@ -912,7 +912,10 @@ def check(names=()):
                 )
             else:
                 p["out"] = [x for x in links if is_address(x)]
+            wanted = asked(p)
             for item, result in got.items():
+                if item in items_of(p) and item not in wanted:
+                    continue  # not judged on an account of this purpose
                 if result is None:
                     problems.append(f"{n}: {item} could not be read, left as it was")
                     continue

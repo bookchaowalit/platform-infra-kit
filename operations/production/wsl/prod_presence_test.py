@@ -1020,6 +1020,53 @@ class Whole(unittest.TestCase):
         with self.assertRaises(SystemExit):
             pr.check(["me"])
 
+    def test_a_link_to_a_personal_page_is_not_opened(self):
+        url = whole.load()["profiles"]["ann-x"]["url"]
+        self.set(lambda d: d["profiles"]["website"].update(out=[url]))
+        opened = mock.Mock(return_value=("broken", "404"))
+        with mock.patch.object(whole, "open_in_time", opened):
+            self.assertEqual([u for u, _, _ in whole.check_links(True)], [url])
+            whole.set_purpose("ann-x", "personal")
+            opened.reset_mock()
+            self.assertEqual(whole.check_links(True), [])
+        opened.assert_not_called()
+        self.assertEqual(whole.load()["links"], {})
+
+    def test_an_art_page_may_link_to_any_account(self):
+        self.set(
+            lambda d: d["profiles"]["ann-x"].update(out=["https://github.com/other"])
+        )
+        self.assertEqual(len(whole.strangers(whole.load())), 1)
+        whole.set_purpose("ann-x", "artistic")
+        self.assertEqual(whole.strangers(whole.load()), [])
+
+    def test_a_check_writes_nothing_an_art_page_is_not_asked(self):
+        self.set(
+            lambda d: d["profiles"].update(
+                art={
+                    "platform": "github",
+                    "brand": "ann",
+                    "url": "https://github.com/art",
+                    "items": {},
+                    "purpose": "artistic",
+                }
+            )
+        )
+        read = mock.Mock(return_value={"bio": ("missing", ""), "links": []})
+        with mock.patch.dict(pr.CHECKS, {"github": read}):
+            pr.check(["art"])
+        p = whole.load()["profiles"]["art"]
+        self.assertEqual((p["items"], p["out"]), ({}, []))
+        p["items"]["bio"] = {"state": "missing", "at": pr.now()}
+        self.assertEqual({i["state"] for i in pr.audit(p)["items"]}, {"not-asked"})
+
+    def test_import_refuses_a_bad_purpose_for_an_account_that_has_one(self):
+        whole.set_purpose("ann-x", "professional")
+        for purpose in ("fun", None):
+            with self.assertRaises(SystemExit):
+                self.give({"profiles": {"ann-x": {"purpose": purpose}}})
+        self.assertEqual(whole.load()["profiles"]["ann-x"]["purpose"], "professional")
+
     def test_import_refuses_a_purpose_that_makes_no_sense(self):
         for platform, purpose in (
             ("website", "personal"),
@@ -1111,6 +1158,9 @@ class Whole(unittest.TestCase):
         whole.set_purpose("ann-x", "none")
         prod_works.set_disciplines("ann-x", "music,film")
         self.assertEqual(state(), "using")
+        whole.set_purpose("ann-x", "personal")
+        self.assertEqual(state(), "personal")
+        whole.set_purpose("ann-x", "none")
         self.assertEqual(
             pr.audit(whole.load()["profiles"]["ann-x"])["disciplines"],
             ["music", "film"],
@@ -1126,6 +1176,9 @@ class Whole(unittest.TestCase):
         self.assertEqual({g["key"] for g in whole.gaps(whole.load())}, before)
         music, film = prod_works.fields(whole.load(), book)
         self.assertEqual((music["works"], music["by_hand"]), (2, 1))
+        prod_works.set_disciplines("ann-x", "none")
+        shown = prod_works.fields(whole.load(), book)[0]["places"][0]
+        self.assertEqual((shown["state"], shown["profiles"]), ("using", ["ann-x"]))
         self.assertEqual((film["works"], film["by_others"]), (1, 1))
         prod_works.set_disciplines("ann-x", "none")
         self.assertEqual(state(), "account")
@@ -1141,6 +1194,10 @@ class Whole(unittest.TestCase):
         self.assertEqual([p["known"] for p in song[0]["shown"]], [True, False])
         both = prod_works.works(data, book, discipline="film", made="ai-generated")
         self.assertEqual([w["id"] for w in both], ["loop"])
+        film = prod_works.works(data, book, discipline="film")
+        self.assertEqual([w["id"] for w in film], ["loop"], "not the work by others")
+        others = prod_works.works(data, book, made="third-party")
+        self.assertEqual([w["id"] for w in others], ["clip"])
 
     def test_no_works_file_is_said(self):
         self.assertTrue(self.book(disciplines=[])["why"])

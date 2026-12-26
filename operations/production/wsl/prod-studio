@@ -1363,7 +1363,7 @@ def presence_works(pw, data, q):
     filters = pick("works", (("discipline", "แขนง", [(d["id"], d["th"]) for d in book["disciplines"]]),
                              ("collection", "ชุด", [(c["id"], c.get("th") or c["title"]) for c in book["collections"]]),
                              ("made", "วิธีทำ", list(pw.MADE.items()))), q)
-    return (filters + f"<p class='dim'>{len(rows)} ชิ้น จาก {len(book['works'])} ชิ้น</p>"
+    return (filters + f"<p class='dim'>{len(rows)} ชิ้น</p>"
             + table((("ผลงาน", False), ("เครดิต", False), ("แขนงและชุด", False), ("แสดงอยู่ที่", False)),
                     [(f"{esc(short(w['title'], 120))}<br><small>{esc(w['stage'])}</small>", long(esc(w["credit"] or w["made"])),
                       long((esc(", ".join(w["disciplines"])) or "–")

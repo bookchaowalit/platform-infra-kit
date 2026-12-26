@@ -487,10 +487,11 @@ def merge(data, brands, profiles, opportunities=None, renew=False):
                     old["also"] = sorted({*(old.get("also") or []), *v})
                 elif k != "items":
                     old.setdefault(k, v)
-        purpose = data["profiles"][n].get("purpose")
-        if purpose is not None:
-            allowed(n, data["profiles"][n], purpose)
-        fields = data["profiles"][n].get("disciplines", [])
+        if (
+            "purpose" in p
+        ):  # what the file says, also when the value kept is another one
+            allowed(n, data["profiles"][n], p["purpose"])
+        fields = p.get("disciplines", [])
         if not isinstance(fields, list) or not all(isinstance(x, str) for x in fields):
             fail(f"profile {n}: disciplines is a list of names")
         own = data["profiles"][n].get("own")
@@ -706,11 +707,17 @@ def open_link(url):
 
 
 def shown(data):
-    """{address: profiles that show it} over the pages that are in use."""
+    """{address: profiles that show it} over the pages that are in use. A personal page is not opened from here."""
+    private = {
+        norm(p["url"])
+        for p in data["profiles"].values()
+        if p.get("url") and p.get("purpose") == "personal"
+    }
     out = collections.defaultdict(list)
     for n, p in live(data).items():
         for url in p.get("out", []):
-            out[url].append(n)
+            if norm(url) not in private:
+                out[url].append(n)
     return out
 
 
@@ -773,7 +780,10 @@ def strangers(data):
     out = []
     for url, where in shown(data).items():
         at = platform_of(url)
-        if at and norm(url) not in known and account_like(url):
+        where = [
+            n for n in where if data["profiles"][n].get("purpose") not in pr.UNSCORED
+        ]
+        if where and at and norm(url) not in known and account_like(url):
             same = [
                 n
                 for n, p in live(data).items()
