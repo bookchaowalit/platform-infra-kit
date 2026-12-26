@@ -164,6 +164,37 @@ class SyncTest(unittest.TestCase):
             got = json.loads(cards.read_text())
         self.assertEqual((got["at"], list(got["cards"])), (1, ["1"]))
 
+    def test_what_must_stay_out_leaves_the_list_batch_by_batch(self):
+        dropped = []
+
+        def lookup(numbers):
+            if numbers[0] > 100:
+                raise t.SyncError("timeout")
+            return {
+                "items": [
+                    {
+                        "number": n,
+                        "outcome": "found",
+                        "task": task(n, tags=["client"] if n == 7 else []),
+                        "dependencies_truncated": False,
+                    }
+                    for n in numbers
+                ]
+            }
+
+        board = Board(*(card(n) for n in range(1, 151)), {**card(120), "id": "x"})
+        with self.assertRaises(t.SyncError):
+            t.sync(
+                board,
+                lookup,
+                list,
+                ME,
+                re.compile("nothing-like-it"),
+                True,
+                drop=dropped.append,
+            )
+        self.assertEqual(dropped, [{120}, {7}])
+
     def test_every_status_then_a_second_run_writes_nothing(self):
         board = Board(*(card(n) for n in range(1, 6)))
         states = ("todo", "blocked", "in_progress", "done", "cancelled")

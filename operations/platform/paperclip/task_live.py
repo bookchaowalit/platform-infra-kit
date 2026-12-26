@@ -273,7 +273,9 @@ def look(call, me, cards, tasks, seen, signs, now, clock=time.time):
         what.append((cards.get(number) or [""])[0])
         at, before = signs.get(number) or (0, None)
         sign = now - at >= SIGN or what != before or not going(rows[0])
-        if number not in changed and not (going(rows[0]) and sign):
+        # it went silent: no new text, but another title
+        quiet = before is not None and what != before
+        if number not in changed and not (going(rows[0]) and sign or quiet):
             continue
         if number not in cards or missing(seen, number, now, cards, rows):
             continue  # (asked again at each look: the sync names a new card within a minute or two)

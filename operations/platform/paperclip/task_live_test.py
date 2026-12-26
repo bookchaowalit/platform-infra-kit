@@ -331,6 +331,12 @@ class LiveTest(unittest.TestCase):
             self.go(board, [over()])
             self.assertEqual(len(board.writes), writes)
 
+    def test_a_run_that_goes_quiet_gets_another_title(self):
+        board = Board()
+        self.go(board, [run()], [run(state="unknown")])
+        self.assertNotIn("AI working", board.products[0]["title"])
+        self.assertEqual(board.doc["latestRevisionId"], "1")
+
     def test_another_card_for_the_task_is_tried_at_once(self):
         locked, board = Board(), Board()
         locked.locked = True

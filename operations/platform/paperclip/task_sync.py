@@ -350,18 +350,20 @@ def sync(
         raise SyncError("no task cards found: wrong company or key")
     numbers = sorted(by_number)
     tasks, waits = {}, {}
+    # whatever stops this run later, task_live.py writes nothing more on a card that must not have it
+    drop = drop or (lambda numbers: None)
+    drop({n for n, found in by_number.items() if len(found) > 1})
+    by_task = task_links.runs_by_task(runs)
     for start in range(0, len(numbers), 100):
-        for item in lookup(numbers[start : start + 100])["items"]:
+        batch = numbers[start : start + 100]
+        for item in lookup(batch)["items"]:
             if item.get("outcome") == "found":
                 tasks[item["number"]] = item["task"]
                 waits[item["number"]] = waits_of(item)
-
-    if drop:  # first of all: whatever stops this run, task_live.py writes nothing about these any more
-        by_task = task_links.runs_by_task(runs)
         drop(
             {
                 n
-                for n in numbers
+                for n in batch
                 if n not in tasks
                 or tasks[n].get("archived_at")
                 or is_private(tasks[n], exclude)
@@ -494,7 +496,6 @@ def sync(
                 or old.get("parentId")
                 or old.get("blocks")
             }
-            by_task = task_links.runs_by_task(runs)
             keep(
                 {
                     str(task["number"]): [
