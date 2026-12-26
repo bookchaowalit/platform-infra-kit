@@ -1039,6 +1039,39 @@ class Whole(unittest.TestCase):
             for u in ("AAA", "BBB")
         )
         self.assertNotEqual(a, b)
+        coded = "https://scholar.google.com/citations?user=%41AA"
+        self.assertEqual(pr.norm(coded), a)
+
+    def test_an_account_made_personal_during_a_check_is_left_alone(self):
+        one = {"platform": "github", "brand": "ann", "items": {}}
+        one["url"] = "https://github.com/ann"
+        self.set(lambda d: d["profiles"].update(me=one))
+        self.addCleanup(pr.PRIVATE.clear)
+
+        def read(p):
+            whole.set_purpose("me", "personal")
+            return {"bio": ("have", "x"), "links": ["https://a.test"]}
+
+        with mock.patch.dict(pr.CHECKS, {"github": read}):
+            pr.check(["me"])
+        me = whole.load()["profiles"]["me"]
+        self.assertEqual((me["items"], me.get("out")), ({}, None))
+
+    def test_an_old_address_of_a_personal_account_is_no_stranger(self):
+        url = "https://github.com/ann-old"
+        self.set(lambda d: d["profiles"]["website"].update(out=[url]))
+        self.assertEqual(len(whole.strangers(whole.load())), 1)
+        with mock.patch.object(pr, "fetch", side_effect=pr.Private):
+            whole.check_links(True)
+        self.assertEqual(whole.strangers(whole.load()), [])
+
+    def test_a_shared_personal_address_makes_no_connection(self):
+        url = whole.load()["profiles"]["ann-x"]["url"]
+        twin = {"platform": "x", "brand": "ann", "url": url, "items": {}}
+        self.set(lambda d: d["profiles"].update(twin=twin))
+        self.assertIn("twin", whole.live(whole.load()))
+        whole.set_purpose("ann-x", "personal")
+        self.assertNotIn("twin", whole.live(whole.load()))
 
     def test_a_personal_account_is_no_social_link_of_a_site(self):
         self.addCleanup(pr.PRIVATE.clear)
@@ -1095,6 +1128,7 @@ class Whole(unittest.TestCase):
         self.assertEqual(whole.metrics(data)["dead_links"], 0)
         self.assertEqual(whole.shown(data), {})
         self.addCleanup(pr.PRIVATE.clear)
+        pr.keep_private(data)
         with mock.patch.object(pr.socket, "getaddrinfo") as looked_up:
             for address in (url, "https://www.ann.example/me/"):
                 self.assertIsNone(pr.reads(address), "not known, so not missing")
@@ -1294,6 +1328,10 @@ class Whole(unittest.TestCase):
         prod_works.set_disciplines("ann-x", "film")
         film = prod_works.fields(whole.load(), book)[1]["places"]
         self.assertEqual([(p["platform"], p["state"]) for p in film], [("x", "using")])
+        prod_works.set_disciplines("website", "film")
+        film = prod_works.fields(whole.load(), book)[1]["places"]
+        self.assertEqual([p["platform"] for p in film], ["website", "x"])
+        prod_works.set_disciplines("website", "none")
         whole.set_purpose("ann-x", "personal")
         film = prod_works.fields(whole.load(), book)[1]["places"]
         self.assertEqual([p["state"] for p in film], ["personal"])

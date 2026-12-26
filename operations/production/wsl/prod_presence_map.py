@@ -224,10 +224,12 @@ def life(data, p):
 
 def live(data):
     """Profiles that count: in use, ours or not known not to be, and not the owner's private life."""
+    private = pr.private_of(data)  # also of a second profile with the same address
     return {
         n: p
         for n, p in data["profiles"].items()
         if life(data, p) == "live"
+        and not (p.get("url") and norm(p["url"]) in private)
         and p.get("own", {}).get("status") != "not-ours"
         and not p.get("duplicate_of")
         and p.get("purpose") != "personal"
@@ -669,13 +671,16 @@ def connect(names, words):
 # ---------- links ----------
 
 
+PRIVATE_END = "ไปที่บัญชีส่วนตัว ไม่ได้เปิดดู"
+
+
 def open_link(url):
     """ok, broken or unknown, and why. Only an answer that says "not here" makes a link broken."""
     try:
         pr.fetch(url, 20_000)
         return "ok", ""
     except pr.Private:  # it answered, by sending us on to a personal account
-        return "ok", ""
+        return "ok", PRIVATE_END
     except urllib.error.HTTPError as e:
         e.close()
         return ("broken" if e.code in (404, 410) else "unknown"), f"ตอบ {e.code}"
@@ -690,7 +695,7 @@ def open_link(url):
 
 def shown(data):
     """{address: profiles that show it} over the pages that are in use. A personal page is not opened from here."""
-    private = pr.keep_private(data)
+    private = pr.private_of(data)
     out = collections.defaultdict(list)
     for n, p in live(data).items():
         if p.get("exists") == "no":
@@ -731,6 +736,7 @@ def check_links(everything=False):
             return True
         return (now - dt.datetime.fromisoformat(rec["at"])).days >= LINK_DAYS
 
+    pr.keep_private(data)
     there = shown(data)
     todo = [u for u in there if u.startswith("https://") and old(u)]
     if (
@@ -768,6 +774,8 @@ def strangers(data):
         where = [
             n for n in where if data["profiles"][n].get("purpose") not in pr.UNSCORED
         ]
+        if data["links"].get(url, {}).get("why") == PRIVATE_END:
+            continue  # it is that personal account, under an older address
         if where and at and norm(url) not in known and account_like(url):
             same = [
                 n

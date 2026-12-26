@@ -525,15 +525,12 @@ def norm(url):
     for start in ("www.", "m.", "th."):
         host = host.removeprefix(start)
     host = SAME_HOST.get(host, host)
-    who = {
-        "facebook.com": r"(?:^|&)id=(\d+)",
-        "scholar.google.com": r"(?:^|&)user=([\w-]+)",
-    }.get(host)
-    page = re.search(who, u.query) if who else None
+    who = {"facebook.com": "id", "scholar.google.com": "user"}.get(host)
+    page = urllib.parse.parse_qs(u.query).get(who, [""])[0] if who else ""
     return (
         host
         + urllib.parse.unquote(u.path).rstrip("/").lower()
-        + (f"?{page[1]}" if page else "")
+        + (f"?{page}" if page else "")
     )
 
 
@@ -546,17 +543,20 @@ PRIVATE = (
 )  # set before pages are read, so no link and no redirect opens one of these
 
 
-def keep_private(data):
+def private_of(data):
     """The addresses of the personal accounts, their other addresses included."""
-    PRIVATE.clear()
-    PRIVATE.update(
+    return {
         norm(u)
         for p in data["profiles"].values()
         if p.get("purpose") == "personal"
         for u in (p.get("url"), *(p.get("also") or []))
         if u
-    )
-    return PRIVATE
+    }
+
+
+def keep_private(data):
+    PRIVATE.clear()
+    PRIVATE.update(private_of(data))
 
 
 def to_private(at, href):
@@ -943,6 +943,7 @@ def check(names=()):
         try:
             if not p.get("url"):
                 raise ValueError("it has no url")
+            PRIVATE.update(private_of(load()))  # one may be made personal meanwhile
             if norm(p["url"]) in PRIVATE:
                 raise Private("a personal account: not opened")
             return CHECKS[p["platform"]](p), ""
@@ -966,7 +967,8 @@ def check(names=()):
         data = load()
         for n, (url, got) in found.items():
             p = data["profiles"].get(n)
-            if not p or p.get("url") != url:  # changed meanwhile
+            if not p or p.get("url") != url or norm(url) in private_of(data):
+                # changed, or made personal, meanwhile
                 continue
             links = got.pop(LINKS, ())
             if links == ():

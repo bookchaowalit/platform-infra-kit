@@ -115,7 +115,6 @@ def fields(data, book):
             if (n in at or d["id"] in p.get("disciplines", []))
             and pm.life(data, p) == "live"
             and pm.ownership(p) != "not-ours"
-            and p["platform"] not in pr.SITES
             and not {n, p["platform"]} & set(d.get("platforms") or [])
         }
         for key in [*(d.get("platforms") or []), *sorted(extra)]:
