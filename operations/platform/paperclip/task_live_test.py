@@ -300,9 +300,15 @@ class LiveTest(unittest.TestCase):
                 "sys.exit(11 if first else 3)\n"
             )
             env = {"HOME": tmp, "PATH": os.environ["PATH"]}
+            env["PAPERCLIP_SYNC_EXCLUDE"] = "from before"
             line = ["bash", str(here / "task_sync.sh"), "--live"]
             got = subprocess.run(line, check=False, env=env, timeout=30)
             said = (here / "out").read_text().splitlines()
+            conf.write_text("")  # what was there before is not used
+            line[-1] = "--live-look"
+            subprocess.run(line, check=False, env=env, timeout=30)
+            last = (here / "out").read_text().splitlines()[-1]
+        self.assertEqual(last, "[None, None]")
         self.assertEqual((got.returncode, said), (3, ["['/old', 'a']", "[None, 'b']"]))
 
     def test_a_right_title_is_kept_as_the_newest_runs(self):

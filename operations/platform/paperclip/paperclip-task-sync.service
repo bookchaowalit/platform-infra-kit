@@ -4,7 +4,7 @@ Description=Keep the task cards in Paperclip in step with the Tasks API (one way
 [Service]
 Type=oneshot
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
-# PAPERCLIP_SYNC_EXCLUDE=<pattern>: words that must never be copied. Without it no new card is made.
-EnvironmentFile=-%h/.config/paperclip-task-sync.conf
+# task_sync.sh reads ~/.config/paperclip-task-sync.conf itself, once.
+# PAPERCLIP_SYNC_EXCLUDE=<pattern> in it: words that must never be copied. Without it no new card is made.
 ExecStart=/bin/bash %h/.local/share/paperclip-task-sync/task_sync.sh --apply
 TimeoutStartSec=8min

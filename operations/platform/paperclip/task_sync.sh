@@ -12,18 +12,15 @@ settings() { # the same settings by hand as from the timer
   # task_live.py stops writing as soon as this is not the file any more
   PAPERCLIP_SETTINGS=$(sha256sum 2>/dev/null <"$conf" | cut -d' ' -f1 || true)
   export PAPERCLIP_SETTINGS
-  if [[ ! -r "$conf" ]]; then
-    [[ "${1:-}" != --live* ]] || unset PAPERCLIP_SYNC_EXCLUDE # nothing is shown without the words that stay out
-    return 0
-  fi
-  [[ "${1:-}" != --live* ]] || unset PAPERCLIP_SYNC_EXCLUDE
+  unset PAPERCLIP_SYNC_EXCLUDE # only the file says which words stay out; without them nothing new is shown
+  [[ -r "$conf" ]] || return 0
   set -a
   # shellcheck source=/dev/null
   . "$conf"
   set +a
 }
 # (--live goes on for days and reads no settings itself: what is taken out of the file would stay with it)
-[[ "${1:-}" == --live ]] || settings "${1:-}"
+[[ "${1:-}" == --live ]] || settings
 if [[ "${1:-}" == --live-look ]]; then # what would be written now: no key, no tunnel
   python3 "$here/task_live.py"
   exit
