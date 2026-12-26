@@ -38,6 +38,7 @@ import os
 import re
 import sys
 import time
+import types
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
@@ -593,28 +594,37 @@ def card_lock():
         yield
 
 
-def may_title(card, began, note):
-    """Under card_lock(): False when the "agent" title of this card is about a newer run than the one that `began` then, by
-    whichever of the two writers. With `note` the run is kept as the one the title is about."""
-    path = LIVE.with_name("titles.json")
+def titles():
+    """{card id: when the newest run that its "agent" title was about began}"""
     try:
-        got = {k: float(v) for k, v in json.loads(path.read_text()).items()}
+        got = json.loads(LIVE.with_name("titles.json").read_text())
+        return {k: float(v) for k, v in got.items()}
     except (OSError, ValueError, TypeError, AttributeError):
-        got = {}
-    if 0 < began < got.get(card, 0):
-        return False
-    if note and began > got.get(card, 0):
-        newest = sorted({**got, card: began}.items(), key=lambda row: -row[1])
-        part = path.with_suffix(".tmp")
-        with owner_file(part) as out:
-            json.dump(dict(newest[:TITLES_MAX]), out)
-        os.replace(part, path)
-    return True
+        return {}
+
+
+def titled(card, began):
+    """Under card_lock(), after the title was written: keep which run it is about."""
+    got = titles()
+    if began <= got.get(card, 0):
+        return
+    newest = sorted({**got, card: began}.items(), key=lambda row: -row[1])
+    path = LIVE.with_name("titles.json")
+    part = path.with_suffix(".tmp")
+    with owner_file(part) as out:
+        json.dump(dict(newest[:TITLES_MAX]), out)
+    os.replace(part, path)
+
+
+def may_title(card, began):
+    """Under card_lock(): False when the "agent" title of this card is about a newer run than the one that `began` then, by
+    whichever of the two writers."""
+    return not 0 < began < titles().get(card, 0)
 
 
 @contextlib.contextmanager
-def agent_turn(number, card, began=0, note=False):
-    """One writer at a time for the "agent" product; True when task_live.py wrote this very card's a moment ago, or when it
+def agent_turn(number, card, began=0):
+    """One writer at a time for the "agent" product. `live` when task_live.py wrote this very card's a moment ago, or when it
     is about a newer run than the one that `began` then (the Mac's report is away for now)."""
     with card_lock():
         try:
@@ -623,7 +633,12 @@ def agent_turn(number, card, began=0, note=False):
             live = its == card and (lease or 0 < began < newest)
         except (OSError, ValueError, KeyError, TypeError):
             live = False
-        yield live or not may_title(card, began, note)
+        turn = types.SimpleNamespace(
+            live=live or not may_title(card, began), wrote=False
+        )
+        yield turn
+        if turn.wrote:  # only a title that Paperclip took counts
+            titled(card, began)
 
 
 def owner_file(path):

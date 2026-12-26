@@ -532,15 +532,15 @@ class LiveTest(unittest.TestCase):
         self.go(board, [over()])
         with mock.patch.object(task_sync.time, "time", lambda: self.now):
             for card, live in (("c1", True), ("c9", False)):
-                with task_sync.agent_turn(1, card) as owned:
-                    self.assertEqual(owned, live)
+                with task_sync.agent_turn(1, card) as turn:
+                    self.assertEqual(turn.live, live)
             later = self.now + task_sync.LIVE_OWNS + 1
             for began, live in ((START - 60, True), (START, False), (0, False)):
                 with (
                     mock.patch.object(task_sync.time, "time", lambda: later),
-                    task_sync.agent_turn(1, "c1", began) as owned,
+                    task_sync.agent_turn(1, "c1", began) as turn,
                 ):
-                    self.assertEqual(owned, live)
+                    self.assertEqual(turn.live, live)
             looked = task_links.sync_links(
                 board,
                 [({"number": 1}, "c1")],
@@ -553,16 +553,46 @@ class LiveTest(unittest.TestCase):
 
     def test_a_title_never_goes_back_to_an_older_run(self):
         board = Board()
-        with task_sync.agent_turn(1, "c1", START + 60, True) as live:  # by the sync
-            self.assertFalse(live)
+        # by the sync; one that was not written holds nothing up
+        for wrote in (False, True):
+            with task_sync.agent_turn(1, "c1", START + 60) as turn:
+                self.assertFalse(turn.live)
+                turn.wrote = wrote
+            with task_sync.agent_turn(1, "c1", START) as turn:
+                self.assertEqual(turn.live, wrote)
         self.go(board, [over()])
         self.assertEqual((board.products, bool(board.doc)), ([], True))
         self.go(board, [over(created=START + 60)])
         self.assertEqual(len(board.products), 1)
         rows = {"1": [t.NO_CARD, self.now, "c1", START + 90]}  # tried in vain since
         task_sync.LIVE.write_text(json.dumps(rows))
-        with task_sync.agent_turn(1, "c1", START + 60) as live:
-            self.assertTrue(live)
+        with task_sync.agent_turn(1, "c1", START + 60) as turn:
+            self.assertTrue(turn.live)
+
+    def test_a_title_that_paperclip_refused_is_not_counted(self):
+        def refuse(*_):
+            raise SyncError("Paperclip answered 409 (PATCH)")
+
+        with (
+            mock.patch.object(t.task_links, "write_product", refuse),
+            self.assertRaises(SyncError),
+        ):
+            t.write_sign(Board(), "c1", over(), lambda: True)
+        self.assertTrue(task_sync.may_title("c1", START - 60))
+        t.write_sign(Board(), "c1", over(), lambda: True)
+        self.assertFalse(task_sync.may_title("c1", START - 60))
+
+    def test_a_run_whose_place_is_not_known_keeps_the_task_out(self):
+        place = {
+            "run_id": "wsl-1",
+            "task_number": 1,
+            "repo": "",
+            "branch": "",
+            "pr": None,
+        }
+        for bad, shown in (({}, [1]), ({"repo": None}, []), ({"branch": None}, [])):
+            rows = [{**over(), "places": [place, {**place, "run_id": "wsl-0", **bad}]}]
+            self.assertEqual(list(t.by_task(rows)), shown)
 
     def test_what_the_agent_does_this_moment_makes_no_revision(self):
         board, lines = Board(), run()["lines"]

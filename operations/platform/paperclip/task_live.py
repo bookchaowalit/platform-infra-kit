@@ -44,6 +44,7 @@ from task_sync import (
     paperclip,
     version_of,
     words_mark,
+    titled,
 )
 
 DOCUMENT, TITLE = "empire-progress", "ความคืบหน้าของ AI (สด)"
@@ -137,23 +138,26 @@ def exclude():
     return re.compile(pattern, re.IGNORECASE) if pattern else None
 
 
+def placed(row):
+    """Does the record say where the run worked? "" is a job without a repository (a document); without the words, or with
+    null, nobody knows whether it may be shown."""
+    return isinstance(row.get("repo"), str) and isinstance(row.get("branch"), str)
+
+
 def by_task(runs):
     """The runs of each task that may be shown, newest first. One word that must stay out hides the whole task. A pattern for
     the whole list is looked for in cards_of, which knows the task's own link too."""
-    found, hidden = {}, set()
+    found = {}
     if (stay_out := exclude()) is None:
         return {}
     for row in runs or ():
         if isinstance(row, dict) and isinstance(row.get("task_number"), int):
             number = row["task_number"]
             found.setdefault(number, []).append(row)
-            # a hub that does not say where a run works: nobody knows whether it may be shown
-            if not {"repo", "branch"} <= row.keys():
-                hidden.add(number)
     return {
         n: rows
         for n, rows in found.items()
-        if n not in hidden
+        if all(placed(row) for row in (*rows, *everywhere(rows)))
         and not any(
             stay_out.search(str(row[k]))
             for row in everywhere(rows)
@@ -284,15 +288,15 @@ def write_steps(call, card_id, text, allowed):
 def write_sign(call, card_id, row, allowed):
     """Change the title of the card's "agent" work product in place, or make it. False when the card is not ours now. Nothing
     is left to do when the sync wrote of a newer run since these were read."""
-    if not may_title(card_id, began([row]), False):
+    if not may_title(card_id, began([row])):
         return True
     want, old = task_links.agent_of([row]), task_links.product(call, card_id, "agent")
     if old and all(old.get(k) == v for k, v in want.items()):
         return True
     if not allowed():
         return False
-    may_title(card_id, began([row]), True)
     task_links.write_product(call, card_id, "agent", want, old)
+    titled(card_id, began([row]))
     return True
 
 
