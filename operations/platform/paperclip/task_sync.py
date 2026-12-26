@@ -577,12 +577,13 @@ def card_lock():
 
 
 @contextlib.contextmanager
-def agent_turn(number):
-    """One writer at a time for the "agent" product; True when task_live.py wrote this task's a moment ago."""
+def agent_turn(number, card):
+    """One writer at a time for the "agent" product; True when task_live.py wrote this very card's a moment ago."""
     with card_lock():
         try:
-            said, at, *_ = json.loads(LIVE.read_text())[str(number)]
-            live = said != NO_CARD and 0 <= time.time() - at < LIVE_OWNS
+            said, at, its, _ = json.loads(LIVE.read_text())[str(number)]
+            live = said != NO_CARD and its == card
+            live = live and 0 <= time.time() - at < LIVE_OWNS
         except (OSError, ValueError, KeyError, TypeError):
             live = False
         yield live

@@ -328,12 +328,12 @@ def sync_links(
                 out["later"] += 1
             elif not ours(task, card):
                 out["left"] += 1
-            elif apply and kind == "agent" and agent_turn:
-                with agent_turn(task["number"]) as live:
+            elif kind == "agent" and agent_turn:
+                with agent_turn(task["number"], card) as live:
                     # read again: the live service may have made it since, or somebody taken the card
                     old = None if live else product(call, card, kind)
                     mine = not live and ours(task, card)
-                    if mine:
+                    if mine and apply:
                         write_product(call, card, kind, body, old)
                 out["written" if mine else "right" if live else "left"] += 1
             else:

@@ -15,6 +15,7 @@ assigned, woken or started. Environment for --apply: also PAPERCLIP_SYNC_KEY, PA
 """
 
 import argparse
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -66,23 +67,47 @@ def same_settings():
     return mark == os.environ.get("PAPERCLIP_SETTINGS", "")
 
 
+# the steps, and of each task where all its runs of 30 days worked: the sync looks for the words that stay out in them too
+FEED = """
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import run_records
+got = run_records.told_steps(float(sys.argv[2]))
+got["places"] = [
+    {k: r.get(k) for k in ("task_number", "repo", "branch", "pr")}
+    for r in run_records.going(run_records.KEEP_DAYS * 24)
+]
+print(json.dumps(got))
+"""
+
+
 def read_runs(run=subprocess.run):
     """The runs with their steps, newest first; None when they cannot be read, when a newer one may be missing (the Mac's
     report is damaged), or when the hub is older than its steps."""
     asked = [
         "python3",
-        str(task_links.RECORDS),
-        "progress",
-        "--hours",
+        "-c",
+        FEED,
+        str(task_links.RECORDS.parent),
         str(HOURS),
     ]
     try:
         got = run(asked, capture_output=True, text=True, timeout=60)
         said = json.loads(got.stdout)
-        rows = said["runs"] if said["whole"] is True else None
+        if said["whole"] is not True:
+            return None
+        places = {}
+        for place in said["places"]:
+            places.setdefault(place["task_number"], []).append(place)
+        rows = [{**r, "places": places[r["task_number"]]} for r in said["runs"]]
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
         return None
-    return rows if isinstance(rows, list) else None
+    return rows
+
+
+def everywhere(rows):
+    """These runs of a task, and the ones that are not shown."""
+    return [*rows, *(rows[0].get("places") or ())]
 
 
 def going(row):
@@ -136,7 +161,7 @@ def by_task(runs):
     return {
         n: rows
         for n, rows in found.items()
-        if n not in hidden and not task_links.stays_out({}, rows, stay_out)
+        if n not in hidden and not task_links.stays_out({}, everywhere(rows), stay_out)
     }
 
 
@@ -206,7 +231,9 @@ def cards_of(now, tasks):
             int(n): (card, uuid, int(version))
             for n, (card, uuid, version, url) in got["cards"].items()
             if (rows := tasks.get(int(n)))
-            and not task_links.stays_out({"external_url": url}, rows, exclude())
+            and not task_links.stays_out(
+                {"external_url": url}, everywhere(rows), exclude()
+            )
         }
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return {}
@@ -340,6 +367,19 @@ def release(seen, tasks, now):
     return changed
 
 
+@contextlib.contextmanager
+def writing():
+    """False when another one keeps the state file now."""
+    STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (STATE / "live.lock").open("w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+            return
+        yield True
+
+
 def wait(reader=read_runs, sleep=time.sleep, clock=time.time):
     end = clock() + SETTINGS
     while (now := clock()) < end:
@@ -347,7 +387,9 @@ def wait(reader=read_runs, sleep=time.sleep, clock=time.time):
         tasks = by_task(runs)
         cards = cards_of(now, tasks)
         if runs is not None and release(seen, tasks, now):
-            save(seen)
+            with writing() as alone:
+                if alone:  # (else the one that writes does it)
+                    save(seen)
         tasks = {n: rows for n, rows in tasks.items() if n in cards}
         if due(tasks, seen, now, cards) or active(tasks, seen, now, cards):
             return WAITING
@@ -394,11 +436,8 @@ def main():
     key = os.environ.get(KEY_NAME)
     if not key:
         raise SyncError(f"{KEY_NAME} is needed")
-    STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with (STATE / "live.lock").open("w") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+    with writing() as alone:
+        if not alone:
             print("another run is going")
             return
 

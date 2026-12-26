@@ -302,6 +302,22 @@ class LiveTest(unittest.TestCase):
             self.go(board, [over(branch="public")])
             self.assertEqual(len(board.writes), 2)
 
+    def test_a_run_that_is_not_shown_keeps_the_task_out_too(self):
+        said = {"whole": True, "runs": [over()], "places": []}
+        for repo, shown in (("o/demo", [1]), ("o/secret-x", [])):
+            said["places"] = [{"task_number": 1, "repo": repo, "branch": "", "pr": ""}]
+            fake = mock.Mock(return_value=mock.Mock(stdout=json.dumps(said)))
+            with mock.patch.dict(os.environ, {"PAPERCLIP_SYNC_EXCLUDE": "secret-x"}):
+                self.assertEqual(list(t.by_task(t.read_runs(fake))), shown)
+
+    def test_waiting_leaves_the_state_to_the_one_that_writes(self):
+        before = {"2": ["said", self.now, "c1", self.now]}
+        t.save(before)
+        with t.writing() as first, t.writing() as second:
+            self.assertEqual((first, second), (True, False))
+            self.wait([over()])
+            self.assertEqual(t.load(), before)
+
     def test_an_older_run_does_not_take_the_place_of_a_newer_one(self):
         board = Board()
         newer = {**over(created=START + 60), "headline": "รอบบน Mac"}
@@ -458,6 +474,23 @@ class LiveTest(unittest.TestCase):
                 [got] = [p for p in board.products if p["externalId"] == AGENT]
                 self.assertEqual("AI working" in got["title"], not owned)
 
+    def test_the_syncs_look_and_a_new_card_see_whose_title_it_is(self):
+        board = Board()
+        self.go(board, [over()])
+        with mock.patch.object(task_sync.time, "time", lambda: self.now):
+            for card, live in (("c1", True), ("c9", False)):
+                with task_sync.agent_turn(1, card) as owned:
+                    self.assertEqual(owned, live)
+            looked = task_links.sync_links(
+                board,
+                [({"number": 1}, "c1")],
+                [run(last_activity=START)],
+                mock.Mock(return_value=None),
+                False,
+                agent_turn=task_sync.agent_turn,
+            )
+        self.assertEqual(looked["written"], 0)
+
     def test_what_the_agent_does_this_moment_makes_no_revision(self):
         board, lines = Board(), run()["lines"]
         self.go(board, *([run(lines=[*lines, f"💬 {k}"])] for k in range(4)), [])
@@ -474,7 +507,9 @@ class LiveTest(unittest.TestCase):
         fake = mock.Mock(return_value=mock.Mock(stdout="usage: ..."))
         self.assertIsNone(t.read_runs(fake))
         for whole, got in ((True, []), (False, None)):
-            fake.return_value.stdout = json.dumps({"whole": whole, "runs": []})
+            fake.return_value.stdout = json.dumps(
+                {"whole": whole, "runs": [], "places": []}
+            )
             self.assertEqual(t.read_runs(fake), got)
         fake.return_value.stdout = json.dumps({"runs": []})  # an older hub
         self.assertIsNone(t.read_runs(fake))
