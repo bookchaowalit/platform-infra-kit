@@ -35,6 +35,7 @@ CHANNEL = {
     "using": "ใช้อยู่",
     "account": "มีบัญชี ยังไม่ได้บอกว่าใช้กับแขนงนี้",
     "personal": "มีบัญชี แต่เป็นบัญชีส่วนตัว",
+    "paused": "มีบัญชี พักไว้",
     "planned": "วางแผน",
     "known": "รู้จัก ยังไม่ใช้",
     "not-used": "ตั้งใจไม่ใช้",
@@ -88,6 +89,9 @@ def channel(data, field, key, at=()):
         return "account", work
     if live:
         return "personal", sorted(live)
+    paused = sorted(n for n, p in here.items() if pm.life(data, p) == "paused")
+    if paused:
+        return "paused", paused
     if any(pm.life(data, p) == "planned" for p in here.values()):
         return "planned", sorted(here)
     state = data["opportunities"].get(key, {}).get("state")

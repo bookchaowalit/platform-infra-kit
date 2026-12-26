@@ -397,9 +397,10 @@ def audit(p, today=None):
                 "type": kind,
                 "state": state if key in judged else "not-asked",
                 "size": size,
-                "note": rec.get("note", ""),
-                "at": rec.get("at", ""),
-                "by": rec.get("by", ""),
+                **{
+                    k: rec.get(k, "") if key in judged else ""
+                    for k in ("note", "at", "by")
+                },
                 "asked": key in judged,
             }
         )
@@ -554,6 +555,12 @@ def private_of(data):
     }
 
 
+def is_private(url, private):
+    """A personal account or a page of it, as the videos of a channel."""
+    at = norm(url)
+    return at in private or any("/" in p and at.startswith(p + "/") for p in private)
+
+
 def keep_private(data):
     PRIVATE.clear()
     PRIVATE.update(private_of(data))
@@ -561,7 +568,7 @@ def keep_private(data):
 
 def to_private(at, href):
     try:
-        return norm(urllib.parse.urljoin(at, href or "")) in PRIVATE
+        return is_private(urllib.parse.urljoin(at, href or ""), PRIVATE)
     except ValueError:
         return False
 
@@ -569,7 +576,7 @@ def to_private(at, href):
 def outside(url):
     if urllib.parse.urlsplit(url).scheme != "https":
         raise ValueError("not an https address")
-    if norm(url) in PRIVATE:
+    if is_private(url, PRIVATE):
         raise Private("a personal account: not opened")
     return url
 
@@ -944,7 +951,7 @@ def check(names=()):
             if not p.get("url"):
                 raise ValueError("it has no url")
             PRIVATE.update(private_of(load()))  # one may be made personal meanwhile
-            if norm(p["url"]) in PRIVATE:
+            if is_private(p["url"], PRIVATE):
                 raise Private("a personal account: not opened")
             return CHECKS[p["platform"]](p), ""
         except (
@@ -967,7 +974,7 @@ def check(names=()):
         data = load()
         for n, (url, got) in found.items():
             p = data["profiles"].get(n)
-            if not p or p.get("url") != url or norm(url) in private_of(data):
+            if not p or p.get("url") != url or is_private(url, private_of(data)):
                 # changed, or made personal, meanwhile
                 continue
             links = got.pop(LINKS, ())

@@ -229,7 +229,7 @@ def live(data):
         n: p
         for n, p in data["profiles"].items()
         if life(data, p) == "live"
-        and not (p.get("url") and norm(p["url"]) in private)
+        and not (p.get("url") and pr.is_private(p["url"], private))
         and p.get("own", {}).get("status") != "not-ours"
         and not p.get("duplicate_of")
         and p.get("purpose") != "personal"
@@ -634,8 +634,18 @@ def allowed(name, p, purpose):
 def set_purpose(names, purpose):
 
     def work(data):
-        for n in names.split(","):
-            p = pr.profile_of(data, n)
+        chosen = [pr.profile_of(data, n) for n in names.split(",")]
+        if (
+            purpose == "personal"
+        ):  # another entry for the same account is the same account
+            at = {norm(p["url"]) for p in chosen if p.get("url")}
+            chosen += [
+                p
+                for p in data["profiles"].values()
+                if p.get("url") and norm(p["url"]) in at and p not in chosen
+            ]
+        for p in chosen:
+            n = next(k for k, v in data["profiles"].items() if v is p)
             if purpose == "none":
                 p.pop("purpose", None)
             else:
@@ -677,6 +687,7 @@ PRIVATE_END = "ไปที่บัญชีส่วนตัว ไม่ไ�
 def open_link(url):
     """ok, broken or unknown, and why. Only an answer that says "not here" makes a link broken."""
     try:
+        pr.PRIVATE.update(pr.private_of(load()))  # one may be made personal meanwhile
         pr.fetch(url, 20_000)
         return "ok", ""
     except pr.Private:  # it answered, by sending us on to a personal account
@@ -701,7 +712,7 @@ def shown(data):
         if p.get("exists") == "no":
             continue  # a page that is gone shows nothing
         for url in p.get("out", []):
-            if norm(url) not in private:
+            if not pr.is_private(url, private):
                 out[url].append(n)
     return out
 
@@ -751,7 +762,14 @@ def check_links(everything=False):
             save_links(dict(zip(part, pool.map(open_in_time, part), strict=True)))
     with hub.locked("presence.lock"):
         data = load()
-        data["links"] = {u: v for u, v in data["links"].items() if u in there}
+        private = pr.private_of(data)
+        kept = {
+            u
+            for p in data["profiles"].values()
+            for u in p.get("out", [])
+            if not pr.is_private(u, private)
+        }  # what was found stays while any page, also a paused one, names the link
+        data["links"] = {u: v for u, v in data["links"].items() if u in kept}
         pr.save(data)
     return [
         (u, data["links"][u]["why"], there[u])

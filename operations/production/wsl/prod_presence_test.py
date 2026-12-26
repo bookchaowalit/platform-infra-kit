@@ -1057,6 +1057,28 @@ class Whole(unittest.TestCase):
         me = whole.load()["profiles"]["me"]
         self.assertEqual((me["items"], me.get("out")), ({}, None))
 
+    def test_a_page_of_a_personal_account_is_private_too(self):
+        private = {"youtube.com/@ann"}
+        self.assertTrue(pr.is_private("https://youtube.com/@ann/videos", private))
+        self.assertFalse(pr.is_private("https://youtube.com/@anna", private))
+
+    def test_a_dead_link_is_remembered_while_its_page_is_paused(self):
+        url = "https://gone.test/x"
+        self.set(lambda d: d["profiles"]["website"].update(out=[url]))
+        dead = mock.Mock(return_value=("broken", "404"))
+        with mock.patch.object(whole, "open_in_time", dead):
+            whole.check_links(True)
+            self.set(lambda d: d["profiles"]["website"].update(life="paused"))
+            whole.check_links(True)
+        self.assertEqual(whole.load()["links"][url]["state"], "broken")
+        self.assertEqual(whole.metrics(whole.load())["dead_links"], 0)
+
+    def test_a_paused_account_is_not_unassessed(self):
+        self.set(lambda d: d["profiles"]["ann-x"].update(life="paused"))
+        self.book()
+        state, who = prod_works.channel(whole.load(), "music", "x")
+        self.assertEqual((state, who), ("paused", ["ann-x"]))
+
     def test_an_old_address_of_a_personal_account_is_no_stranger(self):
         url = "https://github.com/ann-old"
         self.set(lambda d: d["profiles"]["website"].update(out=[url]))
@@ -1072,6 +1094,7 @@ class Whole(unittest.TestCase):
         self.assertIn("twin", whole.live(whole.load()))
         whole.set_purpose("ann-x", "personal")
         self.assertNotIn("twin", whole.live(whole.load()))
+        self.assertEqual(whole.load()["profiles"]["twin"]["purpose"], "personal")
 
     def test_a_personal_account_is_no_social_link_of_a_site(self):
         self.addCleanup(pr.PRIVATE.clear)
@@ -1179,7 +1202,8 @@ class Whole(unittest.TestCase):
             pr.check(["art"])
         p = whole.load()["profiles"]["art"]
         self.assertEqual((p["items"], p["out"]), ({}, []))
-        p["items"]["bio"] = {"state": "missing", "at": pr.now()}
+        p["items"]["bio"] = {"state": "missing", "note": "old", "at": pr.now()}
+        self.assertEqual({i["note"] for i in pr.audit(p)["items"]}, {""})
         self.assertEqual({i["state"] for i in pr.audit(p)["items"]}, {"not-asked"})
 
     def test_import_refuses_a_bad_purpose_for_an_account_that_has_one(self):
