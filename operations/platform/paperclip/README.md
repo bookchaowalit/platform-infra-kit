@@ -177,7 +177,8 @@ waits and writes nothing.
 
 ```bash
 bash task_sync.sh --live-look   # what would be written now, with the settings of the file; sends nothing
-cp task_live.py task_links.py task_sync.py task_sync.sh ~/.local/share/paperclip-task-sync/   # with the files above
+cp import_tasks.py task_projection.py task_projection_live.py task_commands.py task_live.py task_links.py task_sync.py task_sync.sh \
+  ~/.local/share/paperclip-task-sync/   # all together: they use each other
 cp paperclip-task-live.service ~/.config/systemd/user/
 systemctl --user daemon-reload && systemctl --user enable --now paperclip-task-live.service
 ```
@@ -214,7 +215,7 @@ them:
 
 ```bash
 ./task_sync.sh --commands --look   # what is waiting; changes no task and no card
-cp task_commands.py ~/.local/share/paperclip-task-sync/   # with the files above
+cp task_projection.py task_commands.py ~/.local/share/paperclip-task-sync/   # with the files above
 cp paperclip-task-commands.{service,timer} ~/.config/systemd/user/
 systemctl --user daemon-reload && systemctl --user enable --now paperclip-task-commands.timer
 ```

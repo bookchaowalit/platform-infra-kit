@@ -341,19 +341,27 @@ class LiveTest(unittest.TestCase):
 
     def test_waiting_keeps_what_another_one_wrote_meanwhile(self):
         old = {"2": ["said", self.now, "c1", self.now]}
-        new = {**old, "3": ["", 0, "c3", self.now]}
+        new = {**old, "3": ["new", self.now, "c3", self.now]}
         t.save(old)
-        real = t.writing
 
-        @contextlib.contextmanager
-        def later():
+        def reader():  # the other one writes after this one read the state
             t.save(new)
-            with real() as alone:
-                yield alone
+            return [over()]
 
-        with mock.patch.object(t, "writing", later):
-            self.wait([over()])
-        self.assertEqual(t.load(), {**new, "2": ["", 0, "c1", self.now]})
+        t.wait(reader, self.sleep, lambda: self.now)
+        self.assertEqual(t.load(), new)
+
+    def test_a_card_that_was_made_private_or_hidden_is_left(self):
+        for more in ({"visibility": "private"}, {"hiddenAt": "2026-12-26"}):
+            board = Board()
+
+            def call(method, path, body=None, more=more, board=board):
+                got = board(method, path, body)
+                return {**got, **more} if path == "/issues/c1" else got
+
+            t.save({})
+            self.go(call, [over()])
+            self.assertEqual(board.writes, [])
 
     def test_waiting_leaves_the_state_to_the_one_that_writes(self):
         before = {"2": ["said", self.now, "c1", self.now]}

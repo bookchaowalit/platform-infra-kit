@@ -236,7 +236,7 @@ def cards_of(now, tasks):
 
 
 def ours(call, me, card_id, uuid, version, number):
-    """Read right before a write: still this very task's card, and nobody else's."""
+    """Read right before a write: still this very task's card, nobody else's, and neither private nor hidden by now."""
     card = call("GET", f"/issues/{card_id}")
     known = (card.get("kvLabels") or {}).get("empire-task-uuid")
     if known is None:
@@ -248,6 +248,8 @@ def ours(call, me, card_id, uuid, version, number):
         and known == uuid
         and version_of(card) <= version
         and free(card, me)
+        and card.get("visibility") in (None, "open")
+        and not card.get("hiddenAt")
         and not (card.get("parentId") or card.get("blocks"))
     )
 
@@ -379,13 +381,14 @@ def writing():
 def wait(reader=read_runs, sleep=time.sleep, clock=time.time):
     end = clock() + SETTINGS
     while (now := clock()) < end:
-        runs, seen = reader(), load()
+        seen, before = load(), load()
+        runs = reader()
         tasks = by_task(runs)
         cards = cards_of(now, tasks)
         if runs is not None and release(seen, tasks, now):
             with writing() as alone:
-                # (else the one that writes does it), and read again: it may have written meanwhile
-                if alone and release(seen := load(), tasks, now):
+                # (else the one that writes does it; what it wrote after these runs were read is looked at the next time)
+                if alone and load() == before:
                     save(seen)
         tasks = {n: rows for n, rows in tasks.items() if n in cards}
         if due(tasks, seen, now, cards) or active(tasks, seen, now, cards):
