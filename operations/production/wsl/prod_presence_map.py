@@ -6,6 +6,9 @@ Commands of `prod-ai presence` (prod_presence.py):
   import <file.json>          brands, profiles, opportunities; adds only, what is there stays as it is
   system <id> product=<brand>|internal   say what a system in the registry is
   own <profile> status=verified|claimed|unverified|not-ours evidence=.. [connection=..] [responsible=..]
+  purpose <profile>[,<profile>] personal|artistic|academic|professional|commercial|none
+                              what an account is for: a personal one is left alone, an art or academic
+                              one is never asked for posts, a full profile or links; none takes it off
   connect <brand>[,<brand>] <part>=have|missing|skip     crm, funnel, revenue, support ...
   links [--all]               open every link our pages show; says which are dead
   graph [<brand>] [--json]    what should link to what, and whether it does
@@ -240,13 +243,14 @@ def life(data, p):
 
 
 def live(data):
-    """Profiles that count: in use and ours, or not known not to be."""
+    """Profiles that count: in use, ours or not known not to be, and not the owner's private life."""
     return {
         n: p
         for n, p in data["profiles"].items()
         if life(data, p) == "live"
         and p.get("own", {}).get("status") != "not-ours"
         and not p.get("duplicate_of")
+        and p.get("purpose") != "personal"
     }
 
 
@@ -281,7 +285,11 @@ def status(data, name, edges=None):
     """One word for a profile, the first that applies."""
     p = data["profiles"][name]
     row = pr.audit(p)
-    if life(data, p) != "live" or ownership(p) == "not-ours":
+    if (
+        life(data, p) != "live"
+        or ownership(p) == "not-ours"
+        or p.get("purpose") == "personal"
+    ):
         return "not-applicable"
     if p.get("duplicate_of"):
         return "duplicate"
@@ -627,6 +635,24 @@ def own(name, words):
     return change("own", work)
 
 
+def set_purpose(names, purpose):
+    if purpose != "none" and purpose not in pr.PURPOSES:
+        fail(f"purpose: one of {', '.join(pr.PURPOSES)}, or none")
+
+    def work(data):
+        for n in names.split(","):
+            p = pr.profile_of(data, n)
+            if purpose == "none":
+                p.pop("purpose", None)
+            elif purpose in pr.UNSCORED and p["platform"] in pr.SITES:
+                fail(f"{n} is a site of ours, which is judged as a site")
+            else:
+                p["purpose"] = purpose
+        return f"{names}: {purpose}"
+
+    return change("purpose", work)
+
+
 def connect(names, words):
     """names: one brand, or several with commas between them."""
     notes = [w[5:] for w in words if w.startswith("note=")]
@@ -810,6 +836,8 @@ def graph(data):
                 continue
             if p.get("exists") == "no" or ownership(p) == "unverified":
                 continue
+            if p.get("purpose") in pr.UNSCORED:
+                continue  # left unlinked on purpose is not a fault
             if site:
                 back = goes_to(data, n, site)
                 if back == "unknown":
@@ -1040,7 +1068,7 @@ def gaps(data):
         row = pr.audit(p)
         for i in row["items"]:
             made = site and i["type"] in MEDIA
-            if i["state"] == "missing":
+            if i["asked"] and i["state"] == "missing":
                 g = (
                     "assets-" + p["brand"]
                     if made and group_of(n).startswith("site-")
@@ -1130,7 +1158,7 @@ def metrics(data):
     for p in ours.values():
         if p.get("exists") == "no":
             continue
-        for key, (_, _, weight, _) in pr.items_of(p).items():
+        for key, (_, _, weight, _) in pr.asked(p).items():
             state = p.get("items", {}).get(key, {}).get("state", "unknown")
             items += 1
             seen += state != "unknown"
@@ -1142,7 +1170,15 @@ def metrics(data):
     o = list(data["opportunities"].values())
     judged = [x for x in o if opp_score(x) is not None and x["state"] != "new"]
     todo = gaps(data)
+    outside = [
+        p
+        for p in data["profiles"].values()
+        if p["platform"] not in pr.SITES and life(data, p) == "live"
+    ]
     return {
+        "purposes": dict(
+            collections.Counter(p.get("purpose", "") or "none" for p in outside)
+        ),
         "brands": len(data["brands"]),
         "brands_live": sum(
             b.get("status", "live") == "live" for b in data["brands"].values()
@@ -1256,6 +1292,10 @@ def print_metrics(m):
         f"  ลิงก์: เชื่อม {m['links_ok']}, ขาด {m['links_missing']}, เสีย {m['links_broken']}, ยังไม่รู้ {m['links_unknown']}"
     )
     print(f"  ช่องว่าง {m['gaps']} ข้อ, รอเจ้าของ {m['gaps_for_owner']}")
+    names = {**pr.PURPOSES, "none": "ยังไม่ระบุ"}
+    kinds = [f"{v} {m['purposes'][k]}" for k, v in names.items() if k in m["purposes"]]
+    if kinds:
+        print(f"  บัญชีแยกตามประเภท: {', '.join(kinds)}")
 
 
 COMMANDS = {
@@ -1263,6 +1303,7 @@ COMMANDS = {
     "import": 1,
     "system": 2,
     "own": 2,
+    "purpose": 2,
     "connect": 2,
     "links": 0,
     "graph": 0,
@@ -1303,6 +1344,8 @@ def run(cmd, rest, as_json=False, dry=False, everything=False):
         print(f"{rest[0]}: {said}")
     elif cmd == "own":
         print(own(rest[0], rest[1:]))
+    elif cmd == "purpose":
+        print(set_purpose(rest[0], rest[1]))
     elif cmd == "connect":
         print(connect(rest[0], rest[1:]))
     elif cmd == "links":

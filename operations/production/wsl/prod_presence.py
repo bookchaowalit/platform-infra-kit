@@ -11,7 +11,7 @@
                   [from=<asset>] [title=..]
   prod-ai presence asset approve <asset> [visibility=public] | list [--json]
   prod-ai presence platforms                     the items each platform is checked for
-  prod-ai presence sync|own|connect|links|graph|map|opps|gaps|task|metrics|watch ...
+  prod-ai presence sync|own|purpose|connect|links|graph|map|opps|gaps|task|metrics|watch ...
                                                  whose it is, what links to what, places not used yet,
                                                  the work to do (prod_presence_map.py explains each)
 
@@ -51,6 +51,17 @@ STATES = ("have", "missing", "skip", "unknown")
 MARK = {"have": "✓", "missing": "✗", "skip": "–", "unknown": "?"}
 VISIBILITY = ("public", "internal", "private", "restricted")
 STALE_DAYS = 90
+# What an account is for decides what may be called missing on it. An account without a purpose is
+# judged by every item of its platform, as before there were purposes.
+PURPOSES = {
+    "personal": "ส่วนตัว",
+    "artistic": "ศิลปะ",
+    "academic": "วิชาการ",
+    "professional": "อาชีพ",
+    "commercial": "การค้า",
+}
+# Kept for the owner's own life or work: nothing on them is a target to reach.
+UNSCORED = ("personal", "artistic", "academic")
 NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,59}$")
 REPOS = pathlib.Path(
     os.environ.get(
@@ -328,6 +339,16 @@ def items_of(p):
     return PLATFORMS[p["platform"]][1]
 
 
+def asked(p):
+    """The items this account is judged by: none on a personal or art account, and only an account that
+    sells is asked to post often."""
+    purpose = p.get("purpose", "")
+    if purpose in UNSCORED:
+        return {}
+    skip = ("recent_post",) if purpose == "professional" else ()
+    return {k: v for k, v in items_of(p).items() if k not in skip}
+
+
 # ---------- score ----------
 
 
@@ -336,6 +357,7 @@ def audit(p, today=None):
     today = today or dt.datetime.now().astimezone()
     got = total = seen = 0
     items, missing, unknown, dates = [], [], [], []
+    judged = asked(p)
     for key, (label, kind, weight, size) in items_of(p).items():
         rec = p.get("items", {}).get(key, {})
         state = rec.get("state", "unknown")
@@ -349,8 +371,11 @@ def audit(p, today=None):
                 "note": rec.get("note", ""),
                 "at": rec.get("at", ""),
                 "by": rec.get("by", ""),
+                "asked": key in judged,
             }
         )
+        if key not in judged:
+            continue
         if state == "unknown":
             unknown.append(key)
             continue
@@ -370,11 +395,12 @@ def audit(p, today=None):
     return {
         "platform": p["platform"],
         "brand": p["brand"],
+        "purpose": p.get("purpose", ""),
         "url": p.get("url", ""),
         "title": p.get("title") or PLATFORMS[p["platform"]][0],
         "score": round(100 * got / total) if total else None,
         "seen": seen,
-        "of": len(items),
+        "of": len(judged),
         "missing": missing,
         "unknown": unknown,
         "oldest": oldest,
@@ -811,6 +837,7 @@ def check(names=()):
             if names
             else p["platform"] in CHECKS
             and p.get("url")
+            and p.get("purpose") != "personal"
             and p.get("life", data["brands"].get(p["brand"], {}).get("status", "live"))
             == "live"
         )
@@ -1227,6 +1254,9 @@ def print_audit(rows):
     if not rows:
         print("no profiles yet: presence brand <name>, then presence add <profile> ...")
     for r in rows:
+        if r["purpose"] in UNSCORED:
+            print(f"{r['profile']}  {PURPOSES[r['purpose']]}: ไม่ให้คะแนน")
+            continue
         score = "ยังไม่ได้ตรวจ" if r["score"] is None else f"{r['score']}%"
         old = "  ผลเก่าเกิน 90 วัน" if r["stale"] else ""
         print(f"{r['profile']}  {score}  (ตรวจแล้ว {r['seen']}/{r['of']}){old}")

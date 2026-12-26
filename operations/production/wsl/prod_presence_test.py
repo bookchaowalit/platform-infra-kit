@@ -962,6 +962,64 @@ class Whole(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 whole.opp_change("hunt", words)
 
+    def test_a_purpose_decides_what_is_missing(self):
+        def keys():
+            return {g["key"] for g in whole.gaps(whole.load())}
+
+        everything = [f"{i}=missing" for i in pr.SOCIAL]
+        pr.mark("ann-x", [*everything, "banner=have"])
+        before = {k for k in keys() if not k.startswith("ann-x")}
+        self.assertIn("ann-x:recent_post", keys())
+        whole.set_purpose("ann-x", "professional")
+        self.assertNotIn("ann-x:recent_post", keys())
+        self.assertIn("ann-x:bio", keys())
+        whole.set_purpose("ann-x", "commercial")
+        self.assertIn("ann-x:recent_post", keys())
+        for purpose in pr.UNSCORED:
+            whole.set_purpose("ann-x", purpose)
+            data = whole.load()
+            row = pr.audit(data["profiles"]["ann-x"])
+            self.assertEqual((row["score"], row["missing"], row["of"]), (None, [], 0))
+            self.assertFalse([k for k in keys() if "ann-x" in k], purpose)
+            self.assertFalse([e for e in self.edges() if "ann-x" in e], purpose)
+            self.assertEqual(before, keys(), "the others are judged as before")
+        self.assertEqual(whole.status(data, "ann-x"), "complete")
+        self.assertEqual(whole.metrics(data)["purposes"]["academic"], 1)
+        whole.set_purpose("ann-x", "none")
+        self.assertIn("ann-x:recent_post", keys())
+
+    def test_an_art_account_still_tells_whose_it_is(self):
+        whole.set_purpose("same-name", "artistic")
+        self.assertIn("same-name:own", {g["key"] for g in whole.gaps(whole.load())})
+        whole.set_purpose("same-name", "personal")
+        data = whole.load()
+        self.assertNotIn("same-name:own", {g["key"] for g in whole.gaps(data)})
+        self.assertNotIn("same-name", whole.live(data))
+        self.assertEqual(whole.status(data, "same-name"), "not-applicable")
+
+    def test_a_personal_page_is_not_read(self):
+        self.set(
+            lambda d: d["profiles"].update(
+                me={
+                    "platform": "github",
+                    "brand": "ann",
+                    "url": "https://github.com/ann",
+                    "items": {},
+                    "purpose": "personal",
+                }
+            )
+        )
+        read = mock.Mock(return_value={})
+        with mock.patch.dict(pr.CHECKS, dict.fromkeys(pr.CHECKS, read)):
+            done, _ = pr.check()
+        self.assertNotIn("me", done)
+        self.assertIn("website", done)
+
+    def test_a_purpose_that_makes_no_sense_is_refused(self):
+        for name, purpose in (("ann-x", "fun"), ("website", "artistic"), ("no", "none")):
+            with self.assertRaises(SystemExit):
+                whole.set_purpose(name, purpose)
+
     def test_a_task_covers_its_group(self):
         pr.mark("shop", ["pricing=missing"])
         self.assertEqual(whole.metrics(whole.load())["gaps_with_task"], 0)

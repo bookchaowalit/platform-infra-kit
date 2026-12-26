@@ -4059,6 +4059,7 @@ prod presence sync [--dry-run]           # adds what the hub registry lists: liv
                                          # (a live site only its coverage registry has: a gap, until you say what it is)
 prod presence system <id> product=acme   # or internal: what a service in the registry is
 prod presence own acme-x status=verified evidence='signed in with prod post' connection=connected
+prod presence purpose acme-x,acme-in professional   # or personal, artistic, academic, commercial; none takes it off
 prod presence connect acme crm=missing revenue=have note='Stripe link'
 prod presence links                      # opens every link our pages show and names the dead ones
 prod presence graph acme                 # what should link to what, and whether it does
@@ -4071,6 +4072,10 @@ prod presence watch                      # what prod-presence.timer runs every m
 
 - An account is never called ours because its name matches. `verified`: signed in, or on our own domain;
   `claimed`: only our side says so; `unverified`: nothing shown yet. Each needs its evidence.
+- What an account is for decides what may be missing on it. `personal`: left alone, its page is not read and it
+  is in no number. `artistic`, `academic`: only whose it is and dead links; no score, no posts, no links asked for.
+  `professional`: a full profile, but not a post every month. `commercial`: everything. Without a purpose an
+  account is judged as `commercial`. Our own sites are always judged as sites.
 - `import` and `sync` only add. A value somebody set stays, and what a person looked at is not undone by
   a program that did not find the words for it.
 - A link is dead only when the answer is 404 or 410, or the name does not exist. A site that refuses

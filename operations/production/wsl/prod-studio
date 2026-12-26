@@ -1301,6 +1301,8 @@ def sales_page(q):
 
 
 def presence_score(r):
+    if r["purpose"] in ("personal", "artistic", "academic"):
+        return "ไม่ให้คะแนน"
     text = "ยังไม่ได้ตรวจ" if r["score"] is None else f"{r['score']}%"
     return text + (" <small>ผลเก่าเกิน 90 วัน</small>" if r["stale"] else "")
 
@@ -1405,10 +1407,11 @@ def presence_page(q):
         if view == "profiles":
             edges = pm.graph(data)
             out = [(f"<a href='/presence?p={esc(r['profile'])}'>{esc(r['title'])}</a>", brand(r),
+                    esc(pr.PURPOSES.get(r["purpose"], "–")),
                     pm.STATUS[pm.status(data, r["profile"], edges)], presence_score(r), f"{r['seen']}/{r['of']}",
                     long(esc(pr.labels(r, r["missing"])) or "–")) for r in rows]
             body = ("<p class='dim'>คะแนนคิดเฉพาะรายการที่ตรวจแล้ว รายการที่ยังไม่ได้ดูไม่ถือว่าขาด</p>"
-                    + table((("โปรไฟล์", False), ("แบรนด์", False), ("สถานะ", False), ("คะแนน", True),
+                    + table((("โปรไฟล์", False), ("แบรนด์", False), ("ประเภท", False), ("สถานะ", False), ("คะแนน", True),
                              ("ตรวจแล้ว", True), ("สิ่งที่ขาด", False)), out, "ยังไม่มีโปรไฟล์ในทะเบียน"))
         elif view == "work":
             def lines(words):
