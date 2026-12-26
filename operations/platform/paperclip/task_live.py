@@ -37,6 +37,7 @@ from task_sync import (
     SyncError,
     card_lock,
     free,
+    in_sight,
     number_of,
     owner_file,
     paperclip,
@@ -248,8 +249,7 @@ def ours(call, me, card_id, uuid, version, number):
         and known == uuid
         and version_of(card) <= version
         and free(card, me)
-        and card.get("visibility") in (None, "open")
-        and not card.get("hiddenAt")
+        and in_sight(card)
         and not (card.get("parentId") or card.get("blocks"))
     )
 
@@ -381,7 +381,8 @@ def writing():
 def wait(reader=read_runs, sleep=time.sleep, clock=time.time):
     end = clock() + SETTINGS
     while (now := clock()) < end:
-        seen, before = load(), load()
+        before = load()
+        seen = {**before}  # (release() puts other lists in it, it changes none)
         runs = reader()
         tasks = by_task(runs)
         cards = cards_of(now, tasks)

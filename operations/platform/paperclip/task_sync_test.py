@@ -302,6 +302,22 @@ class SyncTest(unittest.TestCase):
                 )
                 self.assertEqual(board.writes, [])
 
+    def test_a_private_or_hidden_card_gets_no_links(self):
+        url = "https://github.com/bookchaowalit/demo/pull/7"
+        for more, made in (
+            ({}, True),
+            ({"visibility": "private"}, False),
+            ({"hiddenAt": "2026-12-26"}, False),
+        ):
+            board = Board(card(1, **more))
+            run(
+                board,
+                task(1, external_url=url),
+                exclude=re.compile("secretco"),
+                pr=lambda url: {"status": "merged"},
+            )
+            self.assertEqual(bool(board.writes), made, more)
+
     def test_what_a_task_waits_for_is_a_label_also_when_the_status_is_right(self):
         board = Board(card(1), card(2, "todo"))
         both = task(1), task(2)

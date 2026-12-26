@@ -181,6 +181,11 @@ def held_by_us(card, me):
     )
 
 
+def in_sight(card):
+    """Neither private nor hidden in Paperclip: only then what the AI does is told on it."""
+    return card.get("visibility") in (None, "open") and not card.get("hiddenAt")
+
+
 def free(card, me):
     """Nobody but this sync holds the card. A field that is missing counts as held."""
     for field in ASSIGNMENT_FIELDS:
@@ -482,6 +487,7 @@ def sync(
                 number_of(card) == task["number"]
                 and change_for(card, task, me, datetime.now(UTC))[1] is None
                 and free(card, me)
+                and in_sight(card)
                 and version_of(card) <= task["version"]
                 and not (card.get("parentId") or card.get("blocks"))
             )
@@ -493,6 +499,7 @@ def sync(
                 for task, card in rows
                 for old in by_number.get(task["number"], ())
                 if not (free(old, me) and version_of(old) <= task["version"])
+                or not in_sight(old)
                 or old.get("parentId")
                 or old.get("blocks")
             }
