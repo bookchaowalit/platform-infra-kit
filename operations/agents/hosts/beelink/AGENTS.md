@@ -24,7 +24,7 @@ Mac mini (`~/.config/agents/OPERATOR.md`) and the homelab inventory in the
 ## Storage and backups
 
 - `local-lvm` (thin pool `pve/data`): guest disks.
-- `backup-vzdump` = LV mounted at `/mnt/backup-vzdump` (160 GiB):
+- `backup-vzdump` = LV mounted at `/mnt/backup-vzdump` (240 GiB since 2026-12-26, was 160 and ran full):
   - `dump/` vzdump archives (job `weekly-guests`, Sun 03:30, 110+130+140, keep 4) — mode 750.
   - `from-s14/` NFS export for the S14 node's VM 201 and 202 backups.
   - `wsl-restic/` restic repo of the WSL home (user `wslbackup`, SFTP only, key accepted only from WSL 100.71.56.105).
