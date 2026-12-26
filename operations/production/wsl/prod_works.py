@@ -111,8 +111,10 @@ def fields(data, book):
         places = []
         extra = {
             p["platform"]
-            for n, p in pm.live(data).items()
+            for n, p in data["profiles"].items()
             if (n in at or d["id"] in p.get("disciplines", []))
+            and pm.life(data, p) == "live"
+            and pm.ownership(p) != "not-ours"
             and p["platform"] not in pr.SITES
             and not {n, p["platform"]} & set(d.get("platforms") or [])
         }

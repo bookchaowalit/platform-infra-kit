@@ -1032,6 +1032,35 @@ class Whole(unittest.TestCase):
         opened.assert_not_called()
         self.assertEqual(whole.load()["links"], {})
 
+    def test_one_spelling_names_one_account(self):
+        self.assertEqual(pr.norm("https://github.com./Ann"), "github.com/ann")
+        a, b = (
+            pr.norm(f"https://scholar.google.com/citations?hl=th&user={u}")
+            for u in ("AAA", "BBB")
+        )
+        self.assertNotEqual(a, b)
+
+    def test_a_personal_account_is_no_social_link_of_a_site(self):
+        self.addCleanup(pr.PRIVATE.clear)
+        page = mock.Mock(links=[("https://github.com/ann", "GitHub")], text=[])
+        page.drawn.return_value = False
+        for private, state in (([], "have"), (["github.com/ann"], "missing")):
+            pr.PRIVATE.update(private)
+            got = pr.site_leads({"social": 1}, page, "", "https://acme.test")
+            self.assertEqual(got["social"][0], state)
+
+    def test_a_page_that_is_gone_shows_no_links(self):
+        url = "https://gone.test/x"
+        self.set(lambda d: d["profiles"]["ann-x"].update(out=[url]))
+        self.assertIn(url, whole.shown(whole.load()))
+        self.set(lambda d: d["profiles"]["ann-x"].update(exists="no"))
+        self.assertNotIn(url, whole.shown(whole.load()))
+
+    def test_a_paused_account_is_still_counted_by_purpose(self):
+        whole.set_purpose("ann-x", "personal")
+        self.set(lambda d: d["profiles"]["ann-x"].update(life="paused"))
+        self.assertEqual(whole.metrics(whole.load())["purposes"]["personal"], 1)
+
     def test_a_second_profile_does_not_open_a_personal_page(self):
         def two(d):
             one = {"platform": "github", "brand": "ann", "items": {}}
@@ -1265,6 +1294,9 @@ class Whole(unittest.TestCase):
         prod_works.set_disciplines("ann-x", "film")
         film = prod_works.fields(whole.load(), book)[1]["places"]
         self.assertEqual([(p["platform"], p["state"]) for p in film], [("x", "using")])
+        whole.set_purpose("ann-x", "personal")
+        film = prod_works.fields(whole.load(), book)[1]["places"]
+        self.assertEqual([p["state"] for p in film], ["personal"])
 
     def test_a_credit_never_goes_without_how_it_was_made(self):
         book = self.book()

@@ -693,6 +693,8 @@ def shown(data):
     private = pr.keep_private(data)
     out = collections.defaultdict(list)
     for n, p in live(data).items():
+        if p.get("exists") == "no":
+            continue  # a page that is gone shows nothing
         for url in p.get("out", []):
             if norm(url) not in private:
                 out[url].append(n)
@@ -1173,11 +1175,7 @@ def metrics(data):
     o = list(data["opportunities"].values())
     judged = [x for x in o if opp_score(x) is not None and x["state"] != "new"]
     todo = gaps(data)
-    outside = [
-        p
-        for p in data["profiles"].values()
-        if p["platform"] not in pr.SITES and life(data, p) == "live"
-    ]
+    outside = [p for p in data["profiles"].values() if p["platform"] not in pr.SITES]
     return {
         "purposes": dict(
             collections.Counter(p.get("purpose", "") or "none" for p in outside)

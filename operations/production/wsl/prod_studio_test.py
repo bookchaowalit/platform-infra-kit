@@ -54,6 +54,7 @@ class Base(unittest.TestCase):
         old = dict(os.environ)
         self.addCleanup(lambda: (os.environ.clear(), os.environ.update(old)))
         self.addCleanup(self.tmp.cleanup)
+        os.environ.pop("SOLO_BUSINESS_CATALOG_ROOT", None)  # the machine's own works stay out
         self.m = load(self.tmp.name)
         self.m.S = self.m.State(KEY)
         self.graph, self.budget, self.fail_on = [], None, None

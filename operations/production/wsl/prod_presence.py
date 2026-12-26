@@ -518,13 +518,18 @@ SAME_HOST = {
 
 
 def norm(url):
-    """One spelling of an address: no www., no trailing slash, no query except a Facebook page's id."""
+    """One spelling of an address: no www., no trailing slash, no query except the part that names a
+    Facebook page or a Google Scholar profile."""
     u = urllib.parse.urlsplit(url)
-    host = (u.hostname or "").lower()
+    host = (u.hostname or "").lower().rstrip(".")
     for start in ("www.", "m.", "th."):
         host = host.removeprefix(start)
     host = SAME_HOST.get(host, host)
-    page = re.search(r"(?:^|&)id=(\d+)", u.query) if host == "facebook.com" else None
+    who = {
+        "facebook.com": r"(?:^|&)id=(\d+)",
+        "scholar.google.com": r"(?:^|&)user=([\w-]+)",
+    }.get(host)
+    page = re.search(who, u.query) if who else None
     return (
         host
         + urllib.parse.unquote(u.path).rstrip("/").lower()
@@ -552,6 +557,13 @@ def keep_private(data):
         if u
     )
     return PRIVATE
+
+
+def to_private(at, href):
+    try:
+        return norm(urllib.parse.urljoin(at, href or "")) in PRIVATE
+    except ValueError:
+        return False
 
 
 def outside(url):
@@ -694,7 +706,10 @@ def site_leads(items, page, html_text, at):
         if item not in items:
             continue
         hits = [
-            x for x in page.links if re.search(words, f"{x[0]} {x[1]}", re.IGNORECASE)
+            x
+            for x in page.links
+            if re.search(words, f"{x[0]} {x[1]}", re.IGNORECASE)
+            and not to_private(at, x[0])  # a personal account speaks for no site
         ]
         out[item] = no
         for href, text in hits[:4]:
