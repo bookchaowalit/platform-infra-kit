@@ -403,6 +403,20 @@ class LiveTest(unittest.TestCase):
             self.go(board, [over()])
             self.assertEqual(len(board.writes), writes)
 
+    def test_a_quiet_title_shows_the_ais_own_last_sign(self):
+        board = Board()
+        self.go(board, [run(state="stale", last_activity=1.0, sign=START)])
+        self.assertIn("last sign 01 Jan 07:00", board.products[0]["title"])
+
+    def test_one_that_writes_already_is_no_quiet_end(self):
+        with (
+            t.writing(),
+            mock.patch.object(t.sys, "argv", ["task_live.py", "--apply"]),
+            mock.patch.dict(t.os.environ, {t.KEY_NAME: "made-up"}),
+            self.assertRaises(SyncError),
+        ):
+            t.main()
+
     def test_a_run_that_goes_quiet_gets_another_title(self):
         board = Board()
         self.go(board, [run()], [run(state="unknown")])

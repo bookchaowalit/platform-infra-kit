@@ -480,8 +480,8 @@ def main():
         raise SyncError(f"{KEY_NAME} is needed")
     with writing() as alone:
         if not alone:
-            print("another run is going")
-            return
+            # (no quiet end: task_sync.sh waits before it opens a tunnel again)
+            raise SyncError("another run is going")
 
         def call(method, path, body=None):
             return paperclip(method, path, body, key)
