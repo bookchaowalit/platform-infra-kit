@@ -72,24 +72,28 @@ keep_newest() {
   ls -1t "$1".bak-* 2>/dev/null | tail -n +4 | while IFS= read -r f; do rm -f -- "$f"; done
 }
 
-# The Mac: OPERATOR.md plus the two links that point Claude Code and Codex at it.
+# The Mac: OPERATOR.md, the two files it points to, plus the two links that point Claude Code and Codex at it.
 mac() {
   echo "== mac"
   if [ "$(uname -s)" != Darwin ]; then
     echo "  skipped: run this script on the Mac for the mac target (see README.md)"; return
   fi
-  local src="$here/hosts/mac-mini-macos/OPERATOR.md" dest="$HOME/.config/agents/OPERATOR.md"
-  if [ -f "$dest" ] && cmp -s "$src" "$dest"; then
-    echo "  OPERATOR.md matches"
-  elif [ "$mode" = check ]; then
-    echo "  OPERATOR.md differs (- Mac, + repository):"
-    diff -u "$dest" "$src" 2>&1 | tail -n +3 | sed 's/^/    /'; drift
-  else
-    mkdir -p "$(dirname "$dest")"
-    [ -f "$dest" ] && cp -p "$dest" "$dest.bak-$stamp"
-    cp "$src" "$dest" && echo "  OPERATOR.md installed" || fail "copy OPERATOR.md"
-    keep_newest "$dest"
-  fi
+  local name src dest
+  # OPERATOR.md is read by every session; the other two only when a session opens them
+  for name in MEDIA.md AUTOMATION.md OPERATOR.md; do
+    src="$here/hosts/mac-mini-macos/$name" dest="$HOME/.config/agents/$name"
+    if [ -f "$dest" ] && cmp -s "$src" "$dest"; then
+      echo "  $name matches"
+    elif [ "$mode" = check ]; then
+      echo "  $name differs (- Mac, + repository):"
+      diff -u "$dest" "$src" 2>&1 | tail -n +3 | sed 's/^/    /'; drift
+    else
+      mkdir -p "$(dirname "$dest")"
+      [ -f "$dest" ] && cp -p "$dest" "$dest.bak-$stamp"
+      if cp "$src" "$dest"; then echo "  $name installed"; else fail "copy $name"; return; fi
+      keep_newest "$dest"
+    fi
+  done
 
   local link
   for link in "$HOME/.claude/CLAUDE.md" "$HOME/.codex/AGENTS.md"; do

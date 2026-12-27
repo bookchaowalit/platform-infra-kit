@@ -325,7 +325,7 @@ agents read before acting; no manual holds credentials.
 
 | Machine | Manual | How the agents find it |
 |---|---|---|
-| `mac-mini-macos` | `~/.config/agents/OPERATOR.md`: overview of all machines, where knowledge lives, owner rules | `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` are symlinks to it |
+| `mac-mini-macos` | `~/.config/agents/OPERATOR.md`: overview of all machines, where knowledge lives, owner rules (`MEDIA.md` and `AUTOMATION.md` beside it are opened when needed) | `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` are symlinks to it |
 | `msi-desktop-wsl-ubuntu` | `AGENTS.md` in the empire hub (`~/code/bookchaowalit-empire`) | the hub's own `CLAUDE.md` |
 | `beelink-me-mini-pve` | `/root/AGENTS.md` | `/root/CLAUDE.md` contains `@AGENTS.md` |
 | `vivobook-s14-pve` | `/root/AGENTS.md` | `/root/CLAUDE.md` contains `@AGENTS.md` |

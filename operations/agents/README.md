@@ -2,7 +2,7 @@
 title: AI agent manuals
 status: evidence
 tags: [operations, agents]
-updated: 2026-12-06
+updated: 2026-12-28
 ---
 
 # AI agent manuals
@@ -16,12 +16,21 @@ explains how the pieces fit together.
 | File | Installed to | Agents find it through |
 |---|---|---|
 | `hosts/mac-mini-macos/OPERATOR.md` | Mac mini `~/.config/agents/OPERATOR.md` | symlinks `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` |
+| `hosts/mac-mini-macos/MEDIA.md`, `AUTOMATION.md` | Mac mini `~/.config/agents/` | named in `OPERATOR.md`; opened only when the work needs them |
 | `hosts/beelink/AGENTS.md` | beelink `/root/AGENTS.md` | `/root/CLAUDE.md` = `@AGENTS.md` |
 | `hosts/asus-pve/AGENTS.md` | S14 `/root/AGENTS.md` | `/root/CLAUDE.md` = `@AGENTS.md` |
 | `hosts/fedora/AGENTS.md` | fedora `~bookchaowalit/AGENTS.md` | `~bookchaowalit/CLAUDE.md` = `@AGENTS.md` |
 
 WSL is not listed: its manual is the empire hub's own `AGENTS.md`, kept in the
 hub repository.
+
+## Keep OPERATOR.md short
+
+Every session on the Mac reads all of `OPERATOR.md` before its first step, so each line in it costs tokens in every
+session. Rules and the way to find things go there; how a tool or a job works goes into `MEDIA.md` (the `prod`
+commands) or `AUTOMATION.md` (hooks, guards, scheduled AI jobs). It went from about 25,400 to 8,100 tokens on
+2026-12-28. After a change, run the hub's `ai_bench.py run context manual` (with `AI_BENCH_MANUAL=<the new file>`):
+it checks the size and asks the questions the manual must still answer.
 
 ## Check and install
 
