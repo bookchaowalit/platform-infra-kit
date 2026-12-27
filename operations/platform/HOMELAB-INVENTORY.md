@@ -285,6 +285,9 @@ Other backups:
   install steps: `operations/platform/offsite-backup/`.
   A failed run mails the owner (`OnFailure=`), and `offsite-backup-check.timer`
   (12:00) mails if the last good run is older than 30 hours.
+  Restore drill: `r2-restore-drill.timer` on beelink (first Thursday 20:00) downloads up to 60 files of each R2
+  bucket from this copy, compares them with the home mirror and opens them. First run 2026-12-28: 325 files,
+  12 buckets, 312 s, all matched. Source: `operations/platform/r2-restore-drill/`.
 - Host configurations (beelink, asus-pve, fedora, Mac mini): `host-config-backup.timer`
   on beelink, nightly 05:30, stores a tar of `/etc`, `/usr/local`, `/root`,
   cron, `~/.config`, the package list and the Proxmox cluster database in
