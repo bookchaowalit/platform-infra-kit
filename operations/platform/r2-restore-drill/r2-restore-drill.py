@@ -39,14 +39,14 @@ MAX_AGE_DAYS = float(os.environ.get("R2_DRILL_MAX_AGE_DAYS", "3"))  # of the off
 
 
 def log(text: str) -> None:
-    print(f"{dt.datetime.now(dt.timezone.utc):%Y-%m-%dT%H:%M:%SZ} {text}", flush=True)
+    print(f"{dt.datetime.now(dt.UTC):%Y-%m-%dT%H:%M:%SZ} {text}", flush=True)
 
 
 def offsite_run(text: str) -> tuple[float, str]:
     """When the last off-site run began, and why its copy of the buckets cannot be used ("" = usable)."""
     fields = dict(part.split("=", 1) for part in text.split() if "=" in part)
     try:
-        began = dt.datetime.strptime(fields["run"], "%Y-%m-%dT%H%M%SZ").replace(tzinfo=dt.timezone.utc).timestamp()
+        began = dt.datetime.strptime(fields["run"], "%Y-%m-%dT%H%M%SZ").replace(tzinfo=dt.UTC).timestamp()
     except (KeyError, ValueError):
         return 0.0, "offsite:no-run"
     failed = text.partition("failed=[")[2].rstrip().rstrip("]").split()
@@ -178,7 +178,7 @@ def main() -> int:
                     failed.append(f"{bucket}:{row['problem']}")
         if not any(row["restored"] for row in rows) and not failed:
             failed.append("nothing-restored")
-    result = {"ok": not failed, "at": f"{dt.datetime.now(dt.timezone.utc):%Y-%m-%dT%H:%M:%SZ}", "failed": failed,
+    result = {"ok": not failed, "at": f"{dt.datetime.now(dt.UTC):%Y-%m-%dT%H:%M:%SZ}", "failed": failed,
               "files": sum(row["restored"] for row in rows), "seconds": round(time.monotonic() - started), "buckets": rows}
     STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
     (STATE / "last-run.json").write_text(json.dumps(result, indent=1) + "\n")

@@ -102,6 +102,7 @@ asus-pve ต่อ Wi-Fi จึงกลับมาช้ากว่าเค�
 | ฐานข้อมูล | `scripts/restore.sh` ของ `platform-db-backup` ไปยังฐานข้อมูลชั่วคราว (เช่น Neon branch) ก่อนเสมอ | `platform-db-backup` `docs/runbook.md` |
 | Neon ล่มหรือบัญชีหาย | ข้อมูลทุกฐานกู้ไว้แล้วในเครื่องสำรอง CT 150 บน beelink (อัปเดตทุกเช้า) ย้ายฐานที่ต้องใช้ไป Railway Postgres ตามขั้นตอน "Switch over" | [neon-standby](neon-standby/) |
 | Infisical, Railway, Cloudflare, Vercel หรือ Render ล่มหรือบัญชีหาย | สำเนาค่าตั้งทั้งหมด (รหัสลับทุกตัว, การตั้งค่าทุก service ของ Railway, Vercel และ Render, DNS และ Workers) อยู่ใน `~/backups/platform-config/` บน WSL ทุกคืน เปิดด้วยกุญแจ age ของฐานข้อมูล ถ้า Infisical ล่มใช้ `secrets-from-backup` แทน `infisical run` | [platform-config-backup](platform-config-backup/) |
+| ไฟล์ใน R2 (data lake, รูป, สถานะของบอต) | สำเนาที่บ้าน `/mnt/backup-vzdump/r2-buckets-mirror/current/` บน beelink หรือบน Google Drive คัดลอกไป bucket **ใหม่** ตรวจก่อน แล้วค่อยย้ายเข้าของจริง | [r2-restore-drill](r2-restore-drill/) |
 | home ของ WSL | `restic restore` จาก repository บน beelink | [wsl-backup](wsl-backup/) |
 | บ้านเสียหายทั้งหมด | ดึงจาก Google Drive ด้วย rclone `crypt` ไปไว้ในเครื่องใหม่ แล้วกู้ตามแถวด้านบน | [offsite-backup](offsite-backup/) |
 
