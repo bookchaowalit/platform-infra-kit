@@ -113,6 +113,30 @@ class DrillTest(unittest.TestCase):
         code, result, _ = self.run_drill()
         self.assertEqual((code, result["failed"]), (1, ["nothing-restored"]))
 
+    def test_a_bucket_that_had_files_and_is_gone_fails(self) -> None:
+        self.last_run()
+        self.assertTrue(self.run_drill()[1]["ok"])
+        shutil.rmtree(self.home / "lake")
+        self.assertEqual(self.run_drill()[1]["failed"], ["lake:gone"])
+        self.assertEqual(
+            self.run_drill()[1]["failed"],
+            ["lake:gone"],
+            "it stays a failure until somebody looks",
+        )
+
+    def test_what_the_offsite_copy_leaves_out_is_not_missing(self) -> None:
+        for name in ("bot/a.dat", "bot/b.tmp", "bot/c.tmp/d.json"):
+            (self.home / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.home / name).write_text("{}")
+        self.last_run()
+        self.assertEqual(self.run_drill()[1]["files"], 3)
+
+    def test_a_cut_off_picture_fails(self) -> None:
+        for side in (self.home, self.away):
+            (side / "bot/a.jpg").write_bytes(b"\xff\xd8\xff\xe0 cut off")
+        self.last_run()
+        self.assertEqual(self.run_drill()[1]["failed"], ["bot:1-unreadable"])
+
     def test_an_unusable_offsite_run_fails(self) -> None:
         self.last_run(failed="sync:r2-buckets")
         self.assertEqual(self.run_drill()[1]["failed"], ["offsite:r2-buckets-failed"])

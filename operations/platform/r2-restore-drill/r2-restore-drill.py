@@ -3,7 +3,8 @@
 
 For every bucket on the mirror list: pick files, download them from the encrypted off-site copy into a
 private scratch folder, compare each with the home mirror byte for byte, and open it as what it claims to
-be (JSON, JSON lines, Parquet, picture, PDF, text). The scratch folder is removed at the end.
+be (JSON and text are read whole; Parquet, pictures and PDF by their start and end). The scratch folder is
+removed at the end. A bucket that had files in the last run and has none now fails.
 
 Reads only. It never writes to R2, the off-site copy or the mirror, and never starts a service.
 Object names can hold personal ids, so the log and the result name buckets and counts, never objects.
@@ -82,6 +83,7 @@ def pick(folder: Path, before: float, rng: random.Random) -> tuple[list[str], in
             or info.st_size > MAX_FILE_MB * 1024 * 1024
             or "\n" in name
             or "\r" in name
+            or left_out(name)
         ):
             continue
         found.append((info.st_mtime, name))
@@ -93,6 +95,13 @@ def pick(folder: Path, before: float, rng: random.Random) -> tuple[list[str], in
         name
         for _, name in newest + rng.sample(found[len(newest) :], SAMPLE - len(newest))
     ], len(found)
+
+
+def left_out(name: str) -> bool:
+    """The off-site copy skips these (offsite-backup.sh: --exclude '*.dat' '*.tmp' '*.tmp/**')."""
+    return name.endswith(".dat") or any(
+        part.endswith(".tmp") for part in name.split("/")
+    )
 
 
 def digest(path: Path) -> str:
@@ -123,7 +132,7 @@ def opens(path: Path) -> bool:
         elif kind == ".png":
             return data.startswith(b"\x89PNG\r\n\x1a\n") and b"IEND" in data[-16:]
         elif kind in (".jpg", ".jpeg"):
-            return data.startswith(b"\xff\xd8\xff")
+            return data.startswith(b"\xff\xd8\xff") and b"\xff\xd9" in data[-4096:]
         elif kind in (".txt", ".md", ".csv", ".log"):
             data.decode("utf-8")
     except (ValueError, RecursionError):
@@ -210,6 +219,11 @@ def main() -> int:
     except OSError as error:
         began, why, listed = 0.0, f"config:{type(error).__name__}", []
     buckets = [line for line in listed if line and not line.startswith("#")]
+    try:
+        last = json.loads((STATE / "last-run.json").read_text())["buckets"]
+        had = {row["bucket"] for row in last if row["eligible"] or row["problem"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        had = set()  # the first run
     if why:
         failed.append(why)
     elif not buckets:
@@ -230,6 +244,8 @@ def main() -> int:
                         "bytes": 0,
                         "problem": type(error).__name__,
                     }
+                if not row["eligible"] and not row["problem"] and bucket in had:
+                    row["problem"] = "gone"
                 rows.append(row)
                 log(
                     f"{bucket}: {row['restored']} of {row['eligible']} files restored and checked, "

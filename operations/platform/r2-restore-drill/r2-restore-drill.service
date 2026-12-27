@@ -10,3 +10,5 @@ ExecStart=/usr/bin/python3 -I /usr/local/bin/r2-restore-drill.py
 TimeoutStartSec=2h
 Nice=10
 IOSchedulingClass=idle
+# Its own /tmp and /var/tmp, removed with the unit: no decrypted file stays after a timeout or a kill.
+PrivateTmp=yes
