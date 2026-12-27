@@ -1,5 +1,5 @@
 # Paperclip pilot (rootless podman, user unit on fedora). Not part of Docker, the CI runners or the registry.
-# Reach it from the Mac: ssh -N -L 3100:127.0.0.1:3100 fedora-ts, then http://localhost:3100
+# Open it at PAPERCLIP_PUBLIC_URL below (tailnet only): the Mac serves its tunnel to this machine there (README)
 # No gh login, home folder, Docker socket or empire token is given to it on purpose.
 [Unit]
 Description=Paperclip agent dashboard (pilot)
@@ -16,8 +16,8 @@ Volume=%h/.config/paperclip/codex-requirements.toml:/etc/codex/requirements.toml
 Pod=paperclip.pod
 Environment=PAPERCLIP_DEPLOYMENT_MODE=authenticated
 Environment=PAPERCLIP_DEPLOYMENT_EXPOSURE=private
-Environment=PAPERCLIP_PUBLIC_URL=http://localhost:3100
-# The Mac's tailnet name (tailscale serve there), for the owner's phone
+# The Mac's tailnet name (tailscale serve there). HTTPS, so sign-in cookies are secure: sign in here, not on localhost
+Environment=PAPERCLIP_PUBLIC_URL=https://mac-mini-macos.tailcb0ac1.ts.net
 Environment=PAPERCLIP_ALLOWED_HOSTNAMES=mac-mini-macos.tailcb0ac1.ts.net
 # The owner's account exists; nobody else signs up
 Environment=PAPERCLIP_AUTH_DISABLE_SIGN_UP=true

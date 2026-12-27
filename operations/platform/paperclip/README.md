@@ -10,9 +10,11 @@ follow later changes.
 Budgets count dollars only: an agent on a subscription never reaches one.
 
 - Rootless podman user unit on fedora, apart from Docker, the CI runners and the registry.
-- Open it on the Mac at <http://localhost:3100>; launchd job `com.bookchaowalit.paperclip-tunnel` keeps an SSH
-  tunnel up. The port is bound to fedora's loopback only.
-- On the owner's phone (Tailscale on): <https://mac-mini-macos.tailcb0ac1.ts.net>, served by the Mac with
+- Open it at <https://mac-mini-macos.tailcb0ac1.ts.net> on every device with Tailscale on, the Mac too. One HTTPS name, so a
+  password manager can remember the sign-in. `PAPERCLIP_PUBLIC_URL` is this address; a sign-in on `http://localhost:3100`
+  does not hold any more (its cookies are for HTTPS), while API keys still work there.
+- The way there: launchd job `com.bookchaowalit.paperclip-tunnel` on the Mac keeps an SSH tunnel to fedora up (the port
+  is bound to fedora's loopback only), and the Mac serves it to the tailnet with
   `tailscale serve --bg --https=443 http://127.0.0.1:3100` (undo: `tailscale serve --https=443 off`). Never `funnel`.
 - Sign-up is closed; the owner's account is the only one. On an empty volume, start once with
   `PAPERCLIP_AUTH_DISABLE_SIGN_UP=false`, make the owner's account, then set it back.
@@ -76,7 +78,7 @@ task-scoped `get_task_flow` responses. Keep these inputs with the owner.
   `EMPIRE_AUTOMATION_TOKEN_CLAUDE_TASK_READER` and loopback Paperclip with `PAPERCLIP_API_KEY`.
   Supply only already approved credentials in the local process environment. The command prints
   neither a credential nor raw API bodies. Paperclip authorization uses its company-scoped board
-  CLI login on `http://localhost:3100`. The signed-in owner approves the challenge in the browser.
+  CLI login through the tunnel (`http://localhost:3100`). The signed-in owner approves the challenge in the browser.
   Do not request instance-admin access or paste the approval URL or credentials into chat.
 - The collector looks up only approved task numbers, checks the returned UUIDs, and reads the
   corresponding issue labels and explicitly approved legacy issue IDs. It refuses incomplete
@@ -233,6 +235,9 @@ scp codex-requirements.toml egress.nft fedora-ts:.config/paperclip/
 scp paperclip.pod paperclip.container fedora-ts:.config/containers/systemd/
 ssh fedora-ts 'systemctl --user daemon-reload && systemctl --user stop paperclip && systemctl --user restart paperclip-pod && systemctl --user start paperclip'
 ```
+
+Never `restart paperclip` alone: it is the pod's only container, so stopping it stops the pod and the start then fails.
+Use the stop, restart, start order above.
 
 On the Mac, copy the plist to `~/Library/LaunchAgents/` and run
 `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.bookchaowalit.paperclip-tunnel.plist`.
