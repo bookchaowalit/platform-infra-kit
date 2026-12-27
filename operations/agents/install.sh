@@ -82,6 +82,7 @@ mac() {
   # OPERATOR.md is read by every session; the other two only when a session opens them
   for name in MEDIA.md AUTOMATION.md OPERATOR.md; do
     src="$here/hosts/mac-mini-macos/$name" dest="$HOME/.config/agents/$name"
+    if [ -L "$dest" ] || { [ -e "$dest" ] && [ ! -f "$dest" ]; }; then fail "$dest is not a plain file"; return; fi
     if [ -f "$dest" ] && cmp -s "$src" "$dest"; then
       echo "  $name matches"
     elif [ "$mode" = check ]; then
@@ -89,7 +90,6 @@ mac() {
       diff -u "$dest" "$src" 2>&1 | tail -n +3 | sed 's/^/    /'; drift
     else
       mkdir -p "$(dirname "$dest")"
-      if [ -L "$dest" ] || { [ -e "$dest" ] && [ ! -f "$dest" ]; }; then fail "$dest is not a plain file"; return; fi
       if [ -f "$dest" ] && ! cp -p "$dest" "$dest.bak-$stamp"; then fail "back up $name"; return; fi
       if cp "$src" "$dest"; then echo "  $name installed"; else fail "copy $name"; return; fi
       keep_newest "$dest"
