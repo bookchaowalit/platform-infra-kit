@@ -30,7 +30,11 @@ class DrillTest(unittest.TestCase):
         self.root = Path(tempfile.mkdtemp(prefix="r2-drill-test-"))
         self.addCleanup(shutil.rmtree, self.root, True)
         self.home, self.away = self.root / "home", self.root / "away"
-        for name, data in {"bot/state.json": b"{}", "bot/person-U123.jsonl": b'{"a":1}\n', "lake/a.parquet": PARQUET}.items():
+        for name, data in {
+            "bot/state.json": b"{}",
+            "bot/person-U123.jsonl": b'{"a":1}\n',
+            "lake/a.parquet": PARQUET,
+        }.items():
             for side in (self.home, self.away):
                 (side / name).parent.mkdir(parents=True, exist_ok=True)
                 (side / name).write_bytes(data)
@@ -42,17 +46,40 @@ class DrillTest(unittest.TestCase):
 
     def last_run(self, offset: float = 60, failed: str = "") -> None:
         stamp = time.strftime("%Y-%m-%dT%H%M%SZ", time.gmtime(time.time() + offset))
-        (self.root / "last-run").write_text(f"ok=true run={stamp} sources=9 failed=[{failed}]\n")
+        (self.root / "last-run").write_text(
+            f"ok=true run={stamp} sources=9 failed=[{failed}]\n"
+        )
 
     def run_drill(self, **extra: str) -> tuple[int, dict, str]:
-        settings = {"PATH": os.environ["PATH"], "RCLONE": str(self.root / "rclone"), "R2_DRILL_MIRROR": str(self.home),
-                    "R2_DRILL_REMOTE": str(self.away), "R2_DRILL_BUCKETS": str(self.root / "buckets"),
-                    "R2_DRILL_OFFSITE_LAST_RUN": str(self.root / "last-run"), "R2_DRILL_STATE": str(self.root / "state"),
-                    "R2_DRILL_SCRATCH": str(self.root / "scratch"), **extra}
-        done = subprocess.run([sys.executable, str(DRILL)], env=settings, capture_output=True, text=True, check=False)
+        settings = {
+            "PATH": os.environ["PATH"],
+            "RCLONE": str(self.root / "rclone"),
+            "R2_DRILL_MIRROR": str(self.home),
+            "R2_DRILL_REMOTE": str(self.away),
+            "R2_DRILL_BUCKETS": str(self.root / "buckets"),
+            "R2_DRILL_OFFSITE_LAST_RUN": str(self.root / "last-run"),
+            "R2_DRILL_STATE": str(self.root / "state"),
+            "R2_DRILL_SCRATCH": str(self.root / "scratch"),
+            **extra,
+        }
+        done = subprocess.run(
+            [sys.executable, str(DRILL)],
+            env=settings,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
         self.assertEqual(done.stderr, "")
-        self.assertEqual(list((self.root / "scratch").iterdir()), [], "the scratch copy must be removed")
-        return done.returncode, json.loads((self.root / "state/last-run.json").read_text()), done.stdout
+        self.assertEqual(
+            list((self.root / "scratch").iterdir()),
+            [],
+            "the scratch copy must be removed",
+        )
+        return (
+            done.returncode,
+            json.loads((self.root / "state/last-run.json").read_text()),
+            done.stdout,
+        )
 
     def test_every_bucket_comes_back(self) -> None:
         self.last_run()
@@ -68,7 +95,9 @@ class DrillTest(unittest.TestCase):
             (side / "lake/a.parquet").write_bytes(PARQUET[:-4])
         code, result, said = self.run_drill()
         self.assertEqual(code, 1)
-        self.assertEqual(result["failed"], ["bot:1-missing,1-different", "lake:1-unreadable"])
+        self.assertEqual(
+            result["failed"], ["bot:1-missing,1-different", "lake:1-unreadable"]
+        )
         self.assertNotIn("U123", said + json.dumps(result))
 
     def test_an_empty_marker_is_fine_but_an_emptied_file_is_not(self) -> None:
@@ -90,7 +119,9 @@ class DrillTest(unittest.TestCase):
         self.last_run(offset=-9 * 86400)
         self.assertEqual(self.run_drill()[1]["failed"], ["offsite:too-old"])
         self.last_run(failed="slow:735min")
-        self.assertTrue(self.run_drill()[1]["ok"], "a slow run still uploaded everything")
+        self.assertTrue(
+            self.run_drill()[1]["ok"], "a slow run still uploaded everything"
+        )
 
     def test_a_missing_list_fails(self) -> None:
         self.last_run()
@@ -103,7 +134,9 @@ class DrillTest(unittest.TestCase):
                 (side / f"bot/n{n}.txt").write_text(str(n))
         self.last_run()
         _, result, _ = self.run_drill(R2_DRILL_SAMPLE="6")
-        self.assertEqual([(r["eligible"], r["restored"]) for r in result["buckets"]][:1], [(22, 6)])
+        self.assertEqual(
+            [(r["eligible"], r["restored"]) for r in result["buckets"]][:1], [(22, 6)]
+        )
 
 
 if __name__ == "__main__":
