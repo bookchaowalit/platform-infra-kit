@@ -6,6 +6,8 @@ changes nothing. No network, made-up names. Standard library only.
 """
 
 import datetime as dt
+import json
+import os
 import pathlib
 import sys
 import tempfile
@@ -17,6 +19,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import prod_hub as hub
 import prod_presence as pr
 import prod_presence_map as whole
+import prod_works
 
 PAGE = b"""<html><head><title>Acme</title><meta name="description" content="Tools">
 <link rel="shortcut icon" href="/i.png"><meta property="og:image" content="/og.svg"></head></html>"""
@@ -961,6 +964,535 @@ class Whole(unittest.TestCase):
         for words in (["state=maybe"], ["risk=9"]):
             with self.assertRaises(SystemExit):
                 whole.opp_change("hunt", words)
+
+    def test_a_purpose_decides_what_is_missing(self):
+        def keys():
+            return {g["key"] for g in whole.gaps(whole.load())}
+
+        everything = [f"{i}=missing" for i in pr.SOCIAL]
+        pr.mark("ann-x", [*everything, "banner=have"])
+        before = {k for k in keys() if not k.startswith("ann-x")}
+        self.assertIn("ann-x:recent_post", keys())
+        whole.set_purpose("ann-x", "professional")
+        self.assertNotIn("ann-x:recent_post", keys())
+        self.assertIn("ann-x:bio", keys())
+        whole.set_purpose("ann-x", "commercial")
+        self.assertIn("ann-x:recent_post", keys())
+        for purpose in pr.UNSCORED:
+            whole.set_purpose("ann-x", purpose)
+            data = whole.load()
+            row = pr.audit(data["profiles"]["ann-x"])
+            self.assertEqual((row["score"], row["missing"], row["of"]), (None, [], 0))
+            self.assertFalse([k for k in keys() if "ann-x" in k], purpose)
+            self.assertFalse([e for e in self.edges() if "ann-x" in e], purpose)
+            self.assertEqual(before, keys(), "the others are judged as before")
+        self.assertEqual(whole.status(data, "ann-x"), "complete")
+        self.assertEqual(whole.metrics(data)["purposes"]["academic"], 1)
+        whole.set_purpose("ann-x", "none")
+        self.assertIn("ann-x:recent_post", keys())
+
+    def test_an_art_account_still_tells_whose_it_is(self):
+        whole.set_purpose("same-name", "artistic")
+        self.assertIn("same-name:own", {g["key"] for g in whole.gaps(whole.load())})
+        whole.set_purpose("same-name", "personal")
+        data = whole.load()
+        self.assertNotIn("same-name:own", {g["key"] for g in whole.gaps(data)})
+        self.assertNotIn("same-name", whole.live(data))
+        self.assertEqual(whole.status(data, "same-name"), "not-applicable")
+
+    def test_a_personal_page_is_not_read(self):
+        self.set(
+            lambda d: d["profiles"].update(
+                me={
+                    "platform": "github",
+                    "brand": "ann",
+                    "url": "https://github.com/ann",
+                    "items": {},
+                    "purpose": "personal",
+                }
+            )
+        )
+        read = mock.Mock(return_value={})
+        with mock.patch.dict(pr.CHECKS, dict.fromkeys(pr.CHECKS, read)):
+            done, _ = pr.check()
+        self.assertNotIn("me", done)
+        self.assertIn("website", done)
+        with self.assertRaises(SystemExit):
+            pr.check(["me"])
+
+    def test_a_link_to_a_personal_page_is_not_opened(self):
+        url = whole.load()["profiles"]["ann-x"]["url"]
+        self.set(lambda d: d["profiles"]["website"].update(out=[url]))
+        opened = mock.Mock(return_value=("broken", "404"))
+        with mock.patch.object(whole, "open_in_time", opened):
+            self.assertEqual([u for u, _, _ in whole.check_links(True)], [url])
+            whole.set_purpose("ann-x", "personal")
+            opened.reset_mock()
+            self.assertEqual(whole.check_links(True), [])
+        opened.assert_not_called()
+        self.assertEqual(whole.metrics(whole.load())["dead_links"], 0)
+        whole.set_purpose("ann-x", "none")  # what was known of it is still there
+        self.assertEqual(whole.metrics(whole.load())["dead_links"], 1)
+
+    def test_one_spelling_names_one_account(self):
+        self.assertEqual(pr.norm("https://github.com./Ann"), "github.com/ann")
+        a, b = (
+            pr.norm(f"https://scholar.google.com/citations?hl=th&user={u}")
+            for u in ("AAA", "BBB")
+        )
+        self.assertNotEqual(a, b)
+        coded = "https://scholar.google.com/citations?user=%41AA"
+        self.assertEqual(pr.norm(coded), a)
+
+    def test_an_account_made_personal_during_a_check_is_left_alone(self):
+        one = {"platform": "github", "brand": "ann", "items": {}}
+        one["url"] = "https://github.com/ann"
+        self.set(lambda d: d["profiles"].update(me=one))
+        self.addCleanup(pr.PRIVATE.clear)
+
+        def read(p):
+            whole.set_purpose("me", "personal")
+            return {"bio": ("have", "x"), "links": ["https://a.test"]}
+
+        with mock.patch.dict(pr.CHECKS, {"github": read}):
+            pr.check(["me"])
+        me = whole.load()["profiles"]["me"]
+        self.assertEqual((me["items"], me.get("out")), ({}, None))
+
+    def test_other_spellings_and_hosts_do_not_reach_a_personal_account(self):
+        self.assertEqual(pr.norm("https://git%68ub.com/ann"), "github.com/ann")
+        with mock.patch.object(pr.subprocess, "run") as run:
+            for read in (pr.check_github, pr.check_org):
+                with self.assertRaises(ValueError):
+                    read({"url": "https://github.example.com/ann"})
+        run.assert_not_called()
+
+    def test_dots_in_a_path_are_the_same_page(self):
+        for path in ("/x/../ann", "/./ann", "//ann", "/%2e/ann/"):
+            self.assertEqual(pr.norm("https://github.com" + path), "github.com/ann")
+        self.assertEqual(pr.norm("https://a.test/"), "a.test")
+
+    def test_a_finding_that_rests_on_a_personal_page_is_forgotten(self):
+        url = whole.load()["profiles"]["ann-x"]["url"]
+        rec = {"state": "have", "note": url, "at": pr.now(), "by": "check"}
+        end = {"state": "ok", "why": whole.PRIVATE_END, "at": pr.now(), "to": url}
+        other = dict(end, to="https://x.com/somebody")
+        named = dict(rec, note="X")
+
+        def work(d):
+            d["profiles"]["website"]["items"] = {
+                "social": rec,
+                "title": dict(rec, note="t"),
+            }
+            d["links"]["https://old.test"] = end
+            d["links"]["https://other.test"] = other
+            d["profiles"]["website"]["items"]["contact"] = named
+            d["profiles"]["website"]["out"] = [url]
+
+        self.set(work)
+        whole.set_purpose("ann-x", "personal")
+        got = whole.load()
+        self.assertEqual(list(got["profiles"]["website"]["items"]), ["title"])
+        self.assertIn("https://old.test", got["links"])
+        whole.set_purpose("ann-x", "none")
+        self.assertEqual(list(whole.load()["links"]), ["https://other.test"])
+
+    def test_a_record_that_knows_two_addresses_joins_them(self):
+        a, b = "https://x.com/a", "https://x.com/b"
+        rows = {"a": {"url": a}, "b": {"url": b}, "c": {"url": a, "also": [b]}}
+        self.assertEqual(list(pr.accounts({"profiles": rows})), ["a"])
+        self.assertEqual(list(pr.accounts({"profiles": rows}, ["b", "a"])), ["a"])
+        self.assertEqual(list(pr.accounts({"profiles": rows}, ["b"])), ["b"])
+
+    def test_an_address_is_named_after_its_site(self):
+        for url, want in (
+            ("https://gone.bandcamp.com/album/x", "bandcamp"),
+            ("https://www.artstation.com/ann", "artstation"),
+            ("https://github.com/a", "github"),
+            ("https://somewhere.test", ""),
+        ):
+            self.assertEqual(prod_works.place_of(url, ["artstation"]), want)
+
+    def test_two_records_of_one_account_count_once(self):
+        def two(d):
+            one = {"platform": "x", "brand": "ann", "items": {}}
+            d["profiles"] = {
+                "a": {**one, "url": "https://x.com/a", "also": ["https://x.com/b"]},
+                "b": {**one, "url": "https://x.com/b"},
+            }
+
+        self.set(two)
+        self.assertEqual(list(pr.accounts(whole.load())), ["a"])
+        whole.set_purpose("a,b", "personal")
+        self.assertEqual(whole.metrics(whole.load())["purposes"], {"personal": 1})
+
+    def test_a_work_shown_at_an_unknown_account_is_shown_there(self):
+        book = self.book()
+        book["works"][0]["publications"] = [
+            {
+                "profile": "gone",
+                "url": "https://gone.bandcamp.com/x",
+                "seen": "2026-12-27",
+            }
+        ]
+        field = book["works"][0]["disciplines"][0]
+        row = next(r for r in prod_works.fields(whole.load(), book) if r["id"] == field)
+        got = {p["platform"]: p["state"] for p in row["places"]}
+        self.assertEqual(got["bandcamp"], "using")
+
+    def test_a_page_of_a_personal_account_is_private_too(self):
+        private = {"youtube.com/@ann"}
+        self.assertTrue(pr.is_private("https://youtube.com/@ann/videos", private))
+        self.assertFalse(pr.is_private("https://youtube.com/@anna", private))
+        own = {"ann.bandcamp.com"}
+        self.assertTrue(pr.is_private("https://ann.bandcamp.com/album/x", own))
+
+    def test_a_dead_link_is_remembered_while_its_page_is_paused(self):
+        url = "https://gone.test/x"
+        self.set(lambda d: d["profiles"]["website"].update(out=[url]))
+        dead = mock.Mock(return_value=("broken", "404"))
+        with mock.patch.object(whole, "open_in_time", dead):
+            whole.check_links(True)
+            self.set(lambda d: d["profiles"]["website"].update(life="paused"))
+            whole.check_links(True)
+        self.assertEqual(whole.load()["links"][url]["state"], "broken")
+        self.assertEqual(whole.metrics(whole.load())["dead_links"], 0)
+
+    def test_a_paused_account_is_not_unassessed(self):
+        self.set(lambda d: d["profiles"]["ann-x"].update(life="paused"))
+        self.book()
+        state, who = prod_works.channel(whole.load(), "music", "x")
+        self.assertEqual((state, who), ("paused", ["ann-x"]))
+
+    def test_an_old_address_of_a_personal_account_is_no_stranger(self):
+        url = "https://github.com/ann-old"
+        self.set(lambda d: d["profiles"]["website"].update(out=[url]))
+        self.assertEqual(len(whole.strangers(whole.load())), 1)
+        with mock.patch.object(pr, "fetch", side_effect=pr.Private):
+            whole.check_links(True)
+        self.assertEqual(whole.strangers(whole.load()), [])
+
+    def test_profiles_at_one_personal_address_change_together(self):
+        url = whole.load()["profiles"]["ann-x"]["url"]
+        twin = {"platform": "x", "brand": "ann", "url": url, "items": {}}
+        self.set(lambda d: d["profiles"].update(twin=twin))
+        with self.assertRaisesRegex(SystemExit, "twin"):
+            whole.set_purpose("ann-x", "personal")
+        whole.set_purpose("ann-x,twin", "personal")
+        self.assertNotIn("twin", whole.live(whole.load()))
+        with self.assertRaises(SystemExit):
+            whole.set_purpose("ann-x", "none")
+        whole.set_purpose("ann-x,twin", "none")
+        self.assertIn("twin", whole.live(whole.load()))
+
+    def test_a_link_to_a_personal_page_on_our_site_is_no_way_to_the_site(self):
+        page = {"platform": "x", "brand": "ann", "items": {}}
+        page.update(url="https://ann.test/me", purpose="personal")
+
+        def work(d):
+            d["profiles"].update(me=page)
+            d["profiles"]["website"]["url"] = "https://ann.test"
+            d["profiles"]["ann-x"]["out"] = ["https://ann.test/me"]
+
+        self.set(work)
+        self.assertEqual(whole.goes_to(whole.load(), "ann-x", "website"), "missing")
+
+        def older(d):
+            d["profiles"]["ann-x"]["out"] = ["https://ann.test/old"]
+            d["links"]["https://ann.test/old"] = {
+                "state": "ok",
+                "why": whole.PRIVATE_END,
+                "at": pr.now(),
+            }
+
+        self.set(older)
+        self.assertEqual(whole.goes_to(whole.load(), "ann-x", "website"), "missing")
+
+    def test_an_address_made_personal_meanwhile_is_closed_at_once(self):
+        self.addCleanup(pr.PRIVATE.clear)
+        url = whole.load()["profiles"]["ann-x"]["url"]
+        self.assertEqual(pr.outside(url), url)
+        whole.set_purpose("ann-x", "personal")
+        with self.assertRaises(pr.Private):
+            pr.outside(url)
+
+    def test_a_personal_account_is_no_social_link_of_a_site(self):
+        self.addCleanup(pr.PRIVATE.clear)
+        page = mock.Mock(links=[("https://github.com/ann", "GitHub")], text=[])
+        page.drawn.return_value = False
+        for private, state in (([], "have"), (["github.com/ann"], "missing")):
+            pr.PRIVATE.update(private)
+            got = pr.site_leads({"social": 1}, page, "", "https://acme.test")
+            self.assertEqual(got["social"][0], state)
+
+    def test_a_page_that_is_gone_shows_no_links(self):
+        url = "https://gone.test/x"
+        self.set(lambda d: d["profiles"]["ann-x"].update(out=[url]))
+        self.assertIn(url, whole.shown(whole.load()))
+        self.set(lambda d: d["profiles"]["ann-x"].update(exists="no"))
+        self.assertNotIn(url, whole.shown(whole.load()))
+
+    def test_a_paused_account_is_still_counted_by_purpose(self):
+        whole.set_purpose("ann-x", "personal")
+        self.set(lambda d: d["profiles"]["ann-x"].update(life="paused"))
+        self.assertEqual(whole.metrics(whole.load())["purposes"]["personal"], 1)
+
+    def test_a_second_profile_does_not_open_a_personal_page(self):
+        def two(d):
+            one = {"platform": "github", "brand": "ann", "items": {}}
+            one["url"] = "https://github.com/ann"
+            d["profiles"].update(me={**one, "purpose": "personal"}, again=dict(one))
+
+        with self.assertRaisesRegex(SystemExit, "again"):
+            self.set(two)
+        self.assertNotIn("again", whole.load()["profiles"])
+        with mock.patch.object(pr, "fetch", side_effect=pr.Private):
+            self.assertEqual(whole.open_link("https://a.test")[0], "ok")
+
+    def test_no_way_leads_to_a_personal_page(self):
+        def private(d):
+            d["profiles"]["ann-x"].update(
+                purpose="personal", also=["https://ann.example/me"]
+            )
+            d["links"]["https://ann.example/me"] = {"state": "broken", "why": "404"}
+            d["profiles"]["website"]["out"] = ["https://ann.example/me"]
+
+        self.set(private)
+        data = whole.load()
+        url = data["profiles"]["ann-x"]["url"]
+        self.assertEqual(whole.metrics(data)["dead_links"], 0)
+        self.assertEqual(whole.shown(data), {})
+        self.addCleanup(pr.PRIVATE.clear)
+        pr.keep_private(data)
+        with mock.patch.object(pr.socket, "getaddrinfo") as looked_up:
+            for address in (url, "https://www.ann.example/me/"):
+                self.assertIsNone(pr.reads(address), "not known, so not missing")
+                with self.assertRaises(pr.Private):
+                    pr.Outside().redirect_request(
+                        pr.urllib.request.Request("https://acme.test"),
+                        None,
+                        302,
+                        "",
+                        {},
+                        address,
+                    )
+        looked_up.assert_not_called()
+
+    def test_an_art_page_may_link_to_any_account(self):
+        self.set(
+            lambda d: d["profiles"]["ann-x"].update(out=["https://github.com/other"])
+        )
+        self.assertEqual(len(whole.strangers(whole.load())), 1)
+        whole.set_purpose("ann-x", "artistic")
+        self.assertEqual(whole.strangers(whole.load()), [])
+
+    def test_another_address_of_an_account_is_not_a_stranger(self):
+        def link(d):
+            d["profiles"]["website"]["out"] = ["https://github.com/other"]
+
+        self.set(link)
+        self.assertEqual(len(whole.strangers(whole.load())), 1)
+        self.set(
+            lambda d: d["profiles"]["ann-x"].update(also=["https://github.com/other"])
+        )
+        self.assertEqual(whole.strangers(whole.load()), [])
+
+    def test_a_check_writes_nothing_an_art_page_is_not_asked(self):
+        self.set(
+            lambda d: d["profiles"].update(
+                art={
+                    "platform": "github",
+                    "brand": "ann",
+                    "url": "https://github.com/art",
+                    "items": {},
+                    "purpose": "artistic",
+                }
+            )
+        )
+        read = mock.Mock(return_value={"bio": ("missing", ""), "links": []})
+        with mock.patch.dict(pr.CHECKS, {"github": read}):
+            pr.check(["art"])
+        p = whole.load()["profiles"]["art"]
+        self.assertEqual((p["items"], p["out"]), ({}, []))
+        p["items"]["bio"] = {"state": "missing", "note": "old", "at": pr.now()}
+        self.assertEqual({i["note"] for i in pr.audit(p)["items"]}, {""})
+        self.assertEqual({i["state"] for i in pr.audit(p)["items"]}, {"not-asked"})
+
+    def test_import_refuses_a_bad_purpose_for_an_account_that_has_one(self):
+        whole.set_purpose("ann-x", "professional")
+        for purpose in ("fun", None):
+            with self.assertRaises(SystemExit):
+                self.give({"profiles": {"ann-x": {"purpose": purpose}}})
+        self.assertEqual(whole.load()["profiles"]["ann-x"]["purpose"], "professional")
+
+    def test_import_refuses_a_purpose_that_makes_no_sense(self):
+        for platform, purpose in (
+            ("website", "personal"),
+            ("x", ["personal"]),
+            ("x", "fun"),
+        ):
+            one = {"platform": platform, "brand": "ann", "purpose": purpose}
+            with self.assertRaises(SystemExit):
+                self.give({"profiles": {"new-one": one}})
+        self.assertNotIn("new-one", whole.load()["profiles"])
+
+    def test_a_purpose_that_makes_no_sense_is_refused(self):
+        for name, purpose in (
+            ("ann-x", "fun"),
+            ("website", "artistic"),
+            ("no", "none"),
+        ):
+            with self.assertRaises(SystemExit):
+                whole.set_purpose(name, purpose)
+
+    def book(self, **more):
+        """The works file as the business catalog writes it, with made-up works."""
+        f = self.root / "catalog" / prod_works.EXPORT
+        f.parent.mkdir(parents=True, exist_ok=True)
+        works = [
+            {
+                "id": "song",
+                "title": "Song",
+                "made_by": "human",
+                "disciplines": ["music"],
+                "collection": "night",
+                "stage": "published",
+                "credits": {"line_th": "Ann · ทำเอง"},
+                "publications": [
+                    {"profile": "ann-x", "url": "https://x.com/ann/1"},
+                    {"profile": "gone", "url": "https://gone.test/1"},
+                ],
+            },
+            {
+                "id": "loop",
+                "title": "Loop",
+                "made_by": "ai-generated",
+                "disciplines": ["music", "film"],
+                "credits": {"line_th": "Ann · สร้างด้วย AI"},
+            },
+            {
+                "id": "clip",
+                "title": "Clip",
+                "made_by": "third-party",
+                "disciplines": ["film"],
+                "credits": {"line_th": "งานของผู้อื่น"},
+            },
+        ]
+        f.write_text(
+            json.dumps(
+                {
+                    "disciplines": [
+                        {
+                            "id": "music",
+                            "th": "ดนตรี",
+                            "en": "Music",
+                            "platforms": ["x", "bandcamp", "hunt"],
+                        },
+                        {"id": "film", "th": "หนัง", "en": "Film", "platforms": []},
+                    ],
+                    "collections": [{"id": "night", "title": "Night", "th": "กลางคืน"}],
+                    "works": works,
+                    **more,
+                }
+            )
+        )
+        env = mock.patch.dict(
+            os.environ, {"SOLO_BUSINESS_CATALOG_ROOT": str(self.root / "catalog")}
+        )
+        env.start()
+        self.addCleanup(env.stop)
+        return prod_works.load()
+
+    def test_a_place_we_do_not_use_is_no_gap(self):
+        book = self.book()
+        before = {g["key"] for g in whole.gaps(whole.load())}
+
+        def state(place="x"):
+            return prod_works.channel(whole.load(), "music", place)[0]
+
+        self.assertEqual(state(), "account")
+        whole.set_purpose("ann-x", "personal")
+        self.assertEqual(state(), "personal")
+        whole.set_purpose("ann-x", "none")
+        prod_works.set_disciplines("ann-x", "music,film")
+        self.assertEqual(state(), "using")
+        whole.set_purpose("ann-x", "personal")
+        self.assertEqual(state(), "personal")
+        whole.set_purpose("ann-x", "none")
+        self.assertEqual(
+            pr.audit(whole.load()["profiles"]["ann-x"])["disciplines"],
+            ["music", "film"],
+        )
+        self.assertEqual(state("bandcamp"), "unassessed")
+        for said, want in (
+            ("later", "known"),
+            ("approval", "planned"),
+            ("rejected", "not-used"),
+        ):
+            whole.opp_change("hunt", [f"state={said}"])
+            self.assertEqual(state("hunt"), want)
+        self.assertEqual({g["key"] for g in whole.gaps(whole.load())}, before)
+        music, film = prod_works.fields(whole.load(), book)
+        self.assertEqual((music["works"], music["by_hand"]), (2, 1))
+        self.assertEqual(music["titles"], {"song": "Song", "loop": "Loop"})
+        prod_works.set_disciplines("ann-x", "none")
+        shown = prod_works.fields(whole.load(), book)[0]["places"][0]
+        self.assertEqual((shown["state"], shown["profiles"]), ("using", ["ann-x"]))
+        self.assertEqual((film["works"], film["by_others"]), (1, 1))
+        prod_works.set_disciplines("ann-x", "none")
+        self.assertEqual(state(), "account")
+        for words in ("magic", "music,"):
+            with self.assertRaises(SystemExit):
+                prod_works.set_disciplines("ann-x", words)
+
+    def test_a_work_says_how_it_was_made_and_where_it_is(self):
+        book, data = self.book(), whole.load()
+        song = prod_works.works(data, book, collection="night")
+        self.assertEqual([w["id"] for w in song], ["song"])
+        self.assertEqual(song[0]["credit"], "Ann · ทำเอง")
+        self.assertEqual([p["known"] for p in song[0]["shown"]], [True, False])
+        both = prod_works.works(data, book, discipline="film", made="ai-generated")
+        self.assertEqual([w["id"] for w in both], ["loop"])
+        film = prod_works.works(data, book, discipline="film")
+        self.assertEqual([w["id"] for w in film], ["loop"], "not the work by others")
+        others = prod_works.works(data, book, made="third-party")
+        self.assertEqual([w["id"] for w in others], ["clip"])
+
+    def test_a_place_the_list_lacks_is_shown_when_it_is_used(self):
+        book = self.book()
+        self.assertEqual(prod_works.fields(whole.load(), book)[1]["places"], [])
+        prod_works.set_disciplines("ann-x", "film")
+        film = prod_works.fields(whole.load(), book)[1]["places"]
+        self.assertEqual([(p["platform"], p["state"]) for p in film], [("x", "using")])
+        prod_works.set_disciplines("website", "film")
+        film = prod_works.fields(whole.load(), book)[1]["places"]
+        self.assertEqual([p["platform"] for p in film], ["website", "x"])
+        prod_works.set_disciplines("website", "none")
+        whole.set_purpose("ann-x", "personal")
+        film = prod_works.fields(whole.load(), book)[1]["places"]
+        self.assertEqual([p["state"] for p in film], ["personal"])
+
+    def test_a_credit_never_goes_without_how_it_was_made(self):
+        book = self.book()
+        book["works"][1]["credits"] = {"line_th": "Ann"}
+        loop = prod_works.works(whole.load(), book, made="ai-generated")
+        self.assertEqual(loop[0]["credit"], "Ann · สร้างด้วย AI")
+
+    def test_no_works_file_is_said(self):
+        self.assertTrue(self.book(disciplines=[])["why"])
+        for words in ("not json", "[]"):
+            (self.root / "catalog" / prod_works.EXPORT).write_text(words)
+            self.assertTrue(prod_works.load()["why"])
+        with self.assertRaises(SystemExit):
+            prod_works.run("works", [])
+
+    def test_every_new_place_has_items(self):
+        for key in ("artstation", "orcid", "world-anvil", "steam"):
+            self.assertTrue(pr.PLATFORMS[key][1])
+        with self.assertRaises(SystemExit):
+            self.give(
+                {"profiles": {"n": {"platform": "x", "brand": "ann", "disciplines": 1}}}
+            )
 
     def test_a_task_covers_its_group(self):
         pr.mark("shop", ["pricing=missing"])
