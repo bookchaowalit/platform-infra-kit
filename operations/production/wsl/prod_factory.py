@@ -1188,6 +1188,554 @@ def made_for(stem, pattern, folder):
     )
 
 
+class FactoryRun:
+    """One `prod factory` run. The checks on what was pushed come first (they stop
+    before any work), then the steps one by one, then the finished files and the
+    notes. The chain it keeps while the steps run:
+      current  {name in the chain: file}, the files the next step takes
+      origin   the pushed file each of them came from
+      parent   (step, name) of the file each was made from
+      carried  pushed file -> (suffix, file) a step made beside it, for every later step
+      whole    the names that are still a whole pushed video (its script fits it)
+    """
+
+    def __init__(self, name, steps, src, out):
+        self.name, self.steps, self.src, self.out = name, steps, src, out
+        self.spec = FACTORIES[name]
+        self.kinds = self.spec["media"].split(",")
+        self.folder = src if src.is_dir() else src.parent
+        self.pushed = self.extras = self.script = self.pushed_script = None
+        self.safe = self.scripts = self.pushed_stem = self.source_file = None
+        self.current = self.origin = self.whole = None
+        self.parent, self.carried = {}, {}
+        self.log, self.record, self.kept = [], [], []
+        self.work = self.names = self.finals = self.lines = None
+
+    # ---- the checks on what was pushed (nothing has run yet) ----
+
+    def pick_pushed(self, inputs):
+        kinds = self.kinds
+        media = set().union(
+            *({"video": VIDEO, "audio": AUDIO, "image": IMAGE}[k] for k in kinds)
+        )
+        pushed = inputs(
+            self.src, media
+        )  # ONLY= picks among the pushed files, here and nowhere after
+        pushed = [
+            p for p in pushed if not ("image" in kinds and p.stem.endswith("_mask"))
+        ]  # product skips masks
+        if not pushed:
+            fail("no files to work on (a <name>_mask.png is a mask, not a product)")
+        extras = []
+        if self.src.is_dir():
+            # never a video (one that ONLY left out, an earlier result): it could take a step's input name.
+            # An edited <name>.srt goes along: captions uses it while the clip keeps that name.
+            extras = [p for p in sorted(self.src.iterdir()) if p.is_file() and not p.name.startswith((".", "_"))
+                      and p not in pushed and p.suffix.lower() not in VIDEO | MODELS
+                      and not (p.suffix.lower() in IMAGE and "image" in kinds)]  # fmt: skip
+        same = sorted(
+            {p.stem for p in pushed if sum(q.stem == p.stem for q in pushed) > 1}
+        )
+        if same:  # episode.mp4 and episode.wav would be one file in the chain
+            fail(
+                "two files share a name, rename one: "
+                + ", ".join(p.name for p in pushed if p.stem in same)
+            )
+        self.pushed, self.extras = pushed, extras
+
+    def check_limit(self):
+        most = self.spec.get("most")  # stop before hours of work, not after
+        running = {x["tool"] for x in self.steps}
+        takers = [n for t, n in most[3].items() if t in running] if most else []
+        if not (
+            most and most[0] in running and takers
+        ):  # it runs, and so does a step with a limit
+            return
+        tool, key, default, limit = *most[:3], min(takers)
+        makes = next(
+            x for x in self.steps if x["tool"] == tool
+        )  # as the step will get it
+        n = len(self.pushed) * int(
+            (key and step_env(makes, self.steps).get(key)) or default
+        )
+        if n > limit:
+            fail(f"{len(self.pushed)} files make {n} pictures, the most this factory takes is {limit}: "
+                 f"push fewer" + (f", or set {tool.upper()}_{key} lower" if key else ""))  # fmt: skip
+
+    def read_script(self):
+        script = self.script = self.spec.get("script")
+        if not (script and self.src.is_dir() and (self.src / script[0]).is_file()):
+            return
+        self.pushed_script = self.src / script[0]
+        import prod_mograph  # noqa: PLC0415 - only for a recipe with a script
+
+        said = join_said(
+            [
+                " ".join(s["parts"])
+                for s in prod_mograph.parse(
+                    self.pushed_script.read_text(encoding="utf-8-sig")
+                )
+            ]
+        )  # a bad line stops here, before any work
+        brief = f"{script[2].upper()}_BRIEF"
+        if said and brief not in os.environ:
+            os.environ[brief] = said
+
+    def check_requires(self):
+        for (tool, key), what in self.spec.get("requires", {}).items():
+            if self.pushed_script and tool == self.script[1]:
+                continue  # the script says what to show
+            mine = [
+                x for x in self.steps if x["tool"] == tool
+            ]  # a skipped step needs nothing
+            # one of its steps must get it (shop's white picture has TITLE fixed empty, its banners not)
+            if mine and not any(
+                step_env(x, self.steps).get(key, "").strip() for x in mine
+            ):
+                fail(f"{self.name} needs {what}")
+
+    def check_refused(self):
+        for refused, why in self.spec.get("refuse", {}).items():
+            asked = os.environ.get(refused, "0") not in ("", "0")
+            if (self.src.is_dir() and (self.src / refused).exists()) or asked:
+                fail(f"{self.name} does not take {refused}: {why}")
+
+    def split_cue_files(self):
+        """Cue files go only to the step that needs them, under the names in the chain."""
+        cues_of = [
+            x["needs"] for x in self.spec["steps"] if x["needs"]
+        ]  # cards, not what is said
+        cue_files = {shared for _, shared in cues_of}
+        cue_ends = tuple(suffix for suffix, _ in cues_of)
+        if cues_of:
+            self.extras = [
+                e
+                for e in self.extras
+                if e.name not in cue_files and not e.name.endswith(cue_ends)
+            ]
+        self.scripts = {
+            e.stem: e
+            for e in self.extras
+            if e.suffix.lower() == ".txt" and e.name not in cue_files
+        }
+
+    def check_names(self):
+        pushed = self.pushed
+        # a safe name in the chain: tools cut a name at its first dot (talk.v2.mp4 -> talk)
+        safe = self.safe = {p: re.sub(r"[^\w-]", "-", p.stem) for p in pushed}
+        clash = sorted(q.name for q in pushed if list(safe.values()).count(safe[q]) > 1)
+        if clash:  # "talk 1.mp4" and "talk-1.mp4" are one name in the chain
+            fail(
+                "these names are one in the chain (spaces and dots become -), rename one: "
+                + ", ".join(clash)
+            )
+        early = []  # the steps a pushed name can reach unchanged
+        for x in self.steps:
+            early.append(x["tool"])
+            if not x["side"] and not x["optional"]:
+                break
+        own = sorted(q.name for q in pushed if safe[q] in set(early) & SHEET_TOOLS)
+        if own:  # layout.jpg: layout_sheet.jpg would look like one of its designs
+            fail("a file is named like a step (" + ", ".join(x["tool"] for x in self.steps)
+                 + "), rename it: " + ", ".join(own))  # fmt: skip
+        # screen leaves out a pushed <name>_screen.mp4, taking it for its own result
+        ends = sorted({m.group(1) for x in self.steps if x["tool"] in LEAVES_OUT_OWN & set(early) and x["makes"]
+                       for m in [re.fullmatch(r"\{s\}(_[a-z]+)\.[\w*]+", x["makes"])] if m})  # fmt: skip
+        looks = sorted(q.name for q in pushed if q.stem.endswith(tuple(ends)))
+        if (
+            looks
+        ):  # screen leaves out a login_screen.mp4: it takes it for its own result
+            fail(
+                f"a name ends like a step's result ({', '.join(ends)}), rename it: "
+                + ", ".join(looks)
+            )
+        prefix = sorted(
+            f"{a} / {b}"
+            for a in safe.values()
+            for b in safe.values()
+            if b.startswith(a + "_")
+        )
+        if (
+            prefix
+        ):  # a step's results for bottle (bottle_*) would take bottle_blue's too
+            fail(
+                "one name starts another, rename one (bottle and bottle_blue -> bottle-red): "
+                + ", ".join(prefix)
+            )
+
+    def start_chain(self):
+        safe, pushed = self.safe, self.pushed
+        self.scripts = {
+            safe[q]: self.scripts[q.stem] for q in pushed if q.stem in self.scripts
+        }
+        self.current = {safe[q]: q for q in pushed}
+        self.origin = {safe[q]: safe[q] for q in pushed}
+        self.whole = set(self.current)
+        self.source_file = {safe[q]: q.name for q in pushed}
+        self.pushed_stem = {
+            safe[q]: q.stem for q in pushed
+        }  # a cue file is named after the pushed file
+
+    # ---- the steps ----
+
+    def execute(self):
+        self.work = pathlib.Path(tempfile.mkdtemp(prefix="factory-", dir=self.out))
+        try:
+            for i, st in enumerate(self.steps):
+                self.run_step(i, st)
+            self.finish()
+        finally:
+            shutil.rmtree(self.work, ignore_errors=True)
+            self.lines = self.write_steps()
+        self.write_record()
+        print("\n" + "\n".join(self.lines))
+        for final in self.finals:
+            print(f"made {final.name}")
+
+    def run_step(self, i, st):
+        tool = st["tool"]
+        items, twins = self.step_items(st)
+        env = step_env(
+            st, self.steps
+        )  # grade alone still works: a look, or a reference picture
+        alone_ok = tool == "grade" and (
+            env.get("LUT") or env.get("MATCH", "first").strip() != "first"
+        )
+        if len(items) < st["least"] and not alone_ok:  # too few files for this step
+            self.leave_out(st, f"needs {st['least']} files, left out")
+            return
+        cues = {}
+        if st[
+            "needs"
+        ]:  # only the files pushed with their cue file (or all, with a shared one)
+            cues, items = self.cue_items(st, items)
+            if not items:
+                self.leave_out(
+                    st, f"no {st['needs'][0]} or {st['needs'][1]} pushed, left out"
+                )
+                return
+        step_in, step_out = self.stage(i, st, items, cues)
+        self.finish_env(st, items, step_in, env)
+        t0 = time.time()
+        code, _ = run(tool, step_in, step_out, env)
+        self.log.append((tool, time.time() - t0, code))
+        self.note_settings(st, env)
+        self.keep_results(
+            st, items, twins, step_out
+        )  # a later failure does not lose them
+        if code:
+            fail(f"step {tool} failed (exit {code}); the log above says why")
+        if not st["side"]:
+            self.advance(st, step_out)
+
+    def leave_out(self, st, why):
+        print(f"\n== {st['tool']}: {why}", flush=True)
+        self.log.append((st["tool"], 0.0, 0))
+        self.record.append(
+            {"step": st["tool"], "side": st["side"], "settings": {}, "left out": True}
+        )
+
+    def step_items(self, st):
+        """The files a step runs on, and for a `once` side step the others that share its result."""
+        if st["on"] == "input":
+            items = {self.safe[q]: q for q in self.pushed}
+        else:
+            items = dict(self.current)
+        if not (st["once"] and st["side"]):
+            return items, {}
+        twins, twins_of = (
+            {},
+            {},
+        )  # the one that runs -> the others made from the same file
+        for stem in sorted(items):  # only what that step made from one file shares
+            made_by = self.parent.get(stem)
+            group = made_by[1] if made_by and made_by[0] == st["once"] else stem
+            first = next((x for x in twins if twins_of.get(x) == group), None)
+            if first is None:
+                twins[stem], twins_of[stem] = [], group
+            else:
+                twins[first].append(stem)
+        return {stem: items[stem] for stem in twins}, twins
+
+    def cue_items(self, st, items):
+        suffix, shared = st["needs"]
+        cues = {}
+        for stem in items:
+            cue = (
+                self.folder
+                / f"{self.pushed_stem.get(self.origin.get(stem, stem), stem)}{suffix}"
+            )
+            if cue.is_file() or (self.folder / shared).is_file():
+                cues[stem] = cue
+        return cues, {stem: f for stem, f in items.items() if stem in cues}
+
+    def stage(self, i, st, items, cues):
+        """The step's input folder: links to its files, then the files that go along."""
+        tool = st["tool"]
+        step_in, step_out = (
+            self.work / f"{i:02d}-{tool}-in",
+            self.work / f"{i:02d}-{tool}",
+        )
+        step_in.mkdir()
+        step_out.mkdir()
+        if tool != "studio":  # studio would clean a music track too
+            self.link_extras(st, step_in)
+            self.link_scripts(st, items, step_in)
+        self.link_cues(st, cues, step_in)
+        self.link_follows(st, items, step_in)
+        for (
+            stem
+        ) in items:  # what the step before made beside it (it wins a pushed .srt)
+            for suffix, c in self.carried.get(self.origin.get(stem, stem), ()):
+                link(c, step_in / f"{stem}{suffix}")
+        for stem, f in items.items():  # last: the step's input wins any name
+            link(f, step_in / f"{stem}{f.suffix.lower()}")
+        return step_in, step_out
+
+    def link_extras(self, st, step_in):
+        for e in (
+            self.extras
+        ):  # a side step would take a background or a music track for work
+            is_media = e.suffix.lower() in MEDIA
+            if (st["side"] or not st.get("media_extras", True)) and is_media:
+                continue  # a background or a music track is not work for this step
+            if (
+                not st.get("script", True)
+                and e.suffix.lower() == ".txt"
+                and e.stem in self.pushed_stem.values()
+            ):
+                continue  # a step that hears the video itself gets no script
+            link(e, step_in / e.name)
+
+    def link_scripts(self, st, items, step_in):
+        for stem in items:  # the script follows the whole video, under its new name
+            script = self.scripts.get(self.origin.get(stem, stem))
+            if (
+                script
+                and st.get("script", True)
+                and stem in self.whole
+                and not (step_in / f"{stem}.txt").exists()
+            ):
+                link(script, step_in / f"{stem}.txt")
+
+    def link_cues(self, st, cues, step_in):
+        for (
+            stem,
+            cue,
+        ) in cues.items():  # the cue follows the file under its name in the chain
+            if cue.is_file():
+                link(cue, step_in / f"{stem}{st['needs'][0]}")
+        if cues and (self.folder / st["needs"][1]).is_file():
+            link(self.folder / st["needs"][1], step_in / st["needs"][1])
+
+    def link_follows(self, st, items, step_in):
+        for stem in items:  # an edited <name>.srt follows the whole recording too
+            for suffix in st["follows"]:
+                own = (
+                    self.folder
+                    / f"{self.pushed_stem.get(self.origin.get(stem, stem), stem)}{suffix}"
+                )
+                if own.is_file() and stem in self.whole:
+                    link(own, step_in / f"{stem}{suffix}")
+
+    def finish_env(self, st, items, step_in, env):
+        ref = env.get(
+            "MATCH", ""
+        ).strip()  # a reference picture ONLY left out still reaches grade
+        if (
+            ref not in ("", "first")
+            and (self.folder / ref).is_file()
+            and not (step_in / ref).exists()
+        ):
+            link(self.folder / ref, step_in / ref)
+        if len(items) < st["least"] and env.get("MATCH", "").strip() == "first":
+            env.pop(
+                "MATCH", None
+            )  # one picture with a look: the look alone, nothing to match
+        env.pop("ONLY", None)
+
+    def note_settings(self, st, env):
+        own = f"{st['tool'].upper()}_"
+        mine = set(st["env"]) | {k[len(own) :] for k in os.environ if k.startswith(own)}
+        self.record.append(
+            {
+                "step": st["tool"],
+                "side": st["side"],
+                "settings": {k: env.get(k) for k in sorted(mine)},
+            }
+        )
+
+    def keep_results(self, st, items, twins, step_out):
+        """Results worth keeping go to the job folder at once."""
+        for stem in items:
+            for pattern in st["keep"]:
+                for f in sorted(step_out.glob(pattern.format(s=glob.escape(stem)))):
+                    self.keep_file(st, stem, f, twins, step_out)
+
+    def keep_file(self, st, stem, f, twins, step_out):
+        # tree: a file in a folder keeps its folder (300x250/index.html, ar/duck/...);
+        # flat, every size's index.html would be one file
+        dest = self.out / (f.relative_to(step_out) if st.get("tree") else f.name)
+        if f.is_file() and not dest.exists():
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(f, dest)
+            self.kept.append(dest)
+        for twin in twins.get(stem, ()) if st["share"] else ():
+            # the story gets the post's text, under its name
+            dest = self.out / (twin + f.name[len(stem) :])
+            if f.is_file() and not dest.exists():
+                shutil.copy2(f, dest)
+                self.kept.append(dest)
+
+    # ---- what goes on to the next step ----
+
+    def advance(self, st, step_out):
+        if st["gather"]:  # every file went in, one comes out: it stands for them all
+            self.gather(st, step_out)
+            return
+        nxt = {}
+        for stem, f in self.current.items():
+            made = made_for(stem, st["makes"], step_out)
+            if made:
+                for made_file in made:
+                    self.take_made(st, step_out, stem, made, made_file, nxt)
+            else:
+                self.pass_through(st, stem, f, nxt)
+        self.current = nxt
+
+    def gather(self, st, step_out):
+        tool = st["tool"]
+        made = sorted(
+            p
+            for p in step_out.glob(st["makes"])
+            if p.is_file() and p.suffix.lower() in MEDIA | MODELS
+        )
+        if len(made) != 1:
+            fail(f"step {tool} made {len(made)} files like {st['makes']}, not one")
+        one = made[0]
+        self.origin[one.stem] = self.name
+        self.source_file[self.name] = ", ".join(
+            sorted(
+                self.source_file[o]
+                for o in set(self.source_file) & set(self.safe.values())
+            )
+        )
+        self.parent[one.stem] = (tool, self.name)
+        self.current = {one.stem: one}
+
+    def pass_through(self, st, stem, f, nxt):
+        tool = st["tool"]
+        if not st["optional"]:
+            fail(
+                f"step {tool} made nothing for {f.name} (looked for {st['makes'].format(s=stem)})"
+            )
+        print(f"{tool}: nothing made for {f.name}, it goes on as it was", flush=True)
+        if (
+            stem in nxt
+        ):  # a pushed talk_studio.mp4 next to the studio result of talk.mp4
+            fail(f"two files end as {f.name} after {tool}; rename the pushed one")
+        nxt[stem] = f
+
+    def take_made(self, st, step_out, stem, made, made_file, nxt):
+        tool = st["tool"]
+        # talk.mp4 made talk_studio while a pushed talk_studio.mp4 is in the chain
+        if made_file.stem in nxt or (
+            made_file.stem in self.current and made_file.stem != stem
+        ):
+            fail(
+                f"two files end as {made_file.name} after {tool}; rename the pushed one"
+            )
+        nxt[made_file.stem] = made_file
+        beside = [(x, step_out / f"{made_file.stem}{x}") for x in st["carry"]
+                  if (step_out / f"{made_file.stem}{x}").is_file()]  # fmt: skip
+        if beside:  # it wins what came before (a pushed .srt timed for the old sound)
+            self.carried[self.origin.get(stem, stem)] = beside
+        self.origin[made_file.stem] = self.origin.get(stem, stem)
+        self.parent[made_file.stem] = (tool, stem)
+        if stem in self.whole and len(made) == 1 and tool != "clips":
+            self.whole.add(made_file.stem)  # still the whole video, cleaned or cut
+
+    # ---- the finished files and the notes ----
+
+    def finish(self):
+        self.names = final_names(self.current, self.origin, self.name)
+        self.finals = []
+        for stem, f in self.current.items():
+            final = self.out / self.names[stem]
+            shutil.copy2(f, final)
+            self.finals.append(final)
+        moved, moved_path = self.rename_side_files()
+        self.follow_renames(moved)
+        self.write_qc(moved_path)
+
+    def rename_side_files(self):
+        """A side file made for a finished one takes its short name."""
+        moved, moved_path = {}, {}
+        for f in self.kept:
+            if f.parent != self.out:
+                continue  # inside a folder (ar/duck/model.glb): its page names it as it is
+            new = f.with_name(renamed(f.name, self.names))
+            shape = shape_of(f) if f.suffix.lower() in VIDEO else ""
+            if shape and not new.stem.endswith(
+                f"_{shape}"
+            ):  # a clip prod post can find
+                new = new.with_name(f"{new.stem}_{shape}{new.suffix}")
+            if new != f and not new.exists():
+                f.rename(new)
+                moved_path[f] = new
+                moved[f.name] = (
+                    new.name
+                )  # links in an article or post text name top-level files
+        return moved, moved_path
+
+    def follow_renames(self, moved):
+        """An article links its pictures by name: the links follow."""
+        if not moved:
+            return
+        for f in self.out.iterdir():
+            if f.suffix.lower() in {".md", ".html", ".txt"} and f.is_file():
+                text = f.read_text(encoding="utf-8", errors="replace")
+                fixed = text
+                for old, new_name in sorted(moved.items(), key=lambda kv: -len(kv[0])):
+                    fixed = fixed.replace(old, new_name)
+                if fixed != text:
+                    f.write_text(fixed, encoding="utf-8")
+
+    def write_qc(self, moved_path):
+        clips = [moved_path.get(f, f) for f in self.kept if f.suffix.lower() in VIDEO]
+        report = [self.qc_of(final) for final in self.finals + clips]
+        (self.out / "qc.txt").write_text("\n".join(report) + "\n", encoding="utf-8")
+
+    def qc_of(self, final):
+        if final.suffix.lower() in MODELS:
+            return f"{final.name}: a 3D model, not checked against the social apps"
+        if self.spec.get("print") and final.suffix.lower() == ".png":
+            # a print recipe's PNG (an A3 poster with bleed, a logo) is not for the apps
+            return f"{final.name}: a print file, not checked against the social apps"
+        _code, text = run(
+            "qc", final, None, {k: v for k, v in os.environ.items() if k != "ONLY"}
+        )
+        return text
+
+    def write_steps(self):
+        lines = [
+            f"{t:<9} {d:6.0f} s" + ("" if c == 0 else f"  (exit {c})")
+            for t, d, c in self.log
+        ]
+        lines.append(f"{'total':<9} {sum(d for _, d, _ in self.log):6.0f} s")
+        (self.out / "steps.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return lines
+
+    def write_record(self):
+        made = {
+            self.names[stem]: self.source_file.get(self.origin.get(stem))
+            for stem in self.current
+        }
+        (self.out / "factory.txt").write_text(json.dumps(
+            {"factory": self.name, "steps": self.record, "made": made},
+            ensure_ascii=False, indent=1) + "\n", encoding="utf-8")  # fmt: skip
+
+
 def factory(src, out):
     from prod_ai import inputs  # noqa: PLC0415 - the AI venv's module, only to run
 
@@ -1198,446 +1746,18 @@ def factory(src, out):
         run_kit(wanted, src, out)
         return
     name, steps = recipe()
-    kinds = FACTORIES[name]["media"].split(",")
-    media = set().union(
-        *({"video": VIDEO, "audio": AUDIO, "image": IMAGE}[k] for k in kinds)
-    )
-    pushed = inputs(
-        src, media
-    )  # ONLY= picks among the pushed files, here and nowhere after
-    helper = lambda p: "image" in kinds and p.stem.endswith("_mask")  # noqa: E731 - product skips masks
-    pushed = [p for p in pushed if not helper(p)]
-    if not pushed:
-        fail("no files to work on (a <name>_mask.png is a mask, not a product)")
-    extras = []
-    if src.is_dir():
-        # never a video (one that ONLY left out, an earlier result): it could take a step's input name.
-        # An edited <name>.srt goes along: captions uses it while the clip keeps that name.
-        extras = [p for p in sorted(src.iterdir()) if p.is_file() and not p.name.startswith((".", "_"))
-                  and p not in pushed and p.suffix.lower() not in VIDEO | MODELS
-                  and not (p.suffix.lower() in IMAGE and "image" in kinds)]  # fmt: skip
-    same = sorted({p.stem for p in pushed if sum(q.stem == p.stem for q in pushed) > 1})
-    if same:  # episode.mp4 and episode.wav would be one file in the chain
-        fail(
-            "two files share a name, rename one: "
-            + ", ".join(p.name for p in pushed if p.stem in same)
-        )
-    most = FACTORIES[name].get("most")  # stop before hours of work, not after
-    running = {x["tool"] for x in steps}
-    takers = [n for t, n in most[3].items() if t in running] if most else []
-    if (
-        most and most[0] in running and takers
-    ):  # it runs, and so does a step with a limit
-        tool, key, default, limit = *most[:3], min(takers)
-        makes = next(x for x in steps if x["tool"] == tool)  # as the step will get it
-        n = len(pushed) * int((key and step_env(makes, steps).get(key)) or default)
-        if n > limit:
-            fail(f"{len(pushed)} files make {n} pictures, the most this factory takes is {limit}: "
-                 f"push fewer" + (f", or set {tool.upper()}_{key} lower" if key else ""))  # fmt: skip
-    script = FACTORIES[name].get("script")
-    pushed_script = (
-        src / script[0]
-        if script and src.is_dir() and (src / script[0]).is_file()
-        else None
-    )
-    if pushed_script:
-        import prod_mograph  # noqa: PLC0415 - only for a recipe with a script
-
-        said = join_said(
-            [
-                " ".join(s["parts"])
-                for s in prod_mograph.parse(
-                    pushed_script.read_text(encoding="utf-8-sig")
-                )
-            ]
-        )  # a bad line stops here, before any work
-        brief = f"{script[2].upper()}_BRIEF"
-        if said and brief not in os.environ:
-            os.environ[brief] = said
-    for (tool, key), what in FACTORIES[name].get("requires", {}).items():
-        if pushed_script and tool == script[1]:
-            continue  # the script says what to show
-        mine = [x for x in steps if x["tool"] == tool]  # a skipped step needs nothing
-        # one of its steps must get it (shop's white picture has TITLE fixed empty, its banners not)
-        if mine and not any(step_env(x, steps).get(key, "").strip() for x in mine):
-            fail(f"{name} needs {what}")
-    for refused, why in FACTORIES[name].get("refuse", {}).items():
-        if (src.is_dir() and (src / refused).exists()) or os.environ.get(
-            refused, "0"
-        ) not in ("", "0"):
-            fail(f"{name} does not take {refused}: {why}")
-    cues_of = [
-        x["needs"] for x in FACTORIES[name]["steps"] if x["needs"]
-    ]  # cards, not what is said
-    cue_files = {shared for _, shared in cues_of}
-    cue_ends = tuple(suffix for suffix, _ in cues_of)
-    if cues_of:  # only the step that needs them gets them, under the names in the chain
-        extras = [
-            e
-            for e in extras
-            if e.name not in cue_files and not e.name.endswith(cue_ends)
-        ]
-    scripts = {
-        e.stem: e
-        for e in extras
-        if e.suffix.lower() == ".txt" and e.name not in cue_files
-    }
+    job = FactoryRun(name, steps, src, out)
+    job.pick_pushed(inputs)
+    job.check_limit()
+    job.read_script()
+    job.check_requires()
+    job.check_refused()
+    job.split_cue_files()
     print(f"factory {name}: {' -> '.join(x['tool'] for x in steps)}; "
-          f"files: {', '.join(p.name for p in pushed)}", flush=True)  # fmt: skip
-    # a safe name in the chain: tools cut a name at its first dot (talk.v2.mp4 -> talk)
-    safe = {p: re.sub(r"[^\w-]", "-", p.stem) for p in pushed}
-    clash = sorted(q.name for q in pushed if list(safe.values()).count(safe[q]) > 1)
-    if clash:  # "talk 1.mp4" and "talk-1.mp4" are one name in the chain
-        fail(
-            "these names are one in the chain (spaces and dots become -), rename one: "
-            + ", ".join(clash)
-        )
-    prefix = sorted(
-        f"{a} / {b}"
-        for a in safe.values()
-        for b in safe.values()
-        if b.startswith(a + "_")
-    )
-    # screen leaves out a pushed <name>_screen.mp4, taking it for its own result
-    early = []  # the steps a pushed name can reach unchanged
-    for x in steps:
-        early.append(x["tool"])
-        if not x["side"] and not x["optional"]:
-            break
-    ends = sorted({m.group(1) for x in steps if x["tool"] in LEAVES_OUT_OWN & set(early) and x["makes"]
-                   for m in [re.fullmatch(r"\{s\}(_[a-z]+)\.[\w*]+", x["makes"])] if m})  # fmt: skip
-    looks = sorted(q.name for q in pushed if q.stem.endswith(tuple(ends)))
-    own = sorted(q.name for q in pushed if safe[q] in set(early) & SHEET_TOOLS)
-    if own:  # layout.jpg: layout_sheet.jpg would look like one of its designs
-        fail(
-            "a file is named like a step ("
-            + ", ".join(x["tool"] for x in steps)
-            + "), rename it: "
-            + ", ".join(own)
-        )
-    if looks:  # screen leaves out a login_screen.mp4: it takes it for its own result
-        fail(
-            f"a name ends like a step's result ({', '.join(ends)}), rename it: "
-            + ", ".join(looks)
-        )
-    if prefix:  # a step's results for bottle (bottle_*) would take bottle_blue's too
-        fail(
-            "one name starts another, rename one (bottle and bottle_blue -> bottle-red): "
-            + ", ".join(prefix)
-        )
-    scripts = {safe[q]: scripts[q.stem] for q in pushed if q.stem in scripts}
-    current = {safe[q]: q for q in pushed}
-    origin = {
-        safe[q]: safe[q] for q in pushed
-    }  # the pushed file each current one came from
-    parent = {}  # the file of the step before that each one was made from
-    carried = {}  # pushed file -> (suffix, file) a step made beside it, for every later step (a voice-over's .srt)
-    whole = set(
-        current
-    )  # still a whole pushed video: its script fits it, not a clip of it
-    log, record, kept = [], [], []
-    source_file = {safe[q]: q.name for q in pushed}
-    pushed_stem = {
-        safe[q]: q.stem for q in pushed
-    }  # a cue file is named after the pushed file
-    folder = src if src.is_dir() else src.parent
-    work = pathlib.Path(tempfile.mkdtemp(prefix="factory-", dir=out))
-    try:
-        for i, st in enumerate(steps):
-            tool = st["tool"]
-            items = (
-                {safe[q]: q for q in pushed} if st["on"] == "input" else dict(current)
-            )
-            twins, twins_of = (
-                {},
-                {},
-            )  # the one that runs -> the others made from the same file
-            if st["once"] and st["side"]:
-                for stem in sorted(
-                    items
-                ):  # only what that step made from one file shares
-                    made_by = parent.get(stem)
-                    group = made_by[1] if made_by and made_by[0] == st["once"] else stem
-                    first = next((x for x in twins if twins_of.get(x) == group), None)
-                    if first is None:
-                        twins[stem], twins_of[stem] = [], group
-                    else:
-                        twins[first].append(stem)
-                items = {stem: items[stem] for stem in twins}
-            cues = {}
-            got = step_env(
-                st, steps
-            )  # grade alone still works: a look, or a reference picture
-            alone_ok = tool == "grade" and (
-                got.get("LUT") or got.get("MATCH", "first").strip() != "first"
-            )
-            if len(items) < st["least"] and not alone_ok:  # too few files for this step
-                print(f"\n== {tool}: needs {st['least']} files, left out", flush=True)
-                log.append((tool, 0.0, 0))
-                record.append(
-                    {"step": tool, "side": st["side"], "settings": {}, "left out": True}
-                )
-                continue
-            if st[
-                "needs"
-            ]:  # only the files pushed with their cue file (or all, with a shared one)
-                suffix, shared = st["needs"]
-                for stem in items:
-                    cue = (
-                        folder
-                        / f"{pushed_stem.get(origin.get(stem, stem), stem)}{suffix}"
-                    )
-                    if cue.is_file() or (folder / shared).is_file():
-                        cues[stem] = cue
-                items = {stem: f for stem, f in items.items() if stem in cues}
-                if not items:
-                    print(
-                        f"\n== {tool}: no {suffix} or {shared} pushed, left out",
-                        flush=True,
-                    )
-                    log.append((tool, 0.0, 0))
-                    record.append(
-                        {
-                            "step": tool,
-                            "side": st["side"],
-                            "settings": {},
-                            "left out": True,
-                        }
-                    )
-                    continue
-            step_in, step_out = work / f"{i:02d}-{tool}-in", work / f"{i:02d}-{tool}"
-            step_in.mkdir()
-            step_out.mkdir()
-            if tool != "studio":  # studio would clean a music track too
-                for e in (
-                    extras
-                ):  # a side step would take a background or a music track for work
-                    if (
-                        st["side"] or not st.get("media_extras", True)
-                    ) and e.suffix.lower() in MEDIA:
-                        continue  # a background or a music track is not work for this step
-                    if (
-                        not st.get("script", True)
-                        and e.suffix.lower() == ".txt"
-                        and e.stem in pushed_stem.values()
-                    ):
-                        continue  # a step that hears the video itself gets no script
-                    link(e, step_in / e.name)
-                for (
-                    stem
-                ) in items:  # the script follows the whole video, under its new name
-                    script = scripts.get(origin.get(stem, stem))
-                    if (
-                        script
-                        and st.get("script", True)
-                        and stem in whole
-                        and not (step_in / f"{stem}.txt").exists()
-                    ):
-                        link(script, step_in / f"{stem}.txt")
-            for (
-                stem,
-                cue,
-            ) in cues.items():  # the cue follows the file under its name in the chain
-                if cue.is_file():
-                    link(cue, step_in / f"{stem}{st['needs'][0]}")
-            if cues and (folder / st["needs"][1]).is_file():
-                link(folder / st["needs"][1], step_in / st["needs"][1])
-            for stem in items:  # an edited <name>.srt follows the whole recording too
-                for suffix in st["follows"]:
-                    own = (
-                        folder
-                        / f"{pushed_stem.get(origin.get(stem, stem), stem)}{suffix}"
-                    )
-                    if own.is_file() and stem in whole:
-                        link(own, step_in / f"{stem}{suffix}")
-            for (
-                stem
-            ) in items:  # what the step before made beside it (it wins a pushed .srt)
-                for suffix, c in carried.get(origin.get(stem, stem), ()):
-                    link(c, step_in / f"{stem}{suffix}")
-            for stem, f in items.items():  # last: the step's input wins any name
-                link(f, step_in / f"{stem}{f.suffix.lower()}")
-            env = step_env(st, steps)
-            ref = env.get(
-                "MATCH", ""
-            ).strip()  # a reference picture ONLY left out still reaches grade
-            if (
-                ref not in ("", "first")
-                and (folder / ref).is_file()
-                and not (step_in / ref).exists()
-            ):
-                link(folder / ref, step_in / ref)
-            if len(items) < st["least"] and env.get("MATCH", "").strip() == "first":
-                env.pop(
-                    "MATCH", None
-                )  # one picture with a look: the look alone, nothing to match
-            env.pop("ONLY", None)
-            t0 = time.time()
-            code, _ = run(tool, step_in, step_out, env)
-            log.append((tool, time.time() - t0, code))
-            own = f"{tool.upper()}_"
-            mine = set(st["env"]) | {
-                k[len(own) :] for k in os.environ if k.startswith(own)
-            }
-            record.append(
-                {
-                    "step": tool,
-                    "side": st["side"],
-                    "settings": {k: env.get(k) for k in sorted(mine)},
-                }
-            )
-            # results worth keeping go to the job folder at once: a later failure does not lose them
-            for stem in items:
-                for pattern in st["keep"]:
-                    for f in sorted(step_out.glob(pattern.format(s=glob.escape(stem)))):
-                        # tree: a file in a folder keeps its folder (300x250/index.html, ar/duck/...);
-                        # flat, every size's index.html would be one file
-                        dest = out / (
-                            f.relative_to(step_out) if st.get("tree") else f.name
-                        )
-                        if f.is_file() and not dest.exists():
-                            dest.parent.mkdir(parents=True, exist_ok=True)
-                            shutil.copy2(f, dest)
-                            kept.append(dest)
-                        for twin in twins.get(stem, ()) if st["share"] else ():
-                            # the story gets the post's text, under its name
-                            dest = out / (twin + f.name[len(stem) :])
-                            if f.is_file() and not dest.exists():
-                                shutil.copy2(f, dest)
-                                kept.append(dest)
-            if code:
-                fail(f"step {tool} failed (exit {code}); the log above says why")
-            if st["side"]:
-                continue
-            nxt = {}
-            if st[
-                "gather"
-            ]:  # every file went in, one comes out: it stands for them all
-                made = sorted(
-                    p
-                    for p in step_out.glob(st["makes"])
-                    if p.is_file() and p.suffix.lower() in MEDIA | MODELS
-                )
-                if len(made) != 1:
-                    fail(
-                        f"step {tool} made {len(made)} files like {st['makes']}, not one"
-                    )
-                one = made[0]
-                nxt[one.stem] = one
-                origin[one.stem] = name
-                source_file[name] = ", ".join(
-                    sorted(
-                        source_file[o] for o in set(source_file) & set(safe.values())
-                    )
-                )
-                parent[one.stem] = (tool, name)
-                current = nxt
-                continue
-            for stem, f in current.items():
-                made = made_for(stem, st["makes"], step_out)
-                if not made:
-                    if not st["optional"]:
-                        fail(
-                            f"step {tool} made nothing for {f.name} (looked for {st['makes'].format(s=stem)})"
-                        )
-                    print(
-                        f"{tool}: nothing made for {f.name}, it goes on as it was",
-                        flush=True,
-                    )
-                    if (
-                        stem in nxt
-                    ):  # a pushed talk_studio.mp4 next to the studio result of talk.mp4
-                        fail(
-                            f"two files end as {f.name} after {tool}; rename the pushed one"
-                        )
-                    nxt[stem] = f
-                    continue
-                for made_file in made:
-                    # talk.mp4 made talk_studio while a pushed talk_studio.mp4 is in the chain
-                    if made_file.stem in nxt or (
-                        made_file.stem in current and made_file.stem != stem
-                    ):
-                        fail(
-                            f"two files end as {made_file.name} after {tool}; rename the pushed one"
-                        )
-                    nxt[made_file.stem] = made_file
-                    kept_beside = [(x, step_out / f"{made_file.stem}{x}") for x in st["carry"]
-                                   if (step_out / f"{made_file.stem}{x}").is_file()]  # fmt: skip
-                    if kept_beside:  # it wins what came before (a pushed .srt timed for the old sound)
-                        carried[origin.get(stem, stem)] = kept_beside
-                    origin[made_file.stem] = origin.get(stem, stem)
-                    parent[made_file.stem] = (tool, stem)
-                    if stem in whole and len(made) == 1 and tool != "clips":
-                        whole.add(
-                            made_file.stem
-                        )  # still the whole video, cleaned or cut
-            current = nxt
-        names = final_names(current, origin, name)
-        finals = []
-        for stem, f in current.items():
-            final = out / names[stem]
-            shutil.copy2(f, final)
-            finals.append(final)
-        moved, moved_path = {}, {}
-        for f in kept:  # a side file made for a finished one takes its short name
-            if f.parent != out:
-                continue  # inside a folder (ar/duck/model.glb): its page names it as it is
-            new = f.with_name(renamed(f.name, names))
-            shape = shape_of(f) if f.suffix.lower() in VIDEO else ""
-            if shape and not new.stem.endswith(
-                f"_{shape}"
-            ):  # a clip prod post can find
-                new = new.with_name(f"{new.stem}_{shape}{new.suffix}")
-            if new != f and not new.exists():
-                f.rename(new)
-                moved_path[f] = new
-                if (
-                    f.parent == out
-                ):  # links in an article or post text name top-level files
-                    moved[f.name] = new.name
-        for (
-            f
-        ) in out.iterdir():  # an article links its pictures by name: the links follow
-            if moved and f.suffix.lower() in {".md", ".html", ".txt"} and f.is_file():
-                text = f.read_text(encoding="utf-8", errors="replace")
-                fixed = text
-                for old, new_name in sorted(moved.items(), key=lambda kv: -len(kv[0])):
-                    fixed = fixed.replace(old, new_name)
-                if fixed != text:
-                    f.write_text(fixed, encoding="utf-8")
-        report = []
-        clips = [moved_path.get(f, f) for f in kept if f.suffix.lower() in VIDEO]
-        for final in finals + clips:
-            if final.suffix.lower() in MODELS:
-                report.append(
-                    f"{final.name}: a 3D model, not checked against the social apps"
-                )
-                continue
-            if FACTORIES[name].get("print") and final.suffix.lower() == ".png":
-                # a print recipe's PNG (an A3 poster with bleed, a logo) is not for the apps
-                report.append(
-                    f"{final.name}: a print file, not checked against the social apps"
-                )
-                continue
-            _code, text = run(
-                "qc", final, None, {k: v for k, v in os.environ.items() if k != "ONLY"}
-            )
-            report.append(text)
-        (out / "qc.txt").write_text("\n".join(report) + "\n", encoding="utf-8")
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
-        lines = [
-            f"{t:<9} {d:6.0f} s" + ("" if c == 0 else f"  (exit {c})")
-            for t, d, c in log
-        ]
-        lines.append(f"{'total':<9} {sum(d for _, d, _ in log):6.0f} s")
-        (out / "steps.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    (out / "factory.txt").write_text(json.dumps(
-        {"factory": name, "steps": record, "made": {names[stem]: source_file.get(origin.get(stem)) for stem in current}},
-        ensure_ascii=False, indent=1) + "\n", encoding="utf-8")  # fmt: skip
-    print("\n" + "\n".join(lines))
-    for final in finals:
-        print(f"made {final.name}")
+          f"files: {', '.join(p.name for p in job.pushed)}", flush=True)  # fmt: skip
+    job.check_names()
+    job.start_chain()
+    job.execute()
 
 
 SHAPES = (("9x16", 9 / 16), ("4x5", 4 / 5), ("1x1", 1.0), ("16x9", 16 / 9))
