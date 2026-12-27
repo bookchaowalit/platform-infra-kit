@@ -89,7 +89,8 @@ mac() {
       diff -u "$dest" "$src" 2>&1 | tail -n +3 | sed 's/^/    /'; drift
     else
       mkdir -p "$(dirname "$dest")"
-      [ -f "$dest" ] && cp -p "$dest" "$dest.bak-$stamp"
+      if [ -L "$dest" ] || { [ -e "$dest" ] && [ ! -f "$dest" ]; }; then fail "$dest is not a plain file"; return; fi
+      if [ -f "$dest" ] && ! cp -p "$dest" "$dest.bak-$stamp"; then fail "back up $name"; return; fi
       if cp "$src" "$dest"; then echo "  $name installed"; else fail "copy $name"; return; fi
       keep_newest "$dest"
     fi
