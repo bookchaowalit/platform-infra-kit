@@ -124,6 +124,27 @@ class DrillTest(unittest.TestCase):
             "it stays a failure until somebody looks",
         )
 
+    def test_a_run_that_could_not_look_does_not_forget_the_buckets(self) -> None:
+        self.last_run()
+        self.run_drill()
+        self.last_run(failed="sync:r2-buckets")
+        self.run_drill()
+        shutil.rmtree(self.home / "lake")
+        self.last_run()
+        self.assertEqual(self.run_drill()[1]["failed"], ["lake:gone"])
+
+    def test_a_bucket_with_only_new_files_is_not_gone(self) -> None:
+        self.last_run()
+        self.run_drill()
+        (self.home / "later").write_text("")
+        shutil.rmtree(self.home / "lake")
+        time.sleep(1.1)
+        self.last_run(offset=0)
+        time.sleep(1.1)
+        (self.home / "lake").mkdir()
+        (self.home / "lake/new.parquet").write_bytes(PARQUET)
+        self.assertTrue(self.run_drill()[1]["ok"])
+
     def test_what_the_offsite_copy_leaves_out_is_not_missing(self) -> None:
         for name in ("bot/a.dat", "bot/b.tmp", "bot/c.tmp/d.json"):
             (self.home / name).parent.mkdir(parents=True, exist_ok=True)

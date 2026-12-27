@@ -97,6 +97,10 @@ def pick(folder: Path, before: float, rng: random.Random) -> tuple[list[str], in
     ], len(found)
 
 
+def has_files(folder: Path) -> bool:
+    return any(path.is_file() for path in folder.rglob("*"))
+
+
 def left_out(name: str) -> bool:
     """The off-site copy skips these (offsite-backup.sh: --exclude '*.dat' '*.tmp' '*.tmp/**')."""
     return name.endswith(".dat") or any(
@@ -220,8 +224,7 @@ def main() -> int:
         began, why, listed = 0.0, f"config:{type(error).__name__}", []
     buckets = [line for line in listed if line and not line.startswith("#")]
     try:
-        last = json.loads((STATE / "last-run.json").read_text())["buckets"]
-        had = {row["bucket"] for row in last if row["eligible"] or row["problem"]}
+        had = set(json.loads((STATE / "last-run.json").read_text())["had_files"])
     except (OSError, ValueError, KeyError, TypeError):
         had = set()  # the first run
     if why:
@@ -244,8 +247,10 @@ def main() -> int:
                         "bytes": 0,
                         "problem": type(error).__name__,
                     }
-                if not row["eligible"] and not row["problem"] and bucket in had:
-                    row["problem"] = "gone"
+                if has_files(MIRROR / bucket):
+                    had.add(bucket)
+                elif bucket in had:
+                    row["problem"] = row["problem"] or "gone"
                 rows.append(row)
                 log(
                     f"{bucket}: {row['restored']} of {row['eligible']} files restored and checked, "
@@ -263,6 +268,7 @@ def main() -> int:
         "failed": failed,
         "files": sum(row["restored"] for row in rows),
         "seconds": round(time.monotonic() - started),
+        "had_files": sorted(had),
         "buckets": rows,
     }
     STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
