@@ -16,7 +16,7 @@ VERSION_KEEP_DAYS="${VERSION_KEEP_DAYS:-35}"
 BWLIMIT="${OFFSITE_BWLIMIT:-6M}"
 # Alert (fail the run) when Google Drive is this full, or when a run takes longer than this.
 DRIVE_MAX_PCT="${OFFSITE_DRIVE_MAX_PCT:-80}"
-MAX_RUN_HOURS="${OFFSITE_MAX_RUN_HOURS:-12}"
+MAX_RUN_HOURS="${OFFSITE_MAX_RUN_HOURS:-16}"
 # The plain (not crypt) remote whose quota is checked: the crypt remote has no quota of its own.
 QUOTA_REMOTE="${OFFSITE_QUOTA_REMOTE:-gdrive:}"
 # Full content check (rclone cryptcheck re-reads every local file): Sundays, or FULL_CHECK=1.

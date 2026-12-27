@@ -1,0 +1,14 @@
+[Unit]
+Description=Monthly restore drill of the R2 data buckets from the off-site copy
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/bin/r2-restore-drill.py
+# The first run took 5 minutes; a hung one must still end and show as failed.
+TimeoutStartSec=2h
+Nice=10
+IOSchedulingClass=idle
+# Its own /tmp and /var/tmp, removed with the unit: no decrypted file stays after a timeout or a kill.
+PrivateTmp=yes

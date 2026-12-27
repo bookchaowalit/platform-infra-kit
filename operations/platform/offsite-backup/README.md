@@ -33,7 +33,8 @@ below to Google Drive every night at 06:00 Asia/Bangkok, encrypted with rclone
   `rclone about gdrive:`).
 - Also fails the run (so the failure mail goes out) when Drive is at least
   `OFFSITE_DRIVE_MAX_PCT` full (default 80: `drive:<n>%-full`) or the run took
-  longer than `OFFSITE_MAX_RUN_HOURS` (default 12: `slow:<n>min`). The data of
+  longer than `OFFSITE_MAX_RUN_HOURS` (default 16: `slow:<n>min`; the Sunday run with the full check took 704 and 735
+  minutes in December 2026). The data of
   such a run is still uploaded; the failure is the warning.
 - Google Drive deletes go to the Drive trash (emptied by Google after 30 days).
 

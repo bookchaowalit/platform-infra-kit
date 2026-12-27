@@ -1,0 +1,11 @@
+[Unit]
+Description=R2 restore drill: first Thursday of the month, 20:00 Asia/Bangkok
+
+[Timer]
+# After the nightly copies (03:30-06:00) and the off-site run, which can take until the evening on a Sunday.
+OnCalendar=Thu *-*-01..07 20:00:00 Asia/Bangkok
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target
