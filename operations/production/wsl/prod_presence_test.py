@@ -22,9 +22,8 @@ import prod_presence_map as whole
 import prod_updates
 import prod_works
 
-os.environ["PROD_UPDATES"] = (
-    "off"  # it reads the internet; its own tests are prod_updates_test.py
-)
+# it reads the internet; its own tests are prod_updates_test.py
+os.environ["PROD_UPDATES"] = "off"
 
 PAGE = b"""<html><head><title>Acme</title><meta name="description" content="Tools">
 <link rel="shortcut icon" href="/i.png"><meta property="og:image" content="/og.svg"></head></html>"""
@@ -39,11 +38,6 @@ class Presence(unittest.TestCase):
             (hub, "STATE", self.root / "state"),
             (hub, "ROOT", self.root / "art"),
             (pr, "REPOS", self.root / "repos"),
-            (
-                prod_updates,
-                "run",
-                mock.Mock(),
-            ),  # its own tests are prod_updates_test.py
         ):
             p = mock.patch.object(target, name, value)
             p.start()
