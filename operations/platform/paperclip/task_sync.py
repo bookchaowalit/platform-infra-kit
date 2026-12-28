@@ -7,7 +7,8 @@
 A card is found by the label empire-task=<number> that import_tasks.py gave it, never by its title. Only its status is
 changed, plus labels that say what it was copied from; title and text stay as they are. No agent is ever assigned, so
 nothing starts: Paperclip wakes agents only, and a card that an agent or another person holds, that has a parent, or
-that other cards wait for is left alone.
+that other cards wait for is left alone. So is one with steps of review or approval: Paperclip itself names the reviewer,
+and starts it, when such a card is changed.
 
 Paperclip's API cannot check a card and change it in one step. So each card is read again right before its change, and
 the answer is checked after it. If somebody assigned the card in between, the run stops and says so.
@@ -19,6 +20,11 @@ Each card also gets, as Paperclip's own work products, the task's pull request, 
 run, whether that run is still alive, and the chat in OpenBot (task_links.py), so that the board leads to the proof.
 
 The other way, the owner's commands in comments, is task_commands.py.
+
+The kind of work stands in the label empire-type, from the task's own tags, so that the board can be filtered by it. What a
+task waits for, what waits for it, why it is stuck, its pull request and its run stand in words in the card's document
+(task_facts.py).
+Nothing here writes a comment: a comment wakes the agent that took the card since it was read.
 
 The tasks it waits for stand in the label empire-waits-for. They are never Paperclip's own blockers: those can wake
 agents, and a card that has them is left alone here.
@@ -47,6 +53,7 @@ from urllib.parse import urlencode
 from urllib.request import HTTPSHandler, ProxyHandler, Request, build_opener
 from uuid import NAMESPACE_URL, uuid5
 
+import task_facts
 import task_links
 from import_tasks import COMPANY, priority
 from task_projection import (
@@ -54,6 +61,7 @@ from task_projection import (
     IMPORT_MARKER,
     tagged_private,
     STATUSES,
+    ProjectionError,
     canonical_uuid,
     iso,
 )
@@ -74,6 +82,11 @@ LIVE_OWNS = 900  # seconds: longer than one run here, so what it read before can
 TASKS_NAME = "EMPIRE_AUTOMATION_TOKEN_CLAUDE_TASK_READER"
 HELD = "empire-held"
 WAITS = "empire-waits-for"
+TYPE = "empire-type"
+ORDER = "empire-order"  # what became of the owner's order on a card made by hand: pending, error...
+REVIEWED = "review_in_paperclip"
+MAX_REFUSED = 20  # labels of a kind refused in one run: more of them would be no matter of single cards
+EXECUTION_FIELDS = ("executionPolicy", "executionState")
 WAITS_SHOWN = 12  # Paperclip takes 256 bytes in a label
 PAGE = 100
 MAX_CHANGES = 60  # more than this in one run looks like a fault, not a day's work
@@ -97,7 +110,10 @@ def paperclip(method, path, body=None, key=None, port=None):
             response = conn.getresponse()
             status = response.status
             answer = decode_response(response) if status < 300 else None
-        except (OSError, http.client.HTTPException, ValueError):
+        except (OSError, http.client.HTTPException, ValueError) as why:
+            if isinstance(why, ProjectionError) and method == "GET":
+                # more than decode_response reads: the same as when Paperclip has too much for one answer
+                raise SyncError("Paperclip answered 413 to GET") from None
             # after a lost answer to a write nobody knows if it was done: the next run reads and sees
             raise SyncError(f"Paperclip did not answer ({method})") from None
         finally:
@@ -221,8 +237,16 @@ def in_sight(card):
     )
 
 
+def reviewed(card):
+    """Has the card steps of review or approval, or a check set on it? A change of it, even of a label, can make Paperclip
+    name the agent of the next step and start it. A list always says null here: only a card read by itself tells."""
+    return any(field not in card or card[field] for field in EXECUTION_FIELDS)
+
+
 def free(card, me):
-    """Nobody but this sync holds the card. A field that is missing counts as held."""
+    """Nobody but this sync holds the card, and no review waits on it. A field that is missing counts as held."""
+    if reviewed(card):
+        return False
     for field in ASSIGNMENT_FIELDS:
         if field not in card:
             return False
@@ -231,6 +255,44 @@ def free(card, me):
         ):
             return False
     return True
+
+
+def may_label(card, task, me):
+    """Of a card read by itself: is it still this very task's, free, and from no newer answer?"""
+    return (
+        number_of(card) == task["number"]
+        and change_for(card, task, me, datetime.now(UTC))[1] is None
+        and free(card, me)
+        and version_of(card) <= task["version"]
+        and not (card.get("parentId") or card.get("blocks"))
+    )
+
+
+def projects_of(call):
+    rows = call("GET", f"/companies/{COMPANY}/projects")
+    return rows if isinstance(rows, list) else rows["projects"]
+
+
+def open_projects(rows):
+    """(a project that is not listed, or not as open, is private: see in_sight)"""
+    return {None} | {p["id"] for p in rows if p.get("visibility") == "open"}
+
+
+def open_cards(call):
+    """The ids of the cards that are open to all right now. The projects are read after the cards."""
+    cards = [card for card in all_cards(call) if open_itself(card)]
+    homes = any(card.get("projectId") for card in cards)
+    projects = open_projects(projects_of(call) if homes else [])
+    return {card["id"] for card in cards if card.get("projectId") in projects}
+
+
+def usable(card, me):
+    """False for a card that an agent works on inside Paperclip: its comments are for that agent, and wake it."""
+    return all(
+        field in card
+        and (card[field] is None or (field == "assigneeUserId" and card[field] == me))
+        for field in ASSIGNMENT_FIELDS
+    )
 
 
 def waits_of(item):
@@ -272,6 +334,8 @@ def change_for(card, task, me, now, waits=None):
             # only the label: the status is not sent, so a card moved meanwhile is not moved back
             return ({"kvLabels": relabel} if relabel and usable else None), None
         want = have  # somebody moved it by hand: only let go of it
+    if reviewed(card):
+        return None, REVIEWED
     if not free(card, me):
         return None, "held_in_paperclip"
     if card.get("parentId") or card.get("blocks"):
@@ -379,17 +443,19 @@ def sync(
     keep=None,
     agent_turn=None,
     drop=None,
+    facts_turn=None,
 ):
     counts, changed, skipped = Counter(), [], []
     by_number, titles = {}, set()
-    for card in all_cards(call):
+    cards = all_cards(call)
+    for card in cards:
         titles.add(card["title"])
         if (number := number_of(card)) is not None:
             by_number.setdefault(number, []).append(card)
     if not by_number:
         raise SyncError("no task cards found: wrong company or key")
     numbers = sorted(by_number)
-    tasks, waits = {}, {}
+    tasks, waits, items, kinds, answered = {}, {}, {}, {}, set()
     # whatever stops this run later, task_live.py writes nothing more on a card that must not have it
     drop = drop or (lambda numbers: None)
     drop({n for n, found in by_number.items() if len(found) > 1})
@@ -397,9 +463,13 @@ def sync(
     for start in range(0, len(numbers), 100):
         batch = numbers[start : start + 100]
         for item in lookup(batch)["items"]:
+            answered.add(item["number"])
             if item.get("outcome") == "found":
                 tasks[item["number"]] = item["task"]
                 waits[item["number"]] = waits_of(item)
+                items[item["number"]] = item
+                if not is_private(item["task"], exclude):
+                    kinds[item["number"]] = task_facts.kind_of(item["task"]["tags"])
         drop(
             {
                 n
@@ -415,7 +485,7 @@ def sync(
         counts[reason] += 1
         skipped.append({"task": number, "reason": reason})
 
-    plan = []
+    plan, kinds_due = [], []
     for number in numbers:
         if len(by_number[number]) > 1:
             skip(number, "two_cards")
@@ -435,10 +505,15 @@ def sync(
             )
         if reason:
             skip(number, reason)
-        elif change is None:
-            counts["right"] += 1
-        else:
+            continue
+        kind = kinds.get(number)
+        other = kind not in (None, (card.get("kvLabels") or {}).get(TYPE))
+        if kind_due := other and may_label(card, tasks[number], me):
+            kinds_due.append((number, card))
+        if change:
             plan.append((number, card))
+        elif not kind_due:
+            counts["right"] += 1
 
     # the import made one card for many copies of the same alert: a title that has a card gets no second one
     fresh = []
@@ -460,37 +535,34 @@ def sync(
             f"{len(plan) + len(fresh)} changes in one run (limit {limit}): look first, then --limit"
         )
 
+    def changes(number, card, to):
+        counts["updated" if apply else "to_update"] += 1
+        row = {"task": number, "card": card.get("identifier")}
+        changed.append({**row, "from": card["status"], "to": to})
+
     for number, card in plan:
-        task = tasks[number]
-        if apply:
-            card = call("GET", f"/issues/{card['id']}")
-            if number_of(card) != number:
-                skip(number, "card_not_ours")
-                continue
-        change, reason = change_for(card, task, me, datetime.now(UTC), waits[number])
+        # also for a look: only a card read by itself says that a review or an approval waits on it
+        card = call("GET", f"/issues/{card['id']}")
+        if number_of(card) != number:
+            skip(number, "card_not_ours")
+            continue
+        change, reason = change_for(
+            card, tasks[number], me, datetime.now(UTC), waits[number]
+        )
         if change is None:
-            skip(number, reason or "changed_meanwhile")
+            reason = reason or (REVIEWED if reviewed(card) else "changed_meanwhile")
+            skip(number, reason)
             continue
         if apply:
             check(call("PATCH", f"/issues/{card['id']}", change), change)
-        counts["updated" if apply else "to_update"] += 1
-        changed.append(
-            {
-                "task": number,
-                "card": card.get("identifier"),
-                "from": card["status"],
-                "to": change.get("status", card["status"]),
-            }
-        )
+        changes(number, card, change.get("status", card["status"]))
 
     homes = {
         old["id"]: old.get("projectId") for olds in by_number.values() for old in olds
     }
     project_rows, made_now = [], []
-    if fresh or (keep and any(homes.values())):
-        project_rows = call("GET", f"/companies/{COMPANY}/projects")
-        if not isinstance(project_rows, list):
-            project_rows = project_rows["projects"]
+    if fresh or ((keep or facts_turn) and any(homes.values())):
+        project_rows = projects_of(call)
     projects = {p["name"]: p["id"] for p in project_rows}
     for task in fresh:
         body = card_for(task, projects, me, datetime.now(UTC))
@@ -510,7 +582,7 @@ def sync(
                 "to": body["status"],
             }
         )
-    links = None
+    links, facts = None, None
     if pr is not None:
         # only cards that are this task's own: never a private task, never a card somebody works on in Paperclip
         left = {row["task"] for row in skipped}
@@ -523,27 +595,22 @@ def sync(
         def ours(task, card_id):
             """Read again right before its links: a card with the right status was not asked who holds it."""
             card = call("GET", f"/issues/{card_id}")
-            return (
-                number_of(card) == task["number"]
-                and change_for(card, task, me, datetime.now(UTC))[1] is None
-                and free(card, me)
-                and in_sight(card)
-                and version_of(card) <= task["version"]
-                and not (card.get("parentId") or card.get("blocks"))
-            )
+            return may_label(card, task, me) and in_sight(card)
 
         rows += made_now
+        projects_open = open_projects(project_rows)
+        shut = {c["id"] for c in cards if not open_itself(c)}
+        open_to_all = {
+            card
+            for _, card in rows
+            if card not in shut and homes.get(card) in projects_open
+        }
         if keep:  # the cards task_live.py may write to until the next run
-            # (a project that is not listed, or not as open, is private: see in_sight)
-            open_to_all = {None} | {
-                p["id"] for p in project_rows if p.get("visibility") == "open"
-            }
             late = {
                 task["number"]
                 for task, card in rows
                 for old in by_number.get(task["number"], ())
                 if not (free(old, me) and version_of(old) <= task["version"])
-                or not open_itself(old)
                 or old.get("parentId")
                 or old.get("blocks")
             }
@@ -559,13 +626,13 @@ def sync(
                     # without the records nobody knows which repository a task is about
                     if runs is not None
                     and task["number"] not in late
-                    and homes.get(card) in open_to_all
+                    and card in open_to_all
                     and not task_links.stays_out(
                         task, by_task.get(task["number"], []), exclude
                     )
                 }
             )
-        turn = int(datetime.now(UTC).timestamp() // 600)
+        turn, states = int(datetime.now(UTC).timestamp() // 600), {}
         links = task_links.sync_links(
             call,
             rows,
@@ -578,7 +645,65 @@ def sync(
             limit,
             openbot,
             agent_turn,
+            states,
         )
+        if facts_turn:
+            told = [
+                (task, card)
+                for task, card in rows
+                if task["number"] in items
+                and card in open_to_all
+                # without the records nobody knows which repository a task is about: the documents stay as they are
+                and runs is not None
+                and not task_links.stays_out(
+                    task, by_task.get(task["number"], []), exclude
+                )
+            ]
+            whole = answered >= set(numbers)
+            try:
+                # a card may have been closed to others since the start: the links before this take minutes
+                still = open_cards(call) if told else set()
+                told = [(task, card) for task, card in told if card in still]
+                facts = task_facts.write(
+                    call,
+                    COMPANY,
+                    facts_of(told, items, whole, by_task, states, openbot),
+                    apply,
+                    ours,
+                    facts_turn,
+                    SyncError,
+                    turn,
+                )
+            except SyncError as why:
+                facts = {"problem": f"which cards are open to all: {why}"}
+
+    # last, never with another change and never in the way of the rest: the kind alone. Open tasks first, what is too much
+    # for one run in the next
+    kinds_due.sort(key=lambda row: tasks[row[0]]["status"] not in OPEN)
+    room, types = limit - len(plan) - len(fresh), {"problem": ""}
+    told_of, refused = {row["task"] for row in changed}, 0
+    for at, (number, card) in enumerate(kinds_due):
+        if room <= 0 or refused >= MAX_REFUSED:
+            counts["type_later"] = len(kinds_due) - at
+            break
+        try:
+            card = call("GET", f"/issues/{card['id']}")
+            if not may_label(card, tasks[number], me):
+                counts["type_left"] += 1
+                continue
+            change = {"kvLabels": {TYPE: kinds[number]}}
+            if apply:
+                check(call("PATCH", f"/issues/{card['id']}", change), change)
+        except SyncError as why:
+            if task_facts.THIS_CARD.search(str(why)):
+                counts["type_left"] += 1  # its own trouble: the others go on
+                refused += 1
+                continue
+            types["problem"] = f"the kind of work on the cards: {why}"
+            break
+        room -= 1
+        if number not in told_of:
+            changes(number, card, card["status"])
 
     return {
         "at": iso(datetime.now(UTC).replace(microsecond=0)),
@@ -588,7 +713,37 @@ def sync(
         "changed": changed,
         "skipped": skipped,
         **({"links": links} if links is not None else {}),
+        **({"facts": facts} if facts is not None else {}),
+        **({"types": types} if types["problem"] else {}),
     }
+
+
+def facts_of(rows, items, whole, by_task, states, openbot):
+    """(task, card id, what its card says of it) of these cards, which are open to all: only these tasks are named to others.
+    `whole`: was every task that has a card asked about?"""
+    shown, waiting = {task["number"]: task for task, _ in rows}, {}
+    for number, item in items.items():
+        for other in item.get("blocked_by") or ():
+            waiting.setdefault(other, set()).add(number)
+    whole = whole and all(waits_of(item) is not None for item in items.values())
+    out, now = [], time.time()
+    for task, card in rows:
+        number = task["number"]
+        item = items[number]
+        text = task_facts.text_of(
+            task,
+            None if waits_of(item) is None else set(item["blocked_by"]),
+            item.get("dependencies_truncated") is True,
+            waiting.get(number, set()),
+            whole,
+            shown,
+            by_task.get(number, []),
+            states.get(number),
+            openbot,
+            now,
+        )
+        out.append((task, card, text))
+    return out
 
 
 def words_mark():
@@ -669,6 +824,13 @@ def maybe_written(error):
 
 
 @contextlib.contextmanager
+def facts_turn():
+    """One writer at a time for the card's document; False when the words that stay out have changed."""
+    with card_lock():
+        yield same_settings()
+
+
+@contextlib.contextmanager
 def agent_turn(number, card, began=0):
     """One writer at a time for the "agent" product. `live` when task_live.py wrote this very card's a moment ago, or when it
     is about a newer run than the one that `began` then (the Mac's report is away for now)."""
@@ -727,6 +889,12 @@ def login():
     print("approved; saved in", STATE / "new-key")
 
 
+def problems_of(result):
+    """What went wrong beside the cards' status: the run went on, and says so at its end."""
+    parts = [result.get(name) or {} for name in ("links", "facts", "types")]
+    return [part["problem"] for part in parts if part.get("problem")]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--apply", action="store_true")
@@ -769,13 +937,14 @@ def main():
             keep_cards if args.apply else None,
             agent_turn,
             drop_cards if args.apply else None,
+            facts_turn,
         )
         print(json.dumps(result, ensure_ascii=False))
         if args.apply:
             with owner_file(STATE / "last.json") as out:
                 json.dump(result, out, ensure_ascii=False)
-        if result["links"]["problem"]:
-            raise SyncError(result["links"]["problem"])
+        if problems := problems_of(result):
+            raise SyncError("; ".join(problems))
 
 
 if __name__ == "__main__":

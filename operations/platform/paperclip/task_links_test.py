@@ -339,6 +339,7 @@ class LinksTest(unittest.TestCase):
         self.assertEqual((go(CHAT)["written"], go(CHAT)["written"]), (1, 0))
         (got,) = self.board.products.values()
         self.assertEqual((got["card"], got["url"]), ("c1", CHAT))
+        self.assertIn("ไม่ได้เปิดตรงไปที่งานนี้", got["title"])
 
     def test_the_session_and_the_chat_have_the_same_type_and_stay_apart(self):
         rows = [({"number": 1}, "c1")]

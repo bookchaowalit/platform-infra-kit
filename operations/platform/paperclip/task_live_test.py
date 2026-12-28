@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import task_facts
 import task_links
 import task_live as t
 import task_sync
@@ -60,6 +61,7 @@ class Board:
             "id": "c1",
             "kvLabels": {"empire-task": "1", "empire-task-uuid": "u1"},
             **dict.fromkeys(ASSIGNMENT_FIELDS),
+            **dict.fromkeys(("executionPolicy", "executionState")),
             **card,
         }
 
@@ -189,6 +191,7 @@ class LiveTest(unittest.TestCase):
             Board(kvLabels={**mine, "empire-version": "x"}),
             Board(parentId="p"),
             Board(**agent),
+            Board(executionPolicy={"stages": [{"type": "review"}]}),
         ):
             t.SEEN.unlink(missing_ok=True)
             self.cards({"1": ["c1", "u1", 5]}, at=self.now)
@@ -198,11 +201,63 @@ class LiveTest(unittest.TestCase):
             self.wait(*([[run()]] * 100))  # and looks for the card again later
             self.assertGreaterEqual(self.now - began, t.AGAIN - 2 * t.QUIET)
 
+    def test_a_card_that_paperclip_refuses_does_not_stop_the_others(self):
+        rows = [run(), run(task_number=2, run_id="wsl-2")]
+        for code in (400, 413, 422):
+            for where in ("documents", "work-products"):
+                with self.subTest(code=code, where=where):
+                    t.SEEN.unlink(missing_ok=True)
+                    self.cards(
+                        {"1": ["c1", "u1", 5], "2": ["c2", "u2", 5]}, at=self.now
+                    )
+                    labels = {"empire-task": "2", "empire-task-uuid": "u2"}
+                    bad, good = Board(), Board(id="c2", kvLabels=labels)
+
+                    def call(
+                        method,
+                        path,
+                        body=None,
+                        bad=bad,
+                        good=good,
+                        code=code,
+                        where=where,
+                    ):
+                        if "/c1" not in path:
+                            return good(method, path, body)
+                        if method != "GET" and where in path:
+                            raise SyncError(f"Paperclip answered {code} to {method}")
+                        return bad(method, path, body)
+
+                    self.go(call, rows)
+                    self.assertTrue(good.doc and good.products)
+
     def test_a_document_of_somebody_else_is_not_written_over(self):
         board = Board()
         board.doc = {"key": t.DOCUMENT, "title": "notes", "latestRevisionId": "1"}
         self.go(board, [run()])
         self.assertEqual(board.writes, [])
+
+    def test_the_facts_of_the_sync_stay_and_an_old_document_goes_on(self):
+        for title, body, facts in (
+            (t.TITLE, task_facts.join("- PR: ยังไม่มี PR", ""), "- PR: ยังไม่มี PR"),
+            (t.TITLE, "**ขั้นเก่า**\n", ""),
+        ):
+            t.SEEN.unlink(missing_ok=True)
+            board = Board()
+            board.doc = {"title": title, "body": body, "latestRevisionId": "1"}
+            self.go(board, [over()])
+            got = task_facts.split(board.doc)
+            self.assertEqual(got, (facts, t.text_of([over()]).strip()))
+            # an older version of this job writes to a document with this title only
+            self.assertEqual(board.doc["title"], "ความคืบหน้าของ AI (สด)")
+
+    def test_a_document_without_its_text_is_not_written_over(self):
+        for more in ({"latestRevisionId": "1"}, {"body": "x"}):
+            t.SEEN.unlink(missing_ok=True)
+            board = Board()
+            board.doc = {"title": t.TITLE, **more}
+            self.go(board, [over()])
+            self.assertEqual([p for _, p in board.writes if "documents" in p], [])
 
     def test_words_that_stay_out_and_cards_the_sync_did_not_name(self):
         board = Board()

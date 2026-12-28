@@ -248,7 +248,9 @@ def openbot_of(task, runs, url):
     )
     if not url or not (runs or given):
         return None
-    return {"title": "Ask in OpenBot (Chief of Staff)", "url": url, "status": "active"}
+    # (it must not promise the task itself: the link opens the chat)
+    title = "เปิดแชตใน OpenBot (ไม่ได้เปิดตรงไปที่งานนี้)"
+    return {"title": title, "url": url, "status": "active"}
 
 
 def pr_url(task, runs):
@@ -271,9 +273,11 @@ def sync_links(
     limit=MAX_WRITES,
     openbot=None,
     agent_turn=None,
+    states=None,
 ):
     """`rows`: (task, card id). Writes only what differs, so a second run right after writes nothing.
     `agent_turn`: a lock for the "agent" product of a task, which says whether task_live.py is writing it.
+    `states`: gets, by task number, the state of its pull request; "unread" when GitHub gave no answer, "later" when not asked.
     `ours`: may this card be written now? `turn`: each run starts at another card, so that no pull request waits for ever."""
     out = {"right": 0, "written": 0, "later": 0, "unread": 0, "left": 0, "problem": ""}
     if runs is None:
@@ -286,6 +290,7 @@ def sync_links(
             out["problem"] or "PAPERCLIP_SYNC_OPENBOT_URL is no OpenBot chat link"
         )
     by_task, asked, spent = runs_by_task(runs), 0, 0.0
+    states = {} if states is None else states
     rows = [
         (task, card)
         for task, card in rows
@@ -322,13 +327,17 @@ def sync_links(
             # a merged one is not asked about again, once its card has the end of its checks
             if done and " · commit " in title and RUNNING not in title:
                 now = {"status": old["status"]}
+                states[task["number"]] = old["status"]
             else:
                 if asked >= MAX_ASKED or spent >= MAX_SECONDS:
                     out["later"] += 1
+                    known = old.get("status") if old.get("url") == url else None
+                    states[task["number"]] = known or "later"
                 else:
                     asked, began = asked + 1, time.monotonic()
                     if (now := pr(url)) is None:  # what is on the card stays
                         out["unread"] += 1
+                    states[task["number"]] = now["status"] if now else "unread"
                     spent += time.monotonic() - began
             if now:
                 repo, number = PR.fullmatch(url).groups()
