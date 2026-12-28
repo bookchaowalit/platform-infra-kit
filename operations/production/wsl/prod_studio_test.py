@@ -215,8 +215,41 @@ class Access(Base):
                 }
             ),
         )
+        self.assertIn("ยังอ่านทะเบียน", self.req("/presence?v=updates")[1])
+        import prod_updates as pu
+
+        kb = pathlib.Path(self.tmp.name, "kb")
+        for name, text in (
+            (
+                pu.REGISTRY,
+                "| Platform / service | Group | Record |\n|---|---|---|\n| <script>P</script> | x | UNKNOWN |\n",
+            ),
+            (
+                pu.SOURCES,
+                "| No. | a |\n|---|---|\n| 1 | Q | fees | searched, none | - | - | - |\n",
+            ),
+        ):
+            (kb / name).parent.mkdir(parents=True, exist_ok=True)
+            (kb / name).write_text(text)
+        pu.KNOWLEDGE = kb
+        pu.hub.save_projects(
+            {
+                "notices": [
+                    {
+                        "at": "2027-01-01",
+                        "platform": "Q",
+                        "kind": "fees",
+                        "text": "<script>n</script>",
+                        "url": "https://q.test/",
+                        "told": True,
+                    }
+                ]
+            },
+            pu.path(),
+        )
         for p, words in (
             ("/presence", "ความครบของโปรไฟล์"),
+            ("/presence?v=updates", "https://q.test/"),
             ("/presence?p=nobody", "ความครบของโปรไฟล์"),
             ("/presence?brand=nobody", "ความครบของโปรไฟล์"),
             ("/presence?p=acme-in", "ภาพปก"),

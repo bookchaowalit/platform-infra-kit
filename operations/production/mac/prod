@@ -79,6 +79,7 @@
 #   prod presence metrics|gaps|opps        the numbers; the work to do and its tasks; places not used yet
 #   prod presence map|graph <brand>        all of one brand; what should link to what, and whether it does
 #   prod presence links|sync|watch         dead links; new sites from the registry; the morning round
+#   prod presence updates                  what the platforms announce: changes, terms, fees, end of service
 #   prod presence purpose <profile> <what for>  personal, artistic, academic, professional or commercial
 #   prod presence disciplines              the fields you make things in: places for each and works in it
 #   prod presence discipline <profile> <field,..>  what an account shows

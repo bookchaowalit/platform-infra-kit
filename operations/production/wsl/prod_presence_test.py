@@ -19,7 +19,11 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import prod_hub as hub
 import prod_presence as pr
 import prod_presence_map as whole
+import prod_updates
 import prod_works
+
+# it reads the internet; its own tests are prod_updates_test.py
+os.environ["PROD_UPDATES"] = "off"
 
 PAGE = b"""<html><head><title>Acme</title><meta name="description" content="Tools">
 <link rel="shortcut icon" href="/i.png"><meta property="og:image" content="/og.svg"></head></html>"""
@@ -310,7 +314,9 @@ class Presence(unittest.TestCase):
         for left, wanted in ((9, None), (0, "text/html")):
             answer = mock.MagicMock(length=left)
             answer.__enter__.return_value = answer
-            answer.read.return_value = b"<html>"
+            answer.read1.side_effect = lambda n, left=[b"<html>"]: (
+                left.pop() if left else b""
+            )
             answer.headers.get_content_type.return_value = "text/html"
             with mock.patch.object(pr.urllib.request, "build_opener") as opener:
                 opener.return_value.open.return_value = answer
@@ -1513,6 +1519,12 @@ class Whole(unittest.TestCase):
             pr.mark("shop", ["pricing=missing"])
             self.assertEqual([g["key"] for g in whole.watch()], ["shop:pricing"])
             self.assertEqual(whole.watch(), [])
+            with (
+                mock.patch.object(prod_updates, "run") as run,
+                mock.patch.dict(os.environ, {"PROD_UPDATES": ""}),
+            ):
+                whole.watch()
+            run.assert_called_once_with()
         self.assertEqual(len(whole.history().read_text().splitlines()), 1)
 
 

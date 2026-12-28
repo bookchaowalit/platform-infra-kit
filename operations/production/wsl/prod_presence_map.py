@@ -16,7 +16,8 @@ Commands of `prod-ai presence` (prod_presence.py):
   opps [--json] | opp <id> state=.. [note=..]            places we do not use yet, best first
   gaps [--json] | task <group> <number>                  work to do, by group, and the task of each group
   metrics [--json]            completeness, connectivity, ownership, opportunity and task coverage
-  watch                       sync, check, links, gaps; tells the phone only what is new
+  updates [run|matrix] [--json]   what the platforms announce, from their own pages (prod_updates.py)
+  watch                       sync, check, links, gaps, updates; tells the phone only what is new
 
 An account is never called ours because a name matches: status says verified (signed in, our own domain,
 or links both ways), claimed (only our side says so) or unverified. A link that a site refuses to show
@@ -1329,6 +1330,10 @@ def watch():
         now = load()
         now["watch"] = sorted({g["key"] for g in todo} - late)
         pr.save(now)
+    if os.environ.get("PROD_UPDATES") != "off":
+        import prod_updates
+
+        prod_updates.run()  # last: when it fails, the unit fails, and all the rest is saved
     return fresh
 
 
@@ -1378,6 +1383,7 @@ COMMANDS = {
     "gaps": 0,
     "task": 2,
     "metrics": 0,
+    "updates": 0,
     "watch": 0,
 }
 
@@ -1473,5 +1479,9 @@ def run(cmd, rest, as_json=False, dry=False, everything=False):
     elif cmd == "metrics":
         m = metrics(load())
         dump(m) if as_json else print_metrics(m)
+    elif cmd == "updates":
+        import prod_updates
+
+        prod_updates.command(rest, as_json, dry)
     elif cmd == "watch":
         watch()

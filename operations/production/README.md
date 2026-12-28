@@ -4070,6 +4070,7 @@ prod presence map acme                   # all of one brand
 prod presence opps                       # places not used yet, best first; opp <id> state=approval|planned|using|later|rejected
 prod presence gaps                       # work to do in groups; task <group> <number> ties a group to its task
 prod presence metrics                    # completeness, connectivity, ownership, opportunities, tasks
+prod presence updates                    # what the platforms announce; run [--dry-run] reads what is due, matrix is a table
 prod presence watch                      # what prod-presence.timer runs every morning
 ```
 
@@ -4093,6 +4094,14 @@ prod presence watch                      # what prod-presence.timer runs every m
 - `prod-presence.timer` reads everything again each morning, keeps one line of numbers a day in
   `presence-history.jsonl`, and tells the phone only about gaps that were not there the day before.
   Changes are in `prod audit --kind presence`.
+
+- `updates` reads the official status, changelog, terms, fees, end-of-service and eligibility pages of every
+  platform in the account registry, each at its own interval (at most 90 pages a day, 3 of one host, 5 seconds
+  apart). A page whose terms or `robots.txt` refuse a program is "by hand" and never opened; a platform counts as
+  working only after a page of it was read. The first look is the starting point; later only a new sentence about
+  an end, a price or new terms goes to the phone, once, by the same `prod-notify`. A page that fails waits longer
+  each time. The registry and the list of pages are private documents, read from the copy of the knowledge store
+  (`SOLO_KNOWLEDGE_ROOT`); the state is `platform-updates.json`. Off: `PROD_UPDATES=off`.
 
 The records are in `~/.local/state/prod/presence.json` on WSL, not in this public repository.
 `prod studio` shows them on its page "โปรไฟล์" (read only): the numbers, each brand's map, the accounts by
