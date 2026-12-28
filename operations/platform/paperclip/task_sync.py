@@ -90,6 +90,7 @@ HINT_AFTER = timedelta(
 )  # an order that is already there is carried out first
 HINT_UNTIL = timedelta(days=2)  # older cards were left as they are on purpose
 MAX_HINTS = 5
+MAX_HINT_READS = 20
 WAITS_SHOWN = 12  # Paperclip takes 256 bytes in a label
 PAGE = 100
 MAX_CHANGES = 60  # more than this in one run looks like a fault, not a day's work
@@ -280,20 +281,28 @@ def needs_hint(card, me, now):
 
 
 def give_hints(call, cards, me, now, apply):
-    """How many cards got the hint. Its request id is made from the card's, so Paperclip keeps one also after a lost answer."""
-    given = 0
-    for card in [c for c in cards if needs_hint(c, me, now)][:MAX_HINTS]:
-        if apply:
-            card = call("GET", f"/issues/{card['id']}")
-            # (a comment on a card that an agent took meanwhile would wake it)
-            if not (needs_hint(card, me, now) and in_sight(card)):
-                continue
-            once = str(uuid5(NAMESPACE_URL, f"empire-hint:{card['id']}"))
-            hint = {"body": HINT, "clientRequestId": once}
-            call("POST", f"/issues/{card['id']}/comments", hint)
-            call("PATCH", f"/issues/{card['id']}", {"kvLabels": {ORDER: "hint"}})
-        given += 1
-    return given
+    """{given, problem}. The request id of the hint is made from the card's, so Paperclip keeps one also after a lost answer."""
+    out = {"given": 0, "problem": ""}
+    for card in [c for c in cards if needs_hint(c, me, now)][:MAX_HINT_READS]:
+        if out["given"] >= MAX_HINTS:
+            break
+        try:
+            if apply:
+                card = call("GET", f"/issues/{card['id']}")
+                # (a comment on a card that an agent took meanwhile would wake it)
+                if not (needs_hint(card, me, now) and in_sight(card)):
+                    continue
+                once = str(uuid5(NAMESPACE_URL, f"empire-hint:{card['id']}"))
+                hint = {"body": HINT, "clientRequestId": once}
+                call("POST", f"/issues/{card['id']}/comments", hint)
+                label = {"kvLabels": {ORDER: "hint"}}
+                call("PATCH", f"/issues/{card['id']}", label)
+            out["given"] += 1
+        except SyncError as why:
+            out["problem"] = f"the hint on a card made by hand: {why}"
+            if not task_facts.THIS_CARD.search(str(why)):
+                break
+    return out
 
 
 def waits_of(item):
@@ -457,7 +466,7 @@ def sync(
     if not by_number:
         raise SyncError("no task cards found: wrong company or key")
     numbers = sorted(by_number)
-    tasks, waits, items, kinds = {}, {}, {}, {}
+    tasks, waits, items, kinds, answered = {}, {}, {}, {}, set()
     # whatever stops this run later, task_live.py writes nothing more on a card that must not have it
     drop = drop or (lambda numbers: None)
     drop({n for n, found in by_number.items() if len(found) > 1})
@@ -465,6 +474,7 @@ def sync(
     for start in range(0, len(numbers), 100):
         batch = numbers[start : start + 100]
         for item in lookup(batch)["items"]:
+            answered.add(item["number"])
             if item.get("outcome") == "found":
                 tasks[item["number"]] = item["task"]
                 waits[item["number"]] = waits_of(item)
@@ -537,43 +547,39 @@ def sync(
         raise SyncError(
             f"{len(plan) + len(fresh)} changes in one run (limit {limit}): look first, then --limit"
         )
-    # the kind alone is no sign of a fault, also not on every card at once: open tasks first, the rest in the next runs
-    types_only.sort(key=lambda row: tasks[row[0]]["status"] not in OPEN)
-    room = limit - len(plan) - len(fresh)
-    plan += types_only[:room]
-    if types_only[room:]:
-        counts["type_later"] = len(types_only[room:])
 
-    for number, card in plan:
-        task = tasks[number]
-        if apply:
-            card = call("GET", f"/issues/{card['id']}")
-            if number_of(card) != number:
-                skip(number, "card_not_ours")
+    def carry_out(plan):
+        for number, card in plan:
+            task = tasks[number]
+            if apply:
+                card = call("GET", f"/issues/{card['id']}")
+                if number_of(card) != number:
+                    skip(number, "card_not_ours")
+                    continue
+            change, reason = change_for(
+                card, task, me, datetime.now(UTC), waits[number], kinds.get(number)
+            )
+            if change is None:
+                skip(number, reason or "changed_meanwhile")
                 continue
-        change, reason = change_for(
-            card, task, me, datetime.now(UTC), waits[number], kinds.get(number)
-        )
-        if change is None:
-            skip(number, reason or "changed_meanwhile")
-            continue
-        if apply:
-            check(call("PATCH", f"/issues/{card['id']}", change), change)
-        counts["updated" if apply else "to_update"] += 1
-        changed.append(
-            {
-                "task": number,
-                "card": card.get("identifier"),
-                "from": card["status"],
-                "to": change.get("status", card["status"]),
-            }
-        )
+            if apply:
+                check(call("PATCH", f"/issues/{card['id']}", change), change)
+            counts["updated" if apply else "to_update"] += 1
+            changed.append(
+                {
+                    "task": number,
+                    "card": card.get("identifier"),
+                    "from": card["status"],
+                    "to": change.get("status", card["status"]),
+                }
+            )
 
+    carry_out(plan)
     homes = {
         old["id"]: old.get("projectId") for olds in by_number.values() for old in olds
     }
     project_rows, made_now = [], []
-    if fresh or (keep and any(homes.values())):
+    if fresh or ((keep or facts_turn) and any(homes.values())):
         project_rows = call("GET", f"/companies/{COMPANY}/projects")
         if not isinstance(project_rows, list):
             project_rows = project_rows["projects"]
@@ -619,17 +625,22 @@ def sync(
             )
 
         rows += made_now
+        # (a project that is not listed, or not as open, is private: see in_sight)
+        projects_open = {None} | {
+            p["id"] for p in project_rows if p.get("visibility") == "open"
+        }
+        shut = {c["id"] for c in cards if not open_itself(c)}
+        open_to_all = {
+            card
+            for _, card in rows
+            if card not in shut and homes.get(card) in projects_open
+        }
         if keep:  # the cards task_live.py may write to until the next run
-            # (a project that is not listed, or not as open, is private: see in_sight)
-            open_to_all = {None} | {
-                p["id"] for p in project_rows if p.get("visibility") == "open"
-            }
             late = {
                 task["number"]
                 for task, card in rows
                 for old in by_number.get(task["number"], ())
                 if not (free(old, me) and version_of(old) <= task["version"])
-                or not open_itself(old)
                 or old.get("parentId")
                 or old.get("blocks")
             }
@@ -645,7 +656,7 @@ def sync(
                     # without the records nobody knows which repository a task is about
                     if runs is not None
                     and task["number"] not in late
-                    and homes.get(card) in open_to_all
+                    and card in open_to_all
                     and not task_links.stays_out(
                         task, by_task.get(task["number"], []), exclude
                     )
@@ -667,17 +678,39 @@ def sync(
             states,
         )
         if facts_turn:
-            told = [(task, card) for task, card in rows if task["number"] in items]
+            told = [
+                (task, card)
+                for task, card in rows
+                if task["number"] in items
+                and card in open_to_all
+                # without the records nobody knows which repository a task is about: the documents stay as they are
+                and runs is not None
+                and not task_links.stays_out(
+                    task, by_task.get(task["number"], []), exclude
+                )
+            ]
+            whole = answered >= set(numbers)
             facts = task_facts.write(
                 call,
                 COMPANY,
-                facts_of(told, items, by_task, runs, states, openbot, exclude),
+                facts_of(told, items, whole, by_task, states, openbot, exclude),
                 apply,
                 ours,
                 facts_turn,
                 SyncError,
+                turn,
             )
     hints = give_hints(call, cards, me, datetime.now(UTC), apply)
+
+    # last, and never in the way of the rest: the kind alone. Open tasks first, what is too much for one run in the next
+    types_only.sort(key=lambda row: tasks[row[0]]["status"] not in OPEN)
+    room, types = limit - len(plan) - len(fresh), {"problem": ""}
+    if types_only[room:]:
+        counts["type_later"] = len(types_only[room:])
+    try:
+        carry_out(types_only[:room])
+    except SyncError as why:
+        types["problem"] = f"the kind of work on the cards: {why}"
 
     return {
         "at": iso(datetime.now(UTC).replace(microsecond=0)),
@@ -688,37 +721,31 @@ def sync(
         "skipped": skipped,
         **({"links": links} if links is not None else {}),
         **({"facts": facts} if facts is not None else {}),
-        **({"hints": hints} if hints else {}),
+        **({"hints": hints} if any(hints.values()) else {}),
+        **({"types": types} if types["problem"] else {}),
     }
 
 
-def facts_of(rows, items, by_task, runs, states, openbot, exclude):
-    """(task, card id, what its card says of it) of these cards. Only a task that is on the board itself is named to others."""
-    shown = {
-        task["number"]: task
-        for task, _ in rows
-        if not task_links.stays_out(task, by_task.get(task["number"], []), exclude)
-    }
-    waiting = {}
+def facts_of(rows, items, whole, by_task, states, openbot, exclude):
+    """(task, card id, what its card says of it) of these cards, which are open to all: only these tasks are named to others.
+    `whole`: was every task that has a card asked about?"""
+    shown, waiting = {task["number"]: task for task, _ in rows}, {}
     for number, item in items.items():
         for other in item.get("blocked_by") or ():
             waiting.setdefault(other, set()).add(number)
-    whole = all(waits_of(item) is not None for item in items.values())
+    whole = whole and all(waits_of(item) is not None for item in items.values())
     out, now = [], time.time()
     for task, card in rows:
         number = task["number"]
-        if number not in shown:
-            continue
         item = items[number]
-        known = None if waits_of(item) is None else set(item["blocked_by"])
         text = task_facts.text_of(
             task,
-            known,
+            None if waits_of(item) is None else set(item["blocked_by"]),
             item.get("dependencies_truncated") is True,
             waiting.get(number, set()),
             whole,
             shown,
-            None if runs is None else by_task.get(number, []),
+            by_task.get(number, []),
             states.get(number),
             openbot,
             exclude,
@@ -871,6 +898,12 @@ def login():
     print("approved; saved in", STATE / "new-key")
 
 
+def problems_of(result):
+    """What went wrong beside the cards' status: the run went on, and says so at its end."""
+    parts = [result.get(name) or {} for name in ("links", "facts", "hints", "types")]
+    return [part["problem"] for part in parts if part.get("problem")]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--apply", action="store_true")
@@ -919,10 +952,8 @@ def main():
         if args.apply:
             with owner_file(STATE / "last.json") as out:
                 json.dump(result, out, ensure_ascii=False)
-        if result["links"]["problem"]:
-            raise SyncError(result["links"]["problem"])
-        if result["facts"]["problem"]:
-            raise SyncError(result["facts"]["problem"])
+        if problems := problems_of(result):
+            raise SyncError("; ".join(problems))
 
 
 if __name__ == "__main__":

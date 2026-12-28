@@ -207,8 +207,8 @@ class LiveTest(unittest.TestCase):
 
     def test_the_facts_of_the_sync_stay_and_an_old_document_goes_on(self):
         for title, body, facts in (
-            (t.TITLE, "- PR: ยังไม่มี PR\n", "- PR: ยังไม่มี PR"),
-            (task_facts.TITLES[1], "**ขั้นเก่า**\n", ""),
+            (t.TITLE, task_facts.join("- PR: ยังไม่มี PR", ""), "- PR: ยังไม่มี PR"),
+            (t.TITLE, "**ขั้นเก่า**\n", ""),
         ):
             t.SEEN.unlink(missing_ok=True)
             board = Board()
@@ -216,7 +216,16 @@ class LiveTest(unittest.TestCase):
             self.go(board, [over()])
             got = task_facts.split(board.doc)
             self.assertEqual(got, (facts, t.text_of([over()]).strip()))
-            self.assertEqual(board.doc["title"], t.TITLE)
+            # an older version of this job writes to a document with this title only
+            self.assertEqual(board.doc["title"], "ความคืบหน้าของ AI (สด)")
+
+    def test_a_document_without_its_text_is_not_written_over(self):
+        for more in ({"latestRevisionId": "1"}, {"body": "x"}):
+            t.SEEN.unlink(missing_ok=True)
+            board = Board()
+            board.doc = {"title": t.TITLE, **more}
+            self.go(board, [over()])
+            self.assertEqual([p for _, p in board.writes if "documents" in p], [])
 
     def test_words_that_stay_out_and_cards_the_sync_did_not_name(self):
         board = Board()

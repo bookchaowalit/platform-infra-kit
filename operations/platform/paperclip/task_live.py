@@ -28,7 +28,7 @@ import time
 
 import task_facts
 import task_links
-from task_facts import DOCUMENT, TITLE, TITLES
+from task_facts import DOCUMENT, TITLE
 from task_projection import IMPORT_MARKER
 from task_sync import (
     CARDS,
@@ -271,7 +271,7 @@ def write_steps(call, card_id, text, allowed, sending=lambda: True):
             raise
         old = None  # not made yet; `allowed` finds out whether the card is there
     if old:
-        if old.get("title") not in TITLES:
+        if not task_facts.readable(old):
             return False
         if task_facts.split(old)[1] == text.strip():
             return True

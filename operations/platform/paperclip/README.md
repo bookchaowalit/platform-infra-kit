@@ -135,17 +135,23 @@ reason the sync never names an agent; the only holder it sets is the owner, on c
 
 The label `empire-type` is the kind of work, to filter the board by (`kvLabel=empire-type=research` in the API): the tag
 `work:<kind>` of the task, else `code` when it has a `repo:` tag, else `none`. The title is never used to guess. After the
-first install the labels come over a few runs, open tasks first (`type_later` in the output counts the rest).
+first install the labels come over a few runs, open tasks first (`type_later` in the output counts the rest). They are
+written last, and a failure there, in the facts or in a hint does not stop the rest; the run then ends with that message.
 
-The card's document "ข้อมูลงาน (อ่านอย่างเดียว)" (key `empire-progress`, `task_facts.py`) says in words: the task's number
+The card's document "ความคืบหน้าของ AI (สด)" (key `empire-progress`) has two parts, each under its own heading. The first,
+"ข้อมูลงาน (อ่านอย่างเดียว)" (`task_facts.py`), says in words: the task's number
 in the Tasks API, status and kind; what it waits for and what waits for it, with title and status; why it is stuck; the pull
 request; the newest run; the OpenBot chat; when the task last changed and when this was written. The steps of a running AI
-(next part) are the second half of the same document; each writer keeps the other's half.
+(next chapter) are the second part; each writer keeps the other's. The document keeps the title it had before the facts
+came, because an older `task_live.py` writes to that title only: after a rollback the live steps go on.
 
 - "None" and "could not be read" are different words. What waits for a task is known for tasks that have a card here only.
-- Another task is named only when it has a card that may be shown; of any other only the number stands there.
+- Another task is named only when its card is open to all: not private or hidden, nor in a project that is not open. Of any
+  other only the number stands there.
+- When the run records cannot be read, nobody knows which repository a task is about: the documents stay as they are.
 - Why it is stuck: the owner's own reason from `สั่ง: ติด <reason>`, or that it waits for tasks or for the owner's decision.
-  What an agent wrote in the notes is not copied; the card then says to look there.
+  What an agent wrote in the notes is not copied, and the owner's reason is not shown when a newer dated note follows it;
+  the card then says to look in the notes.
 - It is written only when something changed, at most 60 cards in a run. A new card has it from the next run on, a task that
   was finished before gets none, and a card held in Paperclip is left alone.
 
