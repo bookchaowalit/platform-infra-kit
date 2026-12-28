@@ -366,6 +366,11 @@ def create(call, tasks, card, comment, exclude, now):
         ORDER: None,  # empire-task shows that it is linked
     }
     body = {"kvLabels": labels, "status": "backlog", "assigneeUserId": None}
+    # read again: the Tasks API took its time. The task stays under the card's id, so a later order links it
+    if reviewed(call("GET", f"/issues/{card['id']}")):
+        raise Refused(
+            f"สร้างงาน #{task['number']} แล้ว แต่ยังไม่ได้ผูกกับการ์ดนี้ เพราะการ์ดมีขั้นรีวิวหรืออนุมัติอยู่"
+        )
     after = call("PATCH", f"/issues/{card['id']}", body)
     if number_of(after) != task["number"]:
         raise SyncError(f"the card of task #{task['number']} did not take its number")

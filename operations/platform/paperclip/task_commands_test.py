@@ -463,6 +463,30 @@ class Create(unittest.TestCase):
         world.run()
         self.assertEqual((world.tasks[7]["priority"], world.patches), (1, []))
 
+    def test_steps_of_review_that_come_while_the_task_is_made(self):
+        world = self.new()
+        tasks_api = world.tasks_api
+
+        def slow(*of):
+            tasks = tasks_api(*of)
+
+            def call(method, *rest):
+                got = tasks(method, *rest)
+                if method == "PUT":
+                    for row in world.cards.values():
+                        row["executionPolicy"] = {"stages": [{"type": "review"}]}
+                return got
+
+            return call
+
+        world.tasks_api = slow
+        world.run()
+        self.assertEqual(
+            len(world.writes), 1
+        )  # the task is there, under the id of the card
+        self.assertFalse([p for p in world.patches if "empire-task" in str(p)])
+        self.assertIn("ยังไม่ได้ผูก", world.said[-1])
+
     def test_somebody_else_orders_nothing(self):
         world = self.new()
         world.comments[0][1]["authorUserId"] = "someone"
