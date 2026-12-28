@@ -19,7 +19,12 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import prod_hub as hub
 import prod_presence as pr
 import prod_presence_map as whole
+import prod_updates
 import prod_works
+
+os.environ["PROD_UPDATES"] = (
+    "off"  # it reads the internet; its own tests are prod_updates_test.py
+)
 
 PAGE = b"""<html><head><title>Acme</title><meta name="description" content="Tools">
 <link rel="shortcut icon" href="/i.png"><meta property="og:image" content="/og.svg"></head></html>"""
@@ -34,6 +39,11 @@ class Presence(unittest.TestCase):
             (hub, "STATE", self.root / "state"),
             (hub, "ROOT", self.root / "art"),
             (pr, "REPOS", self.root / "repos"),
+            (
+                prod_updates,
+                "run",
+                mock.Mock(),
+            ),  # its own tests are prod_updates_test.py
         ):
             p = mock.patch.object(target, name, value)
             p.start()
@@ -1513,6 +1523,12 @@ class Whole(unittest.TestCase):
             pr.mark("shop", ["pricing=missing"])
             self.assertEqual([g["key"] for g in whole.watch()], ["shop:pricing"])
             self.assertEqual(whole.watch(), [])
+            with (
+                mock.patch.object(prod_updates, "run") as run,
+                mock.patch.dict(os.environ, {"PROD_UPDATES": ""}),
+            ):
+                whole.watch()
+            run.assert_called_once_with()
         self.assertEqual(len(whole.history().read_text().splitlines()), 1)
 
 

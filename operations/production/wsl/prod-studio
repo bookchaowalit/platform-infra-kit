@@ -1311,7 +1311,8 @@ def long(text):
     return f"<div class='long'>{text}</div>"
 
 
-PRESENCE_VIEWS = (("", "ภาพรวม"), ("profiles", "โปรไฟล์"), ("fields", "แขนง"), ("works", "ผลงาน"), ("work", "งานที่ต้องทำ"), ("opps", "ช่องทางใหม่"))
+PRESENCE_VIEWS = (("", "ภาพรวม"), ("profiles", "โปรไฟล์"), ("fields", "แขนง"), ("works", "ผลงาน"), ("work", "งานที่ต้องทำ"),
+                  ("opps", "ช่องทางใหม่"), ("updates", "ประกาศ"))
 
 
 def presence_tabs(now):
@@ -1433,6 +1434,25 @@ def presence_brand(pm, data, name):
     return page("/presence", m["title"], "".join(body), "<a class='btn quiet' href='/presence'>ทุกแบรนด์</a>")
 
 
+def presence_updates():
+    """What the platforms announced, and how each one is followed."""
+    try:
+        import prod_updates as pu
+        rows, _ = pu.matrix()
+    except (ImportError, SystemExit):
+        return "<div class='card dim'>ยังอ่านทะเบียนแพลตฟอร์มไม่ได้</div>"
+    notices = [(esc(n["at"][:10]), esc(short(n["platform"], 60)), pu.KIND_TH[n["kind"]],
+                long(f"{esc(short(n['text'], 200))}<br>{link(n['url'], 'หน้าประกาศ')}")) for n in pu.load()["notices"][::-1][:30]]
+    total = " · ".join(f"{label} {num(n)}" for (s, n) in pu.counts(rows).items() for label in [pu.STATES[s]])
+    return ("<h2>ประกาศล่าสุด</h2>"
+            + table((("วันที่", False), ("แพลตฟอร์ม", False), ("เรื่อง", False), ("ข้อความ", False)), notices, "ยังไม่มีประกาศใหม่")
+            + f"<h2>การติดตามแต่ละแพลตฟอร์ม</h2><p class='dim'>{total}</p>"
+            + table((("แพลตฟอร์ม", False), ("สถานะ", False), ("อ่านล่าสุด", False), ("บัญชีของเรา", False)),
+                    [(esc(r["platform"]), pu.STATES[r["state"]],
+                      esc(max((k["read"] for k in r["kinds"].values()), default="")[:10]) or "–", esc(r["account"]))
+                     for r in rows], "ยังไม่มีแพลตฟอร์มในทะเบียน"))
+
+
 def presence_page(q):
     """Read only: what each brand and profile has, what is missing and where that can come from."""
     try:
@@ -1491,6 +1511,8 @@ def presence_page(q):
                               num(o["score"]), pm.OPP_STATES[o["state"]],
                               long(esc(o.get("note") or o.get("why", "")))) for o in pm.opps(data)],
                             "ยังไม่มีช่องทางใหม่ในรายการ"))
+        elif view == "updates":
+            body = presence_updates()
         else:
             view, body = "", presence_overview(pr, pm, data)
         return page("/presence", "โปรไฟล์", presence_tabs(view) + body)
