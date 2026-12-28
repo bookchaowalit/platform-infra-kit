@@ -5,7 +5,8 @@
   python3 task_live.py           what would be written now
 
 The steps come from the hub's run records (`run_records.py progress`: this machine's, and the Mac's as it last sent them).
-They stand in one document of the card, "empire-progress", changed in place only when a step changed; the time of the last
+They are the second part of the card's one document, "empire-progress" (the first, the facts of the task, is
+task_facts.py's), changed in place only when a step changed; the time of the last
 sign stands in the title of the "agent" work product, at most once a minute. The tasks database is never asked.
 
 Only a card that the last task_sync.py --apply found safe is touched (its list, live-cards.json, at most two hours old): the
@@ -25,7 +26,9 @@ import subprocess
 import sys
 import time
 
+import task_facts
 import task_links
+from task_facts import DOCUMENT, TITLE, TITLES
 from task_projection import IMPORT_MARKER
 from task_sync import (
     CARDS,
@@ -50,7 +53,6 @@ from task_sync import (
     titled,
 )
 
-DOCUMENT, TITLE = "empire-progress", "ความคืบหน้าของ AI (สด)"
 EVERY = 10  # seconds between looks at the records
 QUIET = 60  # seconds without a run before the key and the tunnel are given back
 SIGN = 60  # seconds between two writes of the last sign
@@ -269,16 +271,16 @@ def write_steps(call, card_id, text, allowed, sending=lambda: True):
             raise
         old = None  # not made yet; `allowed` finds out whether the card is there
     if old:
-        if old.get("title") != TITLE:
+        if old.get("title") not in TITLES:
             return False
-        if old.get("body") == text:
+        if task_facts.split(old)[1] == text.strip():
             return True
     if not allowed():
         return False
     body = {
         "title": TITLE,
         "format": "markdown",
-        "body": text,
+        "body": task_facts.join(task_facts.split(old)[0], text),
         # Paperclip refuses the write when somebody changed it since it was read
         "baseRevisionId": old["latestRevisionId"] if old else None,
     }

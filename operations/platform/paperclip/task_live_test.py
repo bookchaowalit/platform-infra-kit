@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import task_facts
 import task_links
 import task_live as t
 import task_sync
@@ -203,6 +204,19 @@ class LiveTest(unittest.TestCase):
         board.doc = {"key": t.DOCUMENT, "title": "notes", "latestRevisionId": "1"}
         self.go(board, [run()])
         self.assertEqual(board.writes, [])
+
+    def test_the_facts_of_the_sync_stay_and_an_old_document_goes_on(self):
+        for title, body, facts in (
+            (t.TITLE, "- PR: ยังไม่มี PR\n", "- PR: ยังไม่มี PR"),
+            (task_facts.TITLES[1], "**ขั้นเก่า**\n", ""),
+        ):
+            t.SEEN.unlink(missing_ok=True)
+            board = Board()
+            board.doc = {"title": title, "body": body, "latestRevisionId": "1"}
+            self.go(board, [over()])
+            got = task_facts.split(board.doc)
+            self.assertEqual(got, (facts, t.text_of([over()]).strip()))
+            self.assertEqual(board.doc["title"], t.TITLE)
 
     def test_words_that_stay_out_and_cards_the_sync_did_not_name(self):
         board = Board()

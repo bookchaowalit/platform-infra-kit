@@ -4,6 +4,9 @@
 tasks, budgets, approvals. Pilot since 2026-12-22, to see whether it can replace the dashboards we would
 otherwise build. It owns no goals or tasks: those stay in the Tasks and Goals APIs.
 
+Since #1140 it is a board to follow tasks, no more: status, kind of work, project, what waits for what, pull request, run,
+last change, what blocks it. Who does the work, and how it goes, is in OpenBot. Nothing here assigns or wakes a bot.
+
 On 2026-12-22 the open tasks were copied in as unassigned backlog with `import_tasks.py` (label
 `empire-task=<number>`). The importer skips a number it finds and makes no updates. The copies do not
 follow later changes.
@@ -121,11 +124,30 @@ Each card also shows, as Paperclip work products (`task_links.py`, one of each p
 - whether that AI is still at work, with the time of its last sign (Bangkok time). "Quiet" is no sign for 20 minutes. The
   card is as old as the last sync (10 minutes, 20 at night), so go by the time in it;
 - the OpenBot chat to ask about it, on open tasks tagged `agent:claude` and on tasks with a run. OpenBot can link to the
-  chat with one bot only, not to a room or a task, so it is the same link on every card: `PAPERCLIP_SYNC_OPENBOT_URL` in
+  chat with one bot only, not to a room or a task, so it is the same link on every card, and its title says that it does not
+  open the task: `PAPERCLIP_SYNC_OPENBOT_URL` in
   `~/.config/paperclip-task-sync.conf`, in quotes (in OpenBot: the chat's menu, Copy link).
 
 The label `empire-waits-for` names the unfinished tasks this one waits for (`#12 #13`). They are not Paperclip's own
-blockers, which can wake agents.
+blockers, which can wake agents: when the last blocker of a card is done, Paperclip starts the agent that holds the card
+(`issue_blockers_resolved` in its `issue-dependency-wakeups.ts`), and an assignee is started when it is named. For the same
+reason the sync never names an agent; the only holder it sets is the owner, on cards in progress.
+
+The label `empire-type` is the kind of work, to filter the board by (`kvLabel=empire-type=research` in the API): the tag
+`work:<kind>` of the task, else `code` when it has a `repo:` tag, else `none`. The title is never used to guess. After the
+first install the labels come over a few runs, open tasks first (`type_later` in the output counts the rest).
+
+The card's document "ข้อมูลงาน (อ่านอย่างเดียว)" (key `empire-progress`, `task_facts.py`) says in words: the task's number
+in the Tasks API, status and kind; what it waits for and what waits for it, with title and status; why it is stuck; the pull
+request; the newest run; the OpenBot chat; when the task last changed and when this was written. The steps of a running AI
+(next part) are the second half of the same document; each writer keeps the other's half.
+
+- "None" and "could not be read" are different words. What waits for a task is known for tasks that have a card here only.
+- Another task is named only when it has a card that may be shown; of any other only the number stands there.
+- Why it is stuck: the owner's own reason from `สั่ง: ติด <reason>`, or that it waits for tasks or for the owner's decision.
+  What an agent wrote in the notes is not copied; the card then says to look there.
+- It is written only when something changed, at most 60 cards in a run. A new card has it from the next run on, a task that
+  was finished before gets none, and a card held in Paperclip is left alone.
 
 Runs on the Mac reach WSL with the Mac's report of every minute (hub `run_records.py`, `send_runs`). When the Mac sleeps, a
 run that had not ended there shows as not known. A Claude session somebody opened by hand is no agent run and is not shown.
@@ -144,7 +166,7 @@ Every 10 minutes (20 at night) by itself, once the owner agreed to card writes (
 
 ```bash
 mkdir -p ~/.local/share/paperclip-task-sync
-cp import_tasks.py task_projection.py task_projection_live.py task_links.py task_sync.py task_sync.sh ~/.local/share/paperclip-task-sync/
+cp import_tasks.py task_projection.py task_projection_live.py task_links.py task_facts.py task_sync.py task_sync.sh ~/.local/share/paperclip-task-sync/
 cp paperclip-task-sync.{service,timer} ~/.config/systemd/user/
 systemctl --user daemon-reload && systemctl --user enable --now paperclip-task-sync.timer
 ```
@@ -154,8 +176,8 @@ words that must stay out, in quotes: `PAPERCLIP_SYNC_EXCLUDE="word|other"`. Off:
 
 ## The steps of a running task, live
 
-`task_live.py` shows on the card what the AI is doing now, about ten seconds after it happens: the document "ความคืบหน้าของ AI
-(สด)" has a line for each step (done, going, not begun), each round with its time, how the check went, what stopped the run,
+`task_live.py` shows on the card what the AI is doing now, about ten seconds after it happens: the part "ความคืบหน้าของ AI
+(สด)" of the card's document has a line for each step (done, going, not begun), each round with its time, how the check went, what stopped the run,
 what comes next, and how earlier runs ended. The title of the "agent" work product has the step and the last sign.
 
 - It reads the hub's run records (`run_records.py progress`), never the tasks database. What a task waits on is in the label
@@ -179,7 +201,7 @@ waits and writes nothing.
 
 ```bash
 bash task_sync.sh --live-look   # what would be written now, with the settings of the file; sends nothing
-cp import_tasks.py task_projection.py task_projection_live.py task_commands.py task_live.py task_links.py task_sync.py task_sync.sh \
+cp import_tasks.py task_projection.py task_projection_live.py task_commands.py task_live.py task_links.py task_facts.py task_sync.py task_sync.sh \
   ~/.local/share/paperclip-task-sync/   # all together: they use each other
 cp paperclip-task-live.service paperclip-task-sync.service paperclip-task-commands.service ~/.config/systemd/user/
 systemctl --user daemon-reload && systemctl --user enable --now paperclip-task-live.service
@@ -203,6 +225,17 @@ them:
 | `สั่ง: ให้ AI ทำ owner/repo` | puts the task in the agent queue (`agent:claude`, `repo:`); the queue's own rules still hold |
 | `สั่ง: สร้างงาน` | on a card made by hand: makes a task from it and ties the card to it |
 
+A card made by hand is only a note until `สั่ง: สร้างงาน` stands under it. The sync writes this on it once, as a comment, when
+such a card is between 15 minutes and 2 days old and has no order. The label `empire-order` shows how far it is:
+
+| `empire-order` | Meaning, and what to do |
+|---|---|
+| `hint` | no order yet; the comment says how |
+| `pending` | the order is seen and being carried out; after a failure it is tried again by itself |
+| `linked` | the task is made: its number is in `empire-task` and in the answer. A second order makes no second task |
+| `error` | not made; the answer under the order has the reason. Put it right and write the order again |
+| `error-agent-holds-card` | a Paperclip agent holds the card. There is no answer, because a comment would wake the agent. Take the agent off the card, then write the order again |
+
 - **Only the owner's own comments count**: written by the user of the key, with no agent and no agent run behind them.
   Moving a card is no command and is moved back by the sync, which works with the owner's key, so that Paperclip cannot
   tell the two apart.
@@ -223,6 +256,24 @@ systemctl --user daemon-reload && systemctl --user enable --now paperclip-task-c
 ```
 
 Off: `systemctl --user disable --now paperclip-task-commands.timer`.
+
+## A card made by hand can start a Paperclip agent
+
+It happened: a new card was taken by an agent at once, and tried five times. The cause is in Paperclip itself (read in the
+source of the pinned release, `ui/src/components/NewIssueDialog.tsx`), not in the sync or in a setting of ours: the window
+for a new task fills in an assignee when none was picked. It takes the one last used in that browser, else the company's
+primary agent, else the one with the role `ceo`, else the first in the list. A card with an assignee starts as `todo`, and
+that wakes the agent. There is no setting for it in that release that we found.
+
+The sync does not take agents off such cards. Paperclip stores the filled-in agent just like one the owner picked, so the
+sync would undo the owner's own choice, and the agent has started before the next run anyway.
+
+What the owner can do, in this order (nothing of it was done here):
+
+1. In Paperclip, open each agent and choose Pause. A paused agent is not started, whatever card names it. Undo: Resume; what
+   was written to it meanwhile may start it then. This is the one step that surely stops it.
+2. In the window for a new task pick yourself as assignee, once in each browser: it is then the one last used, and fills
+   itself in the next time. Orders and the hint work on a card that you hold.
 
 ## Install or update
 

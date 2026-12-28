@@ -6,7 +6,7 @@ import unittest
 from datetime import UTC, datetime, timedelta
 
 import task_commands as c
-from task_sync import SyncError
+from task_sync import ORDER, SyncError
 from task_sync_test import UID, card, task
 
 ME = "owner-1"
@@ -45,6 +45,7 @@ class World:
             x["number"]: {"notes": None, "due_date": None, **x} for x in tasks
         }
         self.answers, self.writes, self.outside, self.logged = {}, [], {}, []
+        self.patches = []
         self.fail, self.meanwhile, self.woke = [], [], 0
         start = c.iso(NOW - timedelta(days=2))
         self.state = {"first": start, "since": start, "handled": {}, "tries": {}}
@@ -74,6 +75,7 @@ class World:
             self.answers.setdefault(body["clientRequestId"], body["body"])
             return {}
         found = self.cards[parts[-1]]
+        self.patches.append(copy.deepcopy(body))
         found["kvLabels"].update(body.get("kvLabels", {}))
         found.update({k: v for k, v in body.items() if k != "kvLabels"})
         return copy.deepcopy(found)
@@ -81,6 +83,9 @@ class World:
     def tasks_api(self, _comment):
         def call(method, path, body=None, version=None):
             if path.startswith("/external/"):
+                if "create" in self.fail:
+                    self.fail.remove("create")
+                    raise SyncError("Tasks API did not answer (PUT)")
                 if method == "PUT":
                     number = 900 + len(self.outside)
                     self.tasks[number] = {**task(number, version=1), **body}
@@ -360,6 +365,73 @@ class Create(unittest.TestCase):
             world = self.new()
             world.run(exclude=exclude)
             self.assertEqual(world.writes, [])
+
+    def order(self, world):
+        return world.cards["0005"]["kvLabels"].get(ORDER)
+
+    def test_the_card_shows_pending_then_linked(self):
+        world = self.new()
+        world.fail = ["create"]
+        with self.assertRaises(SyncError):
+            world.run()
+        self.assertEqual((self.order(world), world.said), ("pending", []))
+        world.run()
+        self.assertEqual(self.order(world), "linked")
+        self.assertEqual(world.cards["0005"]["kvLabels"]["empire-type"], "none")
+        self.assertEqual(len(world.writes), 1)
+
+    def test_a_second_order_makes_no_second_task(self):
+        world = self.new()
+        world.comments.append(("0005", comment("c2", "สั่ง: สร้างงาน", 0)))
+        world.run()
+        self.assertEqual(len(world.writes), 1)
+        self.assertIn("มีงาน #900 อยู่แล้ว", world.said[1])
+        self.assertEqual(self.order(world), "linked")
+
+    def test_a_refusal_says_why_and_what_to_do(self):
+        for more, words in (
+            ({}, re.compile("ป้าย")),
+            ({"parentId": "p"}, WORDS),
+        ):
+            world = self.new(**more)
+            world.run(exclude=words)
+            self.assertEqual((world.writes, self.order(world)), ([], "error"))
+            self.assertTrue(world.said[0].startswith("⚠️"))
+            self.assertTrue(world.said[0].endswith(c.NOT_MADE))
+
+    def test_one_that_never_gets_through_ends_as_an_error(self):
+        world = self.new()
+        world.fail = ["create"] * c.MAX_TRIES
+        for _ in range(c.MAX_TRIES - 1):
+            with self.assertRaises(SyncError):
+                world.run()
+        world.run()
+        self.assertEqual(self.order(world), "error")
+        self.assertIn(c.NOT_MADE, world.said[0])
+
+    def test_a_card_that_an_agent_holds_gets_a_label_and_no_comment(self):
+        world = self.new(assigneeAgentId="a")
+        self.assertEqual(world.run(apply=False)["waiting"], 1)
+        self.assertEqual(world.patches, [])
+        world.run()
+        world.run()
+        self.assertEqual((world.writes, world.said), ([], []))
+        self.assertEqual(world.patches, [{"kvLabels": {ORDER: c.AGENT_HOLDS}}])
+        self.assertEqual(world.cards["0005"]["assigneeAgentId"], "a")
+
+    def test_somebody_else_orders_nothing(self):
+        world = self.new()
+        world.comments[0][1]["authorUserId"] = "someone"
+        world.run()
+        self.assertEqual((world.writes, world.patches, world.said), ([], [], []))
+
+    def test_nothing_is_assigned(self):
+        world = self.new(assigneeUserId=ME)
+        world.run()
+        self.assertIsNone(world.writes[0][1].get("tags"))
+        for body in world.patches:
+            self.assertNotIn("assigneeAgentId", body)
+            self.assertIsNone(body.get("assigneeUserId"))
 
     def test_other_commands_need_a_task(self):
         world = self.new()

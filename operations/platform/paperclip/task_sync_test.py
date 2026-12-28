@@ -1,13 +1,17 @@
 """python3 -m unittest task_sync_test   (made-up data only, no network)"""
 
+import contextlib
 import copy
 import json
 import re
 import tempfile
 import unittest
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
+import task_commands
+import task_facts
 import task_sync as t
 
 ME = "owner-1"
@@ -40,7 +44,7 @@ def card(number, status="backlog", **more):
         "description": f"สำเนาจาก Solo Empire งาน #{number} (สถานะตอนนำเข้า: todo)",
         "parentId": None,
         "blocks": [],
-        "kvLabels": {"empire-task": str(number)},
+        "kvLabels": {"empire-task": str(number), t.TYPE: "none"},
         **more,
     }
 
@@ -50,7 +54,7 @@ class Board:
 
     def __init__(self, *cards, before_read=None):
         self.cards = {c["id"]: c for c in cards}
-        self.writes = []
+        self.writes, self.docs, self.comments = [], {}, []
         self.before_read = before_read or (lambda c: None)
 
     def __call__(self, method, path, body=None):
@@ -69,6 +73,10 @@ class Board:
             ]
         if path.endswith("/work-products") and method == "GET":
             return []
+        if "/issue-documents?" in path:
+            asked = path.split("issueIds=")[1].split(",")
+            rows = [{"issueId": i, "document": self.docs.get(i)} for i in asked]
+            return {"key": task_facts.DOCUMENT, "items": copy.deepcopy(rows)}
         if method == "GET":
             self.before_read(self.cards[path.split("/")[-1]])
             row = copy.deepcopy(self.cards[path.split("/")[-1]])
@@ -76,6 +84,17 @@ class Board:
                 row["project"] = {"id": row["projectId"], "visibility": "open"}
             return row
         self.writes.append((method, body))
+        if "/documents/" in path:
+            card_id = path.split("/")[2]
+            base = (self.docs.get(card_id) or {}).get("latestRevisionId")
+            if base != body["baseRevisionId"]:
+                raise t.SyncError("Paperclip answered 409 to PUT")
+            made = {**body, "latestRevisionId": str(int(base or 0) + 1)}
+            self.docs[card_id] = made
+            return made
+        if path.endswith("/comments"):
+            self.comments.append((path.split("/")[2], body))
+            return {}
         if path.endswith("/work-products"):
             return body
         if body.get("status") == "blocked" and not body.get("unblockDescriptor"):
@@ -92,7 +111,7 @@ class Board:
         return copy.deepcopy(row)
 
 
-def run(board, *tasks, new=(), exclude=None, apply=True, waits=None, **more):
+def run(board, *tasks, new=(), exclude=None, apply=True, waits=None, cut=(), **more):
     known = {x["number"]: x for x in tasks}
 
     def lookup(numbers):
@@ -102,7 +121,7 @@ def run(board, *tasks, new=(), exclude=None, apply=True, waits=None, **more):
                     "number": n,
                     "outcome": "found",
                     "task": known[n],
-                    "dependencies_truncated": False,
+                    "dependencies_truncated": n in cut,
                     **({"blocked_by": waits.get(n, [])} if waits is not None else {}),
                 }
                 if n in known
@@ -476,6 +495,302 @@ class SyncTest(unittest.TestCase):
         pattern = re.compile("secretco")
         counts = run(board, task(1), task(9), new=new, exclude=pattern)["counts"]
         self.assertEqual(counts, {"right": 2, "same_title_as_a_card": 2, "added": 1})
+
+
+WORDS = re.compile("secretco", re.IGNORECASE)
+CHAT = "https://openbot.run/app?chat=server-1&chatAgent=agent-1"
+PR = "https://github.com/bookchaowalit/demo/pull/7"
+
+
+class FactsTest(unittest.TestCase):
+    """What the card says in words, in its one document."""
+
+    def go(self, board, *tasks, **more):
+        args = {
+            "exclude": WORDS,
+            "waits": {},
+            "runs": [],
+            "pr": lambda url: {"status": "merged"},
+            "facts_turn": lambda: contextlib.nullcontext(True),
+            **more,
+        }
+        return run(board, *tasks, **args)
+
+    def said(self, board, number, name):
+        body = board.docs[f"{number:04}"]["body"]
+        (line,) = [x for x in body.splitlines() if x.startswith(f"- {name}: ")]
+        return line.removeprefix(f"- {name}: ")
+
+    def test_what_waits_for_what_with_title_and_status(self):
+        board = Board(card(1), card(2, "todo"))
+        two = task(2, title="fix [the] door", updated_at="2026-12-28T07:00:00Z")
+        self.go(board, task(1), two, waits={1: [2]})
+        self.assertEqual(self.said(board, 1, "รองาน"), r"#2 fix \[the\] door (รอทำ)")
+        self.assertEqual(self.said(board, 1, "งานที่รองานนี้"), "ไม่มีบนบอร์ดนี้")
+        self.assertIn("รองาน", self.said(board, 1, "ติดเพราะ"))
+        self.assertEqual(self.said(board, 2, "รองาน"), "ไม่รองานอื่น")
+        self.assertEqual(self.said(board, 2, "งานที่รองานนี้"), "#1 task 1 (รอทำ)")
+        self.assertEqual(self.said(board, 2, "งานแก้ล่าสุด"), "28 Dec 14:00")
+        self.assertTrue(self.said(board, 2, "งานกลาง").startswith("#2 · รอทำ"))
+        self.assertIn(task_facts.STAMP, board.docs["0002"]["body"])
+
+    def test_not_read_is_not_none(self):
+        board = Board(card(1), card(2))
+        self.go(board, task(1), task(2), waits=None)
+        self.assertIn("อ่านไม่ได้", self.said(board, 1, "รองาน"))
+        self.assertIn("อ่านไม่ได้", self.said(board, 1, "งานที่รองานนี้"))
+        self.go(board, task(1), task(2), waits={1: [2]}, cut=(1,))
+        self.assertIn("ไม่ครบ", self.said(board, 1, "รองาน"))
+        self.assertIn("ไม่ครบ", self.said(board, 2, "งานที่รองานนี้"))
+
+    def test_a_task_that_stays_out_gets_nothing_and_is_not_named(self):
+        for more in (
+            {"tags": ["client"]},
+            {"title": "for Secretco"},
+            {"external_url": "https://github.com/bookchaowalit/secretco/pull/1"},
+            {"archived_at": "2026-01-01"},
+        ):
+            with self.subTest(more):
+                board = Board(card(1), card(2))
+                out = {"title": "hidden words", **more}
+                self.go(board, task(1), task(2, **out), waits={1: [2, 9]})
+                self.assertEqual(list(board.docs), ["0001"])
+                self.assertEqual(
+                    self.said(board, 1, "รองาน"),
+                    "#2 (ไม่แสดงชื่อบนบอร์ดนี้) · #9 (ไม่แสดงชื่อบนบอร์ดนี้)",
+                )
+
+    def test_no_pull_request_and_one_that_cannot_be_read(self):
+        for more, args, wanted in (
+            ({}, {}, "ยังไม่มี PR"),
+            ({}, {"runs": None}, task_facts.UNREAD),
+            ({"external_url": PR}, {}, f"[bookchaowalit/demo#7]({PR}) รวมแล้ว"),
+            ({"external_url": PR}, {"pr": lambda url: None}, "อ่านสถานะจาก GitHub ไม่ได้"),
+            ({"external_url": "https://github.com/o/x/pull/1"}, {}, "ไม่ใช่ repo"),
+        ):
+            with self.subTest(wanted):
+                board = Board(card(1))
+                self.go(board, task(1, **more), **args)
+                self.assertIn(wanted, self.said(board, 1, "PR"))
+
+    def test_the_run_and_the_chat(self):
+        board, session = Board(card(1), card(2)), "https://claude.ai/code/session_01Abc"
+        row = {"host": "wsl", "task_number": 1, "created": 1766720640}
+        self.go(
+            board,
+            task(1),
+            task(2),
+            runs=[{**row, "remote": {"url": session}}],
+            openbot=CHAT,
+        )
+        name = "รอบทำงานล่าสุดของ AI"
+        self.assertEqual(
+            self.said(board, 1, name), f"[เปิดดู]({session}) เริ่ม 26 Dec 10:44"
+        )
+        self.assertIn("ยังไม่มี", self.said(board, 2, name))
+        chat = self.said(board, 2, "ใครทำงานนี้")
+        self.assertIn(f"[เปิดแชตใน OpenBot]({CHAT}) ลิงก์นี้ไม่ได้เปิดตรงไปที่งาน", chat)
+        self.assertIn("#2", chat)
+        self.go(board, task(1), task(2), runs=None)
+        self.assertEqual(self.said(board, 1, name), task_facts.UNREAD)
+        self.assertNotIn("OpenBot", board.docs["0001"]["body"])
+
+    def test_why_it_is_stuck(self):
+        def stuck(line, notes="", **more):
+            board = Board(card(1))
+            at = datetime(2026, 12, 28, 3, tzinfo=UTC)
+            if line:
+                notes = task_commands.stamped(notes, "c1", at, line)
+            self.go(board, task(1, "blocked", notes=notes, **more))
+            return self.said(board, 1, "ติดเพราะ")
+
+        self.assertEqual(
+            stuck("blocked: รอไฟล์"), "รอไฟล์ (เจ้าของเขียนไว้ 2026-12-28 10:00)"
+        )
+        self.assertNotIn("Secretco", stuck("blocked: รอ Secretco"))
+        old = "[owner 2026-12-27 10:00 paperclip:c0] blocked: เรื่องเก่า"
+        self.assertNotIn("เรื่องเก่า", stuck("status -> todo", old))
+        # what an agent wrote in the notes stays there
+        self.assertIn("ดูโน้ตของงาน #1", stuck("", "[agent] a private word"))
+        self.assertIn("ด่านอนุมัติ", stuck("", tags=["agent:gate"]))
+
+    def test_a_second_run_writes_nothing_and_a_new_status_does(self):
+        board = Board(card(1), card(2, "done"))
+        self.go(board, task(1), task(2, "done"))
+        self.assertEqual(list(board.docs), ["0001"])  # none is begun on a finished one
+        writes = len(board.writes)
+        with mock.patch.object(t.time, "time", lambda: 1.0):  # at another time
+            out = self.go(board, task(1), task(2, "done"))
+        self.assertEqual((out["facts"]["right"], len(board.writes)), (1, writes))
+        self.go(board, task(1, "done", 3), task(2, "done"))
+        self.assertIn("เสร็จแล้ว", self.said(board, 1, "งานกลาง"))
+
+    def test_the_steps_of_the_ai_stay_and_somebodys_document_too(self):
+        board = Board(card(1), card(2), card(3))
+        old = {"latestRevisionId": "1", "body": "**ขั้นที่ 1**\n"}
+        board.docs["0001"] = {**old, "title": task_facts.TITLES[1]}
+        board.docs["0002"] = {**old, "title": "my notes"}
+        out = self.go(board, task(1), task(2), task(3))["facts"]
+        self.assertEqual((out["written"], out["left"]), (2, 1))
+        _, steps = task_facts.split(board.docs["0001"])
+        self.assertEqual(steps, "**ขั้นที่ 1**")
+        self.assertEqual(board.docs["0002"]["body"], old["body"])
+
+    def test_no_words_on_a_card_that_an_agent_holds_or_when_the_settings_changed(self):
+        board = Board(card(1, assigneeAgentId="a"), card(2))
+        self.go(board, task(1), task(2))
+        self.assertEqual(list(board.docs), ["0002"])
+        board = Board(card(1))
+        self.go(board, task(1), facts_turn=lambda: contextlib.nullcontext(False))
+        self.assertEqual(board.docs, {})
+
+    def test_a_look_and_a_failure(self):
+        board = Board(card(1))
+        out = self.go(board, task(1), apply=False)["facts"]
+        self.assertEqual((out["written"], board.writes), (1, []))
+
+        def broken(method, path, body=None):
+            if "/issue-documents?" in path:
+                raise t.SyncError("Paperclip answered 500 to GET")
+            return board(method, path, body)
+
+        out = self.go(broken, task(1, "done"))
+        self.assertEqual(out["counts"], {"updated": 1})  # the rest was done
+        self.assertIn("500", out["facts"]["problem"])
+
+
+class KindTest(unittest.TestCase):
+    def test_the_tags_say_it_and_nothing_else(self):
+        for tags, kind in (
+            (["work:research"], "research"),
+            (["repo:me/shop", "agent:claude"], "code"),
+            (["repo:me/shop", "work:Design"], "design"),
+            (["web", "work:"], "none"),
+            (["work:a b"], "none"),
+            ([], "none"),
+        ):
+            self.assertEqual(task_facts.kind_of(tags), kind, tags)
+
+    def test_the_label_goes_on_old_and_new_cards(self):
+        old = card(1, kvLabels={"empire-task": "1"})
+        board = Board(old, card(2))
+        coded = task(3, tags=["repo:me/shop"])
+        todo = task(1, title="research this"), task(2, tags=["work:plan"])
+        run(board, *todo, new=[coded], exclude=WORDS)
+        kinds = [c["kvLabels"][t.TYPE] for c in board.cards.values()]
+        self.assertEqual(kinds, ["none", "plan", "code"])
+        self.assertNotIn("status", board.writes[0][1])
+        writes = len(board.writes)
+        run(board, *todo, coded, exclude=WORDS)
+        self.assertEqual(len(board.writes), writes)
+
+    def test_none_on_a_task_that_stays_out(self):
+        for more, exclude in (({"title": "Secretco"}, WORDS), ({}, None)):
+            board = Board(card(1))
+            run(board, task(1, tags=["work:plan"], **more), exclude=exclude)
+            self.assertEqual(board.writes, [])
+
+    def test_the_first_run_does_not_stop_over_the_labels(self):
+        cards = [card(n, kvLabels={"empire-task": str(n)}) for n in range(1, 6)]
+        cards[0]["status"], tasks = "done", [task(1, "done")]
+        board = Board(*cards)
+        tasks += [task(n) for n in range(2, 6)]
+        first = run(board, *tasks, exclude=WORDS, limit=4)["counts"]
+        self.assertEqual(first, {"updated": 4, "type_later": 1})
+        self.assertNotIn(t.TYPE, board.cards["0001"]["kvLabels"])  # open ones first
+        self.assertEqual(
+            run(board, *tasks, exclude=WORDS, limit=4)["counts"],
+            {"updated": 1, "right": 4},
+        )
+
+
+class HandMadeTest(unittest.TestCase):
+    """A card that the owner made in Paperclip, without an order."""
+
+    def mine(self, minutes=60, **more):
+        made = datetime.now(UTC) - timedelta(minutes=minutes)
+        return card(
+            5,
+            **{
+                "kvLabels": {},
+                "description": "",
+                "createdAt": made.isoformat().replace("+00:00", "Z"),
+                "createdByUserId": ME,
+                "createdByAgentId": None,
+                "originKind": "manual",
+                **more,
+            },
+        )
+
+    def test_the_hint_comes_once(self):
+        for more in ({}, {"assigneeUserId": ME}):
+            board = Board(card(1), self.mine(**more))
+            self.assertEqual(run(board, task(1))["hints"], 1)
+            self.assertNotIn("hints", run(board, task(1)))
+            ((where, said),) = board.comments
+            self.assertEqual((where, said["body"]), ("0005", t.HINT))
+            self.assertIsNone(task_commands.parse(t.HINT))  # it is no order itself
+            self.assertEqual(board.cards["0005"]["kvLabels"], {t.ORDER: "hint"})
+
+    def test_a_hint_whose_answer_was_lost_has_the_same_request_id(self):
+        board = Board(card(1), self.mine())
+        run(board, task(1))
+        board.cards["0005"]["kvLabels"] = {}
+        run(board, task(1))
+        self.assertEqual(len({c["clientRequestId"] for _, c in board.comments}), 1)
+
+    def test_no_hint(self):
+        for more in (
+            {"minutes": 2},
+            {"minutes": 60 * 24 * 3},
+            {"assigneeAgentId": "a"},  # a comment would wake it
+            {"executionRunId": "r"},
+            {"createdByUserId": "someone"},
+            {"createdByAgentId": "a"},
+            {"originKind": "routine_execution"},
+            {"kvLabels": {t.ORDER: "error"}},
+            {"parentId": "p"},
+            {"visibility": "private"},
+            {"status": "done"},
+        ):
+            with self.subTest(more):
+                board = Board(card(1), self.mine(**more))
+                run(board, task(1))
+                self.assertEqual((board.comments, board.writes), ([], []))
+
+    def test_an_agent_takes_it_just_before_the_hint(self):
+        board = Board(
+            card(1), self.mine(), before_read=lambda c: c.update(assigneeAgentId="a")
+        )
+        run(board, task(1))
+        self.assertEqual(board.writes, [])
+
+
+class NobodyWakesTest(unittest.TestCase):
+    def test_no_write_names_an_agent_or_a_blocker_or_comments_on_a_task(self):
+        board = Board(*(card(n) for n in range(1, 6)))
+        states = ("todo", "blocked", "in_progress", "done", "cancelled")
+        tasks = [
+            task(n, s, tags=["agent:claude", "repo:me/shop"], external_url=PR)
+            for n, s in enumerate(states, 1)
+        ]
+        run(
+            board,
+            *tasks,
+            new=[task(6, "in_progress")],
+            exclude=WORDS,
+            waits={1: [2], 2: [3]},
+            runs=[{"host": "wsl", "task_number": 1}],
+            pr=lambda url: {"status": "merged"},
+            openbot=CHAT,
+            facts_turn=lambda: contextlib.nullcontext(True),
+        )
+        self.assertGreater(len(board.writes), 10)
+        never = {"assigneeAgentId", "blockedByIssueIds", "comment", "reopen", "resume"}
+        for _, body in board.writes:
+            self.assertFalse(never & set(body), body)
+            self.assertIn(body.get("assigneeUserId"), (None, ME))
+        self.assertEqual(board.comments, [])
 
 
 if __name__ == "__main__":
