@@ -328,7 +328,7 @@ def feed_lines(text):
 
 
 def lines_of(kind, body):
-    text = body.decode("utf-8", "replace")
+    text = body.decode("utf-8-sig", "replace")
     if re.match(
         r"\s*(<\?xml[^>]*>\s*)?(<!--.*?-->\s*)*<(rss|feed|rdf:RDF)\b", text, re.DOTALL
     ):
@@ -397,7 +397,7 @@ def robots(host, books, fetch):
     if host not in books:
         try:
             _, body, _ = fetch(f"https://{host}/robots.txt", 500_000)
-            books[host] = rules_for(body.decode("utf-8", "replace"))
+            books[host] = rules_for(body.decode("utf-8-sig", "replace"))
         except urllib.error.HTTPError as e:
             if e.code in (401, 403):
                 books[host] = [(False, "/")]
@@ -466,6 +466,13 @@ def later(today, days):
 def judge(old, want, lines, at):
     """(the page's new record, the sentences that are news)."""
     today = at[:10]
+    if (
+        "fees" in want["kinds"]
+    ):  # an amount alone on its line says nothing: it goes with the line before it
+        lines = [
+            f"{before} {x}" if len(x) < 40 and MONEY.search(x) else x
+            for before, x in zip(["", *lines], lines, strict=False)
+        ]
     kept = {}
     for line in lines:
         if notable(line, want["kinds"]):

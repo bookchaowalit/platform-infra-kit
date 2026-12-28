@@ -389,6 +389,20 @@ class Updates(unittest.TestCase):
         self.assertNotIn("API removed", " ".join(got))
         self.assertIn("End", got)
 
+    def test_a_price_card_that_takes_the_price_of_another_is_news(self):
+        self.web["https://acme.test/prices"] = page("Basic", "$10", "Pro", "$20")
+        self.run_on("2027-01-01")
+        self.web["https://acme.test/prices"] = page("Basic", "$20", "Pro", "$20")
+        (one,) = self.run_on("2027-02-01")
+        self.assertEqual(one["text"], "Basic $20")
+
+    def test_a_robots_file_with_a_byte_order_mark(self):
+        self.web["https://acme.test/robots.txt"] = (
+            b"\xef\xbb\xbfUser-agent: *\nDisallow: /changes"
+        )
+        self.run_on("2027-01-01")
+        self.assertNotIn("https://acme.test/changes", self.asked)
+
     def test_a_list_that_cannot_be_read_stops_the_run(self):
         self.write(u.SOURCES, "nothing")
         with self.assertRaises(SystemExit):
