@@ -82,9 +82,12 @@ class Updates(unittest.TestCase):
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(text, encoding="utf-8")
 
-    def fetch(self, url, limit=0):
+    def fetch(self, url, limit=0, allow=None):
         self.asked.append(url)
         got = self.web.get(url)
+        if isinstance(got, str):  # sent on to another address
+            allow(got)
+            return self.fetch(got)
         if isinstance(got, Exception):
             raise got
         if got is None:
@@ -274,6 +277,100 @@ class Updates(unittest.TestCase):
         ]
         self.assertEqual(u.registered(rows, "Acme"), "acmeacmeorg")
         self.assertEqual(u.registered(rows, "Shop"), "")
+
+    def test_the_words_of_the_terms_decide(self):
+        for text in (
+            "Bots and cheat tools banned (s.15)",
+            "Monthly hand; bots banned",
+            "scraping banned without permission",
+        ):
+            self.assertTrue(u.refused(text), text)
+        for text in (
+            "harmful bots banned",
+            "bot accounts banned except machine accounts",
+            "not stated",
+        ):
+            self.assertFalse(u.refused(text), text)
+        row = u.source(
+            [
+                "1",
+                "A",
+                "terms",
+                "https://a.test/t",
+                "web",
+                "not stated",
+                "Monthly hand; x",
+            ]
+        )
+        self.assertEqual(row["state"], "manual")
+
+    def test_robots_patterns(self):
+        rules = u.rules_for(
+            "User-agent: other\nDisallow: /\n\nUser-agent: *\nDisallow: /*.atom$\nDisallow: /a\nAllow: /a/b # x\n"
+        )
+        for url, may in (
+            ("/r.atom", False),
+            ("/r.atom?x=1", True),
+            ("/a/c", False),
+            ("/a/b/c", True),
+            ("", True),
+        ):
+            self.assertEqual(u.allowed(rules, "https://x.test" + url), may, url)
+        self.assertFalse(
+            u.allowed(
+                u.rules_for("User-agent: a\nUser-agent: prod-presence\nDisallow: /"),
+                "https://x.test/",
+            )
+        )
+
+    def test_a_redirect_is_checked_before_it_is_followed(self):
+        for to in (
+            "https://www.shut.test/x",
+            "https://acme.test/login",
+            "https://acme.test/closed",
+        ):
+            self.web["https://acme.test/robots.txt"] = (
+                b"User-agent: *\nDisallow: /closed"
+            )
+            self.web["https://acme.test/changes"] = to
+            self.day = self.record()["due"] if self.asked else self.day
+            self.run_on(self.day)
+            self.assertNotIn(to, self.asked)
+            self.assertEqual(self.record()["outcome"], "refused")
+
+    def test_every_page_with_news_is_told_and_the_same_words_elsewhere_too(self):
+        rows = "".join(
+            f"| 1 | Acme | changelog | https://a{n}.test/ | web | not stated | Daily |\n"
+            for n in range(14)
+        )
+        self.write(u.SOURCES, HEAD + rows)
+        self.web = {f"https://a{n}.test/": page("x") for n in range(14)}
+        self.run_on("2027-01-01")
+        self.web = {
+            f"https://a{n}.test/": page(
+                "The free plan will be removed on May 1", "v1 is deprecated"
+            )
+            for n in range(14)
+        }
+        self.assertEqual(len(self.run_on("2027-01-02")), 28)
+        self.assertEqual(len(self.told), 3)
+        self.assertEqual("".join(self.told).count("v1 is deprecated"), 12)
+        self.run_on("2027-01-03")
+        self.assertEqual("".join(self.told).count("v1 is deprecated"), 14)
+        self.run_on("2027-01-04")
+        self.assertEqual(len(self.told), 4)
+
+    def test_a_price_stays_with_its_plan_and_hidden_text_is_not_read(self):
+        got = u.lines_of(
+            "text/html",
+            page("x").replace(
+                b"<p>x</p>",
+                b"<table><tr><td>Basic</td><td>$10</td></tr></table><div hidden><div>a</div>API removed</div>End",
+            ),
+        )
+        self.assertIn("Basic $10", got)
+        self.assertNotIn("API removed", " ".join(got))
+        self.assertIn("End", got)
 
     def test_a_list_that_cannot_be_read_stops_the_run(self):
         self.write(u.SOURCES, "nothing")

@@ -314,7 +314,9 @@ class Presence(unittest.TestCase):
         for left, wanted in ((9, None), (0, "text/html")):
             answer = mock.MagicMock(length=left)
             answer.__enter__.return_value = answer
-            answer.read.return_value = b"<html>"
+            answer.read1.side_effect = lambda n, left=[b"<html>"]: (
+                left.pop() if left else b""
+            )
             answer.headers.get_content_type.return_value = "text/html"
             with mock.patch.object(pr.urllib.request, "build_opener") as opener:
                 opener.return_value.open.return_value = answer

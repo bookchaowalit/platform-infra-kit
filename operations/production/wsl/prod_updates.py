@@ -28,7 +28,6 @@ import subprocess
 import time
 import urllib.error
 import urllib.parse
-import urllib.robotparser
 import xml.etree.ElementTree as ET
 
 import prod_hub as hub
@@ -71,14 +70,20 @@ A_RUN = 90  # pages read in one run
 A_HOST = 3  # of them from one host
 GAP = 5  # seconds between two pages of one host
 BUDGET = 480  # seconds for one run
+A_MESSAGE = 4  # pages in one message to the phone
+MESSAGES = 3  # a run
 RULE = 1  # raise it when NEWS changes: every page then gets a new starting point, without news
 KEPT = 3000  # sentences remembered of one page
 
 # The terms refuse a program that reads pages. Bans on misuse (harmful bots, fake accounts) do not.
+MISUSE = re.compile(
+    r"(harmful|abusive|disruptive|abusive or disruptive) bots|bot (manipulation|accounts)|bot-registered accounts",
+    re.IGNORECASE,
+)
 REFUSED = re.compile(
     r"by hand|bars bots|prior permission|written (approval|consent|permission)|no bots"
-    r"|(scrap\w*|crawl\w*|spider\w*|automat\w*|data mining|monitoring)[^.;]{0,60}(ban|prohibit|not allowed|forbid)"
-    r"|(ban|prohibit|forbid)\w*[^.;]{0,40}(scrap|crawl|automat)",
+    r"|(\bbots?\b|scrap\w*|crawl\w*|spider\w*|automat\w*|data mining|monitoring)[^.;]{0,60}(ban|prohibit|not allowed|forbid)"
+    r"|(ban|prohibit|forbid)\w*[^.;]{0,40}(\bbots?\b|scrap|crawl|automat)",
     re.IGNORECASE,
 )
 NEWS = re.compile(
@@ -149,6 +154,10 @@ def site(url):
     return ".".join(parts[-3 if short else -2 :])
 
 
+def refused(text):
+    return bool(REFUSED.search(MISUSE.sub("", text)))
+
+
 def days_of(text):
     word = re.match(r"\w*", text.lower())[0]
     return EVERY.get(word)
@@ -176,12 +185,17 @@ def source(cells):
             state="unsupported" if none else "not-searched" if old else "manual",
             why="ค้นแล้วไม่พบหน้าทางการ" if none else "ยังไม่ได้ค้น" if old else short(said),
         )
-    elif REFUSED.search(access) or REFUSED.search(every) or not row["days"]:
+    elif (
+        refused(access)
+        or refused(every)
+        or re.search(r"\bhand\b", every)
+        or not row["days"]
+    ):
         row.update(state="manual", why="เงื่อนไขของเว็บให้คนอ่านเอง")
     row["feed"] = bool(
         re.search(r"\b(rss|atom|feed)\b", form, re.IGNORECASE)
     ) and not re.search(r"no (rss|atom|feed)|offered", form, re.IGNORECASE)
-    row["banned"] = bool(link and REFUSED.search(access))
+    row["banned"] = bool(link) and (refused(access) or refused(every))
     return row
 
 
@@ -195,6 +209,10 @@ def read_doc(name):
     if not file.is_file():
         hub.fail(f"{file} is not there; the copy of the knowledge store is missing")
     return file.read_text(encoding="utf-8")
+
+
+def closed_sites(rows):
+    return {site(r["url"]) for r in rows if r["banned"]}
 
 
 def plan():
@@ -214,7 +232,7 @@ def plan():
     if not platforms or not rows:
         hub.fail("the registry or the source list has no table that can be read")
     # What one page's terms refuse, they refuse for the whole site; a feed is made for programs.
-    closed = {site(r["url"]) for r in rows if r["banned"]}
+    closed = closed_sites(rows)
     for r in rows:
         if not r["state"] and site(r["url"]) in closed and not r["feed"]:
             r.update(state="manual", why="ข้อกำหนดของเว็บนี้ห้ามโปรแกรมอ่าน")
@@ -231,7 +249,7 @@ class Text(html.parser.HTMLParser):
         ("script", "style", "noscript", "svg", "template", "nav", "footer", "head")
     )
     BLOCK = frozenset(
-        [
+        (
             "p",
             "div",
             "li",
@@ -239,7 +257,6 @@ class Text(html.parser.HTMLParser):
             "br",
             "section",
             "article",
-            "td",
             "dt",
             "dd",
             "h1",
@@ -248,8 +265,10 @@ class Text(html.parser.HTMLParser):
             "h4",
             "h5",
             "h6",
-        ]
+        )
     )
+
+    HIDES = frozenset(("div", "section", "article", "span", "ul", "table"))
 
     def __init__(self):
         super().__init__()
@@ -262,15 +281,22 @@ class Text(html.parser.HTMLParser):
             self.out.append(text)
 
     def handle_starttag(self, tag, attrs):
-        if tag in self.SKIP:
+        if tag == "body":
+            self.skip = []  # a <head> may be left open
+        elif self.skip:
+            if tag == self.skip[-1]:
+                self.skip.append(tag)
+        elif tag in self.SKIP or (tag in self.HIDES and "hidden" in dict(attrs)):
             self.skip.append(tag)
         elif tag in self.BLOCK:
             self.cut()
+        elif tag in ("td", "th"):  # a price stays with the name in its row
+            self.line.append(" ")
 
     def handle_endtag(self, tag):
-        if tag in self.skip:
-            while self.skip.pop() != tag:
-                pass
+        if self.skip:
+            if tag == self.skip[-1]:
+                self.skip.pop()
         elif tag in self.BLOCK:
             self.cut()
 
@@ -324,37 +350,73 @@ def notable(line, kinds):
     return bool(NEWS.search(line) or ("fees" in kinds and MONEY.search(line)))
 
 
+def rules_for(text):
+    """[(allowed, pattern)] of a robots.txt that are meant for us, else those for everybody (RFC 9309)."""
+    groups, names, open_group = {}, [], False
+    for line in text.splitlines():
+        key, _, value = line.split("#")[0].partition(":")
+        key, value = key.strip().lower(), value.strip()
+        if key == "user-agent":
+            names = [*names, value.lower()] if open_group else [value.lower()]
+            open_group = True
+            groups.setdefault(value.lower(), [])
+        elif key in ("allow", "disallow"):
+            open_group = False
+            for name in names if value else ():
+                groups[name].append((key == "allow", value))
+    return groups.get(AGENT, groups.get("*", []))
+
+
+def allowed(rules, url):
+    """The longest pattern that fits decides; * stands for anything and $ for the end; a tie allows."""
+    parts = urllib.parse.urlsplit(url)
+    where = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+    best = (0, True)
+    for yes, pattern in rules:
+        end = pattern.endswith("$")
+        fits = ".*".join(
+            re.escape(x) for x in re.split(r"\*+", pattern.removesuffix("$"))
+        )
+        if re.match(fits + (r"\Z" if end else ""), where):
+            best = max(best, (len(pattern), yes))
+    return best[1]
+
+
 def robots(host, books, fetch):
     """May a program read this host? A robots.txt that is not there allows it; one that is kept from us does not."""
     if host not in books:
-        book = urllib.robotparser.RobotFileParser()
         try:
             _, body, _ = fetch(f"https://{host}/robots.txt", 500_000)
-            book.parse(body.decode("utf-8", "replace").splitlines())
+            books[host] = rules_for(body.decode("utf-8", "replace"))
         except urllib.error.HTTPError as e:
             if e.code in (401, 403):
-                book.disallow_all = True
+                books[host] = [(False, "/")]
             elif 400 <= e.code < 500 and e.code != 429:
-                book.allow_all = True
+                books[host] = []
             else:
                 raise
-        books[host] = book
     return books[host]
 
 
-def look(url, kinds, books, fetch):
-    host = urllib.parse.urlsplit(url).hostname
-    book = robots(host, books, fetch)
-    if not book.can_fetch(AGENT, url):
-        raise Refused("robots.txt ไม่ให้โปรแกรมอ่าน")
+def look(url, books, fetch, closed=()):
+    home = site(url)
+
+    def allow(to):
+        """Asked for the page itself and for every address it sends us on to, before that is opened."""
+        if site(to) != home and site(to) in closed:
+            raise Refused("ส่งต่อไปเว็บที่ห้ามโปรแกรมอ่าน")
+        if re.search(r"/(login|signin|sign-in|auth)\b", urllib.parse.urlsplit(to).path):
+            raise Refused("ต้องเข้าสู่ระบบก่อน")
+        if not allowed(robots(urllib.parse.urlsplit(to).hostname, books, fetch), to):
+            raise Refused("robots.txt ไม่ให้โปรแกรมอ่าน")
+
+    allow(url)
     try:
-        kind, body, at = fetch(url)
+        kind, body, _ = fetch(url, allow=allow)
     except urllib.error.HTTPError as e:
         if e.code in (401, 402, 403, 451):
             raise Refused(f"เว็บไม่ให้โปรแกรมอ่าน ({e.code})") from None
         raise
-    if re.search(r"/(login|signin|sign-in|auth)\b", urllib.parse.urlsplit(at).path):
-        raise Refused("ต้องเข้าสู่ระบบก่อน")
     lines = lines_of(kind, body)
     if not lines:
         raise ValueError("an empty page")
@@ -447,10 +509,16 @@ def missed(old, error, at):
     }
 
 
-def run(dry=False, fetch=None, tell=None, nap=time.sleep, clock=time.monotonic):
-    """Reads what is due. Returns the notices that are new."""
+def run(*args, **kw):
+    """Reads what is due, one run at a time. Returns the notices that are new."""
+    with hub.locked("platform-updates-run.lock"):
+        return run_alone(*args, **kw)
+
+
+def run_alone(dry=False, fetch=None, tell=None, nap=time.sleep, clock=time.monotonic):
     fetch, tell = fetch or pr.fetch, tell or notify
     _, rows = plan()
+    closed = closed_sites(rows)
     at = pr.now()
     data = load()
     hosts, count = {}, 0
@@ -478,9 +546,7 @@ def run(dry=False, fetch=None, tell=None, nap=time.sleep, clock=time.monotonic):
                 nap(GAP)
             old = data["pages"].get(url, {})
             try:
-                got, fresh = judge(
-                    old, want, look(url, want["kinds"], books, fetch), at
-                )
+                got, fresh = judge(old, want, look(url, books, fetch, closed), at)
             except (
                 Refused,
                 ValueError,
@@ -501,11 +567,11 @@ def run(dry=False, fetch=None, tell=None, nap=time.sleep, clock=time.monotonic):
         done = [x for part in pool.map(one_host, hosts.values()) for x in part]
     with hub.locked("platform-updates.lock"):
         data = load()
-        known = {n["mark"] for n in data["notices"]}
+        known = {(site(n["url"]), n["mark"]) for n in data["notices"]}
         for url, want, got, fresh in done:
             data["pages"][url] = got
-            new = [x for x in fresh if mark(x) not in known]
-            known |= {mark(x) for x in new}
+            new = [x for x in fresh if (site(url), mark(x)) not in known]
+            known |= {(site(url), mark(x)) for x in new}
             data["notices"] += [
                 {
                     "mark": mark(x),
@@ -524,14 +590,21 @@ def run(dry=False, fetch=None, tell=None, nap=time.sleep, clock=time.monotonic):
         data["ran"] = at
         hub.save_projects(data, path())
     waiting = [n for n in data["notices"] if not n["told"]]
-    if waiting and tell(
-        message(waiting)
-    ):  # not delivered: the same ones again tomorrow
+    pages = {}
+    for n in waiting:
+        pages.setdefault(n["url"], []).append(n)
+    pages = list(pages.values())
+    # Only what was in a message that went out counts as told; the rest comes tomorrow.
+    for some in (
+        pages[k : k + A_MESSAGE] for k in range(0, MESSAGES * A_MESSAGE, A_MESSAGE)
+    ):
+        if not some or not tell(message(some)):
+            break
+        sent = {(n["url"], n["mark"]) for x in some for n in x}
         with hub.locked("platform-updates.lock"):
             data = load()
-            sent = {n["mark"] for n in waiting}
             for n in data["notices"]:
-                n["told"] = n["told"] or n["mark"] in sent
+                n["told"] = n["told"] or (n["url"], n["mark"]) in sent
             hub.save_projects(data, path())
     good = sum(not g["fails"] for _, _, g, _ in done)
     hub.audit(
@@ -545,18 +618,14 @@ def run(dry=False, fetch=None, tell=None, nap=time.sleep, clock=time.monotonic):
     return waiting
 
 
-def message(notices):
-    """One line for the phone, a page once."""
-    pages = {}
-    for n in notices:
-        pages.setdefault(n["url"], []).append(n)
+def message(pages):
+    """One line for the phone. A page with many notices shows two; all are in `presence updates`."""
     said = [
-        f"{x[0]['platform']} ({KIND_TH[x[0]['kind']]}): {short(x[0]['text'], 110)}"
-        + (f" (+{len(x) - 1})" if len(x) > 1 else "")
-        for x in pages.values()
+        f"{x[0]['platform']} ({KIND_TH[x[0]['kind']]}): {' / '.join(short(n['text'], 110) for n in x[:2])}"
+        + (f" (+{len(x) - 2})" if len(x) > 2 else "")
+        for x in pages
     ]
-    more = f" และอีก {len(said) - 4} หน้า" if len(said) > 4 else ""
-    return f"ประกาศจากแพลตฟอร์ม {len(said)} หน้า: {'; '.join(said[:4])}{more} (prod presence updates)"
+    return f"ประกาศจากแพลตฟอร์ม: {'; '.join(said)} (ดูทั้งหมด: prod presence updates)"
 
 
 def notify(text):

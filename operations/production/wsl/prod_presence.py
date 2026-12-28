@@ -44,6 +44,7 @@ import re
 import shlex
 import socket
 import subprocess
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -662,25 +663,35 @@ class Https(urllib.request.HTTPSHandler):
 
 
 class Outside(urllib.request.HTTPRedirectHandler):
+    def __init__(self, allow=None):
+        self.allow = allow
+
     def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if self.allow:
+            self.allow(newurl)
         return super().redirect_request(req, fp, code, msg, headers, outside(newurl))
 
 
 PAGE = 3_000_000  # bytes read of one page
+SLOW = 60  # seconds for one page, however steadily it trickles in
 
 
-def fetch(url, limit=PAGE):
-    """(content type, bytes, the address it ended at)."""
+def fetch(url, limit=PAGE, allow=None):
+    """(content type, bytes, the address it ended at). allow(address) may stop a redirect before it is followed."""
     url = urllib.parse.quote(outside(url), safe="%/:=&?~#+!$,;'@()*[]")
     req = urllib.request.Request(
         url, headers={"User-Agent": "Mozilla/5.0 (compatible; prod-presence)"}
     )
     # ProxyHandler({}): a proxy would look the name up again, on its own network.
     opener = urllib.request.build_opener(
-        urllib.request.ProxyHandler({}), Https, Outside
+        urllib.request.ProxyHandler({}), Https, Outside(allow)
     )
     with opener.open(req, timeout=25) as r:
-        body = r.read(limit)
+        body, stop = b"", time.monotonic() + SLOW
+        while len(body) < limit and (part := r.read1(min(limit - len(body), 65536))):
+            body += part
+            if time.monotonic() > stop:
+                raise TimeoutError("the page came too slowly")
         if len(body) < limit and r.length:  # closed before all of it came
             raise http.client.IncompleteRead(body, r.length)
         return r.headers.get_content_type(), body, r.geturl()
