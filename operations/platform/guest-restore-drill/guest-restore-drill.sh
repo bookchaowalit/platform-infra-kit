@@ -62,8 +62,6 @@ cleanup_step() {
   if [ -n "$loopdev" ]; then losetup -d "$loopdev" 2>/dev/null; loopdev=""; fi
   local rc=0
   if [ -n "$cur_id" ]; then
-    # Restored, yet Proxmox does not show it: its tools do not answer, so nothing proves it is gone.
-    if [ -n "$cur_made" ] && ! exists "$cur_id"; then rc=1; fi
     destroy_drill "$cur_id" "$cur_kind" || rc=1
     if exists "$cur_id"; then rc=1; fi
     if [ "$rc" != 0 ]; then
@@ -78,8 +76,9 @@ cleanup_step() {
 destroy_drill() {
   local id="$1" kind="$2" name
   [ "$id" -gt "$DRILL_ID_BASE" ] || return 1
-  # A failed restore removes its own guest: nothing left to destroy.
-  exists "$id" || return 0
+  # A failed restore removes its own guest: nothing left to destroy. A restored one that Proxmox does
+  # not show means its tools do not answer: nothing proves it is gone.
+  exists "$id" || { [ -z "$cur_made" ]; return; }
   if [ "$kind" = lxc ]; then
     name="$(pct config "$id" 2>/dev/null | sed -n 's/^hostname: //p')"
     [ "$name" = "drill-$((id - DRILL_ID_BASE))" ] || { log "refusing to destroy $id (hostname '$name')"; return 2; }
@@ -91,8 +90,8 @@ destroy_drill() {
     qm destroy "$id" --purge 1 --destroy-unreferenced-disks 1 >/dev/null
   fi
 }
-# Stopped half-way: no report, as before, unless a guest stays behind.
-trap 'cleanup_step || report; exit 130' INT TERM
+# Stopped half-way: no report, as before, unless something already failed or a guest stays behind.
+trap 'cleanup_step; [ "${#problems[@]}" -eq 0 ] || report; exit 130' INT TERM
 trap 'cleanup_step' EXIT
 
 exists() { qm config "$1" >/dev/null 2>&1 || pct config "$1" >/dev/null 2>&1; }

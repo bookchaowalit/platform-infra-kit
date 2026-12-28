@@ -29,7 +29,7 @@ readonly -f drill_one
 
 
 class CleanupTest(unittest.TestCase):
-    def drill(self, *, stuck, env="", name=None):
+    def drill(self, *, stuck, env="", name=None, guests=("101",)):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             for folder in ("bin", "guests", "state"):
@@ -40,7 +40,9 @@ class CleanupTest(unittest.TestCase):
             (root / "env").write_text(
                 f"HEARTBEAT_JOB=test\nHEARTBEAT_TOKEN=made-up\nHEARTBEAT_URL=http://127.0.0.1:9/\n{env}"
             )
-            (root / "list").write_text("101 backup some-host\n")
+            (root / "list").write_text(
+                "".join(f"{g} backup some-host\n" for g in guests)
+            )
             if name:
                 (root / "guests" / "990101").write_text(name)
             ran = subprocess.run(
@@ -115,6 +117,14 @@ class CleanupTest(unittest.TestCase):
         self.assertEqual(
             (sent["ok"], sent["failed"], left), (False, ["leftover:990101"], ["990101"])
         )
+
+    def test_a_drill_stopped_later_still_reports_the_guest_that_stayed(self):
+        stopped = PASSED.replace(
+            "cur_id=$((", '[ "$1" = 101 ] || kill -TERM $$; cur_id=$((', 1
+        )
+        sent, left, _ = self.drill(stuck=True, env=stopped, guests=("101", "102"))
+        self.assertIn("leftover:990101", sent["failed"])
+        self.assertIn("990101", left)
 
     def test_a_guest_with_another_name_is_never_deleted(self):
         sent, left, calls = self.drill(stuck=False, name="someone-elses-vm")
