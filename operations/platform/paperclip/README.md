@@ -147,14 +147,15 @@ not stop the rest; the run then ends with that message.
 
 The card's document "ความคืบหน้าของ AI (สด)" (key `empire-progress`) has two parts, each under its own heading. The first,
 "ข้อมูลงาน (อ่านอย่างเดียว)" (`task_facts.py`), says in words: the task's number
-in the Tasks API, status and kind; what it waits for and what waits for it, with title and status; why it is stuck; the pull
+in the Tasks API, status and kind; what it waits for and what waits for it, by number and status; why it is stuck; the pull
 request; the newest run; the OpenBot chat; when the task last changed and when this was written. The steps of a running AI
 (next chapter) are the second part; each writer keeps the other's. The document keeps the title it had before the facts
 came, because an older `task_live.py` writes to that title only: after a rollback the live steps go on.
+For a rollback put all files of this folder back together, never `task_sync.py` alone: they use each other.
 
 - "None" and "could not be read" are different words. What waits for a task is known for tasks that have a card here only.
-- Another task is named only when its card is open to all: not private or hidden, nor in a project that is not open. Of any
-  other only the number stands there. Which cards are open is read again right before the facts are written.
+- Another task stands there by its number, never its title. Its status is there too when its card is open to all: not private
+  or hidden, nor in a project that is not open. Which cards are open is read again right before the facts are written.
 - When the run records cannot be read, nobody knows which repository a task is about: the documents stay as they are.
 - Why it is stuck, in fixed words: that the owner put it on hold with `สั่ง: ติด <reason>` and when, or that it waits for
   tasks or for the owner's decision. The reason itself is not copied, nor anything else from the notes: its comment may be
@@ -247,7 +248,7 @@ surely wakes nobody. The label `empire-order` shows how far an order is:
 |---|---|
 | `hint` | no order yet (only on cards from before 29 December 2026, when a comment said how) |
 | `pending` | the order is seen and being carried out; after a failure it is tried again by itself |
-| `linked` | the task is made: its number is in `empire-task` and in the answer. A second order makes no second task |
+| no such label, but `empire-task` | the task is made: its number is there and in the answer. A second order makes no second task |
 | `error` | not made; the answer under the order has the reason. Put it right and write the order again |
 | `error-agent-holds-card` | a Paperclip agent holds the card. There is no answer, because a comment would wake the agent. Take the agent off the card, then write the order again |
 
@@ -256,6 +257,8 @@ surely wakes nobody. The label `empire-order` shows how far an order is:
   tell the two apart.
 - The Tasks API stays the only truth. Each change goes with the version that was read (`If-Match`), and a newer change is
   never overwritten; closing a task has no such check in the API, so the note before it carries it.
+- A card with steps of review or approval in Paperclip is not changed, because that can start the reviewer: no task is made
+  from it, `empire-order` does not show there, and a new priority is on the task only.
 - A command is done once: the task's notes keep the comment's id. One older than 24 hours is not carried out.
 - Refused: tasks that are private, archived or an approval gate (`agent:gate`), and an AI job or a new task with the words
   of `PAPERCLIP_SYNC_EXCLUDE`. A card that a Paperclip agent works on is left alone, without an answer.

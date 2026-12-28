@@ -5,8 +5,8 @@ It is the first part of the card's one document, "empire-progress"; the second p
 (task_live.py). Each writer keeps the part of the other. Read only: what is typed there is written over. Nothing here
 comments, assigns or changes a status, so no agent of Paperclip wakes.
 
-"None" and "could not be read" are different words everywhere. The title of another task is shown only when that task has a
-card of its own that may be shown; else its number only.
+"None" and "could not be read" are different words everywhere. Another task stands there by its number, never its title;
+its status only when it has a card of its own that is open to all.
 """
 
 import re
@@ -55,13 +55,6 @@ def kind_of(tags):
     return "code" if any(t.startswith("repo:") and t[5:] for t in tags) else "none"
 
 
-def plain(text, most=120):
-    """One line of somebody's text, with nothing in it that is a link or a heading."""
-    line = " ".join(str(text).split())
-    line = line[: most - 1] + "…" if len(line) > most else line
-    return re.sub(r"([\\`*_\[\]<>|])", r"\\\1", line)
-
-
 def readable(document):
     """Is it ours, and all there? Without its text or its revision nothing is written: the other half would be lost."""
     return (
@@ -100,11 +93,13 @@ def same(one, other):
 
 
 def names(numbers, shown):
+    """Numbers, never titles: a card may be closed to others after its title was copied to another one. `shown`: the tasks
+    whose card is open to all; of these the status too."""
     out = []
     for n in sorted(numbers)[:SHOWN]:
         if task := shown.get(n):
             state = STATUS.get(task["status"], "ไม่ทราบสถานะ")
-            out.append(f"#{n} {plain(task['title'])} ({state})")
+            out.append(f"#{n} ({state})")
         else:
             out.append(f"#{n} (ไม่แสดงชื่อบนบอร์ดนี้)")
     more = len(numbers) - SHOWN

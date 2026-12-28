@@ -537,18 +537,21 @@ class FactsTest(unittest.TestCase):
         (line,) = [x for x in body.splitlines() if x.startswith(f"- {name}: ")]
         return line.removeprefix(f"- {name}: ")
 
-    def test_what_waits_for_what_with_title_and_status(self):
+    def test_what_waits_for_what_by_number_and_status(self):
         board = Board(card(1), card(2, "todo"))
         two = task(2, title="fix [the] door", updated_at="2026-12-28T07:00:00Z")
         self.go(board, task(1), two, waits={1: [2]})
-        self.assertEqual(self.said(board, 1, "รองาน"), r"#2 fix \[the\] door (รอทำ)")
+        self.assertEqual(self.said(board, 1, "รองาน"), "#2 (รอทำ)")
         self.assertEqual(self.said(board, 1, "งานที่รองานนี้"), "ไม่มีบนบอร์ดนี้")
         self.assertIn("รองาน", self.said(board, 1, "ติดเพราะ"))
         self.assertEqual(self.said(board, 2, "รองาน"), "ไม่รองานอื่น")
-        self.assertEqual(self.said(board, 2, "งานที่รองานนี้"), "#1 task 1 (รอทำ)")
+        self.assertEqual(self.said(board, 2, "งานที่รองานนี้"), "#1 (รอทำ)")
         self.assertEqual(self.said(board, 2, "งานแก้ล่าสุด"), "28 Dec 14:00")
         self.assertTrue(self.said(board, 2, "งานกลาง").startswith("#2 · รอทำ"))
         self.assertIn(task_facts.STAMP, board.docs["0002"]["body"])
+        for doc in board.docs.values():  # a title is on its own card only
+            self.assertNotIn("task 1", doc["body"])
+            self.assertNotIn("door", doc["body"])
 
     def test_not_read_is_not_none(self):
         board = Board(card(1), card(2))
@@ -729,7 +732,7 @@ class FactsTest(unittest.TestCase):
                 self.assertEqual(sorted(board.docs), ["0001", "0003"])
                 self.assertEqual(
                     self.said(board, 1, "รองาน"),
-                    "#2 (ไม่แสดงชื่อบนบอร์ดนี้) · #3 task 3 (รอทำ)",
+                    "#2 (ไม่แสดงชื่อบนบอร์ดนี้) · #3 (รอทำ)",
                 )
 
     def test_without_the_run_records_the_documents_stay_as_they_are(self):

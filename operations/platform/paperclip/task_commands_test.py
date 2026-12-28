@@ -76,7 +76,8 @@ class World:
             return {}
         found = self.cards[parts[-1]]
         self.patches.append(copy.deepcopy(body))
-        found["kvLabels"].update(body.get("kvLabels", {}))
+        labels = {**found["kvLabels"], **body.get("kvLabels", {})}
+        found["kvLabels"] = {k: v for k, v in labels.items() if v is not None}
         found.update({k: v for k, v in body.items() if k != "kvLabels"})
         return copy.deepcopy(found)
 
@@ -369,14 +370,14 @@ class Create(unittest.TestCase):
     def order(self, world):
         return world.cards["0005"]["kvLabels"].get(ORDER)
 
-    def test_the_card_shows_pending_then_linked(self):
+    def test_the_card_shows_pending_until_it_is_linked(self):
         world = self.new()
         world.fail = ["create"]
         with self.assertRaises(SyncError):
             world.run()
         self.assertEqual((self.order(world), world.said), ("pending", []))
         world.run()
-        self.assertEqual(self.order(world), "linked")
+        self.assertNotIn(ORDER, world.cards["0005"]["kvLabels"])
         # the sync writes the kind of work by itself, never with the link
         self.assertFalse([p for p in world.patches if "empire-type" in p["kvLabels"]])
         self.assertEqual(len(world.writes), 1)
@@ -387,7 +388,7 @@ class Create(unittest.TestCase):
         world.run()
         self.assertEqual(len(world.writes), 1)
         self.assertIn("มีงาน #900 อยู่แล้ว", world.said[1])
-        self.assertEqual(self.order(world), "linked")
+        self.assertNotIn(ORDER, world.cards["0005"]["kvLabels"])
 
     def test_a_refusal_says_why_and_what_to_do(self):
         for more, words in (
@@ -419,6 +420,48 @@ class Create(unittest.TestCase):
         self.assertEqual((world.writes, world.said), ([], []))
         self.assertEqual(world.patches, [{"kvLabels": {ORDER: c.AGENT_HOLDS}}])
         self.assertEqual(world.cards["0005"]["assigneeAgentId"], "a")
+
+    def test_a_card_with_steps_of_review_is_not_changed(self):
+        """Paperclip could put the reviewer back and start it, also for a label."""
+        for more in (
+            {"executionPolicy": {"stages": [{"type": "review"}]}},
+            {"executionState": {"status": "pending"}},
+        ):
+            for held in ({}, {"assigneeAgentId": "a"}):
+                with self.subTest(more=more, held=held):
+                    world = self.new(**more, **held)
+                    world.run()
+                    self.assertEqual((world.writes, world.patches), ([], []))
+                    self.assertEqual(len(world.said), 0 if held else 1)
+                    if not held:
+                        self.assertIn("ขั้นรีวิว", world.said[0])
+            world = one("สั่ง: ด่วน", a_card=card(7, **more))
+            world.run()
+            self.assertEqual(world.tasks[7]["priority"], 1)
+            self.assertEqual(world.patches, [])
+
+    def test_steps_of_review_that_come_after_the_first_read(self):
+        def later(world):
+            reads = []
+
+            def call(method, path, body=None):
+                if method == "GET" and path.startswith("/issues/"):
+                    if "/comments/" not in path:
+                        reads.append(path)
+                    if len(reads) == 2:
+                        for row in world.cards.values():
+                            row["executionPolicy"] = {"stages": [{"type": "review"}]}
+                return board(method, path, body)
+
+            board, world.paperclip = world.paperclip, call
+            return world
+
+        world = later(self.new())
+        world.run()
+        self.assertEqual((world.writes, world.patches), ([], []))
+        world = later(one("สั่ง: ด่วน"))
+        world.run()
+        self.assertEqual((world.tasks[7]["priority"], world.patches), (1, []))
 
     def test_somebody_else_orders_nothing(self):
         world = self.new()

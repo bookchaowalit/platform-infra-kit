@@ -14,7 +14,7 @@ Once only: the task's notes get a line with the comment's id in the same change 
 nothing newer is overwritten), a new task has the card's id as its outside id, and the answer has a request id made from
 the comment's id. So a run that stopped half way can simply be run again.
 
-A card without a task shows in its label empire-order what became of the order: pending, linked, error, or
+A card without a task shows in its label empire-order what became of the order: pending, error, or
 error-agent-holds-card. The last one comes without an answer: a comment would wake the agent that holds the card.
 
 Environment: PAPERCLIP_SYNC_KEY, PAPERCLIP_PORT; with --apply also EMPIRE_AUTOMATION_TOKEN_OWNER_CLI and
@@ -47,6 +47,7 @@ from task_sync import (
     number_of,
     owner_file,
     paperclip,
+    reviewed,
     usable,
 )
 
@@ -336,6 +337,9 @@ def carry_out(tasks, number, uid, kind, value, comment, exclude, now):
 
 def create(call, tasks, card, comment, exclude, now):
     """A task from a card that the owner made by hand; the card then belongs to it."""
+    card = call("GET", f"/issues/{card['id']}")
+    if reviewed(card):
+        raise Refused("การ์ดนี้มีขั้นรีวิวหรืออนุมัติอยู่ เลยสร้างงานจากมันไม่ได้")
     if card.get("parentId") or card.get("blocks"):
         raise Refused("การ์ดนี้ผูกกับการ์ดอื่น เลยสร้างงานจากมันไม่ได้")
     title, text = card["title"].strip(), (card.get("description") or "").strip()
@@ -359,7 +363,7 @@ def create(call, tasks, card, comment, exclude, now):
         "empire-version": str(task["version"]),
         "empire-status": task["status"],
         "empire-synced-at": iso(now.replace(microsecond=0)),
-        ORDER: "linked",
+        ORDER: None,  # empire-task shows that it is linked
     }
     body = {"kvLabels": labels, "status": "backlog", "assigneeUserId": None}
     after = call("PATCH", f"/issues/{card['id']}", body)
@@ -382,7 +386,9 @@ def act(call, tasks, card, comment, command, exclude, now):
         return f"สร้างงาน #{number} แล้ว", False
     uid = (card.get("kvLabels") or {}).get("empire-task-uuid")
     done = carry_out(tasks, number, uid, kind, value, comment, exclude, now)
-    if kind == "priority":  # the sync moves a card's status only
+    # the sync moves a card's status only; any change of a card with steps of review can start the reviewer: there only the
+    # task has the priority
+    if kind == "priority" and not reviewed(call("GET", f"/issues/{card['id']}")):
         call("PATCH", f"/issues/{card['id']}", {"priority": PRIORITY[value]})
     return done
 
@@ -437,7 +443,10 @@ def log(row):
 
 
 def show_order(call, card_id, state):
-    """Only a label: it wakes nobody, also when an agent holds the card."""
+    """Only a label: it does not wake the agent that holds the card. But on a card with steps of review or approval any
+    change can make Paperclip put the reviewer back and start it, so such a card gets none."""
+    if reviewed(call("GET", f"/issues/{card_id}")):
+        return
     call("PATCH", f"/issues/{card_id}", {"kvLabels": {ORDER: state}})
 
 
