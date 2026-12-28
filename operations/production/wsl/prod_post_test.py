@@ -1,11 +1,16 @@
 """Tests for prod-post's checks before sending (standard library): python3 -m unittest prod_post_test"""
 
 import ast
+import contextlib
+import datetime as dt
 import importlib.machinery
 import importlib.util
+import io
 import pathlib
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 HERE = pathlib.Path(__file__).parent
 
@@ -264,6 +269,81 @@ class CapTest(unittest.TestCase):
         self.assertEqual(pt.cap_hashtags(accent, 5), "#a #b #c #d #e ok")
         six = "#a #b #c #d #e #โปรโมชัน(ถึงวันศุกร์)"
         self.assertEqual(pt.cap_hashtags(six, 5), "#a #b #c #d #e (ถึงวันศุกร์)")
+
+
+class NothingWithoutYesTest(unittest.TestCase):
+    """The owner's rule: prod-post only shows its plan until --yes."""
+
+    JOB = "launch/social/v001"
+
+    def run_post(self, *argv):
+        """(what it printed, what it would have sent); any way out to the network fails the test."""
+        m = load()
+
+        def no(*a, **k):
+            raise AssertionError(f"went out: {a[:1]}")
+
+        sent = []
+        with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as stack:
+            folder = pathlib.Path(tmp, self.JOB)
+            folder.mkdir(parents=True)
+            for name in ("clip_9x16.mp4", "clip_4x5.mp4"):
+                (folder / name).write_bytes(b"x")
+            m.RENDERS = tmp
+            m.connected = lambda p: (f"account of {p}", "")
+            m.account = lambda p: f"account of {p}"
+            m.duration = lambda path: 20
+            m.qc_checks = lambda plan: ([], [])
+            m.in_r2 = lambda paths: dict.fromkeys(paths, True)  # only lists a bucket
+            m.lock = contextlib.nullcontext
+            m.write_post = lambda p: sent.append(("queued", p["at"]))
+            m.send_post = lambda p, alert: sent.append(
+                ("sent", [t["platform"] for t in p["targets"]])
+            )
+            for name in (
+                "call",
+                "graph",
+                "r2_link",
+                "send_instagram",
+                "send_facebook",
+                "send_youtube",
+                "send_tiktok",
+            ):
+                self.assertTrue(callable(getattr(m, name)))
+                setattr(m, name, no)
+            stack.enter_context(mock.patch("socket.socket.connect", no))
+            stack.enter_context(mock.patch("socket.create_connection", no))
+            stack.enter_context(mock.patch("urllib.request.urlopen", no))
+            stack.enter_context(mock.patch.object(m.subprocess, "run", no))
+            out = io.StringIO()
+            stack.enter_context(contextlib.redirect_stdout(out))
+            m.sys.argv, before = (
+                ["prod-post", self.JOB, "--caption", "hello there", *argv],
+                m.sys.argv,
+            )
+            try:
+                m.main()
+            finally:
+                m.sys.argv = before
+        return out.getvalue(), sent
+
+    def test_the_plan_is_shown_and_nothing_goes_out(self):
+        soon = (dt.datetime.now(dt.UTC) + dt.timedelta(days=2)).strftime(
+            "%Y-%m-%d %H:%M"
+        )
+        for when in ([], ["--now"], ["--at", soon]):
+            with self.subTest(when=when), mock.patch.dict("os.environ"):
+                printed, sent = self.run_post(*when)
+                self.assertEqual(sent, [])
+                self.assertIn("Nothing sent", printed)
+                self.assertIn("hello there", printed)
+                for platform in ("instagram", "facebook", "youtube", "tiktok"):
+                    self.assertIn(f"account of {platform}", printed)
+
+    def test_yes_is_what_sends(self):
+        """The same run with --yes does reach the sender: the test above would notice a missing check."""
+        _, sent = self.run_post("--now", "--yes")
+        self.assertEqual([kind for kind, _ in sent], ["queued", "sent"])
 
 
 if __name__ == "__main__":

@@ -33,18 +33,25 @@ problems=()
 results=()
 node="$(hostname)"
 
-exec 9>/run/guest-restore-drill.lock
+exec 9>"${GUEST_DRILL_LOCK:-/run/guest-restore-drill.lock}"
 flock -n 9 || { log "another drill holds the lock"; exit 1; }
 [ -r "$LIST" ] || { log "cannot read $LIST"; exit 1; }
 mkdir -p "$STATE" && chmod 700 "$STATE"
 
 # --- cleanup state: the one throwaway guest of the current step ---------------------------
+# Fails when the throwaway guest is still there afterwards.
 cur_id=""; cur_kind=""; loopdev=""; mnt=""
 cleanup_step() {
   if [ -n "$mnt" ]; then umount "$mnt" 2>/dev/null; rmdir "$mnt" 2>/dev/null; mnt=""; fi
   if [ -n "$loopdev" ]; then losetup -d "$loopdev" 2>/dev/null; loopdev=""; fi
-  [ -n "$cur_id" ] && destroy_drill "$cur_id" "$cur_kind"
+  local rc=0
+  if [ -n "$cur_id" ]; then
+    destroy_drill "$cur_id" "$cur_kind" || rc=1
+    if exists "$cur_id"; then rc=1; fi
+    [ "$rc" = 0 ] || log "  drill guest $cur_id could not be deleted: it is still using disk"
+  fi
   cur_id=""; cur_kind=""
+  return "$rc"
 }
 # Destroy only our own throwaway guest: right ID range and name drill-<vmid>.
 destroy_drill() {
@@ -179,7 +186,7 @@ while read -r vmid storage want paths extra; do
     problems+=("bad-line"); log "invalid line: $vmid $storage $want"; continue
   fi
   drill_one "$vmid" "$storage" "$want" "${paths:--}" || problems+=("guest:$vmid")
-  cleanup_step
+  cleanup_step || problems+=("leftover:$((DRILL_ID_BASE + vmid))")
 done <"$LIST"
 
 if [ "${#problems[@]}" -eq 0 ]; then ok=true; else ok=false; fi

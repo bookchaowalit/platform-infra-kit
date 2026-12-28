@@ -32,6 +32,8 @@ For each line of `/etc/guest-restore-drill/guests`
    (Samba config, Minecraft `level.dat`, `/home/dev`).
 5. Destroys the throwaway guest, also after a failure or `systemctl stop`.
    It only ever destroys an ID in its own range whose name is `drill-<vmid>`.
+   If it is still there afterwards, `leftover:<id>` goes into the failed list and
+   the run is not ok: look at that guest, then `qm destroy` or `pct destroy` it.
 6. Posts `{"ok":…,"failed":["guest:<vmid>",…],"guests":[…]}` to the heartbeat
    and keeps it in `/var/lib/guest-restore-drill/last-run.json`.
 
