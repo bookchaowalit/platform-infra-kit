@@ -1442,7 +1442,7 @@ def presence_updates():
     except (ImportError, SystemExit):
         return "<div class='card dim'>ยังอ่านทะเบียนแพลตฟอร์มไม่ได้</div>"
     notices = [(esc(n["at"][:10]), esc(short(n["platform"], 60)), pu.KIND_TH[n["kind"]],
-                long(f"{esc(short(n['text'], 200))}<br>{link(n['url'], 'หน้าประกาศ')}")) for n in pu.load()["notices"][::-1][:30]]
+                long(f"{esc(short(n['text'], 200))}<br>{link(n['url'], 'หน้าประกาศ')}")) for n in pu.load()["notices"][::-1][:100]]
     total = " · ".join(f"{label} {num(n)}" for (s, n) in pu.counts(rows).items() for label in [pu.STATES[s]])
     return ("<h2>ประกาศล่าสุด</h2>"
             + table((("วันที่", False), ("แพลตฟอร์ม", False), ("เรื่อง", False), ("ข้อความ", False)), notices, "ยังไม่มีประกาศใหม่")

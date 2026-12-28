@@ -25,6 +25,7 @@ import os
 import pathlib
 import re
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -81,7 +82,7 @@ MISUSE = re.compile(
     re.IGNORECASE,
 )
 REFUSED = re.compile(
-    r"by hand|bars bots|prior permission|written (approval|consent|permission)|no bots"
+    r"bars bots|prior permission|written (approval|consent|permission)|no bots"
     r"|(\bbots?\b|scrap\w*|crawl\w*|spider\w*|automat\w*|data mining|monitoring)[^.;]{0,60}(ban|prohibit|not allowed|forbid)"
     r"|(ban|prohibit|forbid)\w*[^.;]{0,40}(\bbots?\b|scrap|crawl|automat)",
     re.IGNORECASE,
@@ -91,11 +92,16 @@ NEWS = re.compile(
     r"|no longer (be )?(support|availab|offer)|will (be removed|be disabled|stop|end|close)|breaking change"
     r"|pric(e|es|ing)\b.{0,40}(chang|increas|updat)|(new|updated|increased) (pric|fee|terms)"
     r"|\bfees?\b.{0,40}(chang|increas|updat)|(terms|policy|policies|agreement)\b.{0,60}(updat|chang|effective|revis)"
-    r"|(effective|in effect) (as of|date|from|on|until|\w+ \d)|last (updated|modified|revised)|migrate (by|before)"
+    r"|(effective|in effect) (as of|date|from|on|until|\w+ \d)|migrate (by|before)"
     r"|ยกเลิกบริการ|หยุดให้บริการ|ปิดให้บริการ|สิ้นสุดการให้บริการ|ปรับ(ราคา|ค่า)"
-    r"|เปลี่ยนแปลง(ข้อกำหนด|เงื่อนไข|นโยบาย|ค่า)|มีผล(บังคับ)?ใช้|ปรับปรุงล่าสุด|อัปเดตล่าสุด",
+    r"|เปลี่ยนแปลง(ข้อกำหนด|เงื่อนไข|นโยบาย|ค่า)|มีผล(บังคับ)?ใช้",
     re.IGNORECASE,
 )
+# On a page of rules this line is all that says they changed; a status page shows it every minute.
+DATED = re.compile(
+    r"last (updated|modified|revised)|ปรับปรุงล่าสุด|อัปเดตล่าสุด", re.IGNORECASE
+)
+RULES = frozenset(("terms", "fees", "eligibility"))
 MONEY = re.compile(
     r"[$€£฿]\s?\d|\d\s?(%|บาท|เปอร์เซ็นต์|usd\b|thb\b|eur\b)", re.IGNORECASE
 )
@@ -186,9 +192,8 @@ def source(cells):
             why="ค้นแล้วไม่พบหน้าทางการ" if none else "ยังไม่ได้ค้น" if old else short(said),
         )
     elif (
-        refused(access)
-        or refused(every)
-        or re.search(r"\bhand\b", every)
+        refused(f"{access}; {every}")
+        or re.search(r"\bhand\b", f"{access} {every}")
         or not row["days"]
     ):
         row.update(state="manual", why="เงื่อนไขของเว็บให้คนอ่านเอง")
@@ -347,7 +352,11 @@ def mark(line):
 
 def notable(line, kinds):
     """A sentence worth telling: an end, new terms, a date; on a page of prices also any amount."""
-    return bool(NEWS.search(line) or ("fees" in kinds and MONEY.search(line)))
+    return bool(
+        NEWS.search(line)
+        or ("fees" in kinds and MONEY.search(line))
+        or (RULES.issuperset(kinds) and DATED.search(line))
+    )
 
 
 def rules_for(text):
@@ -370,12 +379,13 @@ def rules_for(text):
 def allowed(rules, url):
     """The longest pattern that fits decides; * stands for anything and $ for the end; a tie allows."""
     parts = urllib.parse.urlsplit(url)
-    where = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+    plain = urllib.parse.unquote
+    where = plain((parts.path or "/") + (f"?{parts.query}" if parts.query else ""))
     best = (0, True)
     for yes, pattern in rules:
         end = pattern.endswith("$")
         fits = ".*".join(
-            re.escape(x) for x in re.split(r"\*+", pattern.removesuffix("$"))
+            re.escape(plain(x)) for x in re.split(r"\*+", pattern.removesuffix("$"))
         )
         if re.match(fits + (r"\Z" if end else ""), where):
             best = max(best, (len(pattern), yes))
@@ -398,16 +408,20 @@ def robots(host, books, fetch):
     return books[host]
 
 
-def look(url, books, fetch, closed=()):
-    home = site(url)
+def look(url, books, fetch):
 
     def allow(to):
         """Asked for the page itself and for every address it sends us on to, before that is opened."""
-        if site(to) != home and site(to) in closed:
-            raise Refused("ส่งต่อไปเว็บที่ห้ามโปรแกรมอ่าน")
-        if re.search(r"/(login|signin|sign-in|auth)\b", urllib.parse.urlsplit(to).path):
+        parts = urllib.parse.urlsplit(to)
+        if site(to) != site(
+            url
+        ):  # its words are not this platform's until a person says so
+            raise Refused(f"ย้ายไปเว็บอื่น ({short(site(to), 60)})")
+        if parts.port not in (None, 443):
+            raise Refused("ไม่ใช่ที่อยู่เว็บปกติ")
+        if re.search(r"/(login|signin|sign-in|auth)\b", parts.path):
             raise Refused("ต้องเข้าสู่ระบบก่อน")
-        if not allowed(robots(urllib.parse.urlsplit(to).hostname, books, fetch), to):
+        if not allowed(robots(parts.hostname, books, fetch), to):
             raise Refused("robots.txt ไม่ให้โปรแกรมอ่าน")
 
     allow(url)
@@ -518,7 +532,6 @@ def run(*args, **kw):
 def run_alone(dry=False, fetch=None, tell=None, nap=time.sleep, clock=time.monotonic):
     fetch, tell = fetch or pr.fetch, tell or notify
     _, rows = plan()
-    closed = closed_sites(rows)
     at = pr.now()
     data = load()
     hosts, count = {}, 0
@@ -546,7 +559,7 @@ def run_alone(dry=False, fetch=None, tell=None, nap=time.sleep, clock=time.monot
                 nap(GAP)
             old = data["pages"].get(url, {})
             try:
-                got, fresh = judge(old, want, look(url, books, fetch, closed), at)
+                got, fresh = judge(old, want, look(url, books, fetch), at)
             except (
                 Refused,
                 ValueError,
@@ -563,32 +576,20 @@ def run_alone(dry=False, fetch=None, tell=None, nap=time.sleep, clock=time.monot
             out.append((url, want, got, fresh))
         return out
 
+    def host_and_keep(same):
+        """Saved host by host: what was read is not lost when another host never ends."""
+        out = one_host(same)
+        with lock, hub.locked("platform-updates.lock"):
+            keep(out, at)
+        return out
+
+    lock = threading.Lock()
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
-        done = [x for part in pool.map(one_host, hosts.values()) for x in part]
-    with hub.locked("platform-updates.lock"):
-        data = load()
-        known = {(site(n["url"]), n["mark"]) for n in data["notices"]}
-        for url, want, got, fresh in done:
-            data["pages"][url] = got
-            new = [x for x in fresh if (site(url), mark(x)) not in known]
-            known |= {(site(url), mark(x)) for x in new}
-            data["notices"] += [
-                {
-                    "mark": mark(x),
-                    "at": at,
-                    "platform": ", ".join(want["who"]),
-                    "kind": min(want["kinds"]),
-                    "text": short(x, 300),
-                    "url": url,
-                    "told": False,
-                }
-                for x in new
-            ]
-        data["notices"] = [n for n in data["notices"] if not n["told"]] + [
-            n for n in data["notices"] if n["told"]
-        ][-300:]
-        data["ran"] = at
-        hub.save_projects(data, path())
+        work = [pool.submit(host_and_keep, same) for same in hosts.values()]
+    done = [
+        x for w in work for x in w.result()
+    ]  # all have ended: one that broke stops no other
+    data = load()
     waiting = [n for n in data["notices"] if not n["told"]]
     pages = {}
     for n in waiting:
@@ -616,6 +617,32 @@ def run_alone(dry=False, fetch=None, tell=None, nap=time.sleep, clock=time.monot
         f"platform updates: {good} of {len(done)} pages read, {len(waiting)} new notice(s)"
     )
     return waiting
+
+
+def keep(done, at):
+    data = load()
+    known = {(n["platform"], n["mark"]) for n in data["notices"]}
+    for url, want, got, fresh in done:
+        data["pages"][url] = got
+        who = ", ".join(want["who"])
+        new = [x for x in fresh if (who, mark(x)) not in known]
+        known |= {(who, mark(x)) for x in new}
+        data["notices"] += [
+            {
+                "mark": mark(x),
+                "at": at,
+                "platform": who,
+                "kind": min(want["kinds"]),
+                "text": short(x, 300),
+                "url": url,
+                "told": False,
+            }
+            for x in new
+        ]
+    old = [n for n in data["notices"] if n["told"]][:-300]
+    data["notices"] = [n for n in data["notices"] if n not in old]
+    data["ran"] = at
+    hub.save_projects(data, path())
 
 
 def message(pages):
@@ -748,7 +775,7 @@ def command(rest, as_json=False, dry=False):
     if rest == ["matrix"]:
         print(table(rows))
         return
-    notices = load()["notices"][-20:]
+    notices = load()["notices"][-100:]
     if as_json:
         print(
             json.dumps(

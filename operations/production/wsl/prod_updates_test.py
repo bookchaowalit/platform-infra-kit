@@ -304,6 +304,12 @@ class Updates(unittest.TestCase):
         )
         self.assertEqual(row["state"], "manual")
 
+    def test_last_updated_is_news_only_on_a_page_of_rules(self):
+        self.assertTrue(u.notable("Last updated: 1 May 2027", {"terms"}))
+        self.assertFalse(
+            u.notable("Last updated Dec 28, 2026 at 4:46am UTC", {"status"})
+        )
+
     def test_robots_patterns(self):
         rules = u.rules_for(
             "User-agent: other\nDisallow: /\n\nUser-agent: *\nDisallow: /*.atom$\nDisallow: /a\nAllow: /a/b # x\n"
@@ -312,6 +318,7 @@ class Updates(unittest.TestCase):
             ("/r.atom", False),
             ("/r.atom?x=1", True),
             ("/a/c", False),
+            ("/%61/c", False),
             ("/a/b/c", True),
             ("", True),
         ):
@@ -326,6 +333,8 @@ class Updates(unittest.TestCase):
     def test_a_redirect_is_checked_before_it_is_followed(self):
         for to in (
             "https://www.shut.test/x",
+            "https://other.test/",
+            "https://acme.test:8443/x",
             "https://acme.test/login",
             "https://acme.test/closed",
         ):
@@ -340,7 +349,7 @@ class Updates(unittest.TestCase):
 
     def test_every_page_with_news_is_told_and_the_same_words_elsewhere_too(self):
         rows = "".join(
-            f"| 1 | Acme | changelog | https://a{n}.test/ | web | not stated | Daily |\n"
+            f"| 1 | P{n} | changelog | https://a{n}.test/ | web | not stated | Daily |\n"
             for n in range(14)
         )
         self.write(u.SOURCES, HEAD + rows)
@@ -359,6 +368,14 @@ class Updates(unittest.TestCase):
         self.assertEqual("".join(self.told).count("v1 is deprecated"), 14)
         self.run_on("2027-01-04")
         self.assertEqual(len(self.told), 4)
+
+    def test_what_one_host_gave_is_kept_when_another_breaks_the_run(self):
+        self.web["https://acme.test/changes"] = KeyError("a bug")
+        with self.assertRaises(KeyError):
+            self.run_on("2027-01-01")
+        self.assertEqual(
+            list(u.load()["pages"]), ["https://status.acme-up.test/feed.atom"]
+        )
 
     def test_a_price_stays_with_its_plan_and_hidden_text_is_not_read(self):
         got = u.lines_of(
