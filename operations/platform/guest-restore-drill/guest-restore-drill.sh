@@ -33,37 +33,65 @@ problems=()
 results=()
 node="$(hostname)"
 
-exec 9>/run/guest-restore-drill.lock
+exec 9>"${GUEST_DRILL_LOCK:-/run/guest-restore-drill.lock}"
 flock -n 9 || { log "another drill holds the lock"; exit 1; }
 [ -r "$LIST" ] || { log "cannot read $LIST"; exit 1; }
 mkdir -p "$STATE" && chmod 700 "$STATE"
 
+# Write last-run.json and send the heartbeat; sets ok.
+report() {
+  if [ "${#problems[@]}" -eq 0 ]; then ok=true; else ok=false; fi
+  failed_json=""; for p in "${problems[@]+"${problems[@]}"}"; do failed_json="$failed_json${failed_json:+,}\"$p\""; done
+  guests_json=""; for r in "${results[@]+"${results[@]}"}"; do guests_json="$guests_json${guests_json:+,}$r"; done
+  body="{\"ok\":$ok,\"failed\":[$failed_json],\"guests\":[$guests_json]}"
+  printf '%s\n' "$body" >"$STATE/last-run.json"
+  log "ok=$ok failed=[${problems[*]+"${problems[*]}"}]"
+  if [ "$NO_HEARTBEAT" != 1 ]; then
+    : "${HEARTBEAT_TOKEN:?HEARTBEAT_TOKEN missing in $ENV_FILE}"
+    curl -fsS --max-time 20 --retry 3 --retry-delay 10 --retry-all-errors -X POST \
+      -H "Authorization: Bearer $HEARTBEAT_TOKEN" -H 'Content-Type: application/json' \
+      --data "$body" "$HEARTBEAT_URL" >/dev/null || { log "heartbeat NOT recorded"; return 1; }
+  fi
+}
+
 # --- cleanup state: the one throwaway guest of the current step ---------------------------
-cur_id=""; cur_kind=""; loopdev=""; mnt=""
+# Fails, and says so in the failed list, when the throwaway guest is or may be still there afterwards.
+cur_id=""; cur_kind=""; cur_made=""; loopdev=""; mnt=""
 cleanup_step() {
   if [ -n "$mnt" ]; then umount "$mnt" 2>/dev/null; rmdir "$mnt" 2>/dev/null; mnt=""; fi
   if [ -n "$loopdev" ]; then losetup -d "$loopdev" 2>/dev/null; loopdev=""; fi
-  [ -n "$cur_id" ] && destroy_drill "$cur_id" "$cur_kind"
-  cur_id=""; cur_kind=""
+  local rc=0
+  if [ -n "$cur_id" ]; then
+    destroy_drill "$cur_id" "$cur_kind" || rc=1
+    if exists "$cur_id"; then rc=1; fi
+    if [ "$rc" != 0 ]; then
+      log "  drill guest $cur_id could not be deleted: it is still using disk"
+      problems+=("leftover:$cur_id")
+    fi
+  fi
+  cur_id=""; cur_kind=""; cur_made=""
+  return "$rc"
 }
-# Destroy only our own throwaway guest: right ID range and name drill-<vmid>.
+# Destroy only our own throwaway guest: right ID range and name drill-<vmid>. 2 = it is not ours.
 destroy_drill() {
   local id="$1" kind="$2" name
   [ "$id" -gt "$DRILL_ID_BASE" ] || return 1
-  # A failed restore removes its own guest: nothing left to destroy.
-  exists "$id" || return 0
+  # A failed restore removes its own guest: nothing left to destroy. A restored one that Proxmox does
+  # not show means its tools do not answer: nothing proves it is gone.
+  exists "$id" || { [ -z "$cur_made" ]; return; }
   if [ "$kind" = lxc ]; then
     name="$(pct config "$id" 2>/dev/null | sed -n 's/^hostname: //p')"
-    [ "$name" = "drill-$((id - DRILL_ID_BASE))" ] || { log "refusing to destroy $id (hostname '$name')"; return 1; }
+    [ "$name" = "drill-$((id - DRILL_ID_BASE))" ] || { log "refusing to destroy $id (hostname '$name')"; return 2; }
     pct unmount "$id" >/dev/null 2>&1
     pct destroy "$id" --purge 1 --destroy-unreferenced-disks 1 >/dev/null
   else
     name="$(qm config "$id" 2>/dev/null | sed -n 's/^name: //p')"
-    [ "$name" = "drill-$((id - DRILL_ID_BASE))" ] || { log "refusing to destroy $id (name '$name')"; return 1; }
+    [ "$name" = "drill-$((id - DRILL_ID_BASE))" ] || { log "refusing to destroy $id (name '$name')"; return 2; }
     qm destroy "$id" --purge 1 --destroy-unreferenced-disks 1 >/dev/null
   fi
 }
-trap 'cleanup_step; exit 130' INT TERM
+# Stopped half-way: no report, as before, unless something already failed or a guest stays behind.
+trap 'cleanup_step; [ "${#problems[@]}" -eq 0 ] || report; exit 130' INT TERM
 trap 'cleanup_step' EXIT
 
 exists() { qm config "$1" >/dev/null 2>&1 || pct config "$1" >/dev/null 2>&1; }
@@ -115,7 +143,12 @@ print("%s %s %s"%(a[-1]["volid"],a[-1].get("ctime",0),a[-1].get("subtype","")) i
 
   if exists "$id"; then
     log "  leftover $id from an earlier run: destroying"
-    destroy_drill "$id" "$( pct config "$id" >/dev/null 2>&1 && echo lxc || echo qemu)" || return 1
+    destroy_drill "$id" "$( pct config "$id" >/dev/null 2>&1 && echo lxc || echo qemu)"
+    case $? in
+      0) ;;
+      2) return 1 ;;
+      *) problems+=("leftover:$id"); return 1 ;;
+    esac
   fi
 
   cur_id="$id"; cur_kind="$kind"
@@ -138,6 +171,7 @@ print("%s %s %s"%(a[-1]["volid"],a[-1].get("ctime",0),a[-1].get("subtype","")) i
     local bootdisk; bootdisk="$(qm config "$id" | sed -n 's/^boot: order=\([^;,]*\).*/\1/p')"
     vol="$(qm config "$id" | sed -n "s/^${bootdisk:-scsi0}: \([^,]*\).*/\1/p")"
   fi
+  cur_made=1
   dev="$(pvesm path "$vol" 2>/dev/null)"
   [ -n "$dev" ] && lvchange -ay "$dev" >/dev/null 2>&1
   [ -b "$dev" ] || { log "  restored disk $vol not found"; return 1; }
@@ -182,16 +216,5 @@ while read -r vmid storage want paths extra; do
   cleanup_step
 done <"$LIST"
 
-if [ "${#problems[@]}" -eq 0 ]; then ok=true; else ok=false; fi
-failed_json=""; for p in "${problems[@]+"${problems[@]}"}"; do failed_json="$failed_json${failed_json:+,}\"$p\""; done
-guests_json=""; for r in "${results[@]+"${results[@]}"}"; do guests_json="$guests_json${guests_json:+,}$r"; done
-body="{\"ok\":$ok,\"failed\":[$failed_json],\"guests\":[$guests_json]}"
-printf '%s\n' "$body" >"$STATE/last-run.json"
-log "ok=$ok failed=[${problems[*]+"${problems[*]}"}]"
-if [ "$NO_HEARTBEAT" != 1 ]; then
-  : "${HEARTBEAT_TOKEN:?HEARTBEAT_TOKEN missing in $ENV_FILE}"
-  curl -fsS --max-time 20 --retry 3 --retry-delay 10 --retry-all-errors -X POST \
-    -H "Authorization: Bearer $HEARTBEAT_TOKEN" -H 'Content-Type: application/json' \
-    --data "$body" "$HEARTBEAT_URL" >/dev/null || { log "heartbeat NOT recorded"; exit 1; }
-fi
+report || exit 1
 [ "$ok" = true ]
