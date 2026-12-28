@@ -93,6 +93,29 @@ class CleanupTest(unittest.TestCase):
         sent, left, _ = self.drill(stuck=False)
         self.assertEqual((sent["failed"], left), (["guest:101"], []))
 
+    def test_a_guest_left_by_an_earlier_run_is_reported_again(self):
+        sent, left, _ = self.drill(stuck=True, name="drill-101")
+        self.assertEqual(
+            (sorted(sent["failed"]), left),
+            (["guest:101", "leftover:990101"], ["990101"]),
+        )
+
+    def test_a_restored_guest_that_proxmox_no_longer_shows_is_not_ok(self):
+        sent, _, _ = self.drill(
+            stuck=False,
+            env=PASSED.replace('echo "drill-$1" >"$GUESTS/$cur_id"', "cur_made=1"),
+        )
+        self.assertEqual((sent["ok"], sent["failed"]), (False, ["leftover:990101"]))
+
+    def test_a_drill_that_is_stopped_reports_a_guest_that_stays(self):
+        stopped = PASSED.replace(
+            '>"$GUESTS/$cur_id"; }', '>"$GUESTS/$cur_id"; kill -TERM $$; }'
+        )
+        sent, left, _ = self.drill(stuck=True, env=stopped)
+        self.assertEqual(
+            (sent["ok"], sent["failed"], left), (False, ["leftover:990101"], ["990101"])
+        )
+
     def test_a_guest_with_another_name_is_never_deleted(self):
         sent, left, calls = self.drill(stuck=False, name="someone-elses-vm")
         self.assertEqual(
