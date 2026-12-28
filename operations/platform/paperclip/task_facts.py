@@ -43,7 +43,7 @@ PR_STATES = {
 UNREAD = "อ่านไม่ได้ (ไม่ได้แปลว่าไม่มี)"
 KIND = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
 # the line that `สั่ง: ติด` on a card leaves in the task's notes (task_commands.stamped)
-SAID = re.compile(r"\[owner ([\d-]+ [\d:]+) paperclip:\S+\] blocked: (.*\S.*)")
+SAID = re.compile(r"\[owner ([\d-]+ [\d:]+) paperclip:\S+\] blocked: .*\S.*")
 
 
 def kind_of(tags):
@@ -111,9 +111,9 @@ def names(numbers, shown):
     return " · ".join(out) + (f" · และอีก {more} งาน" if more > 0 else "")
 
 
-def blocker(task, waits, exclude):
-    """Why it does not go on, in words. An agent's own notes are not copied: only the owner's reason, which was written on a
-    card in the first place."""
+def blocker(task, waits):
+    """Why it does not go on, in fixed words. Nothing is copied from the notes, not even the owner's own reason: the comment it
+    came from may be deleted by now, or have stood on a card that is not open to all."""
     if task["status"] == "blocked":
         # (when any other dated note came after it, it may be about an older stop)
         dated = [
@@ -122,9 +122,7 @@ def blocker(task, waits, exclude):
             if (line := x.strip()).startswith("[")
         ]
         if dated and (said := SAID.fullmatch(dated[-1])):
-            at, reason = said.groups()
-            if exclude is not None and not exclude.search(reason):
-                return f"เหตุผลล่าสุดที่เจ้าของบันทึก: {plain(reason, 200)} ({at})"
+            return f"เจ้าของสั่งพักงานไว้เมื่อ {said[1]} เหตุผลอยู่ในโน้ตของงาน #{task['number']} ในระบบงานกลาง"
         if "agent:gate" in task["tags"]:
             return "รอเจ้าของตัดสินใจ (งานนี้เป็นด่านอนุมัติ)"
         if waits:
@@ -168,9 +166,7 @@ def changed_at(task):
     return task_links.clock(at)
 
 
-def text_of(
-    task, waits, cut, waiting, whole, shown, runs, state, openbot, exclude, now
-):
+def text_of(task, waits, cut, waiting, whole, shown, runs, state, openbot, now):
     """`waits`: the unfinished tasks it waits for, None when not known; `cut`: there are more than the answer had.
     `waiting`: the tasks on the board that wait for it; `whole`: were those of all cards read?"""
     number = task["number"]
@@ -186,7 +182,7 @@ def text_of(
         f"งานกลาง: #{number} · {STATUS.get(task['status'], 'ไม่ทราบสถานะ')} · ประเภท {'ไม่ระบุ' if kind == 'none' else kind}",
         f"รองาน: {before}",
         f"งานที่รองานนี้: {after}",
-        f"ติดเพราะ: {blocker(task, waits, exclude)}",
+        f"ติดเพราะ: {blocker(task, waits)}",
         f"PR: {pull_requests(task, runs, state)}",
         f"รอบทำงานล่าสุดของ AI: {newest_run(runs)}",
     ]

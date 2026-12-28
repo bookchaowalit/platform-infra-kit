@@ -375,12 +375,14 @@ def look(call, me, cards, tasks, seen, signs, now, clock=time.time):
                     seen[str(number)] = said
                     save(seen)  # before the lock goes: the sync leaves it alone now
         except SyncError as error:
-            if not re.search(r"answered 4(04|09|22|23) ", str(error)):
+            if not task_facts.THIS_CARD.search(str(error)):
                 # the key, or Paperclip itself; a document that it did not take shows what it did before
                 if failed[3] != began(rows) and not maybe_written(error):
                     take_back()
                 raise
-            done = False  # this card only: locked, gone, or changed by somebody
+            done = (
+                False  # this card only: locked, gone, too big, or changed by somebody
+            )
         if not done and not same_settings():
             break  # (the card is not at fault: it is tried with the new settings)
         seen[str(number)] = said if done else failed

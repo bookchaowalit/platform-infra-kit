@@ -42,7 +42,6 @@ from task_sync import (
     KEY_NAME,
     ORDER,
     STATE,
-    TYPE,
     SyncError,
     is_private,
     number_of,
@@ -360,7 +359,6 @@ def create(call, tasks, card, comment, exclude, now):
         "empire-version": str(task["version"]),
         "empire-status": task["status"],
         "empire-synced-at": iso(now.replace(microsecond=0)),
-        TYPE: "none",
         ORDER: "linked",
     }
     body = {"kvLabels": labels, "status": "backlog", "assigneeUserId": None}

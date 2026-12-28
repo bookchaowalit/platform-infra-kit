@@ -2,6 +2,7 @@
 
 import contextlib
 import copy
+import io
 import json
 import re
 import tempfile
@@ -12,6 +13,7 @@ from unittest import mock
 
 import task_commands
 import task_facts
+import task_projection_live
 import task_sync as t
 
 ME = "owner-1"
@@ -37,6 +39,7 @@ def task(number, status="todo", version=2, **more):
 def card(number, status="backlog", **more):
     return {
         **dict.fromkeys(t.ASSIGNMENT_FIELDS),
+        **dict.fromkeys(("executionPolicy", "executionState")),
         "id": f"{number:04}",
         "identifier": f"T-{number}",
         "status": status,
@@ -69,6 +72,7 @@ class Board:
             rows = copy.deepcopy(rows[: t.PAGE])
             for row in rows:  # as the server does
                 row["description"] = row["description"][:1200]
+                row.update(executionPolicy=None, executionState=None)
             return rows
         if path.endswith("/projects"):
             return [
@@ -114,7 +118,7 @@ class Board:
         if body.get("status") == "in_progress" and not body.get("assigneeUserId"):
             raise t.SyncError("422 in_progress")
         if method == "POST":
-            row = card(int(body["kvLabels"]["empire-task"]))
+            row = card(int(body["kvLabels"]["empire-task"]), kvLabels={})
             self.cards[row["id"]] = row
         row = self.cards[row["id"] if method == "POST" else path.split("/")[-1]]
         labels = {**row["kvLabels"], **body["kvLabels"]}
@@ -616,16 +620,55 @@ class FactsTest(unittest.TestCase):
 
         self.assertEqual(
             stuck("blocked: รอไฟล์"),
-            "เหตุผลล่าสุดที่เจ้าของบันทึก: รอไฟล์ (2026-12-28 10:00)",
+            "เจ้าของสั่งพักงานไว้เมื่อ 2026-12-28 10:00 เหตุผลอยู่ในโน้ตของงาน #1 ในระบบงานกลาง",
         )
-        self.assertNotIn("Secretco", stuck("blocked: รอ Secretco"))
         old = "[owner 2026-12-27 10:00 paperclip:c0] blocked: เรื่องเก่า"
-        self.assertNotIn("เรื่องเก่า", stuck("status -> todo", old))
-        self.assertNotIn("เรื่องเก่า", stuck("", f"{old}\n[agent 2026-12-28] stopped"))
-        self.assertIn("เรื่องเก่า", stuck("", f"{old}\nบรรทัดที่สอง"))
+        self.assertNotIn("เจ้าของสั่ง", stuck("status -> todo", old))
+        self.assertNotIn("เจ้าของสั่ง", stuck("", f"{old}\n[agent 2026-12-28] stopped"))
+        self.assertIn("2026-12-27 10:00", stuck("", f"{old}\nบรรทัดที่สอง"))
         # what an agent wrote in the notes stays there
         self.assertIn("ดูโน้ตของงาน #1", stuck("", "[agent] a private word"))
         self.assertIn("ด่านอนุมัติ", stuck("", tags=["agent:gate"]))
+
+    def test_the_owners_own_words_are_not_on_the_card(self):
+        """The comment they came from may be deleted by now."""
+        board, at = Board(card(1)), datetime(2026, 12, 28, 3, tzinfo=UTC)
+        notes = task_commands.stamped("", "c1", at, "blocked: คำที่ลบไปแล้ว")
+        self.go(board, task(1, "blocked", notes=notes))
+        self.assertNotIn("คำที่ลบไปแล้ว", board.docs["0001"]["body"])
+
+    def test_a_card_closed_to_others_during_the_run_is_not_named(self):
+        for closed in (
+            {"visibility": "private"},
+            {"hiddenAt": "2026-12-28"},
+            {"projectId": "p2"},  # moved into a private project
+        ):
+            with self.subTest(closed):
+                board = Board(card(1), card(2))
+
+                def slow(url, board=board, closed=closed):
+                    board.cards["0002"].update(closed)
+                    return {"status": "merged"}
+
+                one = task(1, external_url=PR)
+                two = task(2, title="hidden words")
+                self.go(board, one, two, waits={1: [2]}, pr=slow)
+                self.assertEqual(list(board.docs), ["0001"])
+                said = self.said(board, 1, "รองาน")
+                self.assertEqual(said, "#2 (ไม่แสดงชื่อบนบอร์ดนี้)")
+
+    def test_when_it_cannot_be_read_again_who_sees_the_cards_nothing_is_written(self):
+        board, lists = Board(card(1)), []
+
+        def second(method, path, body):
+            if "/issues?" in path:
+                lists.append(path)
+            return "Paperclip answered 500 to GET" if len(lists) > 1 else None
+
+        board.fail = second
+        out = self.go(board, task(1, "done"))
+        self.assertEqual((out["counts"], board.docs), ({"updated": 1}, {}))
+        self.assertIn("500", t.problems_of(out)[0])
 
     def test_a_second_run_writes_nothing_and_a_new_status_does(self):
         board = Board(card(1), card(2, "done"))
@@ -769,6 +812,38 @@ class FactsTest(unittest.TestCase):
         out = self.go(board, *(task(n) for n in range(1, 6)))["facts"]
         self.assertEqual((out["written"], out["left"], out["problem"]), (4, 1, ""))
 
+    def test_an_answer_longer_than_is_read_here_is_split_like_a_413(self):
+        asked = []
+
+        class Connection:
+            """Paperclip over HTTP, with one document that is too long."""
+
+            def __init__(self, *args, **more):
+                pass
+
+            def request(self, method, path, data, headers):
+                self.ids = path.split("issueIds=")[1].split(",")
+                asked.append(self.ids)
+
+            def getresponse(self):
+                rows = [
+                    {"issueId": i, "document": {"body": "x" * (900 * (i == "c"))}}
+                    for i in self.ids
+                ]
+                body = io.BytesIO(json.dumps({"items": rows}).encode())
+                return mock.Mock(status=200, read=body.read)
+
+            def close(self):
+                pass
+
+        with (
+            mock.patch.object(t.http.client, "HTTPConnection", Connection),
+            mock.patch.object(task_projection_live, "MAX_RESPONSE", 500),
+        ):
+            found = task_facts.documents(t.paperclip, "co", list("abcde"))
+        self.assertEqual(sorted(found), list("abde"))
+        self.assertIn(["c"], asked)
+
     def test_a_task_that_the_lookup_left_out_is_not_none(self):
         board = Board(card(1), card(2))
         self.go(board, task(1))  # an answer about 2: there is no such task
@@ -814,6 +889,30 @@ class KindTest(unittest.TestCase):
         run(board, task(1), task(2, "done"), exclude=WORDS)
         self.assertEqual(board.writes[-1], ("PATCH", {"kvLabels": {t.TYPE: "none"}}))
 
+    def test_the_label_never_goes_with_another_change(self):
+        board = Board(card(1), card(2))
+        both = task(1, "done", tags=["work:plan"]), task(2, tags=["work:plan"])
+        out = run(board, *both, new=[task(3)], exclude=WORDS, waits={2: [1]})
+        self.assertEqual(out["counts"], {"updated": 2, "added": 1})
+        kinds = [body for _, body in board.writes if t.TYPE in body["kvLabels"]]
+        self.assertEqual(kinds, [{"kvLabels": {t.TYPE: "plan"}}] * 2)
+        self.assertEqual(board.writes[-2:], [("PATCH", kinds[0])] * 2)
+        self.assertEqual(board.cards["0001"]["status"], "done")
+
+    def test_a_card_that_refuses_its_label_does_not_hold_the_others(self):
+        board = Board(*(card(n) for n in range(1, 4)))
+        board.fail = lambda method, path, body: (
+            "Paperclip answered 422 to PATCH"
+            if method == "PATCH" and "0001" in path and t.TYPE in body["kvLabels"]
+            else None
+        )
+        tasks = [task(n, tags=["work:plan"]) for n in range(1, 4)]
+        out = run(board, *tasks, exclude=WORDS, limit=2)
+        self.assertEqual(out["counts"], {"type_left": 1, "updated": 2})
+        self.assertEqual(t.problems_of(out), [])
+        kinds = [c["kvLabels"][t.TYPE] for c in board.cards.values()]
+        self.assertEqual(kinds, ["none", "plan", "plan"])
+
     def test_the_tags_say_it_and_nothing_else(self):
         for tags, kind in (
             (["work:research"], "research"),
@@ -831,6 +930,8 @@ class KindTest(unittest.TestCase):
         coded = task(3, tags=["repo:me/shop"])
         todo = task(1, title="research this"), task(2, tags=["work:plan"])
         run(board, *todo, new=[coded], exclude=WORDS)
+        self.assertNotIn(t.TYPE, board.cards["0003"]["kvLabels"])  # in the next run
+        run(board, *todo, coded, exclude=WORDS)
         kinds = [c["kvLabels"][t.TYPE] for c in board.cards.values()]
         self.assertEqual(kinds, ["none", "plan", "code"])
         self.assertNotIn("status", board.writes[-1][1])
@@ -876,83 +977,56 @@ class HandMadeTest(unittest.TestCase):
             },
         )
 
-    def test_the_hint_comes_once(self):
+    def test_it_gets_no_comment_and_no_label(self):
+        """A comment wakes the agent that took the card since it was read."""
         for more in ({}, {"assigneeUserId": ME}):
             board = Board(card(1), self.mine(**more))
-            self.assertEqual(run(board, task(1))["hints"]["given"], 1)
-            self.assertNotIn("hints", run(board, task(1)))
-            ((where, said),) = board.comments
-            self.assertEqual((where, said["body"]), ("0005", t.HINT))
-            self.assertIsNone(task_commands.parse(t.HINT))  # it is no order itself
-            self.assertEqual(board.cards["0005"]["kvLabels"], {t.ORDER: "hint"})
-
-    def test_a_hint_whose_answer_was_lost_has_the_same_request_id(self):
-        board = Board(card(1), self.mine())
-        run(board, task(1))
-        board.cards["0005"]["kvLabels"] = {}
-        run(board, task(1))
-        self.assertEqual(len({c["clientRequestId"] for _, c in board.comments}), 1)
-
-    def many(self, count):
-        return [{**self.mine(), "id": f"{n:04}"} for n in range(10, 10 + count)]
-
-    def test_cards_that_turned_out_wrong_do_not_use_up_the_hints(self):
-        def taken(row):
-            if row["id"] < "0016":
-                row["assigneeAgentId"] = "a"
-
-        board = Board(card(1), *self.many(12), before_read=taken)
-        self.assertEqual(run(board, task(1))["hints"]["given"], t.MAX_HINTS)
-        self.assertEqual(board.comments[0][0], "0016")
-        board, reads = Board(card(1), *self.many(40)), []
-        board.before_read = lambda row: (
-            reads.append(1),
-            row.update(assigneeAgentId="a"),
-        )
-        run(board, task(1))
-        self.assertEqual(len(reads), t.MAX_HINT_READS)
-
-    def test_a_hint_that_fails_is_reported(self):
-        for code, given in ((422, 2), (500, 0)):
-            board = Board(card(1), *self.many(3))
-            board.fail = lambda method, path, body, code=code: (
-                f"Paperclip answered {code} to POST"
-                if method == "POST" and "0010" in path
-                else None
-            )
-            out = run(board, task(1, "done"))
-            self.assertEqual(out["counts"], {"updated": 1})
-            self.assertEqual(out["hints"]["given"], given)
-            self.assertIn(str(code), t.problems_of(out)[0])
-
-    def test_no_hint(self):
-        for more in (
-            {"minutes": 2},
-            {"minutes": 60 * 24 * 3},
-            {"assigneeAgentId": "a"},  # a comment would wake it
-            {"executionRunId": "r"},
-            {"createdByUserId": "someone"},
-            {"createdByAgentId": "a"},
-            {"originKind": "routine_execution"},
-            {"kvLabels": {t.ORDER: "error"}},
-            {"parentId": "p"},
-            {"visibility": "private"},
-            {"status": "done"},
-        ):
-            with self.subTest(more):
-                board = Board(card(1), self.mine(**more))
-                run(board, task(1))
-                self.assertEqual((board.comments, board.writes), ([], []))
-
-    def test_an_agent_takes_it_just_before_the_hint(self):
-        board = Board(
-            card(1), self.mine(), before_read=lambda c: c.update(assigneeAgentId="a")
-        )
-        run(board, task(1))
-        self.assertEqual(board.writes, [])
+            self.assertEqual(run(board, task(1))["counts"], {"right": 1})
+            self.assertEqual((board.comments, board.writes), ([], []))
 
 
 class NobodyWakesTest(unittest.TestCase):
+    def test_a_card_with_steps_of_review_gets_no_write_at_all(self):
+        """Paperclip would name the agent of the next step and start it. The list does not say that there are any."""
+        stage = {"type": "review", "participants": [{"type": "agent", "agentId": "a"}]}
+        for more in (
+            {"executionPolicy": {"stages": [stage]}},
+            {"executionState": {"status": "pending"}},
+        ):
+            for status, tags in (("done", []), ("todo", ["work:plan"])):
+                with self.subTest(more=more, status=status):
+                    board = Board(card(1, **more))
+                    one = task(1, status, tags=tags, external_url=PR)
+                    for apply in (False, True):
+                        out = run(
+                            board,
+                            one,
+                            apply=apply,
+                            exclude=WORDS,
+                            waits={1: [7]},
+                            runs=[],
+                            pr=lambda url: {"status": "merged"},
+                            facts_turn=lambda: contextlib.nullcontext(True),
+                        )
+                        self.assertEqual(out["counts"]["review_in_paperclip"], 1)
+                        self.assertNotIn("updated", out["counts"])
+                    self.assertEqual((board.writes, board.docs), ([], {}))
+
+    def test_steps_of_review_that_come_right_before_the_change(self):
+        board = Board(card(1))
+        board.before_read = lambda c: c.update(executionPolicy={"stages": [1]})
+        out = run(board, task(1, "done"))
+        self.assertEqual(
+            (out["counts"], board.writes), ({"review_in_paperclip": 1}, [])
+        )
+        board = Board(card(1))
+        del board.cards["0001"]["executionPolicy"]  # an answer that does not say it
+        with mock.patch.object(t, "all_cards", lambda call: [card(1)]):
+            out = run(board, task(1, "done"))
+        self.assertEqual(
+            (out["counts"], board.writes), ({"review_in_paperclip": 1}, [])
+        )
+
     def test_no_write_names_an_agent_or_a_blocker_or_comments_on_a_task(self):
         board = Board(*(card(n) for n in range(1, 6)))
         states = ("todo", "blocked", "in_progress", "done", "cancelled")

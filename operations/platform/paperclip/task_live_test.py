@@ -61,6 +61,7 @@ class Board:
             "id": "c1",
             "kvLabels": {"empire-task": "1", "empire-task-uuid": "u1"},
             **dict.fromkeys(ASSIGNMENT_FIELDS),
+            **dict.fromkeys(("executionPolicy", "executionState")),
             **card,
         }
 
@@ -190,6 +191,7 @@ class LiveTest(unittest.TestCase):
             Board(kvLabels={**mine, "empire-version": "x"}),
             Board(parentId="p"),
             Board(**agent),
+            Board(executionPolicy={"stages": [{"type": "review"}]}),
         ):
             t.SEEN.unlink(missing_ok=True)
             self.cards({"1": ["c1", "u1", 5]}, at=self.now)
@@ -198,6 +200,36 @@ class LiveTest(unittest.TestCase):
             began = self.now
             self.wait(*([[run()]] * 100))  # and looks for the card again later
             self.assertGreaterEqual(self.now - began, t.AGAIN - 2 * t.QUIET)
+
+    def test_a_card_that_paperclip_refuses_does_not_stop_the_others(self):
+        rows = [run(), run(task_number=2, run_id="wsl-2")]
+        for code in (400, 413, 422):
+            for where in ("documents", "work-products"):
+                with self.subTest(code=code, where=where):
+                    t.SEEN.unlink(missing_ok=True)
+                    self.cards(
+                        {"1": ["c1", "u1", 5], "2": ["c2", "u2", 5]}, at=self.now
+                    )
+                    labels = {"empire-task": "2", "empire-task-uuid": "u2"}
+                    bad, good = Board(), Board(id="c2", kvLabels=labels)
+
+                    def call(
+                        method,
+                        path,
+                        body=None,
+                        bad=bad,
+                        good=good,
+                        code=code,
+                        where=where,
+                    ):
+                        if "/c1" not in path:
+                            return good(method, path, body)
+                        if method != "GET" and where in path:
+                            raise SyncError(f"Paperclip answered {code} to {method}")
+                        return bad(method, path, body)
+
+                    self.go(call, rows)
+                    self.assertTrue(good.doc and good.products)
 
     def test_a_document_of_somebody_else_is_not_written_over(self):
         board = Board()

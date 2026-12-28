@@ -377,7 +377,8 @@ class Create(unittest.TestCase):
         self.assertEqual((self.order(world), world.said), ("pending", []))
         world.run()
         self.assertEqual(self.order(world), "linked")
-        self.assertEqual(world.cards["0005"]["kvLabels"]["empire-type"], "none")
+        # the sync writes the kind of work by itself, never with the link
+        self.assertFalse([p for p in world.patches if "empire-type" in p["kvLabels"]])
         self.assertEqual(len(world.writes), 1)
 
     def test_a_second_order_makes_no_second_task(self):

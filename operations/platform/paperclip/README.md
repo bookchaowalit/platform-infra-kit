@@ -112,6 +112,11 @@ task-scoped `get_task_flow` responses. Keep these inputs with the owner.
 status and its `empire-*` labels; title and text stay. It never assigns an agent, and it leaves alone a card that
 somebody holds, that has a parent, or that other cards wait for. Without `--apply` it only shows what it would do.
 
+A card with steps of review or approval (`executionPolicy` or `executionState`) gets no write at all, not even a label:
+Paperclip itself then names the agent of the next step and starts it (its `issue-execution-policy.ts`). The run counts such
+a card as `review_in_paperclip` when its status or its `empire-waits-for` is due. Paperclip's list always leaves these two
+fields empty, so each card is read by itself before its change, also for a look.
+
 Paperclip refuses (422) two plain status changes, tried on the pinned image on 2026-12-24: `in_progress` without a
 holder, and `blocked` without a word on who unblocks it. So the owner of the key holds the cards in progress (label
 `empire-held=sync`, given back when the work stops), and blocked cards name the board. The requests that
@@ -136,7 +141,9 @@ reason the sync never names an agent; the only holder it sets is the owner, on c
 The label `empire-type` is the kind of work, to filter the board by (`kvLabel=empire-type=research` in the API): the tag
 `work:<kind>` of the task, else `code` when it has a `repo:` tag, else `none`. The title is never used to guess. After the
 first install the labels come over a few runs, open tasks first (`type_later` in the output counts the rest). They are
-written last, and a failure there, in the facts or in a hint does not stop the rest; the run then ends with that message.
+written last and by themselves, never with a status or the link to a task, so a new card has its kind from the next run on.
+A card that refuses the label is counted in `type_left` and the others go on. Any other failure there or in the facts does
+not stop the rest; the run then ends with that message.
 
 The card's document "ความคืบหน้าของ AI (สด)" (key `empire-progress`) has two parts, each under its own heading. The first,
 "ข้อมูลงาน (อ่านอย่างเดียว)" (`task_facts.py`), says in words: the task's number
@@ -147,11 +154,11 @@ came, because an older `task_live.py` writes to that title only: after a rollbac
 
 - "None" and "could not be read" are different words. What waits for a task is known for tasks that have a card here only.
 - Another task is named only when its card is open to all: not private or hidden, nor in a project that is not open. Of any
-  other only the number stands there.
+  other only the number stands there. Which cards are open is read again right before the facts are written.
 - When the run records cannot be read, nobody knows which repository a task is about: the documents stay as they are.
-- Why it is stuck: the owner's own reason from `สั่ง: ติด <reason>`, or that it waits for tasks or for the owner's decision.
-  What an agent wrote in the notes is not copied, and the owner's reason is not shown when a newer dated note follows it;
-  the card then says to look in the notes.
+- Why it is stuck, in fixed words: that the owner put it on hold with `สั่ง: ติด <reason>` and when, or that it waits for
+  tasks or for the owner's decision. The reason itself is not copied, nor anything else from the notes: its comment may be
+  deleted by now. The card says to look in the notes.
 - It is written only when something changed, at most 60 cards in a run. A new card has it from the next run on, a task that
   was finished before gets none, and a card held in Paperclip is left alone.
 
@@ -196,7 +203,8 @@ what comes next, and how earlier runs ended. The title of the "agent" work produ
   while a run goes.
 - The title of the "agent" work product has one writer at a time: for a quarter of an hour after a live write the sync leaves
   it alone.
-- A locked document or a card that changed meanwhile is left for ten minutes; the others go on.
+- A locked document, a card that changed meanwhile, or one that Paperclip refuses (400, 404, 409, 413, 422, 423) is left for
+  ten minutes; the others go on.
 - When `~/.config/paperclip-task-sync.conf` changes, the writing stops and goes on with the new settings; with other words in
   `PAPERCLIP_SYNC_EXCLUDE` only after the next `task_sync.py --apply` made its list with them.
 - Only fixed words, numbers and times: never a prompt, an answer or what a check said.
@@ -231,12 +239,13 @@ them:
 | `สั่ง: ให้ AI ทำ owner/repo` | puts the task in the agent queue (`agent:claude`, `repo:`); the queue's own rules still hold |
 | `สั่ง: สร้างงาน` | on a card made by hand: makes a task from it and ties the card to it |
 
-A card made by hand is only a note until `สั่ง: สร้างงาน` stands under it. The sync writes this on it once, as a comment, when
-such a card is between 15 minutes and 2 days old and has no order. The label `empire-order` shows how far it is:
+A card made by hand is only a note until you write the comment `สั่ง: สร้างงาน` under it. The card itself does not say so: a
+comment from the sync could wake an agent that took the card a moment before, and Paperclip has no way to write one that
+surely wakes nobody. The label `empire-order` shows how far an order is:
 
 | `empire-order` | Meaning, and what to do |
 |---|---|
-| `hint` | no order yet; the comment says how |
+| `hint` | no order yet (only on cards from before 29 December 2026, when a comment said how) |
 | `pending` | the order is seen and being carried out; after a failure it is tried again by itself |
 | `linked` | the task is made: its number is in `empire-task` and in the answer. A second order makes no second task |
 | `error` | not made; the answer under the order has the reason. Put it right and write the order again |
@@ -279,7 +288,7 @@ What the owner can do, in this order (nothing of it was done here):
 1. In Paperclip, open each agent and choose Pause. A paused agent is not started, whatever card names it. Undo: Resume; what
    was written to it meanwhile may start it then. This is the one step that surely stops it.
 2. In the window for a new task pick yourself as assignee, once in each browser: it is then the one last used, and fills
-   itself in the next time. Orders and the hint work on a card that you hold.
+   itself in the next time. Orders work on a card that you hold.
 
 ## Install or update
 
