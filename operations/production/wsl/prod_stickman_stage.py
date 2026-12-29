@@ -424,12 +424,14 @@ SEATS = {"desk": desk, "bed": bed}
 def carried(kind, right, left, f, tip, yaw):
     """Where a held thing is and how it is turned, from the two hands."""
     mid = (right + left) / 2
+    # a bag hangs 0.49 m down: near the ground it lies down
+    lies = math.acos(max(0.0, min(1.0, (right.z - 0.09) / 0.49)))
     return {
         "phone": lambda: (right + f * 0.04 + UP * 0.09, (0, 0.35, yaw)),
         "money": lambda: (right + f * 0.03 + UP * 0.03, (0, -0.1, yaw)),
         "cup": lambda: (right + f * (0.07 - 0.03 * tip) + UP * 0.02, (0, -1.0 * tip, yaw)),
         "burger": lambda: (mid + f * 0.03 + UP * 0.03, (0, 0, yaw)),
-        "bag": lambda: (right, (0, 0, yaw)),
+        "bag": lambda: (right, (0, -lies, yaw)),
         "box": lambda: (mid + f * 0.06, (0, 0, yaw)),
         "sign": lambda: (mid + f * 0.07 + UP * 0.05, (0, -0.08, yaw)),
     }[kind]()  # fmt: skip
