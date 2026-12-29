@@ -52,6 +52,19 @@ fi
 mapfile -t lines < <(grep -v -e '^#' -e '^[[:space:]]*$' "$SOURCES_FILE")
 [ "${#lines[@]}" -gt 0 ] || { log "sources file is empty"; exit 1; }
 
+# Check every short-keep rule first: one bad rule fails the run, and then nothing is pruned.
+# read -a splits on spaces without expanding wildcards.
+short_rules=()
+read -ra short_input <<<"$SHORT_KEEP"
+for rule in ${short_input[@]+"${short_input[@]}"}; do
+  if [[ "$rule" =~ ^[a-z0-9][a-z0-9-]{0,62}/[A-Za-z0-9_-]+:[1-9][0-9]{0,2}$ ]]; then
+    short_rules+=("$rule")
+  else
+    problems+=("bad-short-keep")
+    log "invalid OFFSITE_SHORT_KEEP rule: $rule"
+  fi
+done
+
 names=()
 for line in "${lines[@]}"; do
   read -r name path extra <<<"$line"
@@ -101,30 +114,29 @@ done
 
 # Prune old version folders only after a run where every source synced, so a broken run never
 # shortens history. Folder names are run_ids (UTC), compared as text against the cutoff.
+# --drive-skip-shortcuts: never follow a Drive shortcut to files outside the version folder.
+# Sets vlist to the folders below <name>/versions. A missing folder is an empty list; any other
+# listing error is a problem and nothing is removed from that list.
+list_versions() {
+  local name="$1" status=0
+  shift
+  vlist="$(rc lsf --dirs-only --drive-skip-shortcuts "$@" "$REMOTE$name/versions")" || status=$?
+  [ "$status" = 0 ] && return 0
+  vlist=""
+  [ "$status" = 3 ] && return 0
+  problems+=("list:$name")
+  return 1
+}
 if [ "${#problems[@]}" -eq 0 ]; then
-  cutoff="$(date -u -d "-$VERSION_KEEP_DAYS days" +%Y-%m-%dT%H%M%SZ)"
-  for name in "${names[@]}"; do
-    vlist="$(rc lsf --dirs-only "$REMOTE$name/versions" 2>/dev/null || true)"
-    while IFS= read -r v; do
-      v="${v%/}"
-      [[ "$v" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z$ ]] || continue
-      if [[ "$v" < "$cutoff" ]]; then
-        rc purge "$REMOTE$name/versions/$v" --log-level NOTICE || problems+=("prune:$name")
-      fi
-    done <<<"$vlist"
-  done
-  for rule in $SHORT_KEEP; do
-    if ! [[ "$rule" =~ ^([a-z0-9][a-z0-9-]{0,62})/([A-Za-z0-9_-]+):([1-9][0-9]{0,2})$ ]]; then
-      problems+=("bad-short-keep")
-      log "invalid OFFSITE_SHORT_KEEP rule: $rule"
-      continue
-    fi
-    name="${BASH_REMATCH[1]}" folder="${BASH_REMATCH[2]}" days="${BASH_REMATCH[3]}"
-    # Only a source that synced in this run.
+  # Short rules first: the 35-day pass below would put the same folders in the Drive trash.
+  forever=(--drive-use-trash=false --drive-skip-shortcuts --log-level NOTICE)
+  for rule in ${short_rules[@]+"${short_rules[@]}"}; do
+    folder="${rule#*/}" name="${rule%%/*}" days="${rule##*:}"
+    folder="${folder%:*}"
     [[ " ${names[*]} " == *" $name "* ]] || continue
     cutoff="$(date -u -d "-$days days" +%Y-%m-%dT%H%M%SZ)"
     # One listing for all version folders: those already emptied do not show up again.
-    vlist="$(rc lsf --dirs-only -R --max-depth 2 "$REMOTE$name/versions" 2>/dev/null || true)"
+    list_versions "$name" -R --max-depth 2 || continue
     while IFS= read -r v; do
       [[ "$v" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z)/([A-Za-z0-9_-]+)/$ ]] || continue
       v="${BASH_REMATCH[1]}"
@@ -133,13 +145,24 @@ if [ "${#problems[@]}" -eq 0 ]; then
         old="$REMOTE$name/versions/$v/$folder"
         # Google sometimes refuses to delete a whole folder (403 appNotAuthorizedToChild, seen
         # 2026-12-29): then file by file, which reaches only the files this client created.
-        if rc purge "$old" --drive-use-trash=false --retries 1 --log-level NOTICE ||
-          { rc delete "$old" --drive-use-trash=false --log-level NOTICE &&
-            rc rmdirs "$old" --drive-use-trash=false --log-level NOTICE; }; then
+        if rc purge "$old" "${forever[@]}" --retries 1 ||
+          { rc delete "$old" "${forever[@]}" && rc rmdirs "$old" "${forever[@]}"; }; then
           log "$name: removed old version $v/$folder"
         else
           problems+=("prune:$name")
         fi
+      fi
+    done <<<"$vlist"
+  done
+
+  cutoff="$(date -u -d "-$VERSION_KEEP_DAYS days" +%Y-%m-%dT%H%M%SZ)"
+  for name in "${names[@]}"; do
+    list_versions "$name" || continue
+    while IFS= read -r v; do
+      v="${v%/}"
+      [[ "$v" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z$ ]] || continue
+      if [[ "$v" < "$cutoff" ]]; then
+        rc purge "$REMOTE$name/versions/$v" --log-level NOTICE || problems+=("prune:$name")
       fi
     done <<<"$vlist"
   done

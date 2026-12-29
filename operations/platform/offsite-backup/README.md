@@ -39,7 +39,8 @@ below to Google Drive every night at 06:00 Asia/Bangkok, encrypted with rclone
   longer than `OFFSITE_MAX_RUN_HOURS` (default 16: `slow:<n>min`; the Sunday run with the full check took 704 and 735
   minutes in December 2026). The data of
   such a run is still uploaded; the failure is the warning.
-- Google Drive deletes go to the Drive trash (emptied by Google after 30 days).
+- Google Drive deletes go to the Drive trash (emptied by Google after 30 days), except
+  `OFFSITE_SHORT_KEEP` folders, which are deleted for good.
 
 ## Keys: kept in Infisical
 
@@ -154,6 +155,9 @@ writes its hourly Time Machine backup would mix bands from two moments, so a dro
 - Restore: download `ct110-files/current/timemachine/<name>.sparsebundle` whole to a Mac
   (or back into the share) and open it in Finder or Time Machine. For an older state, lay
   `versions/<run_id>/` folders over `current/`, newest first, down to the run wanted.
+  Time Machine: only the last 3 days. Older `<run_id>` folders may still exist for `shared`, but
+  their bands are gone: never go further back with a sparsebundle, it would mix two moments.
+  For older files use the history inside the bundle.
 
 Install (with the files above):
 

@@ -103,12 +103,32 @@ class ShortKeep(unittest.TestCase):
         for rule in (
             "ct110-files/timemachine:0",
             "ct110-files/../x:3",
+            "ct110-files/timemachine:3 bad*",
             "ct110-files:3",
         ):
             result = self.backup(rule)
             self.assertEqual(result.returncode, 1)
             self.assertIn("bad-short-keep", result.stdout)
         self.assertTrue(self.has("ct110-files", self.old, "timemachine"))
+
+    def test_failed_listing_fails_the_run_and_removes_nothing(self):
+        fake = self.dir / "bin/rclone"
+        fake.parent.mkdir()
+        fake.write_text(
+            '#!/bin/sh\nif [ "$3" = lsf ]; then '
+            f'{RCLONE} "$@"; exit 1; fi\nexec {RCLONE} "$@"\n'
+        )
+        fake.chmod(0o755)
+        result = self.backup("ct110-files/timemachine:3", path=f"{fake.parent}:")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("list:ct110-files", result.stdout)
+        self.assertTrue(self.has("ct110-files", self.old, "timemachine"))
+        self.assertTrue(self.has("ct110-files", self.ancient, "shared"))
+
+    def test_source_without_versions_is_fine(self):
+        shutil.rmtree(self.remote)
+        result = self.backup("ct110-files/timemachine:3")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_failed_source_prunes_nothing(self):
         self.sources += f"gone {self.dir}/gone\n"
