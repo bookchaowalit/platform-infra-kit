@@ -18,6 +18,9 @@ below to Google Drive every night at 06:00 Asia/Bangkok, encrypted with rclone
 - `rclone sync` per source into `<name>/current`. A file that changed or was
   deleted at home moves to `<name>/versions/<run_id>/`; version folders older
   than 35 days (`VERSION_KEEP_DAYS`) are removed, by folder name.
+- `OFFSITE_SHORT_KEEP` (`<name>/<folder>:<days>`, set in `ct110-snapshot.conf`) keeps the old
+  versions of one folder for fewer days. Time Machine: 3 days since 2026-12-29 (owner decision;
+  Drive went from 6% to 44% in 16 days). These are deleted for good, not into the Drive trash.
 - A source that is missing, a symlink, or empty fails the run and is not
   touched on the remote (guards against an unmounted backup disk).
 - Version folders are pruned only after a run where every source synced.
@@ -36,7 +39,8 @@ below to Google Drive every night at 06:00 Asia/Bangkok, encrypted with rclone
   longer than `OFFSITE_MAX_RUN_HOURS` (default 16: `slow:<n>min`; the Sunday run with the full check took 704 and 735
   minutes in December 2026). The data of
   such a run is still uploaded; the failure is the warning.
-- Google Drive deletes go to the Drive trash (emptied by Google after 30 days).
+- Google Drive deletes go to the Drive trash (emptied by Google after 30 days), except
+  `OFFSITE_SHORT_KEEP` folders, which are deleted for good.
 
 ## Keys: kept in Infisical
 
@@ -145,12 +149,17 @@ writes its hourly Time Machine backup would mix bands from two moments, so a dro
 - If the snapshot fails, the other sources are still copied, `ct110-files` is reported
   `missing` and the run fails (mail alert).
 - Size: 106 GB, and the Mac changed about 67 GB of bands in the 24 h to 2026-12-10 (originals
-  were still downloading from iCloud). Changed bands go to `versions/` for 35 days like any
-  other file, so watch the Drive space for the first weeks
+  were still downloading from iCloud). Changed bands go to `versions/`, kept 3 days (`OFFSITE_SHORT_KEEP`);
+  `shared` keeps the normal 35 days. Watch the Drive space
   (`rclone --config /etc/offsite-backup/rclone.conf about gdrive:`).
 - Restore: download `ct110-files/current/timemachine/<name>.sparsebundle` whole to a Mac
   (or back into the share) and open it in Finder or Time Machine. For an older state, lay
   `versions/<run_id>/` folders over `current/`, newest first, down to the run wanted.
+  Time Machine: only the last 3 days. Older `<run_id>` folders may still exist for `shared`, but
+  their bands are gone: never go further back with a sparsebundle, it would mix two moments.
+  For older files use the history inside the bundle.
+  Bands created after the wanted run are not in `versions/` and stay in `current/`, so an
+  overlay is a last resort: prefer `current/` whole.
 
 Install (with the files above):
 
