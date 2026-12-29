@@ -6,6 +6,7 @@ import math
 
 import bmesh
 import bpy
+import prod_stickman_chart as charts
 import prod_stickman_city as city
 import prod_stickman_map as atlas_map
 import prod_stickman_moves as moves
@@ -550,6 +551,117 @@ def label(x, file, tilt, pole, fps, size):
         o.keyframe_insert("hide_render", frame=1)
         o.hide_render = False
         o.keyframe_insert("hide_render", frame=1 + round((x["at"] + 0.15) * fps))
+
+
+# ---------- a chart ----------
+
+
+def seen_between(o, at, to, fps):
+    """An object that is there from one second to another (None: to the end)."""
+    first = 1 + round(at * fps)
+    if first > 1:
+        o.hide_render = True
+        o.keyframe_insert("hide_render", frame=1)
+    o.hide_render = False
+    o.keyframe_insert("hide_render", frame=first)
+    if to is not None:
+        o.hide_render = True
+        o.keyframe_insert("hide_render", frame=max(first, 1 + round(to * fps)))
+
+
+def writing(w, y, fps):
+    """Words of a chart on a clear plate that looks to the camera."""
+    image = bpy.data.images.load(w["file"])
+    image.pack()
+    high = w["high"]
+    wide = high * image.size[0] / image.size[1]
+    me = bpy.data.meshes.new("words")
+    rim = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
+    me.from_pydata(
+        [(a * wide / 2, 0, b * high / 2) for a, b in rim], [], [(0, 1, 2, 3)]
+    )
+    uv = me.uv_layers.new()
+    for k, (a, b) in enumerate(rim):
+        uv.data[k].uv = ((a + 1) / 2, (b + 1) / 2)
+    m = material("words", (1, 1, 1), 1.0)
+    shader = m.node_tree.nodes["Principled BSDF"]
+    picture = m.node_tree.nodes.new("ShaderNodeTexImage")
+    picture.image = image
+    links = m.node_tree.links
+    links.new(picture.outputs["Color"], shader.inputs["Base Color"])
+    links.new(picture.outputs["Alpha"], shader.inputs["Alpha"])
+    links.new(picture.outputs["Color"], shader.inputs["Emission Color"])
+    shader.inputs["Emission Strength"].default_value = 0.9
+    me.materials.append(m)
+    o = put(me, (w["x"], y, w["z"]))
+    o.visible_shadow = False
+    seen_between(o, w["at"], w["to"], fps)
+
+
+def grown(o, keys, fps, path, axes, of=lambda k: k):
+    """Numbers of an object along keys [(second, value)], straight from one to the next."""
+    for t, k in keys:
+        for axis in axes:
+            getattr(o, path)[axis] = of(k)
+            o.keyframe_insert(path, index=axis, frame=1 + t * fps)
+    evenly(o)
+
+
+def chart(made, fps):
+    """The chart that prod_stickman_chart.py laid out."""
+    back, foot = charts.BACK, charts.FOOT
+    ends = [w["x"] for w in made["words"]] or [1.0]
+    cx = (min(ends) + max(ends)) / 2
+    light = lamp("chart_light", "AREA", 95, 4, (1, 0.97, 0.93))
+    aim(light, (cx - 1.2, -4.2, 5.2), (cx, back, 1.6))
+    if made["foot"]:
+        a, b = made["foot"]
+        dark = material("plinth", linear((30, 34, 44)), 0.6)
+        cube(((a + b) / 2, back, foot / 2), (b - a, 0.6, foot), dark, 0.03, "plinth")
+    for i, x in enumerate(made["bars"]):
+        m = material(f"bar{i}", linear(x["color"]), 0.45)
+        o = put(shape("cube", m, (x["wide"], 0.42, 1), False), (x["x"], back, foot), f"bar{i}")  # fmt: skip
+        grown(o, x["keys"], fps, "scale", (2,))
+        grown(o, x["keys"], fps, "location", (2,), lambda k: foot + k / 2)
+        seen_between(o, x["keys"][0][0], None, fps)
+    for i, x in enumerate(made["slices"]):
+        m = material(f"slice{i}", linear(x["color"]), 0.45)
+        o = land(f"slice{i}", [[x["ring"]]], m)
+        o.data.extrude, o.data.bevel_depth = 0.12, 0.012
+        o.rotation_euler.x = math.pi / 2
+        o.location = (x["x"], back, x["z"])
+        grown(o, x["keys"], fps, "scale", (0, 1))
+        seen_between(o, x["keys"][0][0], None, fps)
+    if made["line"]:
+        drawn(made["line"], back, fps)
+    for w in made["words"]:
+        writing(w, back - 0.32, fps)
+
+
+def drawn(x, y, fps):
+    """The line of a chart, drawn from its first point to its last, each point with a ball."""
+    m = material("line", linear(x["color"]), 0.4)
+    c = bpy.data.curves.new("line", "CURVE")
+    c.dimensions, c.bevel_depth, c.bevel_resolution = "3D", 0.045, 6
+    c.use_fill_caps = True
+    c.bevel_factor_mapping_end = "SPLINE"
+    s = c.splines.new("POLY")
+    s.points.add(len(x["points"]) - 1)
+    for p, (a, b) in zip(s.points, x["points"]):
+        p.co = (a, y, b, 1)
+    c.materials.append(m)
+    o = bpy.data.objects.new("line", c)
+    bpy.context.collection.objects.link(o)
+    for t, k in x["keys"]:
+        c.bevel_factor_end = max(k, 0.0001)
+        c.keyframe_insert("bevel_factor_end", frame=1 + t * fps)
+    evenly(c)
+    seen_between(o, x["keys"][0][0], None, fps)
+    for (a, b), (t, _k) in zip(x["points"], x["keys"]):
+        dot = ball(0.085, m, (a, y, b), "point")
+        for k in range(3):
+            rise(dot, t, 0.001, 1.0, fps, axis=k)
+        seen_between(dot, t, None, fps)
 
 
 # ---------- furniture and things to hold ----------

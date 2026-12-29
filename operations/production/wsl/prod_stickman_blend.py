@@ -16,6 +16,7 @@ from mathutils import Vector as V
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import prod_stickman_city as city  # noqa: E402
 import prod_stickman_clothes as clothes  # noqa: E402
+import prod_stickman_chart as charts  # noqa: E402
 import prod_stickman_crowd as people  # noqa: E402
 import prod_stickman_map as atlas  # noqa: E402
 import prod_stickman_moves as moves  # noqa: E402
@@ -35,6 +36,7 @@ FACING = {
     "crowd": -1.3,
     "above": -1.3,
     "fly": -1.05,
+    "chart": -1.05,
 }
 
 
@@ -411,6 +413,8 @@ def main(job):
             (90, 40, 0.1),
             material("ground", (0.045, 0.047, 0.06), 0.5),
         )
+    if job.get("graph"):
+        stage.chart(job["graph"], job["fps"])
     if place["time"] == "day":
         sun = lamp(
             "sun",
@@ -432,6 +436,9 @@ def main(job):
         if shot["camera"] == "above":  # nor a bright spot on a map seen from far away
             key.data.energy *= 0.3
             rim.data.energy *= 0.3
+    tall = job["size"][1] > job["size"][0]
+    if job.get("graph"):
+        shot = {**shot, "at": charts.room(tall)[0]}
     who = cast(job)
     cam = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
     cam.data.clip_end = 3000
@@ -444,7 +451,6 @@ def main(job):
     frames, fps = job["frames"], job["fps"]
     sc.frame_start, sc.frame_end = 1, frames
     middle = shot["at"] - moves.travelled(shot["do"], frames / fps) / 2
-    tall = job["size"][1] > job["size"][0]
     cuts = shot.get("cuts") or [[0, "me"]]
     hip, half, on = None, None, None
     goes = moves.travelled(shot["do"], frames / fps)
@@ -453,6 +459,8 @@ def main(job):
         if shot["camera"] == "crowd"
         else people.seen_from(wide_view(shot, place), job["size"], TILT[place["kind"]])
         if shot["camera"] in HIGH
+        else people.seen_from(charts.view(tall), job["size"], 0.07)
+        if shot["camera"] == "chart"
         else None
     )
     crowded = Crowd(crowd, shot["at"], frames, fps) if crowd else None
@@ -482,6 +490,10 @@ def main(job):
         elif kind == "above":
             at, to = above
             at, lens, stop = around(at, to, 0.16 * (t * fps / frames - 0.5)), 35, 16
+        elif kind == "chart":
+            at, to = above
+            near = 1.05 - 0.05 * moves.ease(t * fps / frames)
+            at, lens, stop = [b + (a - b) * near for a, b in zip(at, to)], 35, 16
         elif kind == "crowd":
             at, to = above
             near = 1.06 - 0.06 * moves.ease(t * fps / frames)
@@ -498,6 +510,9 @@ def main(job):
             face = who[shot.get("zoom_on", "me")].man.head.location
             to = moves.mix(list(to), list(face), 0.85 * k)
             lens *= 1 + (0.35 if kind == "close" else 0.8) * k
+        if shot.get("lift") and kind not in ("above", "crowd"):
+            up = 0.35 if kind == "close" else 0.5
+            at, to = ((*x[:2], x[2] + up) for x in (at, to))
         aim(cam, at, to)
         focus.location = to
         for one in who.values():

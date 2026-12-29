@@ -16,6 +16,7 @@ from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import prod_stickman as sm  # noqa: E402
+import prod_stickman_chart as charts  # noqa: E402
 import prod_stickman_city as city  # noqa: E402
 import prod_stickman_crowd as people  # noqa: E402
 import prod_stickman_map as atlas  # noqa: E402
@@ -905,6 +906,199 @@ class CityAndMapTest(unittest.TestCase):
             self.MAP + "map: {areas: [{name: ตาก, up: 9}]}", self.MAP + "map: {areas: [{name: ตาก, at: 1, up: 1, people: 3}]}",
             self.MAP + 'map: {rest: "#999999"}', self.MAP + "at: 1",
         )  # fmt: skip
+
+
+class ChartTest(unittest.TestCase):
+    DATA = "data: [{label: ก, value: 40}, {label: ข, value: 10}, {label: ค, value: 50}]"
+
+    def shot(self, more, seconds=4):
+        story = f"shots:\n  s01: {{seconds: {seconds}, {more}}}\n"
+        return sm.read_story(story, pathlib.Path("."))
+
+    def chart(self, more, seconds=4):
+        return self.shot(f"place: {{kind: studio}}, chart: {{{more}}}", seconds)
+
+    def made(self, more, tall=True):
+        return charts.made(self.chart(more)["shots"]["s01"]["chart"], 4, tall)
+
+    def refused(self, read, *stories):
+        for more in stories:
+            with (
+                self.subTest(more),
+                contextlib.redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit),
+            ):
+                read(more)
+
+    def test_a_bar_is_as_high_as_its_value_and_ends_on_the_exact_number(self):
+        for tall in (True, False):
+            made = self.made(self.DATA, tall)
+            high = [b["keys"][-1][1] for b in made["bars"]]
+            self.assertAlmostEqual(high[0] / high[2], 40 / 50, 3)
+            self.assertAlmostEqual(high[1] / high[2], 10 / 50, 3)
+            last = [
+                w["text"]
+                for w in made["words"]
+                if w["to"] is None and w["on"] == "back"
+            ]
+            self.assertEqual(last, ["40", "10", "50"])
+            for b in made["bars"]:
+                self.assertLess(b["keys"][-1][0], 4)
+                up = [k for _t, k in b["keys"]]
+                self.assertEqual(up, sorted(up))
+
+    def test_one_number_at_a_time_stands_over_a_bar(self):
+        words = [w for w in self.made(self.DATA)["words"] if w["on"] == "back"]
+        for x in {w["x"] for w in words}:
+            row = [w for w in words if w["x"] == x]
+            for a, b in itertools.pairwise(row):
+                self.assertEqual(a["to"], b["at"])
+
+    def test_a_line_starts_at_zero_unless_told(self):
+        rows = "data: [{value: 100}, {value: 50}]"
+        base = charts.FOOT + 0.12
+        for more, share in ((rows, 0.5), (rows + ", least: 40", 1 / 6)):
+            (_, top), (_, low) = self.made("kind: line, " + more)["line"]["points"]
+            self.assertAlmostEqual((low - base) / (top - base), share, 3)
+
+    def test_a_long_line_tells_the_first_highest_and_last_value(self):
+        data = ", ".join(f"{{label: '{2558 + i}', value: {v}}}" for i, v in enumerate([5, 7, 9, 8, 6, 4, 3]))  # fmt: skip
+        words = self.made(f"kind: line, data: [{data}]")["words"]
+        self.assertEqual(
+            [w["text"] for w in words if w["on"] == "back"], ["5", "3", "9"]
+        )
+        self.assertIn("2564", [w["text"] for w in words if w["on"] == "foot"])
+
+    def test_the_slices_of_a_pie_make_a_whole(self):
+        made = self.made("kind: pie, " + self.DATA)
+
+        def area(ring):
+            return abs(sum(a * d - b * c for (a, b), (c, d) in zip(ring, ring[1:] + ring[:1]))) / 2  # fmt: skip
+
+        r = math.hypot(*made["slices"][0]["ring"][1])
+        sizes = [area(s["ring"]) / (math.pi * r * r) for s in made["slices"]]
+        self.assertAlmostEqual(sizes[1], 0.1, 2)
+        self.assertAlmostEqual(sum(sizes), 1, 2)
+        self.assertTrue({"40%", "10%", "50%"} <= {w["text"] for w in made["words"]})
+
+    def test_all_of_a_chart_is_in_the_picture(self):
+        for tall in (True, False):
+            xs, _ys, zs = zip(*charts.view(tall))
+            for kind in charts.KINDS:
+                for w in self.made(f"title: ชื่อ, kind: {kind}, " + self.DATA, tall)["words"]:  # fmt: skip
+                    self.assertTrue(min(xs) < w["x"] < max(xs) and min(zs) < w["z"] < max(zs), w)  # fmt: skip
+
+    def test_words_that_do_not_fit_are_refused(self):
+        w = charts.word("ก" * 60, 0, 1, 0.2, 0.5, rows=1)
+        self.refused(sm.set_words, w)
+        em, rows = sm.set_words(charts.word("736,352", 0, 1, 0.28, 0.9, rows=1))
+        self.assertTrue(0.085 < em <= 0.28 and rows == ["736,352"])
+
+    def test_the_camera_and_the_sounds_come_with_a_chart(self):
+        s = self.chart(self.DATA)["shots"]["s01"]
+        self.assertEqual(s["camera"], "chart")
+        self.assertEqual([c[1] for c in charts.cues(s["chart"], 4)], ["pop"] * 3)
+
+    def test_only_a_chart_changes_the_key_of_a_shot(self):
+        plain = sm.picture_of(self.shot("do: point"), "s01")
+        self.assertNotIn("chart", plain)
+        self.assertNotIn("lift", plain["shot"])
+        a = sm.picture_of(self.chart(self.DATA), "s01")
+        b = sm.picture_of(self.chart(self.DATA.replace("50", "51")), "s01")
+        self.assertNotEqual(a, b)
+
+    def test_a_number_runs_to_its_exact_end_in_the_captions(self):
+        spec = self.shot("number: {to: 1234567, before: '+', after: บาท}")
+        lines = [x for x in sm.captions(spec, lambda t, _w: [t]).splitlines() if x.startswith("Dialogue: 1")]  # fmt: skip
+        self.assertIn("+1,234,567", lines[-1])
+        self.assertIn("บาท", lines[-1])
+        self.assertIn("0:00:03.98", lines[-1])
+        for a, b in itertools.pairwise(lines):
+            self.assertEqual(a.split(",")[2], b.split(",")[1])
+        down = charts.count(700, 400.5, 0, 1, 1)
+        self.assertEqual((down[0][3], down[-1][3]), ("700.0", "400.5"))
+
+    def test_changing_a_number_makes_no_picture_again(self):
+        a, b = (sm.picture_of(self.shot(f"number: {n}"), "s01") for n in (5, 900))
+        self.assertEqual(a, b)
+
+    def test_a_camera_from_above_needs_no_room_for_a_number(self):
+        a, b = (sm.picture_of(self.shot("place: {kind: city}, camera: above" + n), "s01") for n in ("", ", number: 5"))  # fmt: skip
+        self.assertEqual(a, b)
+
+    def test_all_stands_still_before_the_cut(self):
+        for kind in charts.KINDS:
+            chart = self.chart(f"kind: {kind}, data: [2, 3]", 1.2)["shots"]["s01"][
+                "chart"
+            ]
+            made = charts.made(chart, 1.2, True)
+            ends = [w["at"] for w in made["words"]]
+            ends += [
+                k[-1][0] for k in (x["keys"] for x in made["bars"] + made["slices"])
+            ]
+            self.assertLessEqual(max(ends), 1.2 - charts.HOLD + 1e-6, kind)
+            if made["line"]:  # its last ball takes 0.7 s
+                self.assertLessEqual(
+                    made["line"]["keys"][-1][0] + 0.7, 1.2 - charts.HOLD + 1e-6
+                )
+
+    def test_a_number_is_one_line_in_the_picture_and_leaves_with_its_shot(self):
+        spec = sm.read_story('size: 1920x1080\nshots:\n  s01: {seconds: 0.666, number: {to: 25, before: "A\\nB", after: "WORLDWIDE REVENUE IN MILLIONS OF DOLLARS"}}\n  s02: {seconds: 1}\n', pathlib.Path("."))  # fmt: skip
+        lines = sm.captions(spec, lambda t, _w: [t]).splitlines()
+        lines = lines[lines.index("[Events]") + 2 :]
+        self.assertTrue(all(x.startswith("Dialogue: ") for x in lines))
+        self.assertIn("A B25", lines[-1])
+        self.assertIn(",0:00:00.65,", lines[-1])  # frames at 0.625 and 0.667
+        size = int(lines[-1].rsplit("\\fs", 1)[1].split("\\")[0])
+        self.assertLess(size * 0.45 * 40, 1920 * 0.36)
+
+    def test_words_of_a_line_and_a_pie_have_room(self):
+        data = "most: 10000000, data: [404000, 410000, 405000, 400000, 395000, 390000]"
+        words = [w["text"] for w in self.made("kind: line, " + data)["words"]]
+        self.assertEqual(words, ["404,000", "390,000"])
+        edge = max(x for x, _y, _z in charts.view(True))
+        for w in self.made("kind: pie, data: [21, 8, 71]")["words"]:
+            self.assertLessEqual(w["x"] + w["wide"] / 2, edge + 1e-6)
+
+    def test_a_small_value_is_higher_than_none(self):
+        none, small, _ = self.made("data: [0, 1, 10000]")["bars"]
+        self.assertLess(none["keys"][-1][1], small["keys"][-1][1])
+
+    def test_what_does_not_go_together_is_refused(self):
+        ok = f"chart: {{{self.DATA}}}"
+        self.refused(
+            self.shot,
+            f"place: {{kind: street}}, {ok}",
+            f"place: {{kind: studio}}, camera: close, {ok}",
+            "place: {kind: studio}, camera: chart",
+            f"place: {{kind: studio}}, do: walk, {ok}",
+            f"place: {{kind: studio}}, crowd: 5, {ok}",
+            f"place: {{kind: studio}}, number: 5, {ok}",
+            f"place: {{kind: studio}}, friend: null, {ok}",
+            "number: {to: many}",
+            "number: {to: 5, at: 9}",
+            "number: {to: 5, seconds: 9}",
+        )
+        self.refused(
+            self.chart,
+            "data: []",
+            "data: [{value: -1}]",
+            "data: [{value: 0}]",
+            "data: [1, 2, 3, 4, 5, 6, 7]",
+            "kind: line, data: [1]",
+            "kind: line, least: 2, data: [1, 5]",
+            "kind: line, data: [{value: 1, at: 1}, {value: 2}]",
+            "most: 1, data: [1, 5]",
+            "least: 1, data: [1, 5]",
+            "kind: pie, unit: บาท, data: [1, 5]",
+            "kind: pie, data: [96, 2, 2]",
+            "data: [{value: 1, at: 3.5}]",
+            "data: [0.001, 5]",
+            "kind: pie, data: [1000, 1]",
+            "kind: pie, data: [0.39, 77.61]",
+            'title: "|", data: [1]',
+        )
+        self.refused(lambda more: self.chart(more, 1.1), self.DATA)
 
 
 if __name__ == "__main__":
