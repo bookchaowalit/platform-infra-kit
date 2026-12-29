@@ -54,6 +54,12 @@ CHECKS = [
             "unreal/scene.json",
         ],
     ),
+    (
+        "stickman",
+        "man",
+        {"SAMPLES": "1", "QUALITY": "0.1"},
+        ["man_stickman.mp4", "captions.ass", "shots/s01.blend", "check.jpg"],
+    ),
     ("storyboard", "pre", {}, ["storyboard.pdf", "shots.csv"]),
     ("shotlist", "pre", {}, ["shotlist.csv", "callsheet.html"]),
     ("optimize", "img", {}, ["photo.webp", "photo_web.jpg", "optimize.txt"]),
@@ -249,6 +255,7 @@ def make_inputs(base):
         "pre",
         "pup",
         "ani",
+        "man",
         "kf",
         "bro",
         "cat",
@@ -274,6 +281,11 @@ def make_inputs(base):
         " face: {eyes: [[70, 70, 30, 16], [130, 70, 30, 16]], mouth: [100, 140, 40]}}}\n"
         "effects: {rain: {kind: rain}}\n"
         "shots: {c01: {seconds: 0.5, use: {hero: {wave: 4, bend: {arm: 20}, face: {mood: joy}}, rain: {}}}}\n",
+        encoding="utf-8",
+    )
+    (base / "man/stickman.yaml").write_text(
+        "size: 180x320\nfps: 4\nplace: {kind: studio}\n"
+        "shots: {s01: {seconds: 0.5, do: wave, say: ทดสอบ}, s02: {seconds: 0.5, do: sit}}\n",
         encoding="utf-8",
     )
     (base / "cap/a.srt").write_text(
