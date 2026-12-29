@@ -279,7 +279,7 @@ def read_lines(rows, where, src):
         after = out[-1]["end"] + talk.GAP if out else talk.FIRST
         x["at"] = ps.number(r.get("at", round(after, 3)), f"{w}.at", 0, 600)
         x["end"] = round(x["at"] + max(long, 0.3), 3)
-        if out and x["at"] < out[-1]["at"] + 0.3:
+        if out and x["at"] < out[-1]["at"] + 0.3 - 1e-6:
             fail(f"{w}.at: at least 0.3 s after the line before it")
         if any(o["who"] == x["who"] and o["end"] > x["at"] for o in out):
             fail(f"{w}.at: {x['who']} is still saying the line before")

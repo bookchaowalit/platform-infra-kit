@@ -48,12 +48,8 @@ def cuts(lines, camera):
     for i, x in enumerate(lines):
         on = x.get("camera")
         if on is None:
-            if camera == "close" or (camera == "talk" and i):
-                on = x["who"]
-            elif i or camera == "talk":
-                on = out[-1][1]
-            else:
-                on = "both"
+            alone = camera == "close" or (camera == "talk" and i)
+            on = x["who"] if alone else "both"
         at = max(0, round(x["at"] - 0.1, 3)) if i else 0
         if out[-1][0] == at:
             out[-1][1] = on
@@ -63,8 +59,13 @@ def cuts(lines, camera):
 
 
 def speaker_at(lines, t):
-    """Who speaks at t, or spoke last."""
-    return next((x["who"] for x in reversed(lines) if x["at"] <= t), "me")
+    """Who speaks at t (who began last, of two), or spoke last."""
+    begun = [x for x in lines if x["at"] <= t]
+    if not begun:
+        return "me"
+    return max(
+        begun, key=lambda x: (x["end"] > t, x["at"] if x["end"] > t else x["end"])
+    )["who"]
 
 
 def chatter(frames, fps):

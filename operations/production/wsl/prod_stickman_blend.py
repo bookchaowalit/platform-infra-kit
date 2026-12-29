@@ -300,9 +300,12 @@ def main(job):
         if "friend" in who:
             kind = "close" if cut[1] != "both" else "wide" if kind == "wide" else "two"
         at, to, lens, stop = view(kind, cx, cy, hip, t - cut[0], tall, half)
-        if cut[1] == "friend":  # who looks left is seen from the other side
+        if cut[1] == "friend" and who["friend"].flip < 0:
+            # who looks left is seen from the other side
             at = (2 * cx - at[0], *at[1:])
-        if shot.get("zoom") is not None and t > shot["zoom"]:
+        if (
+            shot.get("zoom") is not None and t > shot["zoom"] >= cut[0]
+        ):  # until the next cut
             k = moves.ease((t - shot["zoom"]) / 0.16)
             face = who[shot.get("zoom_on", "me")].man.head.location
             to = moves.mix(list(to), list(face), 0.85 * k)

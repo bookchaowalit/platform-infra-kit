@@ -541,6 +541,13 @@ shots:
         rows = "{who: friend, text: a}, {who: me, text: b}"
         self.assertEqual([x[1] for x in self.lines(rows, ", camera: close")["cuts"]], ["friend", "me"])  # fmt: skip
         self.assertEqual(self.lines(rows, ", camera: wide")["cuts"], [[0, "both"]])
+        rows = "{who: me, text: a, camera: me}, {who: friend, text: b}"
+        self.assertEqual([x[1] for x in self.lines(rows, ", camera: wide")["cuts"]], ["me", "both"])  # fmt: skip
+
+    def test_who_still_speaks_is_the_speaker(self):
+        a, b = {"who": "me", "at": 0, "end": 3}, {"who": "friend", "at": 1, "end": 1.3}
+        self.assertEqual([talk.speaker_at([a, b], t) for t in (0.5, 1.1, 1.5, 4)], ["me", "friend", "me", "me"])  # fmt: skip
+        self.lines("{who: me, text: a, at: 1.1}, {who: friend, text: b, at: 1.4}")
 
     def test_each_mouth_moves_in_its_own_lines_only(self):
         spec = self.read("shots: {s01: {talk: [{who: me, text: hello}, {who: friend, text: hi}]}, s02: {seconds: 1, friend: wave}}")  # fmt: skip
