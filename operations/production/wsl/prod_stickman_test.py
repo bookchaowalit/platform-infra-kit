@@ -103,6 +103,7 @@ class MovesTest(unittest.TestCase):
             (moves.pose(up, 1.05)["seat"], moves.pose(up, 1.05)["grown"]), ("bed", 1)
         )
         self.assertEqual(moves.pose(up, 1.5)["seat"], "none")
+        self.assertEqual(moves.pose([*up, act("think", 1.12)], 1.14)["seat"], "bed")
 
     def test_two_hands_carry_a_box(self):
         left, right = moves.pose([act("walk", 0, "box")], 1.0)["hands"]
@@ -228,13 +229,17 @@ shots:
             self.fails(f"shots: {{s01: {{seconds: 2, {text}}}}}", why)
         self.fails("shots: {s01: {seconds: 2, do: type, hold: box}}", "needs the hands")
         self.fails("shots: {s01: {seconds: 1, zoom: 0.99}}", "zoom")
+        self.fails("shots: {s01: {seconds: 2, do: drink, hold: [cup]}}", "hold")
+        near = self.read("shots: {s01: {seconds: 0.7, zoom: 0.5}}")
+        self.assertEqual(near["shots"]["s01"]["zoom"], 0.5)
 
     def test_the_words_of_a_sign_fit_or_are_refused(self):
         try:
             import PIL  # noqa: F401
             import prod_layout  # noqa: F401
+            import pythainlp  # noqa: F401
         except ImportError:
-            self.skipTest("needs Pillow")
+            self.skipTest("needs Pillow and pythainlp")
         small, big = sm.set_sign("ลดราคา 50% วันนี้เท่านั้น")[0], sm.set_sign("ลด!")[0]
         self.assertLess(small, big)
         for text in ("|", "W" * 60):

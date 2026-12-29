@@ -156,6 +156,7 @@ def read_acts(shot, where, seconds):
             fail(f"{w}.at: the first move is at 0, each next one at least 0.1 s later")
         mood = r.get("mood", shot.get("mood", FITS.get(move, "calm")))
         hold = r.get("hold", shot.get("hold", moves.HOLD_OF.get(move, "none")))
+        hold = one_of(hold, f"{w}.hold", moves.HOLDS)
         fx = r.get("fx", shot.get("fx", moves.FX_OF.get(move, "none")))
         if (
             move in moves.BUSY
@@ -164,7 +165,7 @@ def read_acts(shot, where, seconds):
         ):
             fail(f"{w}: {move} needs the hands: it cannot hold a {hold}")
         out.append({"at": at, "move": move, "mood": one_of(mood, f"{w}.mood", tuple(moves.MOODS)),
-                    "hold": one_of(hold, f"{w}.hold", moves.HOLDS), "fx": one_of(fx, f"{w}.fx", moves.FX)})  # fmt: skip
+                    "hold": hold, "fx": one_of(fx, f"{w}.fx", moves.FX)})  # fmt: skip
     return out
 
 
@@ -256,7 +257,7 @@ def read_shot(v, where, src, place):
         "voice": voice,
         "lips": lips,
         "sign": read_sign(v.get("sign"), where, acts),
-        "zoom": None if v.get("zoom") is None else ps.number(v["zoom"], f"{where}.zoom", 0, seconds - 0.2),
+        "zoom": None if v.get("zoom") is None else ps.number(v["zoom"], f"{where}.zoom", 0, round(seconds - 0.2, 6)),
         "sound": read_sounds(v.get("sound"), where, src, seconds),
     }  # fmt: skip
 
@@ -575,7 +576,7 @@ def sound_graph(spec, music, lufs, extra=None):
         parts.append(f"[{len(inputs)}:a]{same},apad,atrim=0:{total:.3f}[fx]")
         last = "fx"
         if music or voices:
-            parts.append("[all][fx]amix=2:normalize=0,alimiter=limit=0.95:level=disabled[both]")  # fmt: skip
+            parts.append("[all][fx]amix=2:normalize=0,alimiter=limit=0.95:level=disabled:latency=1[both]")  # fmt: skip
             last = "both"
     end = f"loudnorm=I={lufs}:TP=-1.5," if lufs is not None else ""
     parts.append(f"[{last}]{end}aresample=48000[a]")

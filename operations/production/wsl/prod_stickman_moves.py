@@ -369,21 +369,25 @@ def blended(acts, i, t):
 
 def in_hand(acts, i, t):
     """Whether the thing of act i is there at t: what is taken comes when the hand reaches it."""
-    a = acts[i]
-    if a["move"] != "take" or t - a["at"] >= TAKEN:
-        return True
-    return i > 0 and acts[i - 1]["hold"] == a["hold"] and in_hand(acts, i - 1, a["at"])
+    while acts[i]["move"] == "take" and t - acts[i]["at"] < TAKEN:
+        if not i or acts[i - 1]["hold"] != acts[i]["hold"]:
+            return False
+        i, t = i - 1, acts[i]["at"]
+    return True
 
 
-def furniture(acts, i, since):
+def furniture(acts, i, t):
     """(what stands there, its size): it pops up with the move, is there from the start in a shot
     that begins with it, and goes when the body has got up from it."""
-    now, before = (
-        SEATS.get(acts[k]["move"], "none") if k >= 0 else None for k in (i, i - 1)
+    seats = [SEATS.get(a["move"], "none") for a in acts[: i + 1]]
+    if seats[i] != "none":
+        kept = i == 0 or seats[i - 1] == seats[i]
+        return seats[i], 1.0 if kept else back((t - acts[i]["at"]) / FADE)
+    last = max((k for k, x in enumerate(seats) if x != "none"), default=None)
+    gone = math.inf if last is None else t - acts[last + 1]["at"]
+    return (
+        (seats[last], 1 - ease((gone - 0.15) / 0.25)) if gone < 0.4 else ("none", 1.0)
     )
-    if now == "none" and before not in (None, "none") and since < 0.4:
-        return before, 1 - ease((since - 0.15) / 0.25)
-    return now, 1.0 if before in (None, now) else back(since / FADE)
 
 
 def pose(acts, t):
@@ -395,5 +399,5 @@ def pose(acts, t):
     a, since = acts[i], t - acts[i]["at"]
     p["hold"] = a["hold"] if in_hand(acts, i, t) else "none"
     p["fx"], p["since"] = a.get("fx", "none"), since
-    p["seat"], p["grown"] = furniture(acts, i, since)
+    p["seat"], p["grown"] = furniture(acts, i, t)
     return p
