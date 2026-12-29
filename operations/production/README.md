@@ -1301,7 +1301,7 @@ shots:
   A group turns into its colour at that second, the others into `rest`. At most 300 in a grid, 24 in a queue; when
   there is no room for all, it says for how many there is. They do not speak. They are copies of at most about 24 moving
   bodies (`wsl/prod_stickman_crowd.py`), so 100 people cost little more than 30.
-- A small city by a river, and maps the character stands on. `camera: above` looks down on all of it, `camera: fly`
+- A small city by a river, and maps the character stands on. `camera: above` looks down on it, `camera: fly`
   comes down from there to the character; the other cameras stay with the character:
 
   ```yaml
@@ -1316,13 +1316,14 @@ shots:
       seconds: 3
       place: {kind: map, of: thailand, time: day}
       camera: above
-      map: {stand: โคราช, rest: "#9aa3ad", areas: [{name: กรุงเทพ, at: 0.5, up: 6, label: "1 ใน 3"}, {name: ภูเก็ต, people: 12}]}
+      map: {stand: โคราช, rest: "#9aa3ad", areas: [{name: กรุงเทพ, at: 0.5, up: 6, label: "1 ใน 3"}, {name: เชียงใหม่, people: 12}]}
     s04: {seconds: 4, place: {kind: map, of: world}, camera: fly, map: {stand: ไทย, areas: [{name: ญี่ปุ่น, up: 2}]}}
   ```
 
   An area has a `name` (Thai, English or its ISO code), and `at` that second its `color` (none keeps the land's own),
-  `up` (metres it rises, to 6) and `label`; `people` (to 60, with `do` and `mood`) stand on it. `stand` is where the
-  character is, `rest` the colour of all others, `show: [ไทย, ญี่ปุ่น]` has only these in the picture from above.
+  `up` (metres it rises, to 6) and `label`; `people` (as many as fit, to 60, with `do` and `mood`) stand on it. `stand` is where the
+  character is, `rest` the colour of all others, `show: [ไทย, ญี่ปุ่น]` brings the camera above close to these.
+  A neighbour that is up can hide the character from the cameras near the ground: use `above` for it.
   Two `up` say which is more, not how much: put the figure in the label. The borders are Natural Earth's (public
   domain; the world shows who runs a place and takes no side in a dispute), made small by
   `wsl/prod_stickman_borders.py`; what is where is in `wsl/prod_stickman_city.py` and `wsl/prod_stickman_map.py`.
@@ -4282,7 +4283,7 @@ out. `ONLY=layout,factory-demo` runs some cases; `KEEP=1` keeps the results.
 install -m 755 wsl/prod-install wsl/prod-run wsl/prod-status wsl/prod-notify wsl/prod-share wsl/prod-ai wsl/ai-setup wsl/prod-brand wsl/prod-music wsl/prod-footage wsl/prod-versions wsl/prod-comments wsl/prod-storage wsl/prod-post wsl/prod-gallery wsl/art-upload wsl/optix-setup ~/.local/bin/ && ln -sfn prod-run ~/.local/bin/art-render   # on WSL
 install -D -m 644 wsl/blend_render.py ~/.local/share/prod/blend_render.py                                         # on WSL
 install -D -m 644 wsl/gallery.html -t ~/.local/share/prod/                                                    # on WSL
-install -D -m 644 wsl/prod_*.py -t ~/.local/share/prod/ && install -D -m 644 wsl/mockups/* -t ~/.local/share/prod/mockups/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh wsl/jobs/footage.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
+install -D -m 644 wsl/prod_*.py wsl/prod_*.json -t ~/.local/share/prod/ && install -D -m 644 wsl/mockups/* -t ~/.local/share/prod/mockups/ && install -D -m 755 wsl/jobs/ai.sh wsl/jobs/social.sh wsl/jobs/footage.sh -t ~/.local/share/prod/jobs/ && ai-setup   # on WSL
 install -m 644 wsl/systemd/*.service wsl/systemd/*.timer -t ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now prod-comments.timer prod-storage.timer prod-post.timer prod-post-stats.timer prod-presence.timer   # on WSL
 install -m 755 mac/prod ~/.local/bin/prod                                                             # on the Mac
 ```

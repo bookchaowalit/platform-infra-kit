@@ -66,8 +66,8 @@ crowd    on a shot: many others, crowd: 40 or {count: 40, as: street, ...}. as: 
 city     place: {kind: city} is a small city by a river. On a shot, houses that turn into one colour:
          city: {groups: [{share: 20, at: 1, color: "#e23b3b"}], rest: "#9aa3ad"} (share: of 100 houses)
 map      place: {kind: map, of: thailand} (or world). On a shot: map: {stand: where the character is,
-         areas: [{name: ภูเก็ต, at: 1, color: "#e23b3b", up: 2, label: "ภูเก็ต", people: 10}], rest: the
-         colour of all others, show: [the areas that camera: above has in its picture]}
+         areas: [{name: ภูเก็ต, at: 1, color: "#e23b3b", up: 2, label: "ภูเก็ต", people: 1}], rest: the
+         colour of all others, show: [the areas that camera: above comes close to]}
          camera: above sees a city or a map from high up, fly comes down from there to the character
 voice    a pushed sound file of the shot: it plays over the music, which goes down under it, and
          a shot without seconds is as long as the voice. The mouth follows it
@@ -456,7 +456,7 @@ def read_city(v, where, seconds, place):
         g = ps.table(g, w, KEYS["share"])
         groups.append({
             "share": ps.number(g.get("share"), f"{w}.share", 0.1, 100),
-            "at": ps.number(g.get("at", 0), f"{w}.at", 0, seconds),
+            "at": ps.number(g.get("at", 0), f"{w}.at", 0, max(0, seconds - 0.4)),
             "color": ps.colour(g.get("color", "#e23b3b"), f"{w}.color"),
         })  # fmt: skip
     if sum(g["share"] for g in groups) > 100 + 1e-6:
@@ -465,7 +465,7 @@ def read_city(v, where, seconds, place):
     return {"groups": groups, "rest": None if rest is None else ps.colour(rest, f"{where}.rest")}  # fmt: skip
 
 
-def read_map(v, where, seconds, place):
+def read_map(v, where, seconds, place, two=False):
     """What happens on the map: {stand, areas: [{name, at, color, up, label, people}], rest, show}."""
     if place["kind"] != "map":
         if v is not None:
@@ -474,12 +474,18 @@ def read_map(v, where, seconds, place):
     v, of = ps.table(v, where, KEYS["map"]), place["of"]
 
     def code_of(name, w):
+        name = "NO" if name is False else name  # YAML reads the code of Norway as false
         code = atlas.find(of, name)
         if not code:
             fail(f"{w}: there is no {name!r} on the map of {of}: its name in Thai or English, or its ISO code")  # fmt: skip
         return code
 
     stand = code_of(v.get("stand", atlas.STAND[of]), f"{where}.stand")
+    x, y = atlas.laid(of)[stand]["heart"]
+    if two and not all(
+        atlas.on_land(atlas.laid(of), (x + far, y)) for far in (-0.5, 0.5)
+    ):
+        fail(f"{where}.stand: two do not fit there, one is in the sea: let them stand in a wider area")  # fmt: skip
     rows, areas = v.get("areas", []), []
     if not isinstance(rows, list):
         fail(
@@ -493,15 +499,16 @@ def read_map(v, where, seconds, place):
             fail(f"{w}: {a['name']} is in the list twice")
         color = a.get("color", "#e23b3b")
         words = a.get("label")
-        if words is not None and (not str(words).strip() or len(str(words)) > 24):
+        words = None if words is None else " ".join(str(words).split())
+        if words is not None and not 1 <= len(words) <= 24:
             fail(f"{w}.label: a few words, at most 24 letters")
         do = one_of(a.get("do", "stand"), f"{w}.do", [m for m in people.MAY if m not in moves.SPEED])  # fmt: skip
         areas.append({
             "code": code,
-            "at": ps.number(a.get("at", 0), f"{w}.at", 0, max(0, seconds - 0.9)),
+            "at": ps.number(a.get("at", 0), f"{w}.at", 0, max(0, seconds - (0.9 if a.get("up") or words else 0.4))),
             "color": None if color in ("none", False) else ps.colour(color, f"{w}.color"),
             "up": ps.number(a.get("up", 0), f"{w}.up", 0, atlas.UP),
-            "label": None if words is None else str(words).strip(),
+            "label": words,
             "people": int(ps.number(a.get("people", 0), f"{w}.people", 0, atlas.MOST)),
             "do": do,
             "mood": one_of(a.get("mood", FITS.get(do, "calm")), f"{w}.mood", tuple(moves.MOODS)),
@@ -510,6 +517,11 @@ def read_map(v, where, seconds, place):
             fail(f"{w}.up: the character stands there: let it stand in another area")
         if areas[-1]["up"] and areas[-1]["people"] and areas[-1]["at"]:
             fail(f"{w}: people stand on what is up from the start: leave at out")
+        room = len(
+            atlas.spots(atlas.laid(of)[code], code == stand, areas[-1]["people"])
+        )
+        if room < areas[-1]["people"]:
+            fail(f"{w}.people: there is room for {room} there")
     if sum(a["people"] for a in areas) > people.MOST:
         fail(f"{where}: at most {people.MOST} people on a map")
     rest = v.get("rest")
@@ -606,7 +618,7 @@ def read_shot(v, where, src, place):
         "friend": friend,
         "crowd": crowd,
         "city": read_city(v.get("city"), f"{where}.city", seconds, where_at),
-        "map": read_map(v.get("map"), f"{where}.map", seconds, where_at),
+        "map": read_map(v.get("map"), f"{where}.map", seconds, where_at, bool(friend)),
         "outfits": outfits,
         "lines": lines,
         "camera": camera,
@@ -853,7 +865,10 @@ def picture_of(spec, name):
     if s["city"]:
         out["city"] = s["city"]
     if s["map"]:
-        out["map"] = s["map"]
+        out["map"] = {
+            **s["map"],
+            "borders": ps.key(atlas.FILE.read_text(encoding="utf-8")),
+        }
     return out
 
 

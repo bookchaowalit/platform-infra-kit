@@ -135,6 +135,8 @@ def made(of, spec):
         if not t and spec["rest"]:
             paint = [first, spec["rest"]]
         up = [t["at"], t["up"]] if t and t["up"] else None
+        if up and t["people"]:  # who stands there does not wait for the land to rise
+            up[0] = -1
         at = moved(a["heart"])
         out["areas"].append({"code": code, "parts": [[[moved(p) for p in r] for r in part] for part in a["parts"]],
                              "heart": at, "paint": paint, "up": up})  # fmt: skip
@@ -142,11 +144,28 @@ def made(of, spec):
             here = code == spec["stand"]  # over the head of the character
             out["labels"].append({"text": t["label"], "at": t["at"], "x": at[0], "y": at[1] + 0.5 * here,
                                   "z": t["up"], "pole": 2.1 if here else 0.9, "color": t["color"] or [40, 44, 54]})  # fmt: skip
-    out["crowd"] = crowd(spec, {a["code"]: a["heart"] for a in out["areas"]})
+    out["crowd"] = crowd(spec, {a["code"]: a for a in out["areas"]})
     return out
 
 
-def crowd(spec, hearts):
+def on_land(lay, p):
+    return any(inside(p, part[0]) for a in lay.values() for part in a["parts"])
+
+
+def spots(area, stands, count):
+    """Where people stand in an area, from its heart outwards like the seeds of a sunflower and not
+    over its border: fewer than count when it is too small for them."""
+    ring = max((part[0] for part in area["parts"]), key=lambda r: abs(area_of(r)))
+    (x, y), out = area["heart"], []
+    for k in range(3 if stands else 0, 600):  # room for the character
+        far, turn = 0.38 * math.sqrt(k), k * 2.39996
+        p = (x + far * math.cos(turn), y + far * math.sin(turn))
+        if len(out) < count and inside(p, ring):
+            out.append(p)
+    return out
+
+
+def crowd(spec, areas):
     """The people of the areas that have some, as prod_stickman_crowd.py describes a crowd."""
     rows = [a for a in spec["areas"] if a["people"]]
     if not rows:
@@ -161,12 +180,8 @@ def crowd(spec, hearts):
         for _ in ids:
             do = {"at": 0, "move": a["do"], "mood": a["mood"], "fx": "none", "hold": moves.HOLD_OF.get(a["do"], "none")}  # fmt: skip
             bodies.append({"look": people.look(rnd, rnd.choice(names)), "do": [do], "phase": round(rnd.uniform(0.6, 3.6), 3), "paint": None})  # fmt: skip
-        x, y = hearts[a["code"]]
-        first = 3 if a["code"] == spec["stand"] else 0  # room for the character
-        for k in range(first, first + a["people"]):  # like the seeds of a sunflower
-            far, turn = 0.36 * math.sqrt(k + 0.3), k * 2.39996
-            out.append([rnd.choice(ids), round(x + far * math.cos(turn), 3), round(y + far * math.sin(turn), 3),
-                        a["up"], round(-math.pi / 2 + rnd.uniform(-0.5, 0.5), 3), SMALL, 0.0])  # fmt: skip
+        for x, y in spots(areas[a["code"]], a["code"] == spec["stand"], a["people"]):
+            out.append([rnd.choice(ids), round(x, 3), round(y, 3), a["up"], round(-math.pi / 2 + rnd.uniform(-0.5, 0.5), 3), SMALL, 0.0])  # fmt: skip
     return {"bodies": bodies, "people": out, "as": "map"}
 
 

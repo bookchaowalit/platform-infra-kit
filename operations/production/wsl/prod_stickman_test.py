@@ -856,6 +856,24 @@ class CityAndMapTest(unittest.TestCase):
         self.assertEqual((made["labels"][0]["z"], len(made["crowd"]["people"])), (2, 9))
         self.assertIn("clothes", made["crowd"]["bodies"][0]["look"])
 
+    def test_people_stand_inside_their_area_and_do_not_wait_for_it(self):
+        made = self.map_of(
+            "{areas: [{name: ภูเก็ต, up: 2, people: 1}, {name: เชียงใหม่, people: 12}]}"
+        )
+        rings = {a["code"]: a["parts"] for a in made["areas"]}
+        for k, p in enumerate(made["crowd"]["people"]):
+            ring = rings["TH-83" if k < 1 else "TH-50"]
+            self.assertTrue(any(atlas.inside(p[1:3], part[0]) for part in ring), p)
+        self.assertEqual(
+            next(a["up"] for a in made["areas"] if a["code"] == "TH-83"), [-1, 2]
+        )
+
+    def test_names_labels_and_late_colours_are_read(self):
+        s = self.shot('place: {kind: map, of: world}, map: {stand: NO, areas: [{name: ลาว, at: 2.5}, {name: Chad, label: "a\\nb"}]}')  # fmt: skip
+        m = s["shots"]["s01"]["map"]
+        self.assertEqual((m["stand"], m["areas"][1]["label"]), ("NO", "a b"))
+        self.shot(self.MAP + "friend: {do: wave}, map: {stand: โคราช}")
+
     def test_the_world_is_whole(self):
         for a in atlas.laid("world").values():
             for part in a["parts"]:
@@ -872,6 +890,8 @@ class CityAndMapTest(unittest.TestCase):
     def test_what_cannot_be_is_refused(self):
         self.refused(
             "camera: above", "camera: fly", "map: {}", "city: {groups: [{share: 5}]}",
+            self.CITY + "city: {groups: [{share: 5, at: 3}]}", self.MAP + "map: {areas: [{name: ภูเก็ต, people: 40}]}",
+            "place: {kind: map, of: world}, friend: {do: wave}, map: {stand: Japan}",
             self.CITY + "crowd: 5", self.MAP + "crowd: 5", self.CITY + "city: {}",
             self.CITY + "city: {groups: [{share: 60}, {share: 50}]}",
             self.MAP + "map: {areas: [{name: Atlantis}]}", self.MAP + "map: {stand: Japan}",
