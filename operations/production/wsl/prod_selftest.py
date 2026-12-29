@@ -296,7 +296,9 @@ def make_inputs(base):
         "shots: {s01: {seconds: 0.5, do: wave, hold: sign, sign: ทดสอบ, say: ทดสอบ}, "
         "s02: {seconds: 0.5, do: type, fx: exclaim, zoom: 0.2, place: {kind: office}}, "
         "s03: {talk: [{who: me, text: ก, seconds: 0.3}, {who: friend, text: ข, seconds: 0.3}]}, "
-        "s04: {seconds: 0.5, camera: crowd, crowd: {count: 8, as: grid, groups: [{count: 2, at: 0.2}]}}}\n",
+        "s04: {seconds: 0.5, camera: crowd, crowd: {count: 8, as: grid, groups: [{count: 2, at: 0.2}]}}, "
+        "s05: {seconds: 1, camera: above, place: {kind: city}, city: {groups: [{share: 20}]}}, "
+        "s06: {seconds: 1, camera: fly, place: {kind: map}, map: {areas: [{name: เชียงใหม่, up: 2, label: เชียงใหม่, people: 2}]}}}\n",
         encoding="utf-8",
     )
     (base / "cap/a.srt").write_text(

@@ -14,16 +14,28 @@ import bpy
 from mathutils import Vector as V
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import prod_stickman_city as city  # noqa: E402
 import prod_stickman_clothes as clothes  # noqa: E402
 import prod_stickman_crowd as people  # noqa: E402
+import prod_stickman_map as atlas  # noqa: E402
 import prod_stickman_moves as moves  # noqa: E402
 import prod_stickman_stage as stage  # noqa: E402
 from prod_stickman_stage import (  # noqa: E402
     TIMES, UP, aim, ball, between, cube, empty, lamp, linear, material, rod,
 )  # fmt: skip
 
+HIGH = ("above", "fly")  # cameras over a city or a map
+TILT = {"city": 0.8, "map": 0.95}  # how far they look down
 ROOM = {"sleep": 0.75, "fall": 0.55, "type": 0.35, "sign": 0.5}
-FACING = {"side": 0.0, "front": -1.05, "close": -1.15, "wide": -1.15, "crowd": -1.3}
+FACING = {
+    "side": 0.0,
+    "front": -1.05,
+    "close": -1.15,
+    "wide": -1.15,
+    "crowd": -1.3,
+    "above": -1.3,
+    "fly": -1.05,
+}
 
 
 # ---------- the character ----------
@@ -297,28 +309,12 @@ class Crowd:
                 if speed:
                     o.keyframe_insert("location", frame=frame)
             if speed:
-                for c in curves(o):
-                    for k in c.keyframe_points:
-                        k.interpolation = "LINEAR"
+                stage.evenly(o)
 
     def key(self, i):
         for man, b in self.men:
             man.put(moves.pose(b["do"], b["phase"] + i / self.fps), 0, 0, 0)
             man.key(i + 1)
-
-
-def curves(thing):
-    """The keys of one thing (Blender 4.4 and later keep them in layers)."""
-    a = thing.animation_data.action
-    if hasattr(a, "fcurves"):
-        return list(a.fcurves)
-    return [
-        c
-        for layer in a.layers
-        for s in layer.strips
-        for bag in s.channelbags
-        for c in bag.fcurves
-    ]
 
 
 def paint(materials, at, col, fps):
@@ -347,6 +343,31 @@ def overview(crowd, shot, goes, size):
     return people.seen_from(points, size, 0.42 if crowd["as"] == "street" else 0.62)
 
 
+def wide_view(shot, place):
+    """The points that a camera from high above has in its picture."""
+    if place["kind"] == "city":
+        return [(shot["at"] + x, y, z) for x, y, z in city.seen()]
+    return atlas.seen(place["of"], place["made"], place["show"])
+
+
+def around(at, to, turn):
+    """The camera goes a little way round what it looks at."""
+    x, y = at[0] - to[0], at[1] - to[1]
+    c, s = math.cos(turn), math.sin(turn)
+    return [to[0] + x * c - y * s, to[1] + x * s + y * c, at[2]]
+
+
+def down(above, near, k):
+    """From over the city down to the character: there after two thirds of the shot (k: 0 to 1)."""
+    k = moves.ease(min(1, k / 0.68))
+    at, to, lens, stop = near
+    # most of the way is far from the ground: the distance shrinks by the same share all the time
+    far, close = math.dist(*above), math.dist(at, to)
+    left = (far * (close / far) ** k - close) / (far - close)
+    return (moves.mix(list(at), list(above[0]), left), moves.mix(list(to), list(above[1]), left),
+            35 + (lens - 35) * k, stop + (16 - stop) * left)  # fmt: skip
+
+
 def main(job):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene
@@ -373,6 +394,14 @@ def main(job):
     crowd = job.get("crowd")
     if crowd and crowd["as"] == "grid":
         place = {**place, "deep": True}
+    if place["kind"] == "city":
+        place = {"groups": [], "rest": None, **place, **job.get("city", {}), "frames": job["frames"], "fps": job["fps"]}  # fmt: skip
+    if place["kind"] == "map":
+        tilt = {"above": 0.6, "fly": 0.3}.get(shot["camera"], 0.0)
+        place = {**place, "made": job["made"], "pictures": job["label_pictures"], "show": job["map"]["show"], "tilt": tilt, "fps": job["fps"]}  # fmt: skip
+        crowd = job["made"]["crowd"]
+        far = math.dist(*people.seen_from(wide_view(shot, place), job["size"], TILT["map"]))  # fmt: skip
+        place["words"] = far / 23 if shot["camera"] == "above" else 0.42  # their size
     stage.PLACES[place["kind"]](place, random.Random(place["seed"]))
     if (
         crowd and shot["camera"] == "crowd" and place["kind"] != "studio"
@@ -383,7 +412,13 @@ def main(job):
             material("ground", (0.045, 0.047, 0.06), 0.5),
         )
     if place["time"] == "day":
-        sun = lamp("sun", "SUN", 2.0 if place["kind"] == "street" else 0.6, 0.05, warm)
+        sun = lamp(
+            "sun",
+            "SUN",
+            {"street": 2.0, "city": 3.2, "map": 2.6}.get(place["kind"], 0.6),
+            0.05,
+            warm,
+        )
         sun.rotation_euler = (0.75, 0.25, 0.5)
     if place.get("deep"):  # the same light on the first row and the last
         aim(
@@ -392,8 +427,14 @@ def main(job):
     dim = 0.55 if place["time"] == "day" else 1.0
     key = lamp("key", "AREA", 260 * dim, 2.2, warm)
     rim = lamp("rim", "AREA", 300 * dim, 1.6, cool)
+    if place["kind"] in ("city", "map"):
+        key.visible_glossy = rim.visible_glossy = False  # no lamp in the water
+        if shot["camera"] == "above":  # nor a bright spot on a map seen from far away
+            key.data.energy *= 0.3
+            rim.data.energy *= 0.3
     who = cast(job)
     cam = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
+    cam.data.clip_end = 3000
     bpy.context.collection.objects.link(cam)
     sc.camera = cam
     focus = empty("focus")
@@ -408,7 +449,11 @@ def main(job):
     hip, half, on = None, None, None
     goes = moves.travelled(shot["do"], frames / fps)
     above = (
-        overview(crowd, shot, goes, job["size"]) if shot["camera"] == "crowd" else None
+        overview(crowd, shot, goes, job["size"])
+        if shot["camera"] == "crowd"
+        else people.seen_from(wide_view(shot, place), job["size"], TILT[place["kind"]])
+        if shot["camera"] in HIGH
+        else None
     )
     crowded = Crowd(crowd, shot["at"], frames, fps) if crowd else None
     for i in range(frames):
@@ -426,15 +471,24 @@ def main(job):
         hip = low if slow == 1 else hip + (low - hip) * slow
         half = wide if slow == 1 else half + (wide - half) * slow
         on, kind = cut, shot["camera"]
-        if "friend" in who and (kind != "crowd" or cut[1] != "both"):
+        high = kind in ("crowd", *HIGH) and cut[1] in (
+            "both",
+            "me" if "friend" not in who else "both",
+        )
+        if "friend" in who and not high:
             kind = "close" if cut[1] != "both" else "wide" if kind == "wide" else "two"
-        if kind == "crowd":
+        if kind == "fly":
+            at, to, lens, stop = down(above, view("two" if "friend" in who else "front", cx, cy, hip, 0, tall, half), t * fps / frames)  # fmt: skip
+        elif kind == "above":
+            at, to = above
+            at, lens, stop = around(at, to, 0.16 * (t * fps / frames - 0.5)), 35, 16
+        elif kind == "crowd":
             at, to = above
             near = 1.06 - 0.06 * moves.ease(t * fps / frames)
             at, lens, stop = [b + (a - b) * near for a, b in zip(at, to)], 35, 16
         else:
             at, to, lens, stop = view(kind, cx, cy, hip, t - cut[0], tall, half)
-        if kind != "crowd" and cut[1] == "friend" and who["friend"].flip < 0:
+        if not high and cut[1] == "friend" and who["friend"].flip < 0:
             # who looks left is seen from the other side
             at = (2 * cx - at[0], *at[1:])
         if (

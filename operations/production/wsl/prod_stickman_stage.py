@@ -6,6 +6,8 @@ import math
 
 import bmesh
 import bpy
+import prod_stickman_city as city
+import prod_stickman_map as atlas_map
 import prod_stickman_moves as moves
 from mathutils import Vector as V
 
@@ -303,6 +305,253 @@ def cafe(place, rnd):
         plant(x + 2.1, 3.1, 0.0, pot, leaf, rnd)
 
 
+# ---------- a city as a model ----------
+
+
+def by_object(name, rough=0.7):
+    """A material whose colour is that of each object that has it."""
+    m = material(name, (1, 1, 1), rough)
+    info = m.node_tree.nodes.new("ShaderNodeObjectInfo")
+    m.node_tree.links.new(info.outputs["Color"], m.node_tree.nodes["Principled BSDF"].inputs["Base Color"])  # fmt: skip
+    return m
+
+
+def windows(share):
+    """Walls with rows of windows, a share of them lit: one material for a whole city."""
+    m = by_object("house", 0.8)
+    nodes, links = m.node_tree.nodes, m.node_tree.links
+    shader = nodes["Principled BSDF"]
+
+    def maths(kind, a, b=0.0):
+        n = nodes.new("ShaderNodeMath")
+        n.operation = kind
+        for slot, v in zip(n.inputs, (a, b)):
+            if isinstance(v, int | float):
+                slot.default_value = v
+            else:
+                links.new(v, slot)
+        return n.outputs[0]
+
+    where = nodes.new("ShaderNodeNewGeometry")
+    at, way = nodes.new("ShaderNodeSeparateXYZ"), nodes.new("ShaderNodeSeparateXYZ")
+    links.new(where.outputs["Position"], at.inputs[0])
+    links.new(where.outputs["True Normal"], way.inputs[0])
+    side = maths("GREATER_THAN", maths("ABSOLUTE", way.outputs["X"]), 0.5)
+    along = maths("ADD", maths("MULTIPLY", at.outputs["Y"], side), maths("MULTIPLY", at.outputs["X"], maths("SUBTRACT", 1, side)))  # fmt: skip
+    across, up = maths("DIVIDE", along, 0.2), maths("DIVIDE", at.outputs["Z"], city.FLOOR)  # fmt: skip
+    pane = maths("MULTIPLY", maths("LESS_THAN", maths("ABSOLUTE", maths("SUBTRACT", maths("FRACT", across), 0.5)), 0.27),
+                 maths("LESS_THAN", maths("ABSOLUTE", maths("SUBTRACT", maths("FRACT", up), 0.52)), 0.24))  # fmt: skip
+    pane = maths("MULTIPLY", pane, maths("LESS_THAN", maths("ABSOLUTE", way.outputs["Z"]), 0.5))  # fmt: skip
+    info = nodes.new("ShaderNodeObjectInfo")
+    cell, noise = nodes.new("ShaderNodeCombineXYZ"), nodes.new("ShaderNodeTexWhiteNoise")  # fmt: skip
+    links.new(maths("FLOOR", across), cell.inputs[0])
+    links.new(maths("FLOOR", up), cell.inputs[1])
+    links.new(maths("MULTIPLY", info.outputs["Random"], 97.0), cell.inputs[2])
+    links.new(cell.outputs[0], noise.inputs["Vector"])
+    mix = nodes.new("ShaderNodeMix")
+    mix.data_type = "RGBA"
+    links.new(pane, mix.inputs["Factor"])
+    links.new(info.outputs["Color"], mix.inputs["A"])
+    mix.inputs["B"].default_value = (0.05, 0.08, 0.13, 1)
+    links.new(mix.outputs["Result"], shader.inputs["Base Color"])
+    shader.inputs["Emission Color"].default_value = (1.0, 0.62, 0.25, 1)
+    links.new(maths("MULTIPLY", maths("MULTIPLY", pane, maths("LESS_THAN", noise.outputs["Value"], share)), 3.0), shader.inputs["Emission Strength"])  # fmt: skip
+    return m
+
+
+def tint(o, col):
+    o.color = (*col, 1)
+    return o
+
+
+def turn_into(o, at, col, fps):
+    """An object of a by_object material turns into another colour at that second."""
+    if at > 0:
+        o.keyframe_insert("color", frame=1 + at * fps)
+    tint(o, linear(col)).keyframe_insert("color", frame=1 + (at + 0.4 if at > 0 else 0) * fps)  # fmt: skip
+
+
+def town(place, _rnd):
+    """The city of prod_stickman_city.py; place: also has frames, fps, and groups and rest of city:."""
+    share, fps, frames = TIMES[place["time"]][4], place["fps"], place["frames"]
+    made = city.made(place["seed"], frames / fps)
+    wall = windows(share * 1.1)
+    block, park = material("block", (0.5, 0.48, 0.45), 0.9), material("grass", (0.12, 0.3, 0.08), 0.9)  # fmt: skip
+    road, stone = material("road", (0.06, 0.063, 0.075), 0.6), material("stone", (0.55, 0.52, 0.47), 0.85)  # fmt: skip
+    low, top = city.RIVER
+    cube((0, 200 + top, -0.05), (400, 400, 0.1), road)
+    cube((0, low - 200, -0.05), (400, 400, 0.1), road)
+    cube((0, (low + top) / 2, -0.45), (400, top - low, 0.1), material("river", (0.03, 0.16, 0.22), 0.08))  # fmt: skip
+    cube((0, (top + city.NEAR - city.ROAD) / 2, 0.0), (400, city.NEAR - city.ROAD - top, 0.02), stone)  # fmt: skip
+    for y in (top, low):
+        cube((0, y, -0.2), (400, 0.1, 0.5), stone)
+    for i in city.bridges():
+        x = (i + 0.5) * city.STEP
+        cube((x, (low + top) / 2, -0.06), (city.ROAD, top - low + 0.4, 0.1), road)
+        for side in (-1, 1):
+            cube((x + side * city.ROAD / 2, (low + top) / 2, 0.06), (0.05, top - low + 0.4, 0.2), stone)  # fmt: skip
+            for k in range(1, 5):
+                cube((x, low + (top - low) * k / 5, -0.25), (city.ROAD * 0.8, 0.16, 0.4), stone)  # fmt: skip
+    parks = {tuple(p) for p in made["parks"]}
+    for x, y in city.blocks():
+        at = (x + city.BLOCK / 2, y + city.BLOCK / 2)
+        cube((*at, 0.02), (city.BLOCK, city.BLOCK, 0.05), park if at in parks else block)  # fmt: skip
+    paints = city.painted(made["houses"], place["groups"], place["rest"], place["seed"])
+    box, flat = shape("cube", wall, (1, 1, 1), smooth=False), by_object("roof", 0.9)
+    lid = shape("cube", flat, (1, 1, 1), smooth=False)
+    for (x, y, w, d, h, c), paint in zip(made["houses"], paints):
+        o = tint(put(box, (x, y, h / 2 + 0.04)), city.WALLS[c])
+        o.scale = (w, d, h)
+        parts = [o]
+        if h < 1.6 and c % 2:  # a small house has a tiled roof
+            for k in range(3):
+                r = tint(put(lid, (x, y, h + 0.07 + 0.08 * k)), (0.5, 0.17, 0.09))
+                r.scale = (w * (1.06 - 0.3 * k), d * (1.06 - 0.12 * k), 0.08)
+                parts.append(r)
+        else:
+            r = tint(put(lid, (x + w * 0.12, y, h + 0.12)), [v * 0.6 for v in city.WALLS[c]])  # fmt: skip
+            r.scale = (w * 0.45, d * 0.4, 0.18)
+            parts.append(r)
+        if paint:
+            for part in parts:
+                turn_into(part, *paint, fps)
+    leaf, bark = material("leaf", (0.07, 0.27, 0.08), 0.8), material("bark", (0.2, 0.12, 0.07), 0.9)  # fmt: skip
+    crown, trunk = shape("ball", leaf, (1, 1, 1.2)), shape("rod", bark, (0.02, 0.02, 0.3))  # fmt: skip
+    for x, y, size in made["trees"]:
+        put(crown, (x, y, 0.22 + size)).scale = (size,) * 3
+        put(trunk, (x, y, 0.15))
+    glow = material("lamp", (1.0, 0.75, 0.4), 0.4, 14 if share else 0.4)
+    pole = shape("rod", material("pole", (0.03, 0.03, 0.035), 0.5), (0.012, 0.012, 0.5))
+    for x, y in made["lamps"]:
+        put(pole, (x, y, 0.25))
+        ball(0.035, glow, (x, y, 0.52))
+    body, glass = by_object("car", 0.3), material("car_glass", (0.03, 0.04, 0.06), 0.1)
+    under, cabin = shape("cube", body, (0.32, 0.15, 0.07), False), shape("cube", glass, (0.17, 0.13, 0.06), False)  # fmt: skip
+    beam = shape("cube", material("beam", (1.0, 0.9, 0.7), 0.4, 9 if share else 0.5), (0.01, 0.12, 0.025), False)  # fmt: skip
+    for x, y, way, fast, c in made["cars"]:
+        o = tint(put(under, (x, y, 0.08)), city.CARS[c])
+        for mesh, at in ((cabin, (-0.02, 0, 0.06)), (beam, (0.161, 0, 0))):
+            put(mesh, at).parent = o
+        side, sign_ = abs(way) == 2, 1 if way > 0 else -1
+        o.rotation_euler.z = (0 if sign_ > 0 else math.pi) + (math.pi / 2 if side else 0)  # fmt: skip
+        for frame in (1, frames):
+            gone = sign_ * fast * (frame - 1) / fps
+            o.location = (x, y + gone, 0.08) if side else (x + gone, y, 0.08)
+            o.keyframe_insert("location", frame=frame)
+        evenly(o)
+
+
+def curves(thing):
+    """The keys of one thing (Blender 4.4 and later keep them in layers)."""
+    a = thing.animation_data.action
+    if hasattr(a, "fcurves"):
+        return list(a.fcurves)
+    return [c for layer in a.layers for s in layer.strips for bag in s.channelbags for c in bag.fcurves]  # fmt: skip
+
+
+def evenly(thing):
+    for c in curves(thing):
+        for k in c.keyframe_points:
+            k.interpolation = "LINEAR"
+
+
+# ---------- a map as a model ----------
+
+LAND = ((0.16, 0.36, 0.13), (0.26, 0.46, 0.17), (0.42, 0.48, 0.17), (0.2, 0.42, 0.24), (0.5, 0.44, 0.22))  # fmt: skip
+
+
+def land(name, parts, m):
+    """A plate in the shape of an area, from 0 to 1 high: its object is scaled to its height."""
+    c = bpy.data.curves.new(name, "CURVE")
+    c.dimensions, c.fill_mode = "2D", "BOTH"
+    c.extrude = 0.5
+    for part in parts:
+        for ring in part:
+            s = c.splines.new("POLY")
+            s.points.add(len(ring) - 1)
+            for p, (x, y) in zip(s.points, ring):
+                p.co = (x, y, 0, 1)
+            s.use_cyclic_u = True
+    c.materials.append(m)
+    o = bpy.data.objects.new(name, c)
+    bpy.context.collection.objects.link(o)
+    return o
+
+
+def rise(o, at, low, high, fps, path="scale", axis=2):
+    """One number of an object from low to high in 0.7 s, a little over it and back."""
+    value = getattr(o, path)
+    for k in range(9):
+        value[axis] = low + (high - low) * moves.back(k / 8)
+        o.keyframe_insert(path, index=axis, frame=1 + (at + 0.7 * k / 8) * fps)
+
+
+def atlas(place, _rnd):
+    """The map that prod_stickman_map.py made: place["made"]; pictures of the labels: place["pictures"]."""
+    fps, made = place["fps"], place["made"]
+    water = material("sea", (0.05, 0.27, 0.4), 0.35)
+    cube((0, 0, -atlas_map.THICK - 0.05), (600, 600, 0.1), water)
+    plate = by_object("land", 0.75)
+    edge = material("border", (0.93, 0.92, 0.86), 0.8)
+    for i, a in enumerate(made["areas"]):
+        o = tint(land(a["code"], a["parts"], plate), LAND[i * 2 % len(LAND)])
+        o.scale.z = atlas_map.THICK
+        o.location.z = -atlas_map.THICK / 2
+        line = land(a["code"] + "_border", a["parts"], edge)  # a thin light edge on top
+        line.data.fill_mode, line.data.extrude, line.data.bevel_depth = "NONE", 0, 0.018
+        line.data.bevel_resolution = 0
+        if a["paint"]:
+            turn_into(o, *a["paint"], fps)
+        if a["up"]:
+            at, up = a["up"]
+            low, high = atlas_map.THICK, atlas_map.THICK + up
+            rise(o, at, low, high, fps)
+            rise(o, at, -low / 2, up - high / 2, fps, "location")
+            rise(line, at, 0, up, fps, "location")
+    pole = material("pin", (0.93, 0.92, 0.88), 0.5)
+    for x, file in zip(made["labels"], place["pictures"]):
+        label(x, file, place["tilt"], pole, fps, place["words"])
+
+
+def label(x, file, tilt, pole, fps, size):
+    """Words on a board over an area, turned up to the camera; it pops up at its second."""
+    image = bpy.data.images.load(file)
+    image.pack()
+    high = 1.0
+    wide = high * image.size[0] / image.size[1]
+    me = bpy.data.meshes.new("label")
+    rim = [(-wide / 2, 0), (wide / 2, 0), (wide / 2, high), (-wide / 2, high)]
+    me.from_pydata([(a, 0, b) for a, b in rim], [], [(0, 1, 2, 3)])
+    uv = me.uv_layers.new()
+    for k, at in enumerate(((0, 0), (1, 0), (1, 1), (0, 1))):
+        uv.data[k].uv = at
+    m = material("label", (1, 1, 1), 0.8)
+    shader = m.node_tree.nodes["Principled BSDF"]
+    picture = m.node_tree.nodes.new("ShaderNodeTexImage")
+    picture.image = image
+    links = m.node_tree.links
+    links.new(picture.outputs["Color"], shader.inputs["Base Color"])
+    links.new(picture.outputs["Alpha"], shader.inputs["Alpha"])
+    links.new(picture.outputs["Color"], shader.inputs["Emission Color"])
+    shader.inputs["Emission Strength"].default_value = 0.35
+    me.materials.append(m)
+    stem = max(0.5, x["pole"] / size) if x["pole"] > 1 else x["pole"]
+    board, top = put(me, (0, 0, stem)), empty("label")
+    board.rotation_euler.x = -tilt
+    stick = put(shape("rod", pole, (0.03, 0.03, stem)), (0, 0, stem / 2))
+    foot = ball(0.09, pole, (0, 0, 0.05))
+    for o in (board, stick, foot):
+        o.parent = top
+    top.location = (x["x"], x["y"], x["z"])
+    for k in range(3):
+        rise(top, x["at"] + 0.15, 0.001, size, fps, axis=k)
+    for o in (board, stick, foot):  # not there before
+        o.hide_render = x["at"] > 0
+        o.keyframe_insert("hide_render", frame=1)
+        o.hide_render = False
+        o.keyframe_insert("hide_render", frame=1 + round((x["at"] + 0.15) * fps))
+
+
 # ---------- furniture and things to hold ----------
 
 
@@ -552,4 +801,4 @@ class Fx:
                     o.keyframe_insert("rotation_quaternion", frame=frame)
 
 
-PLACES = {"street": street, "room": room, "studio": studio, "office": office, "cafe": cafe}  # fmt: skip
+PLACES = {"street": street, "room": room, "studio": studio, "office": office, "cafe": cafe, "city": town, "map": atlas}  # fmt: skip

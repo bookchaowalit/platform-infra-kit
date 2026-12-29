@@ -1,7 +1,7 @@
 """prod-ai stickman: a story played by a 3D stickman, from one text file (stickman.yaml).
 
   size: 1080x1920            # 1920x1080 for a wide clip; fps, samples and quality are optional too
-  place: {kind: street, time: night}     # street, room, office, cafe or studio (color: "#f2b632"); night, dusk, day
+  place: {kind: street, time: night}     # street, room, office, cafe, city, map or studio (color: "#f2b632"); night, dusk, day
   character: {skin: "#f3f3f0", scarf: "#f27c1e"}
   music: {make: "playful quirky ukulele, light percussion", bpm: 112}    # or music: song.mp3 (pushed)
   shots:
@@ -63,6 +63,12 @@ crowd    on a shot: many others, crowd: 40 or {count: 40, as: street, ...}. as: 
          mixed); columns: of a grid (10); seed; groups: [{count: 20, at: 1.5, color: "#e23b3b", do: wave}]
          turn into one colour at that second, rest: "#8a8f98" what the others turn into.
          camera: crowd sees them all from above; the other cameras stay with the character
+city     place: {kind: city} is a small city by a river. On a shot, houses that turn into one colour:
+         city: {groups: [{share: 20, at: 1, color: "#e23b3b"}], rest: "#9aa3ad"} (share: of 100 houses)
+map      place: {kind: map, of: thailand} (or world). On a shot: map: {stand: where the character is,
+         areas: [{name: ภูเก็ต, at: 1, color: "#e23b3b", up: 2, label: "ภูเก็ต", people: 1}], rest: the
+         colour of all others, show: [the areas that camera: above comes close to]}
+         camera: above sees a city or a map from high up, fly comes down from there to the character
 voice    a pushed sound file of the shot: it plays over the music, which goes down under it, and
          a shot without seconds is as long as the voice. The mouth follows it
 lips     words (what is said, heard by Whisper), loud (only how loud it is: quicker, and for sounds that
@@ -97,6 +103,7 @@ import time
 import prod_scene as ps
 import prod_stickman_crowd as people
 import prod_stickman_looks as wardrobe
+import prod_stickman_map as atlas
 import prod_stickman_moves as moves
 import prod_stickman_sounds as effects
 import prod_stickman_talk as talk
@@ -107,9 +114,11 @@ VERSION = 3  # part of every key: raise it when the same input would give anothe
 NAMES = ("stickman.yaml", "stickman.yml", "stickman.txt")
 SOUNDS = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg"}
 LIPS, LANGUAGES = ("words", "loud", "off"), ("th", "en", "ja")
-PLACES, TIMES = ("street", "room", "office", "cafe", "studio"), ("night", "dusk", "day")
+PLACES = ("street", "room", "office", "cafe", "studio", "city", "map")
+TIMES = ("night", "dusk", "day")
 SIGN = (1080, 660)  # the picture on a sign
-CAMERAS = ("side", "front", "close", "wide", "talk", "crowd")
+CAMERAS = ("side", "front", "close", "wide", "talk", "crowd", "above", "fly")
+HIGH = ("above", "fly")  # they see all of a city or a map
 CLOTHES = {"outfit", "top", "bottom", "shoes", "hair", "wear", "extra"}
 USUAL = {
     "character": ("#f3f3f0", "#f27c1e", "none"),
@@ -122,17 +131,23 @@ REACH = {
     "office": 24,
     "cafe": 24,
     "studio": 36,
+    "city": 14,
+    "map": 3,
 }  # metres from the middle that are built
 FITS = {"walk": "happy", "run": "worried", "wave": "happy", "cheer": "happy", "shock": "shocked", "sit": "sad", "drink": "happy", "eat": "happy",
         "give": "happy", "take": "happy", "sleep": "sleepy", "fall": "shocked", "laugh": "happy", "cry": "sad", "dance": "happy"}  # fmt: skip
 KEYS = {
     "top": {"size", "fps", "samples", "quality", "place", "character", "friend", "music", "language", "sounds", "shots"},
-    "place": {"kind", "time", "color", "seed"},
+    "place": {"kind", "time", "color", "seed", "of"},
     "character": {"skin", "scarf", "pitch"} | CLOTHES,
     "friend": {"do", "mood", "hold", "fx", "outfit"},
     "line": {"who", "text", "voice", "at", "seconds", "do", "mood", "hold", "fx", "color", "camera"},
     "music": {"make", "bpm", "seed", "file", "level"},
-    "shot": {"seconds", "do", "mood", "hold", "camera", "say", "voice", "lips", "at", "place", "fx", "sign", "zoom", "sound", "friend", "talk", "outfit", "crowd"},
+    "shot": {"seconds", "do", "mood", "hold", "camera", "say", "voice", "lips", "at", "place", "fx", "sign", "zoom", "sound", "friend", "talk", "outfit", "crowd", "city", "map"},
+    "map": {"stand", "areas", "rest", "show"},
+    "area": {"name", "at", "color", "up", "label", "people", "do", "mood"},
+    "city": {"groups", "rest"},
+    "share": {"share", "at", "color"},
     "crowd": {"count", "as", "do", "mood", "hold", "outfit", "columns", "seed", "groups", "rest"},
     "group": {"count", "at", "color", "do", "mood"},
     "act": {"at", "move", "mood", "hold", "fx"},
@@ -162,8 +177,11 @@ def pushed(v, where, src):
 
 def read_place(v, where):
     v = ps.table(v, where, KEYS["place"])
+    kind = one_of(v.get("kind", "street"), f"{where}.kind", PLACES)
+    of = one_of(v.get("of", "thailand"), f"{where}.of", atlas.OF)
     return {
-        "kind": one_of(v.get("kind", "street"), f"{where}.kind", PLACES),
+        **({"of": of} if kind == "map" else {}),
+        "kind": kind,
         "time": one_of(v.get("time", "night"), f"{where}.time", TIMES),
         "color": ps.colour(v.get("color", "#f2b632"), f"{where}.color"),
         "seed": int(ps.number(v.get("seed", 5), f"{where}.seed", 0, 1e6)),
@@ -420,6 +438,112 @@ def read_crowd(v, where, seconds, place, high, two):
     return {**out, "as": kind}
 
 
+def read_city(v, where, seconds, place):
+    """Houses of the city that turn into one colour: {groups: [{share, at, color}], rest}."""
+    if v is None:
+        return None
+    if place["kind"] != "city":
+        fail(f"{where}: it needs place: {{kind: city}}")
+    v = ps.table(v, where, KEYS["city"])
+    rows = v.get("groups")
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 8:
+        fail(
+            f'{where}.groups: a list of 1 to 8 like [{{share: 20, at: 1.5, color: "#e23b3b"}}]'
+        )
+    groups = []
+    for i, g in enumerate(rows):
+        w = f"{where}.groups {i + 1}"
+        g = ps.table(g, w, KEYS["share"])
+        groups.append({
+            "share": ps.number(g.get("share"), f"{w}.share", 0.1, 100),
+            "at": ps.number(g.get("at", 0), f"{w}.at", 0, max(0, round(seconds - 0.4, 3))),
+            "color": ps.colour(g.get("color", "#e23b3b"), f"{w}.color"),
+        })  # fmt: skip
+    if sum(g["share"] for g in groups) > 100 + 1e-6:
+        fail(f"{where}.groups: more than 100 of 100 houses")
+    rest = v.get("rest")
+    return {"groups": groups, "rest": None if rest is None else ps.colour(rest, f"{where}.rest")}  # fmt: skip
+
+
+def read_map(v, where, seconds, place, two=False):
+    """What happens on the map: {stand, areas: [{name, at, color, up, label, people}], rest, show}."""
+    if place["kind"] != "map":
+        if v is not None:
+            fail(f"{where}: it needs place: {{kind: map}}")
+        return None
+    v, of = ps.table(v, where, KEYS["map"]), place["of"]
+
+    def code_of(name, w):
+        name = (
+            "NO" if name is False and of == "world" else name
+        )  # YAML reads the code of Norway as false
+        code = atlas.find(of, name)
+        if not code:
+            fail(f"{w}: there is no {name!r} on the map of {of}: its name in Thai or English, or its ISO code")  # fmt: skip
+        return code
+
+    stand = code_of(v.get("stand", atlas.STAND[of]), f"{where}.stand")
+    x, y = atlas.laid(of)[stand]["heart"]
+    if two and not all(
+        atlas.on_land(atlas.laid(of), (x + far, y)) for far in (-0.5, 0.5)
+    ):
+        fail(f"{where}.stand: two do not fit there, one is in the sea: let them stand in a wider area")  # fmt: skip
+    rows, areas = v.get("areas", []), []
+    if not isinstance(rows, list):
+        fail(
+            f'{where}.areas: a list like [{{name: Phuket, at: 1, color: "#e23b3b", up: 2}}]'
+        )
+    for i, a in enumerate(rows):
+        w = f"{where}.areas {i + 1}"
+        a = ps.table({"name": a} if isinstance(a, (str, bool)) else a, w, KEYS["area"])
+        code = code_of(a.get("name"), f"{w}.name")
+        if code in [x["code"] for x in areas]:
+            fail(f"{w}: {a['name']} is in the list twice")
+        color = a.get("color", "#e23b3b")
+        words = a.get("label")
+        words = None if words is None else " ".join(str(words).split())
+        if words is not None and not 1 <= len(words) <= 24:
+            fail(f"{w}.label: a few words, at most 24 letters")
+        do = one_of(a.get("do", "stand"), f"{w}.do", [m for m in people.MAY if m not in moves.SPEED])  # fmt: skip
+        areas.append({
+            "code": code,
+            "at": ps.number(a.get("at", 0), f"{w}.at", 0, max(0, round(seconds - (0.9 if a.get("up") or words else 0.4), 3))),
+            "color": None if color in ("none", False) else ps.colour(color, f"{w}.color"),
+            "up": ps.number(a.get("up", 0), f"{w}.up", 0, atlas.UP),
+            "label": words,
+            "people": int(ps.number(a.get("people", 0), f"{w}.people", 0, atlas.MOST)),
+            "do": do,
+            "mood": one_of(a.get("mood", FITS.get(do, "calm")), f"{w}.mood", tuple(moves.MOODS)),
+        })  # fmt: skip
+        if areas[-1]["up"] and code == stand:
+            fail(f"{w}.up: the character stands there: let it stand in another area")
+        if areas[-1]["up"] and areas[-1]["people"] and areas[-1]["at"]:
+            fail(f"{w}: people stand on what is up from the start: leave at out")
+        room = len(
+            atlas.spots(atlas.laid(of)[code], code == stand, areas[-1]["people"])
+        )
+        if room < areas[-1]["people"]:
+            fail(f"{w}.people: there is room for {room} there")
+    if sum(a["people"] for a in areas) > people.MOST:
+        fail(f"{where}: at most {people.MOST} people on a map")
+    rest = v.get("rest")
+    if rest is not None and not areas:
+        fail(f"{where}.rest: the colour of all other areas: name some in areas")
+    show = v.get("show", [])
+    show = show if isinstance(show, list) else [show]
+    return {"stand": stand, "areas": areas, "seed": place["seed"],
+            "show": [code_of(n, f"{where}.show") for n in show],
+            "rest": None if rest is None else ps.colour(rest, f"{where}.rest")}  # fmt: skip
+
+
+def map_of(spec, of):
+    """What Blender builds of a map, its people dressed."""
+    made = atlas.made(of, spec)
+    for b in made["crowd"]["bodies"] if made["crowd"] else []:
+        b["look"] = read_look(b["look"], "map", *USUAL["character"])
+    return made
+
+
 def read_shot(v, where, src, place):
     v = ps.table(v, where, KEYS["shot"])
     lines = read_lines(v.get("talk"), where, src)
@@ -462,8 +586,16 @@ def read_shot(v, where, src, place):
         fail(
             f"{where}.camera: talk goes from one who speaks to the other: it needs talk: lines"
         )
+    if camera in HIGH and where_at["kind"] not in ("city", "map"):
+        fail(
+            f"{where}.camera: {camera} looks down on place: {{kind: city}} or {{kind: map}}"
+        )
     crowd = None
     if "crowd" in v:
+        if where_at["kind"] == "city":
+            fail(f"{where}.crowd: there is no room for others in a small city")
+        if where_at["kind"] == "map":
+            fail(f"{where}.crowd: on a map the others are people: of an area")
         # nobody walks in front of a face that the camera goes to
         high = camera == "crowd" and all(
             x.get("camera", "both") == "both" for x in lines
@@ -477,6 +609,8 @@ def read_shot(v, where, src, place):
         fail(f"{where}.camera: crowd sees a crowd from above: it needs crowd:")
     zoom = None if v.get("zoom") is None else ps.number(v["zoom"], f"{where}.zoom", 0, round(seconds - 0.2, 6))  # fmt: skip
     at = ps.number(v.get("at", 0), f"{where}.at", -12, 12)
+    if at and where_at["kind"] == "map":
+        fail(f"{where}.at: on a map the character stands where map: {{stand: ..}} says")
     far, reach = abs(at) + moves.travelled(acts, seconds) / 2, REACH[where_at["kind"]]
     if far > reach:
         fail(
@@ -487,6 +621,8 @@ def read_shot(v, where, src, place):
         "do": acts,
         "friend": friend,
         "crowd": crowd,
+        "city": read_city(v.get("city"), f"{where}.city", seconds, where_at),
+        "map": read_map(v.get("map"), f"{where}.map", seconds, where_at, bool(friend)),
         "outfits": outfits,
         "lines": lines,
         "camera": camera,
@@ -730,6 +866,13 @@ def picture_of(spec, name):
         out["friend"] = s["looks"].get("friend", spec["friend"])
     if s["crowd"]:
         out["crowd"] = s["crowd"]
+    if s["city"]:
+        out["city"] = s["city"]
+    if s["map"]:
+        out["map"] = {
+            **s["map"],
+            "borders": ps.key(atlas.FILE.read_text(encoding="utf-8")),
+        }
     return out
 
 
@@ -779,6 +922,21 @@ def draw_sign(text, dest):
     im.save(dest)
 
 
+def draw_label(text, color, dest):
+    """The words of an area on a round plate, light or dark as its colour asks."""
+    import prod_layout as pl
+    from PIL import Image, ImageDraw
+
+    face = pl.Face(pl.kanit("Kanit-Bold.ttf"), 150, None)
+    w, h = round(face.width(text)) + 130, 256
+    im = Image.new("RGBA", (w, h), (*color, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((4, 4, w - 4, h - 4), 80, fill=(*color, 255), outline=(255, 255, 255, 255), width=10)  # fmt: skip
+    light = sum(c * k for c, k in zip(color, (0.3, 0.59, 0.11))) < 150
+    face.draw(d, 65, 178, text, (255, 255, 255) if light else (28, 28, 32))
+    im.save(dest)
+
+
 def blender(job, name):
     cmd = [str(BLENDER), "-b", "--factory-startup", "-P", str(HERE / "prod_stickman_blend.py")]  # fmt: skip
     with (
@@ -787,6 +945,11 @@ def blender(job, name):
         if job["shot"].get("sign"):
             job = {**job, "sign_picture": str(pathlib.Path(tmp, "sign.png"))}
             draw_sign(job["shot"]["sign"], job["sign_picture"])
+        if job.get("made"):
+            job = {**job, "label_pictures": []}
+            for i, x in enumerate(job["made"]["labels"]):
+                job["label_pictures"].append(str(pathlib.Path(tmp, f"label{i}.png")))
+                draw_label(x["text"], x["color"], job["label_pictures"][-1])
         file = pathlib.Path(tmp, "job.json")
         file.write_text(json.dumps(job), encoding="utf-8")
         r = subprocess.run([*cmd, "--", str(file)], capture_output=True, text=True, timeout=12 * 3600, check=False)  # fmt: skip
@@ -798,6 +961,8 @@ def blender(job, name):
 def order(spec, name, folder, **more):
     p = picture_of(spec, name)
     p["place"].setdefault("color", [0, 0, 0])
+    if p.get("map"):
+        p["made"] = map_of(p["map"], p["place"]["of"])
     return {**p, "frames": frames_of(spec["shots"][name], spec["fps"]), "out": str(folder), **more}  # fmt: skip
 
 
