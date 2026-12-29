@@ -69,7 +69,7 @@ STYLES = {
         "music": {"make": "nostalgic cinematic documentary score, slow piano, warm strings, hopeful", "bpm": 72},
         "bw": True,
         "fade": 0.4,
-        "words": 0.085,  # caption size, a share of the width
+        "words": 0.11,  # caption size, a share of the width
         "grow": r"\t(0,3000,\fscx104\fscy104)",
         "in": 400,
         "grade": "curves=m='0/0.02 0.5/0.47 1/0.95',noise=alls=16:allf=t,vignette=PI/4.5",
@@ -81,7 +81,7 @@ STYLES = {
         "music": {"make": "dark ambient horror drone, distant metallic echoes, low rumble, tense", "bpm": 60},
         "bw": False,
         "fade": 0.4,
-        "words": 0.081,
+        "words": 0.105,
         "grow": "",
         "in": 700,
         # a lamp that fails for a moment every few seconds
