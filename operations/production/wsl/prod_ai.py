@@ -165,6 +165,8 @@
                                   (prod_scene.py; PASSES, USD, UNREAL, SAMPLES, FORCE)
   prod-ai stickman <input> <out>  a story played by a 3D stickman, from stickman.yaml (prod_stickman.py;
                                   PREVIEW, SAMPLES, QUALITY, LUFS, FORCE)
+  prod-ai photostory <input> <out>  a documentary or mystery story from pictures that move, from
+                                  photostory.yaml (prod_photostory.py; PREVIEW, LUFS, FORCE)
   prod-ai mocap   <input> <out>   how people in a video move, as BVH skeletons (prod_mocap.py;
                                   PEOPLE, CAMERA, HANDS, FACE, PARTS, GAIN, SMOOTH, START, LENGTH, FLOOR)
   prod-ai texture <input> <out>   a seamless PBR material from a photo of a surface (prod_3d.py; SIZE,
@@ -1779,6 +1781,7 @@ TOOLS = {
     "export3d": lambda src, out: __import__("prod_3d").export3d(src, out),
     "scene": lambda src, out: __import__("prod_scene").scene(src, out),
     "stickman": lambda src, out: __import__("prod_stickman").stickman(src, out),
+    "photostory": lambda src, out: __import__("prod_photostory").photostory(src, out),
     "mocap": lambda src, out: __import__("prod_mocap").mocap(src, out),
     "texture": lambda src, out: __import__("prod_3d").texture(src, out),
     "ebook": lambda src, out: __import__("prod_publish").ebook(src, out),

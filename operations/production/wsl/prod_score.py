@@ -86,10 +86,12 @@ TOOL_HELPERS = {
 HELPER_FILES = {
     "product": {"product.jpg"},
     "stickman": {"check.jpg", "preview.jpg"},
+    "photostory": {"check.jpg", "preview.jpg"},
 }  # prod ai product's compare sheet
 PART_FOLDERS = {
     "anime": {"effects"},
     "stickman": {"shots"},
+    "photostory": {"shots", "pictures"},
 }  # parts the finished videos are made of
 LIMIT = {"picture": 24, "video": 6, "sound": 8}
 WEIGHT = {"tech": 1, "quality": 2, "framing": 1, "brief": 2, "speech": 2}
