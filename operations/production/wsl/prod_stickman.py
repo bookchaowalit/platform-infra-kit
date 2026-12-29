@@ -667,7 +667,7 @@ def read_ride(v, where, seconds, kind, acts, friend, camera):
             if not out["speed"]:
                 fail(f"{where}.{k}: it has speed: 0")
             out[k] = ps.number(v[k], f"{where}.{k}", 0, seconds)
-    if out.get("stop", rides.RAMP * 2) < out.get("start", -rides.RAMP) + 2 * rides.RAMP:
+    if out.get("stop", math.inf) < out.get("start", -rides.RAMP) + 2 * rides.RAMP:
         fail(f"{where}.stop: it takes {rides.RAMP} s to brake, and as long to set off before that")  # fmt: skip
     return out
 

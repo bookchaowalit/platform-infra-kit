@@ -256,7 +256,7 @@ class Actor:
         yaw = self.ahead + self.opened * (1 - p["side"])
         self.man.put(p, x, y, yaw, self.flip)
         # the camera does not hop with a jump
-        low = min(p["hip"], moves.HIP) - p["aim"][1]
+        low = p["hip"] if self.ride else min(p["hip"], moves.HIP) - p["aim"][1]
         self.seen = (
             x + p["aim"][0] * math.cos(yaw),
             y + p["aim"][0] * math.sin(yaw),

@@ -1166,6 +1166,11 @@ class RideTest(unittest.TestCase):
         self.assertTrue(rides.seat_of(ride, "friend")["drives"])
         self.assertFalse(rides.seat_of(ride, "me")["drives"])
 
+    def test_it_may_set_off_and_not_stop_or_stop_only(self):
+        for more, key in (("start: 1", "start"), ("stop: 3", "stop")):
+            ride = self.shot(f"ride: {{kind: car, {more}}}")["shots"]["s01"]["ride"]
+            self.assertIn(key, ride)
+
     def test_a_motorbike_brings_helmets(self):
         def hats(more):
             made = sm.picture_of(self.shot(f"ride: {more}, friend: stand"), "s01")

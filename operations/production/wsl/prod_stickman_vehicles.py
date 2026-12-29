@@ -224,7 +224,7 @@ class Vehicle:
         for side in (0.86, -0.86):
             for k in range(7):
                 self.block(
-                    (-3.4 + k * 1.1, side, 1.82), (0.12, 0.07, 1.3), self.coat, 0.02
+                    (-3.2 + k * 1.1, side, 1.82), (0.12, 0.07, 1.3), self.coat, 0.02
                 )
         self.block((3.1, 0, 1.82), (0.78, 1.7, 1.3), self.glass, 0.05)
         self.block((-3.42, 0, 1.82), (0.1, 1.7, 1.3), self.coat, 0.02)
