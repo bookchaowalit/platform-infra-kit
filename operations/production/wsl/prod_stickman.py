@@ -75,6 +75,16 @@ chart    in place: {kind: studio}, beside the character: chart: {kind: bars, tit
          begins; decimals; most: the value at the top. The parts grow and their numbers run by themselves
 number   a big number that runs, over the picture of any shot without a chart: number: {to: 16830,
          from: 0, at: 0.3, seconds: 1.2, before: "+", after: "ล้านบาทต่อวัน", decimals: 0, color: "#ffe45c"}
+ride     on a shot in place street, road or studio: what the characters are in or on, and the camera goes
+         with it: ride: motorbike or {kind: tuktuk, color: "#2456c9", speed: 5, start: 1, stop: 4,
+         driver: friend}. kind: car taxi pickup motorbike bicycle tuktuk bus; speed: metres a second (0:
+         it stands); start, stop: the second it sets off, and stands again. With friend: both ride, me
+         drives unless driver: friend (a bicycle has one seat, a bus is driven by somebody else). On a
+         motorbike both get a helmet; helmet: false leaves it out. do: stand (hands on the wheel) wave cheer
+         shock point think talk listen drink eat laugh cry
+traffic  others behind the characters on a street, a road or in a studio: traffic: [{kind: taxi, at: -6,
+         speed: 4, color: ..}]. at: metres from the middle; speed below 0 comes the other way, 0 is
+         parked (a motorbike, a bicycle and a tuktuk only stand there)
 voice    a pushed sound file of the shot: it plays over the music, which goes down under it, and
          a shot without seconds is as long as the voice. The mouth follows it
 lips     words (what is said, heard by Whisper), loud (only how loud it is: quicker, and for sounds that
@@ -108,6 +118,7 @@ import time
 
 import prod_scene as ps
 import prod_stickman_chart as charts
+import prod_stickman_ride as rides
 import prod_stickman_crowd as people
 import prod_stickman_looks as wardrobe
 import prod_stickman_map as atlas
@@ -121,7 +132,8 @@ VERSION = 3  # part of every key: raise it when the same input would give anothe
 NAMES = ("stickman.yaml", "stickman.yml", "stickman.txt")
 SOUNDS = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg"}
 LIPS, LANGUAGES = ("words", "loud", "off"), ("th", "en", "ja")
-PLACES = ("street", "room", "office", "cafe", "studio", "city", "map")
+PLACES = ("street", "room", "office", "cafe", "studio", "city", "map",
+          "classroom", "hospital", "market", "shop", "train", "beach", "park", "road", "temple")  # fmt: skip
 TIMES = ("night", "dusk", "day")
 SIGN = (1080, 660)  # the picture on a sign
 CAMERAS = ("side", "front", "close", "wide", "talk", "crowd", "above", "fly", "chart")
@@ -140,6 +152,15 @@ REACH = {
     "studio": 36,
     "city": 14,
     "map": 3,
+    "classroom": 20,
+    "hospital": 20,
+    "market": 24,
+    "shop": 20,
+    "train": 18,
+    "beach": 34,
+    "park": 38,
+    "road": 130,
+    "temple": 36,
 }  # metres from the middle that are built
 FITS = {"walk": "happy", "run": "worried", "wave": "happy", "cheer": "happy", "shock": "shocked", "sit": "sad", "drink": "happy", "eat": "happy",
         "give": "happy", "take": "happy", "sleep": "sleepy", "fall": "shocked", "laugh": "happy", "cry": "sad", "dance": "happy"}  # fmt: skip
@@ -150,7 +171,7 @@ KEYS = {
     "friend": {"do", "mood", "hold", "fx", "outfit"},
     "line": {"who", "text", "voice", "at", "seconds", "do", "mood", "hold", "fx", "color", "camera"},
     "music": {"make", "bpm", "seed", "file", "level"},
-    "shot": {"seconds", "do", "mood", "hold", "camera", "say", "voice", "lips", "at", "place", "fx", "sign", "zoom", "sound", "friend", "talk", "outfit", "crowd", "city", "map", "chart", "number"},
+    "shot": {"seconds", "do", "mood", "hold", "camera", "say", "voice", "lips", "at", "place", "fx", "sign", "zoom", "sound", "friend", "talk", "outfit", "crowd", "city", "map", "chart", "number", "ride", "traffic"},
     "map": {"stand", "areas", "rest", "show"},
     "area": {"name", "at", "color", "up", "label", "people", "do", "mood"},
     "city": {"groups", "rest"},
@@ -160,6 +181,8 @@ KEYS = {
     "chart": {"kind", "title", "unit", "decimals", "at", "most", "least", "color", "data"},
     "row": {"label", "value", "color", "at"},
     "number": {"from", "to", "at", "seconds", "before", "after", "decimals", "color"},
+    "ride": {"kind", "color", "speed", "start", "stop", "driver", "helmet"},
+    "vehicle": {"kind", "at", "speed", "color"},
     "act": {"at", "move", "mood", "hold", "fx"},
     "sound": {"at", "play", "level"},
     "say": {"at", "to", "text", "color"},
@@ -612,6 +635,82 @@ def read_chart(v, where, seconds):
     return out
 
 
+def read_ride(v, where, seconds, kind, acts, friend, camera):
+    """What the characters ride: a name or {kind, color, speed, start, stop, driver, helmet}."""
+    v = ps.table({"kind": v} if isinstance(v, str) else v, where, KEYS["ride"])
+    name = one_of(v.get("kind"), f"{where}.kind", tuple(rides.KINDS))
+    what = rides.KINDS[name]
+    if kind not in rides.PLACES:
+        fail(f"{where}: in place: {', '.join(rides.PLACES)}, not {kind}")
+    if camera not in rides.CAMERAS:
+        fail(f"{where}: camera: {', '.join(rides.CAMERAS)}")
+    for a in [*acts, *(friend or [])]:
+        if a["move"] not in rides.MOVES:
+            fail(f"{where}: who rides can {', '.join(rides.MOVES)}, not {a['move']}")
+    if friend and len(what["seats"]) < 2:
+        fail(f"{where}: a {name} has one seat: no friend and no talk")
+    out = {
+        "kind": name,
+        "color": ps.colour(v.get("color", what["color"]), f"{where}.color"),
+        "speed": ps.number(v.get("speed", what["speed"]), f"{where}.speed", 0, 20),
+    }
+    if "driver" in v:
+        if not friend or not what["seats"][0]["drives"]:
+            fail(f"{where}.driver: for two in or on what one of them drives")
+        out["driver"] = one_of(v["driver"], f"{where}.driver", ("me", "friend"))
+    if "helmet" in v:
+        if not isinstance(v["helmet"], bool):
+            fail(f"{where}.helmet: true or false")
+        out["helmet"] = v["helmet"]
+    for k in ("start", "stop"):
+        if v.get(k) is not None:
+            if not out["speed"]:
+                fail(f"{where}.{k}: it has speed: 0")
+            out[k] = ps.number(v[k], f"{where}.{k}", 0, seconds)
+    if out.get("stop", rides.RAMP * 2) < out.get("start", -rides.RAMP) + 2 * rides.RAMP:
+        fail(f"{where}.stop: it takes {rides.RAMP} s to brake, and as long to set off before that")  # fmt: skip
+    return out
+
+
+def read_traffic(v, where, seconds, kind):
+    """Others behind the characters: [{kind, at, speed, color}]."""
+    if v is None:
+        return []
+    if kind not in rides.PLACES:
+        fail(f"{where}: in place: {', '.join(rides.PLACES)}, not {kind}")
+    if not isinstance(v, list) or not 1 <= len(v) <= 8:
+        fail(f"{where}: a list of 1 to 8 like [{{kind: taxi, at: -6, speed: 4}}]")
+    out = []
+    for i, x in enumerate(v):
+        w = f"{where} {i + 1}"
+        x = ps.table({"kind": x} if isinstance(x, str) else x, w, KEYS["vehicle"])
+        name = one_of(x.get("kind"), f"{w}.kind", tuple(rides.KINDS))
+        speed = ps.number(x.get("speed", 0), f"{w}.speed", -20, 20)
+        if speed and not rides.KINDS[name].get("closed"):
+            fail(f"{w}: nobody drives this {name}: speed: 0, or ride: it")
+        out.append({
+            "kind": name,
+            "at": ps.number(x.get("at", 0), f"{w}.at", -120, 120),
+            "speed": speed,
+            "color": ps.colour(x.get("color", rides.KINDS[name]["color"]), f"{w}.color"),
+        })  # fmt: skip
+    if two := rides.meet(out, seconds):
+        fail(f"{where}: {two[0] + 1} and {two[1] + 1} are in the same lane and would touch: at, speed")  # fmt: skip
+    return out
+
+
+def helmeted(look):
+    """The look with a helmet in the place of a hat, unless there is one."""
+    clothes = look.get("clothes", {})
+    rows = clothes.get("wear", [])
+    if any(x["kind"] == "helmet" for x in rows):
+        return look
+    rows = [x for x in rows if x["kind"] not in wardrobe.HATS]
+    helmet = {"kind": "helmet", "color": ps.colour(wardrobe.WEAR["helmet"], "helmet")}
+    out = {k: x for k, x in look.items() if k != "wear"}
+    return {**out, "clothes": {**clothes, "wear": [*rows, helmet]}}
+
+
 def read_number(v, where, seconds):
     """A big number that runs from one value to another, over the picture."""
     if v is None:
@@ -698,6 +797,16 @@ def read_shot(v, where, src, place):
         fail(
             f"{where}.camera: {camera} looks down on place: {{kind: city}} or {{kind: map}}"
         )
+    ride = None
+    if v.get("ride") is not None:
+        ride = read_ride(v["ride"], f"{where}.ride", seconds, where_at["kind"], acts, friend, camera)  # fmt: skip
+        if v.get("crowd") is not None or chart:
+            fail(f"{where}.ride: no crowd and no chart in the same shot")
+    traffic = read_traffic(v.get("traffic"), f"{where}.traffic", seconds, where_at["kind"])  # fmt: skip
+    if traffic and (v.get("crowd") is not None or chart):
+        fail(f"{where}.traffic: no crowd and no chart in the same shot")
+    if traffic and friend and moves.travelled(acts, seconds):
+        fail(f"{where}.traffic: two who walk side by side take the lane of the others")
     crowd = None
     if "crowd" in v:
         if where_at["kind"] == "city":
@@ -719,7 +828,8 @@ def read_shot(v, where, src, place):
     at = ps.number(v.get("at", 0), f"{where}.at", -12, 12)
     if at and where_at["kind"] == "map":
         fail(f"{where}.at: on a map the character stands where map: {{stand: ..}} says")
-    far, reach = abs(at) + moves.travelled(acts, seconds) / 2, REACH[where_at["kind"]]
+    way = rides.moved(ride, seconds) if ride else moves.travelled(acts, seconds)
+    far, reach = abs(at) + way / 2, REACH[where_at["kind"]]
     if far > reach:
         fail(
             f"{where}: it goes {far:.0f} m from the middle and the {where_at['kind']} ends at {reach}: make the shot shorter, or at nearer to 0"
@@ -732,6 +842,8 @@ def read_shot(v, where, src, place):
         "city": read_city(v.get("city"), f"{where}.city", seconds, where_at),
         "map": read_map(v.get("map"), f"{where}.map", seconds, where_at, bool(friend)),
         "chart": chart,
+        "ride": ride,
+        "traffic": traffic,
         "number": read_number(v.get("number"), f"{where}.number", seconds),
         "outfits": outfits,
         "lines": lines,
@@ -977,6 +1089,12 @@ def picture_of(spec, name):
                 talk.speaker_at(s["lines"], s["zoom"]) if on == "both" else on
             )
         out["friend"] = s["looks"].get("friend", spec["friend"])
+    if s["ride"]:
+        out["ride"] = s["ride"]
+        if s["ride"].get("helmet", rides.KINDS[s["ride"]["kind"]].get("helmet")):
+            out |= {k: helmeted(out[k]) for k in ("character", "friend") if k in out}
+    if s["traffic"]:
+        out["traffic"] = s["traffic"]
     if s["crowd"]:
         out["crowd"] = s["crowd"]
     if s["city"]:
@@ -1235,6 +1353,8 @@ def make_effects(spec, src, out):
         if spec["sounds"] == "auto":
             own = own + (charts.cues(s["chart"], s["seconds"]) if s["chart"] else [])
             own = own + (charts.number_cues(s["number"]) if s["number"] else [])
+            own = own + (rides.cues(s["ride"], s["seconds"]) if s["ride"] else [])
+            own = own + effects.around(s["place"]["kind"], s["seconds"])
         rows += [(begin[n] + at, play, db) for at, play, db in [*own, *s["sound"]]]
     if not rows:
         return None

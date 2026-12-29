@@ -1351,6 +1351,24 @@ shots:
   the render. `number` takes `from`, `at`, `seconds`, `before`, `after`, `decimals` and `color`; it is laid over the picture, so
   changing it renders nothing again. Say where the figures come from, for example on a `sign`.
   What is where is in `wsl/prod_stickman_chart.py`.
+- More places: `classroom`, `hospital`, `market`, `shop`, `train` (a skytrain, the town goes past), `beach`, `park`, `road`
+  (a country road, long enough to drive on) and `temple`. None has words or a real brand's mark in it. Beach, park, road and
+  train have a quiet sound of their own (`sounds: off` leaves it out).
+- Vehicles:
+
+  ```yaml
+  shots:
+    s01: {seconds: 3, place: {kind: road, time: day}, ride: car, do: wave}
+    s02: {seconds: 3, ride: {kind: motorbike, driver: friend}, friend: stand, do: talk}   # me on the back seat
+    s03: {seconds: 4, ride: {kind: tuktuk, start: 1, stop: 3.8}, friend: cheer, traffic: [{kind: taxi, at: 5, speed: 4}]}
+  ```
+
+  `kind`: `car`, `taxi`, `pickup`, `motorbike` (both get a helmet), `bicycle` (one seat), `tuktuk` or `bus` (both are
+  passengers). They go in the places `street`, `road` and `studio`, and the camera (`front`, `side`, `wide`, `close`) goes along.
+  `speed` is in metres a second, `0` stands still; who drives keeps a hand on the wheel. `traffic` puts others in the far lane:
+  `at` metres from the middle, a `speed` below 0 comes the other way. Two that would touch are refused before the render.
+  Seats and sizes are in `wsl/prod_stickman_ride.py`, the shapes in `wsl/prod_stickman_vehicles.py` and
+  `wsl/prod_stickman_places.py`.
 - Clothes, for `character` and `friend`; on a shot, `outfit:` changes them for that shot:
 
   ```yaml
