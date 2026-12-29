@@ -295,7 +295,8 @@ def make_inputs(base):
         "character: {outfit: chef, hair: short}\nfriend: {outfit: party, hair: bun, wear: [crown, blush]}\n"
         "shots: {s01: {seconds: 0.5, do: wave, hold: sign, sign: ทดสอบ, say: ทดสอบ}, "
         "s02: {seconds: 0.5, do: type, fx: exclaim, zoom: 0.2, place: {kind: office}}, "
-        "s03: {talk: [{who: me, text: ก, seconds: 0.3}, {who: friend, text: ข, seconds: 0.3}]}}\n",
+        "s03: {talk: [{who: me, text: ก, seconds: 0.3}, {who: friend, text: ข, seconds: 0.3}]}, "
+        "s04: {seconds: 0.5, camera: crowd, crowd: {count: 8, as: grid, groups: [{count: 2, at: 0.2}]}}}\n",
         encoding="utf-8",
     )
     (base / "cap/a.srt").write_text(

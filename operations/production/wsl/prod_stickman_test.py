@@ -16,6 +16,7 @@ from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import prod_stickman as sm  # noqa: E402
+import prod_stickman_crowd as people  # noqa: E402
 import prod_stickman_moves as moves  # noqa: E402
 import prod_stickman_sounds as effects  # noqa: E402
 import prod_stickman_talk as talk  # noqa: E402
@@ -640,6 +641,104 @@ shots:
         with mock.patch.object(effects, "mix") as mix:
             sm.make_effects(spec, self.src, self.src)
         self.assertTrue({"boing", "thud"} <= {r[1] for r in mix.call_args[0][0]})
+
+
+class CrowdTest(unittest.TestCase):
+    STUDIO = "place: {kind: studio}, "
+
+    def shot(self, crowd, more=""):
+        story = f"shots:\n  s01: {{seconds: 3, {more}crowd: {crowd}}}\n"
+        return sm.read_story(story, pathlib.Path("."))
+
+    def crowd(self, crowd, more=""):
+        return self.shot(crowd, more)["shots"]["s01"]["crowd"]
+
+    def refused(self, crowd, more=""):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.shot(crowd, more)
+
+    def test_everyone_asked_for_is_there_and_is_a_copy_of_a_body(self):
+        for kind, n in (("street", 60), ("queue", 24), ("around", 20), ("grid", 300)):
+            more = self.STUDIO if kind == "grid" else ""
+            c = self.crowd(f"{{count: {n}, as: {kind}}}", more)
+            self.assertEqual(len(c["people"]), n, kind)
+            self.assertLessEqual(len(c["bodies"]), people.BODIES + 3)
+            self.assertEqual(
+                {p[0] for p in c["people"]} - set(range(len(c["bodies"]))), set()
+            )
+
+    def test_nobody_stands_in_another(self):
+        for kind, n in (("queue", 24), ("around", 20), ("grid", 100)):
+            c = self.crowd(
+                f"{{count: {n}, as: {kind}}}", self.STUDIO if kind == "grid" else ""
+            )
+            spots = [(0, people.LEAD), *((x, y) for _b, x, y, *_ in c["people"])]
+            for a, b in itertools.combinations(spots, 2):
+                self.assertGreater(math.dist(a, b), 0.5, kind)
+
+    def test_who_walks_past_does_not_walk_through_another(self):
+        c = self.crowd(80, "camera: crowd, ")
+        for a, b in itertools.combinations(c["people"], 2):
+            for t in (0, 1.5, 3) if a[6] == b[6] and abs(a[2] - b[2]) < 0.3 else ():
+                self.assertGreater(abs(a[1] + a[6] * t - b[1] - b[6] * t), 0.4)
+        self.assertEqual({p[6] for p in c["people"]}, {-1.38, 1.38})
+
+    def test_a_group_has_as_many_as_asked_from_the_front_row_on(self):
+        c = self.crowd(
+            '{count: 100, as: grid, rest: "#999999", groups: [{count: 22, at: 1, color: "#ff0000", do: wave}, {count: 8}]}',
+            self.STUDIO,
+        )
+        red = [p for p in c["people"] if c["bodies"][p[0]]["paint"] == [1, [255, 0, 0]]]
+        self.assertEqual(len(red), 22)
+        self.assertEqual(red, c["people"][:22])
+        self.assertLessEqual(
+            max(p[2] for p in red), min(p[2] for p in c["people"][22:])
+        )
+        for p in red:  # it begins to wave when the group turns red
+            b = c["bodies"][p[0]]
+            self.assertEqual(b["do"][1]["move"], "wave")
+            self.assertTrue(1 <= b["do"][1]["at"] - b["phase"] <= 1.26)
+        self.assertEqual(
+            sum(c["bodies"][p[0]]["paint"][1] == [153] * 3 for p in c["people"]), 70
+        )
+
+    def test_the_same_story_makes_the_same_crowd_and_no_crowd_keeps_the_key(self):
+        self.assertEqual(sm.keys_of(self.shot(40)), sm.keys_of(self.shot(40)))
+        self.assertNotEqual(
+            sm.keys_of(self.shot(40)), sm.keys_of(self.shot("{count: 40, seed: 6}"))
+        )
+        plain = sm.read_story("shots: {s01: {seconds: 3}}", pathlib.Path("."))
+        self.assertNotIn("crowd", sm.picture_of(plain, "s01"))
+
+    def test_the_camera_from_above_sees_all_of_them(self):
+        points = [(x, y, z) for x in (-5, 5) for y in (0, 12) for z in (0, 1.8)]
+        for size in ((1080, 1920), (1920, 1080)):
+            at, to = people.seen_from(points, size)
+            far = math.dist(at, to)
+            ahead = [(b - a) / far for a, b in zip(at, to)]
+            up = (0, -ahead[2], ahead[1])
+            for p in points:
+                d = [a - b for a, b in zip(p, at)]
+                deep = sum(a * b for a, b in zip(d, ahead))
+                high = sum(a * b for a, b in zip(d, up))
+                self.assertLessEqual(
+                    abs(d[0]) / deep, 18 / 35 * min(1, size[0] / size[1])
+                )
+                self.assertLessEqual(
+                    abs(high) / deep, 18 / 35 * min(1, size[1] / size[0])
+                )
+
+    def test_what_a_crowd_cannot_do_is_refused(self):
+        for bad in ("0", "301", "{as: queue}", "{count: 25, as: queue}", "{count: 9, as: grid}", "{count: 9, do: sleep}", "{count: 9, do: [walk, run]}",
+                    "{count: 9, as: around, do: walk}", "{count: 9, as: around, do: []}", "{count: 9, hold: sign}", "{count: 9, outfit: pirate}",
+                    "{count: 9, groups: [{count: 10}]}", "{count: 9, groups: [{count: 2, do: wave}]}", '{count: 9, rest: "#999999"}',
+                    "{count: 9, as: around, hold: box, do: eat}"):  # fmt: skip
+            self.refused(bad)
+        self.refused("{count: 4, as: queue}", "do: walk, ")
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            sm.read_story(
+                "shots: {s01: {seconds: 3, camera: crowd}}", pathlib.Path(".")
+            )
 
 
 if __name__ == "__main__":

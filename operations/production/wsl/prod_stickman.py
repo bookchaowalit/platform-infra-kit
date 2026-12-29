@@ -57,6 +57,12 @@ sound    more effects on the shot: [{at: 1.2, play: cash}]. play: step thud whoo
          on the story leaves those out
 camera   side front close wide (who walks is always seen going past); with two: talk (what talk: has by
          itself: both, then each who speaks), close (always who speaks), the others show both
+crowd    on a shot: many others, crowd: 40 or {count: 40, as: street, ...}. as: street (they walk past, both
+         ways), queue (the character waits in a line), around (they stand and look), grid (in rows, in a
+         studio: a share of 100 people). do: a move or a list; mood, hold; outfit: a name or a list (all
+         mixed); columns: of a grid (10); seed; groups: [{count: 20, at: 1.5, color: "#e23b3b", do: wave}]
+         turn into one colour at that second, rest: "#8a8f98" what the others turn into.
+         camera: crowd sees them all from above; the other cameras stay with the character
 voice    a pushed sound file of the shot: it plays over the music, which goes down under it, and
          a shot without seconds is as long as the voice. The mouth follows it
 lips     words (what is said, heard by Whisper), loud (only how loud it is: quicker, and for sounds that
@@ -89,6 +95,7 @@ import tempfile
 import time
 
 import prod_scene as ps
+import prod_stickman_crowd as people
 import prod_stickman_looks as wardrobe
 import prod_stickman_moves as moves
 import prod_stickman_sounds as effects
@@ -102,7 +109,7 @@ SOUNDS = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg"}
 LIPS, LANGUAGES = ("words", "loud", "off"), ("th", "en", "ja")
 PLACES, TIMES = ("street", "room", "office", "cafe", "studio"), ("night", "dusk", "day")
 SIGN = (1080, 660)  # the picture on a sign
-CAMERAS = ("side", "front", "close", "wide", "talk")
+CAMERAS = ("side", "front", "close", "wide", "talk", "crowd")
 CLOTHES = {"outfit", "top", "bottom", "shoes", "hair", "wear", "extra"}
 USUAL = {
     "character": ("#f3f3f0", "#f27c1e", "none"),
@@ -125,7 +132,9 @@ KEYS = {
     "friend": {"do", "mood", "hold", "fx", "outfit"},
     "line": {"who", "text", "voice", "at", "seconds", "do", "mood", "hold", "fx", "color", "camera"},
     "music": {"make", "bpm", "seed", "file", "level"},
-    "shot": {"seconds", "do", "mood", "hold", "camera", "say", "voice", "lips", "at", "place", "fx", "sign", "zoom", "sound", "friend", "talk", "outfit"},
+    "shot": {"seconds", "do", "mood", "hold", "camera", "say", "voice", "lips", "at", "place", "fx", "sign", "zoom", "sound", "friend", "talk", "outfit", "crowd"},
+    "crowd": {"count", "as", "do", "mood", "hold", "outfit", "columns", "seed", "groups", "rest"},
+    "group": {"count", "at", "color", "do", "mood"},
     "act": {"at", "move", "mood", "hold", "fx"},
     "sound": {"at", "play", "level"},
     "say": {"at", "to", "text", "color"},
@@ -338,6 +347,71 @@ def check_two(acts, friend, where, seconds):
         )
 
 
+def read_group(v, where, seconds):
+    v = ps.table(v, where, KEYS["group"])
+    do = v.get("do")
+    return {
+        "count": int(ps.number(v.get("count"), f"{where}.count", 1, people.MOST)),
+        "at": ps.number(v.get("at", 0), f"{where}.at", 0, seconds),
+        "color": ps.colour(v.get("color", "#e23b3b"), f"{where}.color"),
+        "do": do if do is None else one_of(do, f"{where}.do", people.MAY),
+        "mood": one_of(v.get("mood", FITS.get(do, "calm")), f"{where}.mood", tuple(moves.MOODS)),
+    }  # fmt: skip
+
+
+def read_crowd(v, where, seconds, place, camera, two):
+    """{bodies, people, high} of all who are in the shot besides the characters."""
+    v = ps.table({"count": v} if isinstance(v, int) else v, where, KEYS["crowd"])
+    kind = one_of(v.get("as", "street"), f"{where}.as", people.KINDS)
+    if kind == "grid" and place["kind"] != "studio":
+        fail(f"{where}: a grid of people needs the room of place: {{kind: studio}}")
+    do = v.get("do", list(people.DOES[kind]))
+    do = do if isinstance(do, list) else [do]
+    for m in do or [None]:
+        one_of(m, f"{where}.do", people.MAY)
+    if kind == "street" and len({moves.SPEED.get(m) for m in do}) > 1:
+        fail(f"{where}.do: people in a street all walk or all run")
+    if kind != "street" and any(m in moves.SPEED for m in do):
+        fail(f"{where}.do: only as: street walks or runs")
+    outfit = v.get("outfit", [k for k, n in people.USUAL.items() for _ in range(n)])
+    outfit = outfit if isinstance(outfit, list) else [outfit]
+    for name in outfit or [None]:
+        one_of(name, f"{where}.outfit", tuple(wardrobe.OUTFITS))
+    hold = one_of(v.get("hold", "none"), f"{where}.hold", [h for h in moves.HOLDS if h != "sign"])  # fmt: skip
+    rows = v.get("groups", [])
+    if not isinstance(rows, list):
+        fail(f"{where}.groups: a list like [{{count: 20, at: 1.5}}]")
+    groups = [read_group(g, f"{where}.groups {i + 1}", seconds) for i, g in enumerate(rows)]  # fmt: skip
+    acts = [*do, *(g["do"] for g in groups if g["do"])]
+    if hold in moves.BOTH and any(m in moves.BUSY for m in acts):
+        fail(f"{where}: who eats or drinks cannot hold a {hold}")
+    if any(m in moves.SPEED for m in acts) and kind != "street":
+        fail(f"{where}.groups: only as: street walks or runs")
+    if kind == "street" and any(g["do"] for g in groups):
+        fail(f"{where}.groups: who walks past goes on walking: leave do out")
+    rest = v.get("rest")
+    if rest is not None and not groups:
+        fail(f"{where}.rest: the colour of who is in none of the groups: add groups")
+    crowd = {
+        "count": int(ps.number(v.get("count"), f"{where}.count", 1, people.MOST)),
+        "as": kind, "do": do, "hold": hold, "outfit": outfit, "groups": groups,
+        "mood": one_of(v.get("mood", FITS.get(do[0], "calm")), f"{where}.mood", tuple(moves.MOODS)),
+        "columns": int(ps.number(v.get("columns", 10), f"{where}.columns", 1, 30)),
+        "seed": int(ps.number(v.get("seed", 5), f"{where}.seed", 0, 1e6)),
+        "rest": None if rest is None else ps.colour(rest, f"{where}.rest"),
+        "high": camera == "crowd",
+    }  # fmt: skip
+    most = people.room_for(crowd, place["kind"], seconds, two)
+    if crowd["count"] > most:
+        fail(f"{where}.count: there is room for {most} here")
+    if sum(g["count"] for g in groups) > crowd["count"]:
+        fail(f"{where}.groups: more people than the crowd has")
+    out = people.made(crowd, place["kind"], seconds, two)
+    for b in out["bodies"]:
+        b["look"] = read_look(b["look"], where, *USUAL["character"])
+    return {**out, "as": kind}
+
+
 def read_shot(v, where, src, place):
     v = ps.table(v, where, KEYS["shot"])
     lines = read_lines(v.get("talk"), where, src)
@@ -380,6 +454,13 @@ def read_shot(v, where, src, place):
         fail(
             f"{where}.camera: talk goes from one who speaks to the other: it needs talk: lines"
         )
+    crowd = None
+    if "crowd" in v:
+        crowd = read_crowd(v["crowd"], f"{where}.crowd", seconds, where_at, camera, bool(friend))  # fmt: skip
+        if crowd["as"] == "queue" and moves.travelled(acts, seconds):
+            fail(f"{where}: who is in a queue does not walk")
+    elif camera == "crowd":
+        fail(f"{where}.camera: crowd sees a crowd from above: it needs crowd:")
     zoom = None if v.get("zoom") is None else ps.number(v["zoom"], f"{where}.zoom", 0, round(seconds - 0.2, 6))  # fmt: skip
     at = ps.number(v.get("at", 0), f"{where}.at", -12, 12)
     far, reach = abs(at) + moves.travelled(acts, seconds) / 2, REACH[where_at["kind"]]
@@ -391,6 +472,7 @@ def read_shot(v, where, src, place):
         "seconds": seconds,
         "do": acts,
         "friend": friend,
+        "crowd": crowd,
         "outfits": outfits,
         "lines": lines,
         "camera": camera,
@@ -632,6 +714,8 @@ def picture_of(spec, name):
                 talk.speaker_at(s["lines"], s["zoom"]) if on == "both" else on
             )
         out["friend"] = s["looks"].get("friend", spec["friend"])
+    if s["crowd"]:
+        out["crowd"] = s["crowd"]
     return out
 
 
