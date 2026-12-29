@@ -456,7 +456,7 @@ def read_city(v, where, seconds, place):
         g = ps.table(g, w, KEYS["share"])
         groups.append({
             "share": ps.number(g.get("share"), f"{w}.share", 0.1, 100),
-            "at": ps.number(g.get("at", 0), f"{w}.at", 0, max(0, seconds - 0.4)),
+            "at": ps.number(g.get("at", 0), f"{w}.at", 0, max(0, round(seconds - 0.4, 3))),
             "color": ps.colour(g.get("color", "#e23b3b"), f"{w}.color"),
         })  # fmt: skip
     if sum(g["share"] for g in groups) > 100 + 1e-6:
@@ -474,7 +474,9 @@ def read_map(v, where, seconds, place, two=False):
     v, of = ps.table(v, where, KEYS["map"]), place["of"]
 
     def code_of(name, w):
-        name = "NO" if name is False else name  # YAML reads the code of Norway as false
+        name = (
+            "NO" if name is False and of == "world" else name
+        )  # YAML reads the code of Norway as false
         code = atlas.find(of, name)
         if not code:
             fail(f"{w}: there is no {name!r} on the map of {of}: its name in Thai or English, or its ISO code")  # fmt: skip
@@ -493,7 +495,7 @@ def read_map(v, where, seconds, place, two=False):
         )
     for i, a in enumerate(rows):
         w = f"{where}.areas {i + 1}"
-        a = ps.table({"name": a} if isinstance(a, str) else a, w, KEYS["area"])
+        a = ps.table({"name": a} if isinstance(a, (str, bool)) else a, w, KEYS["area"])
         code = code_of(a.get("name"), f"{w}.name")
         if code in [x["code"] for x in areas]:
             fail(f"{w}: {a['name']} is in the list twice")
@@ -505,7 +507,7 @@ def read_map(v, where, seconds, place, two=False):
         do = one_of(a.get("do", "stand"), f"{w}.do", [m for m in people.MAY if m not in moves.SPEED])  # fmt: skip
         areas.append({
             "code": code,
-            "at": ps.number(a.get("at", 0), f"{w}.at", 0, max(0, seconds - (0.9 if a.get("up") or words else 0.4))),
+            "at": ps.number(a.get("at", 0), f"{w}.at", 0, max(0, round(seconds - (0.9 if a.get("up") or words else 0.4), 3))),
             "color": None if color in ("none", False) else ps.colour(color, f"{w}.color"),
             "up": ps.number(a.get("up", 0), f"{w}.up", 0, atlas.UP),
             "label": words,
@@ -607,6 +609,8 @@ def read_shot(v, where, src, place):
         fail(f"{where}.camera: crowd sees a crowd from above: it needs crowd:")
     zoom = None if v.get("zoom") is None else ps.number(v["zoom"], f"{where}.zoom", 0, round(seconds - 0.2, 6))  # fmt: skip
     at = ps.number(v.get("at", 0), f"{where}.at", -12, 12)
+    if at and where_at["kind"] == "map":
+        fail(f"{where}.at: on a map the character stands where map: {{stand: ..}} says")
     far, reach = abs(at) + moves.travelled(acts, seconds) / 2, REACH[where_at["kind"]]
     if far > reach:
         fail(

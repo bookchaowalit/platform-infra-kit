@@ -873,6 +873,12 @@ class CityAndMapTest(unittest.TestCase):
         m = s["shots"]["s01"]["map"]
         self.assertEqual((m["stand"], m["areas"][1]["label"]), ("NO", "a b"))
         self.shot(self.MAP + "friend: {do: wave}, map: {stand: โคราช}")
+        for more in (self.CITY + "city: {groups: [{share: 5, at: 0.3}]}", self.MAP + "map: {areas: [{name: ตาก, at: 0.3}]}"):  # fmt: skip
+            sm.read_story(
+                f"shots:\n  s01: {{seconds: 0.7, {more}}}\n", pathlib.Path(".")
+            )
+        s = self.shot("place: {kind: map, of: world}, map: {areas: [NO]}")
+        self.assertEqual(s["shots"]["s01"]["map"]["areas"][0]["code"], "NO")
 
     def test_the_world_is_whole(self):
         for a in atlas.laid("world").values():
@@ -897,7 +903,7 @@ class CityAndMapTest(unittest.TestCase):
             self.MAP + "map: {areas: [{name: Atlantis}]}", self.MAP + "map: {stand: Japan}",
             self.MAP + "map: {areas: [{name: ตาก}, {name: Tak}]}", self.MAP + "map: {areas: [{name: กทม, up: 2}]}",
             self.MAP + "map: {areas: [{name: ตาก, up: 9}]}", self.MAP + "map: {areas: [{name: ตาก, at: 1, up: 1, people: 3}]}",
-            self.MAP + 'map: {rest: "#999999"}', self.MAP + "do: walk, at: 2",
+            self.MAP + 'map: {rest: "#999999"}', self.MAP + "at: 1",
         )  # fmt: skip
 
 
