@@ -53,9 +53,9 @@ mapfile -t lines < <(grep -v -e '^#' -e '^[[:space:]]*$' "$SOURCES_FILE")
 [ "${#lines[@]}" -gt 0 ] || { log "sources file is empty"; exit 1; }
 
 # Check every short-keep rule first: one bad rule fails the run, and then nothing is pruned.
-# read -a splits on spaces without expanding wildcards.
+# read -a splits on spaces and newlines without expanding wildcards.
 short_rules=()
-read -ra short_input <<<"$SHORT_KEEP"
+read -d '' -ra short_input <<<"$SHORT_KEEP"
 for rule in ${short_input[@]+"${short_input[@]}"}; do
   if [[ "$rule" =~ ^[a-z0-9][a-z0-9-]{0,62}/[A-Za-z0-9_-]+:[1-9][0-9]{0,2}$ ]]; then
     short_rules+=("$rule")
@@ -154,7 +154,10 @@ if [ "${#problems[@]}" -eq 0 ]; then
       fi
     done <<<"$vlist"
   done
+fi
 
+# Not after a failed short rule: this pass would put the folders it left in the Drive trash.
+if [ "${#problems[@]}" -eq 0 ]; then
   cutoff="$(date -u -d "-$VERSION_KEEP_DAYS days" +%Y-%m-%dT%H%M%SZ)"
   for name in "${names[@]}"; do
     list_versions "$name" || continue

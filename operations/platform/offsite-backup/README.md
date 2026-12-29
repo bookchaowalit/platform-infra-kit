@@ -158,6 +158,8 @@ writes its hourly Time Machine backup would mix bands from two moments, so a dro
   Time Machine: only the last 3 days. Older `<run_id>` folders may still exist for `shared`, but
   their bands are gone: never go further back with a sparsebundle, it would mix two moments.
   For older files use the history inside the bundle.
+  Bands created after the wanted run are not in `versions/` and stay in `current/`, so an
+  overlay is a last resort: prefer `current/` whole.
 
 Install (with the files above):
 

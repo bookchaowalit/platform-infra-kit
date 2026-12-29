@@ -104,6 +104,7 @@ class ShortKeep(unittest.TestCase):
             "ct110-files/timemachine:0",
             "ct110-files/../x:3",
             "ct110-files/timemachine:3 bad*",
+            "ct110-files/timemachine:3\nbad",
             "ct110-files:3",
         ):
             result = self.backup(rule)
@@ -124,6 +125,19 @@ class ShortKeep(unittest.TestCase):
         self.assertIn("list:ct110-files", result.stdout)
         self.assertTrue(self.has("ct110-files", self.old, "timemachine"))
         self.assertTrue(self.has("ct110-files", self.ancient, "shared"))
+
+    def test_failed_delete_leaves_the_35_day_pass_out(self):
+        fake = self.dir / "bin/rclone"
+        fake.parent.mkdir()
+        fake.write_text(
+            '#!/bin/sh\ncase "$3 $*" in "purge "*timemachine*|"delete "*) exit 1;; esac\n'
+            f'exec {RCLONE} "$@"\n'
+        )
+        fake.chmod(0o755)
+        result = self.backup("ct110-files/timemachine:3", path=f"{fake.parent}:")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("prune:ct110-files", result.stdout)
+        self.assertTrue(self.has("ct110-files", self.ancient, "timemachine"))
 
     def test_source_without_versions_is_fine(self):
         shutil.rmtree(self.remote)
