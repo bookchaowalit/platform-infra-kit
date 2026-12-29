@@ -19,7 +19,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import prod_stickman_moves as moves  # noqa: E402
 
 UP = V((0, 0, 1))
-FACING = {"side": 0.0, "front": -1.05, "close": -1.15, "wide": -0.5}
+FACING = {"side": 0.0, "front": -1.05, "close": -1.15, "wide": -1.15}
 
 
 def linear(c):
@@ -209,7 +209,11 @@ def room(place, rnd):
 def studio(place, _rnd):
     c = material("backdrop", linear(place["color"]), 0.8)
     cube((0, 0, -0.05), (90, 14, 0.1), c)
-    cube((0, 7.0, 6.0), (90, 0.2, 12.2), c)
+    cube((0, 4.5, 6.0), (90, 0.2, 12.2), c)
+    # an even light on the backdrop, so that its colour is the one asked for
+    aim(
+        lamp("backdrop_light", "AREA", 260, 9, (1, 1, 1)), (0, -4.5, 6.5), (0, 4.5, 1.5)
+    )
 
 
 # ---------- the character ----------
@@ -382,6 +386,8 @@ def main(job):
     back = sc.world.node_tree.nodes["Background"]
     back.inputs[0].default_value = (*sky, 1)
     back.inputs[1].default_value = strength
+    if place["kind"] == "studio":
+        back.inputs[0].default_value = (0.5, 0.5, 0.5, 1)
     {"street": street, "room": room, "studio": studio}[place["kind"]](place, random.Random(place["seed"]))  # fmt: skip
     if place["time"] == "day":
         sun = lamp("sun", "SUN", 2.0 if place["kind"] == "street" else 0.6, 0.05, warm)
