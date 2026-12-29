@@ -76,6 +76,19 @@ class PhotostoryTest(unittest.TestCase):
         many = ", ".join(f"s{i}: {{seconds: 25, picture: a}}" for i in range(8))
         self.fails(f"style: mystery\nshots: {{{many}}}", "3 minutes")
 
+    def test_limits_a_review_found(self):
+        self.fails("fps: 1\n" + STORY, "fps")
+        self.fails("size: 4096x64\n" + STORY, "three times")
+        grade = ph.picture_graph(self.read("bw: true\n" + STORY.replace("documentary", "mystery")))  # fmt: skip
+        self.assertLess(grade.index("colorbalance"), grade.index("hue=s=0"))
+        try:
+            import PIL  # noqa: F401
+        except ImportError:
+            self.skipTest("needs Pillow")
+        with self.assertRaises(SystemExit) as e:
+            ph.check_files(self.read(), self.src)
+        self.assertIn("boots.jpg is not a picture", str(e.exception))
+
     def changed(self, old, new):
         self.assertIn(old, STORY)
         a, b = ph.keys_of(self.read()), ph.keys_of(self.read(STORY.replace(old, new)))
@@ -157,7 +170,7 @@ class PhotostoryTest(unittest.TestCase):
             (self.src / "photostory.yaml").write_text(text, encoding="utf-8")
             out = self.src.parent / version
             with contextlib.ExitStack() as s:
-                for name, fake in (("make_shot", shot), ("judge", judge), ("sheet", mock.Mock()), ("finish", mock.Mock())):  # fmt: skip
+                for name, fake in (("make_shot", shot), ("judge", judge), ("check_files", mock.Mock()), ("sheet", mock.Mock()), ("finish", mock.Mock())):  # fmt: skip
                     s.enter_context(mock.patch.object(ph, name, fake))
                 s.enter_context(mock.patch.object(ph.Painter, "draw", draw))
                 s.enter_context(mock.patch.object(sm, "thai_wrap", lambda t, _s, _w: [t]))  # fmt: skip

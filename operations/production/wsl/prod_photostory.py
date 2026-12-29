@@ -141,7 +141,9 @@ def read_shot(name, v, src, top):
     voice = sm.pushed(v["voice"], f"{where}.voice", src) if "voice" in v else None
     if "seconds" in v:
         seconds = ps.number(v["seconds"], f"{where}.seconds", 1, 30)
-        if voice and sm.length_of(src / voice) > seconds + 0.001:
+        if (
+            voice and sm.length_of(src / voice) > seconds + 0.01
+        ):  # .ogg says a little more than it plays
             fail(f"{where}: {voice} is longer than {seconds:g} s; leave seconds out")
     elif voice:
         seconds = max(1.0, round(sm.length_of(src / voice) + 0.3, 2))
@@ -192,9 +194,28 @@ def read_story(text, src):
     }
     if "color" in out["look"].lower() or "colour" in out["look"].lower():
         out["bw"] = yes_no(data.get("bw", False), "bw")
+    if not 10 <= out["fps"] <= 60:
+        fail(f"fps: 10 to 60, not {out['fps']}")
+    if not 1 / 3 <= out["size"][0] / out["size"][1] <= 3:
+        fail("size: no side more than three times the other")
     if sum(s["seconds"] for s in out["shots"].values()) > 180 or len(shots) > 40:
         fail("at most 3 minutes and 40 shots: split it into two projects")
     return out
+
+
+def check_files(spec, src):
+    """A photo that cannot be read must not cost the drawing of the others."""
+    from PIL import Image
+
+    for n, s in spec["shots"].items():
+        if "file" in s:
+            try:
+                with Image.open(src / s["file"]) as im:
+                    im.load()
+            except (OSError, ValueError, Image.DecompressionBombError) as e:
+                fail(
+                    f"shots.{n}.file: {s['file']} is not a picture that can be read ({e})"
+                )
 
 
 # ---------- the pictures ----------
@@ -309,6 +330,7 @@ def judge(job, spec, out):
     try:
         looker = Looker()
     except (OSError, RuntimeError) as e:
+        free_gpu()
         print(f"the picture judge did not start ({e}): the first take of each shot is used; set pick:", flush=True)  # fmt: skip
         return
     for p in todo:
@@ -439,7 +461,7 @@ def picture_graph(spec):
     elif len(names) > 1:
         parts.append("".join(f"[s{i}]" for i in range(len(names))) + f"concat=n={len(names)}:v=1:a=0[all]")  # fmt: skip
         last = "all"
-    grade = ("hue=s=0," if spec["bw"] else "") + STYLES[spec["style"]]["grade"]
+    grade = STYLES[spec["style"]]["grade"] + (",hue=s=0" if spec["bw"] else "")
     parts.append(f"[{last}]setsar=1,{grade},ass=c.ass:fontsdir=fonts,fade=in:d=0.4,"
                  f"fade=out:st={max(0, total - 0.5):.3f}:d=0.5,format=yuv420p[v]")  # fmt: skip
     return ";".join(parts)
@@ -483,6 +505,8 @@ def photostory(src, out):
     spec = read_story(text, src)
     lufs, look_only = env_lufs(), os.environ.get("PREVIEW", "0") == "1"
     os.environ["FOCUS"] = "auto"
+    os.environ["TRANSLATE"] = "1"  # the keys do not know of prompts left in Thai
+    check_files(spec, src)
     project = src.name
     out.mkdir(parents=True, exist_ok=True)
     (out / "photostory.yaml").write_text(text, encoding="utf-8")
