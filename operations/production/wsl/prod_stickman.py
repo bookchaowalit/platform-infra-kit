@@ -1,7 +1,7 @@
 """prod-ai stickman: a story played by a 3D stickman, from one text file (stickman.yaml).
 
   size: 1080x1920            # 1920x1080 for a wide clip; fps, samples and quality are optional too
-  place: {kind: street, time: night}     # street, room, office, cafe or studio (color: "#f2b632"); night, dusk, day
+  place: {kind: street, time: night}     # street, room, office, cafe, city, map or studio (color: "#f2b632"); night, dusk, day
   character: {skin: "#f3f3f0", scarf: "#f27c1e"}
   music: {make: "playful quirky ukulele, light percussion", bpm: 112}    # or music: song.mp3 (pushed)
   shots:
@@ -63,6 +63,12 @@ crowd    on a shot: many others, crowd: 40 or {count: 40, as: street, ...}. as: 
          mixed); columns: of a grid (10); seed; groups: [{count: 20, at: 1.5, color: "#e23b3b", do: wave}]
          turn into one colour at that second, rest: "#8a8f98" what the others turn into.
          camera: crowd sees them all from above; the other cameras stay with the character
+city     place: {kind: city} is a small city by a river. On a shot, houses that turn into one colour:
+         city: {groups: [{share: 20, at: 1, color: "#e23b3b"}], rest: "#9aa3ad"} (share: of 100 houses)
+map      place: {kind: map, of: thailand} (or world). On a shot: map: {stand: where the character is,
+         areas: [{name: ภูเก็ต, at: 1, color: "#e23b3b", up: 2, label: "ภูเก็ต", people: 10}], rest: the
+         colour of all others, show: [the areas that camera: above has in its picture]}
+         camera: above sees a city or a map from high up, fly comes down from there to the character
 voice    a pushed sound file of the shot: it plays over the music, which goes down under it, and
          a shot without seconds is as long as the voice. The mouth follows it
 lips     words (what is said, heard by Whisper), loud (only how loud it is: quicker, and for sounds that
@@ -138,7 +144,7 @@ KEYS = {
     "line": {"who", "text", "voice", "at", "seconds", "do", "mood", "hold", "fx", "color", "camera"},
     "music": {"make", "bpm", "seed", "file", "level"},
     "shot": {"seconds", "do", "mood", "hold", "camera", "say", "voice", "lips", "at", "place", "fx", "sign", "zoom", "sound", "friend", "talk", "outfit", "crowd", "city", "map"},
-    "map": {"stand", "areas", "rest"},
+    "map": {"stand", "areas", "rest", "show"},
     "area": {"name", "at", "color", "up", "label", "people", "do", "mood"},
     "city": {"groups", "rest"},
     "share": {"share", "at", "color"},
@@ -460,7 +466,7 @@ def read_city(v, where, seconds, place):
 
 
 def read_map(v, where, seconds, place):
-    """What happens on the map: {stand, areas: [{name, at, color, up, label, people}], rest}."""
+    """What happens on the map: {stand, areas: [{name, at, color, up, label, people}], rest, show}."""
     if place["kind"] != "map":
         if v is not None:
             fail(f"{where}: it needs place: {{kind: map}}")
@@ -509,7 +515,10 @@ def read_map(v, where, seconds, place):
     rest = v.get("rest")
     if rest is not None and not areas:
         fail(f"{where}.rest: the colour of all other areas: name some in areas")
+    show = v.get("show", [])
+    show = show if isinstance(show, list) else [show]
     return {"stand": stand, "areas": areas, "seed": place["seed"],
+            "show": [code_of(n, f"{where}.show") for n in show],
             "rest": None if rest is None else ps.colour(rest, f"{where}.rest")}  # fmt: skip
 
 

@@ -51,12 +51,18 @@ def flat(of, lon, lat):
     """Degrees to a flat map: true shapes for a country, true areas for the world (Equal Earth)."""
     if of != "world":
         return lon * math.cos(math.radians(13)), lat
-    a, b = math.radians(lat), math.radians(lon - 11)  # cut in the Bering Strait
-    b = (b + math.pi) % (2 * math.pi) - math.pi if abs(b) > math.pi + 1e-9 else b
+    a, b = math.radians(lat), math.radians(lon - 11)
     t = math.asin(math.sqrt(3) / 2 * math.sin(a))
     k = (1.340264, -0.081106, 0.000893, 0.003796)
     down = 9 * k[3] * t**8 + 7 * k[2] * t**6 + 3 * k[1] * t**2 + k[0]
     return 2 * math.sqrt(3) * b * math.cos(t) / (3 * down), k[3] * t**9 + k[2] * t**7 + k[1] * t**3 + k[0] * t  # fmt: skip
+
+
+def whole(of, ring):
+    """A ring of the world on one side of the cut in the Bering Strait."""
+    if of == "world" and sum(p[0] for p in ring) / len(ring) < -169:
+        return [(lon + 360, lat) for lon, lat in ring]
+    return ring
 
 
 def area_of(ring):
@@ -97,7 +103,7 @@ def heart(ring):
 @functools.cache
 def laid(of):
     """{code: {"parts", "heart"}} in metres, the middle of the map at 0, 0."""
-    out = {c: [[[flat(of, *p) for p in r] for r in part] for part in a["parts"]] for c, a in borders()[of].items()}  # fmt: skip
+    out = {c: [[[flat(of, *p) for p in whole(of, r)] for r in part] for part in a["parts"]] for c, a in borders()[of].items()}  # fmt: skip
     every = [p for parts in out.values() for part in parts for p in part[0]]
     low, top = ([f(p[k] for p in every) for k in (0, 1)] for f in (min, max))
     scale = SIZE[of] / (top[0] - low[0] if of == "world" else top[1] - low[1])
@@ -135,7 +141,7 @@ def made(of, spec):
         if t and t["label"]:
             here = code == spec["stand"]  # over the head of the character
             out["labels"].append({"text": t["label"], "at": t["at"], "x": at[0], "y": at[1] + 0.5 * here,
-                                  "z": t["up"], "pole": 2.0 if here else 0.9, "color": t["color"] or [40, 44, 54]})  # fmt: skip
+                                  "z": t["up"], "pole": 2.1 if here else 0.9, "color": t["color"] or [40, 44, 54]})  # fmt: skip
     out["crowd"] = crowd(spec, {a["code"]: a["heart"] for a in out["areas"]})
     return out
 
@@ -164,10 +170,13 @@ def crowd(spec, hearts):
     return {"bodies": bodies, "people": out, "as": "map"}
 
 
-def seen(of, made):
-    """Points that a picture of the whole map has in it."""
-    out = [(x, y) for a in made["areas"] for part in a["parts"] for x, y in part[0]]
-    if of == "world":  # the empty south is left out
+def seen(of, made, show):
+    """Points that a picture from above has in it: the whole map, or the areas of show."""
+    rows = [a for a in made["areas"] if a["code"] in show] or made["areas"]
+    # the largest piece of an area that was asked for: no islands on the other side of the earth
+    out = [p for a in rows for part in (a["parts"] if not show else [max(a["parts"], key=lambda q: abs(area_of(q[0])))]) for p in part[0]]  # fmt: skip
+    if of == "world" and not show:  # the empty south is left out
         low = min(y for _x, y in out)
-        out = [p for p in out if p[1] > low + 0.12 * SIZE[of] / 2]
-    return [(x, y, z) for x, y in out for z in (0.0, 1.0)]
+        out = [p for p in out if p[1] > low + 0.06 * SIZE[of]]
+    tops = {tuple(a["heart"]): a["up"][1] for a in rows if a["up"]}
+    return [(x, y, z) for x, y in out for z in (0.0, 1.0)] + [(x, y, up + 1.5) for (x, y), up in tops.items()]  # fmt: skip

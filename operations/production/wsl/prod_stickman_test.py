@@ -16,7 +16,9 @@ from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import prod_stickman as sm  # noqa: E402
+import prod_stickman_city as city  # noqa: E402
 import prod_stickman_crowd as people  # noqa: E402
+import prod_stickman_map as atlas  # noqa: E402
 import prod_stickman_moves as moves  # noqa: E402
 import prod_stickman_sounds as effects  # noqa: E402
 import prod_stickman_talk as talk  # noqa: E402
@@ -770,6 +772,113 @@ class CrowdTest(unittest.TestCase):
             sm.read_story(
                 "shots: {s01: {seconds: 3, camera: crowd}}", pathlib.Path(".")
             )
+
+
+class CityAndMapTest(unittest.TestCase):
+    CITY, MAP = "place: {kind: city}, ", "place: {kind: map}, "
+
+    def shot(self, more):
+        story = f"shots:\n  s01: {{seconds: 3, {more}}}\n"
+        return sm.read_story(story, pathlib.Path("."))
+
+    def refused(self, *stories):
+        for more in stories:
+            with (
+                self.subTest(more),
+                contextlib.redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit),
+            ):
+                self.shot(more)
+
+    def map_of(self, spec, of="thailand"):
+        s = self.shot(f"place: {{kind: map, of: {of}}}, map: {spec}")["shots"]["s01"]
+        return sm.map_of(s["map"], of)
+
+    def test_no_house_stands_in_the_street_the_river_or_another_house(self):
+        made = city.made(5, 4)
+        self.assertGreater(len(made["houses"]), 600)
+        low, top = city.RIVER
+        near = [h for h in made["houses"] if abs(h[0]) < 8]
+        for x, y, w, d, h, _c in near:
+            self.assertTrue(y - d / 2 >= city.NEAR or y + d / 2 <= low, (x, y))
+            self.assertLess(abs((x + city.STEP / 2) % city.STEP - city.STEP / 2) + w / 2, city.BLOCK / 2 + 0.01)  # fmt: skip
+            self.assertGreater(h, 0.5)
+        for a, b in itertools.combinations(near, 2):
+            apart = [abs(a[k] - b[k]) - (a[k + 2] + b[k + 2]) / 2 for k in (0, 1)]
+            self.assertGreater(max(apart), 0.05)
+        self.assertLess(top, people.LEAD)
+
+    def test_cars_stay_on_the_streets_for_the_whole_shot(self):
+        made = city.made(5, 6)
+        end = city.NEAR + city.BACK * city.STEP
+        for x, y, way, fast, _c in made["cars"]:
+            if abs(way) == 2:  # not into the river, where there is no bridge
+                last = y + (fast if way > 0 else -fast) * 6
+                over = round(x / city.STEP - 0.5) in city.bridges()
+                self.assertGreater(min(y, last), city.rows()[-1] if over else city.NEAR)
+                self.assertLess(max(y, last), end)
+
+    def test_a_share_of_the_houses_turns(self):
+        s = self.shot(self.CITY + 'city: {rest: "#999999", groups: [{share: 20, at: 1, color: "#ff0000"}]}')  # fmt: skip
+        spec, houses = s["shots"]["s01"]["city"], city.made(5, 3)["houses"]
+        paint = city.painted(houses, spec["groups"], spec["rest"], 5)
+        self.assertAlmostEqual(paint.count([1, [255, 0, 0]]) / len(houses), 0.2, 2)
+        self.assertEqual(paint.count(None), 0)
+
+    def test_every_province_is_found_by_its_names_and_is_where_it_belongs(self):
+        self.assertEqual(len(atlas.borders()["thailand"]), 77)
+        for name, code in (("กรุงเทพ", "TH-10"), ("กทม.", "TH-10"), ("โคราช", "TH-30"), ("phuket", "TH-83"), ("ชัยภูมิ", "TH-36"), ("บึงกาฬ", "TH-38"), ("TH-50", "TH-50")):  # fmt: skip
+            self.assertEqual(atlas.find("thailand", name), code)
+        for name, code in (("ไทย", "TH"), ("Japan", "JP"), ("ลาว", "LA"), ("USA", "US")):  # fmt: skip
+            self.assertEqual(atlas.find("world", name), code)
+        self.assertIsNone(atlas.find("thailand", "Atlantis"))
+        for code, at in {"TH-10": (100.5, 13.75), "TH-38": (103.65, 18.36), "TH-50": (98.98, 18.79), "TH-83": (98.39, 7.88)}.items():  # fmt: skip
+            self.assertTrue(any(atlas.inside(at, part[0]) for part in atlas.borders()["thailand"][code]["parts"]))  # fmt: skip
+
+    def test_no_name_belongs_to_two_areas(self):
+        for of in atlas.OF:
+            seen = {}
+            for code, a in atlas.borders()[of].items():
+                for n in {atlas.plain(n) for n in a["names"]}:
+                    self.assertEqual(seen.setdefault(n, code), code, n)
+
+    def test_the_character_stands_in_its_area(self):
+        for of, name in (("thailand", "เชียงใหม่"), ("thailand", "ภูเก็ต"), ("world", "ญี่ปุ่น"), ("world", "Chile")):  # fmt: skip
+            made, code = self.map_of(f"{{stand: {name}}}", of), atlas.find(of, name)
+            area = next(a for a in made["areas"] if a["code"] == code)
+            self.assertTrue(any(atlas.inside((0, people.LEAD), part[0]) for part in area["parts"]), name)  # fmt: skip
+
+    def test_an_area_rises_turns_and_has_people(self):
+        made = self.map_of('{rest: "#999999", areas: [{name: ภูเก็ต, at: 1, up: 2, label: "ก"}, {name: ตาก, color: none, people: 9}]}')  # fmt: skip
+        by = {a["code"]: a for a in made["areas"]}
+        self.assertEqual((by["TH-83"]["up"], by["TH-83"]["paint"]), ([1, 2], [1, [226, 59, 59]]))  # fmt: skip
+        self.assertEqual((by["TH-63"]["paint"], by["TH-50"]["paint"][1]), (None, [153] * 3))  # fmt: skip
+        self.assertEqual((made["labels"][0]["z"], len(made["crowd"]["people"])), (2, 9))
+        self.assertIn("clothes", made["crowd"]["bodies"][0]["look"])
+
+    def test_the_world_is_whole(self):
+        for a in atlas.laid("world").values():
+            for part in a["parts"]:
+                wide = max(p[0] for p in part[0]) - min(p[0] for p in part[0])
+                self.assertLess(wide, 22)  # nothing is drawn right across the map
+
+    def test_old_stories_keep_their_key(self):
+        p = sm.picture_of(self.shot(""), "s01")
+        self.assertFalse({"city", "map"} & set(p))
+        self.assertEqual(set(p["place"]), {"kind", "time", "seed"})
+        keys = [sm.keys_of(self.shot(self.MAP + m)) for m in ("", "map: {stand: ตาก}")]
+        self.assertNotEqual(*keys)
+
+    def test_what_cannot_be_is_refused(self):
+        self.refused(
+            "camera: above", "camera: fly", "map: {}", "city: {groups: [{share: 5}]}",
+            self.CITY + "crowd: 5", self.MAP + "crowd: 5", self.CITY + "city: {}",
+            self.CITY + "city: {groups: [{share: 60}, {share: 50}]}",
+            self.MAP + "map: {areas: [{name: Atlantis}]}", self.MAP + "map: {stand: Japan}",
+            self.MAP + "map: {areas: [{name: ตาก}, {name: Tak}]}", self.MAP + "map: {areas: [{name: กทม, up: 2}]}",
+            self.MAP + "map: {areas: [{name: ตาก, up: 9}]}", self.MAP + "map: {areas: [{name: ตาก, at: 1, up: 1, people: 3}]}",
+            self.MAP + 'map: {rest: "#999999"}', self.MAP + "do: walk, at: 2",
+        )  # fmt: skip
 
 
 if __name__ == "__main__":

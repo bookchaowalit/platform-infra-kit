@@ -347,7 +347,7 @@ def wide_view(shot, place):
     """The points that a camera from high above has in its picture."""
     if place["kind"] == "city":
         return [(shot["at"] + x, y, z) for x, y, z in city.seen()]
-    return atlas.seen(place["of"], place["made"])
+    return atlas.seen(place["of"], place["made"], place["show"])
 
 
 def around(at, to, turn):
@@ -398,8 +398,10 @@ def main(job):
         place = {"groups": [], "rest": None, **place, **job.get("city", {}), "frames": job["frames"], "fps": job["fps"]}  # fmt: skip
     if place["kind"] == "map":
         tilt = {"above": 0.6, "fly": 0.3}.get(shot["camera"], 0.0)
-        place = {**place, "made": job["made"], "pictures": job["label_pictures"], "tilt": tilt, "fps": job["fps"]}  # fmt: skip
+        place = {**place, "made": job["made"], "pictures": job["label_pictures"], "show": job["map"]["show"], "tilt": tilt, "fps": job["fps"]}  # fmt: skip
         crowd = job["made"]["crowd"]
+        far = math.dist(*people.seen_from(wide_view(shot, place), job["size"], TILT["map"]))  # fmt: skip
+        place["words"] = far / 23 if shot["camera"] == "above" else 0.42  # their size
     stage.PLACES[place["kind"]](place, random.Random(place["seed"]))
     if (
         crowd and shot["camera"] == "crowd" and place["kind"] != "studio"
@@ -413,11 +415,7 @@ def main(job):
         sun = lamp(
             "sun",
             "SUN",
-            2.0
-            if place["kind"] == "street"
-            else 3.2
-            if place["kind"] in ("city", "map")
-            else 0.6,
+            {"street": 2.0, "city": 3.2, "map": 2.6}.get(place["kind"], 0.6),
             0.05,
             warm,
         )
@@ -431,8 +429,12 @@ def main(job):
     rim = lamp("rim", "AREA", 300 * dim, 1.6, cool)
     if place["kind"] in ("city", "map"):
         key.visible_glossy = rim.visible_glossy = False  # no lamp in the water
+        if shot["camera"] == "above":  # nor a bright spot on a map seen from far away
+            key.data.energy *= 0.3
+            rim.data.energy *= 0.3
     who = cast(job)
     cam = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
+    cam.data.clip_end = 3000
     bpy.context.collection.objects.link(cam)
     sc.camera = cam
     focus = empty("focus")

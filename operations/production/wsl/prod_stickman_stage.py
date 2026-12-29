@@ -457,7 +457,7 @@ def evenly(thing):
 
 # ---------- a map as a model ----------
 
-LAND = ((0.42, 0.62, 0.36), (0.55, 0.7, 0.42), (0.68, 0.72, 0.42), (0.5, 0.66, 0.5), (0.74, 0.68, 0.46))  # fmt: skip
+LAND = ((0.16, 0.36, 0.13), (0.26, 0.46, 0.17), (0.42, 0.48, 0.17), (0.2, 0.42, 0.24), (0.5, 0.44, 0.22))  # fmt: skip
 
 
 def land(name, parts, m):
@@ -510,10 +510,10 @@ def atlas(place, _rnd):
             rise(line, at, 0, up, fps, "location")
     pole = material("pin", (0.93, 0.92, 0.88), 0.5)
     for x, file in zip(made["labels"], place["pictures"]):
-        label(x, file, place["tilt"], pole, fps)
+        label(x, file, place["tilt"], pole, fps, place["words"])
 
 
-def label(x, file, tilt, pole, fps):
+def label(x, file, tilt, pole, fps, size):
     """Words on a board over an area, turned up to the camera; it pops up at its second."""
     image = bpy.data.images.load(file)
     image.pack()
@@ -535,15 +535,16 @@ def label(x, file, tilt, pole, fps):
     links.new(picture.outputs["Color"], shader.inputs["Emission Color"])
     shader.inputs["Emission Strength"].default_value = 0.35
     me.materials.append(m)
-    board, top = put(me, (0, 0, x["pole"])), empty("label")
+    stem = max(0.5, x["pole"] / size) if x["pole"] > 1 else x["pole"]
+    board, top = put(me, (0, 0, stem)), empty("label")
     board.rotation_euler.x = -tilt
-    stick = put(shape("rod", pole, (0.03, 0.03, x["pole"])), (0, 0, x["pole"] / 2))
+    stick = put(shape("rod", pole, (0.03, 0.03, stem)), (0, 0, stem / 2))
     foot = ball(0.09, pole, (0, 0, 0.05))
     for o in (board, stick, foot):
         o.parent = top
     top.location = (x["x"], x["y"], x["z"])
     for k in range(3):
-        rise(top, x["at"] + 0.15, 0.001, 1.0, fps, axis=k)
+        rise(top, x["at"] + 0.15, 0.001, size, fps, axis=k)
     for o in (board, stick, foot):  # not there before
         o.hide_render = x["at"] > 0
         o.keyframe_insert("hide_render", frame=1)
