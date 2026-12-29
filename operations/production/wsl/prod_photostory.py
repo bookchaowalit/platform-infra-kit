@@ -421,7 +421,7 @@ def captions(spec, wrap):
     w, h = spec["size"]
     style = STYLES[spec["style"]]
     big = round(min(w * style["words"], h * 0.07))
-    small = round(min(w, h) * 0.03)
+    small = round(min(w, h) * 0.05)
     head = (f"[Script Info]\nPlayResX: {w}\nPlayResY: {h}\nWrapStyle: 2\n\n[V4+ Styles]\n"
             "Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BackColour, Bold, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV\n"
             f"Style: Big,Kanit,{big},&H00FFFFFF,&H00101010,&H80000000,1,1,{big * 0.033:.1f},{big * 0.033:.1f},2,{w // 14},{w // 14},{round(h * 0.135)}\n"
