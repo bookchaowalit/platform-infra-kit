@@ -1327,6 +1327,30 @@ shots:
   Two `up` say which is more, not how much: put the figure in the label. The borders are Natural Earth's (public
   domain; the world shows who runs a place and takes no side in a dispute), made small by
   `wsl/prod_stickman_borders.py`; what is where is in `wsl/prod_stickman_city.py` and `wsl/prod_stickman_map.py`.
+- Charts and numbers that run:
+
+  ```yaml
+  shots:
+    s01: {seconds: 3, do: shock, number: {to: 416574, after: "คนเกิดในปี 2568"}}   # over any shot
+    s02:                                                     # a chart needs the studio and has its own camera
+      seconds: 4
+      do: point
+      place: {kind: studio}
+      chart: {title: "ปี 2568", data: [{label: "เกิด", value: 416574}, {label: "ตาย", value: 559684, color: "#dd2e1a"}]}
+    s03:
+      seconds: 4
+      place: {kind: studio}
+      chart: {kind: line, title: "เด็กเกิดต่อปี", data: [{label: "2566", value: 517934}, {label: "2567", value: 462240}]}
+  ```
+
+  `kind` is `bars` (to 6), `line` (to 12 points) or `pie` (to 6; the shares are worked out and rounded). The parts grow one
+  after another and their numbers run to the exact value; `at` on the chart or on a bar or slice says when. `unit` (after each
+  number), `decimals`, `most` (the value at the top) and, for a line, `color` and `least` (where it starts) are optional.
+  Bars start at 0, and so does a line without `least`: a line that starts higher makes a small change look large, so say
+  it in the title. A long line shows the first, the highest and the last value. Words that do not fit are refused before
+  the render. `number` takes `from`, `at`, `seconds`, `before`, `after`, `decimals` and `color`; it is laid over the picture, so
+  changing it renders nothing again. Say where the figures come from, for example on a `sign`.
+  What is where is in `wsl/prod_stickman_chart.py`.
 - Clothes, for `character` and `friend`; on a shot, `outfit:` changes them for that shot:
 
   ```yaml

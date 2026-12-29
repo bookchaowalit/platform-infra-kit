@@ -69,6 +69,12 @@ map      place: {kind: map, of: thailand} (or world). On a shot: map: {stand: wh
          areas: [{name: ภูเก็ต, at: 1, color: "#e23b3b", up: 2, label: "ภูเก็ต", people: 1}], rest: the
          colour of all others, show: [the areas that camera: above comes close to]}
          camera: above sees a city or a map from high up, fly comes down from there to the character
+chart    in place: {kind: studio}, beside the character: chart: {kind: bars, title: "..", unit: " คน",
+         data: [{label: "2567", value: 462240, color: "#2f7de1", at: 0.5}, ...]}. kind: bars (to 6), line
+         (to 12 points; color, least: where it starts, 0) or pie (to 6; shares are worked out). at: when it
+         begins; decimals; most: the value at the top. The parts grow and their numbers run by themselves
+number   a big number that runs, over the picture of any shot without a chart: number: {to: 16830,
+         from: 0, at: 0.3, seconds: 1.2, before: "+", after: "ล้านบาทต่อวัน", decimals: 0, color: "#ffe45c"}
 voice    a pushed sound file of the shot: it plays over the music, which goes down under it, and
          a shot without seconds is as long as the voice. The mouth follows it
 lips     words (what is said, heard by Whisper), loud (only how loud it is: quicker, and for sounds that
@@ -101,6 +107,7 @@ import tempfile
 import time
 
 import prod_scene as ps
+import prod_stickman_chart as charts
 import prod_stickman_crowd as people
 import prod_stickman_looks as wardrobe
 import prod_stickman_map as atlas
@@ -117,7 +124,7 @@ LIPS, LANGUAGES = ("words", "loud", "off"), ("th", "en", "ja")
 PLACES = ("street", "room", "office", "cafe", "studio", "city", "map")
 TIMES = ("night", "dusk", "day")
 SIGN = (1080, 660)  # the picture on a sign
-CAMERAS = ("side", "front", "close", "wide", "talk", "crowd", "above", "fly")
+CAMERAS = ("side", "front", "close", "wide", "talk", "crowd", "above", "fly", "chart")
 HIGH = ("above", "fly")  # they see all of a city or a map
 CLOTHES = {"outfit", "top", "bottom", "shoes", "hair", "wear", "extra"}
 USUAL = {
@@ -143,13 +150,16 @@ KEYS = {
     "friend": {"do", "mood", "hold", "fx", "outfit"},
     "line": {"who", "text", "voice", "at", "seconds", "do", "mood", "hold", "fx", "color", "camera"},
     "music": {"make", "bpm", "seed", "file", "level"},
-    "shot": {"seconds", "do", "mood", "hold", "camera", "say", "voice", "lips", "at", "place", "fx", "sign", "zoom", "sound", "friend", "talk", "outfit", "crowd", "city", "map"},
+    "shot": {"seconds", "do", "mood", "hold", "camera", "say", "voice", "lips", "at", "place", "fx", "sign", "zoom", "sound", "friend", "talk", "outfit", "crowd", "city", "map", "chart", "number"},
     "map": {"stand", "areas", "rest", "show"},
     "area": {"name", "at", "color", "up", "label", "people", "do", "mood"},
     "city": {"groups", "rest"},
     "share": {"share", "at", "color"},
     "crowd": {"count", "as", "do", "mood", "hold", "outfit", "columns", "seed", "groups", "rest"},
     "group": {"count", "at", "color", "do", "mood"},
+    "chart": {"kind", "title", "unit", "decimals", "at", "most", "least", "color", "data"},
+    "row": {"label", "value", "color", "at"},
+    "number": {"from", "to", "at", "seconds", "before", "after", "decimals", "color"},
     "act": {"at", "move", "mood", "hold", "fx"},
     "sound": {"at", "play", "level"},
     "say": {"at", "to", "text", "color"},
@@ -536,6 +546,90 @@ def read_map(v, where, seconds, place, two=False):
             "rest": None if rest is None else ps.colour(rest, f"{where}.rest")}  # fmt: skip
 
 
+def one_line(v, where, most):
+    v = " ".join(str(v).split())
+    if not 1 <= len(v) <= most:
+        fail(f"{where}: a few words, at most {most} letters")
+    return v
+
+
+def read_chart(v, where, seconds):
+    """A chart: {kind, title, unit, decimals, at, most, least, color, data: [{label, value, color, at}]}."""
+    v = ps.table(v, where, KEYS["chart"])
+    kind = one_of(v.get("kind", "bars"), f"{where}.kind", charts.KINDS)
+    rows, data = v.get("data"), []
+    few = 2 if kind == "line" else 1
+    if not isinstance(rows, list) or not few <= len(rows) <= charts.MOST[kind]:
+        fail(f'{where}.data: a list of {few} to {charts.MOST[kind]} like [{{label: "2567", value: 12.5}}]')  # fmt: skip
+    if kind == "line" and any(isinstance(r, dict) and {"at", "color"} & set(r) for r in rows):  # fmt: skip
+        fail(f"{where}.data: a line has one color and one at, beside data")
+    if kind != "line" and {"color", "least"} & set(v):
+        fail(f"{where}: color and least are for kind: line; bars start at 0 and each has its own color")  # fmt: skip
+    if kind == "pie" and {"most", "unit"} & set(v):
+        fail(f"{where}: a pie shows shares in %: leave most and unit out")
+    last = round(seconds - charts.GROW - 0.1, 3)
+    if last < 0:
+        fail(
+            f"{where}: a shot with a chart takes at least {charts.GROW + 0.1:g} seconds"
+        )
+    for i, r in enumerate(rows):
+        w = f"{where}.data {i + 1}"
+        r = ps.table({"value": r} if isinstance(r, (int, float)) else r, w, KEYS["row"])
+        data.append({
+            "label": one_line(r["label"], f"{w}.label", 30) if r.get("label") is not None else "",
+            "value": ps.number(r.get("value"), f"{w}.value", 0, 1e15),
+            "color": ps.colour(r.get("color", charts.PALETTE[i % len(charts.PALETTE)]), f"{w}.color"),
+            "at": ps.number(r["at"], f"{w}.at", 0, last) if "at" in r else None,
+        })  # fmt: skip
+    values = [r["value"] for r in data]
+    least = ps.number(v.get("least", 0), f"{where}.least", 0, 1e15)
+    most = ps.number(v["most"], f"{where}.most", 0, 1e15) if "most" in v else None
+    if max(values) <= 0 or (kind == "pie" and min(values) <= 0):
+        fail(f"{where}.data: values over 0")
+    if least > min(values) or least >= max(values):
+        fail(f"{where}.least: not above the lowest value")
+    if most is not None and most < max(values):
+        fail(f"{where}.most: not below the highest value")
+    usual = 0 if kind == "pie" else max(charts.places_of(x) for x in values)
+    unit = str(v.get("unit", ""))
+    if len(unit) > 12:
+        fail(f"{where}.unit: at most 12 letters; the title has room for more")
+    out = {
+        "kind": kind,
+        "title": one_line(v["title"], f"{where}.title", 60) if v.get("title") is not None else "",
+        "unit": unit,
+        "decimals": int(ps.number(v.get("decimals", usual), f"{where}.decimals", 0, 2)),
+        "at": ps.number(v.get("at", min(0.4, last)), f"{where}.at", 0, last),
+        "most": most,
+        "least": least,
+        "color": ps.colour(v.get("color", charts.PALETTE[0]), f"{where}.color"),
+        "data": data,
+    }  # fmt: skip
+    if charts.crowded(out):
+        fail(f"{where}.data: small slices beside each other: make them one, or put a big one between them")  # fmt: skip
+    return out
+
+
+def read_number(v, where, seconds):
+    """A big number that runs from one value to another, over the picture."""
+    if v is None:
+        return None
+    v = ps.table({"to": v} if isinstance(v, (int, float)) else v, where, KEYS["number"])
+    end = ps.number(v.get("to"), f"{where}.to", -1e15, 1e15)
+    start = ps.number(v.get("from", 0), f"{where}.from", -1e15, 1e15)
+    at = ps.number(v.get("at", min(0.3, max(0, seconds - 0.5))), f"{where}.at", 0, max(0, seconds - 0.5))  # fmt: skip
+    left = round(seconds - at - 0.2, 3)
+    usual = max(charts.places_of(start), charts.places_of(end))
+    return {
+        "from": start, "to": end, "at": at,
+        "seconds": ps.number(v.get("seconds", min(1.2, left)), f"{where}.seconds", 0.2, left),
+        "before": str(v.get("before", ""))[:8],
+        "after": one_line(v["after"], f"{where}.after", 40) if v.get("after") is not None else "",
+        "decimals": int(ps.number(v.get("decimals", usual), f"{where}.decimals", 0, 2)),
+        "color": ps.colour(v.get("color", "#ffe45c"), f"{where}.color"),
+    }  # fmt: skip
+
+
 def map_of(spec, of):
     """What Blender builds of a map, its people dressed."""
     made = atlas.made(of, spec)
@@ -581,7 +675,19 @@ def read_shot(v, where, src, place):
     outfits = {"character": v.get("outfit"), "friend": None}
     if isinstance(v.get("friend"), dict):
         outfits["friend"] = v["friend"].get("outfit")
-    camera = one_of(v.get("camera", "talk" if lines else "front"), f"{where}.camera", CAMERAS)  # fmt: skip
+    chart = read_chart(v["chart"], f"{where}.chart", seconds) if "chart" in v else None
+    usual = "chart" if chart else "talk" if lines else "front"
+    camera = one_of(v.get("camera", usual), f"{where}.camera", CAMERAS)
+    if chart:
+        if where_at["kind"] != "studio":
+            fail(f"{where}.chart: it stands in place: {{kind: studio}}")
+        for k in ("friend", "talk", "crowd", "at", "number", "zoom"):
+            if v.get(k) is not None:
+                fail(f"{where}: no {k} in a shot with a chart")
+        if any(a["move"] in ("sleep", "fall", "type", *moves.SPEED) for a in acts):
+            fail(f"{where}.do: there is a chart beside it: not walk, run, sleep, fall or type")  # fmt: skip
+    if (camera == "chart") != bool(chart):
+        fail(f"{where}.camera: chart goes with chart: and a shot with a chart has no other")  # fmt: skip
     if camera == "talk" and not lines:
         fail(
             f"{where}.camera: talk goes from one who speaks to the other: it needs talk: lines"
@@ -623,6 +729,8 @@ def read_shot(v, where, src, place):
         "crowd": crowd,
         "city": read_city(v.get("city"), f"{where}.city", seconds, where_at),
         "map": read_map(v.get("map"), f"{where}.map", seconds, where_at, bool(friend)),
+        "chart": chart,
+        "number": read_number(v.get("number"), f"{where}.number", seconds),
         "outfits": outfits,
         "lines": lines,
         "camera": camera,
@@ -852,6 +960,8 @@ def picture_of(spec, name):
     if s.get("mouth"):  # without a voice the key is as it was before mouths could speak
         shot["lips"] = s["mouth"]
     shot |= {k: s[k] for k in ("zoom", "sign") if s[k] is not None}
+    if s["number"] and spec["size"][1] > spec["size"][0]:
+        shot["lift"] = True  # the camera leaves room for it over the head
     out = {"shot": shot, "place": place, "character": s["looks"].get("character", spec["character"]), "fps": spec["fps"],
            "samples": spec["samples"], "size": render_size(spec), "full": spec["size"]}  # fmt: skip
     if s["friend"]:  # one alone keeps the key it had before there were two
@@ -868,6 +978,8 @@ def picture_of(spec, name):
         out["crowd"] = s["crowd"]
     if s["city"]:
         out["city"] = s["city"]
+    if s["chart"]:
+        out["chart"] = s["chart"]
     if s["map"]:
         out["map"] = {
             **s["map"],
@@ -922,6 +1034,42 @@ def draw_sign(text, dest):
     im.save(dest)
 
 
+def set_words(w, where="chart"):
+    """(size in metres, rows) of the words of a chart, as large as they fit."""
+    import prod_layout as pl
+
+    face, em = pl.Face(pl.kanit("Kanit-Bold.ttf"), 200, None), w["em"]
+    while em >= 0.085:
+        wide = w["wide"] / em * 200
+        rows = [w["text"]] if w["rows"] == 1 else pl.wrap(w["text"], face, wide)
+        if len(rows) <= w["rows"] and max(face.width(x) for x in rows) <= wide:
+            return em, rows
+        em *= 0.94
+    fail(f"{where}: {w['text']!r} does not fit: fewer letters, or fewer parts")
+
+
+def is_dark(color):
+    return sum(c * k for c, k in zip(color, (0.3, 0.59, 0.11))) < 150
+
+
+def draw_words(w, back, dest):
+    """Words of a chart as a picture without a ground; returns its height in metres."""
+    import prod_layout as pl
+    from PIL import Image, ImageDraw
+
+    em, rows = set_words(w)
+    face = pl.Face(pl.kanit("Kanit-Bold.ttf"), 200, None)
+    behind = {"back": back, "foot": (30, 34, 44)}.get(w["on"]) if isinstance(w["on"], str) else w["on"]  # fmt: skip
+    ink = (255, 255, 255) if is_dark(behind) else (24, 26, 32)
+    wide = round(max(face.width(x) for x in rows)) + 40
+    im = Image.new("RGBA", (wide, 280 * len(rows)), (*ink, 0))
+    d = ImageDraw.Draw(im)
+    for i, x in enumerate(rows):
+        face.draw(d, (wide - face.width(x)) / 2, 280 * i + 205, x, ink)
+    im.save(dest)
+    return em * 1.4 * len(rows)
+
+
 def draw_label(text, color, dest):
     """The words of an area on a round plate, light or dark as its colour asks."""
     import prod_layout as pl
@@ -950,6 +1098,13 @@ def blender(job, name):
             for i, x in enumerate(job["made"]["labels"]):
                 job["label_pictures"].append(str(pathlib.Path(tmp, f"label{i}.png")))
                 draw_label(x["text"], x["color"], job["label_pictures"][-1])
+        if job.get("graph"):
+            words = []
+            for i, x in enumerate(job["graph"]["words"]):
+                picture = str(pathlib.Path(tmp, f"word{i}.png"))
+                high = draw_words(x, job["place"]["color"], picture)
+                words.append({**x, "high": high, "file": picture})
+            job = {**job, "graph": {**job["graph"], "words": words}}
         file = pathlib.Path(tmp, "job.json")
         file.write_text(json.dumps(job), encoding="utf-8")
         r = subprocess.run([*cmd, "--", str(file)], capture_output=True, text=True, timeout=12 * 3600, check=False)  # fmt: skip
@@ -958,9 +1113,22 @@ def blender(job, name):
         fail(f"Blender could not make {name}:\n{tail}")
 
 
+def graph_of(spec, name):
+    s, (w, h) = spec["shots"][name], spec["size"]
+    made = charts.made(s["chart"], s["seconds"], h > w)
+    # the names under a chart are all of one size
+    under = [x for x in made["words"] if x["on"] == "foot"]
+    size = min((set_words(x, f"shots.{name}.chart")[0] for x in under), default=0)
+    for x in under:
+        x["em"] = size
+    return made
+
+
 def order(spec, name, folder, **more):
     p = picture_of(spec, name)
     p["place"].setdefault("color", [0, 0, 0])
+    if p.get("chart"):
+        p["graph"] = graph_of(spec, name)
     if p.get("map"):
         p["made"] = map_of(p["map"], p["place"]["of"])
     return {**p, "frames": frames_of(spec["shots"][name], spec["fps"]), "out": str(folder), **more}  # fmt: skip
@@ -1013,7 +1181,34 @@ def captions(spec, wrap):
             clean = c["text"].replace("\\", "/").replace("{", "(").replace("}", ")")
             text = r"\N".join(x for row in clean.splitlines() for x in wrap(row, big, w * 0.86))  # fmt: skip
             lines.append(f"Dialogue: 0,{stamp(begin[n] + c['at'])},{stamp(begin[n] + c['to'])},Big,{{\\1c&H{b:02X}{g:02X}{r:02X}&{pop}}}{text}")  # fmt: skip
+        if s["number"]:
+            lines += running(s["number"], begin[n], begin[n] + s["seconds"], w, h, big)
     return head + "\n".join(lines) + "\n"
+
+
+def running(n, begin, end, w, h, big):
+    """The lines of a number that runs: high in the picture, what comes after it below in small."""
+    r, g, b = n["color"]
+    plain = str.maketrans({"\\": "/", "{": "(", "}": ")"})
+    steps = charts.count(n["from"], n["to"], n["at"], n["seconds"], n["decimals"], steps=max(4, round(n["seconds"] * 16)))  # fmt: skip
+    longest = max(len(n["before"] + x[3]) for x in steps)
+    # over the head in a tall picture, beside the character in a wide one
+    x, y, wide = (w // 2, round(h * 0.07), 0.86) if h > w else (round(w * 0.2), round(h * 0.2), 0.34)  # fmt: skip
+    size = round(min(big * 2.2, w * wide / (0.43 * longest)))
+    out = []
+    for a, to, _k, text in steps:
+        pop = (
+            r"\t(0,90,\fscx112\fscy112)\t(90,200,\fscx100\fscy100)"
+            if to is None
+            else ""
+        )
+        look = rf"\an8\pos({x},{y})\fs{size}\1c&H{b:02X}{g:02X}{r:02X}&"
+        words = (n["before"] + text).translate(plain)
+        if n["after"]:
+            words += rf"\N{{\fs{round(big * 0.8)}\1c&HFFFFFF&}}" + n["after"].translate(plain)  # fmt: skip
+        until = end if to is None else begin + to
+        out.append(f"Dialogue: 1,{stamp(begin + a)},{stamp(until)},Big,{{{look}{pop}}}{words}")  # fmt: skip
+    return out
 
 
 def thai_wrap(text, size, width):
@@ -1032,6 +1227,9 @@ def make_effects(spec, src, out):
         own = effects.cues(s) if spec["sounds"] == "auto" else []
         if s["friend"] and spec["sounds"] == "auto":
             own = own + effects.cues({**s, "do": s["friend"], "zoom": None})
+        if spec["sounds"] == "auto":
+            own = own + (charts.cues(s["chart"], s["seconds"]) if s["chart"] else [])
+            own = own + (charts.number_cues(s["number"]) if s["number"] else [])
         rows += [(begin[n] + at, play, db) for at, play, db in [*own, *s["sound"]]]
     if not rows:
         return None
@@ -1175,6 +1373,8 @@ def stickman(src, out):
     for n, s in spec["shots"].items():
         if s["sign"]:  # before anything slow
             set_sign(s["sign"], f"shots.{n}.sign")
+        for w in graph_of(spec, n)["words"] if s["chart"] else []:
+            set_words(w, f"shots.{n}.chart")
     hear(spec, src, out)
     if os.environ.get("PREVIEW", "0") == "1":
         preview(spec, out)
