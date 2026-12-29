@@ -216,7 +216,8 @@ its layer PNGs (idle, wave, nod, talk with a voice, dance).
 moves (stand walk run wave cheer shock sit point think talk listen type drink eat give take sleep fall laugh cry dance), moods,
 `hold: phone|money|cup|burger|bag|box|sign`, `fx: exclaim|question|sweat|tears|zzz`, `zoom: <second>`, own sound effects
 (`sound: [{at: 1, play: cash}]`), places (street, room, office, cafe, studio; night, dusk, day), cameras, Thai captions (`say`), a `voice` file a shot (the mouth follows what is said; `lips: loud|off`),
-two who talk to each other (`talk: [{who: me, text: .., voice: ..}, {who: friend, text: ..}]`: time, mouths, camera and captions follow; `friend:` how the second one looks or what it does), `music: {make: ..}` or a pushed song. Run `PREVIEW=1` and look at
+two who talk to each other (`talk: [{who: me, text: .., voice: ..}, {who: friend, text: ..}]`: time, mouths, camera and captions follow; `friend:` how the second one looks or what it does),
+a crowd (`crowd: 40`, or `{count: 100, as: street|queue|around|grid, groups: [{count: 22, at: 1, color: "#ff8a1f"}]}`; `camera: crowd` sees it from above), `music: {make: ..}` or a pushed song. Run `PREVIEW=1` and look at
 `preview.jpg` first; the full render takes about 7 s a frame. Only shots whose picture changed are made again. The format is in the README of `operations/production`.
 `prod ai photostory <project> [PREVIEW=1]` makes a finished documentary or mystery clip from one pushed `photostory.yaml`
 (GPU, free): `style: documentary|mystery`, and for each shot `picture:` (words, drawn by SDXL) or `file:` (a pushed photo), `move`,

@@ -15,6 +15,7 @@ from mathutils import Vector as V
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import prod_stickman_clothes as clothes  # noqa: E402
+import prod_stickman_crowd as people  # noqa: E402
 import prod_stickman_moves as moves  # noqa: E402
 import prod_stickman_stage as stage  # noqa: E402
 from prod_stickman_stage import (  # noqa: E402
@@ -22,7 +23,7 @@ from prod_stickman_stage import (  # noqa: E402
 )  # fmt: skip
 
 ROOM = {"sleep": 0.75, "fall": 0.55, "type": 0.35, "sign": 0.5}
-FACING = {"side": 0.0, "front": -1.05, "close": -1.15, "wide": -1.15}
+FACING = {"side": 0.0, "front": -1.05, "close": -1.15, "wide": -1.15, "crowd": -1.3}
 
 
 # ---------- the character ----------
@@ -39,7 +40,7 @@ def ik(a, t, l1, l2, bend):
 
 
 class Stickman:
-    def __init__(self, look, acts, picture=None):
+    def __init__(self, look, acts, picture=None, lit=True):
         skin = material("skin", linear(look["skin"]), 0.45)
         ink = material("ink", (0.01, 0.01, 0.012), 0.3)
         scarf = look.get("scarf") or [0, 0, 0]
@@ -74,7 +75,11 @@ class Stickman:
         self.things = {k: stage.sign(picture) if k == "sign" else stage.THINGS[k]() for k in sorted(kinds)}  # fmt: skip
         seats = {moves.SEATS[a["move"]] for a in acts if a["move"] in moves.SEATS}
         self.seats = {k: stage.SEATS[k]() for k in sorted(seats)}
-        self.glow = lamp("phone_light", "POINT", 0, 0.1, (0.55, 0.8, 1))
+        self.glow = (
+            lamp("phone_light", "POINT", 0, 0.1, (0.55, 0.8, 1))
+            if lit
+            else empty("no_light")
+        )
         self.moving = [*self.rods.values(), *self.joints.values(), *self.hands, *self.feet, self.head, *self.eyes,
                        *self.brows, self.mouth, self.scarf, self.tail, self.glow]  # fmt: skip
         if self.clothes:
@@ -144,7 +149,8 @@ class Stickman:
             thing.show(on, *stage.carried(kind, right, left, f, p["tip"], yaw))
         for kind, seat in self.seats.items():
             seat.show(p["seat"] == kind, base, (0, 0, yaw), p["grown"])
-        self.glow.data.energy = 7 if p["hold"] == "phone" else 0
+        if self.glow.data:
+            self.glow.data.energy = 7 if p["hold"] == "phone" else 0
         self.glow.location = right - f * 0.08 + UP * 0.14
 
     def key(self, frame):
@@ -154,7 +160,8 @@ class Stickman:
             o.keyframe_insert("scale", frame=frame)
         for thing in (*self.things.values(), *self.seats.values()):
             thing.key(frame)
-        self.glow.data.keyframe_insert("energy", frame=frame)
+        if self.glow.data:
+            self.glow.data.keyframe_insert("energy", frame=frame)
 
 
 # ---------- camera, light, render ----------
@@ -259,6 +266,87 @@ def cast(job):
             "friend": Actor(job["friend"], friend, picture, (far, 0), math.pi, 0.75, -1)}  # fmt: skip
 
 
+class Crowd:
+    """Bodies that are moved but not seen, and people who are copies of them (collection instances)."""
+
+    def __init__(self, crowd, middle, frames, fps):
+        self.fps, self.men = fps, []
+        home, groups = bpy.context.scene.collection, []
+        for i, b in enumerate(crowd["bodies"]):
+            before = set(bpy.data.objects)
+            man = Stickman(b["look"], b["do"], lit=False)
+            mine = bpy.data.collections.new(f"body_{i:02d}")
+            for o in set(bpy.data.objects) - before:
+                home.objects.unlink(o)
+                mine.objects.link(o)
+            if b["paint"]:
+                paint(
+                    {s.material for o in mine.objects for s in o.material_slots},
+                    *b["paint"],
+                    fps,
+                )
+            self.men.append((man, b))
+            groups.append(mine)
+        for i, (body, x, y, z, yaw, size, speed) in enumerate(crowd["people"]):
+            o = empty(f"person_{i:03d}")
+            o.instance_type, o.instance_collection = "COLLECTION", groups[body]
+            o.empty_display_size = 0.2
+            o.rotation_euler.z, o.scale = yaw, (size,) * 3
+            for frame in (1, frames) if speed else (1,):
+                o.location = (middle + x + speed * (frame - 1) / fps, y, z)
+                if speed:
+                    o.keyframe_insert("location", frame=frame)
+            if speed:
+                for c in curves(o):
+                    for k in c.keyframe_points:
+                        k.interpolation = "LINEAR"
+
+    def key(self, i):
+        for man, b in self.men:
+            man.put(moves.pose(b["do"], b["phase"] + i / self.fps), 0, 0, 0)
+            man.key(i + 1)
+
+
+def curves(thing):
+    """The keys of one thing (Blender 4.4 and later keep them in layers)."""
+    a = thing.animation_data.action
+    if hasattr(a, "fcurves"):
+        return list(a.fcurves)
+    return [
+        c
+        for layer in a.layers
+        for s in layer.strips
+        for bag in s.channelbags
+        for c in bag.fcurves
+    ]
+
+
+def paint(materials, at, col, fps):
+    """Turns all of a body, but not its eyes and mouth, into one colour in a third of a second."""
+    for m in materials:
+        if m is None or m.name.startswith("ink"):
+            continue
+        slot = m.node_tree.nodes["Principled BSDF"].inputs["Base Color"]
+        if at > 0:
+            slot.keyframe_insert("default_value", frame=1 + at * fps)
+        slot.default_value = (*linear(col), 1)
+        slot.keyframe_insert(
+            "default_value", frame=1 + (at + 0.3 if at > 0 else 0) * fps
+        )
+
+
+def overview(crowd, shot, goes, size):
+    """The camera that sees all of a crowd, or the middle of a street of people, and the character
+    from where it starts to where it ends (goes: metres)."""
+    room = 2.4 if shot.get("friend") else 1.0  # also for who lies down
+    spots = [(shot["at"] + x, y) for _b, x, y, *_ in crowd["people"]]
+    if crowd["as"] == "street":  # they come and go: the middle of every lane
+        spots = [(shot["at"] + side * 3.2, y) for _x, y in spots for side in (-1, 1)]
+    spots += [(shot["at"] + side * (goes / 2 + room), people.LEAD) for side in (-1, 1)]
+    points = [(x, y, z) for x, y in spots for z in (0.0, 1.75)]
+    return people.seen_from(points, size, 0.42 if crowd["as"] == "street" else 0.62)
+
+
 def main(job):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene
@@ -282,10 +370,25 @@ def main(job):
     back.inputs[1].default_value = strength
     if place["kind"] == "studio":
         back.inputs[0].default_value = (0.5, 0.5, 0.5, 1)
+    crowd = job.get("crowd")
+    if crowd and crowd["as"] == "grid":
+        place = {**place, "deep": True}
     stage.PLACES[place["kind"]](place, random.Random(place["seed"]))
+    if (
+        crowd and shot["camera"] == "crowd" and place["kind"] != "studio"
+    ):  # the ground in front too
+        cube(
+            (0, -23, -0.06),
+            (90, 40, 0.1),
+            material("ground", (0.045, 0.047, 0.06), 0.5),
+        )
     if place["time"] == "day":
         sun = lamp("sun", "SUN", 2.0 if place["kind"] == "street" else 0.6, 0.05, warm)
         sun.rotation_euler = (0.75, 0.25, 0.5)
+    if place.get("deep"):  # the same light on the first row and the last
+        aim(
+            lamp("over_all", "SUN", 2.6, 0.35, (1, 0.97, 0.92)), (-6, -9, 14), (0, 4, 0)
+        )
     dim = 0.55 if place["time"] == "day" else 1.0
     key = lamp("key", "AREA", 260 * dim, 2.2, warm)
     rim = lamp("rim", "AREA", 300 * dim, 1.6, cool)
@@ -303,11 +406,18 @@ def main(job):
     tall = job["size"][1] > job["size"][0]
     cuts = shot.get("cuts") or [[0, "me"]]
     hip, half, on = None, None, None
+    goes = moves.travelled(shot["do"], frames / fps)
+    above = (
+        overview(crowd, shot, goes, job["size"]) if shot["camera"] == "crowd" else None
+    )
+    crowded = Crowd(crowd, shot["at"], frames, fps) if crowd else None
     for i in range(frames):
         t = i / fps
         for one in who.values():
             one.move(t, middle)
             one.man.key(i + 1)
+        if crowded:
+            crowded.key(i)
         cut = next(c for c in reversed(cuts) if c[0] <= t + 1e-9)
         shown = list(who.values()) if cut[1] == "both" else [who[cut[1]]]
         cx, cy, low = (sum(o.seen[k] for o in shown) / len(shown) for k in range(3))
@@ -316,10 +426,15 @@ def main(job):
         hip = low if slow == 1 else hip + (low - hip) * slow
         half = wide if slow == 1 else half + (wide - half) * slow
         on, kind = cut, shot["camera"]
-        if "friend" in who:
+        if "friend" in who and (kind != "crowd" or cut[1] != "both"):
             kind = "close" if cut[1] != "both" else "wide" if kind == "wide" else "two"
-        at, to, lens, stop = view(kind, cx, cy, hip, t - cut[0], tall, half)
-        if cut[1] == "friend" and who["friend"].flip < 0:
+        if kind == "crowd":
+            at, to = above
+            near = 1.06 - 0.06 * moves.ease(t * fps / frames)
+            at, lens, stop = [b + (a - b) * near for a, b in zip(at, to)], 35, 16
+        else:
+            at, to, lens, stop = view(kind, cx, cy, hip, t - cut[0], tall, half)
+        if kind != "crowd" and cut[1] == "friend" and who["friend"].flip < 0:
             # who looks left is seen from the other side
             at = (2 * cx - at[0], *at[1:])
         if (

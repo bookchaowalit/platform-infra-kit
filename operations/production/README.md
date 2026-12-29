@@ -1282,6 +1282,25 @@ shots:
   A line can have its own `at`, `seconds`, `do`, `mood`, `hold`, `fx`, `color` and `camera` (me, friend or both).
   `camera: talk` (by itself) shows both, then each who speaks; `close` always who speaks; the others both. Who says
   what and when is in `wsl/prod_stickman_talk.py`.
+- A crowd around the characters: `crowd: 40` on a shot, or
+
+  ```yaml
+  shots:
+    s01: {seconds: 3, do: walk, camera: wide, crowd: 45}                       # they walk past, both ways
+    s02: {seconds: 3, do: wave, camera: crowd, crowd: {count: 80, as: street}} # seen from above
+    s03: {seconds: 3, camera: side, crowd: {count: 14, as: queue}}             # the character waits in the line
+    s04: {seconds: 3, do: dance, camera: wide, crowd: {count: 20, as: around, do: [cheer, laugh]}}
+    s05:                                                                       # a share of 100 people
+      seconds: 3
+      place: {kind: studio, color: "#2a6f97"}
+      camera: crowd
+      crowd: {count: 100, as: grid, rest: "#9aa3ad", groups: [{count: 22, at: 1, color: "#ff8a1f", do: wave}]}
+  ```
+
+  `do` (a move or a list), `mood`, `hold`, `outfit` (a name or a list; mixed by itself), `columns` (10) and `seed`.
+  A group turns into its colour at that second, the others into `rest`. At most 300 in a grid, 24 in a queue; when
+  there is no room for all, it says for how many there is. They do not speak. They are copies of at most about 24 moving
+  bodies (`wsl/prod_stickman_crowd.py`), so 100 people cost little more than 30.
 - Clothes, for `character` and `friend`; on a shot, `outfit:` changes them for that shot:
 
   ```yaml
