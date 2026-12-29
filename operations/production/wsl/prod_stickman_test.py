@@ -473,6 +473,70 @@ shots:
         self.assertIn("2 kept", (job / "v002/stickman.txt").read_text())
 
 
+class ClothesTest(Story):
+    """What the two wear: outfits, single pieces, another color, other clothes in a shot."""
+
+    def look(self, text):
+        return self.read(f"character: {{{text}}}\nshots: {{s01: {{seconds: 2}}}}")[
+            "character"
+        ]
+
+    def test_every_outfit_can_be_read(self):
+        for name in sm.wardrobe.OUTFITS:
+            look = self.look(f"outfit: {name}")
+            self.assertIn("top", look["clothes"], name)
+            self.assertIsNone(look["scarf"], name)
+
+    def test_a_piece_goes_before_the_outfit(self):
+        c = self.look(
+            "outfit: office, top: {kind: polo, color: '#102030'}, extra: none"
+        )["clothes"]
+        self.assertEqual("polo", c["top"]["kind"])
+        self.assertEqual("trousers", c["bottom"]["kind"])
+        self.assertNotIn("extra", c)
+
+    def test_one_without_clothes_is_as_before(self):
+        self.assertEqual({"skin", "scarf"}, set(self.look("pitch: 2")))
+        self.assertEqual("cap", self.look("wear: cap")["wear"])
+
+    def test_the_scarf_goes_when_there_is_a_top(self):
+        self.assertIsNotNone(self.look("hair: short")["scarf"])
+        self.assertIsNone(self.look("top: polo")["scarf"])
+        self.assertIsNotNone(self.look("top: polo, scarf: '#ff0000'")["scarf"])
+        look = self.look(
+            "wear: cap, scarf: none"
+        )  # not the color of a scarf that is not there
+        self.assertIsNone(look["scarf"])
+        self.assertEqual("cap", look["clothes"]["wear"][0]["kind"])
+
+    def test_a_shot_changes_the_clothes_and_keeps_the_hair(self):
+        spec = self.read(
+            "character: {hair: bun, outfit: office}\nfriend: {outfit: chef}\n"
+            "shots: {s01: {seconds: 2}, s02: {seconds: 2, outfit: pajamas, friend: {outfit: {top: polo}}}}"
+        )
+        self.assertEqual({}, spec["shots"]["s01"]["looks"])
+        looks = spec["shots"]["s02"]["looks"]
+        self.assertEqual("bun", looks["character"]["clothes"]["hair"]["kind"])
+        self.assertEqual("slippers", looks["character"]["clothes"]["shoes"]["kind"])
+        self.assertEqual(["top"], list(looks["friend"]["clothes"]))
+
+    def test_mistakes_are_named(self):
+        for text, words in (
+            ("outfit: pirate", "outfit"),
+            ("top: skirt", "top"),
+            ("shoes: {kind: boots, colour: red}", "shoes"),
+            ("top: {kind: polo, color: nope}", "polo"),
+            ("wear: [cap, crown]", "on top of the head"),
+            ("extra: [tie, tie]", "twice"),
+            ("outfit: [office]", "outfit"),
+            ("top: {kind: [polo]}", "top"),
+        ):
+            with self.subTest(text):
+                self.fails(
+                    f"character: {{{text}}}\nshots: {{s01: {{seconds: 2}}}}", words
+                )
+
+
 class TalkTest(Story):
     """Two characters: who says what and when, who listens, whom the camera shows."""
 
@@ -533,7 +597,7 @@ shots:
         self.fails("shots: {s01: {seconds: 2, do: walk, friend: stand}}", "together")
         self.fails("shots: {s01: {seconds: 2, do: type, friend: sleep}}", "only one")
         self.fails("shots: {s01: {seconds: 2, camera: talk}}", "needs talk")
-        self.fails("friend: {wear: crown}\nshots: {s01: {seconds: 2}}", "wear")
+        self.fails("friend: {wear: hat}\nshots: {s01: {seconds: 2}}", "wear")
 
     def test_the_camera_can_be_told_whom_to_show(self):
         rows = "{who: me, text: a}, {who: friend, text: b, camera: me}, {who: friend, text: c, camera: both}"

@@ -1268,7 +1268,7 @@ shots:
   the cuts of the camera and the captions (a colour for each) follow from it:
 
   ```yaml
-  friend: {skin: "#ffd98a", scarf: "#2f7de1", wear: cap}   # wear: none cap bow glasses, for character too
+  friend: {skin: "#ffd98a", scarf: "#2f7de1", wear: cap}   # or clothes: outfit: office, hair: short (below)
   shots:
     s01:
       talk:
@@ -1282,6 +1282,29 @@ shots:
   A line can have its own `at`, `seconds`, `do`, `mood`, `hold`, `fx`, `color` and `camera` (me, friend or both).
   `camera: talk` (by itself) shows both, then each who speaks; `close` always who speaks; the others both. Who says
   what and when is in `wsl/prod_stickman_talk.py`.
+- Clothes, for `character` and `friend`; on a shot, `outfit:` changes them for that shot:
+
+  ```yaml
+  character: {hair: short, outfit: office}
+  friend: {hair: ponytail, top: {kind: hoodie, color: "#e23b3b"}, bottom: jeans, shoes: sneakers, wear: glasses}
+  shots:
+    s01: {seconds: 2}
+    s02: {seconds: 2, outfit: pajamas, friend: {outfit: {top: polo, bottom: shorts}}}   # skin stays, hair too unless named
+  ```
+
+  | Part | Names |
+  |---|---|
+  | `outfit` | casual hoodie office suit student schoolgirl doctor chef rider pajamas sport party |
+  | `top` | tshirt shirt polo hoodie suit coat vest dress |
+  | `bottom` | trousers jeans shorts skirt |
+  | `shoes` | sneakers leather boots slippers |
+  | `hair` | short long bob ponytail bun spiky curly |
+  | `wear` (one or a list) | cap beanie helmet chef crown bow (one of these), glasses sunglasses headphones mustache blush |
+  | `extra` (one or a list) | tie bowtie backpack apron belt |
+
+  A piece given beside an outfit takes the place of the outfit's own; `none` takes it away. Who has a top wears no
+  scarf unless `scarf:` has a colour. The names and usual colours are in `wsl/prod_stickman_looks.py`, the shapes
+  in `wsl/prod_stickman_clothes.py`.
 - How the body moves is in `wsl/prod_stickman_moves.py` (plain
   numbers, tested without Blender): add a move there; places, furniture and things to hold are in
   `wsl/prod_stickman_stage.py`. Tests: `prod_stickman_test.py`.

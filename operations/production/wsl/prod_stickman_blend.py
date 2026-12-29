@@ -14,6 +14,7 @@ import bpy
 from mathutils import Vector as V
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import prod_stickman_clothes as clothes  # noqa: E402
 import prod_stickman_moves as moves  # noqa: E402
 import prod_stickman_stage as stage  # noqa: E402
 from prod_stickman_stage import (  # noqa: E402
@@ -41,7 +42,8 @@ class Stickman:
     def __init__(self, look, acts, picture=None):
         skin = material("skin", linear(look["skin"]), 0.45)
         ink = material("ink", (0.01, 0.01, 0.012), 0.3)
-        cloth = material("scarf", linear(look["scarf"]), 0.8)
+        scarf = look.get("scarf") or [0, 0, 0]
+        cloth = material("scarf", linear(scarf), 0.8)
         r = 0.052
         self.rods = {n: rod(r, skin, n) for n in ("torso", "neck", "upper_arm_l", "upper_arm_r", "forearm_l", "forearm_r", "thigh_l", "thigh_r", "shin_l", "shin_r")}  # fmt: skip
         self.joints = {n: ball(r * 1.02, skin, name=n) for n in ("hip", "chest", "elbow_l", "elbow_r", "knee_l", "knee_r", "ankle_l", "ankle_r")}  # fmt: skip
@@ -54,13 +56,20 @@ class Stickman:
         self.mouth = ball(0.05, ink, name="mouth")
         for o in (self.skull, *self.eyes, *self.brows, self.mouth):
             o.parent = self.head
-        stage.worn(look.get("wear"), linear(look["scarf"]), self.head)
+        stage.worn(look.get("wear"), linear(scarf), self.head)
         bpy.ops.mesh.primitive_torus_add(major_radius=0.1, minor_radius=0.05)
         self.scarf = bpy.context.object
         self.scarf.name = "scarf"
         self.scarf.data.materials.append(cloth)
         bpy.ops.object.shade_smooth()
         self.tail = cube((0, 0, 0), (0.035, 0.11, 0.4), cloth, 0.015, "scarf_tail")
+        self.scarf.hide_render = self.tail.hide_render = not look.get("scarf")
+        self.clothes = (
+            clothes.Clothes(look["clothes"], self.head) if look.get("clothes") else None
+        )
+        if self.clothes and not self.clothes.bare_feet:
+            for o in self.feet:
+                o.hide_render = True
         kinds = {a["hold"] for a in acts} - {"none"}
         self.things = {k: stage.sign(picture) if k == "sign" else stage.THINGS[k]() for k in sorted(kinds)}  # fmt: skip
         seats = {moves.SEATS[a["move"]] for a in acts if a["move"] in moves.SEATS}
@@ -68,6 +77,8 @@ class Stickman:
         self.glow = lamp("phone_light", "POINT", 0, 0.1, (0.55, 0.8, 1))
         self.moving = [*self.rods.values(), *self.joints.values(), *self.hands, *self.feet, self.head, *self.eyes,
                        *self.brows, self.mouth, self.scarf, self.tail, self.glow]  # fmt: skip
+        if self.clothes:
+            self.moving += self.clothes.moving
 
     def put(self, p, x, y, yaw, flip=1):
         """flip -1: the mirror image, so that the right hand is on the camera's side for who looks left."""
@@ -85,7 +96,7 @@ class Stickman:
         between(self.rods["torso"], h, c)
         between(self.rods["neck"], c, n)
         self.joints["hip"].location, self.joints["chest"].location = h, c
-        e = p["elbow"]
+        e, bones = p["elbow"], {"torso": (h, c)}
         for i, (side, lr) in enumerate(((1, "l"), (-1, "r"))):
             hip = h + s * side * 0.05
             leg = world(p["feet"][i]) - hip
@@ -93,6 +104,7 @@ class Stickman:
             knee, ankle = ik(hip, hip + leg, 0.43, 0.43, UP * leg.dot(f) - f * leg.z)
             between(self.rods[f"thigh_{lr}"], hip, knee)
             between(self.rods[f"shin_{lr}"], knee, ankle)
+            bones[f"thigh_{lr}"], bones[f"shin_{lr}"] = (hip, knee), (knee, ankle)
             self.joints[f"knee_{lr}"].location = knee
             self.joints[f"ankle_{lr}"].location = ankle
             self.feet[i].location = ankle + f * 0.05
@@ -102,6 +114,10 @@ class Stickman:
             elbow, hand = ik(shoulder, world(p["hands"][i]), 0.31, 0.31, -f * (1 - e) - UP * (0.4 + e) + s * side * (0.5 - 0.2 * e))  # fmt: skip
             between(self.rods[f"upper_arm_{lr}"], shoulder, elbow)
             between(self.rods[f"forearm_{lr}"], elbow, hand)
+            bones[f"upper_arm_{lr}"], bones[f"forearm_{lr}"] = (
+                (shoulder, elbow),
+                (elbow, hand),
+            )
             self.joints[f"elbow_{lr}"].location = elbow
             self.hands[i].location = hand
         self.head.location = n + spine * 0.24
@@ -119,6 +135,9 @@ class Stickman:
         self.scarf.rotation_euler = (0, p["lean"], yaw)
         self.tail.location = c - f * 0.12 + s * 0.05 - UP * 0.12
         self.tail.rotation_euler = (0, 0.35 + p["flap"], yaw)
+        if self.clothes:
+            feet = {lr: o.location for lr, o in zip("lr", self.feet)}
+            self.clothes.put(bones, feet, spine, f, p["stretch"], yaw)
         left, right = self.hands[0].location, self.hands[1].location
         for kind, thing in self.things.items():
             on = p["hold"] == kind
