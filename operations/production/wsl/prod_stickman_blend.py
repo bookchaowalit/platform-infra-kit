@@ -338,10 +338,11 @@ def paint(materials, at, col, fps):
 def overview(crowd, shot, goes, size):
     """The camera that sees all of a crowd, or the middle of a street of people, and the character
     from where it starts to where it ends (goes: metres)."""
+    room = 2.4 if shot.get("friend") else 1.0  # also for who lies down
     spots = [(shot["at"] + x, y) for _b, x, y, *_ in crowd["people"]]
     if crowd["as"] == "street":  # they come and go: the middle of every lane
         spots = [(shot["at"] + side * 3.2, y) for _x, y in spots for side in (-1, 1)]
-    spots += [(shot["at"] + side * (goes / 2 + 0.4), people.LEAD) for side in (-1, 1)]
+    spots += [(shot["at"] + side * (goes / 2 + room), people.LEAD) for side in (-1, 1)]
     points = [(x, y, z) for x, y in spots for z in (0.0, 1.75)]
     return people.seen_from(points, size, 0.42 if crowd["as"] == "street" else 0.62)
 

@@ -735,8 +735,29 @@ class CrowdTest(unittest.TestCase):
         c = self.crowd("{count: 5, as: around}")
         self.assertEqual({b["do"][0]["hold"] for b in c["bodies"]}, {"none"})
 
+    def test_groups_keep_the_moves_and_begin_in_the_shot(self):
+        c = self.crowd(
+            "{count: 2, as: around, do: [stand, wave], groups: [{count: 1}, {count: 1}]}"
+        )
+        self.assertEqual({b["do"][0]["move"] for b in c["bodies"]}, {"stand", "wave"})
+        c = self.crowd(
+            "{count: 9, as: around, groups: [{count: 9, at: 2.85, do: wave}]}"
+        )
+        for b in c["bodies"]:
+            self.assertAlmostEqual(b["do"][1]["at"] - b["phase"], 2.85, 2)
+        rows = ", ".join(["{count: 3}"] * 8)
+        c = self.crowd(f"{{count: 300, as: grid, groups: [{rows}]}}", self.STUDIO)
+        self.assertLessEqual(len(c["bodies"]), 40)
+
+    def test_nobody_walks_in_front_of_a_face(self):
+        for camera, front in (("both", True), ("me", False)):
+            c = self.crowd(
+                40, f"camera: crowd, talk: [{{who: me, text: a, camera: {camera}}}], "
+            )
+            self.assertEqual(any(p[2] < people.LEAD - 0.5 for p in c["people"]), front)
+
     def test_what_a_crowd_cannot_do_is_refused(self):
-        for bad in ("0", "301", "{as: queue}", "{count: 25, as: queue}", "{count: 9, as: grid}", "{count: 9, do: sleep}", "{count: 9, do: [walk, run]}",
+        for bad in ("0", "301", "{as: queue}", "{count: 25, as: queue}", "{count: 9, as: grid}", "{count: 9, do: sleep}", "{count: 9, do: [walk, run]}", "{count: 9, do: stand}",
                     "{count: 9, as: around, do: walk}", "{count: 9, as: around, do: []}", "{count: 9, hold: sign}", "{count: 9, outfit: pirate}",
                     "{count: 9, groups: [{count: 10}]}", "{count: 9, groups: [{count: 2, do: wave}]}", '{count: 9, rest: "#999999"}',
                     "{count: 9, as: around, hold: box, do: eat}"):  # fmt: skip

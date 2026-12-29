@@ -359,7 +359,7 @@ def read_group(v, where, seconds):
     }  # fmt: skip
 
 
-def read_crowd(v, where, seconds, place, camera, two):
+def read_crowd(v, where, seconds, place, high, two):
     """{bodies, people, high} of all who are in the shot besides the characters."""
     v = ps.table({"count": v} if isinstance(v, int) else v, where, KEYS["crowd"])
     kind = one_of(v.get("as", "street"), f"{where}.as", people.KINDS)
@@ -369,8 +369,10 @@ def read_crowd(v, where, seconds, place, camera, two):
     do = do if isinstance(do, list) else [do]
     for m in do or [None]:
         one_of(m, f"{where}.do", people.MAY)
-    if kind == "street" and len({moves.SPEED.get(m) for m in do}) > 1:
-        fail(f"{where}.do: people in a street all walk or all run")
+    if kind == "street" and (len(set(do)) > 1 or do[0] not in moves.SPEED):
+        fail(
+            f"{where}.do: people in a street all walk or all run: who stands is as: around, queue or grid"
+        )
     if kind != "street" and any(m in moves.SPEED for m in do):
         fail(f"{where}.do: only as: street walks or runs")
     outfit = v.get("outfit", [k for k, n in people.USUAL.items() for _ in range(n)])
@@ -405,7 +407,7 @@ def read_crowd(v, where, seconds, place, camera, two):
         "columns": int(ps.number(v.get("columns", 10), f"{where}.columns", 1, 30)),
         "seed": int(ps.number(v.get("seed", 5), f"{where}.seed", 0, 1e6)),
         "rest": None if rest is None else ps.colour(rest, f"{where}.rest"),
-        "high": camera == "crowd",
+        "high": high,
     }  # fmt: skip
     most = people.room_for(crowd, place["kind"], seconds, two)
     if crowd["count"] > most:
@@ -462,7 +464,11 @@ def read_shot(v, where, src, place):
         )
     crowd = None
     if "crowd" in v:
-        crowd = read_crowd(v["crowd"], f"{where}.crowd", seconds, where_at, camera, bool(friend))  # fmt: skip
+        # nobody walks in front of a face that the camera goes to
+        high = camera == "crowd" and all(
+            x.get("camera", "both") == "both" for x in lines
+        )
+        crowd = read_crowd(v["crowd"], f"{where}.crowd", seconds, where_at, high, bool(friend))  # fmt: skip
         if crowd["as"] in ("queue", "around") and moves.travelled(acts, seconds):
             fail(
                 f"{where}: the character would walk through the others: only as: street or grid leaves it room"

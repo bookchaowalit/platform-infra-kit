@@ -69,8 +69,8 @@ def held(crowd, move):
 
 def shares(sizes, most):
     """How many bodies each group gets of most: by its size, never more than it has people."""
-    total = sum(sizes)
-    return [min(n, max(1, min(3, n), round(most * n / total))) for n in sizes]
+    total, least = sum(sizes), 3 if len(sizes) < 5 else 2
+    return [min(n, max(1, min(least, n), round(most * n / total))) for n in sizes]
 
 
 def ground(place, y):
@@ -167,15 +167,20 @@ def made(crowd, place, seconds, two):
         elif crowd["rest"]:
             paint = [first, crowd["rest"]]
         ids = []
-        for i in range(n):
+        for _ in range(n):
             phase = round(rnd.uniform(0.6, 3.6), 3)
             act, move = (
                 {"mood": crowd["mood"], "fx": "none"},
-                crowd["do"][i % len(crowd["do"])],
+                crowd["do"][len(bodies) % len(crowd["do"])],
             )
             do = [{**act, "at": 0, "move": move, "hold": held(crowd, move)}]
             if mine and mine["do"]:
-                at = round(phase + mine["at"] + rnd.uniform(0, 0.25), 3)
+                at = round(
+                    phase
+                    + mine["at"]
+                    + rnd.uniform(0, max(0, min(0.25, seconds - mine["at"] - 0.3))),
+                    3,
+                )
                 do.append(
                     {
                         **act,
