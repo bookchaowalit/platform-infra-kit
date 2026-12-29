@@ -67,7 +67,10 @@ class Clothes:
         self.tubes, self.knots, self.hems, self.flap = [], [], [], None
         for k in ("bottom", "top", "shoes"):
             if k in look:
-                getattr(self, k)(look[k]["kind"], linear(look[k]["color"]))
+                more = (
+                    {"under": look.get("bottom", {}).get("kind")} if k == "top" else {}
+                )
+                getattr(self, k)(look[k]["kind"], linear(look[k]["color"]), **more)
         for x in look.get("extra", []):
             self.add_on(x["kind"], linear(x["color"]), look.get("top", {}).get("kind"))
         if "hair" in look:
@@ -123,7 +126,7 @@ class Clothes:
             self.knot("elbow", 0.068 + wide, m)
             self.around("forearm", 0.068 + wide, 0.072 + wide, m, 0, 0.8)
 
-    def top(self, kind, col):
+    def top(self, kind, col, under=None):
         m = material(kind, col, 0.85)
         dark, white = (
             material(f"{kind}_dark", darker(col), 0.8),
@@ -186,7 +189,10 @@ class Clothes:
                 )
             )
         if kind == "coat":
-            self.skirt(m, 0.115, 0.15, 0.3)
+            if under == "skirt":  # a short one, that ends over the skirt
+                self.skirt(m, 0.118, 0.17, 0.15)
+            else:
+                self.skirt(m, 0.115, 0.15, 0.3)
         if kind == "hoodie":
             self.on(
                 ring(0.102, 0.03, dark, (0, 0, -0.035), (0, 0, 0), (0.95, 1.06, 1.0))
@@ -386,10 +392,11 @@ class Clothes:
         # along the thighs, so that it lies on the lap of who sits; wide enough for a stride
         knees = [bones[f"thigh_{lr}"][1] for lr in "lr"]
         down = ((knees[0] + knees[1]) / 2 - hips).normalized()
+        apart = (knees[0] - knees[1]).length / 2
+        longest = max((long for _hem, long in self.hems), default=0)
+        wide = max(1.0, (0.09 + apart * longest / 0.43) / 0.17)
         for hem, long in self.hems:
             between(hem, hips + down * long, hips - down * 0.01)
-            apart = (knees[0] - knees[1]).length / 2
-            wide = max(1.0, (0.09 + apart * long / 0.43) / 0.17)
             hem.scale = (wide, wide, hem.scale[2])
         if self.flap:  # over the thigh that is in front
             lead = max(
