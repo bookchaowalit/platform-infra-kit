@@ -181,6 +181,15 @@ def talk(t):
                 mouth=[1.0, 0.7 + 1.6 * abs(math.sin(t * 9) * math.cos(t * 3.7))])  # fmt: skip
 
 
+def listen(t):
+    """Stands, looks at who talks and nods now and then."""
+    n = bump(((t - 0.6) % 2.1) / 0.45)
+    p = stand(t)
+    p["nod"] += 0.17 * n
+    p["tilt"] = 0.05 * ease(t / 0.4) + 0.02 * math.sin(t * 1.1)
+    return p
+
+
 def type_(t):
     k = ease(t / 0.3)
     tap = [0.03 * max(0.0, math.sin(t * 17 + a)) for a in (0.0, 2.1)]
@@ -304,7 +313,7 @@ def spoken(mouth, lips):
 
 MOVES = {
     f.__name__: f
-    for f in (stand, walk, run, wave, cheer, shock, sit, point, think, talk)
+    for f in (stand, walk, run, wave, cheer, shock, sit, point, think, talk, listen)
 }
 MOVES |= {"type": type_, "drink": drink, "eat": eat, "give": give, "take": take, "sleep": sleep,
           "fall": fall, "laugh": laugh, "cry": cry, "dance": dance}  # fmt: skip
@@ -341,7 +350,7 @@ def one(act, t):
             p["hands"][1] = mix(p["hands"][1], [0.1, -0.27, z + 0.02], r)
         else:
             p["hands"][1] = mix(p["hands"][1], [0.36, -0.24, z + 0.22], r)
-        if held == "phone" and act["move"] in ("stand", "think"):
+        if held == "phone" and act["move"] in ("stand", "listen", "think"):
             p["nod"] += 0.24 * r
     return p
 

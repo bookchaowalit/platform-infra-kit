@@ -17,7 +17,25 @@
         - {at: 1.2, text: "เหลือ 27 บาท?!", color: "#ffd030"}
     s03: {seconds: 3, do: sit, mood: sad, say: "เพิ่งวันที่ 3 เอง..."}
 
-do       stand walk run wave cheer shock sit point think talk type drink eat give take sleep fall laugh
+Two who talk to each other: say who speaks, the rest follows by itself (the time, the mouths, who
+listens, whom the camera shows, the captions):
+
+  friend: {skin: "#ffd98a", scarf: "#2f7de1", wear: cap}       # how the second one looks
+  shots:
+    s04:
+      talk:
+        - {who: me, voice: a1.wav, text: "ยืมเงินหน่อยสิ", mood: happy}
+        - {who: friend, voice: b1.wav, text: "อีกแล้วเหรอ", mood: angry, do: point}
+        - {who: me, text: "ครั้งสุดท้ายแล้ว", mood: sad}      # no voice: the mouth moves by itself
+
+talk     the lines in order: who (me or friend) and text, voice or both; mood, do, hold and fx of who
+         speaks; at and seconds to set the time by hand; camera: me, friend or both for that line
+friend   on a shot: what the second one does, a move or {do, mood, hold, fx} as for the first. Both are
+         in a shot that has friend or talk; do: walk for both makes them walk side by side
+wear     none cap bow glasses, for character and friend
+pitch    how much higher (or lower: -) the voice of character or friend is made, in semitones: with
+         friend: {pitch: 5} one person can speak both
+do       stand walk run wave cheer shock sit point think talk listen type drink eat give take sleep fall laugh
          cry dance (type brings a desk with a laptop, sleep a bed)
 mood     calm happy sad angry worried shocked sleepy (left out: what fits the move)
 hold     phone money cup burger bag box sign (sign: "..." on the shot has its words). drink, eat, give and
@@ -27,7 +45,8 @@ zoom     the second at which the camera jumps in on the face, for the joke
 sound    more effects on the shot: [{at: 1.2, play: cash}]. play: step thud whoosh pop ding keys sip bite
          boing cash sad tada, or a pushed file; level: dB. The moves have their own sounds: sounds: off
          on the story leaves those out
-camera   side front close wide (who walks is always seen going past)
+camera   side front close wide (who walks is always seen going past); with two: talk (what talk: has by
+         itself: both, then each who speaks), close (always who speaks), the others show both
 voice    a pushed sound file of the shot: it plays over the music, which goes down under it, and
          a shot without seconds is as long as the voice. The mouth follows it
 lips     words (what is said, heard by Whisper), loud (only how loud it is: quicker, and for sounds that
@@ -62,6 +81,7 @@ import time
 import prod_scene as ps
 import prod_stickman_moves as moves
 import prod_stickman_sounds as effects
+import prod_stickman_talk as talk
 from prod_3d import BLENDER, HERE, env_num, fail
 
 MUSIC = 2  # the same for the music, which does not change with the pictures
@@ -71,7 +91,9 @@ SOUNDS = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg"}
 LIPS, LANGUAGES = ("words", "loud", "off"), ("th", "en", "ja")
 PLACES, TIMES = ("street", "room", "office", "cafe", "studio"), ("night", "dusk", "day")
 SIGN = (1080, 660)  # the picture on a sign
-CAMERAS = ("side", "front", "close", "wide")
+CAMERAS = ("side", "front", "close", "wide", "talk")
+WEAR = ("none", "cap", "bow", "glasses")
+LINE_COLOR = {"me": "#ffffff", "friend": "#ffe08a"}
 REACH = {
     "street": 26,
     "room": 24,
@@ -82,11 +104,13 @@ REACH = {
 FITS = {"walk": "happy", "run": "worried", "wave": "happy", "cheer": "happy", "shock": "shocked", "sit": "sad", "drink": "happy", "eat": "happy",
         "give": "happy", "take": "happy", "sleep": "sleepy", "fall": "shocked", "laugh": "happy", "cry": "sad", "dance": "happy"}  # fmt: skip
 KEYS = {
-    "top": {"size", "fps", "samples", "quality", "place", "character", "music", "language", "sounds", "shots"},
+    "top": {"size", "fps", "samples", "quality", "place", "character", "friend", "music", "language", "sounds", "shots"},
     "place": {"kind", "time", "color", "seed"},
-    "character": {"skin", "scarf"},
+    "character": {"skin", "scarf", "wear", "pitch"},
+    "friend": {"do", "mood", "hold", "fx"},
+    "line": {"who", "text", "voice", "at", "seconds", "do", "mood", "hold", "fx", "color", "camera"},
     "music": {"make", "bpm", "seed", "file", "level"},
-    "shot": {"seconds", "do", "mood", "hold", "camera", "say", "voice", "lips", "at", "place", "fx", "sign", "zoom", "sound"},
+    "shot": {"seconds", "do", "mood", "hold", "camera", "say", "voice", "lips", "at", "place", "fx", "sign", "zoom", "sound", "friend", "talk"},
     "act": {"at", "move", "mood", "hold", "fx"},
     "sound": {"at", "play", "level"},
     "say": {"at", "to", "text", "color"},
@@ -221,14 +245,97 @@ def read_sounds(v, where, src, seconds):
     return out
 
 
+def read_lines(rows, where, src):
+    """talk: as [{who, at, end, ...}], each line after the one before it unless it has its own at."""
+    if rows is None:
+        return []
+    if not isinstance(rows, list) or not rows:
+        fail(f'{where}.talk: a list of lines like {{who: me, text: "..."}}')
+    out = []
+    for i, r in enumerate(rows):
+        w = f"{where}.talk {i + 1}"
+        r = ps.table(r, w, KEYS["line"])
+        x = {
+            "who": one_of(r.get("who"), f"{w}.who", talk.WHO),
+            "voice": None,
+            "text": None,
+        }
+        if "voice" in r:
+            x["voice"] = pushed(r["voice"], f"{w}.voice", src)
+        if "text" in r:
+            if not isinstance(r["text"], str) or not r["text"].strip():
+                fail(f"{w}: text: the words, in quotes")
+            x["text"] = r["text"].strip()
+        if not x["voice"] and not x["text"]:
+            fail(f"{w}: text, voice or both")
+        long = (
+            length_of(src / x["voice"]) if x["voice"] else talk.reading_time(x["text"])
+        )
+        if "seconds" in r:
+            asked = ps.number(r["seconds"], f"{w}.seconds", 0.3, 60)
+            if x["voice"] and long > asked + 0.001:
+                fail(f"{w}: {x['voice']} is longer than {asked:g} s; leave seconds out")
+            long = asked
+        after = out[-1]["end"] + talk.GAP if out else talk.FIRST
+        x["at"] = ps.number(r.get("at", round(after, 3)), f"{w}.at", 0, 600)
+        x["end"] = round(x["at"] + max(long, 0.3), 3)
+        if out and x["at"] < out[-1]["at"] + 0.3:
+            fail(f"{w}.at: at least 0.3 s after the line before it")
+        if any(o["who"] == x["who"] and o["end"] > x["at"] for o in out):
+            fail(f"{w}.at: {x['who']} is still saying the line before")
+        x |= {k: r[k] for k in ("do", "mood", "hold", "fx") if k in r}
+        x["color"] = ps.colour(r.get("color", LINE_COLOR[x["who"]]), f"{w}.color")
+        if "camera" in r:
+            x["camera"] = one_of(r["camera"], f"{w}.camera", ("both", *talk.WHO))
+        out.append(x)
+    return out
+
+
+def line_captions(lines, seconds):
+    ends = [x["at"] for x in lines[1:]] + [seconds]
+    return [{"at": x["at"], "to": min(round(x["end"] + 0.2, 3), end), "text": x["text"], "color": x["color"]}
+            for x, end in zip(lines, ends) if x["text"]]  # fmt: skip
+
+
+def read_part(part, who, lines, where, seconds):
+    """The moves of one of the two: its own do:, or talking and listening as the lines go."""
+    own = [x for x in lines if x["who"] == who]
+    if "do" not in part and lines:
+        part = {**part, "do": talk.acts(lines, who)}
+    elif any(k in x for x in own for k in ("do", "mood", "hold", "fx")):
+        fail(
+            f"{where}: do: is given, so the lines of {who} cannot have do, mood, hold or fx too"
+        )
+    return read_acts(part, where, seconds)
+
+
+def check_two(acts, friend, where, seconds):
+    times = [a["at"] for a in (*acts, *friend)] + [seconds]
+    if any(
+        abs(moves.travelled(acts, t) - moves.travelled(friend, t)) > 0.01 for t in times
+    ):
+        fail(
+            f"{where}: two in a shot walk or run together: give both the same do, at the same time"
+        )
+    if all(any(a["move"] in moves.SEATS for a in x) for x in (acts, friend)):
+        fail(
+            f"{where}: there is room for one desk or bed: only one of the two can type or sleep"
+        )
+
+
 def read_shot(v, where, src, place):
     v = ps.table(v, where, KEYS["shot"])
+    lines = read_lines(v.get("talk"), where, src)
+    if lines and ("voice" in v or "say" in v):
+        fail(
+            f"{where}: the lines of talk have their own voice and text: leave voice and say out"
+        )
     voice = pushed(v["voice"], f"{where}.voice", src) if "voice" in v else None
-    lips = v.get("lips", "words" if voice else "off")
+    lips = v.get("lips", "words" if voice or lines else "off")
     lips = one_of(
         "off" if lips is False else lips, f"{where}.lips", LIPS
     )  # YAML reads off as false
-    if lips != "off" and not voice:
+    if lips != "off" and not voice and not lines:
         fail(f"{where}.lips: the mouth follows a voice: push one and name it")
     if "seconds" in v:
         seconds = ps.number(v["seconds"], f"{where}.seconds", 0.5, 60)
@@ -236,11 +343,26 @@ def read_shot(v, where, src, place):
             fail(f"{where}: {voice} is longer than {seconds:g} s; leave seconds out")
     elif voice:
         seconds = max(1.0, round(length_of(src / voice) + 0.3, 2))
+    elif lines:
+        seconds = round(max(x["end"] for x in lines) + talk.LAST, 2)
     else:
         fail(f"{where}: seconds: how long it is")
+    if lines and max(x["end"] for x in lines) > seconds + 0.001:
+        fail(f"{where}: the lines of talk end after {seconds:g} s: leave seconds out")
     own = ps.table(v.get("place"), f"{where}.place", KEYS["place"])
     where_at = read_place({**place, **own}, f"{where}.place")
-    acts = read_acts(v, where, seconds)
+    acts, friend = read_part(v, "me", lines, where, seconds), None
+    if lines or "friend" in v:
+        part = v.get("friend")
+        part = ps.table({"do": part} if isinstance(part, str) else part, f"{where}.friend", KEYS["friend"])  # fmt: skip
+        friend = read_part(part, "friend", lines, f"{where}.friend", seconds)
+        check_two(acts, friend, where, seconds)
+    camera = one_of(v.get("camera", "talk" if lines else "front"), f"{where}.camera", CAMERAS)  # fmt: skip
+    if camera == "talk" and not lines:
+        fail(
+            f"{where}.camera: talk goes from one who speaks to the other: it needs talk: lines"
+        )
+    zoom = None if v.get("zoom") is None else ps.number(v["zoom"], f"{where}.zoom", 0, round(seconds - 0.2, 6))  # fmt: skip
     at = ps.number(v.get("at", 0), f"{where}.at", -12, 12)
     far, reach = abs(at) + moves.travelled(acts, seconds) / 2, REACH[where_at["kind"]]
     if far > reach:
@@ -250,16 +372,33 @@ def read_shot(v, where, src, place):
     return {
         "seconds": seconds,
         "do": acts,
-        "camera": one_of(v.get("camera", "front"), f"{where}.camera", CAMERAS),
+        "friend": friend,
+        "lines": lines,
+        "camera": camera,
+        "cuts": talk.cuts(lines, camera) if friend else None,
         "at": at,
         "place": where_at,
-        "say": read_say(v.get("say"), where, seconds),
+        "say": line_captions(lines, seconds) if lines else read_say(v.get("say"), where, seconds),
         "voice": voice,
         "lips": lips,
-        "sign": read_sign(v.get("sign"), where, acts),
-        "zoom": None if v.get("zoom") is None else ps.number(v["zoom"], f"{where}.zoom", 0, round(seconds - 0.2, 6)),
+        "sign": read_sign(v.get("sign"), where, [*acts, *(friend or [])]),
+        "zoom": zoom,
         "sound": read_sounds(v.get("sound"), where, src, seconds),
     }  # fmt: skip
+
+
+def read_look(v, where, skin, scarf, wear):
+    v = ps.table(v, where, KEYS["character"])
+    out = {"skin": ps.colour(v.get("skin", skin), f"{where}.skin"), "scarf": ps.colour(v.get("scarf", scarf), f"{where}.scarf")}  # fmt: skip
+    wear = one_of(v.get("wear", wear), f"{where}.wear", WEAR)
+    return out if wear == "none" else {**out, "wear": wear}
+
+
+def voices_of(shot):
+    """[(second of the shot, sound file, who)] of all that is said in it."""
+    if shot.get("lines"):
+        return [(x["at"], x["voice"], x["who"]) for x in shot["lines"] if x["voice"]]
+    return [(0, shot["voice"], "me")] if shot["voice"] else []
 
 
 def length_of(path):
@@ -278,7 +417,6 @@ def read_switch(v):
 
 def read_story(text, src):
     data = ps.table(ps.load_yaml(text, "stickman.yaml"), "stickman.yaml", KEYS["top"])
-    look = ps.table(data.get("character"), "character", KEYS["character"])
     place = ps.table(data.get("place"), "place", KEYS["place"])
     read_place(place, "place")
     shots = ps.table(data.get("shots"), "shots")
@@ -289,9 +427,13 @@ def read_story(text, src):
         "fps": ps.read_fps(data),
         "samples": int(ps.number(data.get("samples", 40), "samples", 1, 1024)),
         "quality": ps.number(data.get("quality", 0.67), "quality", 0.1, 1),
-        "character": {
-            "skin": ps.colour(look.get("skin", "#f3f3f0"), "character.skin"),
-            "scarf": ps.colour(look.get("scarf", "#f27c1e"), "character.scarf"),
+        "character": read_look(
+            data.get("character"), "character", "#f3f3f0", "#f27c1e", "none"
+        ),
+        "friend": read_look(data.get("friend"), "friend", "#ffd98a", "#2f7de1", "cap"),
+        "pitch": {
+            who: ps.number((data.get(k) or {}).get("pitch", 0), f"{k}.pitch", -12, 12)
+            for who, k in (("me", "character"), ("friend", "friend"))
         },
         "music": read_music(data.get("music"), src),
         "language": one_of(data.get("language", "th"), "language", LANGUAGES),
@@ -326,7 +468,14 @@ def words_in(spec, src, out):
     import prod_lips as lips
 
     lang = spec["language"]
-    files = sorted({s["voice"] for s in spec["shots"].values() if s["lips"] == "words"})
+    files = sorted(
+        {
+            f
+            for s in spec["shots"].values()
+            if s["lips"] == "words"
+            for _at, f, _who in voices_of(s)
+        }
+    )
     owner, words, ask, kept = {}, {}, [], {}
     for f in files:
         names = lips.files_for(f, lang)
@@ -373,19 +522,35 @@ def hear(spec, src, out):
 
     said, fps = words_in(spec, src, out), spec["fps"]
     hold = max(1, round(fps / 12))  # twelve shapes a second, as drawn mouths have
+
+    def shapes_of(voice, lips, frames):
+        loud = loudness(src / voice, fps, frames)
+        if lips == "words" and voice in said:
+            # frame by frame: held longer, the lips of a short word (ผม) would never part
+            sheet = lip_sheet(said[voice], loud, fps, 1)
+            return [VOWELS[drawing(sheet, f) - 1] for f in range(frames)]
+        sheet = talk_sheet(loud, 6, hold)
+        return [((drawing(sheet, f) - 1) / 5, 0) for f in range(frames)]
+
     for s in spec["shots"].values():
         if s["lips"] == "off":
             continue
         frames = frames_of(s, fps)
-        loud = loudness(src / s["voice"], fps, frames)
-        if s["lips"] == "words" and s["voice"] in said:
-            # frame by frame: held longer, the lips of a short word (ผม) would never part
-            sheet = lip_sheet(said[s["voice"]], loud, fps, 1)
-            shapes = [VOWELS[drawing(sheet, f) - 1] for f in range(frames)]
-        else:
-            sheet = talk_sheet(loud, 6, hold)
-            shapes = [((drawing(sheet, f) - 1) / 5, 0) for f in range(frames)]
-        s["mouth"] = moves.lip_track(shapes, fps)
+        if not s["lines"]:
+            s["mouth"] = moves.lip_track(shapes_of(s["voice"], s["lips"], frames), fps)
+            continue
+        for who, key in (("me", "mouth"), ("friend", "friend_mouth")):
+            track = [(0, 0)] * frames
+            for x in s["lines"]:
+                if x["who"] != who:
+                    continue
+                first = min(frames - 1, round(x["at"] * fps))
+                count = min(
+                    frames - first, max(1, math.ceil((x["end"] - x["at"]) * fps))
+                )
+                track[first : first + count] = shapes_of(x["voice"], s["lips"], count) if x["voice"] else talk.chatter(count, fps)  # fmt: skip
+            if any(x["who"] == who for x in s["lines"]):
+                s[key] = moves.lip_track(track, fps)
 
 
 def render_size(spec):
@@ -402,8 +567,19 @@ def picture_of(spec, name):
     if s.get("mouth"):  # without a voice the key is as it was before mouths could speak
         shot["lips"] = s["mouth"]
     shot |= {k: s[k] for k in ("zoom", "sign") if s[k] is not None}
-    return {"shot": shot, "place": place, "character": spec["character"], "fps": spec["fps"],
-            "samples": spec["samples"], "size": render_size(spec), "full": spec["size"]}  # fmt: skip
+    out = {"shot": shot, "place": place, "character": spec["character"], "fps": spec["fps"],
+           "samples": spec["samples"], "size": render_size(spec), "full": spec["size"]}  # fmt: skip
+    if s["friend"]:  # one alone keeps the key it had before there were two
+        shot |= {"cuts": s["cuts"], "friend": {"do": s["friend"]}}
+        if s.get("friend_mouth"):
+            shot["friend"]["lips"] = s["friend_mouth"]
+        if s["zoom"] is not None:
+            on = next(w for t, w in reversed(s["cuts"]) if t <= s["zoom"] + 1e-9)
+            shot["zoom_on"] = (
+                talk.speaker_at(s["lines"], s["zoom"]) if on == "both" else on
+            )
+        out["friend"] = spec["friend"]
+    return out
 
 
 def keys_of(spec):
@@ -538,6 +714,8 @@ def make_effects(spec, src, out):
     rows = []
     for n, s in spec["shots"].items():
         own = effects.cues(s) if spec["sounds"] == "auto" else []
+        if s["friend"] and spec["sounds"] == "auto":
+            own = own + effects.cues({**s, "do": s["friend"], "zoom": None})
         rows += [(begin[n] + at, play, db) for at, play, db in [*own, *s["sound"]]]
     if not rows:
         return None
@@ -550,13 +728,26 @@ def sound_graph(spec, music, lufs, extra=None):
     file of effects over both."""
     begin, total = starts(spec)
     inputs, parts = [], []
-    voices = [(begin[n], s["voice"]) for n, s in spec["shots"].items() if s["voice"]]
+    pitch = spec.get("pitch", {})
+    voices = [
+        (begin[n] + at, f, pitch.get(who, 0))
+        for n, s in spec["shots"].items()
+        for at, f, who in voices_of(s)
+    ]
     if not music and not voices and not extra:
         return [], ""
     same = "aresample=48000,aformat=channel_layouts=stereo"
-    for i, (at, f) in enumerate(voices):
+    for i, (at, f, up) in enumerate(voices):
         inputs.append(f)
-        parts.append(f"[{len(inputs)}:a]{same},adelay={round(at * 1000)}:all=1[v{i}]")
+        k = 2 ** (up / 12)  # played faster, then stretched to its length again
+        tone = (
+            f",asetrate={round(48000 * k)},aresample=48000,atempo={1 / k:.6f}"
+            if up
+            else ""
+        )
+        parts.append(
+            f"[{len(inputs)}:a]{same}{tone},adelay={round(at * 1000)}:all=1[v{i}]"
+        )
     if voices:
         names = "".join(f"[v{i}]" for i in range(len(voices)))
         parts.append(f"{names}amix={len(voices)}:normalize=0,apad,atrim=0:{total:.3f}[voice]")  # fmt: skip
