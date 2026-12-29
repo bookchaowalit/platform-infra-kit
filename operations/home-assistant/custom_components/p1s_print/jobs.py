@@ -30,7 +30,9 @@ def _entry(archive: zipfile.ZipFile, name: str) -> bytes | None:
     return archive.read(info)
 
 
-def _plate(archive: zipfile.ZipFile, names: set[str], node: ElementTree.Element) -> dict | None:
+def _plate(
+    archive: zipfile.ZipFile, names: set[str], node: ElementTree.Element
+) -> dict | None:
     meta = {m.get("key"): m.get("value") for m in node.findall("metadata")}
     number = int(meta.get("index") or 0)
     if f"Metadata/plate_{number}.gcode" not in names:
@@ -57,7 +59,9 @@ def read_job(path: Path) -> list[dict]:
         with zipfile.ZipFile(path) as archive:
             raw = _entry(archive, "Metadata/slice_info.config")
             names = set(archive.namelist())
-            if raw is None or not any(re.fullmatch(r"Metadata/plate_\d+\.gcode", n) for n in names):
+            if raw is None or not any(
+                re.fullmatch(r"Metadata/plate_\d+\.gcode", n) for n in names
+            ):
                 raise JobError("ไฟล์นี้ยังไม่ได้สไลซ์ ต้องสไลซ์สำหรับ P1S ก่อน")
             if b"<!DOCTYPE" in raw or b"<!ENTITY" in raw:
                 raise JobError("อ่านข้อมูลในไฟล์ไม่ได้")

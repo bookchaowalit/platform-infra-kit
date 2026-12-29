@@ -54,7 +54,12 @@ class Jobs(unittest.TestCase):
         bad = self.file()
         bad.write_bytes(b"not a zip")
         dtd = '<!DOCTYPE a [<!ENTITY b "c">]><config/>'
-        for path in (bad, self.file(model="C11"), self.file(gcode=False), self.file(config=dtd)):
+        for path in (
+            bad,
+            self.file(model="C11"),
+            self.file(gcode=False),
+            self.file(config=dtd),
+        ):
             with self.assertRaises(jobs.JobError):
                 jobs.read_job(path)
 
@@ -78,7 +83,9 @@ class Jobs(unittest.TestCase):
 
     def test_mapping(self):
         self.assertEqual(jobs.mapping(self.plate(), 1), "0")
-        self.assertEqual(jobs.mapping(self.plate(filaments=ONE.format(3)), 2), "-1,-1,1")
+        self.assertEqual(
+            jobs.mapping(self.plate(filaments=ONE.format(3)), 2), "-1,-1,1"
+        )
 
     def test_id_is_safe(self):
         for title in ("ที่วางมือถือ", "../../up/one", "Phone Stand v2", "a" * 200):

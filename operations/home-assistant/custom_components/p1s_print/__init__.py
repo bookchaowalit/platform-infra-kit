@@ -45,7 +45,9 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     for view in (JobsView, PictureView, StartView):
         hass.http.register_view(view(desk))
     card = Path(__file__).parent / "card.js"
-    await hass.http.async_register_static_paths([StaticPathConfig(CARD_URL, str(card), False)])
+    await hass.http.async_register_static_paths(
+        [StaticPathConfig(CARD_URL, str(card), False)]
+    )
     add_extra_js_url(hass, f"{CARD_URL}?v={VERSION}")
     return True
 
@@ -71,12 +73,19 @@ class Desk:
             try:
                 plates = jobs.read_job(path)
                 note = path.with_name(f"{job_id}.json")
-                title = json.loads(note.read_text())["title"] if note.is_file() else job_id
+                title = (
+                    json.loads(note.read_text())["title"] if note.is_file() else job_id
+                )
             except (jobs.JobError, OSError, ValueError, KeyError) as err:
                 _LOGGER.warning("Skipped print file %s: %s", path.name, err)
                 continue
             found.append(
-                {"id": job_id, "title": title, "added": path.stat().st_mtime, "plates": plates}
+                {
+                    "id": job_id,
+                    "title": title,
+                    "added": path.stat().st_mtime,
+                    "plates": plates,
+                }
             )
         return sorted(found, key=lambda job: job["added"], reverse=True)
 
@@ -103,7 +112,9 @@ class Desk:
     def state(self) -> dict:
         entry_id, _ = self.printer()
         result: dict = {"trays": {}}
-        for entity in er.async_entries_for_config_entry(er.async_get(self.hass), entry_id):
+        for entity in er.async_entries_for_config_entry(
+            er.async_get(self.hass), entry_id
+        ):
             state = self.hass.states.get(entity.entity_id)
             if state is None or entity.domain not in ("sensor", "binary_sensor"):
                 continue
@@ -237,7 +248,9 @@ class PictureView(DeskView):
         self.admin(request)
         run = self.desk.hass.async_add_executor_job
         try:
-            data = await run(jobs.picture, await run(self.desk.path, job_id), int(plate))
+            data = await run(
+                jobs.picture, await run(self.desk.path, job_id), int(plate)
+            )
         except (jobs.JobError, ValueError):
             data = None
         if data is None:
