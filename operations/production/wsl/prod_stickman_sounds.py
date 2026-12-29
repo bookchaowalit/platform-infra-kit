@@ -174,13 +174,13 @@ def loaded(path):
 
 
 def mix(rows, seconds, src, dest):
-    """rows: [(second of the clip, name or pushed file, dB)] as one 16-bit wav."""
+    """rows: [(second of the clip, name or pushed file, dB, the second it is cut off)] as one 16-bit wav."""
     import wave
 
     import numpy as np
 
     out, files, turn = np.zeros(math.ceil(seconds * RATE)), {}, 0
-    for at, name, db in rows:
+    for at, name, db, *until in rows:
         if name in NAMES:
             turn += 1
             x = made(name, turn)
@@ -190,6 +190,9 @@ def mix(rows, seconds, src, dest):
                 x = files[name] = loaded(src / name)
         i = round(at * RATE)
         x = x[: max(0, len(out) - i)]
+        if until and len(x) > (room := max(0, round((until[0] - at) * RATE))):
+            soft = min(room, RATE // 20)
+            x = x[:room] * np.minimum(1, np.arange(room, 0, -1) / max(1, soft))
         out[i : i + len(x)] += x * 10 ** (db / 20)
     out = np.tanh(out / 0.95) * 0.95  # many at once do not clip
     with wave.open(str(dest), "wb") as w:

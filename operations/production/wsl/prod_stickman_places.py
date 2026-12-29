@@ -160,7 +160,7 @@ def market(place, rnd):
             o.rotation_euler.x = 0.22
             cube((x - 1.31 + k * 0.375, 1.47, 2.3), (0.375, 0.02, 0.22), c if k % 2 else cream)  # fmt: skip
         for dx in (-1.42, 1.42):
-            between(rod(0.025, steel), V((x + dx, 1.6, 0)), V((x + dx, 1.6, 2.42)))
+            between(rod(0.025, steel), V((x + dx, 1.95, 0)), V((x + dx, 1.95, 2.48)))
             between(rod(0.025, steel), V((x + dx, 3.4, 0)), V((x + dx, 3.4, 2.82)))
         between(rod(0.006, wood), V((x, 2.1, 2.5)), V((x, 2.1, 2.05)))
         ball(0.07, bulb, (x, 2.1, 2.0))

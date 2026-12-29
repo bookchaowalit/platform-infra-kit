@@ -1171,6 +1171,35 @@ class RideTest(unittest.TestCase):
             ride = self.shot(f"ride: {{kind: car, {more}}}")["shots"]["s01"]["ride"]
             self.assertIn(key, ride)
 
+    def test_two_that_meet_between_two_checks_are_refused(self):
+        rows = [{"kind": "car", "at": -12.2, "speed": 20}, {"kind": "car", "at": 12.2, "speed": -20}]  # fmt: skip
+        self.assertEqual(rides.meet(rows, 0.59), (0, 1))
+        self.assertIsNone(rides.meet(rows, 0.4))
+
+    def test_a_crowd_fits_in_every_place(self):
+        for kind in set(sm.PLACES) - {"city", "map"}:
+            for way in ("street", "around", "queue"):
+                with self.subTest((kind, way)):
+                    s = self.shot(f"place: {{kind: {kind}}}, crowd: {{count: 3, as: {way}}}")  # fmt: skip
+                    self.assertTrue(s["shots"]["s01"]["crowd"])
+
+    def test_a_motor_ends_with_the_ride_and_the_waves_with_the_shot(self):
+        story = "shots: {a: {seconds: 0.8, place: {kind: beach}}, b: {seconds: 4, ride: {kind: car, stop: 3}, place: {kind: road}}}"  # fmt: skip
+        spec = sm.read_story(story, pathlib.Path("."))
+        with mock.patch.object(effects, "mix") as mix:
+            sm.make_effects(spec, pathlib.Path("."), pathlib.Path("."))
+        rows, second = mix.call_args.args[0], sm.starts(spec)[0]["b"]
+        for _at, name, _db, *until in rows:
+            if name == "waves":
+                self.assertLessEqual(until[0], second)
+            if name == "engine":
+                self.assertAlmostEqual(until[0], second + 3)
+
+    def test_a_helmet_leaves_the_glasses_on(self):
+        story = "character: {wear: glasses}\nshots: {a: {seconds: 2, place: {kind: road}, ride: motorbike}}"  # fmt: skip
+        look = sm.picture_of(sm.read_story(story, pathlib.Path(".")), "a")["character"]
+        self.assertEqual({x["kind"] for x in look["clothes"]["wear"]}, {"glasses", "helmet"})  # fmt: skip
+
     def test_a_motorbike_brings_helmets(self):
         def hats(more):
             made = sm.picture_of(self.shot(f"ride: {more}, friend: stand"), "s01")
@@ -1245,6 +1274,10 @@ class RideTest(unittest.TestCase):
             "traffic: [{kind: car, at: 0}, {kind: car, at: 1}]",
             "traffic: [{kind: car, at: -5, speed: 6}, {kind: bus, at: 4}]",
             "traffic: [car], place: {kind: beach}",
+            "traffic: [{kind: car, at: 42}], place: {kind: street}",
+            "ride: car, do: eat",
+            "ride: car, hold: box",
+            "ride: {kind: car, driver: friend}, friend: eat",
             "traffic: [car], do: walk, friend: walk",
         ):
             with (

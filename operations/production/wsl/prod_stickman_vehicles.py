@@ -203,13 +203,13 @@ class Vehicle:
         self.block((-1.15, 0, 1.02), (0.12, 1.2, 0.62), self.inside, 0.05)
         self.block((0.68, 0, 1.06), (0.03, 0.62, 0.03), self.black, 0.01)
         self.bar((0.68, 0, 1.06), (0.98, 0, 0.7), 0.025, self.black)
-        self.block((-0.15, 0, 1.98), (2.6, 1.4, 0.08), yellow, 0.035)
-        self.block((-0.15, 0, 1.92), (2.62, 1.42, 0.05), self.coat, 0.02)
+        self.block((-0.15, 0, 2.08), (2.6, 1.4, 0.08), yellow, 0.035)
+        self.block((-0.15, 0, 2.02), (2.62, 1.42, 0.05), self.coat, 0.02)
         for side in (1, -1):
             self.block((-0.85, side * 0.66, 0.72), (0.9, 0.05, 0.46), self.coat, 0.02)
             self.block((-0.85, side * 0.69, 0.86), (0.86, 0.02, 0.05), yellow, 0.005)
             for low, up in ((1.05, 0.86), (-0.38, -0.38), (-1.26, -1.26)):
-                self.bar((low, side * 0.6, 0.5 if low < 1 else 1.05), (up, side * 0.62, 1.95), 0.022, self.steel)  # fmt: skip
+                self.bar((low, side * 0.6, 0.5 if low < 1 else 1.05), (up, side * 0.62, 2.05), 0.022, self.steel)  # fmt: skip
             self.block((-1.36, side * 0.5, 0.66), (0.05, 0.14, 0.12), self.red, 0.02)
         self.wheel(1.1, 0, 0.26, 0.13)
         for side in (1, -1):

@@ -658,6 +658,11 @@ def read_ride(v, where, seconds, kind, acts, friend, camera):
         if not friend or not what["seats"][0]["drives"]:
             fail(f"{where}.driver: for two in or on what one of them drives")
         out["driver"] = one_of(v["driver"], f"{where}.driver", ("me", "friend"))
+    if out["speed"]:
+        who = friend if out.get("driver") == "friend" else acts
+        both = [a for a in who if a["move"] == "eat" or a["hold"] in moves.BOTH]
+        if both and what["seats"][0]["drives"]:
+            fail(f"{where}: who drives has one hand free: not eat, box, sign or burger (or speed: 0)")  # fmt: skip
     if "helmet" in v:
         if not isinstance(v["helmet"], bool):
             fail(f"{where}.helmet: true or false")
@@ -667,7 +672,10 @@ def read_ride(v, where, seconds, kind, acts, friend, camera):
             if not out["speed"]:
                 fail(f"{where}.{k}: it has speed: 0")
             out[k] = ps.number(v[k], f"{where}.{k}", 0, seconds)
-    if out.get("stop", math.inf) < out.get("start", -rides.RAMP) + 2 * rides.RAMP:
+    if (
+        out.get("stop", math.inf)
+        < out.get("start", -rides.RAMP) + 2 * rides.RAMP - 1e-6
+    ):
         fail(f"{where}.stop: it takes {rides.RAMP} s to brake, and as long to set off before that")  # fmt: skip
     return out
 
@@ -706,6 +714,8 @@ def helmeted(look):
     if any(x["kind"] == "helmet" for x in rows):
         return look
     rows = [x for x in rows if x["kind"] not in wardrobe.HATS]
+    if look.get("wear") == "glasses":
+        rows = [{"kind": "glasses", "color": ps.colour(wardrobe.WEAR["glasses"], "glasses")}]  # fmt: skip
     helmet = {"kind": "helmet", "color": ps.colour(wardrobe.WEAR["helmet"], "helmet")}
     out = {k: x for k, x in look.items() if k != "wear"}
     return {**out, "clothes": {**clothes, "wear": [*rows, helmet]}}
@@ -805,6 +815,11 @@ def read_shot(v, where, src, place):
     traffic = read_traffic(v.get("traffic"), f"{where}.traffic", seconds, where_at["kind"])  # fmt: skip
     if traffic and (v.get("crowd") is not None or chart):
         fail(f"{where}.traffic: no crowd and no chart in the same shot")
+    if where_at["kind"] != "road":
+        for i, x in enumerate(traffic):
+            ends = [v.get("at", 0) + x["at"] + x["speed"] * t for t in (0, seconds)]
+            if max(map(abs, ends)) > 41:
+                fail(f"{where}.traffic {i + 1}: it goes past the end of the {where_at['kind']} (41 m): at, speed, or place: {{kind: road}}")  # fmt: skip
     if traffic and friend and moves.travelled(acts, seconds):
         fail(f"{where}.traffic: two who walk side by side take the lane of the others")
     crowd = None
@@ -1353,8 +1368,12 @@ def make_effects(spec, src, out):
         if spec["sounds"] == "auto":
             own = own + (charts.cues(s["chart"], s["seconds"]) if s["chart"] else [])
             own = own + (charts.number_cues(s["number"]) if s["number"] else [])
-            own = own + (rides.cues(s["ride"], s["seconds"]) if s["ride"] else [])
-            own = own + effects.around(s["place"]["kind"], s["seconds"])
+            # a motor ends with the ride, and what a place sounds like with the shot
+            on = [(c, s["seconds"]) for c in effects.around(s["place"]["kind"], s["seconds"])]  # fmt: skip
+            if s["ride"]:
+                stop = s["ride"].get("stop", s["seconds"])
+                on += [(c, s["seconds"] if c[1] == "brake" else stop) for c in rides.cues(s["ride"], s["seconds"])]  # fmt: skip
+            rows += [(begin[n] + at, play, db, begin[n] + end) for (at, play, db), end in on]  # fmt: skip
         rows += [(begin[n] + at, play, db) for at, play, db in [*own, *s["sound"]]]
     if not rows:
         return None

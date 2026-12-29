@@ -41,7 +41,7 @@ KINDS = {
                             seat(-0.68, 0, 0.94, (0.44, 0.16, 1.1), (0.24, 0.2, 0.42), 0.06)]},
     "bicycle": {"speed": 3.5, "size": (1.8, 0.6, 1.8), "wheel": 0.33, "color": "#20a39e", "sound": "bell",
                 "seats": [seat(-0.2, 0, 0.97, (0.6, 0.23, 1.04), (0.2, 0.09, 0.3), 0.22, drives=True)]},
-    "tuktuk": {"speed": 5, "size": (2.9, 1.4, 2.05), "wheel": 0.26, "color": "#2456c9", "sound": "motor",
+    "tuktuk": {"speed": 5, "size": (2.9, 1.4, 2.15), "wheel": 0.26, "color": "#2456c9", "sound": "motor",
                "seats": [seat(0.2, 0, 0.74, (0.46, 0.28, 1.06), (0.4, 0.12, 0.53), 0.08, drives=True),
                          seat(-0.75, -0.25, 0.78, (0.3, 0.12, 0.95), (0.4, 0.1, 0.53))]},
     "bus": {"speed": 6, "size": (7.0, 1.8, 2.75), "wheel": 0.42, "color": "#e2552b", "sound": "engine", "closed": True,
@@ -146,9 +146,10 @@ def meet(rows, seconds):
     for i, a in enumerate(rows):
         for j, b in enumerate(rows[:i]):
             room = (KINDS[a["kind"]]["size"][0] + KINDS[b["kind"]]["size"][0]) / 2
-            for k in range(int(seconds * 10) + 1):
-                if abs(a["at"] - b["at"] + (a["speed"] - b["speed"]) * k / 10) < room:
-                    return j, i
+            first = a["at"] - b["at"]
+            last = first + (a["speed"] - b["speed"]) * seconds
+            if first * last <= 0 or min(abs(first), abs(last)) < room:
+                return j, i
     return None
 
 
