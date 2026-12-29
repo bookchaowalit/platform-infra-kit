@@ -352,3 +352,5 @@ course, presentation, uiux, corporate, comic); `prod factory <name>
 <project>` runs one as a job (MCP `prod_factories`). A new factory needs no code: write it as a recipe
 file (YAML, README "Your own recipes") and `prod recipe add <file.yaml>` checks it and keeps it on WSL.
 How-to, tools and example jobs: `platform-infra-kit` repo, `operations/production/README.md`.
+Clothes on `character:` or `friend:`: `outfit:` (casual hoodie office suit student schoolgirl doctor chef rider pajamas sport
+party) or `top bottom shoes hair wear extra`, each `{kind, color}` too; `outfit:` on a shot changes them there (names: README).

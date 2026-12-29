@@ -32,7 +32,17 @@ talk     the lines in order: who (me or friend) and text, voice or both; mood, d
          speaks; at and seconds to set the time by hand; camera: me, friend or both for that line
 friend   on a shot: what the second one does, a move or {do, mood, hold, fx} as for the first. Both are
          in a shot that has friend or talk; do: walk for both makes them walk side by side
-wear     none cap bow glasses, for character and friend
+outfit   whole clothes for character and friend: casual hoodie office suit student schoolgirl doctor chef
+         rider pajamas sport party. On a shot, outfit: (and friend: {outfit: ..}) changes them for that
+         shot; the hair and the skin stay. A shot takes single pieces too: outfit: {top: polo, bottom: jeans}
+top      tshirt shirt polo hoodie suit coat vest dress
+bottom   trousers jeans shorts skirt
+shoes    sneakers leather boots slippers
+hair     short long bob ponytail bun spiky curly
+wear     cap beanie helmet chef crown bow (one of these) glasses sunglasses headphones mustache blush: one or a list
+extra    tie bowtie backpack apron belt: one or a list
+         a piece in another color: top: {kind: tshirt, color: "#e23b3b"}; none takes a piece of the
+         outfit away. Who has clothes wears no scarf unless scarf: has a color
 pitch    how much higher (or lower: -) the voice of character or friend is made, in semitones: with
          friend: {pitch: 5} one person can speak both
 do       stand walk run wave cheer shock sit point think talk listen type drink eat give take sleep fall laugh
@@ -79,6 +89,7 @@ import tempfile
 import time
 
 import prod_scene as ps
+import prod_stickman_looks as wardrobe
 import prod_stickman_moves as moves
 import prod_stickman_sounds as effects
 import prod_stickman_talk as talk
@@ -92,7 +103,11 @@ LIPS, LANGUAGES = ("words", "loud", "off"), ("th", "en", "ja")
 PLACES, TIMES = ("street", "room", "office", "cafe", "studio"), ("night", "dusk", "day")
 SIGN = (1080, 660)  # the picture on a sign
 CAMERAS = ("side", "front", "close", "wide", "talk")
-WEAR = ("none", "cap", "bow", "glasses")
+CLOTHES = {"outfit", "top", "bottom", "shoes", "hair", "wear", "extra"}
+USUAL = {
+    "character": ("#f3f3f0", "#f27c1e", "none"),
+    "friend": ("#ffd98a", "#2f7de1", "cap"),
+}
 LINE_COLOR = {"me": "#ffffff", "friend": "#ffe08a"}
 REACH = {
     "street": 26,
@@ -106,11 +121,11 @@ FITS = {"walk": "happy", "run": "worried", "wave": "happy", "cheer": "happy", "s
 KEYS = {
     "top": {"size", "fps", "samples", "quality", "place", "character", "friend", "music", "language", "sounds", "shots"},
     "place": {"kind", "time", "color", "seed"},
-    "character": {"skin", "scarf", "wear", "pitch"},
-    "friend": {"do", "mood", "hold", "fx"},
+    "character": {"skin", "scarf", "pitch"} | CLOTHES,
+    "friend": {"do", "mood", "hold", "fx", "outfit"},
     "line": {"who", "text", "voice", "at", "seconds", "do", "mood", "hold", "fx", "color", "camera"},
     "music": {"make", "bpm", "seed", "file", "level"},
-    "shot": {"seconds", "do", "mood", "hold", "camera", "say", "voice", "lips", "at", "place", "fx", "sign", "zoom", "sound", "friend", "talk"},
+    "shot": {"seconds", "do", "mood", "hold", "camera", "say", "voice", "lips", "at", "place", "fx", "sign", "zoom", "sound", "friend", "talk", "outfit"},
     "act": {"at", "move", "mood", "hold", "fx"},
     "sound": {"at", "play", "level"},
     "say": {"at", "to", "text", "color"},
@@ -357,6 +372,9 @@ def read_shot(v, where, src, place):
         part = ps.table({"do": part} if isinstance(part, str) else part, f"{where}.friend", KEYS["friend"])  # fmt: skip
         friend = read_part(part, "friend", lines, f"{where}.friend", seconds)
         check_two(acts, friend, where, seconds)
+    outfits = {"character": v.get("outfit"), "friend": None}
+    if isinstance(v.get("friend"), dict):
+        outfits["friend"] = v["friend"].get("outfit")
     camera = one_of(v.get("camera", "talk" if lines else "front"), f"{where}.camera", CAMERAS)  # fmt: skip
     if camera == "talk" and not lines:
         fail(
@@ -373,6 +391,7 @@ def read_shot(v, where, src, place):
         "seconds": seconds,
         "do": acts,
         "friend": friend,
+        "outfits": outfits,
         "lines": lines,
         "camera": camera,
         "cuts": talk.cuts(lines, camera) if friend else None,
@@ -389,9 +408,34 @@ def read_shot(v, where, src, place):
 
 def read_look(v, where, skin, scarf, wear):
     v = ps.table(v, where, KEYS["character"])
-    out = {"skin": ps.colour(v.get("skin", skin), f"{where}.skin"), "scarf": ps.colour(v.get("scarf", scarf), f"{where}.scarf")}  # fmt: skip
-    wear = one_of(v.get("wear", wear), f"{where}.wear", WEAR)
-    return out if wear == "none" else {**out, "wear": wear}
+    out = {"skin": ps.colour(v.get("skin", skin), f"{where}.skin")}
+    if set(v) & (CLOTHES - {"wear"}) or not isinstance(v.get("wear", wear), str) or v.get("wear", wear) not in ("none", "cap", "bow", "glasses"):  # fmt: skip
+        out["clothes"] = wardrobe.dressed(v, fail, where)
+        for part in out["clothes"].values():
+            for x in part if isinstance(part, list) else [part]:
+                x["color"] = ps.colour(x["color"], f"{where}: the color of {x['kind']}")
+        scarf = (
+            "none"  # clothes have a collar; a scarf goes with them when it is asked for
+        )
+    scarf = v.get("scarf", scarf)
+    out["scarf"] = (
+        None if scarf in ("none", False) else ps.colour(scarf, f"{where}.scarf")
+    )
+    if "clothes" not in out and v.get("wear", wear) != "none":
+        out["wear"] = v.get("wear", wear)
+    return out
+
+
+def change_clothes(given, name, where, *usual):
+    """The look of one of the two in a shot with an outfit of its own: the hair and the skin stay."""
+    v = ps.table(given, where, KEYS["character"])
+    keep = {k: x for k, x in v.items() if k in ("skin", "hair", "scarf")}
+    own = (
+        {"outfit": name}
+        if isinstance(name, str)
+        else ps.table(name, f"{where}.outfit", CLOTHES)
+    )
+    return read_look({**keep, **own}, f"{where}.outfit", *usual)
 
 
 def voices_of(shot):
@@ -427,10 +471,8 @@ def read_story(text, src):
         "fps": ps.read_fps(data),
         "samples": int(ps.number(data.get("samples", 40), "samples", 1, 1024)),
         "quality": ps.number(data.get("quality", 0.67), "quality", 0.1, 1),
-        "character": read_look(
-            data.get("character"), "character", "#f3f3f0", "#f27c1e", "none"
-        ),
-        "friend": read_look(data.get("friend"), "friend", "#ffd98a", "#2f7de1", "cap"),
+        "character": read_look(data.get("character"), "character", *USUAL["character"]),
+        "friend": read_look(data.get("friend"), "friend", *USUAL["friend"]),
         "pitch": {
             who: ps.number((data.get(k) or {}).get("pitch", 0), f"{k}.pitch", -12, 12)
             for who, k in (("me", "character"), ("friend", "friend"))
@@ -440,6 +482,9 @@ def read_story(text, src):
         "sounds": read_switch(data.get("sounds", "auto")),
         "shots": {n: read_shot(s, f"shots.{n}", src, place) for n, s in shots.items()},
     }
+    for n, s in out["shots"].items():
+        s["looks"] = {k: change_clothes(data.get(k), name, f"shots.{n}: {k}", *USUAL[k])
+                      for k, name in s.pop("outfits").items() if name is not None}  # fmt: skip
     if sum(s["seconds"] for s in out["shots"].values()) > 180:
         fail("the story is longer than 3 minutes: split it into two projects")
     return out
@@ -567,7 +612,7 @@ def picture_of(spec, name):
     if s.get("mouth"):  # without a voice the key is as it was before mouths could speak
         shot["lips"] = s["mouth"]
     shot |= {k: s[k] for k in ("zoom", "sign") if s[k] is not None}
-    out = {"shot": shot, "place": place, "character": spec["character"], "fps": spec["fps"],
+    out = {"shot": shot, "place": place, "character": s["looks"].get("character", spec["character"]), "fps": spec["fps"],
            "samples": spec["samples"], "size": render_size(spec), "full": spec["size"]}  # fmt: skip
     if s["friend"]:  # one alone keeps the key it had before there were two
         shot |= {"cuts": s["cuts"], "friend": {"do": s["friend"]}}
@@ -578,7 +623,7 @@ def picture_of(spec, name):
             shot["zoom_on"] = (
                 talk.speaker_at(s["lines"], s["zoom"]) if on == "both" else on
             )
-        out["friend"] = spec["friend"]
+        out["friend"] = s["looks"].get("friend", spec["friend"])
     return out
 
 
