@@ -5,6 +5,7 @@ Blender and ffmpeg are not started here; the self-test makes a real clip."""
 
 import contextlib
 import io
+import itertools
 import math
 import os
 import pathlib
@@ -75,6 +76,28 @@ class MovesTest(unittest.TestCase):
             self.assertEqual(p["hold"], "phone")
             self.assertGreater(p["hands"][1][2], 0.9, t)
 
+    def test_the_mouth_opens_with_the_sound_and_rests_in_its_mood(self):
+        shapes = [(0, 0)] * 24 + [(0.9, 0.1)] * 6 + [(0, 0)] * 2 + [(0.3, -0.9)] * 6 + [(0, 0)] * 24  # fmt: skip
+        track = moves.lip_track(shapes, 24)
+        self.assertEqual(len(track), len(shapes))
+        happy = moves.MOODS["happy"][3]
+        self.assertEqual(moves.spoken(happy, track[0]), happy)  # long before a word
+        self.assertEqual(moves.spoken(happy, track[-1]), happy)
+        a, shut, u = (moves.spoken(happy, track[i]) for i in (26, 30, 35))
+        self.assertGreater(a[1], 1.1)
+        self.assertLess(
+            shut[1], 0.6 * a[1]
+        )  # lips meet between two words, no smile in between
+        self.assertLess(u[0], 0.8 * a[0])  # an u is narrow
+        for x, y in itertools.pairwise(moves.spoken(happy, m) for m in track):
+            self.assertLess(abs(x[1] - y[1]), 0.65)
+        self.assertEqual(moves.lip_track([(0, 0)] * 3, 24), [[0, 0, 0]] * 3)
+
+    def test_a_voice_takes_the_mouth_of_talking_over(self):
+        silent = [{**act("talk"), "voiced": True}]
+        self.assertEqual(len({tuple(moves.pose(silent, i / 24)["mouth"]) for i in range(48)}), 1)  # fmt: skip
+        self.assertGreater(len({tuple(moves.pose([act("talk")], i / 24)["mouth"]) for i in range(48)}), 9)  # fmt: skip
+
 
 class StoryTest(unittest.TestCase):
     def setUp(self):
@@ -142,6 +165,84 @@ class StoryTest(unittest.TestCase):
             spec = self.read("shots: {s01: {voice: v.wav}}")
             self.assertEqual(spec["shots"]["s01"]["seconds"], 2.7)
             self.fails("shots: {s01: {seconds: 1, voice: v.wav}}", "longer than")
+
+    def test_lips_need_a_voice(self):
+        (self.src / "v.wav").write_bytes(b"x")
+        with mock.patch.object(sm, "length_of", return_value=1.0):
+            spec = self.read("shots: {s01: {voice: v.wav}, s02: {seconds: 1}}")
+            self.assertEqual([s["lips"] for s in spec["shots"].values()], ["words", "off"])  # fmt: skip
+            self.fails("shots: {s01: {voice: v.wav, lips: sing}}", "lips")
+            quiet = self.read("shots: {s01: {voice: v.wav, lips: off}}")
+            self.assertEqual(quiet["shots"]["s01"]["lips"], "off")
+        self.fails("shots: {s01: {seconds: 1, lips: loud}}", "follows a voice")
+        self.fails("language: fr\nshots: {s01: {seconds: 1}}", "language")
+
+    def test_only_a_shot_whose_mouth_changed_is_rendered_again(self):
+        spec = self.read()
+        before = sm.keys_of(spec)
+        spec["shots"]["s01"]["mouth"] = [[0.5, 0, 1]]
+        after = sm.keys_of(spec)
+        self.assertEqual({k for k in after if after[k] != before[k]}, {"shots/s01"})
+        self.assertNotIn("lips", sm.picture_of(spec, "s02")["shot"])
+
+    def test_the_mouth_says_what_is_in_the_pushed_words(self):
+        try:
+            import numpy as np
+            import prod_act  # noqa: F401
+            import prod_anime
+            import prod_captions  # noqa: F401
+        except ImportError:
+            self.skipTest("needs numpy and what prod ai anime needs")
+        (self.src / "v.wav").write_bytes(b"x")
+        (self.src / "v.srt").write_text("1\n00:00:00,500 --> 00:00:01,000\nมา\n", encoding="utf-8")  # fmt: skip
+        story = "fps: 24\nshots: {{s01: {{seconds: 2, voice: v.wav, lips: {}}}, s02: {{seconds: 1}}}}"
+        loud = np.array([1.0 if 12 <= i < 24 else 0.0 for i in range(48)])
+        for how in ("words", "loud"):
+            with (
+                mock.patch.object(sm, "length_of", return_value=1.5),
+                mock.patch.object(prod_anime, "loudness", return_value=loud),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                spec = self.read(story.format(how))
+                sm.hear(spec, self.src, self.src)
+            mouth = spec["shots"]["s01"]["mouth"]
+            self.assertEqual(len(mouth), 48)
+            self.assertEqual((mouth[2], mouth[-2]), ([0, 0, 0], [0, 0, 0]))
+            self.assertGreater(mouth[20][0], 0.8, how)
+            self.assertNotIn("mouth", spec["shots"]["s02"])
+        self.assertIn("มา", (self.src / "words/v.srt").read_text(encoding="utf-8"))
+        # a word of a tenth of a second opens the mouth too, and is given back under its own name
+        (self.src / "v.srt").rename(self.src / "v.th.srt")
+        (self.src / "v.th.srt").write_text("1\n00:00:00,500 --> 00:00:00,620\nผม\n", encoding="utf-8")  # fmt: skip
+        import prod_lips
+
+        with (
+            mock.patch.object(sm, "length_of", return_value=1.5),
+            mock.patch.object(prod_anime, "loudness", return_value=np.array([1.0 if 12 <= i < 15 else 0.0 for i in range(48)])),
+            contextlib.redirect_stdout(io.StringIO()) as told,
+        ):  # fmt: skip
+            spec = self.read(story.format("words"))
+            sm.hear(spec, self.src, self.src)
+            self.assertGreater(max(m[0] for m in spec["shots"]["s01"]["mouth"]), 0.2)
+            self.assertTrue((self.src / "words/v.th.srt").is_file())
+            (self.src / "v.th.srt").unlink()
+            (self.src / "old.wav").write_bytes(b"y")
+
+            def listen(paths, _lang):
+                if any(p.name == "v.wav" for p in paths):
+                    raise RuntimeError("out of memory")
+                return {p: ([(0.0, 1.0, "มา")], "th") for p in paths}
+
+            both = self.read("shots: {s01: {voice: v.wav}, s02: {voice: old.wav}}")
+            with mock.patch.object(prod_lips, "listen", listen):
+                said = sm.words_in(both, self.src, self.src)
+            self.assertEqual(
+                list(said), ["old.wav"]
+            )  # what was heard before is not lost
+            with mock.patch.object(prod_lips, "listen", side_effect=RuntimeError("out of memory")):  # fmt: skip
+                sm.hear(spec, self.src, self.src)
+            self.assertGreater(max(m[0] for m in spec["shots"]["s01"]["mouth"]), 0.2)
+        self.assertIn("out of memory", told.getvalue())
 
     def changed(self, old, new):
         self.assertIn(old, STORY)

@@ -1253,7 +1253,10 @@ shots:
 - Each shot is a part, as in `prod ai scene`: new words, voice or music do not render any picture again.
 - `<project>_stickman.mp4` is the clip; `shots/<shot>.mp4` has no captions, `shots/<shot>.blend` opens in
   Blender with every frame keyed, `captions.ass` holds the words.
-- The mouth does not follow a voice yet. How the body moves is in `wsl/prod_stickman_moves.py` (plain
+- A shot with a `voice` moves its mouth to what is said (Whisper listens, as in `prod ai anime`; `language: en`
+  or `ja` when it is not Thai). `words/<voice>.srt` holds what was heard: correct it and push it when the mouth
+  is wrong. `lips: loud` goes by the loudness alone, `lips: off` leaves the mouth to the mood.
+- How the body moves is in `wsl/prod_stickman_moves.py` (plain
   numbers, tested without Blender): add a move there. Tests: `prod_stickman_test.py`.
 
 #### A documentary or mystery story (`prod ai photostory`)

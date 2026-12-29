@@ -1,6 +1,6 @@
 """The Blender side of prod ai stickman: one shot, built, moved by prod_stickman_moves.py and rendered.
 
-blender -b --factory-startup -P prod_stickman_blend.py -- '<job as JSON>'   (prod_stickman.py starts it)
+blender -b --factory-startup -P prod_stickman_blend.py -- <job.json>   (prod_stickman.py starts it)
 Every frame is keyed on the objects, so the saved .blend can be opened and changed by hand."""
 
 import itertools
@@ -411,10 +411,13 @@ def main(job):
         yaw = 0.0  # who walks goes along the street, seen from the side and in front
     x0, y = shot["at"] - walked / 2, 0.6
     tall = job["size"][1] > job["size"][0]
-    hip = None
+    hip, lips = None, shot.get("lips")
+    acts = [{**a, "voiced": True} for a in shot["do"]] if lips else shot["do"]
     for i in range(frames):
         t = i / fps
-        p = moves.pose(shot["do"], t)
+        p = moves.pose(acts, t)
+        if lips:
+            p["mouth"] = moves.spoken(p["mouth"], lips[i])
         if walked:
             p["turn"] -= 0.35  # the face a little to the camera
         x = x0 + p["go"]
@@ -443,4 +446,6 @@ def main(job):
 
 
 if __name__ == "__main__":
-    main(json.loads(sys.argv[sys.argv.index("--") + 1]))
+    main(
+        json.loads(pathlib.Path(sys.argv[sys.argv.index("--") + 1]).read_text("utf-8"))
+    )

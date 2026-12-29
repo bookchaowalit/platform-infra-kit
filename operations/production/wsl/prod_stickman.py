@@ -22,7 +22,10 @@ mood     calm happy sad angry worried shocked (left out: what fits the move)
 hold     phone
 camera   side front close wide (who walks is always seen going past)
 voice    a pushed sound file of the shot: it plays over the music, which goes down under it, and
-         a shot without seconds is as long as the voice
+         a shot without seconds is as long as the voice. The mouth follows it
+lips     words (what is said, heard by Whisper), loud (only how loud it is: quicker, and for sounds that
+         are no words) or off; language: th, en or ja for the whole story. What was heard is in
+         words/<voice>.srt: correct it and push it when the mouth is wrong
 at       metres along the place (0): another spot of the same street or room
 place    on a shot: another place for that shot alone
 
@@ -38,6 +41,7 @@ SAMPLES=40 (more: cleaner, slower); QUALITY=0.67: share of the size that is rend
 LUFS=-14; FORCE=1: make everything again.
 """
 
+import contextlib
 import json
 import math
 import os
@@ -55,6 +59,7 @@ from prod_3d import BLENDER, HERE, env_num, fail
 VERSION = 2  # part of every key: raise it when the same input would give another result
 NAMES = ("stickman.yaml", "stickman.yml", "stickman.txt")
 SOUNDS = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg"}
+LIPS, LANGUAGES = ("words", "loud", "off"), ("th", "en", "ja")
 PLACES, TIMES = ("street", "room", "studio"), ("night", "dusk", "day")
 CAMERAS = ("side", "front", "close", "wide")
 REACH = {
@@ -64,11 +69,11 @@ REACH = {
 }  # metres from the middle that are built
 FITS = {"walk": "happy", "run": "worried", "wave": "happy", "cheer": "happy", "shock": "shocked", "sit": "sad"}  # fmt: skip
 KEYS = {
-    "top": {"size", "fps", "samples", "quality", "place", "character", "music", "shots"},
+    "top": {"size", "fps", "samples", "quality", "place", "character", "music", "language", "shots"},
     "place": {"kind", "time", "color", "seed"},
     "character": {"skin", "scarf"},
     "music": {"make", "bpm", "seed", "file", "level"},
-    "shot": {"seconds", "do", "mood", "hold", "camera", "say", "voice", "at", "place"},
+    "shot": {"seconds", "do", "mood", "hold", "camera", "say", "voice", "lips", "at", "place"},
     "act": {"at", "move", "mood", "hold"},
     "say": {"at", "to", "text", "color"},
 }  # fmt: skip
@@ -167,6 +172,12 @@ def read_say(v, where, seconds):
 def read_shot(v, where, src, place):
     v = ps.table(v, where, KEYS["shot"])
     voice = pushed(v["voice"], f"{where}.voice", src) if "voice" in v else None
+    lips = v.get("lips", "words" if voice else "off")
+    lips = one_of(
+        "off" if lips is False else lips, f"{where}.lips", LIPS
+    )  # YAML reads off as false
+    if lips != "off" and not voice:
+        fail(f"{where}.lips: the mouth follows a voice: push one and name it")
     if "seconds" in v:
         seconds = ps.number(v["seconds"], f"{where}.seconds", 0.5, 60)
         if voice and length_of(src / voice) > seconds + 0.001:
@@ -192,6 +203,7 @@ def read_shot(v, where, src, place):
         "place": where_at,
         "say": read_say(v.get("say"), where, seconds),
         "voice": voice,
+        "lips": lips,
     }  # fmt: skip
 
 
@@ -222,6 +234,7 @@ def read_story(text, src):
             "scarf": ps.colour(look.get("scarf", "#f27c1e"), "character.scarf"),
         },
         "music": read_music(data.get("music"), src),
+        "language": one_of(data.get("language", "th"), "language", LANGUAGES),
         "shots": {n: read_shot(s, f"shots.{n}", src, place) for n, s in shots.items()},
     }
     if sum(s["seconds"] for s in out["shots"].values()) > 180:
@@ -246,6 +259,74 @@ def starts(spec):
     return out, at / spec["fps"]
 
 
+def words_in(spec, src, out):
+    """{voice: [(start, end, shape)]} of the shots with lips: words. A pushed subtitle file has the
+    last word; what was heard goes to words/, to correct."""
+    import prod_lips as lips
+
+    lang = spec["language"]
+    files = sorted({s["voice"] for s in spec["shots"].values() if s["lips"] == "words"})
+    owner, words, ask, kept = {}, {}, [], {}
+    for f in files:
+        names = lips.files_for(f, lang)
+        for n in names:
+            if owner.setdefault(n, f) != f:
+                fail(f"{owner[n]} and {f}: {n} would be the words of both: rename one")
+        fixed = next((src / n for n in names if (src / n).is_file()), None)
+        kept[f] = fixed.name if fixed else names[1]
+        if fixed:
+            try:
+                words[f] = lips.subtitle_words(fixed)
+            except ValueError as e:
+                fail(str(e))
+        else:
+            ask.append(f)
+    try:
+        heard = lips.listen([src / f for f in ask], lang) if ask else {}
+    except RuntimeError as e:
+        # no room on the GPU: a clip with a simpler mouth is better than none
+        print(f"could not listen to every voice: {e}", flush=True)
+        heard = {}
+        for (
+            f
+        ) in ask:  # what was heard before is kept, and its shot is not rendered again
+            with contextlib.suppress(RuntimeError):
+                heard |= lips.listen([src / f], lang)
+    words |= {f: heard.get(src / f, ([],))[0] for f in ask}
+    for f, ws in words.items():
+        if not ws:
+            print(f"{f}: no words heard: the mouth goes by the loudness", flush=True)
+            continue
+        (out / "words").mkdir(exist_ok=True)
+        lips.write_words(out / "words" / kept[f], sorted(ws))
+    return {f: lips.words_to_spans(ws, lang) for f, ws in words.items() if ws}
+
+
+def hear(spec, src, out):
+    """The mouth of every frame of the shots that speak: shot["mouth"], a part of the shot's key."""
+    if all(s["lips"] == "off" for s in spec["shots"].values()):
+        return
+    from prod_act import VOWELS
+    from prod_anime import drawing, loudness, talk_sheet
+    from prod_lips import lip_sheet
+
+    said, fps = words_in(spec, src, out), spec["fps"]
+    hold = max(1, round(fps / 12))  # twelve shapes a second, as drawn mouths have
+    for s in spec["shots"].values():
+        if s["lips"] == "off":
+            continue
+        frames = frames_of(s, fps)
+        loud = loudness(src / s["voice"], fps, frames)
+        if s["lips"] == "words" and s["voice"] in said:
+            # frame by frame: held longer, the lips of a short word (ผม) would never part
+            sheet = lip_sheet(said[s["voice"]], loud, fps, 1)
+            shapes = [VOWELS[drawing(sheet, f) - 1] for f in range(frames)]
+        else:
+            sheet = talk_sheet(loud, 6, hold)
+            shapes = [((drawing(sheet, f) - 1) / 5, 0) for f in range(frames)]
+        s["mouth"] = moves.lip_track(shapes, fps)
+
+
 def render_size(spec):
     return [max(16, round(x * spec["quality"] / 2) * 2) for x in spec["size"]]
 
@@ -257,6 +338,8 @@ def picture_of(spec, name):
     if place["kind"] != "studio":
         place.pop("color")
     shot = {k: s[k] for k in ("seconds", "do", "camera", "at")}
+    if s.get("mouth"):  # without a voice the key is as it was before mouths could speak
+        shot["lips"] = s["mouth"]
     return {"shot": shot, "place": place, "character": spec["character"], "fps": spec["fps"],
             "samples": spec["samples"], "size": render_size(spec), "full": spec["size"]}  # fmt: skip
 
@@ -276,7 +359,12 @@ def music_seconds(spec):
 
 def blender(job, name):
     cmd = [str(BLENDER), "-b", "--factory-startup", "-P", str(HERE / "prod_stickman_blend.py")]  # fmt: skip
-    r = subprocess.run([*cmd, "--", json.dumps(job)], capture_output=True, text=True, timeout=12 * 3600, check=False)  # fmt: skip
+    with (
+        tempfile.TemporaryDirectory() as tmp
+    ):  # a file: a long shot's mouth does not fit in a command
+        file = pathlib.Path(tmp, "job.json")
+        file.write_text(json.dumps(job), encoding="utf-8")
+        r = subprocess.run([*cmd, "--", str(file)], capture_output=True, text=True, timeout=12 * 3600, check=False)  # fmt: skip
     if r.returncode or not any(x.startswith("RESULT ") for x in r.stdout.splitlines()):
         tail = "\n".join((r.stdout + r.stderr).splitlines()[-25:])
         fail(f"Blender could not make {name}:\n{tail}")
@@ -457,6 +545,7 @@ def stickman(src, out):
     project = src.resolve().name
     out.mkdir(parents=True, exist_ok=True)
     (out / "stickman.yaml").write_text(text, encoding="utf-8")
+    hear(spec, src, out)
     if os.environ.get("PREVIEW", "0") == "1":
         preview(spec, out)
         print("look at preview.jpg, then run it again without PREVIEW=1")
