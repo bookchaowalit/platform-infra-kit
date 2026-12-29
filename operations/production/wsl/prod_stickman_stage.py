@@ -203,10 +203,9 @@ def aim(o, at, to):
 
 def studio(place, _rnd):
     c = material("backdrop", linear(place["color"]), 0.8)
-    if place.get(
-        "deep"
-    ):  # room for rows of people: no wall, the ground goes on to the horizon
+    if place.get("deep"):  # room for rows of people: the wall is far away
         cube((0, 60, -0.05), (400, 400, 0.1), c)
+        cube((0, 160, 60), (600, 0.2, 121), c)
         return
     cube((0, 0, -0.05), (90, 14, 0.1), c)
     cube((0, 4.5, 6.0), (90, 0.2, 12.2), c)

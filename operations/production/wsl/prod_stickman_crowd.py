@@ -62,6 +62,11 @@ def look(rnd, outfit):
     return out
 
 
+def held(crowd, move):
+    """What is asked for, or what the move brings along (a cup, a burger)."""
+    return crowd["hold"] or moves.HOLD_OF.get(move, "none")
+
+
 def shares(sizes, most):
     """How many bodies each group gets of most: by its size, never more than it has people."""
     total = sum(sizes)
@@ -138,7 +143,7 @@ def room_for(crowd, place, seconds, two):
     if crowd["as"] == "around":
         return len(ring_of(place, two))
     if crowd["as"] == "grid":
-        return MOST
+        return min(MOST, 40 * crowd["columns"])  # as deep as the studio is lit
     fast = max(moves.SPEED.get(m, 0.0) for m in crowd["do"])
     one = int((2 * REACH + fast * seconds) / SPACE)
     return min(MOST, one * len(lanes_of(crowd, place)))
@@ -164,11 +169,22 @@ def made(crowd, place, seconds, two):
         ids = []
         for i in range(n):
             phase = round(rnd.uniform(0.6, 3.6), 3)
-            act = {"mood": crowd["mood"], "hold": crowd["hold"], "fx": "none"}
-            do = [{**act, "at": 0, "move": crowd["do"][i % len(crowd["do"])]}]
+            act, move = (
+                {"mood": crowd["mood"], "fx": "none"},
+                crowd["do"][i % len(crowd["do"])],
+            )
+            do = [{**act, "at": 0, "move": move, "hold": held(crowd, move)}]
             if mine and mine["do"]:
                 at = round(phase + mine["at"] + rnd.uniform(0, 0.25), 3)
-                do.append({**act, "at": at, "move": mine["do"], "mood": mine["mood"]})
+                do.append(
+                    {
+                        **act,
+                        "at": at,
+                        "move": mine["do"],
+                        "mood": mine["mood"],
+                        "hold": held(crowd, mine["do"]),
+                    }
+                )
             ids.append(len(bodies))
             bodies.append({"look": look(rnd, rnd.choice(crowd["outfit"])), "do": do, "phase": phase, "paint": paint})  # fmt: skip
         own.append(ids)

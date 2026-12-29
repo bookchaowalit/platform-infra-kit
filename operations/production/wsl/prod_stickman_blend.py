@@ -335,17 +335,15 @@ def paint(materials, at, col, fps):
         )
 
 
-def overview(crowd, shot, middle, size):
-    """The camera that sees all of a crowd, or the middle of a street of people."""
-    street = crowd["as"] == "street"
-    spots = [
-        (middle + x, y)
-        for _b, x, y, *_ in crowd["people"]
-        if not street or abs(x) < 3.4
-    ]
-    spots += [(shot["at"], people.LEAD)]
+def overview(crowd, shot, goes, size):
+    """The camera that sees all of a crowd, or the middle of a street of people, and the character
+    from where it starts to where it ends (goes: metres)."""
+    spots = [(shot["at"] + x, y) for _b, x, y, *_ in crowd["people"]]
+    if crowd["as"] == "street":  # they come and go: the middle of every lane
+        spots = [(shot["at"] + side * 3.2, y) for _x, y in spots for side in (-1, 1)]
+    spots += [(shot["at"] + side * (goes / 2 + 0.4), people.LEAD) for side in (-1, 1)]
     points = [(x, y, z) for x, y in spots for z in (0.0, 1.75)]
-    return people.seen_from(points, size, 0.42 if street else 0.62)
+    return people.seen_from(points, size, 0.42 if crowd["as"] == "street" else 0.62)
 
 
 def main(job):
@@ -407,6 +405,10 @@ def main(job):
     tall = job["size"][1] > job["size"][0]
     cuts = shot.get("cuts") or [[0, "me"]]
     hip, half, on = None, None, None
+    goes = moves.travelled(shot["do"], frames / fps)
+    above = (
+        overview(crowd, shot, goes, job["size"]) if shot["camera"] == "crowd" else None
+    )
     crowded = Crowd(crowd, shot["at"], frames, fps) if crowd else None
     for i in range(frames):
         t = i / fps
@@ -423,11 +425,11 @@ def main(job):
         hip = low if slow == 1 else hip + (low - hip) * slow
         half = wide if slow == 1 else half + (wide - half) * slow
         on, kind = cut, shot["camera"]
-        if "friend" in who and kind != "crowd":
+        if "friend" in who and (kind != "crowd" or cut[1] != "both"):
             kind = "close" if cut[1] != "both" else "wide" if kind == "wide" else "two"
         if kind == "crowd":
-            at, to = overview(crowd, shot, shot["at"], job["size"])
-            near = 1 - 0.06 * moves.ease(t * fps / frames)
+            at, to = above
+            near = 1.06 - 0.06 * moves.ease(t * fps / frames)
             at, lens, stop = [b + (a - b) * near for a, b in zip(at, to)], 35, 16
         else:
             at, to, lens, stop = view(kind, cx, cy, hip, t - cut[0], tall, half)

@@ -377,13 +377,19 @@ def read_crowd(v, where, seconds, place, camera, two):
     outfit = outfit if isinstance(outfit, list) else [outfit]
     for name in outfit or [None]:
         one_of(name, f"{where}.outfit", tuple(wardrobe.OUTFITS))
-    hold = one_of(v.get("hold", "none"), f"{where}.hold", [h for h in moves.HOLDS if h != "sign"])  # fmt: skip
+    hold = v.get("hold")
+    if hold is not None:
+        one_of(hold, f"{where}.hold", [h for h in moves.HOLDS if h != "sign"])
     rows = v.get("groups", [])
     if not isinstance(rows, list):
         fail(f"{where}.groups: a list like [{{count: 20, at: 1.5}}]")
+    if len(rows) > 8:
+        fail(f"{where}.groups: at most 8")
     groups = [read_group(g, f"{where}.groups {i + 1}", seconds) for i, g in enumerate(rows)]  # fmt: skip
     acts = [*do, *(g["do"] for g in groups if g["do"])]
-    if hold in moves.BOTH and any(m in moves.BUSY for m in acts):
+    if hold in moves.BOTH and any(
+        m in moves.BUSY and (m, hold) != ("eat", "burger") for m in acts
+    ):
         fail(f"{where}: who eats or drinks cannot hold a {hold}")
     if any(m in moves.SPEED for m in acts) and kind != "street":
         fail(f"{where}.groups: only as: street walks or runs")
@@ -457,8 +463,10 @@ def read_shot(v, where, src, place):
     crowd = None
     if "crowd" in v:
         crowd = read_crowd(v["crowd"], f"{where}.crowd", seconds, where_at, camera, bool(friend))  # fmt: skip
-        if crowd["as"] == "queue" and moves.travelled(acts, seconds):
-            fail(f"{where}: who is in a queue does not walk")
+        if crowd["as"] in ("queue", "around") and moves.travelled(acts, seconds):
+            fail(
+                f"{where}: the character would walk through the others: only as: street or grid leaves it room"
+            )
     elif camera == "crowd":
         fail(f"{where}.camera: crowd sees a crowd from above: it needs crowd:")
     zoom = None if v.get("zoom") is None else ps.number(v["zoom"], f"{where}.zoom", 0, round(seconds - 0.2, 6))  # fmt: skip

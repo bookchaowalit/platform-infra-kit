@@ -728,6 +728,13 @@ class CrowdTest(unittest.TestCase):
                     abs(high) / deep, 18 / 35 * min(1, size[1] / size[0])
                 )
 
+    def test_who_eats_has_a_burger(self):
+        for more in ("", ", hold: burger"):
+            c = self.crowd("{count: 5, as: around, do: eat" + more + "}")
+            self.assertEqual({b["do"][0]["hold"] for b in c["bodies"]}, {"burger"})
+        c = self.crowd("{count: 5, as: around}")
+        self.assertEqual({b["do"][0]["hold"] for b in c["bodies"]}, {"none"})
+
     def test_what_a_crowd_cannot_do_is_refused(self):
         for bad in ("0", "301", "{as: queue}", "{count: 25, as: queue}", "{count: 9, as: grid}", "{count: 9, do: sleep}", "{count: 9, do: [walk, run]}",
                     "{count: 9, as: around, do: walk}", "{count: 9, as: around, do: []}", "{count: 9, hold: sign}", "{count: 9, outfit: pirate}",
@@ -735,6 +742,9 @@ class CrowdTest(unittest.TestCase):
                     "{count: 9, as: around, hold: box, do: eat}"):  # fmt: skip
             self.refused(bad)
         self.refused("{count: 4, as: queue}", "do: walk, ")
+        self.refused("{count: 4, as: around}", "do: walk, ")
+        self.refused("{count: 41, as: grid, columns: 1}", self.STUDIO)
+        self.refused("{count: 20, groups: [" + "{count: 1}, " * 9 + "]}")
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             sm.read_story(
                 "shots: {s01: {seconds: 3, camera: crowd}}", pathlib.Path(".")
