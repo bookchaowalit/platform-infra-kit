@@ -1248,7 +1248,7 @@ shots:
   s04: {seconds: 2.4, do: cry, zoom: 1, sound: [{at: 1, play: sad}], say: "ไม่เหลือแล้ว"}
 ```
 
-- Moves: stand walk run wave cheer shock sit point think talk type drink eat give take sleep fall laugh cry
+- Moves: stand walk run wave cheer shock sit point think talk listen type drink eat give take sleep fall laugh cry
   dance (`type` brings a desk with a laptop, `sleep` a bed). Moods: calm happy sad angry worried shocked sleepy.
   The eyes blink by themselves.
 - `hold`: phone money cup burger bag box sign (its words: `sign: "ลดราคา"` on the shot). `fx`: exclaim question
@@ -1264,6 +1264,24 @@ shots:
 - A shot with a `voice` moves its mouth to what is said (Whisper listens, as in `prod ai anime`; `language: en`
   or `ja` when it is not Thai). `words/<voice>.srt` holds what was heard: correct it and push it when the mouth
   is wrong. `lips: loud` goes by the loudness alone, `lips: off` leaves the mouth to the mood.
+- Two who talk to each other: `talk:` on a shot lists who says what, in order; the time, both mouths, who listens,
+  the cuts of the camera and the captions (a colour for each) follow from it:
+
+  ```yaml
+  friend: {skin: "#ffd98a", scarf: "#2f7de1", wear: cap}   # wear: none cap bow glasses, for character too
+  shots:
+    s01:
+      talk:
+        - {who: me, voice: a1.wav, text: "ยืมเงินหน่อยสิ", mood: happy}
+        - {who: friend, voice: b1.wav, text: "อีกแล้วเหรอ", mood: angry, do: point}
+        - {who: me, text: "ครั้งสุดท้ายแล้ว", mood: sad}    # no voice: the mouth moves by itself
+    s02: {seconds: 2, do: give, friend: {do: take}}         # no words: friend says what the second one does
+  ```
+
+  `pitch: 5` on `friend` (or `character`) makes that voice higher, in semitones: one person can speak both.
+  A line can have its own `at`, `seconds`, `do`, `mood`, `hold`, `fx`, `color` and `camera` (me, friend or both).
+  `camera: talk` (by itself) shows both, then each who speaks; `close` always who speaks; the others both. Who says
+  what and when is in `wsl/prod_stickman_talk.py`.
 - How the body moves is in `wsl/prod_stickman_moves.py` (plain
   numbers, tested without Blender): add a move there; places, furniture and things to hold are in
   `wsl/prod_stickman_stage.py`. Tests: `prod_stickman_test.py`.

@@ -18,6 +18,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import prod_stickman as sm  # noqa: E402
 import prod_stickman_moves as moves  # noqa: E402
 import prod_stickman_sounds as effects  # noqa: E402
+import prod_stickman_talk as talk  # noqa: E402
 
 STORY = """
 fps: 24
@@ -140,7 +141,7 @@ class MovesTest(unittest.TestCase):
         self.assertGreater(len({tuple(moves.pose([act("talk")], i / 24)["mouth"]) for i in range(48)}), 9)  # fmt: skip
 
 
-class StoryTest(unittest.TestCase):
+class Story(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -155,6 +156,8 @@ class StoryTest(unittest.TestCase):
             self.read(text)
         self.assertIn(words, str(e.exception))
 
+
+class StoryTest(Story):
     def test_reads_moves_moods_and_words(self):
         spec = self.read()
         self.assertEqual(spec["size"], [1080, 1920])
@@ -468,6 +471,111 @@ shots:
             self.assertEqual(made, ["s01"])
             self.assertEqual((job / "v002/shots/s02.mp4").read_text(), "s02")
         self.assertIn("2 kept", (job / "v002/stickman.txt").read_text())
+
+
+class TalkTest(Story):
+    """Two characters: who says what and when, who listens, whom the camera shows."""
+
+    LINES = """
+shots:
+  s01:
+    talk:
+      - {who: me, text: "ยืมเงินหน่อยสิ", mood: happy}
+      - {who: friend, voice: b.wav, text: "อีกแล้วเหรอ", mood: angry, do: point}
+      - {who: me, text: "ครั้งสุดท้ายแล้ว"}
+"""
+
+    def lines(self, rows, more=""):
+        return self.read(f"shots: {{s01: {{talk: [{rows}]{more}}}}}")["shots"]["s01"]
+
+    def wrong(self, rows, words, more=""):
+        self.fails(f"shots: {{s01: {{talk: [{rows}]{more}}}}}", words)
+
+    @mock.patch.object(sm, "length_of", return_value=2.0)
+    def test_lines_follow_each_other_and_set_the_length(self, _long):
+        (self.src / "b.wav").touch()
+        s = self.read(self.LINES)["shots"]["s01"]
+        a, b, c = s["lines"]
+        self.assertEqual(a["at"], talk.FIRST)
+        self.assertAlmostEqual(b["at"], a["end"] + talk.GAP)
+        self.assertAlmostEqual(b["end"] - b["at"], 2.0)
+        self.assertAlmostEqual(s["seconds"], c["end"] + talk.LAST, 2)
+        self.assertEqual(s["cuts"], [[0, "both"], [round(b["at"] - 0.1, 3), "friend"], [round(c["at"] - 0.1, 3), "me"]])  # fmt: skip
+        self.assertEqual([x["move"] for x in s["do"]], ["listen", "talk", "listen", "talk", "listen"])  # fmt: skip
+        self.assertEqual([(x["move"], x["mood"]) for x in s["friend"]], [("listen", "calm"), ("point", "angry"), ("listen", "angry")])  # fmt: skip
+        self.assertNotEqual(s["say"][0]["color"], s["say"][1]["color"])
+        for x, y in itertools.pairwise(s["say"]):
+            self.assertLessEqual(x["to"], y["at"])
+        self.assertEqual(sm.voices_of(s), [(b["at"], "b.wav", "friend")])
+        spec = self.read("friend: {pitch: 12}" + self.LINES)
+        self.assertIn(f"asetrate=96000,aresample=48000,atempo=0.500000,adelay={round(b['at'] * 1000)}", sm.sound_graph(spec, None, None)[1])  # fmt: skip
+        self.assertNotIn(
+            "asetrate", sm.sound_graph(self.read(self.LINES), None, None)[1]
+        )
+        self.assertEqual(sm.keys_of(spec), sm.keys_of(self.read(self.LINES)))
+        self.fails("friend: {pitch: 13}" + self.LINES, "pitch")
+
+    def test_two_can_speak_over_each_other_but_not_one_over_oneself(self):
+        a = "{who: me, text: hello there, seconds: 2}"
+        s = self.lines(a + ", {who: friend, at: 1, text: stop}")
+        self.assertLess(s["lines"][1]["at"], s["lines"][0]["end"])
+        self.assertEqual(s["say"][0]["to"], 1)
+        self.wrong(a + ", {who: me, at: 1, text: stop}", "still saying")
+        self.wrong(a + ", {who: friend, at: 0.4, text: stop}", "0.3 s")
+
+    def test_mistakes_in_two_are_named(self):
+        me = "{who: me, text: a}"
+        self.wrong("{text: a}", "who")
+        self.wrong("{who: me}", "text, voice or both")
+        self.wrong(me, "leave voice and say out", ", say: hi")
+        self.wrong(me, "talk end after", ", seconds: 0.6")
+        self.wrong("{who: me, text: a, mood: sad}", "cannot have", ", do: wave")
+        self.fails("shots: {s01: {seconds: 2, do: walk, friend: stand}}", "together")
+        self.fails("shots: {s01: {seconds: 2, do: type, friend: sleep}}", "only one")
+        self.fails("shots: {s01: {seconds: 2, camera: talk}}", "needs talk")
+        self.fails("friend: {wear: crown}\nshots: {s01: {seconds: 2}}", "wear")
+
+    def test_the_camera_can_be_told_whom_to_show(self):
+        rows = "{who: me, text: a}, {who: friend, text: b, camera: me}, {who: friend, text: c, camera: both}"
+        self.assertEqual([x[1] for x in self.lines(rows)["cuts"]], ["both", "me", "both"])  # fmt: skip
+        rows = "{who: friend, text: a}, {who: me, text: b}"
+        self.assertEqual([x[1] for x in self.lines(rows, ", camera: close")["cuts"]], ["friend", "me"])  # fmt: skip
+        self.assertEqual(self.lines(rows, ", camera: wide")["cuts"], [[0, "both"]])
+        rows = "{who: me, text: a, camera: me}, {who: friend, text: b}"
+        self.assertEqual([x[1] for x in self.lines(rows, ", camera: wide")["cuts"]], ["me", "both"])  # fmt: skip
+
+    def test_who_still_speaks_is_the_speaker(self):
+        a, b = {"who": "me", "at": 0, "end": 3}, {"who": "friend", "at": 1, "end": 1.3}
+        self.assertEqual([talk.speaker_at([a, b], t) for t in (0.5, 1.1, 1.5, 4)], ["me", "friend", "me", "me"])  # fmt: skip
+        self.lines("{who: me, text: a, at: 1.1}, {who: friend, text: b, at: 1.4}")
+
+    def test_each_mouth_moves_in_its_own_lines_only(self):
+        spec = self.read("shots: {s01: {talk: [{who: me, text: hello}, {who: friend, text: hi}]}, s02: {seconds: 1, friend: wave}}")  # fmt: skip
+        with mock.patch.object(sm, "words_in", return_value={}):
+            sm.hear(spec, self.src, self.src)
+        s, fps = spec["shots"]["s01"], spec["fps"]
+        self.assertEqual(len(s["mouth"]), sm.frames_of(s, fps))
+        for x, own, other in zip(s["lines"], ("mouth", "friend_mouth"), ("friend_mouth", "mouth")):  # fmt: skip
+            mid = round((x["at"] + x["end"]) / 2 * fps)
+            self.assertEqual(s[own][mid][2], 1)
+            self.assertEqual(s[other][mid][0], 0)
+        self.assertNotIn("mouth", spec["shots"]["s02"])
+
+    def test_the_picture_knows_the_second_one_only_when_there(self):
+        spec = self.read("friend: {wear: bow}\nshots: {s01: {seconds: 2}, s02: {seconds: 2, friend: wave, zoom: 1}}")  # fmt: skip
+        one, two = (sm.picture_of(spec, n) for n in ("s01", "s02"))
+        self.assertNotIn("friend", one)
+        self.assertFalse({"friend", "cuts", "zoom_on"} & set(one["shot"]))
+        self.assertEqual((two["friend"]["wear"], two["shot"]["zoom_on"]), ("bow", "me"))
+        rows = "{who: me, text: a}, {who: friend, text: b, camera: both, seconds: 2}"
+        said = self.read(f"shots: {{s01: {{zoom: 2, talk: [{rows}]}}}}")
+        self.assertEqual(sm.picture_of(said, "s01")["shot"]["zoom_on"], "friend")
+
+    def test_both_are_heard(self):
+        spec = self.read("shots: {s01: {seconds: 2, do: shock, friend: fall}}")
+        with mock.patch.object(effects, "mix") as mix:
+            sm.make_effects(spec, self.src, self.src)
+        self.assertTrue({"boing", "thud"} <= {r[1] for r in mix.call_args[0][0]})
 
 
 if __name__ == "__main__":

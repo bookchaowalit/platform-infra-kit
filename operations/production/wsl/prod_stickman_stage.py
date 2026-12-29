@@ -417,6 +417,38 @@ def sign(picture):
     return Thing("sign", [cube((0, 0, 0), (0.035, 0.76, 0.48), wood, 0.012), put(me)])
 
 
+def worn(kind, col, head):
+    """What tells the two characters apart: parts on the head, x is where the face looks."""
+    out = []
+    if kind == "cap":
+        cloth = material("cap", col, 0.75)
+        crown, brim = ball(1, cloth, (-0.04, 0, 0.13), "cap"), ball(1, cloth, (0.17, 0, 0.205), "brim")  # fmt: skip
+        crown.scale, crown.rotation_euler.y = (0.252, 0.258, 0.19), -0.28
+        brim.scale, brim.rotation_euler.y = (0.17, 0.17, 0.018), 0.06
+        out = [crown, brim]
+    elif kind == "bow":
+        cloth = material("bow", col, 0.7)
+        for side in (1, -1):
+            loop = cone(0.09, 0.02, 0.15, (0.03, side * 0.095, 0.305), cloth)
+            loop.rotation_euler.x = side * math.pi / 2
+            loop.scale = (0.5, 1, 1)
+            out.append(loop)
+        out.append(ball(0.036, cloth, (0.03, 0, 0.305), "bow"))
+    elif kind == "glasses":
+        frame = material("glasses", col, 0.35)
+        for side in (1, -1):
+            bpy.ops.mesh.primitive_torus_add(major_radius=0.078, minor_radius=0.011, location=(0.272, side * 0.09, 0.03), rotation=(0, math.pi / 2, 0))  # fmt: skip
+            out.append(bpy.context.object)
+            out[-1].data.materials.append(frame)
+        out.append(cube((0.276, 0, 0.04), (0.012, 0.03, 0.014), frame, 0.004))
+        for side in (1, -1):
+            arm = rod(0.009, frame)
+            between(arm, V((0.26, side * 0.165, 0.04)), V((0.0, side * 0.272, 0.05)))
+            out.append(arm)
+    for o in out:
+        o.parent = head
+
+
 THINGS = {"phone": phone, "money": money, "cup": cup, "burger": burger, "bag": bag, "box": box}  # fmt: skip
 SEATS = {"desk": desk, "bed": bed}
 

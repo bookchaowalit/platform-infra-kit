@@ -20,6 +20,7 @@ from prod_stickman_stage import (  # noqa: E402
     TIMES, UP, aim, ball, between, cube, empty, lamp, linear, material, rod,
 )  # fmt: skip
 
+ROOM = {"sleep": 0.75, "fall": 0.55, "type": 0.35, "sign": 0.5}
 FACING = {"side": 0.0, "front": -1.05, "close": -1.15, "wide": -1.15}
 
 
@@ -53,6 +54,7 @@ class Stickman:
         self.mouth = ball(0.05, ink, name="mouth")
         for o in (self.skull, *self.eyes, *self.brows, self.mouth):
             o.parent = self.head
+        stage.worn(look.get("wear"), linear(look["scarf"]), self.head)
         bpy.ops.mesh.primitive_torus_add(major_radius=0.1, minor_radius=0.05)
         self.scarf = bpy.context.object
         self.scarf.name = "scarf"
@@ -67,9 +69,10 @@ class Stickman:
         self.moving = [*self.rods.values(), *self.joints.values(), *self.hands, *self.feet, self.head, *self.eyes,
                        *self.brows, self.mouth, self.scarf, self.tail, self.glow]  # fmt: skip
 
-    def put(self, p, x, y, yaw):
+    def put(self, p, x, y, yaw, flip=1):
+        """flip -1: the mirror image, so that the right hand is on the camera's side for who looks left."""
         f = V((math.cos(yaw), math.sin(yaw), 0))
-        s = V((-f.y, f.x, 0))
+        s = V((-f.y, f.x, 0)) * flip
         base = V((x, y, 0))
 
         def world(q):
@@ -102,7 +105,7 @@ class Stickman:
             self.joints[f"elbow_{lr}"].location = elbow
             self.hands[i].location = hand
         self.head.location = n + spine * 0.24
-        self.head.rotation_euler = (p["tilt"], p["nod"], yaw + p["turn"])
+        self.head.rotation_euler = (p["tilt"] * flip, p["nod"], yaw + p["turn"] * flip)
         q = 1 / math.sqrt(p["stretch"])
         self.head.scale = (q, q, p["stretch"])
         for i, side in enumerate((1, -1)):
@@ -138,13 +141,23 @@ class Stickman:
 # ---------- camera, light, render ----------
 
 
-def view(kind, x, y, hip, t, tall):
-    """Where the camera is, what it looks at, its lens and its aperture; it goes with the body."""
+def view(kind, x, y, hip, t, tall, half=1.0):
+    """Where the camera is, what it looks at, its lens and its aperture; it goes with the body.
+    half: half the width that two of them need."""
     low = moves.HIP - hip  # how far down the body is (sitting)
     if kind == "side":
         at, to, lens, stop = (x + 2.7, y - 3.3, 1.0), (x + 0.1, y, 1.02 - 0.3 * low), 40, 1.8  # fmt: skip
     elif kind == "close":
         at, to, lens, stop = (x + 0.95, y - 2.1, 1.32 - low), (x, y, 1.38 - low), 46, 1.6  # fmt: skip
+    elif kind == "two":  # both of them, from the head to the feet
+        need = max(4.0, half * 4.1) if tall else max(3.4, half * 1.9)
+        far = min(need, 4.6)  # not off the floor: a wider lens does the rest
+        at, to, lens, stop = (
+            (x, y - far, 1.2 - 0.2 * low),
+            (x, y, 1.0 - 0.3 * low),
+            38 * far / need,
+            2.8,
+        )
     elif kind == "wide":
         at, to, lens, stop = (x + 1.2, y - 6.2, 1.5), (x, y, 1.15 - 0.2 * low), 36, 2.8  # fmt: skip
     else:
@@ -169,6 +182,62 @@ def gpu():
                 d.use = d.type == kind
             return True
     return False
+
+
+class Actor:
+    """One body in the shot: where it stands, which way it looks and what it does."""
+
+    def __init__(self, look, part, picture, at, ahead, opened, flip=1):
+        self.acts, self.lips = part["do"], part.get("lips")
+        self.man = Stickman(look, self.acts, picture)
+        self.fx = stage.Fx({a.get("fx", "none") for a in self.acts}, self.man.head)
+        self.at, self.ahead, self.opened, self.flip = at, ahead, opened, flip
+        self.walks = any(a["move"] in moves.SPEED for a in self.acts)
+        if self.lips:
+            self.acts = [{**a, "voiced": True} for a in self.acts]
+            self.fps = part["fps"]
+
+    def move(self, t, middle):
+        p = self.p = moves.pose(self.acts, t)
+        if self.lips:
+            p["mouth"] = moves.spoken(p["mouth"], self.lips[round(t * self.fps)])
+        if self.walks:
+            p["turn"] -= 0.35  # the face a little to the camera
+        x, y = middle + self.at[0] + p["go"], 0.6 + self.at[1]
+        # who lies down is turned along the street
+        yaw = self.ahead + self.opened * (1 - p["side"])
+        self.man.put(p, x, y, yaw, self.flip)
+        # the camera does not hop with a jump
+        low = min(p["hip"], moves.HIP) - p["aim"][1]
+        self.seen = (
+            x + p["aim"][0] * math.cos(yaw),
+            y + p["aim"][0] * math.sin(yaw),
+            low,
+        )
+
+
+def cast(job):
+    """{me, friend}: one alone looks to the camera, two look at each other or walk side by side."""
+    shot, picture = job["shot"], job.get("sign_picture")
+    me = {"do": shot["do"], "lips": shot.get("lips"), "fps": job["fps"]}
+    goes = moves.travelled(shot["do"], job["frames"] / job["fps"]) > 0
+    if not shot.get("friend"):
+        return {"me": Actor(job["character"], me, picture, (0, 0), 0.0, 0.0 if goes else FACING[shot["camera"]])}  # fmt: skip
+    friend = {**shot["friend"], "fps": job["fps"]}
+    if goes:
+        return {"me": Actor(job["character"], me, picture, (-0.4, 0), 0.0, 0.0),
+                "friend": Actor(job["friend"], friend, picture, (0.4, 0.4), 0.0, 0.0)}  # fmt: skip
+    # a bed, a desk or who falls needs room between them
+    far = (
+        0.5
+        + sum(
+            max(ROOM.get(a[k], 0) for a in x["do"] for k in ("move", "hold"))
+            for x in (me, friend)
+        )
+        / 2
+    )
+    return {"me": Actor(job["character"], me, picture, (-far, 0), 0.0, -0.75),
+            "friend": Actor(job["friend"], friend, picture, (far, 0), math.pi, 0.75, -1)}  # fmt: skip
 
 
 def main(job):
@@ -201,8 +270,7 @@ def main(job):
     dim = 0.55 if place["time"] == "day" else 1.0
     key = lamp("key", "AREA", 260 * dim, 2.2, warm)
     rim = lamp("rim", "AREA", 300 * dim, 1.6, cool)
-    man = Stickman(job["character"], shot["do"], job.get("sign_picture"))
-    fx = stage.Fx({a.get("fx", "none") for a in shot["do"]}, man.head)
+    who = cast(job)
     cam = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
     bpy.context.collection.objects.link(cam)
     sc.camera = cam
@@ -212,39 +280,41 @@ def main(job):
 
     frames, fps = job["frames"], job["fps"]
     sc.frame_start, sc.frame_end = 1, frames
-    kind, yaw = shot["camera"], FACING[shot["camera"]]
-    walked = moves.travelled(shot["do"], frames / fps)
-    if walked:
-        yaw = 0.0  # who walks goes along the street, seen from the side and in front
-    x0, y = shot["at"] - walked / 2, 0.6
+    middle = shot["at"] - moves.travelled(shot["do"], frames / fps) / 2
     tall = job["size"][1] > job["size"][0]
-    hip, lips = None, shot.get("lips")
-    acts = [{**a, "voiced": True} for a in shot["do"]] if lips else shot["do"]
+    cuts = shot.get("cuts") or [[0, "me"]]
+    hip, half, on = None, None, None
     for i in range(frames):
         t = i / fps
-        p = moves.pose(acts, t)
-        if lips:
-            p["mouth"] = moves.spoken(p["mouth"], lips[i])
-        if walked:
-            p["turn"] -= 0.35  # the face a little to the camera
-        x = x0 + p["go"]
-        turn = yaw * (1 - p["side"])
-        man.put(p, x, y, turn)
-        man.key(i + 1)
-        low = (
-            min(p["hip"], moves.HIP) - p["aim"][1]
-        )  # the camera does not hop with a jump
-        cx, cy = x + p["aim"][0] * math.cos(turn), y + p["aim"][0] * math.sin(turn)
-        hip = low if hip is None else hip + (low - hip) * min(1, 5 / fps)
-        at, to, lens, stop = view(kind, cx, cy, hip, t, tall)
-        if shot.get("zoom") is not None and t > shot["zoom"]:
+        for one in who.values():
+            one.move(t, middle)
+            one.man.key(i + 1)
+        cut = next(c for c in reversed(cuts) if c[0] <= t + 1e-9)
+        shown = list(who.values()) if cut[1] == "both" else [who[cut[1]]]
+        cx, cy, low = (sum(o.seen[k] for o in shown) / len(shown) for k in range(3))
+        wide = max(abs(o.seen[0] - cx) + 0.45 + 0.35 * o.p["side"] for o in shown)
+        slow = 1 if cut is not on else min(1, 5 / fps)
+        hip = low if slow == 1 else hip + (low - hip) * slow
+        half = wide if slow == 1 else half + (wide - half) * slow
+        on, kind = cut, shot["camera"]
+        if "friend" in who:
+            kind = "close" if cut[1] != "both" else "wide" if kind == "wide" else "two"
+        at, to, lens, stop = view(kind, cx, cy, hip, t - cut[0], tall, half)
+        if cut[1] == "friend" and who["friend"].flip < 0:
+            # who looks left is seen from the other side
+            at = (2 * cx - at[0], *at[1:])
+        if (
+            shot.get("zoom") is not None and t > shot["zoom"] >= cut[0]
+        ):  # until the next cut
             k = moves.ease((t - shot["zoom"]) / 0.16)
-            to = moves.mix(list(to), list(man.head.location), 0.85 * k)
+            face = who[shot.get("zoom_on", "me")].man.head.location
+            to = moves.mix(list(to), list(face), 0.85 * k)
             lens *= 1 + (0.35 if kind == "close" else 0.8) * k
         aim(cam, at, to)
         focus.location = to
-        fx.put(p, t, cam)
-        fx.key(i + 1)
+        for one in who.values():
+            one.fx.put(one.p, t, cam)
+            one.fx.key(i + 1)
         cam.data.lens, cam.data.dof.aperture_fstop = lens, stop
         aim(key, (cx + 1.5, cy - 2.7, 2.9), (cx, cy, 1.1))
         aim(rim, (cx - 2.0, cy + 1.8, 2.8), (cx, cy, 1.2))
@@ -252,6 +322,7 @@ def main(job):
             o.keyframe_insert("location", frame=i + 1)
             o.keyframe_insert("rotation_euler", frame=i + 1)
         cam.data.keyframe_insert("lens", frame=i + 1)
+        cam.data.dof.keyframe_insert("aperture_fstop", frame=i + 1)
     if job.get("blend"):
         bpy.ops.wm.save_as_mainfile(filepath=job["blend"], compress=True)
     done = []
