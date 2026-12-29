@@ -299,8 +299,8 @@ def make_inputs(base):
         "s04: {seconds: 0.5, camera: crowd, crowd: {count: 8, as: grid, groups: [{count: 2, at: 0.2}]}}, "
         "s05: {seconds: 1, camera: above, place: {kind: city}, city: {groups: [{share: 20}]}}, "
         "s06: {seconds: 1, camera: fly, place: {kind: map}, map: {areas: [{name: เชียงใหม่, up: 2, label: เชียงใหม่, people: 2}]}}, "
-        "s07: {seconds: 1, chart: {title: ทดสอบ, data: [{label: ก, value: 2}, {label: ข, value: 3}]}}, "
-        "s08: {seconds: 1, chart: {kind: line, data: [2, 3]}}, s09: {seconds: 1, chart: {kind: pie, data: [2, 3]}}, "
+        "s07: {seconds: 1.5, chart: {title: ทดสอบ, data: [{label: ก, value: 2}, {label: ข, value: 3}]}}, "
+        "s08: {seconds: 1.5, chart: {kind: line, data: [2, 3]}}, s09: {seconds: 1.5, chart: {kind: pie, data: [2, 3]}}, "
         "s10: {seconds: 0.8, number: {to: 25, after: คน}}}\n",
         encoding="utf-8",
     )

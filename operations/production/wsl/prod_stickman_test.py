@@ -965,7 +965,7 @@ class ChartTest(unittest.TestCase):
         data = ", ".join(f"{{label: '{2558 + i}', value: {v}}}" for i, v in enumerate([5, 7, 9, 8, 6, 4, 3]))  # fmt: skip
         words = self.made(f"kind: line, data: [{data}]")["words"]
         self.assertEqual(
-            [w["text"] for w in words if w["on"] == "back"], ["5", "9", "3"]
+            [w["text"] for w in words if w["on"] == "back"], ["5", "3", "9"]
         )
         self.assertIn("2564", [w["text"] for w in words if w["on"] == "foot"])
 
@@ -1022,6 +1022,46 @@ class ChartTest(unittest.TestCase):
         a, b = (sm.picture_of(self.shot(f"number: {n}"), "s01") for n in (5, 900))
         self.assertEqual(a, b)
 
+    def test_a_camera_from_above_needs_no_room_for_a_number(self):
+        a, b = (sm.picture_of(self.shot("place: {kind: city}, camera: above" + n), "s01") for n in ("", ", number: 5"))  # fmt: skip
+        self.assertEqual(a, b)
+
+    def test_all_stands_still_before_the_cut(self):
+        for kind in charts.KINDS:
+            chart = self.chart(f"kind: {kind}, data: [2, 3]", 1.2)["shots"]["s01"][
+                "chart"
+            ]
+            made = charts.made(chart, 1.2, True)
+            ends = [w["at"] for w in made["words"]]
+            ends += [
+                k[-1][0] for k in (x["keys"] for x in made["bars"] + made["slices"])
+            ]
+            self.assertLessEqual(max(ends), 1.2 - charts.HOLD + 1e-6, kind)
+            if made["line"]:  # its last ball takes 0.7 s
+                self.assertLessEqual(made["line"]["keys"][-1][0] + 0.7, 1.2)
+
+    def test_a_number_is_one_line_in_the_picture_and_leaves_with_its_shot(self):
+        spec = sm.read_story('size: 1920x1080\nshots:\n  s01: {seconds: 0.666, number: {to: 25, before: "A\\nB", after: "WORLDWIDE REVENUE IN MILLIONS OF DOLLARS"}}\n  s02: {seconds: 1}\n', pathlib.Path("."))  # fmt: skip
+        lines = sm.captions(spec, lambda t, _w: [t]).splitlines()
+        lines = lines[lines.index("[Events]") + 2 :]
+        self.assertTrue(all(x.startswith("Dialogue: ") for x in lines))
+        self.assertIn("A B25", lines[-1])
+        self.assertIn(",0:00:00.66,", lines[-1])
+        size = int(lines[-1].rsplit("\\fs", 1)[1].split("\\")[0])
+        self.assertLess(size * 0.45 * 40, 1920 * 0.36)
+
+    def test_words_of_a_line_and_a_pie_have_room(self):
+        data = "most: 10000000, data: [404000, 410000, 405000, 400000, 395000, 390000]"
+        words = [w["text"] for w in self.made("kind: line, " + data)["words"]]
+        self.assertEqual(words, ["404,000", "390,000"])
+        edge = max(x for x, _y, _z in charts.view(True))
+        for w in self.made("kind: pie, data: [21, 8, 71]")["words"]:
+            self.assertLessEqual(w["x"] + w["wide"] / 2, edge + 1e-6)
+
+    def test_a_small_value_is_higher_than_none(self):
+        none, small, _ = self.made("data: [0, 1, 10000]")["bars"]
+        self.assertLess(none["keys"][-1][1], small["keys"][-1][1])
+
     def test_what_does_not_go_together_is_refused(self):
         ok = f"chart: {{{self.DATA}}}"
         self.refused(
@@ -1032,6 +1072,7 @@ class ChartTest(unittest.TestCase):
             f"place: {{kind: studio}}, do: walk, {ok}",
             f"place: {{kind: studio}}, crowd: 5, {ok}",
             f"place: {{kind: studio}}, number: 5, {ok}",
+            f"place: {{kind: studio}}, friend: null, {ok}",
             "number: {to: many}",
             "number: {to: 5, at: 9}",
             "number: {to: 5, seconds: 9}",
@@ -1050,8 +1091,11 @@ class ChartTest(unittest.TestCase):
             "kind: pie, unit: บาท, data: [1, 5]",
             "kind: pie, data: [96, 2, 2]",
             "data: [{value: 1, at: 3.5}]",
+            "data: [0.001, 5]",
+            "kind: pie, data: [1000, 1]",
+            'title: "|", data: [1]',
         )
-        self.refused(lambda more: self.chart(more, 0.8), self.DATA)
+        self.refused(lambda more: self.chart(more, 1.1), self.DATA)
 
 
 if __name__ == "__main__":

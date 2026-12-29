@@ -548,7 +548,7 @@ def read_map(v, where, seconds, place, two=False):
 
 def one_line(v, where, most):
     v = " ".join(str(v).split())
-    if not 1 <= len(v) <= most:
+    if not v.strip("| ") or len(v) > most:
         fail(f"{where}: a few words, at most {most} letters")
     return v
 
@@ -567,10 +567,10 @@ def read_chart(v, where, seconds):
         fail(f"{where}: color and least are for kind: line; bars start at 0 and each has its own color")  # fmt: skip
     if kind == "pie" and {"most", "unit"} & set(v):
         fail(f"{where}: a pie shows shares in %: leave most and unit out")
-    last = round(seconds - charts.GROW - 0.1, 3)
+    last = round(seconds - charts.GROW - charts.HOLD, 3)
     if last < 0:
         fail(
-            f"{where}: a shot with a chart takes at least {charts.GROW + 0.1:g} seconds"
+            f"{where}: a shot with a chart takes at least {charts.GROW + charts.HOLD:g} seconds"
         )
     for i, r in enumerate(rows):
         w = f"{where}.data {i + 1}"
@@ -591,7 +591,7 @@ def read_chart(v, where, seconds):
     if most is not None and most < max(values):
         fail(f"{where}.most: not below the highest value")
     usual = 0 if kind == "pie" else max(charts.places_of(x) for x in values)
-    unit = str(v.get("unit", ""))
+    unit = re.sub(r"\s+", " ", str(v.get("unit", "")))
     if len(unit) > 12:
         fail(f"{where}.unit: at most 12 letters; the title has room for more")
     out = {
@@ -605,6 +605,8 @@ def read_chart(v, where, seconds):
         "color": ps.colour(v.get("color", charts.PALETTE[0]), f"{where}.color"),
         "data": data,
     }  # fmt: skip
+    if charts.unseen(out):
+        fail(f"{where}.data: a value would be written as 0: more decimals (to 2), or a smaller unit")  # fmt: skip
     if charts.crowded(out):
         fail(f"{where}.data: small slices beside each other: make them one, or put a big one between them")  # fmt: skip
     return out
@@ -618,12 +620,12 @@ def read_number(v, where, seconds):
     end = ps.number(v.get("to"), f"{where}.to", -1e15, 1e15)
     start = ps.number(v.get("from", 0), f"{where}.from", -1e15, 1e15)
     at = ps.number(v.get("at", min(0.3, max(0, seconds - 0.5))), f"{where}.at", 0, max(0, seconds - 0.5))  # fmt: skip
-    left = round(seconds - at - 0.2, 3)
+    left = round(seconds - at - charts.HOLD, 3)
     usual = max(charts.places_of(start), charts.places_of(end))
     return {
         "from": start, "to": end, "at": at,
         "seconds": ps.number(v.get("seconds", min(1.2, left)), f"{where}.seconds", 0.2, left),
-        "before": str(v.get("before", ""))[:8],
+        "before": re.sub(r"\s+", " ", str(v.get("before", "")))[:8],
         "after": one_line(v["after"], f"{where}.after", 40) if v.get("after") is not None else "",
         "decimals": int(ps.number(v.get("decimals", usual), f"{where}.decimals", 0, 2)),
         "color": ps.colour(v.get("color", "#ffe45c"), f"{where}.color"),
@@ -682,7 +684,7 @@ def read_shot(v, where, src, place):
         if where_at["kind"] != "studio":
             fail(f"{where}.chart: it stands in place: {{kind: studio}}")
         for k in ("friend", "talk", "crowd", "at", "number", "zoom"):
-            if v.get(k) is not None:
+            if v.get(k) is not None or (k == "friend" and k in v):
                 fail(f"{where}: no {k} in a shot with a chart")
         if any(a["move"] in ("sleep", "fall", "type", *moves.SPEED) for a in acts):
             fail(f"{where}.do: there is a chart beside it: not walk, run, sleep, fall or type")  # fmt: skip
@@ -960,7 +962,8 @@ def picture_of(spec, name):
     if s.get("mouth"):  # without a voice the key is as it was before mouths could speak
         shot["lips"] = s["mouth"]
     shot |= {k: s[k] for k in ("zoom", "sign") if s[k] is not None}
-    if s["number"] and spec["size"][1] > spec["size"][0]:
+    tall = spec["size"][1] > spec["size"][0]
+    if s["number"] and tall and s["camera"] not in ("above", "crowd"):
         shot["lift"] = True  # the camera leaves room for it over the head
     out = {"shot": shot, "place": place, "character": s["looks"].get("character", spec["character"]), "fps": spec["fps"],
            "samples": spec["samples"], "size": render_size(spec), "full": spec["size"]}  # fmt: skip
@@ -1195,6 +1198,10 @@ def running(n, begin, end, w, h, big):
     # over the head in a tall picture, beside the character in a wide one
     x, y, wide = (w // 2, round(h * 0.07), 0.86) if h > w else (round(w * 0.2), round(h * 0.2), 0.34)  # fmt: skip
     size = round(min(big * 2.2, w * wide / (0.43 * longest)))
+    small = round(min(big * 0.8, w * wide / (0.48 * max(1, len(n["after"])))))
+    end = (
+        math.floor(end * 100 + 1e-6) / 100
+    )  # not into the first frame of the next shot
     out = []
     for a, to, _k, text in steps:
         pop = (
@@ -1205,7 +1212,7 @@ def running(n, begin, end, w, h, big):
         look = rf"\an8\pos({x},{y})\fs{size}\1c&H{b:02X}{g:02X}{r:02X}&"
         words = (n["before"] + text).translate(plain)
         if n["after"]:
-            words += rf"\N{{\fs{round(big * 0.8)}\1c&HFFFFFF&}}" + n["after"].translate(plain)  # fmt: skip
+            words += rf"\N{{\fs{small}\1c&HFFFFFF&}}" + n["after"].translate(plain)  # fmt: skip
         until = end if to is None else begin + to
         out.append(f"Dialogue: 1,{stamp(begin + a)},{stamp(until)},Big,{{{look}{pop}}}{words}")  # fmt: skip
     return out

@@ -10,6 +10,7 @@ import prod_stickman_moves as moves
 KINDS = ("bars", "line", "pie")
 MOST = {"bars": 6, "line": 12, "pie": 6}
 GROW = 0.9  # seconds that a bar or a slice takes to its full size
+HOLD = 0.3  # seconds that all of it stands still before the cut, more than a frame
 STEPS = 12  # pictures of a number on its way up
 BACK = 1.1  # how far behind the middle of the floor the chart stands
 FOOT = 0.46  # the height of the block under it, with the names on its front
@@ -51,7 +52,7 @@ def count(start, end, at, long, decimals, unit="", steps=STEPS):
 
 def times(rows, at, seconds):
     """When each row starts: its own at, or one after another so that all are there in time."""
-    last = seconds - GROW - 0.3
+    last = seconds - GROW - HOLD
     gap = max(0.0, min(0.45, (last - at) / max(1, len(rows) - 1)))
     return [round(at + i * gap, 3) if r["at"] is None else r["at"] for i, r in enumerate(rows)]  # fmt: skip
 
@@ -97,11 +98,16 @@ def bars(out, chart, starts, left, right, high):
         x, tall = left + (i + 0.5) * slot, high * r["value"] / most
         steps = count(0, r["value"], at, GROW, chart["decimals"], chart["unit"])
         out["bars"].append({"x": round(x, 4), "wide": round(min(slot * 0.72, 0.8), 4), "color": r["color"],
-                            "keys": [(a, round(max(0.004, tall * k), 4)) for a, _b, k, _t in steps]})  # fmt: skip
+                            "keys": [(a, round(max(0.012 if tall else 0.0001, tall * k), 4)) for a, _b, k, _t in steps]})  # fmt: skip
         tops = [k for _a, _b, k, _t in steps[1:]] + [1.0]
         for (a, b, _k, text), k in zip(steps, tops):
             out["words"].append(word(text, x, FOOT + tall * k + 0.2, 0.28, slot * 0.98, a, b, rows=1))  # fmt: skip
     names(out, rows, slot, left + slot / 2)
+
+
+def drawn(chart, starts):
+    """When a line is at its last point, whose ball still has to grow: not later than 2 s, to look at it."""
+    return min(starts[-1] + GROW - 0.45, chart["at"] + 2.0)
 
 
 def line(out, chart, starts, left, right, high):
@@ -117,27 +123,34 @@ def line(out, chart, starts, left, right, high):
     long = [0.0]
     for a, b in itertools.pairwise(points):
         long.append(long[-1] + math.dist(a, b))
-    end = min(starts[-1] + GROW, chart["at"] + 2.0)  # then there is time to look at it
+    end = drawn(chart, starts)
     at = [round(chart["at"] + (end - chart["at"]) * i / (len(rows) - 1), 3) for i in range(len(rows))]  # fmt: skip
     out["line"] = {"points": points, "color": chart["color"],
                    "keys": [(t, round(d / long[-1], 5)) for t, d in zip(at, long)]}  # fmt: skip
     top = max(range(len(rows)), key=lambda i: rows[i]["value"])
     few = len(rows) <= 4
-    for i in range(len(rows)) if few else sorted({0, top, len(rows) - 1}):
+    told = []
+    for i in range(len(rows)) if few else dict.fromkeys((0, len(rows) - 1, top)):
         x, z = points[i]
         beside = [points[k][1] for k in (i - 1, i + 1) if 0 <= k < len(points)]
         dip = all(b > z for b in beside) and z > FOOT + 0.6  # below the line there
         text = written(rows[i]["value"], chart["decimals"], chart["unit"])
         wide = slot * 0.98 if few else max(slot * 1.7, 0.95)
         x = min(max(x, left + wide / 2 - 0.15), right - wide / 2 + 0.1)
-        out["words"].append(word(text, x, z + (-0.29 if dip else 0.3), 0.26, wide, at[i], rows=1))  # fmt: skip
+        z += -0.29 if dip else 0.3
+        if few or all(abs(x - a) > wide or abs(z - b) > 0.36 for a, b in told):
+            told.append((x, z))
+            out["words"].append(word(text, x, z, 0.26, wide, at[i], rows=1))
     names(out, rows, slot, left + slot / 2)
 
 
 def pie(out, chart, starts, left, right, high):
     rows = chart["data"]
     total = sum(r["value"] for r in rows)
-    r = min((right - left) / 2 - 0.12, high / 2 - 0.05)
+    aside = (
+        0.4 if min(r["value"] for r in rows) / total < SMALL else 0.12
+    )  # room for words
+    r = min((right - left) / 2 - aside, high / 2 - 0.05)
     x, z, turn = (left + right) / 2, FOOT + high / 2, 0.0
     for row, at in zip(rows, starts):
         share = row["value"] / total
@@ -160,6 +173,14 @@ def pie(out, chart, starts, left, right, high):
             out["words"].append(word(row["label"], px, pz + half, 0.18 if big else 0.17, wide, steps[8][0], on=on, rows=1))  # fmt: skip
 
 
+def unseen(chart):
+    """Whether a value over 0 would be written as 0."""
+    total = sum(r["value"] for r in chart["data"])
+    of = 100 / total if chart["kind"] == "pie" else 1
+    zero = written(0, chart["decimals"])
+    return any(r["value"] > 0 and written(r["value"] * of, chart["decimals"]) == zero for r in chart["data"])  # fmt: skip
+
+
 def crowded(chart):
     """Whether small slices of a pie stand so close that their words would cover each other."""
     if chart["kind"] != "pie":
@@ -179,7 +200,7 @@ def cues(chart, seconds):
     if chart["kind"] == "line":
         return [
             (chart["at"], "whoosh", -8),
-            (min(at[-1] + GROW, chart["at"] + 2.0), "ding", -8),
+            (drawn(chart, at), "ding", -8),
         ]
     return [(t + 0.05, "pop", -8) for t in at]
 
