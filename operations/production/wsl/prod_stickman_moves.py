@@ -187,19 +187,22 @@ def travelled(acts, t):
     return total
 
 
+def blended(acts, i, t):
+    """Act i at t, still fading from whatever the body did before it, a fade of its own included."""
+    first = i == 0 or acts[i - 1]["hold"] != acts[i]["hold"]
+    since = t - acts[i]["at"]
+    p = one({**acts[i], "first": first}, since)
+    if i and since < FADE:
+        q = blended(acts, i - 1, t)
+        k = ease(since / FADE)
+        p = {n: mix(q[n], p[n], k) for n in p}
+    return p
+
+
 def pose(acts, t):
     """acts: [{at, move, mood, hold}], the first at 0. A held thing stays in a hand that had it."""
     i = max(k for k, a in enumerate(acts) if a["at"] <= t + 1e-9)
-    act = {**acts[i], "first": i == 0 or acts[i - 1]["hold"] != acts[i]["hold"]}
-    p = one(act, t - act["at"])
-    if i and t - act["at"] < FADE:
-        old = {
-            **acts[i - 1],
-            "first": i == 1 or acts[i - 2]["hold"] != acts[i - 1]["hold"],
-        }
-        q = one(old, t - old["at"])
-        k = ease((t - act["at"]) / FADE)
-        p = {n: mix(q[n], p[n], k) for n in p}
+    p = blended(acts, i, t)
     p["go"] = travelled(acts, t)
-    p["hold"] = act["hold"]
+    p["hold"] = acts[i]["hold"]
     return p

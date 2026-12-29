@@ -39,6 +39,7 @@ LUFS=-14; FORCE=1: make everything again.
 """
 
 import json
+import math
 import os
 import pathlib
 import re
@@ -56,6 +57,11 @@ NAMES = ("stickman.yaml", "stickman.yml", "stickman.txt")
 SOUNDS = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg"}
 PLACES, TIMES = ("street", "room", "studio"), ("night", "dusk", "day")
 CAMERAS = ("side", "front", "close", "wide")
+REACH = {
+    "street": 20,
+    "room": 16,
+    "studio": 36,
+}  # metres from the middle that are built
 FITS = {"walk": "happy", "run": "worried", "wave": "happy", "cheer": "happy", "shock": "shocked", "sit": "sad"}  # fmt: skip
 KEYS = {
     "top": {"size", "fps", "samples", "quality", "place", "character", "music", "shots"},
@@ -169,13 +175,21 @@ def read_shot(v, where, src, place):
         seconds = max(1.0, round(length_of(src / voice) + 0.3, 2))
     else:
         fail(f"{where}: seconds: how long it is")
-    own = v.get("place")
+    own = ps.table(v.get("place"), f"{where}.place", KEYS["place"])
+    where_at = read_place({**place, **own}, f"{where}.place")
+    acts = read_acts(v, where, seconds)
+    at = ps.number(v.get("at", 0), f"{where}.at", -12, 12)
+    far, reach = abs(at) + moves.travelled(acts, seconds) / 2, REACH[where_at["kind"]]
+    if far > reach:
+        fail(
+            f"{where}: it goes {far:.0f} m from the middle and the {where_at['kind']} ends at {reach}: make the shot shorter, or at nearer to 0"
+        )
     return {
         "seconds": seconds,
-        "do": read_acts(v, where, seconds),
+        "do": acts,
         "camera": one_of(v.get("camera", "front"), f"{where}.camera", CAMERAS),
-        "at": ps.number(v.get("at", 0), f"{where}.at", -12, 12),
-        "place": read_place({**place, **ps.table(own, f"{where}.place", KEYS["place"])}, f"{where}.place"),
+        "at": at,
+        "place": where_at,
         "say": read_say(v.get("say"), where, seconds),
         "voice": voice,
     }  # fmt: skip
@@ -219,7 +233,8 @@ def read_story(text, src):
 
 
 def frames_of(shot, fps):
-    return max(2, round(shot["seconds"] * fps))
+    """Rounded up, so that a voice or a caption never runs into the next shot."""
+    return max(2, math.ceil(shot["seconds"] * fps - 1e-6))
 
 
 def starts(spec):
@@ -286,7 +301,7 @@ def make_shot(spec, name, out):
 
 def make_music(spec, src, out):
     m = spec["music"]
-    env = {**os.environ, "PROMPT": m["make"], "SECONDS": str(music_seconds(spec)), "COUNT": "1", "SEED": str(m["seed"]), "ADD": "0"}  # fmt: skip
+    env = {**os.environ, "PROMPT": m["make"], "SECONDS": str(music_seconds(spec)), "COUNT": "1", "SEED": str(m["seed"]), "ADD": "0", "LUFS": "-14"}  # fmt: skip
     for k in ("LYRICS", "KEY", "BPM"):
         env.pop(k, None)
     if m["bpm"]:
@@ -365,7 +380,7 @@ def finish(spec, src, out, project, lufs):
 
     fonts = pl.kanit("Kanit-Bold.ttf").parent
     m = spec["music"]
-    music = (out / "music.wav" if "make" in m else src / m["file"]) if m else None
+    music = ((out / "music.wav").resolve() if "make" in m else m["file"]) if m else None
     inputs, sound = sound_graph(spec, music, lufs)
     dest = out / f"{project}_stickman.mp4"
     with tempfile.TemporaryDirectory(dir=out) as tmp:
@@ -387,14 +402,21 @@ def finish(spec, src, out, project, lufs):
     pick_frames(dest, out / "check.jpg", spec)
 
 
+def looks(count):
+    """Frames (from 0) near the start, the middle and the end of count frames."""
+    return sorted({round((count - 1) * k) for k in (0.15, 0.5, 0.85)})
+
+
 def pick_frames(video, dest, spec):
     """check.jpg: near the start, the middle and the end of each shot, words and all."""
-    begin, _ = starts(spec)
-    fps = spec["fps"]
-    want = [round((begin[n] + s["seconds"] * k) * fps) for n, s in spec["shots"].items() for k in (0.15, 0.5, 0.85)]  # fmt: skip
+    want, at = [], 0
+    for s in spec["shots"].values():
+        n = frames_of(s, spec["fps"])
+        want += [at + f for f in looks(n)]
+        at += n
     pick = "+".join(f"eq(n\\,{f})" for f in want)
-    rows = -(-len(want) // 6)
-    ps.ffmpeg("-i", video, "-vf", f"select='{pick}',scale=-2:480,tile={min(6, len(want))}x{rows}:padding=6", "-fps_mode", "vfr",
+    cols = min(6, len(want))
+    ps.ffmpeg("-i", video, "-vf", f"select='{pick}',scale=-2:480,tile={cols}x{-(-len(want) // cols)}:padding=6", "-fps_mode", "vfr",
               "-frames:v", 1, dest)  # fmt: skip
 
 
@@ -406,7 +428,7 @@ def preview(spec, out):
             folder = pathlib.Path(tmp, n)
             folder.mkdir()
             last = frames_of(s, spec["fps"])
-            only = sorted({max(1, round(last * k)) for k in (0.15, 0.5, 0.85)})
+            only = [f + 1 for f in looks(last)]
             blender(order(small, n, folder, only=only), f"the preview of {n}")
             for f in sorted(folder.glob("*.png")):
                 count += 1

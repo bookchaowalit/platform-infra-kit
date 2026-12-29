@@ -54,6 +54,14 @@ class MovesTest(unittest.TestCase):
                 for k in ("hands", "feet"):
                     self.assertLess(math.dist(before[k][0], after[k][0]), 0.02, f"{a} {b} {k}")  # fmt: skip
 
+    def test_a_change_during_a_change_does_not_jump(self):
+        acts = [act("wave"), act("stand", 1.0), act("shock", 1.08)]
+        for i in range(47):
+            a, b = moves.pose(acts, i / 24), moves.pose(acts, (i + 1) / 24)
+            self.assertLess(math.dist(a["hands"][0], b["hands"][0]), 0.45, i)
+        a, b = moves.pose(acts, 1.0799), moves.pose(acts, 1.0801)
+        self.assertLess(math.dist(a["hands"][0], b["hands"][0]), 0.02)
+
     def test_only_walking_and_running_travel(self):
         acts = [act("walk"), act("stand", 2.0), act("run", 3.0)]
         self.assertAlmostEqual(moves.travelled(acts, 2.5), 2 * moves.SPEED["walk"])
@@ -107,6 +115,18 @@ class StoryTest(unittest.TestCase):
         self.fails(shot("voice: gone.wav"), "push it first")
         self.fails("music: {bpm: 90}\n" + shot("do: sit"), "music")
         self.fails("shots: {" + ", ".join(f"s{i}: {{seconds: 50}}" for i in range(4)) + "}", "3 minutes")  # fmt: skip
+
+    def test_nobody_runs_off_the_end_of_the_place(self):
+        self.fails(
+            "shots: {s01: {seconds: 30, do: run, at: 12}}", "the street ends at 20"
+        )
+        self.read("shots: {s01: {seconds: 8, do: run}}")
+
+    def test_frames_cover_all_the_seconds(self):
+        self.assertEqual(sm.frames_of({"seconds": 1.12}, 4), 5)
+        self.assertEqual(sm.frames_of({"seconds": 2.5}, 24), 60)
+        self.assertEqual(sm.looks(2), [0, 1])
+        self.assertEqual(sm.looks(60), [9, 30, 50])
 
     def test_a_voice_sets_the_length(self):
         (self.src / "v.wav").write_bytes(b"x")

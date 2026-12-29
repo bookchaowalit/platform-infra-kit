@@ -345,7 +345,7 @@ def view(kind, x, y, hip, t, tall):
         at, to, lens, stop = (x + 0.8, y - 3.5, 1.1 - 0.2 * low), (x, y, 1.0 - 0.3 * low), 38, 2.0  # fmt: skip
     if not tall:  # a wide picture is lower: stand further away
         at = tuple(b + (a - b) * 1.35 for a, b in zip(at, to))
-    push = 1 - 0.02 * t  # a slow move in
+    push = 1 - 0.15 * (1 - math.exp(-t / 7.5))  # a slow move in, never past 15%
     at = tuple(b + (a - b) * push for a, b in zip(at, to))
     return (*at[:2], max(at[2], 0.25)), to, lens, stop
 
