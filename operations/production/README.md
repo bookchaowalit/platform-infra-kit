@@ -1235,7 +1235,7 @@ clip from one text file, so a new episode needs words and moves, not new code:
 ```yaml
 # stickman.yaml, pushed to the project (a voice or a song it names goes with it)
 size: 1080x1920
-place: {kind: street, time: night}     # street, room, studio (color: "#f2b632"); night, dusk, day
+place: {kind: street, time: night}     # street, room, office, cafe, studio (color: "#f2b632"); night, dusk, day
 music: {make: "playful quirky ukulele", bpm: 112}   # made by ACE-Step; or music: song.mp3
 shots:
   s01: {seconds: 3.5, do: walk, camera: side, say: "วันเงินเดือนออก"}
@@ -1245,9 +1245,17 @@ shots:
     do: [{move: stand, hold: phone}, {at: 1, move: shock, hold: phone}]
     say: [{text: "เช็กยอดสักหน่อย", to: 1}, {at: 1.2, text: "เหลือ 27 บาท?!", color: "#ffd030"}]
   s03: {voice: s03.wav, do: sit, say: "เพิ่งวันที่ 3 เอง..."}   # as long as the voice
+  s04: {seconds: 2.4, do: cry, zoom: 1, sound: [{at: 1, play: sad}], say: "ไม่เหลือแล้ว"}
 ```
 
-- Moves: stand walk run wave cheer shock sit point think talk. Moods: calm happy sad angry worried shocked.
+- Moves: stand walk run wave cheer shock sit point think talk type drink eat give take sleep fall laugh cry
+  dance (`type` brings a desk with a laptop, `sleep` a bed). Moods: calm happy sad angry worried shocked sleepy.
+  The eyes blink by themselves.
+- `hold`: phone money cup burger bag box sign (its words: `sign: "ลดราคา"` on the shot). `fx`: exclaim question
+  sweat tears zzz. `zoom: 1.2` jumps in on the face at that second.
+- The moves make their own sounds (steps, a fall, keys, ...); `sounds: off` leaves them out. More on a shot:
+  `sound: [{at: 1.2, play: cash, level: -3}]` with step thud whoosh pop ding keys sip bite boing cash sad tada, or
+  a pushed file. They are computed in `wsl/prod_stickman_sounds.py`, so there is no licence to clear.
   Cameras: side front close wide. A shot can have its own `place`, and `at` (metres) picks another spot of it.
 - `PREVIEW=1` first: three small pictures a shot in `preview.jpg`. The full render takes about 7 s a frame.
 - Each shot is a part, as in `prod ai scene`: new words, voice or music do not render any picture again.
@@ -1257,7 +1265,8 @@ shots:
   or `ja` when it is not Thai). `words/<voice>.srt` holds what was heard: correct it and push it when the mouth
   is wrong. `lips: loud` goes by the loudness alone, `lips: off` leaves the mouth to the mood.
 - How the body moves is in `wsl/prod_stickman_moves.py` (plain
-  numbers, tested without Blender): add a move there. Tests: `prod_stickman_test.py`.
+  numbers, tested without Blender): add a move there; places, furniture and things to hold are in
+  `wsl/prod_stickman_stage.py`. Tests: `prod_stickman_test.py`.
 
 #### A documentary or mystery story (`prod ai photostory`)
 

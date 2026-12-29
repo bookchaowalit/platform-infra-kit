@@ -1,7 +1,7 @@
 """prod-ai stickman: a story played by a 3D stickman, from one text file (stickman.yaml).
 
   size: 1080x1920            # 1920x1080 for a wide clip; fps, samples and quality are optional too
-  place: {kind: street, time: night}     # street, room or studio (color: "#f2b632"); night, dusk, day
+  place: {kind: street, time: night}     # street, room, office, cafe or studio (color: "#f2b632"); night, dusk, day
   character: {skin: "#f3f3f0", scarf: "#f27c1e"}
   music: {make: "playful quirky ukulele, light percussion", bpm: 112}    # or music: song.mp3 (pushed)
   shots:
@@ -17,9 +17,16 @@
         - {at: 1.2, text: "เหลือ 27 บาท?!", color: "#ffd030"}
     s03: {seconds: 3, do: sit, mood: sad, say: "เพิ่งวันที่ 3 เอง..."}
 
-do       stand walk run wave cheer shock sit point think talk
-mood     calm happy sad angry worried shocked (left out: what fits the move)
-hold     phone
+do       stand walk run wave cheer shock sit point think talk type drink eat give take sleep fall laugh
+         cry dance (type brings a desk with a laptop, sleep a bed)
+mood     calm happy sad angry worried shocked sleepy (left out: what fits the move)
+hold     phone money cup burger bag box sign (sign: "..." on the shot has its words). drink, eat, give and
+         take hold a cup, a burger or money by themselves; hold: none leaves the hand empty
+fx       exclaim question sweat tears zzz over the head or on it (cry brings tears, sleep zzz; none)
+zoom     the second at which the camera jumps in on the face, for the joke
+sound    more effects on the shot: [{at: 1.2, play: cash}]. play: step thud whoosh pop ding keys sip bite
+         boing cash sad tada, or a pushed file; level: dB. The moves have their own sounds: sounds: off
+         on the story leaves those out
 camera   side front close wide (who walks is always seen going past)
 voice    a pushed sound file of the shot: it plays over the music, which goes down under it, and
          a shot without seconds is as long as the voice. The mouth follows it
@@ -54,27 +61,32 @@ import time
 
 import prod_scene as ps
 import prod_stickman_moves as moves
+import prod_stickman_sounds as effects
 from prod_3d import BLENDER, HERE, env_num, fail
 
-VERSION = 2  # part of every key: raise it when the same input would give another result
+VERSION = 3  # part of every key: raise it when the same input would give another result
 NAMES = ("stickman.yaml", "stickman.yml", "stickman.txt")
 SOUNDS = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg"}
 LIPS, LANGUAGES = ("words", "loud", "off"), ("th", "en", "ja")
-PLACES, TIMES = ("street", "room", "studio"), ("night", "dusk", "day")
+PLACES, TIMES = ("street", "room", "office", "cafe", "studio"), ("night", "dusk", "day")
 CAMERAS = ("side", "front", "close", "wide")
 REACH = {
     "street": 26,
     "room": 24,
+    "office": 24,
+    "cafe": 24,
     "studio": 36,
 }  # metres from the middle that are built
-FITS = {"walk": "happy", "run": "worried", "wave": "happy", "cheer": "happy", "shock": "shocked", "sit": "sad"}  # fmt: skip
+FITS = {"walk": "happy", "run": "worried", "wave": "happy", "cheer": "happy", "shock": "shocked", "sit": "sad", "drink": "happy", "eat": "happy",
+        "give": "happy", "take": "happy", "sleep": "sleepy", "fall": "shocked", "laugh": "happy", "cry": "sad", "dance": "happy"}  # fmt: skip
 KEYS = {
-    "top": {"size", "fps", "samples", "quality", "place", "character", "music", "language", "shots"},
+    "top": {"size", "fps", "samples", "quality", "place", "character", "music", "language", "sounds", "shots"},
     "place": {"kind", "time", "color", "seed"},
     "character": {"skin", "scarf"},
     "music": {"make", "bpm", "seed", "file", "level"},
-    "shot": {"seconds", "do", "mood", "hold", "camera", "say", "voice", "lips", "at", "place"},
-    "act": {"at", "move", "mood", "hold"},
+    "shot": {"seconds", "do", "mood", "hold", "camera", "say", "voice", "lips", "at", "place", "fx", "sign", "zoom", "sound"},
+    "act": {"at", "move", "mood", "hold", "fx"},
+    "sound": {"at", "play", "level"},
     "say": {"at", "to", "text", "color"},
 }  # fmt: skip
 
@@ -141,9 +153,10 @@ def read_acts(shot, where, seconds):
         if (i == 0 and at) or (i and at < out[-1]["at"] + 0.1):
             fail(f"{w}.at: the first move is at 0, each next one at least 0.1 s later")
         mood = r.get("mood", shot.get("mood", FITS.get(move, "calm")))
-        hold = r.get("hold", shot.get("hold", "none"))
+        hold = r.get("hold", shot.get("hold", moves.HOLD_OF.get(move, "none")))
+        fx = r.get("fx", shot.get("fx", moves.FX_OF.get(move, "none")))
         out.append({"at": at, "move": move, "mood": one_of(mood, f"{w}.mood", tuple(moves.MOODS)),
-                    "hold": one_of(hold, f"{w}.hold", moves.HOLDS)})  # fmt: skip
+                    "hold": one_of(hold, f"{w}.hold", moves.HOLDS), "fx": one_of(fx, f"{w}.fx", moves.FX)})  # fmt: skip
     return out
 
 
@@ -166,6 +179,36 @@ def read_say(v, where, seconds):
         r["to"] = end if r["to"] is None else ps.number(r["to"], f"{where}.say {i + 1}.to", 0, seconds)  # fmt: skip
         if r["to"] - r["at"] < 0.2 or r["to"] > end:
             fail(f"{where}.say {i + 1}: shown from {r['at']:g} to {r['to']:g} s: at least 0.2 s, and not over the next one")  # fmt: skip
+    return out
+
+
+def read_sign(v, where, acts):
+    held = any(a["hold"] == "sign" for a in acts)
+    if v is None and not held:
+        return None
+    if not held:
+        fail(f"{where}.sign: nobody holds it: add hold: sign")
+    if not isinstance(v, str) or not v.strip() or len(v) > 60:
+        fail(f"{where}.sign: the words on the sign, in quotes, at most 60 letters")
+    return v.strip()
+
+
+def read_sounds(v, where, src, seconds):
+    rows = [] if v is None else [v] if isinstance(v, str | dict) else v
+    if not isinstance(rows, list):
+        fail(f"{where}.sound: a name, or a list like [{{at: 1.2, play: cash}}]")
+    out = []
+    for i, r in enumerate(rows):
+        w = f"{where}.sound {i + 1}"
+        r = ps.table({"play": r} if isinstance(r, str) else r, w, KEYS["sound"])
+        play = r.get("play")
+        if play not in effects.NAMES:
+            if not isinstance(play, str) or "." not in play:
+                fail(
+                    f"{w}.play: {', '.join(effects.NAMES)}, or a pushed sound file, not {play!r}"
+                )
+            pushed(play, f"{w}.play", src)
+        out.append([ps.number(r.get("at", 0), f"{w}.at", 0, seconds), play, ps.number(r.get("level", -3), f"{w}.level", -40, 6)])  # fmt: skip
     return out
 
 
@@ -204,6 +247,9 @@ def read_shot(v, where, src, place):
         "say": read_say(v.get("say"), where, seconds),
         "voice": voice,
         "lips": lips,
+        "sign": read_sign(v.get("sign"), where, acts),
+        "zoom": None if v.get("zoom") is None else ps.number(v["zoom"], f"{where}.zoom", 0, seconds),
+        "sound": read_sounds(v.get("sound"), where, src, seconds),
     }  # fmt: skip
 
 
@@ -214,6 +260,11 @@ def length_of(path):
         return float(r.stdout)
     except ValueError:
         fail(f"{path.name} is not a sound ffmpeg can read")
+
+
+def read_switch(v):
+    """auto or off; YAML reads off as false and on as true."""
+    return one_of({False: "off", True: "auto"}.get(v, v) if isinstance(v, bool) else v, "sounds", ("auto", "off"))  # fmt: skip
 
 
 def read_story(text, src):
@@ -235,6 +286,7 @@ def read_story(text, src):
         },
         "music": read_music(data.get("music"), src),
         "language": one_of(data.get("language", "th"), "language", LANGUAGES),
+        "sounds": read_switch(data.get("sounds", "auto")),
         "shots": {n: read_shot(s, f"shots.{n}", src, place) for n, s in shots.items()},
     }
     if sum(s["seconds"] for s in out["shots"].values()) > 180:
@@ -340,6 +392,7 @@ def picture_of(spec, name):
     shot = {k: s[k] for k in ("seconds", "do", "camera", "at")}
     if s.get("mouth"):  # without a voice the key is as it was before mouths could speak
         shot["lips"] = s["mouth"]
+    shot |= {k: s[k] for k in ("zoom", "sign") if s[k] is not None}
     return {"shot": shot, "place": place, "character": spec["character"], "fps": spec["fps"],
             "samples": spec["samples"], "size": render_size(spec), "full": spec["size"]}  # fmt: skip
 
@@ -357,11 +410,36 @@ def music_seconds(spec):
     return max(10, int(-(-(starts(spec)[1] + 2) // 5) * 5))
 
 
+def draw_sign(text, dest):
+    """The words of a sign as a picture: Blender cannot set Thai, Pillow can."""
+    import prod_layout as pl
+    from PIL import Image, ImageDraw
+
+    w, h = 1080, 660
+    im = Image.new("RGB", (w, h), (250, 247, 238))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((22, 22, w - 22, h - 22), 36, outline=(214, 60, 44), width=14)
+    for size in range(300, 40, -10):
+        face = pl.Face(pl.kanit("Kanit-Bold.ttf"), size, None)
+        rows = [x for row in text.splitlines() for x in pl.wrap(row, face, w - 150)]
+        step = size * 1.32
+        if len(rows) * step <= h - 90 and max(face.width(x) for x in rows) <= w - 130:
+            break
+    y = (h - len(rows) * step) / 2
+    for x in rows:
+        face.draw(d, (w - face.width(x)) / 2, y + size * 1.02, x, (32, 30, 34))
+        y += step
+    im.save(dest)
+
+
 def blender(job, name):
     cmd = [str(BLENDER), "-b", "--factory-startup", "-P", str(HERE / "prod_stickman_blend.py")]  # fmt: skip
     with (
         tempfile.TemporaryDirectory() as tmp
     ):  # a file: a long shot's mouth does not fit in a command
+        if job["shot"].get("sign"):
+            job = {**job, "sign_picture": str(pathlib.Path(tmp, "sign.png"))}
+            draw_sign(job["shot"]["sign"], job["sign_picture"])
         file = pathlib.Path(tmp, "job.json")
         file.write_text(json.dumps(job), encoding="utf-8")
         r = subprocess.run([*cmd, "--", str(file)], capture_output=True, text=True, timeout=12 * 3600, check=False)  # fmt: skip
@@ -434,12 +512,26 @@ def thai_wrap(text, size, width):
     return pl.wrap(text, face, width)
 
 
-def sound_graph(spec, music, lufs):
-    """(ffmpeg inputs after the video, filter) for the music, down under the voices."""
+def make_effects(spec, src, out):
+    """effects.wav: the sounds of the moves and the ones asked for, or None when there are none."""
+    begin, total = starts(spec)
+    rows = []
+    for n, s in spec["shots"].items():
+        own = effects.cues(s) if spec["sounds"] == "auto" else []
+        rows += [(begin[n] + at, play, db) for at, play, db in [*own, *s["sound"]]]
+    if not rows:
+        return None
+    effects.mix(sorted(rows, key=lambda r: r[0]), total, src, out / "effects.wav")
+    return (out / "effects.wav").resolve()
+
+
+def sound_graph(spec, music, lufs, extra=None):
+    """(ffmpeg inputs after the video, filter) for the music, down under the voices, and an extra
+    file of effects over both."""
     begin, total = starts(spec)
     inputs, parts = [], []
     voices = [(begin[n], s["voice"]) for n, s in spec["shots"].items() if s["voice"]]
-    if not music and not voices:
+    if not music and not voices and not extra:
         return [], ""
     same = "aresample=48000,aformat=channel_layouts=stereo"
     for i, (at, f) in enumerate(voices):
@@ -456,10 +548,18 @@ def sound_graph(spec, music, lufs):
         parts += ["[voice]asplit[say][side]", "[music]volume=-6dB[soft]",
                   "[soft][side]sidechaincompress=threshold=0.03:ratio=6:attack=60:release=400[under]",
                   "[under][say]amix=2:normalize=0[all]"]  # fmt: skip
-    else:
+    elif music or voices:
         parts.append(f"[{'music' if music else 'voice'}]anull[all]")
+    last = "all"
+    if extra:
+        inputs.append(extra)
+        parts.append(f"[{len(inputs)}:a]{same},apad,atrim=0:{total:.3f}[fx]")
+        last = "fx"
+        if music or voices:
+            parts.append("[all][fx]amix=2:normalize=0[both]")
+            last = "both"
     end = f"loudnorm=I={lufs}:TP=-1.5," if lufs is not None else ""
-    parts.append(f"[all]{end}aresample=48000[a]")
+    parts.append(f"[{last}]{end}aresample=48000[a]")
     return inputs, ";".join(parts)
 
 
@@ -469,7 +569,7 @@ def finish(spec, src, out, project, lufs):
     fonts = pl.kanit("Kanit-Bold.ttf").parent
     m = spec["music"]
     music = ((out / "music.wav").resolve() if "make" in m else m["file"]) if m else None
-    inputs, sound = sound_graph(spec, music, lufs)
+    inputs, sound = sound_graph(spec, music, lufs, make_effects(spec, src, out))
     dest = out / f"{project}_stickman.mp4"
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         lst = pathlib.Path(tmp, "list.txt")

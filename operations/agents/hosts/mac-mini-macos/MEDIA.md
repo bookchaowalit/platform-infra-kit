@@ -213,8 +213,9 @@ layers moved by `keyframes.txt` (also as Lottie JSON), logo intros in six styles
 typography from `text.txt`, an explainer from `explainer.txt` scenes and a narration, a 2D character moved from
 its layer PNGs (idle, wave, nod, talk with a voice, dance).
 `prod ai stickman <project> [PREVIEW=1]` makes a finished clip of a 3D stickman from one pushed `stickman.yaml` (GPU, free):
-moves (stand walk run wave cheer shock sit point think talk), moods, `hold: phone`, places (street, room, studio; night, dusk,
-day), cameras, Thai captions (`say`), a `voice` file a shot (the mouth follows what is said; `lips: loud|off`), `music: {make: ..}` or a pushed song. Run `PREVIEW=1` and look at
+moves (stand walk run wave cheer shock sit point think talk type drink eat give take sleep fall laugh cry dance), moods,
+`hold: phone|money|cup|burger|bag|box|sign`, `fx: exclaim|question|sweat|tears|zzz`, `zoom: <second>`, own sound effects
+(`sound: [{at: 1, play: cash}]`), places (street, room, office, cafe, studio; night, dusk, day), cameras, Thai captions (`say`), a `voice` file a shot (the mouth follows what is said; `lips: loud|off`), `music: {make: ..}` or a pushed song. Run `PREVIEW=1` and look at
 `preview.jpg` first; the full render takes about 7 s a frame. Only shots whose picture changed are made again. The format is in the README of `operations/production`.
 `prod ai photostory <project> [PREVIEW=1]` makes a finished documentary or mystery clip from one pushed `photostory.yaml`
 (GPU, free): `style: documentary|mystery`, and for each shot `picture:` (words, drawn by SDXL) or `file:` (a pushed photo), `move`,

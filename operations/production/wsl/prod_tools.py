@@ -676,7 +676,7 @@ CAPS = {
     ),
     "stickman": (
         "prod ai stickman <project> [PREVIEW=1] [SAMPLES=40] [QUALITY=0.67] [FORCE=1]",
-        "a short story played by a 3D stickman, from one text file stickman.yaml: moves, moods, places, camera, Thai captions, voice with a mouth that follows it, music; PREVIEW=1 first",
+        "a short story played by a 3D stickman, from stickman.yaml: 20 moves, moods, things to hold, 5 places, camera, Thai captions, a voice the mouth follows, sound effects, music; PREVIEW=1 first",
         "video",
         ["text", "sound"],
         [
@@ -687,6 +687,7 @@ CAPS = {
             "shots/<shot>.mp4",
             "shots/<shot>.blend",
             "words/<voice>.srt",
+            "effects.wav",
             "music.wav",
             "stickman.json",
             "stickman.txt",

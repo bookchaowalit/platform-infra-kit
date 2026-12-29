@@ -17,6 +17,7 @@ from unittest import mock
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import prod_stickman as sm  # noqa: E402
 import prod_stickman_moves as moves  # noqa: E402
+import prod_stickman_sounds as effects  # noqa: E402
 
 STORY = """
 fps: 24
@@ -42,7 +43,7 @@ class MovesTest(unittest.TestCase):
                 p = moves.pose([act(name)], i / 24)
                 for foot in p["feet"]:
                     self.assertGreaterEqual(foot[2], 0.049, name)
-                self.assertTrue(0.2 < p["hip"] < 1.2, name)
+                self.assertTrue(0.12 < p["hip"] < 1.2, name)
                 self.assertTrue(0.7 < p["stretch"] < 1.3, name)
 
     def test_a_change_of_move_does_not_jump(self):
@@ -75,6 +76,31 @@ class MovesTest(unittest.TestCase):
             p = moves.pose(acts, t)
             self.assertEqual(p["hold"], "phone")
             self.assertGreater(p["hands"][1][2], 0.9, t)
+
+    def test_the_eyes_blink_and_shut_in_sleep(self):
+        lids = [moves.pose([act("stand")], i / 24)["lid"] for i in range(24 * 12)]
+        blinks = sum(a < 0.5 <= b for a, b in itertools.pairwise(lids))
+        self.assertTrue(3 <= blinks <= 6, blinks)
+        self.assertLess(sum(x > 0.1 for x in lids), 24 * 12 * 0.08)
+        self.assertEqual(moves.pose([act("sleep")], 1.5)["lid"], 1)
+
+    def test_a_thing_is_there_when_the_hand_has_it(self):
+        acts = [act("stand"), act("take", 1.0, "bag"), act("walk", 2.0, "bag")]
+        held = [moves.pose(acts, t)["hold"] for t in (0.5, 1.2, 1.6, 2.5)]
+        self.assertEqual(held, ["none", "none", "bag", "bag"])
+
+    def test_furniture_comes_with_the_move(self):
+        self.assertEqual(moves.pose([act("type")], 0.0)["grown"], 1.0)
+        acts = [act("stand"), act("sleep", 1.0)]
+        self.assertEqual(moves.pose(acts, 0.9)["seat"], "none")
+        self.assertEqual(moves.pose(acts, 1.0)["seat"], "bed")
+        self.assertLess(moves.pose(acts, 1.0)["grown"], 0.1)
+        self.assertEqual(moves.pose(acts, 1.5)["grown"], 1.0)
+
+    def test_two_hands_carry_a_box(self):
+        left, right = moves.pose([act("walk", 0, "box")], 1.0)["hands"]
+        self.assertAlmostEqual(left[1], -right[1], 5)
+        self.assertAlmostEqual(left[2], right[2], 5)
 
     def test_the_mouth_opens_with_the_sound_and_rests_in_its_mood(self):
         shapes = [(0, 0)] * 24 + [(0.9, 0.1)] * 6 + [(0, 0)] * 2 + [(0.3, -0.9)] * 6 + [(0, 0)] * 24  # fmt: skip
@@ -165,6 +191,45 @@ class StoryTest(unittest.TestCase):
             spec = self.read("shots: {s01: {voice: v.wav}}")
             self.assertEqual(spec["shots"]["s01"]["seconds"], 2.7)
             self.fails("shots: {s01: {seconds: 1, voice: v.wav}}", "longer than")
+
+    def test_things_signs_and_sounds_are_read(self):
+        (self.src / "own.wav").write_bytes(b"x")
+        s = self.read("""
+sounds: off
+shots:
+  s01: {seconds: 2, do: drink, zoom: 1, sound: [{at: 1, play: cash}, own.wav]}
+  s02: {seconds: 2, do: cry, hold: sign, sign: "ลดราคา"}
+  s03: {seconds: 2, do: [stand, {at: 1, move: sleep}]}
+""")
+        one, two, three = s["shots"].values()
+        self.assertEqual(
+            (s["sounds"], one["do"][0]["hold"], one["zoom"]), ("off", "cup", 1)
+        )
+        self.assertEqual([x[:2] for x in one["sound"]], [[1, "cash"], [0, "own.wav"]])
+        self.assertEqual((two["sign"], two["do"][0]["fx"]), ("ลดราคา", "tears"))
+        self.assertEqual([a["fx"] for a in three["do"]], ["none", "zzz"])
+        for text, why in (("hold: sign", "sign"), ("sign: hey", "nobody holds"), ("sound: bang", "play"),
+                          ("sound: no.wav", "push it"), ("zoom: 9", "zoom"), ("fx: fire", "fx")):  # fmt: skip
+            self.fails(f"shots: {{s01: {{seconds: 2, {text}}}}}", why)
+
+    def test_sounds_do_not_render_a_picture_again(self):
+        a = self.read("shots: {s01: {seconds: 2, do: walk}}")
+        b = self.read("sounds: off\nshots: {s01: {seconds: 2, do: walk, sound: ding}}")
+        self.assertEqual(sm.keys_of(a), sm.keys_of(b))
+        c = self.read("shots: {s01: {seconds: 2, do: walk, zoom: 1}}")
+        self.assertNotEqual(sm.keys_of(a), sm.keys_of(c))
+
+    def test_the_moves_have_their_sounds(self):
+        s = self.read(
+            "shots: {s01: {seconds: 3, do: [walk, {at: 1.5, move: fall}], zoom: 2}}"
+        )
+        names = [n for _t, n, _db in effects.cues(s["shots"]["s01"])]
+        self.assertEqual(
+            (names.count("step"), names.count("thud"), names.count("whoosh")), (3, 1, 2)
+        )
+        for move in moves.MOVES:
+            for t, n, _db in effects.cues({"seconds": 4, "do": [act(move)]}):
+                self.assertTrue(0 <= t < 4 and n in effects.NAMES, move)
 
     def test_lips_need_a_voice(self):
         (self.src / "v.wav").write_bytes(b"x")
@@ -283,6 +348,41 @@ class StoryTest(unittest.TestCase):
         self.assertGreater(len(lines), 1)
         self.assertEqual("".join(lines), words)
         self.assertEqual(sm.thai_wrap("วันหยุด", 124, 900), ["วันหยุด"])
+
+    def test_effects_lie_over_what_there_is(self):
+        spec = {
+            "fps": 24,
+            "music": {"level": 0},
+            "shots": {"a": {"seconds": 2, "voice": None}},
+        }
+        inputs, graph = sm.sound_graph(spec, None, None, "fx.wav")
+        self.assertEqual(inputs, ["fx.wav"])
+        self.assertIn("[fx]aresample", graph)
+        inputs, graph = sm.sound_graph(spec, "m.wav", -14, "fx.wav")
+        self.assertEqual(inputs, ["m.wav", "fx.wav"])
+        self.assertIn("[all][fx]amix=2:normalize=0[both]", graph)
+
+    def test_every_effect_is_a_sound_and_is_put_at_its_second(self):
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest("needs numpy")
+        import wave
+
+        for name in effects.NAMES:
+            x = effects.made(name)
+            self.assertTrue(
+                np.isfinite(x).all() and 0.49 < np.abs(x).max() <= 0.5, name
+            )
+            self.assertLess(abs(x[-1]), 0.01, name)
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = pathlib.Path(tmp, "e.wav")
+            effects.mix([(1.0, "ding", 0), (1.98, "sad", 0)], 2.0, None, dest)
+            with wave.open(str(dest)) as w:
+                x = np.frombuffer(w.readframes(w.getnframes()), "<i2")
+        self.assertEqual(len(x), 2 * effects.RATE)
+        self.assertEqual(np.abs(x[: effects.RATE]).max(), 0)
+        self.assertGreater(np.abs(x[effects.RATE :]).max(), 9000)
 
     def test_music_goes_down_under_a_voice(self):
         spec = self.read()

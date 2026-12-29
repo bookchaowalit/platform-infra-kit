@@ -1,0 +1,152 @@
+"""The sound effects of prod ai stickman: made here by plain sums, so they are ours and free to use.
+
+cues(shot) is what the moves of a shot sound like; mix(...) lays every cue of the story in one file."""
+
+import math
+
+import prod_stickman_moves as moves
+
+RATE = 48000
+NAMES = ("step", "thud", "whoosh", "pop", "ding", "keys", "sip", "bite", "boing", "cash", "sad", "tada")  # fmt: skip
+
+
+def repeated(start, every, end):
+    out = []
+    while start < end - 0.05:
+        out.append(start)
+        start += every
+    return out
+
+
+def cues(shot):
+    """[(second of the shot, name, dB)] of its moves, signs and zoom."""
+    out, acts = [], shot["do"]
+    for i, a in enumerate(acts):
+        end = acts[i + 1]["at"] if i + 1 < len(acts) else shot["seconds"]
+        t, move = a["at"], a["move"]
+        said = {
+            "walk": [(x, "step", -8) for x in repeated(t + 0.02, 0.5, end)],
+            "run": [(x, "step", -5) for x in repeated(t + 0.02, 0.5 / 1.7, end)],
+            "cheer": [(x, "pop", -9) for x in repeated(t + 0.15, 0.62, end)],
+            "shock": [(t + 0.2, "boing", -3)],
+            "sit": [(t + 0.58, "thud", -9)],
+            "fall": [(t, "whoosh", -4), (t + moves.LANDS, "thud", 0)],
+            "type": [(x + 0.04 * math.sin(41 * x), "keys", -9) for x in repeated(t + 0.35, 0.13, end)],
+            "drink": [(x, "sip", -5) for x in repeated(t + 0.75, 2.4, end)],
+            "eat": [(x, "bite", -4) for x in repeated(t + 0.6, 1.7, end)],
+            "give": [(t + 0.05, "whoosh", -12)],
+            "take": [(t + moves.TAKEN, "pop", -6)],
+        }.get(move, [])  # fmt: skip
+        out += said
+        if a.get("fx") in ("exclaim", "question") and move != "shock":
+            out.append((t + 0.03, "ding", -6))
+    if shot.get("zoom") is not None:
+        out.append((max(0.0, shot["zoom"] - 0.03), "whoosh", -3))
+    return [(t, n, db) for t, n, db in out if t < shot["seconds"] - 0.02]
+
+
+def made(name, turn=0):
+    """One effect as samples, its peak at 0.5. turn: another take, so that steps differ a little."""
+    import numpy as np
+
+    rng = np.random.default_rng(NAMES.index(name) * 100 + turn % 5)
+
+    def time(long):
+        return np.arange(int(long * RATE)) / RATE
+
+    def tone(freq, t):  # freq may change along t
+        return np.sin(2 * np.pi * np.cumsum(np.broadcast_to(freq, t.shape)) / RATE)
+
+    def noise(t, low, high):
+        f = np.fft.rfft(rng.standard_normal(len(t)))
+        hz = np.fft.rfftfreq(len(t), 1 / RATE)
+        x = np.fft.irfft(f * np.exp(-((np.log(np.maximum(hz, 1) / math.sqrt(low * high)) / math.log(high / low)) ** 2) * 2), len(t))  # fmt: skip
+        return x / np.abs(x).max()
+
+    if name == "step":
+        t = time(0.14)
+        x = tone(95 + rng.uniform(-10, 10), t) * np.exp(-t * 45) + 0.5 * noise(t, 300, 1800) * np.exp(-t * 60)  # fmt: skip
+    elif name == "thud":
+        t = time(0.45)
+        x = tone(55 + 70 * np.exp(-t * 22), t) * np.exp(-t * 11) + 0.4 * noise(t, 120, 900) * np.exp(-t * 28)  # fmt: skip
+    elif name == "whoosh":
+        t = time(0.34)
+        x = noise(t, 500, 3500) * np.sin(np.pi * t / 0.34) ** 2
+    elif name == "pop":
+        t = time(0.11)
+        x = tone(380 + 5200 * t, t) * np.exp(-t * 32)
+    elif name == "ding":
+        t = time(0.9)
+        x = (tone(1318, t) + 0.5 * tone(2637, t) + 0.25 * tone(3951, t)) * np.exp(
+            -t * 6
+        )
+    elif name == "keys":
+        t = time(0.045)
+        x = noise(t, 1500, 6000) * np.exp(-t * 130) + 0.3 * tone(210, t) * np.exp(-t * 90)  # fmt: skip
+    elif name == "sip":
+        t = time(0.5)
+        x = noise(t, 1800, 5500) * np.sin(np.pi * t / 0.5) * (0.55 + 0.45 * np.sin(2 * np.pi * (24 + 14 * t) * t))  # fmt: skip
+    elif name == "bite":
+        t = time(0.2)
+        x = noise(t, 700, 4500) * (np.exp(-t * 40) + 0.6 * np.exp(-(((t - 0.07) * 70) ** 2)))  # fmt: skip
+    elif name == "boing":
+        t = time(0.75)
+        x = tone(190 + 130 * np.exp(-t * 2.5) + 60 * np.exp(-t * 3) * np.sin(2 * np.pi * 15 * t), t) * np.exp(-t * 4.5)  # fmt: skip
+        x += 0.35 * tone(2 * (190 + 130 * np.exp(-t * 2.5)), t) * np.exp(-t * 7)
+    elif name == "cash":
+        t = time(0.9)
+        ring = np.where(t > 0.12, np.exp(-np.maximum(t - 0.12, 0) * 6), 0)
+        x = 0.6 * noise(t, 2000, 7000) * np.exp(-t * 45) + (tone(2093, t) + 0.7 * tone(3136, t)) * 0.6 * ring  # fmt: skip
+    elif name == "sad":  # three notes down, the last one long
+        parts = []
+        for hz, long in ((311, 0.32), (294, 0.32), (277, 0.95)):
+            t = time(long)
+            wave = tone(hz * (1 + 0.012 * np.sin(2 * np.pi * 5.5 * t)), t)
+            parts.append(np.tanh(2.2 * wave) * np.minimum(1, t * 40) * np.minimum(1, (long - t) * 14))  # fmt: skip
+        x = np.concatenate(parts)
+    else:  # tada
+        parts = []
+        for chord, long in (((523, 659, 784), 0.16), ((659, 784, 1047), 0.8)):
+            t = time(long)
+            parts.append(sum(np.tanh(1.6 * tone(hz, t)) for hz in chord) * np.minimum(1, t * 90) * np.exp(-t * (3 if long > 0.5 else 1)))  # fmt: skip
+        x = np.concatenate(parts)
+    fade = min(len(x), 240)
+    x[-fade:] *= np.linspace(1, 0, fade)
+    return 0.5 * x / np.abs(x).max()
+
+
+def loaded(path):
+    """A pushed sound, one channel, at its own loudness."""
+    import subprocess
+
+    import numpy as np
+
+    raw = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", str(path), "-map", "0:a:0", "-ac", "1", "-ar", str(RATE),
+                          "-f", "f32le", "-"], check=True, capture_output=True).stdout  # fmt: skip
+    return np.frombuffer(raw, np.float32).astype(np.float64)
+
+
+def mix(rows, seconds, src, dest):
+    """rows: [(second of the clip, name or pushed file, dB)] as one 16-bit wav."""
+    import wave
+
+    import numpy as np
+
+    out, files, turn = np.zeros(math.ceil(seconds * RATE)), {}, 0
+    for at, name, db in rows:
+        if name in NAMES:
+            turn += 1
+            x = made(name, turn)
+        else:
+            x = files.setdefault(name, None)
+            if x is None:
+                x = files[name] = loaded(src / name)
+        i = round(at * RATE)
+        x = x[: max(0, len(out) - i)]
+        out[i : i + len(x)] += x * 10 ** (db / 20)
+    out = np.tanh(out / 0.95) * 0.95  # many at once do not clip
+    with wave.open(str(dest), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(RATE)
+        w.writeframes((out * 32767).astype("<i2").tobytes())
