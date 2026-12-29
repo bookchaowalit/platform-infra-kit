@@ -13,6 +13,10 @@ SOURCES_FILE="${OFFSITE_SOURCES_FILE:-/etc/offsite-backup/sources}"
 REMOTE="${OFFSITE_REMOTE:-gdrive-crypt:}"
 STATE="${OFFSITE_STATE_DIR:-/var/lib/offsite-backup}"
 VERSION_KEEP_DAYS="${VERSION_KEEP_DAYS:-35}"
+# Folders whose old versions are kept for fewer days, as "<name>/<folder>:<days>", separated by
+# spaces. Only <name>/versions/<run_id>/<folder> is removed, for good (not into the Drive trash,
+# which counts against the quota for 30 days). <name>/current is never touched.
+SHORT_KEEP="${OFFSITE_SHORT_KEEP:-}"
 BWLIMIT="${OFFSITE_BWLIMIT:-6M}"
 # Alert (fail the run) when Google Drive is this full, or when a run takes longer than this.
 DRIVE_MAX_PCT="${OFFSITE_DRIVE_MAX_PCT:-80}"
@@ -106,6 +110,31 @@ if [ "${#problems[@]}" -eq 0 ]; then
       [[ "$v" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z$ ]] || continue
       if [[ "$v" < "$cutoff" ]]; then
         rc purge "$REMOTE$name/versions/$v" --log-level NOTICE || problems+=("prune:$name")
+      fi
+    done <<<"$vlist"
+  done
+  for rule in $SHORT_KEEP; do
+    if ! [[ "$rule" =~ ^([a-z0-9][a-z0-9-]{0,62})/([A-Za-z0-9_-]+):([1-9][0-9]{0,2})$ ]]; then
+      problems+=("bad-short-keep")
+      log "invalid OFFSITE_SHORT_KEEP rule: $rule"
+      continue
+    fi
+    name="${BASH_REMATCH[1]}" folder="${BASH_REMATCH[2]}" days="${BASH_REMATCH[3]}"
+    # Only a source that synced in this run.
+    [[ " ${names[*]} " == *" $name "* ]] || continue
+    cutoff="$(date -u -d "-$days days" +%Y-%m-%dT%H%M%SZ)"
+    # One listing for all version folders: those already emptied do not show up again.
+    vlist="$(rc lsf --dirs-only -R --max-depth 2 "$REMOTE$name/versions" 2>/dev/null || true)"
+    while IFS= read -r v; do
+      [[ "$v" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z)/([A-Za-z0-9_-]+)/$ ]] || continue
+      v="${BASH_REMATCH[1]}"
+      [ "${BASH_REMATCH[2]}" = "$folder" ] || continue
+      if [[ "$v" < "$cutoff" ]]; then
+        if rc purge "$REMOTE$name/versions/$v/$folder" --drive-use-trash=false --log-level NOTICE; then
+          log "$name: removed old version $v/$folder"
+        else
+          problems+=("prune:$name")
+        fi
       fi
     done <<<"$vlist"
   done

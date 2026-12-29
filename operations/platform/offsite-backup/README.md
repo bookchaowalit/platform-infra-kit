@@ -18,6 +18,9 @@ below to Google Drive every night at 06:00 Asia/Bangkok, encrypted with rclone
 - `rclone sync` per source into `<name>/current`. A file that changed or was
   deleted at home moves to `<name>/versions/<run_id>/`; version folders older
   than 35 days (`VERSION_KEEP_DAYS`) are removed, by folder name.
+- `OFFSITE_SHORT_KEEP` (`<name>/<folder>:<days>`, set in `ct110-snapshot.conf`) keeps the old
+  versions of one folder for fewer days. Time Machine: 3 days since 2026-12-29 (owner decision;
+  Drive went from 6% to 44% in 16 days). These are deleted for good, not into the Drive trash.
 - A source that is missing, a symlink, or empty fails the run and is not
   touched on the remote (guards against an unmounted backup disk).
 - Version folders are pruned only after a run where every source synced.
@@ -145,8 +148,8 @@ writes its hourly Time Machine backup would mix bands from two moments, so a dro
 - If the snapshot fails, the other sources are still copied, `ct110-files` is reported
   `missing` and the run fails (mail alert).
 - Size: 106 GB, and the Mac changed about 67 GB of bands in the 24 h to 2026-12-10 (originals
-  were still downloading from iCloud). Changed bands go to `versions/` for 35 days like any
-  other file, so watch the Drive space for the first weeks
+  were still downloading from iCloud). Changed bands go to `versions/`, kept 3 days (`OFFSITE_SHORT_KEEP`);
+  `shared` keeps the normal 35 days. Watch the Drive space
   (`rclone --config /etc/offsite-backup/rclone.conf about gdrive:`).
 - Restore: download `ct110-files/current/timemachine/<name>.sparsebundle` whole to a Mac
   (or back into the share) and open it in Finder or Time Machine. For an older state, lay
