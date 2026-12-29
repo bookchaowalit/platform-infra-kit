@@ -1256,6 +1256,30 @@ shots:
 - The mouth does not follow a voice yet. How the body moves is in `wsl/prod_stickman_moves.py` (plain
   numbers, tested without Blender): add a move there. Tests: `prod_stickman_test.py`.
 
+#### A documentary or mystery story (`prod ai photostory`)
+
+`prod ai photostory <project> [PREVIEW=1] [LUFS=-14] [FORCE=1]` makes a finished clip from still pictures the
+camera moves through, from one text file. Both styles run the same steps; the style sets how the pictures are
+drawn, the light and grain, the captions and the music:
+
+```yaml
+# photostory.yaml, pushed to the project (with the photos, voices or song it names)
+style: documentary                     # or mystery
+shots:
+  s01: {seconds: 4, picture: "นักฟุตบอลเดินลงสนามโคลนคนเดียว มองจากข้างหลัง", say: "ไม่มีใครรู้จักชื่อเขา"}
+  s02: {seconds: 4, file: boots.jpg, move: left, say: "รองเท้าคู่เดียวที่แม่ซื้อให้"}
+  s03: {voice: s03.wav, picture: "a roaring stadium crowd at night", move: pull, pick: 2}
+```
+
+- `picture` is drawn by SDXL (Thai is put into English first), `takes: 2` for each shot; the picture judge of
+  `prod score` chooses one and `pick` overrules it. `file` is a pushed photo: use real ones for a true story.
+- `PREVIEW=1` first: it draws the pictures and stops at `preview.jpg`. The next run keeps them.
+- `move`: push pull left right up down orbit still. For the whole story: `size`, `fps`, `look` (other words for
+  the style's look), `bw`, `avoid`, `takes`, `seed`, `fade`, `label` (small words in the corner), `music`.
+- New words, voice or music draw nothing again; a new picture makes only its own shot again.
+- AI pictures are named in `photostory.txt`: tell the viewer when they stand for something that happened.
+- A new style is an entry in `STYLES` in `wsl/prod_photostory.py`. Tests: `prod_photostory_test.py`.
+
 #### An anime shot in parts (`prod ai anime`)
 
 ```yaml

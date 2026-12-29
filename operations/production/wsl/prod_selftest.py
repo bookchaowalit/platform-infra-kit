@@ -60,6 +60,12 @@ CHECKS = [
         {"SAMPLES": "1", "QUALITY": "0.1"},
         ["man_stickman.mp4", "captions.ass", "shots/s01.blend", "check.jpg"],
     ),
+    (
+        "photostory",
+        "pho",
+        {},
+        ["pho_photostory.mp4", "captions.ass", "shots/s02.mp4", "check.jpg"],
+    ),
     ("storyboard", "pre", {}, ["storyboard.pdf", "shots.csv"]),
     ("shotlist", "pre", {}, ["shotlist.csv", "callsheet.html"]),
     ("optimize", "img", {}, ["photo.webp", "photo_web.jpg", "optimize.txt"]),
@@ -256,6 +262,7 @@ def make_inputs(base):
         "pup",
         "ani",
         "man",
+        "pho",
         "kf",
         "bro",
         "cat",
@@ -304,6 +311,13 @@ def make_inputs(base):
     ff("-f", "lavfi", "-i", "testsrc=s=1200x900", "-frames:v", "1",
        str(base / "img/photo.jpg"))  # fmt: skip
     shutil.copy(base / "img/photo.jpg", base / "deck/photo.jpg")
+    # a pushed picture: SDXL is not started
+    shutil.copy(base / "img/photo.jpg", base / "pho/photo.jpg")
+    (base / "pho/photostory.yaml").write_text(
+        "style: mystery\nsize: 360x640\nmusic: none\nshots:\n"
+        "  s01: {seconds: 1, file: photo.jpg, say: ทดสอบ}\n  s02: {seconds: 1, file: photo.jpg, move: still}\n",
+        encoding="utf-8",
+    )
     shutil.copy(base / "img/photo.jpg", base / "toon/p1.jpg")
     shutil.copy(base / "img/logo.png", base / "stick/01.png")
     (base / "stick/stickers.txt").write_text("01.png: สวัสดี\n", encoding="utf-8")
