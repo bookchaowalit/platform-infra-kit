@@ -64,12 +64,12 @@ class Clothes:
         self.waist = empty("waist")  # turned with the back
         self.waist.rotation_mode = "QUATERNION"
         self.soles = {lr: empty(f"shoe_{lr}") for lr in "lr"}
-        self.tubes, self.knots, self.hem, self.flap = [], [], None, None
-        for k in ("bottom", "top", "shoes", "hair"):
+        self.tubes, self.knots, self.hems, self.flap = [], [], [], None
+        for k in ("bottom", "top", "shoes"):
             if k in look:
                 getattr(self, k)(look[k]["kind"], linear(look[k]["color"]))
         for x in look.get("extra", []):
-            self.extra(x["kind"], linear(x["color"]), look.get("top", {}).get("kind"))
+            self.add_on(x["kind"], linear(x["color"]), look.get("top", {}).get("kind"))
         if "hair" in look:
             hair(
                 look["hair"]["kind"],
@@ -85,7 +85,9 @@ class Clothes:
             *self.soles.values(),
             *(o for o, *_ in (*self.tubes, *self.knots)),
         ]
-        self.moving += [o for o in (self.hem, self.flap) if o]
+        self.moving += [o for o, _long in self.hems] + (
+            [self.flap] if self.flap else []
+        )
 
     def on(self, *parts):
         """Fixed to the body: it leans with it."""
@@ -225,8 +227,7 @@ class Clothes:
             )
 
     def skirt(self, m, low, high, long):
-        self.hem = tube(high, low, m)  # from the hem up to the waist
-        self.hem_long = long
+        self.hems.append((tube(high, low, m), long))  # from the hem up to the waist
 
     def bottom(self, kind, col):
         m = material(kind, col, 0.85)
@@ -303,10 +304,7 @@ class Clothes:
                 1.0,
             )
 
-    def hair(self, kind, col):
-        """On the head: see hair() below."""
-
-    def extra(self, kind, col, top):
+    def add_on(self, kind, col, top):
         m = material(kind, col, 0.6)
         front = {"suit": 0.1, "coat": 0.1, "hoodie": 0.106}.get(top, 0.092)
         if kind == "tie":
@@ -388,11 +386,11 @@ class Clothes:
         # along the thighs, so that it lies on the lap of who sits; wide enough for a stride
         knees = [bones[f"thigh_{lr}"][1] for lr in "lr"]
         down = ((knees[0] + knees[1]) / 2 - hips).normalized()
-        if self.hem:
-            between(self.hem, hips + down * self.hem_long, hips - down * 0.01)
+        for hem, long in self.hems:
+            between(hem, hips + down * long, hips - down * 0.01)
             apart = (knees[0] - knees[1]).length / 2
-            wide = max(1.0, (0.09 + apart * self.hem_long / 0.43) / 0.17)
-            self.hem.scale = (wide, wide, self.hem.scale[2])
+            wide = max(1.0, (0.09 + apart * long / 0.43) / 0.17)
+            hem.scale = (wide, wide, hem.scale[2])
         if self.flap:  # over the thigh that is in front
             lead = max(
                 ((k - hips).normalized() for k in knees), key=lambda d: d.dot(ahead)

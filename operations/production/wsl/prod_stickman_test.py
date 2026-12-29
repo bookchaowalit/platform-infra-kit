@@ -499,6 +499,16 @@ class ClothesTest(Story):
         self.assertEqual({"skin", "scarf"}, set(self.look("pitch: 2")))
         self.assertEqual("cap", self.look("wear: cap")["wear"])
 
+    def test_the_scarf_goes_when_there_is_a_top(self):
+        self.assertIsNotNone(self.look("hair: short")["scarf"])
+        self.assertIsNone(self.look("top: polo")["scarf"])
+        self.assertIsNotNone(self.look("top: polo, scarf: '#ff0000'")["scarf"])
+        look = self.look(
+            "wear: cap, scarf: none"
+        )  # not the color of a scarf that is not there
+        self.assertIsNone(look["scarf"])
+        self.assertEqual("cap", look["clothes"]["wear"][0]["kind"])
+
     def test_a_shot_changes_the_clothes_and_keeps_the_hair(self):
         spec = self.read(
             "character: {hair: bun, outfit: office}\nfriend: {outfit: chef}\n"
@@ -519,6 +529,7 @@ class ClothesTest(Story):
             ("wear: [cap, crown]", "on top of the head"),
             ("extra: [tie, tie]", "twice"),
             ("outfit: [office]", "outfit"),
+            ("top: {kind: [polo]}", "top"),
         ):
             with self.subTest(text):
                 self.fails(

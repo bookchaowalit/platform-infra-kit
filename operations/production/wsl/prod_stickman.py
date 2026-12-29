@@ -34,7 +34,7 @@ friend   on a shot: what the second one does, a move or {do, mood, hold, fx} as 
          in a shot that has friend or talk; do: walk for both makes them walk side by side
 outfit   whole clothes for character and friend: casual hoodie office suit student schoolgirl doctor chef
          rider pajamas sport party. On a shot, outfit: (and friend: {outfit: ..}) changes them for that
-         shot; the hair and the skin stay. A shot takes single pieces too: outfit: {top: polo, bottom: jeans}
+         shot; the skin stays, and the hair unless hair: is named there. A shot takes single pieces too: outfit: {top: polo, bottom: jeans}
 top      tshirt shirt polo hoodie suit coat vest dress
 bottom   trousers jeans shorts skirt
 shoes    sneakers leather boots slippers
@@ -42,7 +42,7 @@ hair     short long bob ponytail bun spiky curly
 wear     cap beanie helmet chef crown bow (one of these) glasses sunglasses headphones mustache blush: one or a list
 extra    tie bowtie backpack apron belt: one or a list
          a piece in another color: top: {kind: tshirt, color: "#e23b3b"}; none takes a piece of the
-         outfit away. Who has clothes wears no scarf unless scarf: has a color
+         outfit away. Who has a top wears no scarf unless scarf: has a color
 pitch    how much higher (or lower: -) the voice of character or friend is made, in semitones: with
          friend: {pitch: 5} one person can speak both
 do       stand walk run wave cheer shock sit point think talk listen type drink eat give take sleep fall laugh
@@ -409,14 +409,22 @@ def read_shot(v, where, src, place):
 def read_look(v, where, skin, scarf, wear):
     v = ps.table(v, where, KEYS["character"])
     out = {"skin": ps.colour(v.get("skin", skin), f"{where}.skin")}
-    if set(v) & (CLOTHES - {"wear"}) or not isinstance(v.get("wear", wear), str) or v.get("wear", wear) not in ("none", "cap", "bow", "glasses"):  # fmt: skip
+    dressed = bool(set(v) & (CLOTHES - {"wear"}))
+    if not dressed and v.get("scarf") in ("none", False):
+        v = {
+            "wear": wear,
+            **v,
+        }  # a cap has the color of the scarf: without one, its own
+        dressed = True
+    if dressed or v.get("wear", wear) not in ("none", "cap", "bow", "glasses"):
         out["clothes"] = wardrobe.dressed(v, fail, where)
         for part in out["clothes"].values():
             for x in part if isinstance(part, list) else [part]:
                 x["color"] = ps.colour(x["color"], f"{where}: the color of {x['kind']}")
-        scarf = (
-            "none"  # clothes have a collar; a scarf goes with them when it is asked for
-        )
+        if "top" in out["clothes"]:
+            scarf = (
+                "none"  # a top has a collar; a scarf goes with it when it is asked for
+            )
     scarf = v.get("scarf", scarf)
     out["scarf"] = (
         None if scarf in ("none", False) else ps.colour(scarf, f"{where}.scarf")

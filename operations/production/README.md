@@ -1289,7 +1289,7 @@ shots:
   friend: {hair: ponytail, top: {kind: hoodie, color: "#e23b3b"}, bottom: jeans, shoes: sneakers, wear: glasses}
   shots:
     s01: {seconds: 2}
-    s02: {seconds: 2, outfit: pajamas, friend: {outfit: {top: polo, bottom: shorts}}}   # hair and skin stay
+    s02: {seconds: 2, outfit: pajamas, friend: {outfit: {top: polo, bottom: shorts}}}   # skin stays, hair too unless named
   ```
 
   | Part | Names |
@@ -1302,7 +1302,7 @@ shots:
   | `wear` (one or a list) | cap beanie helmet chef crown bow (one of these), glasses sunglasses headphones mustache blush |
   | `extra` (one or a list) | tie bowtie backpack apron belt |
 
-  A piece given beside an outfit takes the place of the outfit's own; `none` takes it away. Who has clothes wears no
+  A piece given beside an outfit takes the place of the outfit's own; `none` takes it away. Who has a top wears no
   scarf unless `scarf:` has a colour. The names and usual colours are in `wsl/prod_stickman_looks.py`, the shapes
   in `wsl/prod_stickman_clothes.py`.
 - How the body moves is in `wsl/prod_stickman_moves.py` (plain

@@ -54,7 +54,8 @@ def dressed(given, fail, where):
         if (
             not isinstance(v, dict)
             or set(v) - {"kind", "color"}
-            or v.get("kind") not in names
+            or not isinstance(v.get("kind"), str)
+            or v["kind"] not in names
         ):
             fail(
                 f'{where}.{k}: none, {", ".join(names)}, or {{kind: .., color: "#rrggbb"}}, not {v!r}'
