@@ -10,7 +10,12 @@ FADE = 0.25
 HIP, STAND = 0.82, [[0.02, 0.09, 0.05], [-0.02, -0.09, 0.05]]
 SPEED = {"walk": 1.38, "run": 2.6}  # metres a second
 HOLDS = ("none", "phone", "money", "cup", "burger", "bag", "box", "sign")
-BOTH = ("box", "sign")  # carried with two hands
+BOTH = {
+    "box": 0.2,
+    "sign": 0.2,
+    "burger": 0.1,
+}  # carried with two hands: metres from the middle
+BUSY = ("type", "drink", "eat")  # moves that leave no two hands for a box or a sign
 FX = ("none", "exclaim", "question", "sweat", "tears", "zzz")
 FX_OF = {"cry": "tears", "sleep": "zzz"}  # what a move brings along
 HOLD_OF = {"drink": "cup", "eat": "burger", "give": "money", "take": "money"}
@@ -319,16 +324,20 @@ def one(act, t):
     p["brow_up"] += brow_up * k
     p["mouth"] = [a * b for a, b in zip(p["mouth"], mix([1.2, 0.25], mouth, k))]
     p["lid"] = max(p["lid"], LIDS.get(act["mood"], 0.0) * k)
-    held = act["hold"]
-    if held != "none" and act["move"] not in OWN_HANDS:
-        r = ease(t / 0.5) if act.get("first", True) else 1.0
-        z = p["hip"]
-        if held in BOTH:
-            at = [
-                [0.34, 0.2 * s, z + (0.22 if held == "box" else 0.17)] for s in (1, -1)
-            ]
-            p["hands"] = mix(p["hands"], at, r)
-        elif held == "bag":
+    held, own = act["hold"], act["move"] in OWN_HANDS
+    r = ease(t / 0.5) if act.get("first", True) else 1.0
+    z = p["hip"]
+    if held in BOTH and act["move"] not in BUSY:
+        up = {"box": 0.22, "sign": 0.17, "burger": 0.27}[held]
+        if act["move"] in ("give", "take"):  # both hands go where the right one goes
+            x, _y, z = p["hands"][1]
+            at, r = [x, 0.0, z], 1.0
+        else:  # in front of the body, which is above it for who lies down
+            at = mix([0.34, 0.0, z + up], [-0.35, 0.0, z + 0.34], p["side"])
+        grip = [[at[0], BOTH[held] * s, at[2]] for s in (1, -1)]
+        p["hands"] = mix(p["hands"], grip, r)
+    elif held != "none" and not own:
+        if held == "bag":
             p["hands"][1] = mix(p["hands"][1], [0.1, -0.27, z + 0.02], r)
         else:
             p["hands"][1] = mix(p["hands"][1], [0.36, -0.24, z + 0.22], r)
@@ -358,6 +367,25 @@ def blended(acts, i, t):
     return p
 
 
+def in_hand(acts, i, t):
+    """Whether the thing of act i is there at t: what is taken comes when the hand reaches it."""
+    a = acts[i]
+    if a["move"] != "take" or t - a["at"] >= TAKEN:
+        return True
+    return i > 0 and acts[i - 1]["hold"] == a["hold"] and in_hand(acts, i - 1, a["at"])
+
+
+def furniture(acts, i, since):
+    """(what stands there, its size): it pops up with the move, is there from the start in a shot
+    that begins with it, and goes when the body has got up from it."""
+    now, before = (
+        SEATS.get(acts[k]["move"], "none") if k >= 0 else None for k in (i, i - 1)
+    )
+    if now == "none" and before not in (None, "none") and since < 0.4:
+        return before, 1 - ease((since - 0.15) / 0.25)
+    return now, 1.0 if before in (None, now) else back(since / FADE)
+
+
 def pose(acts, t):
     """acts: [{at, move, mood, hold}], the first at 0. A held thing stays in a hand that had it."""
     i = max(k for k, a in enumerate(acts) if a["at"] <= t + 1e-9)
@@ -365,12 +393,7 @@ def pose(acts, t):
     p["go"] = travelled(acts, t)
     p["lid"] = max(p["lid"], blink(t))
     a, since = acts[i], t - acts[i]["at"]
-    had = i > 0 and acts[i - 1]["hold"] == a["hold"]
-    p["hold"] = (
-        "none" if a["move"] == "take" and not had and since < TAKEN else a["hold"]
-    )
+    p["hold"] = a["hold"] if in_hand(acts, i, t) else "none"
     p["fx"], p["since"] = a.get("fx", "none"), since
-    p["seat"] = SEATS.get(a["move"], "none")
-    # furniture pops up with the move, and is there from the start in a shot that begins with it
-    p["grown"] = 1.0 if i == 0 or SEATS.get(acts[i - 1]["move"]) == p["seat"] else back(since / FADE)  # fmt: skip
+    p["seat"], p["grown"] = furniture(acts, i, since)
     return p

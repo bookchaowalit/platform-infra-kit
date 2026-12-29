@@ -88,6 +88,8 @@ class MovesTest(unittest.TestCase):
         acts = [act("stand"), act("take", 1.0, "bag"), act("walk", 2.0, "bag")]
         held = [moves.pose(acts, t)["hold"] for t in (0.5, 1.2, 1.6, 2.5)]
         self.assertEqual(held, ["none", "none", "bag", "bag"])
+        twice = [act("take", 0, "money"), act("take", 0.2, "money")]
+        self.assertEqual([moves.pose(twice, t)["hold"] for t in (0.3, 0.7)], ["none", "money"])  # fmt: skip
 
     def test_furniture_comes_with_the_move(self):
         self.assertEqual(moves.pose([act("type")], 0.0)["grown"], 1.0)
@@ -96,11 +98,23 @@ class MovesTest(unittest.TestCase):
         self.assertEqual(moves.pose(acts, 1.0)["seat"], "bed")
         self.assertLess(moves.pose(acts, 1.0)["grown"], 0.1)
         self.assertEqual(moves.pose(acts, 1.5)["grown"], 1.0)
+        up = [act("sleep"), act("stand", 1.0)]
+        self.assertEqual(
+            (moves.pose(up, 1.05)["seat"], moves.pose(up, 1.05)["grown"]), ("bed", 1)
+        )
+        self.assertEqual(moves.pose(up, 1.5)["seat"], "none")
 
     def test_two_hands_carry_a_box(self):
         left, right = moves.pose([act("walk", 0, "box")], 1.0)["hands"]
         self.assertAlmostEqual(left[1], -right[1], 5)
         self.assertAlmostEqual(left[2], right[2], 5)
+        for hold, half in moves.BOTH.items():
+            for move in set(moves.MOVES) - set(moves.BUSY):
+                for t in (0.8, 1.3, 2.0):
+                    left, right = moves.pose([act(move, 0, hold)], t)["hands"]
+                    self.assertAlmostEqual(
+                        math.dist(left, right), 2 * half, 5, f"{move} {hold}"
+                    )
 
     def test_the_mouth_opens_with_the_sound_and_rests_in_its_mood(self):
         shapes = [(0, 0)] * 24 + [(0.9, 0.1)] * 6 + [(0, 0)] * 2 + [(0.3, -0.9)] * 6 + [(0, 0)] * 24  # fmt: skip
@@ -192,7 +206,8 @@ class StoryTest(unittest.TestCase):
             self.assertEqual(spec["shots"]["s01"]["seconds"], 2.7)
             self.fails("shots: {s01: {seconds: 1, voice: v.wav}}", "longer than")
 
-    def test_things_signs_and_sounds_are_read(self):
+    @mock.patch.object(sm, "length_of", return_value=1.0)
+    def test_things_signs_and_sounds_are_read(self, _long):
         (self.src / "own.wav").write_bytes(b"x")
         s = self.read("""
 sounds: off
@@ -211,6 +226,23 @@ shots:
         for text, why in (("hold: sign", "sign"), ("sign: hey", "nobody holds"), ("sound: bang", "play"),
                           ("sound: no.wav", "push it"), ("zoom: 9", "zoom"), ("fx: fire", "fx")):  # fmt: skip
             self.fails(f"shots: {{s01: {{seconds: 2, {text}}}}}", why)
+        self.fails("shots: {s01: {seconds: 2, do: type, hold: box}}", "needs the hands")
+        self.fails("shots: {s01: {seconds: 1, zoom: 0.99}}", "zoom")
+
+    def test_the_words_of_a_sign_fit_or_are_refused(self):
+        try:
+            import PIL  # noqa: F401
+            import prod_layout  # noqa: F401
+        except ImportError:
+            self.skipTest("needs Pillow")
+        small, big = sm.set_sign("ลดราคา 50% วันนี้เท่านั้น")[0], sm.set_sign("ลด!")[0]
+        self.assertLess(small, big)
+        for text in ("|", "W" * 60):
+            with (
+                self.assertRaises(SystemExit),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                sm.set_sign(text)
 
     def test_sounds_do_not_render_a_picture_again(self):
         a = self.read("shots: {s01: {seconds: 2, do: walk}}")
@@ -227,6 +259,8 @@ shots:
         self.assertEqual(
             (names.count("step"), names.count("thud"), names.count("whoosh")), (3, 1, 2)
         )
+        cut = {"seconds": 2, "do": [act("fall"), act("stand", 0.1)]}
+        self.assertEqual([n for _t, n, _db in effects.cues(cut)], ["whoosh"])
         for move in moves.MOVES:
             for t, n, _db in effects.cues({"seconds": 4, "do": [act(move)]}):
                 self.assertTrue(0 <= t < 4 and n in effects.NAMES, move)
@@ -360,7 +394,7 @@ shots:
         self.assertIn("[fx]aresample", graph)
         inputs, graph = sm.sound_graph(spec, "m.wav", -14, "fx.wav")
         self.assertEqual(inputs, ["m.wav", "fx.wav"])
-        self.assertIn("[all][fx]amix=2:normalize=0[both]", graph)
+        self.assertIn("[all][fx]amix=2:normalize=0,alimiter", graph)
 
     def test_every_effect_is_a_sound_and_is_put_at_its_second(self):
         try:

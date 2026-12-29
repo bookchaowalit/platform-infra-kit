@@ -37,7 +37,7 @@ def cues(shot):
             "give": [(t + 0.05, "whoosh", -12)],
             "take": [(t + moves.TAKEN, "pop", -6)],
         }.get(move, [])  # fmt: skip
-        out += said
+        out += [c for c in said if c[0] < end]  # a move cut short does not land
         if a.get("fx") in ("exclaim", "question") and move != "shock":
             out.append((t + 0.03, "ding", -6))
     if shot.get("zoom") is not None:

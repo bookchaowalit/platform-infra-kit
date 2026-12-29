@@ -85,7 +85,9 @@ class Stickman:
         e = p["elbow"]
         for i, (side, lr) in enumerate(((1, "l"), (-1, "r"))):
             hip = h + s * side * 0.05
-            knee, ankle = ik(hip, world(p["feet"][i]), 0.43, 0.43, f)
+            leg = world(p["feet"][i]) - hip
+            # square to the leg: forward for who stands, up for who lies on the back
+            knee, ankle = ik(hip, hip + leg, 0.43, 0.43, UP * leg.dot(f) - f * leg.z)
             between(self.rods[f"thigh_{lr}"], hip, knee)
             between(self.rods[f"shin_{lr}"], knee, ankle)
             self.joints[f"knee_{lr}"].location = knee

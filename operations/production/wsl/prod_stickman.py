@@ -64,11 +64,13 @@ import prod_stickman_moves as moves
 import prod_stickman_sounds as effects
 from prod_3d import BLENDER, HERE, env_num, fail
 
+MUSIC = 2  # the same for the music, which does not change with the pictures
 VERSION = 3  # part of every key: raise it when the same input would give another result
 NAMES = ("stickman.yaml", "stickman.yml", "stickman.txt")
 SOUNDS = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg"}
 LIPS, LANGUAGES = ("words", "loud", "off"), ("th", "en", "ja")
 PLACES, TIMES = ("street", "room", "office", "cafe", "studio"), ("night", "dusk", "day")
+SIGN = (1080, 660)  # the picture on a sign
 CAMERAS = ("side", "front", "close", "wide")
 REACH = {
     "street": 26,
@@ -155,6 +157,12 @@ def read_acts(shot, where, seconds):
         mood = r.get("mood", shot.get("mood", FITS.get(move, "calm")))
         hold = r.get("hold", shot.get("hold", moves.HOLD_OF.get(move, "none")))
         fx = r.get("fx", shot.get("fx", moves.FX_OF.get(move, "none")))
+        if (
+            move in moves.BUSY
+            and hold in moves.BOTH
+            and (move, hold) != ("eat", "burger")
+        ):
+            fail(f"{w}: {move} needs the hands: it cannot hold a {hold}")
         out.append({"at": at, "move": move, "mood": one_of(mood, f"{w}.mood", tuple(moves.MOODS)),
                     "hold": one_of(hold, f"{w}.hold", moves.HOLDS), "fx": one_of(fx, f"{w}.fx", moves.FX)})  # fmt: skip
     return out
@@ -207,7 +215,7 @@ def read_sounds(v, where, src, seconds):
                 fail(
                     f"{w}.play: {', '.join(effects.NAMES)}, or a pushed sound file, not {play!r}"
                 )
-            pushed(play, f"{w}.play", src)
+            length_of(src / pushed(play, f"{w}.play", src))  # it can be read
         out.append([ps.number(r.get("at", 0), f"{w}.at", 0, seconds), play, ps.number(r.get("level", -3), f"{w}.level", -40, 6)])  # fmt: skip
     return out
 
@@ -248,7 +256,7 @@ def read_shot(v, where, src, place):
         "voice": voice,
         "lips": lips,
         "sign": read_sign(v.get("sign"), where, acts),
-        "zoom": None if v.get("zoom") is None else ps.number(v["zoom"], f"{where}.zoom", 0, seconds),
+        "zoom": None if v.get("zoom") is None else ps.number(v["zoom"], f"{where}.zoom", 0, seconds - 0.2),
         "sound": read_sounds(v.get("sound"), where, src, seconds),
     }  # fmt: skip
 
@@ -401,7 +409,7 @@ def keys_of(spec):
     keys = {f"shots/{n}": ps.key(VERSION, picture_of(spec, n)) for n in spec["shots"]}
     m = spec["music"]
     if m and "make" in m:
-        keys["music"] = ps.key(VERSION, m["make"], m["bpm"], m["seed"], music_seconds(spec))  # fmt: skip
+        keys["music"] = ps.key(MUSIC, m["make"], m["bpm"], m["seed"], music_seconds(spec))  # fmt: skip
     return keys
 
 
@@ -410,25 +418,36 @@ def music_seconds(spec):
     return max(10, int(-(-(starts(spec)[1] + 2) // 5) * 5))
 
 
+def set_sign(text, where="sign"):
+    """(size, face, rows) of the words on a sign, as large as they fit."""
+    import prod_layout as pl
+
+    for size in range(300, 50, -10):
+        face = pl.Face(pl.kanit("Kanit-Bold.ttf"), size, None)
+        rows = [
+            x for row in text.splitlines() for x in pl.wrap(row, face, SIGN[0] - 150)
+        ]
+        if not rows:
+            fail(f"{where}: no words that can be written on the sign")
+        wide = max(face.width(x) for x in rows)
+        if len(rows) * size * 1.32 <= SIGN[1] - 90 and wide <= SIGN[0] - 130:
+            return size, face, rows
+    fail(f"{where}: too long for the sign: use fewer or shorter words")
+
+
 def draw_sign(text, dest):
     """The words of a sign as a picture: Blender cannot set Thai, Pillow can."""
-    import prod_layout as pl
     from PIL import Image, ImageDraw
 
-    w, h = 1080, 660
+    w, h = SIGN
+    size, face, rows = set_sign(text)
     im = Image.new("RGB", (w, h), (250, 247, 238))
     d = ImageDraw.Draw(im)
     d.rounded_rectangle((22, 22, w - 22, h - 22), 36, outline=(214, 60, 44), width=14)
-    for size in range(300, 40, -10):
-        face = pl.Face(pl.kanit("Kanit-Bold.ttf"), size, None)
-        rows = [x for row in text.splitlines() for x in pl.wrap(row, face, w - 150)]
-        step = size * 1.32
-        if len(rows) * step <= h - 90 and max(face.width(x) for x in rows) <= w - 130:
-            break
-    y = (h - len(rows) * step) / 2
+    y = (h - len(rows) * size * 1.32) / 2
     for x in rows:
         face.draw(d, (w - face.width(x)) / 2, y + size * 1.02, x, (32, 30, 34))
-        y += step
+        y += size * 1.32
     im.save(dest)
 
 
@@ -556,7 +575,7 @@ def sound_graph(spec, music, lufs, extra=None):
         parts.append(f"[{len(inputs)}:a]{same},apad,atrim=0:{total:.3f}[fx]")
         last = "fx"
         if music or voices:
-            parts.append("[all][fx]amix=2:normalize=0[both]")
+            parts.append("[all][fx]amix=2:normalize=0,alimiter=limit=0.95:level=disabled[both]")  # fmt: skip
             last = "both"
     end = f"loudnorm=I={lufs}:TP=-1.5," if lufs is not None else ""
     parts.append(f"[{last}]{end}aresample=48000[a]")
@@ -645,6 +664,9 @@ def stickman(src, out):
     project = src.resolve().name
     out.mkdir(parents=True, exist_ok=True)
     (out / "stickman.yaml").write_text(text, encoding="utf-8")
+    for n, s in spec["shots"].items():
+        if s["sign"]:  # before anything slow
+            set_sign(s["sign"], f"shots.{n}.sign")
     hear(spec, src, out)
     if os.environ.get("PREVIEW", "0") == "1":
         preview(spec, out)
