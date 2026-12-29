@@ -52,14 +52,14 @@ import prod_scene as ps
 import prod_stickman_moves as moves
 from prod_3d import BLENDER, HERE, env_num, fail
 
-VERSION = 1  # part of every key: raise it when the same input would give another result
+VERSION = 2  # part of every key: raise it when the same input would give another result
 NAMES = ("stickman.yaml", "stickman.yml", "stickman.txt")
 SOUNDS = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg"}
 PLACES, TIMES = ("street", "room", "studio"), ("night", "dusk", "day")
 CAMERAS = ("side", "front", "close", "wide")
 REACH = {
-    "street": 20,
-    "room": 16,
+    "street": 26,
+    "room": 24,
     "studio": 36,
 }  # metres from the middle that are built
 FITS = {"walk": "happy", "run": "worried", "wave": "happy", "cheer": "happy", "shock": "shocked", "sit": "sad"}  # fmt: skip
@@ -133,8 +133,8 @@ def read_acts(shot, where, seconds):
         if i and "at" not in r:
             fail(f"{w}: at: the second it begins")
         at = ps.number(r.get("at", 0), f"{w}.at", 0, seconds)
-        if (i == 0 and at) or (i and at <= out[-1]["at"]):
-            fail(f"{w}.at: the first move is at 0, each next one later")
+        if (i == 0 and at) or (i and at < out[-1]["at"] + 0.1):
+            fail(f"{w}.at: the first move is at 0, each next one at least 0.1 s later")
         mood = r.get("mood", shot.get("mood", FITS.get(move, "calm")))
         hold = r.get("hold", shot.get("hold", "none"))
         out.append({"at": at, "move": move, "mood": one_of(mood, f"{w}.mood", tuple(moves.MOODS)),
@@ -169,7 +169,7 @@ def read_shot(v, where, src, place):
     voice = pushed(v["voice"], f"{where}.voice", src) if "voice" in v else None
     if "seconds" in v:
         seconds = ps.number(v["seconds"], f"{where}.seconds", 0.5, 60)
-        if voice and length_of(src / voice) > seconds + 0.05:
+        if voice and length_of(src / voice) > seconds + 0.001:
             fail(f"{where}: {voice} is longer than {seconds:g} s; leave seconds out")
     elif voice:
         seconds = max(1.0, round(length_of(src / voice) + 0.3, 2))

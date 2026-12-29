@@ -118,9 +118,17 @@ class StoryTest(unittest.TestCase):
 
     def test_nobody_runs_off_the_end_of_the_place(self):
         self.fails(
-            "shots: {s01: {seconds: 30, do: run, at: 12}}", "the street ends at 20"
+            "shots: {s01: {seconds: 30, do: run, at: 12}}", "the street ends at 26"
         )
         self.read("shots: {s01: {seconds: 8, do: run}}")
+
+    def test_limits_a_review_found(self):
+        self.read("shots: {s01: {seconds: 4, do: run, at: 12, place: {kind: room}}}")
+        close = "shots: {s01: {seconds: 2, do: [{move: stand}, {at: 0.05, move: sit}]}}"
+        self.fails(close, "0.1 s later")
+        (self.src / "v.wav").write_bytes(b"x")
+        with mock.patch.object(sm, "length_of", return_value=1.04):
+            self.fails("shots: {s01: {seconds: 1, voice: v.wav}}", "longer than")
 
     def test_frames_cover_all_the_seconds(self):
         self.assertEqual(sm.frames_of({"seconds": 1.12}, 4), 5)
