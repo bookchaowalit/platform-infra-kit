@@ -301,7 +301,9 @@ def make_inputs(base):
         "s06: {seconds: 1, camera: fly, place: {kind: map}, map: {areas: [{name: เชียงใหม่, up: 2, label: เชียงใหม่, people: 2}]}}, "
         "s07: {seconds: 1.5, chart: {title: ทดสอบ, data: [{label: ก, value: 2}, {label: ข, value: 3}]}}, "
         "s08: {seconds: 1.5, chart: {kind: line, data: [2, 3]}}, s09: {seconds: 1.5, chart: {kind: pie, data: [2, 3]}}, "
-        "s10: {seconds: 0.8, number: {to: 25, after: คน}}}\n",
+        "s10: {seconds: 0.8, number: {to: 25, after: คน}}, "
+        "s11: {seconds: 0.8, place: {kind: road, time: day}, friend: wave, ride: {kind: motorbike, driver: friend}, traffic: [{kind: taxi, at: 4, speed: 3}]}, "
+        "s12: {seconds: 0.8, place: {kind: market, time: day}}}\n",
         encoding="utf-8",
     )
     (base / "cap/a.srt").write_text(

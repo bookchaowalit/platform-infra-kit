@@ -7,7 +7,14 @@ import math
 import prod_stickman_moves as moves
 
 RATE = 48000
-NAMES = ("step", "thud", "whoosh", "pop", "ding", "keys", "sip", "bite", "boing", "cash", "sad", "tada")  # fmt: skip
+NAMES = ("step", "thud", "whoosh", "pop", "ding", "keys", "sip", "bite", "boing", "cash", "sad", "tada",
+         "engine", "motor", "brake", "horn", "bell", "waves", "birds", "rails")  # fmt: skip
+AROUND = {  # what a place sounds like: name, dB, one every so many seconds
+    "beach": ("waves", -16, 3.0),
+    "park": ("birds", -20, 2.3),
+    "road": ("birds", -23, 2.9),
+    "train": ("rails", -17, 1.1),
+}
 
 
 def repeated(start, every, end):
@@ -43,6 +50,13 @@ def cues(shot):
     if shot.get("zoom") is not None:
         out.append((max(0.0, shot["zoom"] - 0.03), "whoosh", -3))
     return [(t, n, db) for t, n, db in out if t < shot["seconds"] - 0.02]
+
+
+def around(place, seconds):
+    if place not in AROUND:
+        return []
+    name, db, every = AROUND[place]
+    return [(t, name, db) for t in repeated(0.0, every, seconds)]
 
 
 def made(name, turn=0):
@@ -104,6 +118,39 @@ def made(name, turn=0):
             wave = tone(hz * (1 + 0.012 * np.sin(2 * np.pi * 5.5 * t)), t)
             parts.append(np.tanh(2.2 * wave) * np.minimum(1, t * 40) * np.minimum(1, (long - t) * 14))  # fmt: skip
         x = np.concatenate(parts)
+    elif name in (
+        "engine",
+        "motor",
+    ):  # 1.2 s that fade into the next, begun every 0.9 s
+        t = time(1.2)
+        hz, rough = (62, 0.25) if name == "engine" else (104, 0.45)
+        hz = hz * (1 + 0.02 * np.sin(2 * np.pi * 1.7 * t))
+        x = sum(tone(hz * k, t) / k for k in (1, 2, 3, 4, 6))
+        x = np.tanh(x * (1 + rough * np.sin(2 * np.pi * (11 if name == "engine" else 26) * t)))  # fmt: skip
+        x = (x + 0.25 * noise(t, 200, 1500)) * np.minimum(1, t / 0.3) * np.minimum(1, (1.2 - t) / 0.3)  # fmt: skip
+    elif name == "brake":
+        t = time(0.5)
+        x = (0.5 * tone(1500 - 500 * t, t) + noise(t, 900, 4000)) * np.sin(np.pi * t / 0.5) ** 1.5  # fmt: skip
+    elif name == "horn":
+        t = time(0.5)
+        x = np.tanh(1.5 * (tone(415, t) + tone(523, t))) * np.minimum(1, t * 60) * np.minimum(1, (0.5 - t) * 30)  # fmt: skip
+    elif name == "bell":
+        t = time(0.7)
+        x = (tone(2350, t) + 0.5 * tone(3900, t)) * (np.exp(-t * 16) + np.where(t > 0.16, np.exp(-np.maximum(t - 0.16, 0) * 7), 0))  # fmt: skip
+    elif name == "waves":
+        t = time(3.6)
+        x = noise(t, 250, 2600) * np.sin(np.pi * t / 3.6) ** 2
+    elif name == "birds":
+        t = time(1.0)
+        x = np.zeros(len(t))
+        for at in rng.uniform(0, 0.75, 4):
+            near = np.exp(-(((t - at - 0.06) / 0.035) ** 2))
+            x += near * tone(
+                rng.uniform(2800, 4200) + 900 * np.sin(2 * np.pi * 9 * t), t
+            )
+    elif name == "rails":
+        t = time(0.5)
+        x = sum(np.exp(-np.abs(t - at) * 55) * noise(t, 90, 900) for at in (0.05, 0.2))
     else:  # tada
         parts = []
         for chord, long in (((523, 659, 784), 0.16), ((659, 784, 1047), 0.8)):
@@ -127,13 +174,13 @@ def loaded(path):
 
 
 def mix(rows, seconds, src, dest):
-    """rows: [(second of the clip, name or pushed file, dB)] as one 16-bit wav."""
+    """rows: [(second of the clip, name or pushed file, dB, the second it is cut off)] as one 16-bit wav."""
     import wave
 
     import numpy as np
 
     out, files, turn = np.zeros(math.ceil(seconds * RATE)), {}, 0
-    for at, name, db in rows:
+    for at, name, db, *until in rows:
         if name in NAMES:
             turn += 1
             x = made(name, turn)
@@ -142,7 +189,14 @@ def mix(rows, seconds, src, dest):
             if x is None:
                 x = files[name] = loaded(src / name)
         i = round(at * RATE)
-        x = x[: max(0, len(out) - i)]
+        room = max(0, len(out) - i)
+        if until:
+            room = min(room, max(0, round((until[0] - at) * RATE)))
+        if not until:
+            x = x[:room]
+        elif len(x) > room:
+            soft = min(room, RATE // 20)
+            x = x[:room] * np.minimum(1, np.arange(room, 0, -1) / max(1, soft))
         out[i : i + len(x)] += x * 10 ** (db / 20)
     out = np.tanh(out / 0.95) * 0.95  # many at once do not clip
     with wave.open(str(dest), "wb") as w:

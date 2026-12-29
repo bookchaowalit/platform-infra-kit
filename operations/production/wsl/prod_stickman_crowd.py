@@ -41,6 +41,15 @@ DEPTH = {
     "office": 2.2,
     "cafe": 1.7,
     "studio": 3.8,
+    "classroom": 1.7,
+    "hospital": 1.6,
+    "market": 1.5,
+    "shop": 2.4,
+    "train": 2.0,
+    "beach": 1.5,
+    "park": 1.8,
+    "road": 3.0,
+    "temple": 2.8,
 }  # metres behind the middle that are free
 LEAD = 0.6  # where the character stands in the depth of a place
 LANE, SPACE = 0.6, 0.8  # between two rows of people, and between two in a row

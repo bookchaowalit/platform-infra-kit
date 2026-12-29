@@ -20,7 +20,10 @@ import prod_stickman_chart as charts  # noqa: E402
 import prod_stickman_crowd as people  # noqa: E402
 import prod_stickman_map as atlas  # noqa: E402
 import prod_stickman_moves as moves  # noqa: E402
+import prod_stickman_places as places  # noqa: E402
+import prod_stickman_ride as rides  # noqa: E402
 import prod_stickman_stage as stage  # noqa: E402
+import prod_stickman_vehicles as vehicles  # noqa: E402
 from prod_stickman_stage import (  # noqa: E402
     TIMES, UP, aim, ball, between, cube, empty, lamp, linear, material, rod,
 )  # fmt: skip
@@ -227,7 +230,8 @@ def gpu():
 class Actor:
     """One body in the shot: where it stands, which way it looks and what it does."""
 
-    def __init__(self, look, part, picture, at, ahead, opened, flip=1):
+    def __init__(self, look, part, picture, at, ahead, opened, flip=1, ride=None):
+        self.ride = ride  # (what it is in or on, who of the two this is)
         self.acts, self.lips = part["do"], part.get("lips")
         self.man = Stickman(look, self.acts, picture)
         self.fx = stage.Fx({a.get("fx", "none") for a in self.acts}, self.man.head)
@@ -241,14 +245,18 @@ class Actor:
         p = self.p = moves.pose(self.acts, t)
         if self.lips:
             p["mouth"] = moves.spoken(p["mouth"], self.lips[round(t * self.fps)])
-        if self.walks:
-            p["turn"] -= 0.35  # the face a little to the camera
+        if self.ride:
+            p = self.p = rides.seated(p, self.acts, *self.ride, t)
+            p["hip"] += rides.shake(self.ride[0], t)
+            p["go"] = rides.moved(self.ride[0], t)
+        if self.walks or self.ride:
+            p["turn"] -= 0.35 if self.walks else 0.55  # the face a little to the camera
         x, y = middle + self.at[0] + p["go"], 0.6 + self.at[1]
         # who lies down is turned along the street
         yaw = self.ahead + self.opened * (1 - p["side"])
         self.man.put(p, x, y, yaw, self.flip)
         # the camera does not hop with a jump
-        low = min(p["hip"], moves.HIP) - p["aim"][1]
+        low = p["hip"] if self.ride else min(p["hip"], moves.HIP) - p["aim"][1]
         self.seen = (
             x + p["aim"][0] * math.cos(yaw),
             y + p["aim"][0] * math.sin(yaw),
@@ -260,6 +268,17 @@ def cast(job):
     """{me, friend}: one alone looks to the camera, two look at each other or walk side by side."""
     shot, picture = job["shot"], job.get("sign_picture")
     me = {"do": shot["do"], "lips": shot.get("lips"), "fps": job["fps"]}
+    if ride := job.get("ride"):
+
+        def rider(who, look, part):
+            seat = rides.seat_of(ride, who)
+            at = (seat["x"], rides.LANE + seat["y"] - 0.6)
+            return Actor(look, part, picture, at, 0.0, 0.0, ride=(ride, who))
+
+        out = {"me": rider("me", job["character"], me)}
+        if shot.get("friend"):
+            out["friend"] = rider("friend", job["friend"], {**shot["friend"], "fps": job["fps"]})  # fmt: skip
+        return out
     goes = moves.travelled(shot["do"], job["frames"] / job["fps"]) > 0
     if not shot.get("friend"):
         return {"me": Actor(job["character"], me, picture, (0, 0), 0.0, 0.0 if goes else FACING[shot["camera"]])}  # fmt: skip
@@ -393,6 +412,8 @@ def main(job):
     back.inputs[1].default_value = strength
     if place["kind"] == "studio":
         back.inputs[0].default_value = (0.5, 0.5, 0.5, 1)
+    if place["kind"] in places.OUTDOORS and place["time"] == "day":
+        back.inputs[0].default_value = (*places.SKY, 1)
     crowd = job.get("crowd")
     if crowd and crowd["as"] == "grid":
         place = {**place, "deep": True}
@@ -404,9 +425,13 @@ def main(job):
         crowd = job["made"]["crowd"]
         far = math.dist(*people.seen_from(wide_view(shot, place), job["size"], TILT["map"]))  # fmt: skip
         place["words"] = far / 23 if shot["camera"] == "above" else 0.42  # their size
-    stage.PLACES[place["kind"]](place, random.Random(place["seed"]))
-    if (
-        crowd and shot["camera"] == "crowd" and place["kind"] != "studio"
+    if place["kind"] == "train":
+        place = {**place, "frames": job["frames"], "fps": job["fps"], "open": shot["camera"] == "crowd"}  # fmt: skip
+    {**stage.PLACES, **places.PLACES}[place["kind"]](place, random.Random(place["seed"]))  # fmt: skip
+    ride = job.get("ride")
+    if ((crowd and shot["camera"] == "crowd") or ride) and place["kind"] not in (
+        "studio",
+        *places.PLACES,
     ):  # the ground in front too
         cube(
             (0, -23, -0.06),
@@ -419,7 +444,9 @@ def main(job):
         sun = lamp(
             "sun",
             "SUN",
-            {"street": 2.0, "city": 3.2, "map": 2.6}.get(place["kind"], 0.6),
+            {"street": 2.0, "city": 3.2, "map": 2.6, **places.OUTDOORS}.get(
+                place["kind"], 0.6
+            ),
             0.05,
             warm,
         )
@@ -436,6 +463,8 @@ def main(job):
         if shot["camera"] == "above":  # nor a bright spot on a map seen from far away
             key.data.energy *= 0.3
             rim.data.energy *= 0.3
+    if ride or place["kind"] in places.PLACES:
+        key.visible_glossy = rim.visible_glossy = False  # no lamp in the road
     tall = job["size"][1] > job["size"][0]
     if job.get("graph"):
         shot = {**shot, "at": charts.room(tall)[0]}
@@ -451,6 +480,14 @@ def main(job):
     frames, fps = job["frames"], job["fps"]
     sc.frame_start, sc.frame_end = 1, frames
     middle = shot["at"] - moves.travelled(shot["do"], frames / fps) / 2
+    dark = TIMES[place["time"]][4] > 0
+    if ride:
+        middle = shot["at"] - rides.moved(ride, frames / fps) / 2
+        under = vehicles.Vehicle(ride["kind"], ride["color"], False, dark)
+        seen = rides.view(ride, shot["camera"], job["size"])
+    for k, x in enumerate(job.get("traffic", [])):
+        other = vehicles.Vehicle(x["kind"], x["color"], True, dark, f"other{k}")
+        other.drive(shot["at"] + x["at"], x["speed"], frames, fps)
     cuts = shot.get("cuts") or [[0, "me"]]
     hip, half, on = None, None, None
     goes = moves.travelled(shot["do"], frames / fps)
@@ -469,6 +506,10 @@ def main(job):
         for one in who.values():
             one.move(t, middle)
             one.man.key(i + 1)
+        if ride:
+            come = rides.moved(ride, t)
+            under.put(middle + come, rides.LANE, rides.shake(ride, t), come)
+            under.key(i + 1)
         if crowded:
             crowded.key(i)
         cut = next(c for c in reversed(cuts) if c[0] <= t + 1e-9)
@@ -498,6 +539,12 @@ def main(job):
             at, to = above
             near = 1.06 - 0.06 * moves.ease(t * fps / frames)
             at, lens, stop = [b + (a - b) * near for a, b in zip(at, to)], 35, 16
+        elif ride and kind != "close":
+            push = 1.04 - 0.08 * moves.ease(t * fps / frames)
+            base = V((middle + come, rides.LANE, 0))
+            at, to, lens = seen
+            at = tuple(base + V(to) + (V(at) - V(to)) * push)
+            to, stop = tuple(base + V(to)), 5.6
         else:
             at, to, lens, stop = view(kind, cx, cy, hip, t - cut[0], tall, half)
         if not high and cut[1] == "friend" and who["friend"].flip < 0:

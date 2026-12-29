@@ -6,6 +6,7 @@ Blender and ffmpeg are not started here; the self-test makes a real clip."""
 import contextlib
 import io
 import itertools
+import json
 import math
 import os
 import pathlib
@@ -21,6 +22,7 @@ import prod_stickman_city as city  # noqa: E402
 import prod_stickman_crowd as people  # noqa: E402
 import prod_stickman_map as atlas  # noqa: E402
 import prod_stickman_moves as moves  # noqa: E402
+import prod_stickman_ride as rides  # noqa: E402
 import prod_stickman_sounds as effects  # noqa: E402
 import prod_stickman_talk as talk  # noqa: E402
 
@@ -1099,6 +1101,199 @@ class ChartTest(unittest.TestCase):
             'title: "|", data: [1]',
         )
         self.refused(lambda more: self.chart(more, 1.1), self.DATA)
+
+
+class RideTest(unittest.TestCase):
+    def shot(self, more, seconds=4):
+        story = (
+            f"place: {{kind: road}}\nshots:\n  s01: {{seconds: {seconds}, {more}}}\n"
+        )
+        return sm.read_story(story, pathlib.Path("."))
+
+    def test_every_vehicle_is_read_and_has_its_own_picture(self):
+        keys = set()
+        for kind in rides.KINDS:
+            spec = self.shot(f"ride: {kind}")
+            self.assertEqual(
+                spec["shots"]["s01"]["ride"]["speed"], rides.KINDS[kind]["speed"]
+            )
+            keys.add(json.dumps(sm.picture_of(spec, "s01"), sort_keys=True))
+        self.assertEqual(len(keys), len(rides.KINDS))
+
+    def test_a_shot_without_a_ride_keeps_its_picture(self):
+        made = sm.picture_of(self.shot("do: wave"), "s01")
+        self.assertFalse({"ride", "traffic"} & set(made))
+
+    def test_it_sets_off_and_stops_without_a_jump(self):
+        ride = {"speed": 6, "start": 0.5, "stop": 3.5}
+        way = [rides.moved(ride, t / 50) for t in range(250)]
+        steps = [b - a for a, b in itertools.pairwise(way)]
+        self.assertEqual(way[25], 0)
+        self.assertAlmostEqual(way[-1], way[175], 6)
+        self.assertGreaterEqual(min(steps), -1e-9)
+        self.assertLessEqual(max(steps), 6 / 50 + 1e-9)
+        for a, b in itertools.pairwise(steps):
+            self.assertLess(abs(a - b), 6 / rides.RAMP / 50 / 50 + 1e-6)
+
+    def test_who_drives_keeps_a_hand_on_the_wheel(self):
+        ride = {"kind": "car", "speed": 7}
+        act = {"at": 0, "move": "wave", "mood": "happy", "hold": "none"}
+        p = rides.seated(moves.pose([act], 1.0), [act], ride, "me", 1.0)
+        rest = rides.KINDS["car"]["seats"][0]
+        self.assertEqual(p["hands"][1], rest["hands"][1])
+        self.assertGreater(p["hands"][0][2], rest["hands"][0][2])
+        self.assertEqual(p["feet"], rest["feet"])
+
+    def test_who_drives_never_lets_go_with_both_hands(self):
+        seat = rides.KINDS["car"]["seats"][0]
+        for move, hold in itertools.product(rides.MOVES, moves.HOLDS):
+            if move != "eat" and hold not in moves.BOTH:
+                self.assertIn(
+                    0.0, rides.free({"move": move, "hold": hold}, seat, False)
+                )
+
+    def test_the_feet_go_round_with_the_pedals(self):
+        ride, act = {"kind": "bicycle", "speed": 3.5}, {"at": 0, "move": "stand", "mood": "calm", "hold": "none"}  # fmt: skip
+        seat = rides.KINDS["bicycle"]["seats"][0]
+        for t in (0.0, 0.7, 1.9):
+            p = rides.seated(moves.pose([act], t), [act], ride, "me", t)
+            for foot in p["feet"]:
+                far = math.hypot(foot[0] + seat["x"] - rides.PEDAL[0], foot[2] - 0.06 - rides.PEDAL[1])  # fmt: skip
+                self.assertAlmostEqual(far, rides.PEDAL[2], 6)
+                self.assertLess(math.dist((0, seat["hip"]), (foot[0], foot[2])), 0.86)
+
+    def test_a_seat_is_within_reach(self):
+        for kind, v in rides.KINDS.items():
+            for s in v["seats"]:
+                with self.subTest(kind):
+                    self.assertLess(math.dist((0, s["hip"]), (s["feet"][0][0], s["feet"][0][2])), 0.87)  # fmt: skip
+                    self.assertLess(s["hip"] + 1.15, v["size"][2] + 0.4)
+
+    def test_the_driver_can_be_the_friend(self):
+        ride = self.shot("ride: {kind: motorbike, driver: friend}, friend: stand")["shots"]["s01"]["ride"]  # fmt: skip
+        self.assertTrue(rides.seat_of(ride, "friend")["drives"])
+        self.assertFalse(rides.seat_of(ride, "me")["drives"])
+
+    def test_it_may_set_off_and_not_stop_or_stop_only(self):
+        for more, key in (("start: 1", "start"), ("stop: 3", "stop")):
+            ride = self.shot(f"ride: {{kind: car, {more}}}")["shots"]["s01"]["ride"]
+            self.assertIn(key, ride)
+
+    def test_two_that_meet_between_two_checks_are_refused(self):
+        rows = [{"kind": "car", "at": -12.2, "speed": 20}, {"kind": "car", "at": 12.2, "speed": -20}]  # fmt: skip
+        self.assertEqual(rides.meet(rows, 0.59), (0, 1))
+        self.assertIsNone(rides.meet(rows, 0.4))
+
+    def test_a_crowd_fits_in_every_place(self):
+        for kind in set(sm.PLACES) - {"city", "map"}:
+            for way in ("street", "around", "queue"):
+                with self.subTest((kind, way)):
+                    s = self.shot(f"place: {{kind: {kind}}}, crowd: {{count: 3, as: {way}}}")  # fmt: skip
+                    self.assertTrue(s["shots"]["s01"]["crowd"])
+
+    def test_a_motor_ends_with_the_ride_and_the_waves_with_the_shot(self):
+        story = "shots: {a: {seconds: 0.8, place: {kind: beach}}, b: {seconds: 4, ride: {kind: car, stop: 3}, place: {kind: road}}}"  # fmt: skip
+        spec = sm.read_story(story, pathlib.Path("."))
+        with mock.patch.object(effects, "mix") as mix:
+            sm.make_effects(spec, pathlib.Path("."), pathlib.Path("."))
+        rows, second = mix.call_args.args[0], sm.starts(spec)[0]["b"]
+        for _at, name, _db, *until in rows:
+            if name == "waves":
+                self.assertLessEqual(until[0], second)
+            if name == "engine":
+                self.assertAlmostEqual(until[0], second + 3)
+
+    def test_a_helmet_leaves_the_glasses_on(self):
+        story = "character: {wear: glasses}\nshots: {a: {seconds: 2, place: {kind: road}, ride: motorbike}}"  # fmt: skip
+        look = sm.picture_of(sm.read_story(story, pathlib.Path(".")), "a")["character"]
+        self.assertEqual({x["kind"] for x in look["clothes"]["wear"]}, {"glasses", "helmet"})  # fmt: skip
+
+    def test_a_motorbike_brings_helmets(self):
+        def hats(more):
+            made = sm.picture_of(self.shot(f"ride: {more}, friend: stand"), "s01")
+            return ["helmet" in str(made[k]) for k in ("character", "friend")]
+
+        self.assertEqual(hats("motorbike"), [True, True])
+        self.assertEqual(hats("{kind: motorbike, helmet: false}"), [False, False])
+        self.assertEqual(hats("car"), [False, False])
+
+    def test_all_of_a_vehicle_is_in_the_picture(self):
+        for kind, v in rides.KINDS.items():
+            for camera in ("front", "side", "wide"):
+                for size in ((1080, 1920), (1920, 1080)):
+                    at, to, lens = rides.view({"kind": kind}, camera, size)
+                    d = [b - a for a, b in zip(at, to)]
+                    n = math.hypot(*d)
+                    f = [x / n for x in d]
+                    flat = math.hypot(f[0], f[1])
+                    r = [f[1] / flat, -f[0] / flat, 0]
+                    u = [r[1] * f[2], -r[0] * f[2], r[0] * f[1] - r[1] * f[0]]
+                    long, wide, high = v["size"]
+                    for x, y, z in itertools.product((-long / 2, long / 2), (-wide / 2, wide / 2), (0, high)):  # fmt: skip
+                        q = [x - at[0], y - at[1], z - at[2]]
+                        deep, side, up = (
+                            sum(a * b for a, b in zip(q, k)) for k in (f, r, u)
+                        )
+                        for off, px in ((side, size[0]), (up, size[1])):
+                            seen = abs(off / deep) * lens / 36 * max(size) / px
+                            with self.subTest((kind, camera, size)):
+                                self.assertLess(seen, 0.5)
+
+    def test_the_two_lanes_leave_room(self):
+        width = max(v["size"][1] for v in rides.KINDS.values())
+        self.assertGreaterEqual(rides.FAR_LANE - rides.LANE, width)
+
+    def test_it_sounds_only_while_it_goes(self):
+        self.assertEqual(rides.cues({"kind": "car", "speed": 0}, 4), [])
+        rows = rides.cues({"kind": "car", "speed": 7, "start": 1, "stop": 3}, 4)
+        self.assertTrue(all(1 <= t < 3 for t, _n, _db in rows))
+        self.assertEqual(rows[-1][1], "brake")
+        self.assertEqual({n for _t, n, _db in rides.cues({"kind": "bicycle", "speed": 3}, 4)}, {"bell"})  # fmt: skip
+        self.assertTrue(
+            all(n in effects.NAMES for n, _db, _s in effects.AROUND.values())
+        )
+
+    def test_every_place_is_built_and_has_an_end(self):
+        self.assertEqual(set(sm.PLACES), set(sm.REACH))
+        stage = (sm.HERE / "prod_stickman_places.py").read_text(encoding="utf-8")
+        old = {"street", "room", "office", "cafe", "studio", "city", "map"}
+        for kind in set(sm.PLACES) - old:
+            self.assertIn(f"def {kind}(place, rnd):", stage)
+
+    def test_what_does_not_go_together_is_refused(self):
+        for more in (
+            "ride: rocket",
+            "ride: {speed: 3}",
+            "ride: car, do: walk",
+            "ride: car, place: {kind: room}",
+            "ride: car, camera: crowd, crowd: 5",
+            "ride: car, crowd: 5",
+            "ride: bicycle, friend: stand",
+            "ride: {kind: car, driver: friend}",
+            "ride: {kind: bus, driver: friend}, friend: stand",
+            "ride: {kind: car, speed: 0, start: 1}",
+            "ride: {kind: car, start: 1, stop: 2}",
+            "ride: {kind: car, stop: 1}",
+            "ride: {kind: car, helmet: maybe}",
+            "ride: {kind: car, speed: 20}, seconds: 40",
+            "traffic: car",
+            "traffic: []",
+            "traffic: [{kind: motorbike, speed: 3}]",
+            "traffic: [{kind: car, at: 0}, {kind: car, at: 1}]",
+            "traffic: [{kind: car, at: -5, speed: 6}, {kind: bus, at: 4}]",
+            "traffic: [car], place: {kind: beach}",
+            "traffic: [{kind: car, at: 42}], place: {kind: street}",
+            "ride: car, do: eat",
+            "ride: car, hold: box",
+            "ride: {kind: car, driver: friend}, friend: eat",
+            "traffic: [car], do: walk, friend: walk",
+        ):
+            with (
+                self.subTest(more),
+                contextlib.redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit),
+            ):
+                self.shot(more)
 
 
 if __name__ == "__main__":
