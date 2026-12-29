@@ -95,7 +95,7 @@ MODELS = {
     "layout": [FONT], "print": [FONT], "thumb": [FONT], "social": [FONT], "assemble": [FONT], "uipop": [FONT], "mograph": [FONT], "slides": [FONT],
     "webtoon": [("Mali, Itim, Sarabun and Kanit fonts (Google Fonts)", "SIL Open Font License 1.1")],
     "namecard": [FONT],
-    "stickman": [FONT, ("ACE-Step 1.5 (music, when music: make is used)", "MIT")],
+    "stickman": [FONT, WHISPER, ("ACE-Step 1.5 (music, when music: make is used)", "MIT")],
     "photostory": [SDXL, FONT, ("Depth Anything V2 Small (depth)", "Apache-2.0"), ("ACE-Step 1.5 (music, unless a song is pushed)", "MIT")],
     "infographic": [FONT],
     "menu": [FONT],

@@ -152,6 +152,28 @@ def talk(t):
                 mouth=[1.0, 0.7 + 1.6 * abs(math.sin(t * 9) * math.cos(t * 3.7))])  # fmt: skip
 
 
+def lip_track(shapes, fps):
+    """[open, wide, on] for each frame. shapes: (open, wide) of the mouth on each frame, open 0 when
+    it is shut. on: 1 while there is speech, 0 in a pause, when the face has its mood's mouth again."""
+    said = [i for i, (o, _w) in enumerate(shapes) if o > 0]
+    out, k = [], 0
+    for i in range(len(shapes)):
+        near = [shapes[max(0, min(len(shapes) - 1, j))] for j in (i - 1, i, i, i + 1)]
+        while k + 1 < len(said) and abs(said[k + 1] - i) <= abs(said[k] - i):
+            k += 1
+        away = abs(said[k] - i) / fps if said else math.inf
+        on = 1 - ease((away - 0.2) / 0.15) if said else 0.0
+        out.append([round(sum(s[0] for s in near) / 4, 2), round(sum(s[1] for s in near) / 4, 2), round(on, 2)])  # fmt: skip
+    return out
+
+
+def spoken(mouth, lips):
+    """The mouth [wide, high] of a face that says something: a mood keeps some of its width."""
+    opened, wide, on = lips
+    says = [(1 + 0.35 * wide) * mix(1.0, mouth[0], 0.35), 0.18 + 1.25 * opened]
+    return mix(mouth, says, on)
+
+
 MOVES = {
     f.__name__: f
     for f in (stand, walk, run, wave, cheer, shock, sit, point, think, talk)
@@ -161,6 +183,8 @@ MOVES = {
 def one(act, t):
     """One act t seconds after it began, with its mood on the face."""
     p = MOVES[act["move"]](t)
+    if act.get("voiced"):  # the voice opens the mouth, not the move
+        p["mouth"] = [1.0, 1.0]
     eye, brow, brow_up, mouth = MOODS[act["mood"]]
     k = (
         ease((t - 0.2) / 0.1) if act["move"] == "shock" else 1.0
