@@ -9,7 +9,30 @@ import math
 FADE = 0.25
 HIP, STAND = 0.82, [[0.02, 0.09, 0.05], [-0.02, -0.09, 0.05]]
 SPEED = {"walk": 1.38, "run": 2.6}  # metres a second
-HOLDS = ("none", "phone")
+HOLDS = ("none", "phone", "money", "cup", "burger", "bag", "box", "sign")
+BOTH = {
+    "box": 0.2,
+    "sign": 0.2,
+    "burger": 0.1,
+}  # carried with two hands: metres from the middle
+BUSY = ("type", "drink", "eat")  # moves that leave no two hands for a box or a sign
+FX = ("none", "exclaim", "question", "sweat", "tears", "zzz")
+FX_OF = {"cry": "tears", "sleep": "zzz"}  # what a move brings along
+HOLD_OF = {"drink": "cup", "eat": "burger", "give": "money", "take": "money"}
+OWN_HANDS = (
+    "type",
+    "drink",
+    "eat",
+    "give",
+    "take",
+    "sleep",
+    "fall",
+    "cry",
+    "dance",
+)  # a held thing goes where they go
+SEATS = {"type": "desk", "sleep": "bed"}  # furniture a move needs
+TAKEN = 0.45  # when a hand that takes something has it
+LANDS = 0.42  # when who falls is on the ground
 MOODS = {  # eye size, brow tilt (+ angry, - sad), brow height, mouth [wide, high]
     "calm": (1.0, 0.0, 0.0, [1.2, 0.2]),
     "happy": (1.0, 0.0, 0.02, [1.5, 0.6]),
@@ -17,7 +40,9 @@ MOODS = {  # eye size, brow tilt (+ angry, - sad), brow height, mouth [wide, hig
     "angry": (0.9, 0.45, -0.02, [1.0, 0.2]),
     "worried": (1.1, -0.35, 0.03, [0.8, 0.2]),
     "shocked": (1.5, -0.3, 0.05, [0.75, 1.5]),
+    "sleepy": (0.95, -0.15, 0.0, [0.7, 0.2]),
 }
+LIDS = {"sleepy": 0.55}  # how far the eyes are shut
 
 
 def ease(t):
@@ -48,6 +73,10 @@ def body(**more):
         "hands": [[0.06, 0.2, 0.8], [0.06, -0.2, 0.8]],
         "elbow": 0.0,  # 1: the elbows hang down, for a hand at the chin
         "nod": 0.04, "turn": 0.0, "tilt": 0.0, "stretch": 1.0, "flap": 0.0,
+        "lid": 0.0,  # 1: the eyes are shut
+        "tip": 0.0,  # how far a cup is tipped to the mouth
+        "side": 0.0,  # 1: turned along the street, for who lies down
+        "aim": [0.0, 0.0],  # the camera follows the head: metres forward, metres down
         "eye": 1.0, "brow": 0.0, "brow_up": 0.0, "mouth": [1.0, 1.0],
         **more,
     }  # fmt: skip
@@ -152,6 +181,105 @@ def talk(t):
                 mouth=[1.0, 0.7 + 1.6 * abs(math.sin(t * 9) * math.cos(t * 3.7))])  # fmt: skip
 
 
+def type_(t):
+    k = ease(t / 0.3)
+    tap = [0.03 * max(0.0, math.sin(t * 17 + a)) for a in (0.0, 2.1)]
+    return body(hip=mix(HIP, 0.5, k), lean=mix(0.04, 0.14, k), side=0.35 * k,
+                feet=[[mix(0.02, 0.44, k), 0.1, 0.05], [mix(-0.02, 0.38, k), -0.1, 0.05]],
+                hands=[[mix(0.06, 0.43, k), mix(0.2, 0.1, k), 0.8 + 0.02 * k + tap[0]], [mix(0.06, 0.43, k), mix(-0.2, -0.1, k), 0.8 + 0.02 * k + tap[1]]],
+                nod=0.04 + 0.14 * k + 0.02 * math.sin(t * 5), turn=0.05 * math.sin(t * 1.3))  # fmt: skip
+
+
+def to_mouth(t, long, up, down):
+    """1 while a hand is at the mouth, again and again: it goes up from second up, down from down."""
+    t = t % long
+    return ease((t - up) / 0.35) - ease((t - down) / 0.35)
+
+
+def drink(t):
+    r, k = ease(t / 0.3), to_mouth(t, 2.4, 0.3, 1.5)
+    return body(hands=[[0.06, 0.2, 0.8], mix(mix([0.06, -0.2, 0.8], [0.34, -0.2, 1.08], r), [0.36, -0.03, 1.5], k)],
+                elbow=0.3 * k, tip=k, nod=0.04 - 0.22 * k, lid=0.8 * k)  # fmt: skip
+
+
+def eat(t):
+    r, k = ease(t / 0.3), to_mouth(t, 1.7, 0.25, 0.7)
+    chew = 0.0 if k > 0.5 or t < 0.9 else abs(math.sin(t * 11))
+    held = [mix([0.06, 0.2 * s, 0.8], [0.34, 0.08 * s, 1.16], r) for s in (1, -1)]
+    return body(hands=[mix(h, [0.36, 0.08 * s, 1.5], k) for h, s in zip(held, (1, -1))],
+                nod=0.04 + 0.05 * k + 0.03 * chew, mouth=[1.0, 1.0 + 1.6 * bump((k - 0.2) / 0.8) + 0.9 * chew])  # fmt: skip
+
+
+def give(t):
+    k = back(t / 0.35)
+    return body(hands=[[0.04, 0.22, 0.82], mix([0.12, -0.2, 0.95], [0.56, -0.16, 1.06], k)],
+                lean=0.04 + 0.1 * k, nod=-0.02)  # fmt: skip
+
+
+def take(t):
+    out, back_ = ease(t / 0.4), ease((t - TAKEN - 0.1) / 0.4)
+    reach = mix([0.06, -0.2, 0.8], [0.56, -0.12, 1.12], out)
+    return body(hands=[[0.04, 0.22, 0.82], mix(reach, [0.36, -0.2, 1.12], back_)],
+                lean=0.04 + 0.14 * (out - back_), nod=0.06 + 0.12 * back_)  # fmt: skip
+
+
+def lying(z, k, **more):
+    """On the back, z metres up: k 0 is standing."""
+    flat = {"hip": z, "lean": -1.33, "feet": [[0.84, 0.09, z - 0.03], [0.84, -0.09, z - 0.03]],
+            "hands": [[-0.12, 0.27, z - 0.02], [-0.12, -0.27, z - 0.02]], "nod": -0.8, "turn": -0.8}  # fmt: skip
+    return body(**{**{n: mix(body()[n], v, k) for n, v in flat.items()}, "side": k, "aim": [-0.55 * k, 0.45 * k], **more})  # fmt: skip
+
+
+def sleep(t):
+    b = 0.012 * math.sin(t * 1.9)
+    return lying(0.6 + b, 1.0, stretch=1 + b, tilt=0.12, lid=1.0)
+
+
+def fall(t):
+    """A slip: the feet go up in front, then flat on the back with a small bounce."""
+    k = max(0.0, min(1.0, t / LANDS)) ** 1.6
+    up, hop = bump(t / LANDS), 0.07 * bump((t - LANDS) / 0.22)
+    p = lying(0.16, k, stretch=1 - 0.1 * bump((t - LANDS) / 0.2))
+    p["feet"] = [[a, b, c + 0.55 * up * (1.0 if b > 0 else 0.75) + hop] for a, b, c in p["feet"]]  # fmt: skip
+    p["hands"] = [[a, b * (1 + 0.6 * up), c + 0.6 * up + hop] for a, b, c in p["hands"]]
+    p["hip"] += hop
+    p["tilt"] = 0.06 * math.sin(t * 9) * ease((t - LANDS) / 0.2) * math.exp(-t)
+    return p
+
+
+def laugh(t):
+    k = ease(t / 0.25)
+    j = abs(math.sin(t * 13)) * k
+    return body(hip=HIP - 0.03 * j, lean=0.04 - 0.16 * k, nod=-0.2 * k + 0.05 * j, stretch=1 - 0.03 * j, lid=0.9 * k,
+                hands=[[mix(0.06, 0.18, k), mix(0.2, 0.06, k), mix(0.8, 1.0, k)], [mix(0.06, 0.2, k), mix(-0.2, -0.06, k), mix(0.8, 0.98, k)]],
+                mouth=[1 + 0.1 * k, 1 + (0.6 + 0.8 * j) * k])  # fmt: skip
+
+
+def cry(t):
+    k = ease(t / 0.35)
+    j = 0.5 + 0.5 * math.sin(t * 15)
+    return body(lean=0.04 - 0.05 * k, nod=-0.16 * k, hip=HIP - 0.03 * k - 0.012 * j * k, lid=0.85 * k,
+                hands=[[mix(0.06, 0.2, k), mix(0.2, 0.36, k) * s, mix(0.8, 1.02, k) + 0.02 * j * k] for s in (1, -1)],
+                tilt=0.05 * math.sin(t * 2.4), mouth=[1.0, 1 + (4.0 + 1.2 * j) * k])  # fmt: skip
+
+
+def dance(t):
+    a, k = t * 2 * math.pi * 1.05, ease(t / 0.3)
+    s = math.sin(a) * k
+    return body(hip=HIP - 0.05 * k * abs(math.cos(a)), tilt=0.16 * s, turn=0.25 * s, nod=0.03 + 0.05 * math.cos(2 * a), flap=0.3 * abs(s),
+                hands=[[0.12, side * (0.36 + 0.08 * s), mix(0.8, 1.2 + 0.42 * side * math.sin(a), k)] for side in (1, -1)],
+                feet=[[0.02, 0.13, 0.05 + 0.12 * max(0.0, s)], [-0.02, -0.13, 0.05 + 0.12 * max(0.0, -s)]])  # fmt: skip
+
+
+def blink(t):
+    """1 when the eyes are shut in a blink. When: every 2 to 4 seconds, the same in every run."""
+    at, i = 1.1, 0
+    while at + 0.16 < t:
+        at += 2.0 + 2.0 * ((i * 0.618) % 1.0)
+        i += 1
+    return bump((t - at) / 0.16)
+
+
 def lip_track(shapes, fps):
     """[open, wide, on] for each frame. shapes: (open, wide) of the mouth on each frame, open 0 when
     it is shut. on: 1 while there is speech, 0 in a pause, when the face has its mood's mouth again."""
@@ -178,6 +306,8 @@ MOVES = {
     f.__name__: f
     for f in (stand, walk, run, wave, cheer, shock, sit, point, think, talk)
 }
+MOVES |= {"type": type_, "drink": drink, "eat": eat, "give": give, "take": take, "sleep": sleep,
+          "fall": fall, "laugh": laugh, "cry": cry, "dance": dance}  # fmt: skip
 
 
 def one(act, t):
@@ -193,11 +323,25 @@ def one(act, t):
     p["brow"] += brow * k
     p["brow_up"] += brow_up * k
     p["mouth"] = [a * b for a, b in zip(p["mouth"], mix([1.2, 0.25], mouth, k))]
-    if act["hold"] == "phone":
-        r = ease(t / 0.5) if act.get("first", True) else 1.0
-        up = p["feet"][1][2] - 0.05 if act["move"] in ("shock", "cheer") else 0.0
-        p["hands"][1] = mix(p["hands"][1], [0.36, -0.24, p["hip"] - up + 0.22 + up], r)
-        if act["move"] in ("stand", "think"):
+    p["lid"] = max(p["lid"], LIDS.get(act["mood"], 0.0) * k)
+    held, own = act["hold"], act["move"] in OWN_HANDS
+    r = ease(t / 0.5) if act.get("first", True) else 1.0
+    z = p["hip"]
+    if held in BOTH and act["move"] not in BUSY:
+        up = {"box": 0.22, "sign": 0.17, "burger": 0.27}[held]
+        if act["move"] in ("give", "take"):  # both hands go where the right one goes
+            x, _y, z = p["hands"][1]
+            at, r = [x, 0.0, z], 1.0
+        else:  # in front of the body, which is above it for who lies down
+            at = mix([0.34, 0.0, z + up], [-0.35, 0.0, z + 0.34], p["side"])
+        grip = [[at[0], BOTH[held] * s, at[2]] for s in (1, -1)]
+        p["hands"] = mix(p["hands"], grip, r)
+    elif held != "none" and not own:
+        if held == "bag":
+            p["hands"][1] = mix(p["hands"][1], [0.1, -0.27, z + 0.02], r)
+        else:
+            p["hands"][1] = mix(p["hands"][1], [0.36, -0.24, z + 0.22], r)
+        if held == "phone" and act["move"] in ("stand", "think"):
             p["nod"] += 0.24 * r
     return p
 
@@ -223,10 +367,37 @@ def blended(acts, i, t):
     return p
 
 
+def in_hand(acts, i, t):
+    """Whether the thing of act i is there at t: what is taken comes when the hand reaches it."""
+    while acts[i]["move"] == "take" and t - acts[i]["at"] < TAKEN:
+        if not i or acts[i - 1]["hold"] != acts[i]["hold"]:
+            return False
+        i, t = i - 1, acts[i]["at"]
+    return True
+
+
+def furniture(acts, i, t):
+    """(what stands there, its size): it pops up with the move, is there from the start in a shot
+    that begins with it, and goes when the body has got up from it."""
+    seats = [SEATS.get(a["move"], "none") for a in acts[: i + 1]]
+    if seats[i] != "none":
+        kept = i == 0 or seats[i - 1] == seats[i]
+        return seats[i], 1.0 if kept else back((t - acts[i]["at"]) / FADE)
+    last = max((k for k, x in enumerate(seats) if x != "none"), default=None)
+    gone = math.inf if last is None else t - acts[last + 1]["at"]
+    return (
+        (seats[last], 1 - ease((gone - 0.15) / 0.25)) if gone < 0.4 else ("none", 1.0)
+    )
+
+
 def pose(acts, t):
     """acts: [{at, move, mood, hold}], the first at 0. A held thing stays in a hand that had it."""
     i = max(k for k, a in enumerate(acts) if a["at"] <= t + 1e-9)
     p = blended(acts, i, t)
     p["go"] = travelled(acts, t)
-    p["hold"] = acts[i]["hold"]
+    p["lid"] = max(p["lid"], blink(t))
+    a, since = acts[i], t - acts[i]["at"]
+    p["hold"] = a["hold"] if in_hand(acts, i, t) else "none"
+    p["fx"], p["since"] = a.get("fx", "none"), since
+    p["seat"], p["grown"] = furniture(acts, i, t)
     return p

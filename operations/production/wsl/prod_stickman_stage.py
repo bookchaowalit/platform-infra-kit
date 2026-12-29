@@ -1,0 +1,519 @@
+"""What stands around the stickman of prod ai stickman: places, furniture, things to hold and signs
+over the head (a part of prod_stickman_blend.py, which runs inside Blender)."""
+
+import itertools
+import math
+
+import bmesh
+import bpy
+import prod_stickman_moves as moves
+from mathutils import Vector as V
+
+UP = V((0, 0, 1))
+
+
+def linear(c):
+    return [
+        (x / 255 / 12.92 if x / 255 <= 0.04045 else ((x / 255 + 0.055) / 1.055) ** 2.4)
+        for x in c
+    ]
+
+
+def material(name, col, rough=0.6, emit=0.0):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    b = m.node_tree.nodes["Principled BSDF"]
+    b.inputs["Base Color"].default_value = (*col, 1)
+    b.inputs["Roughness"].default_value = rough
+    if emit:
+        b.inputs["Emission Color"].default_value = (*col, 1)
+        b.inputs["Emission Strength"].default_value = emit
+    return m
+
+
+MESHES = {}
+
+
+def shape(kind, m, size, smooth=True):
+    """A mesh made once for each shape, size and material, then shared: a street has thousands."""
+    k = (kind, m.name, tuple(round(x, 5) for x in size))
+    if k not in MESHES:
+        me = bpy.data.meshes.new(f"{kind}_{m.name}")
+        bm = bmesh.new()
+        if kind == "cube":
+            bmesh.ops.create_cube(bm, size=1)
+        elif kind == "ball":
+            bmesh.ops.create_uvsphere(bm, u_segments=48, v_segments=24, radius=1)
+        else:  # a rod, or a cone: radius below, radius above, height
+            low, high, size = size[0], size[1], (1, 1, size[2])
+            bmesh.ops.create_cone(bm, cap_ends=True, segments=32, radius1=low, radius2=high, depth=1)  # fmt: skip
+        bmesh.ops.scale(bm, vec=size, verts=bm.verts)
+        for f in bm.faces:
+            f.smooth = smooth and len(f.verts) < 5
+        bm.to_mesh(me)
+        bm.free()
+        me.materials.append(m)
+        MESHES[k] = me
+    return MESHES[k]
+
+
+def put(mesh, loc=(0, 0, 0), name=None):
+    o = bpy.data.objects.new(name or mesh.name, mesh)
+    o.location = loc
+    bpy.context.collection.objects.link(o)
+    return o
+
+
+def cube(loc, size, m, bevel=0.0, name=None):
+    o = put(shape("cube", m, size, smooth=False), loc, name)
+    if bevel:
+        b = o.modifiers.new("bevel", "BEVEL")
+        b.width, b.segments = bevel, 3
+    return o
+
+
+def ball(r, m, loc=(0, 0, 0), name=None):
+    return put(shape("ball", m, (r, r, r)), loc, name)
+
+
+def rod(r, m, name=None):
+    o = put(shape("rod", m, (r, r, 1)), name=name)
+    o.rotation_mode = "QUATERNION"
+    return o
+
+
+def cone(low, high, tall, loc, m):
+    return put(shape("cone", m, (low, high, tall)), loc)
+
+
+def between(o, a, b):
+    d = b - a
+    o.location = (a + b) / 2
+    o.rotation_quaternion = d.to_track_quat("Z", "Y")
+    o.scale = (1, 1, max(d.length, 1e-4))
+
+
+def empty(name):
+    o = bpy.data.objects.new(name, None)
+    bpy.context.collection.objects.link(o)
+    return o
+
+
+def lamp(name, kind, energy, size, col):
+    light = bpy.data.lights.new(name, kind)
+    light.energy, light.color = energy, col
+    if kind == "AREA":
+        light.size = size
+    else:
+        light.shadow_soft_size = size
+    o = bpy.data.objects.new(name, light)
+    bpy.context.collection.objects.link(o)
+    return o
+
+
+# ---------- the places ----------
+
+TIMES = {  # sky colour, its strength, key light, rim light, share of lit windows
+    "night": ((0.1, 0.14, 0.32), 0.8, (1.0, 0.8, 0.6), (0.4, 0.58, 1.0), 0.45),
+    "dusk": ((0.55, 0.3, 0.36), 0.9, (1.0, 0.72, 0.5), (0.8, 0.45, 0.7), 0.3),
+    "day": ((0.62, 0.78, 1.0), 0.75, (1.0, 0.95, 0.88), (0.85, 0.92, 1.0), 0.0),
+}
+
+
+def street(place, rnd):
+    share = TIMES[place["time"]][4]
+    cube((0, 0, -0.05), (90, 7, 0.1), material("road", (0.045, 0.047, 0.06), 0.28))
+    cube((0, 3.6, 0.02), (90, 1.8, 0.16), material("walk", (0.28, 0.26, 0.24), 0.8))
+    walls = [(0.75, 0.42, 0.28), (0.22, 0.5, 0.5), (0.85, 0.68, 0.36), (0.62, 0.3, 0.34), (0.34, 0.42, 0.62)]  # fmt: skip
+    lit = material("lit", (1.0, 0.62, 0.25), 0.5, 1.9 if share else 0.0)
+    dark = material("glass", (0.03, 0.05, 0.08), 0.15)
+    trim = material("trim", (0.8, 0.76, 0.68), 0.7)
+    shutter = material("shutter", (0.3, 0.32, 0.34), 0.5)
+    for i in range(-10, 13):
+        x, c = i * 3.1, walls[i % 5]
+        h = 6.2 + rnd.random() * 2
+        cube((x, 6.0, h / 2), (3.04, 3, h), material(f"wall{i}", c, 0.85), 0.02)
+        cube((x, 4.47, 3.0), (3.04, 0.12, 0.16), trim)
+        for floor in (3.9, 5.6):
+            for dx in (-0.75, 0.75):
+                on = rnd.random() < share
+                cube((x + dx, 4.47, floor), (0.86, 0.1, 1.1), trim, 0.02)
+                cube((x + dx, 4.43, floor), (0.7, 0.1, 0.94), lit if on else dark)
+        if i % 3 == 0:
+            cube((x, 4.46, 1.25), (2.5, 0.1, 2.3), lit)
+            for k in range(3):
+                cube((x - 0.8 + k * 0.8, 4.4, 0.55), (0.6, 0.3, 0.9), trim, 0.02)
+        else:
+            for k in range(12):
+                cube((x, 4.45, 0.2 + k * 0.19), (2.5, 0.08, 0.17), shutter, 0.02)
+        awning = [material(f"awning{i}", walls[(i + 2) % 5], 0.8), trim]
+        for k in range(8):
+            o = cube((x - 1.31 + k * 0.375, 4.0, 2.62), (0.375, 1.1, 0.04), awning[k % 2])  # fmt: skip
+            o.rotation_euler.x = 0.35
+    bulb = material("bulb", (1.0, 0.7, 0.32), 0.4, 22 if share else 1)
+    black = material("wire", (0.01, 0.01, 0.012), 0.3)
+    pts = [V((k * 0.55, 2.4, 3.55 - 0.35 * abs(math.sin(k * 0.55 * math.pi / 4)))) for k in range(-40, 61)]  # fmt: skip
+    for a, b in itertools.pairwise(pts):
+        between(rod(0.008, black), a, b)
+        ball(0.05, bulb, a - UP * 0.06)
+    pot, leaf = material("pot", (0.55, 0.22, 0.12), 0.8), material("leaf", (0.06, 0.26, 0.09), 0.6)  # fmt: skip
+    for x in range(-20, 33, 4):
+        plant(x + 1.2, 3.1, 0.1, pot, leaf, rnd)
+
+
+def plant(x, y, z, pot, leaf, rnd):
+    cone(0.17, 0.24, 0.36, (x, y, z + 0.18), pot)
+    for _ in range(9):
+        at = (x + rnd.uniform(-0.17, 0.17), y + rnd.uniform(-0.15, 0.15), z + 0.5 + rnd.uniform(0, 0.35))  # fmt: skip
+        ball(0.13, leaf, at).scale = (1, 1, 1.6)
+
+
+def room(place, rnd):
+    share = TIMES[place["time"]][4]
+    wall = material("wall", (0.2, 0.36, 0.36), 0.9)
+    wood = material("wood", (0.3, 0.16, 0.08), 0.45)
+    white = material("white", (0.82, 0.8, 0.76), 0.6)
+    cube((0, 0, -0.05), (60, 9, 0.1), material("floor", (0.36, 0.21, 0.12), 0.4))
+    cube((0, 3.6, 1.7), (60, 0.2, 3.4), wall)
+    cube((0, 3.47, 0.09), (60, 0.06, 0.18), white)
+    sky = material("sky", (0.05, 0.08, 0.2) if share else (0.6, 0.8, 1.0), 0.4, 1.2)
+    books = [material(f"book{k}", c, 0.7) for k, c in enumerate([(0.6, 0.12, 0.08), (0.08, 0.25, 0.4), (0.7, 0.45, 0.1), (0.12, 0.32, 0.2)])]  # fmt: skip
+    pot, leaf = material("pot", (0.55, 0.22, 0.12), 0.8), material("leaf", (0.06, 0.26, 0.09), 0.6)  # fmt: skip
+    shade = material("shade", (1.0, 0.75, 0.45), 0.6, 3.0 if share else 0.4)
+    for x in range(-18, 25, 6):
+        cube((x, 3.48, 1.9), (1.7, 0.08, 1.5), white, 0.02)
+        for dx in (-0.4, 0.4):
+            cube((x + dx, 3.43, 1.9), (0.72, 0.06, 1.34), sky)
+        for level in (0.9, 1.45, 2.0):
+            cube((x + 2.8, 3.3, level), (1.5, 0.34, 0.05), wood, 0.01)
+            at = x + 2.15
+            while at < x + 3.3:
+                w, h = rnd.uniform(0.05, 0.1), rnd.uniform(0.26, 0.4)
+                cube((at, 3.3, level + 0.025 + h / 2), (w, 0.24, h), rnd.choice(books), 0.006)  # fmt: skip
+                at += w + 0.008
+        plant(x + 1.35, 3.0, 0.0, pot, leaf, rnd)
+        between(rod(0.02, wood), V((x - 1.5, 3.0, 0)), V((x - 1.5, 3.0, 1.5)))
+        cone(0.28, 0.16, 0.34, (x - 1.5, 3.0, 1.6), shade)
+
+
+def aim(o, at, to):
+    o.location = at
+    o.rotation_euler = (V(to) - V(at)).to_track_quat("-Z", "Y").to_euler()
+
+
+def studio(place, _rnd):
+    c = material("backdrop", linear(place["color"]), 0.8)
+    cube((0, 0, -0.05), (90, 14, 0.1), c)
+    cube((0, 4.5, 6.0), (90, 0.2, 12.2), c)
+    # an even light on the backdrop, so that its colour is the one asked for
+    aim(
+        lamp("backdrop_light", "AREA", 260, 9, (1, 1, 1)), (0, -4.5, 6.5), (0, 4.5, 1.5)
+    )
+
+
+def tiles(place, rnd, wall, floor):
+    """A long indoor street with a wall behind it: what office and cafe have in common."""
+    cube((0, 0, -0.05), (60, 9, 0.1), material("floor", floor, 0.45))
+    cube((0, 3.6, 1.7), (60, 0.2, 3.4), material("wall", wall, 0.9))
+    cube(
+        (0, 3.47, 0.09), (60, 0.06, 0.18), material("skirting", (0.82, 0.8, 0.76), 0.6)
+    )
+    dark = TIMES[place["time"]][4] > 0
+    return (
+        dark,
+        material("pot", (0.75, 0.73, 0.7), 0.7),
+        material("leaf", (0.06, 0.26, 0.09), 0.6),
+    )
+
+
+def office(place, rnd):
+    dark, pot, leaf = tiles(place, rnd, (0.42, 0.5, 0.58), (0.2, 0.23, 0.28))
+    wood, white = material("wood", (0.5, 0.34, 0.2), 0.5), material("white", (0.82, 0.82, 0.82), 0.5)  # fmt: skip
+    black = material("black", (0.02, 0.02, 0.025), 0.35)
+    sky = material("sky", (0.04, 0.07, 0.2) if dark else (0.6, 0.8, 1.0), 0.4, 1.1)
+    tower, lit = material("tower", (0.05, 0.07, 0.13) if dark else (0.34, 0.46, 0.62), 0.6, 0.3), material("lit", (1.0, 0.75, 0.4), 0.5, 1.6 if dark else 0.0)  # fmt: skip
+    glow = material("monitor", (0.35, 0.6, 0.9), 0.4, 1.4)
+    lamp_ = material("panel", (1.0, 0.96, 0.9), 0.4, 2.5 if dark else 1.0)
+    notes = [material(f"note{k}", c, 0.8) for k, c in enumerate([(0.95, 0.75, 0.15), (0.9, 0.35, 0.4), (0.3, 0.7, 0.5)])]  # fmt: skip
+    for x in range(-18, 25, 6):
+        cube((x, 3.48, 1.95), (2.7, 0.08, 1.7), white, 0.02)
+        cube((x, 3.44, 1.95), (2.56, 0.05, 1.56), sky)
+        for k in range(6):
+            h, at = rnd.uniform(0.4, 1.2), x - 1.05 + k * 0.42
+            cube((at, 3.41, 1.17 + h / 2), (0.36, 0.03, h), tower)
+            for w in range(int(h / 0.16)):
+                if rnd.random() < 0.6:
+                    cube((at + rnd.choice((-0.08, 0.08)), 3.39, 1.27 + w * 0.16), (0.07, 0.02, 0.06), lit)  # fmt: skip
+        cube((x, 3.4, 1.95), (0.05, 0.05, 1.6), white)
+        cube((x + 3, 3.46, 1.85), (1.9, 0.05, 1.15), white, 0.02)
+        for _ in range(7):
+            cube((x + 3 + rnd.uniform(-0.75, 0.75), 3.42, 1.85 + rnd.uniform(-0.4, 0.4)), (0.17, 0.02, 0.17), rnd.choice(notes))  # fmt: skip
+        for at in (x - 0.7, x + 2.9):
+            cube((at, 2.75, 0.72), (1.7, 0.75, 0.05), wood, 0.01)
+            for dx in (-0.78, 0.78):
+                cube((at + dx, 2.75, 0.35), (0.05, 0.7, 0.7), white)
+            cube((at, 2.85, 1.12), (0.72, 0.04, 0.44), black, 0.01)
+            cube((at, 2.825, 1.12), (0.68, 0.01, 0.4), glow)
+            cube((at, 2.87, 0.83), (0.08, 0.04, 0.2), black)
+            cube((at + 0.6, 2.7, 0.79), (0.24, 0.32, 0.1), notes[0], 0.005)
+        plant(x + 1.3, 3.0, 0.0, pot, leaf, rnd)
+        cube((x, 1.2, 3.35), (1.6, 0.4, 0.05), lamp_)
+
+
+def cafe(place, rnd):
+    dark, pot, leaf = tiles(place, rnd, (0.55, 0.36, 0.24), (0.34, 0.3, 0.27))
+    wood, cream = material("wood", (0.24, 0.12, 0.06), 0.45), material("cream", (0.85, 0.76, 0.62), 0.6)  # fmt: skip
+    board, chalk = material("board", (0.03, 0.05, 0.045), 0.8), material("chalk", (0.85, 0.85, 0.8), 0.8)  # fmt: skip
+    steel, bulb = material("steel", (0.6, 0.6, 0.62), 0.25), material("bulb", (1.0, 0.72, 0.36), 0.4, 14 if dark else 3)  # fmt: skip
+    cups = [material(f"cup{k}", c, 0.4) for k, c in enumerate([(0.85, 0.82, 0.75), (0.75, 0.3, 0.16), (0.16, 0.36, 0.36)])]  # fmt: skip
+    for x in range(-18, 25, 6):
+        cube((x, 2.5, 0.52), (3.6, 0.7, 1.04), cream, 0.02)
+        for k in range(12):
+            cube((x - 1.65 + k * 0.3, 2.13, 0.52), (0.2, 0.03, 0.86), wood)
+        cube((x, 2.45, 1.07), (3.8, 0.9, 0.07), wood, 0.02)
+        cube(
+            (x + 1.0, 2.55, 1.32), (0.7, 0.45, 0.42), steel, 0.04
+        )  # the coffee machine
+        cube((x + 1.0, 2.35, 1.2), (0.5, 0.12, 0.06), board, 0.01)
+        for k in range(3):
+            cone(0.05, 0.065, 0.12, (x - 1.2 + k * 0.17, 2.3, 1.165), cups[k])
+        for k in range(3):  # the menu: lines of chalk, no words that could be wrong
+            at = x - 1.2 + k * 1.2
+            cube((at, 3.46, 2.35), (1.05, 0.05, 0.8), board, 0.02)
+            for line in range(5):
+                cube((at - 0.12, 3.425, 2.62 - line * 0.13), (rnd.uniform(0.35, 0.6), 0.01, 0.03), chalk)  # fmt: skip
+                cube((at + 0.38, 3.425, 2.62 - line * 0.13), (0.1, 0.01, 0.03), chalk)
+        cube((x, 3.35, 1.6), (3.2, 0.25, 0.04), wood, 0.01)
+        for k in range(9):
+            cone(0.05, 0.065, 0.13, (x - 1.4 + k * 0.35, 3.33, 1.685), rnd.choice(cups))
+        for dx in (-1.1, 0.0, 1.1):
+            between(rod(0.008, board), V((x + dx, 2.2, 2.35)), V((x + dx, 2.2, 3.4)))
+            cone(0.17, 0.05, 0.16, (x + dx, 2.2, 2.35), board)
+            ball(0.06, bulb, (x + dx, 2.2, 2.25))
+        cone(0.4, 0.4, 0.04, (x + 3, 2.6, 0.74), wood)
+        between(rod(0.03, steel), V((x + 3, 2.6, 0)), V((x + 3, 2.6, 0.74)))
+        cone(0.05, 0.065, 0.12, (x + 3.1, 2.5, 0.82), cups[0])
+        for dx in (-0.65, 0.65):
+            cone(0.2, 0.2, 0.05, (x + 3 + dx, 2.6, 0.46), cream)
+            between(rod(0.025, steel), V((x + 3 + dx, 2.6, 0)), V((x + 3 + dx, 2.6, 0.46)))  # fmt: skip
+        plant(x + 2.1, 3.1, 0.0, pot, leaf, rnd)
+
+
+# ---------- furniture and things to hold ----------
+
+
+class Thing:
+    """Parts on one empty: it is moved, turned and hidden as a whole. x is forward, y is left."""
+
+    def __init__(self, name, parts):
+        self.top = empty(name)
+        self.parts = parts
+        for o in parts:
+            o.parent = self.top
+
+    def show(self, on, loc=(0, 0, 0), turn=(0, 0, 0), size=1.0):
+        for o in self.parts:
+            o.hide_render = not on
+        self.top.location, self.top.rotation_euler = loc, turn
+        self.top.scale = (max(size, 0.001),) * 3
+
+    def key(self, frame):
+        for k in ("location", "rotation_euler", "scale"):
+            self.top.keyframe_insert(k, frame=frame)
+        for o in self.parts:
+            o.keyframe_insert("hide_render", frame=frame)
+
+
+def desk():
+    wood, metal = material("desk", (0.5, 0.32, 0.18), 0.5), material("metal", (0.35, 0.36, 0.38), 0.3)  # fmt: skip
+    seat = material("chair", (0.12, 0.2, 0.32), 0.7)
+    lid = cube((0.68, 0, 0.85), (0.015, 0.36, 0.24), metal, 0.006)
+    light = cube((0.671, 0, 0.85), (0.004, 0.33, 0.21), material("laptop_glow", (0.6, 0.8, 1.0), 0.4, 2.5))  # fmt: skip
+    lid.rotation_euler.y = light.rotation_euler.y = 0.22
+    legs = [cube((x, y, 0.34), (0.05, 0.05, 0.68), metal) for x in (0.36, 0.86) for y in (-0.6, 0.6)]  # fmt: skip
+    return Thing("desk", [
+        cube((0.61, 0, 0.7), (0.62, 1.35, 0.045), wood, 0.012), *legs, lid, light,
+        cube((0.53, 0, 0.732), (0.25, 0.36, 0.018), metal, 0.006),
+        cube((-0.03, 0, 0.42), (0.42, 0.42, 0.06), seat, 0.025), cube((-0.26, 0, 0.78), (0.05, 0.4, 0.46), seat, 0.025),
+        put(shape("rod", metal, (0.03, 0.03, 0.4)), (-0.03, 0, 0.2)), put(shape("cone", metal, (0.24, 0.05, 0.05)), (-0.03, 0, 0.03)),
+    ])  # fmt: skip
+
+
+def bed():
+    wood, sheet = material("bed", (0.3, 0.17, 0.09), 0.5), material("sheet", (0.86, 0.85, 0.82), 0.9)  # fmt: skip
+    cover, pillow = (
+        material("cover", (0.16, 0.3, 0.5), 0.9),
+        ball(0.3, sheet, (-0.88, 0, 0.62)),
+    )
+    pillow.scale = (0.85, 1.35, 0.42)
+    return Thing("bed", [
+        cube((0, 0, 0.2), (2.3, 1.12, 0.2), wood, 0.02), cube((0, 0, 0.42), (2.2, 1.06, 0.25), sheet, 0.07),
+        cube((-1.17, 0, 0.55), (0.08, 1.16, 1.1), wood, 0.03), pillow,
+        cube((0.45, 0, 0.6), (1.3, 1.12, 0.2), cover, 0.08), cube((-0.18, 0, 0.62), (0.14, 1.13, 0.2), sheet, 0.06),
+    ])  # fmt: skip
+
+
+def money():
+    paper, mark = material("note", (0.05, 0.3, 0.09), 0.8), material("mark", (0.5, 0.72, 0.45), 0.8)  # fmt: skip
+    out = []
+    for k in (-1, 0, 1):
+        for size, m, x in (((0.006, 0.12, 0.24), paper, 0), ((0.008, 0.06, 0.1), mark, 0.001)):  # fmt: skip
+            o = cube((x + 0.012 * k, -0.055 * k, 0.1), size, m)
+            o.rotation_euler.x = 0.38 * k
+            out.append(o)
+    return Thing("money", out)
+
+
+def cup():
+    white, sleeve = material("paper", (0.85, 0.83, 0.78), 0.6), material("sleeve", (0.42, 0.22, 0.1), 0.8)  # fmt: skip
+    return Thing("cup", [cone(0.055, 0.075, 0.2, (0, 0, 0.04), white), cone(0.066, 0.074, 0.09, (0, 0, 0.04), sleeve),
+                         cone(0.082, 0.078, 0.025, (0, 0, 0.15), material("lid", (0.05, 0.05, 0.05), 0.4))])  # fmt: skip
+
+
+def burger():
+    bun = material("bun", (0.75, 0.4, 0.13), 0.55)
+    top, low = ball(0.12, bun, (0, 0, 0.035)), ball(0.12, bun, (0, 0, -0.045))
+    top.scale, low.scale = (1, 1, 0.62), (1, 1, 0.34)
+    return Thing("burger", [top, low, cone(0.128, 0.128, 0.025, (0, 0, 0.022), material("salad", (0.2, 0.5, 0.1), 0.7)),
+                            cone(0.122, 0.122, 0.035, (0, 0, -0.01), material("meat", (0.16, 0.06, 0.03), 0.8))])  # fmt: skip
+
+
+def bag():
+    paper, cord = material("bag", (0.7, 0.06, 0.05), 0.7), material("cord", (0.9, 0.88, 0.84), 0.7)  # fmt: skip
+    cords = []
+    for x in (-0.05, 0.05):
+        for y in (-0.06, 0.06):
+            o = rod(0.007, cord)
+            between(o, V((x, y, -0.16)), V((x * 0.4, y * 0.3, 0.0)))
+            cords.append(o)
+    return Thing("bag", [cube((0, 0, -0.32), (0.14, 0.3, 0.34), paper, 0.01), cube((0.072, 0, -0.31), (0.004, 0.13, 0.13), cord), *cords])  # fmt: skip
+
+
+def box():
+    card, tape = material("card", (0.55, 0.36, 0.19), 0.85), material("tape", (0.78, 0.62, 0.4), 0.4)  # fmt: skip
+    return Thing("box", [cube((0, 0, 0.03), (0.3, 0.36, 0.28), card, 0.01), cube((0, 0, 0.03), (0.304, 0.06, 0.284), tape),
+                         cube((0.152, 0.09, 0.08), (0.004, 0.1, 0.07), material("label", (0.88, 0.88, 0.86), 0.7))])  # fmt: skip
+
+
+def phone():
+    screen = cube((-0.012, 0, 0), (0.004, 0.1, 0.19), material("glow", (0.5, 0.8, 1.0), 0.4, 5))  # fmt: skip
+    return Thing("phone", [cube((0, 0, 0), (0.02, 0.12, 0.22), material("phone", (0.02, 0.02, 0.03), 0.2), 0.01), screen])  # fmt: skip
+
+
+def sign(picture):
+    """A board with the words of the picture prod_stickman.py drew: Blender cannot set Thai."""
+    wood = material("sign", (0.42, 0.25, 0.12), 0.7)
+    me = bpy.data.meshes.new("sign_face")
+    me.from_pydata([(0.022, y, z) for y, z in ((-0.36, -0.22), (0.36, -0.22), (0.36, 0.22), (-0.36, 0.22))], [], [(0, 1, 2, 3)])  # fmt: skip
+    uv = me.uv_layers.new()
+    for k, at in enumerate(((0, 0), (1, 0), (1, 1), (0, 1))):
+        uv.data[k].uv = at
+    m = material("words", (1, 1, 1), 0.8)
+    image = m.node_tree.nodes.new("ShaderNodeTexImage")
+    image.image = bpy.data.images.load(picture)
+    image.image.pack()  # the saved .blend keeps it
+    m.node_tree.links.new(image.outputs[0], m.node_tree.nodes["Principled BSDF"].inputs["Base Color"])  # fmt: skip
+    me.materials.append(m)
+    return Thing("sign", [cube((0, 0, 0), (0.035, 0.76, 0.48), wood, 0.012), put(me)])
+
+
+THINGS = {"phone": phone, "money": money, "cup": cup, "burger": burger, "bag": bag, "box": box}  # fmt: skip
+SEATS = {"desk": desk, "bed": bed}
+
+
+def carried(kind, right, left, f, tip, yaw):
+    """Where a held thing is and how it is turned, from the two hands."""
+    mid = (right + left) / 2
+    # a bag hangs 0.49 m down: near the ground it lies down
+    lies = math.acos(max(0.0, min(1.0, (right.z - 0.09) / 0.49)))
+    return {
+        "phone": lambda: (right + f * 0.04 + UP * 0.09, (0, 0.35, yaw)),
+        "money": lambda: (right + f * 0.03 + UP * 0.03, (0, -0.1, yaw)),
+        "cup": lambda: (right + f * (0.07 - 0.03 * tip) + UP * 0.02, (0, -1.0 * tip, yaw)),
+        "burger": lambda: (mid + f * 0.03 + UP * 0.03, (0, 0, yaw)),
+        "bag": lambda: (right, (0, -lies, yaw)),
+        "box": lambda: (mid + f * 0.06, (0, 0, yaw)),
+        "sign": lambda: (mid + f * 0.07 + UP * 0.05, (0, -0.08, yaw)),
+    }[kind]()  # fmt: skip
+
+
+# ---------- over the head ----------
+
+
+def letter(text, col, size):
+    c = bpy.data.curves.new(f"fx_{text}", "FONT")
+    c.body, c.size, c.extrude, c.bevel_depth = text, size, 0.03, 0.012
+    c.align_x, c.align_y = "CENTER", "CENTER"
+    c.offset = 0.012  # bolder
+    c.materials.append(material(f"fx_{text}", col, 0.5, 0.25))
+    o = bpy.data.objects.new(f"fx_{text}", c)
+    bpy.context.collection.objects.link(o)
+    o.rotation_mode = "QUATERNION"
+    return o
+
+
+class Fx:
+    """! ? z over the head, turned to the camera, and drops of sweat or tears on it."""
+
+    def __init__(self, kinds, head):
+        self.head = head
+        red, violet, blue = (0.85, 0.02, 0.01), (0.12, 0.08, 0.6), (0.12, 0.35, 0.95)
+        self.letters = {}
+        for kind, text, col, size, count in (("exclaim", "!", red, 0.5, 1), ("question", "?", violet, 0.46, 1), ("zzz", "Z", blue, 0.34, 3)):  # fmt: skip
+            if kind in kinds:
+                self.letters[kind] = [letter(text, col, size) for _ in range(count)]
+        self.drops = {}
+        water = material("water", (0.06, 0.32, 0.95), 0.1, 0.12)
+        for kind, count in (("sweat", 2), ("tears", 6)):
+            if kind in kinds:
+                self.drops[kind] = [ball(0.034, water, name=kind) for _ in range(count)]
+        for row in self.drops.values():
+            for o in row:
+                o.parent = head
+
+    def put(self, p, t, camera):
+        now, since = p["fx"], p["since"]
+        head = self.head.location
+        look = (camera.location - head).normalized()
+        side = UP.cross(look).normalized()
+        for kind, row in self.letters.items():
+            for i, o in enumerate(row):
+                o.hide_render = now != kind
+                if kind == "zzz":
+                    c = (t / 2.4 + i / 3) % 1.0
+                    o.location = head + side * (0.2 + 0.3 * c) + UP * (0.28 + 0.5 * c) + look * 0.2  # fmt: skip
+                    size = (0.35 + 0.75 * c) * min(1.0, 5 * c, 5 * (1 - c))
+                else:
+                    pop = moves.back(since / 0.22) * (
+                        1 - moves.ease((since - 1.4) / 0.2)
+                    )
+                    o.location = head + side * 0.38 + UP * (0.2 + 0.02 * math.sin(t * 9)) + look * 0.1  # fmt: skip
+                    size = pop
+                o.scale = (max(size, 0.001),) * 3
+                o.rotation_quaternion = look.to_track_quat("Z", "Y")
+        for kind, row in self.drops.items():
+            for i, o in enumerate(row):
+                o.hide_render = now != kind
+                s = 1 if i % 2 else -1
+                if kind == "tears":
+                    c = (t * 1.5 + (i // 2) / 3 + 0.2 * (i % 2)) % 1.0
+                    # down the cheek, on the ball of the head
+                    y, z = s * (0.095 + 0.05 * c), -0.01 - 0.2 * c
+                else:
+                    c = (t * 0.8 + 0.5 * i) % 1.0
+                    y, z = s * 0.19, 0.12 - 0.17 * c
+                o.location = (math.sqrt(max(0.27**2 - y * y - z * z, 0)), y, z)
+                k = min(1.0, 6 * c, 6 * (1 - c)) * (1.35 if kind == "sweat" else 1.0)
+                o.scale = (0.6 * max(k, 0.001), 0.8 * max(k, 0.001), 1.35 * max(k, 0.001))  # fmt: skip
+
+    def key(self, frame):
+        for row in (*self.letters.values(), *self.drops.values()):
+            for o in row:
+                o.keyframe_insert("location", frame=frame)
+                o.keyframe_insert("scale", frame=frame)
+                o.keyframe_insert("hide_render", frame=frame)
+                if o.rotation_mode == "QUATERNION":
+                    o.keyframe_insert("rotation_quaternion", frame=frame)
+
+
+PLACES = {"street": street, "room": room, "studio": studio, "office": office, "cafe": cafe}  # fmt: skip

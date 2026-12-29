@@ -292,7 +292,8 @@ def make_inputs(base):
     )
     (base / "man/stickman.yaml").write_text(
         "size: 180x320\nfps: 4\nplace: {kind: studio}\n"
-        "shots: {s01: {seconds: 0.5, do: wave, say: ทดสอบ}, s02: {seconds: 0.5, do: sit}}\n",
+        "shots: {s01: {seconds: 0.5, do: wave, say: ทดสอบ}, "
+        "s02: {seconds: 0.5, do: type, hold: sign, sign: ทดสอบ, fx: exclaim, zoom: 0.2, place: {kind: office}}}\n",
         encoding="utf-8",
     )
     (base / "cap/a.srt").write_text(
