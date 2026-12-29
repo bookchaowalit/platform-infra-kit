@@ -98,7 +98,7 @@ def bars(out, chart, starts, left, right, high):
         x, tall = left + (i + 0.5) * slot, high * r["value"] / most
         steps = count(0, r["value"], at, GROW, chart["decimals"], chart["unit"])
         out["bars"].append({"x": round(x, 4), "wide": round(min(slot * 0.72, 0.8), 4), "color": r["color"],
-                            "keys": [(a, round(max(0.012 if tall else 0.0001, tall * k), 4)) for a, _b, k, _t in steps]})  # fmt: skip
+                            "keys": [(a, round(max(0.003 if tall else 0.0001, tall * k), 4)) for a, _b, k, _t in steps]})  # fmt: skip
         tops = [k for _a, _b, k, _t in steps[1:]] + [1.0]
         for (a, b, _k, text), k in zip(steps, tops):
             out["words"].append(word(text, x, FOOT + tall * k + 0.2, 0.28, slot * 0.98, a, b, rows=1))  # fmt: skip
@@ -107,11 +107,12 @@ def bars(out, chart, starts, left, right, high):
 
 def drawn(chart, starts):
     """When a line is at its last point, whose ball still has to grow: not later than 2 s, to look at it."""
-    return min(starts[-1] + GROW - 0.45, chart["at"] + 2.0)
+    return min(starts[-1] + GROW - 0.7, chart["at"] + 2.0)
 
 
 def line(out, chart, starts, left, right, high):
-    """One line from point to point; the first, the last and the highest have their value."""
+    """One line from point to point; the first and the last have their value, and the highest
+    where it has room."""
     rows = chart["data"]
     out["foot"] = [left - 0.1, right + 0.1]
     slot, low = (right - left) / len(rows), chart["least"]
@@ -176,9 +177,9 @@ def pie(out, chart, starts, left, right, high):
 def unseen(chart):
     """Whether a value over 0 would be written as 0."""
     total = sum(r["value"] for r in chart["data"])
-    of = 100 / total if chart["kind"] == "pie" else 1
+    pie = chart["kind"] == "pie"
     zero = written(0, chart["decimals"])
-    return any(r["value"] > 0 and written(r["value"] * of, chart["decimals"]) == zero for r in chart["data"])  # fmt: skip
+    return any(r["value"] > 0 and written(r["value"] / total * 100 if pie else r["value"], chart["decimals"]) == zero for r in chart["data"])  # fmt: skip
 
 
 def crowded(chart):

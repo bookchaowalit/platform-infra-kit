@@ -963,7 +963,7 @@ def picture_of(spec, name):
         shot["lips"] = s["mouth"]
     shot |= {k: s[k] for k in ("zoom", "sign") if s[k] is not None}
     tall = spec["size"][1] > spec["size"][0]
-    if s["number"] and tall and s["camera"] not in ("above", "crowd"):
+    if s["number"] and tall and (s["lines"] or s["camera"] not in ("above", "crowd")):
         shot["lift"] = True  # the camera leaves room for it over the head
     out = {"shot": shot, "place": place, "character": s["looks"].get("character", spec["character"]), "fps": spec["fps"],
            "samples": spec["samples"], "size": render_size(spec), "full": spec["size"]}  # fmt: skip
@@ -1185,12 +1185,13 @@ def captions(spec, wrap):
             text = r"\N".join(x for row in clean.splitlines() for x in wrap(row, big, w * 0.86))  # fmt: skip
             lines.append(f"Dialogue: 0,{stamp(begin[n] + c['at'])},{stamp(begin[n] + c['to'])},Big,{{\\1c&H{b:02X}{g:02X}{r:02X}&{pop}}}{text}")  # fmt: skip
         if s["number"]:
-            lines += running(s["number"], begin[n], begin[n] + s["seconds"], w, h, big)
+            lines += running(s["number"], begin[n], begin[n] + (frames_of(s, spec["fps"]) - 0.5) / spec["fps"], w, h, big)  # fmt: skip
     return head + "\n".join(lines) + "\n"
 
 
 def running(n, begin, end, w, h, big):
-    """The lines of a number that runs: high in the picture, what comes after it below in small."""
+    """The lines of a number that runs: high in the picture, what comes after it below in small.
+    end: between the last frame of the shot and the first of the next."""
     r, g, b = n["color"]
     plain = str.maketrans({"\\": "/", "{": "(", "}": ")"})
     steps = charts.count(n["from"], n["to"], n["at"], n["seconds"], n["decimals"], steps=max(4, round(n["seconds"] * 16)))  # fmt: skip
@@ -1199,9 +1200,6 @@ def running(n, begin, end, w, h, big):
     x, y, wide = (w // 2, round(h * 0.07), 0.86) if h > w else (round(w * 0.2), round(h * 0.2), 0.34)  # fmt: skip
     size = round(min(big * 2.2, w * wide / (0.43 * longest)))
     small = round(min(big * 0.8, w * wide / (0.48 * max(1, len(n["after"])))))
-    end = (
-        math.floor(end * 100 + 1e-6) / 100
-    )  # not into the first frame of the next shot
     out = []
     for a, to, _k, text in steps:
         pop = (

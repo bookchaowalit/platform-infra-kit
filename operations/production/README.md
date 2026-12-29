@@ -1347,7 +1347,7 @@ shots:
   after another and their numbers run to the exact value; `at` on the chart or on a bar or slice says when. `unit` (after each
   number), `decimals`, `most` (the value at the top) and, for a line, `color` and `least` (where it starts) are optional.
   Bars start at 0, and so does a line without `least`: a line that starts higher makes a small change look large, so say
-  it in the title. A long line shows the first, the highest and the last value. Words that do not fit are refused before
+  it in the title. A long line shows the first and the last value, and the highest where it has room. Words that do not fit are refused before
   the render. `number` takes `from`, `at`, `seconds`, `before`, `after`, `decimals` and `color`; it is laid over the picture, so
   changing it renders nothing again. Say where the figures come from, for example on a `sign`.
   What is where is in `wsl/prod_stickman_chart.py`.

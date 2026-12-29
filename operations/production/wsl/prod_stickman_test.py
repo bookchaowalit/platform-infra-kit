@@ -1012,7 +1012,7 @@ class ChartTest(unittest.TestCase):
         lines = [x for x in sm.captions(spec, lambda t, _w: [t]).splitlines() if x.startswith("Dialogue: 1")]  # fmt: skip
         self.assertIn("+1,234,567", lines[-1])
         self.assertIn("บาท", lines[-1])
-        self.assertIn("0:00:04.00", lines[-1])
+        self.assertIn("0:00:03.98", lines[-1])
         for a, b in itertools.pairwise(lines):
             self.assertEqual(a.split(",")[2], b.split(",")[1])
         down = charts.count(700, 400.5, 0, 1, 1)
@@ -1038,7 +1038,9 @@ class ChartTest(unittest.TestCase):
             ]
             self.assertLessEqual(max(ends), 1.2 - charts.HOLD + 1e-6, kind)
             if made["line"]:  # its last ball takes 0.7 s
-                self.assertLessEqual(made["line"]["keys"][-1][0] + 0.7, 1.2)
+                self.assertLessEqual(
+                    made["line"]["keys"][-1][0] + 0.7, 1.2 - charts.HOLD + 1e-6
+                )
 
     def test_a_number_is_one_line_in_the_picture_and_leaves_with_its_shot(self):
         spec = sm.read_story('size: 1920x1080\nshots:\n  s01: {seconds: 0.666, number: {to: 25, before: "A\\nB", after: "WORLDWIDE REVENUE IN MILLIONS OF DOLLARS"}}\n  s02: {seconds: 1}\n', pathlib.Path("."))  # fmt: skip
@@ -1046,7 +1048,7 @@ class ChartTest(unittest.TestCase):
         lines = lines[lines.index("[Events]") + 2 :]
         self.assertTrue(all(x.startswith("Dialogue: ") for x in lines))
         self.assertIn("A B25", lines[-1])
-        self.assertIn(",0:00:00.66,", lines[-1])
+        self.assertIn(",0:00:00.65,", lines[-1])  # frames at 0.625 and 0.667
         size = int(lines[-1].rsplit("\\fs", 1)[1].split("\\")[0])
         self.assertLess(size * 0.45 * 40, 1920 * 0.36)
 
@@ -1093,6 +1095,7 @@ class ChartTest(unittest.TestCase):
             "data: [{value: 1, at: 3.5}]",
             "data: [0.001, 5]",
             "kind: pie, data: [1000, 1]",
+            "kind: pie, data: [0.39, 77.61]",
             'title: "|", data: [1]',
         )
         self.refused(lambda more: self.chart(more, 1.1), self.DATA)
