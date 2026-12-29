@@ -171,7 +171,10 @@ def read_say(v, where, seconds):
 def read_shot(v, where, src, place):
     v = ps.table(v, where, KEYS["shot"])
     voice = pushed(v["voice"], f"{where}.voice", src) if "voice" in v else None
-    lips = one_of(v.get("lips", "words" if voice else "off"), f"{where}.lips", LIPS)
+    lips = v.get("lips", "words" if voice else "off")
+    lips = one_of(
+        "off" if lips is False else lips, f"{where}.lips", LIPS
+    )  # YAML reads off as false
     if lips != "off" and not voice:
         fail(f"{where}.lips: the mouth follows a voice: push one and name it")
     if "seconds" in v:
@@ -262,13 +265,14 @@ def words_in(spec, src, out):
 
     lang = spec["language"]
     files = sorted({s["voice"] for s in spec["shots"].values() if s["lips"] == "words"})
-    owner, words, ask = {}, {}, []
+    owner, words, ask, kept = {}, {}, [], {}
     for f in files:
         names = lips.files_for(f, lang)
         for n in names:
             if owner.setdefault(n, f) != f:
                 fail(f"{owner[n]} and {f}: {n} would be the words of both: rename one")
         fixed = next((src / n for n in names if (src / n).is_file()), None)
+        kept[f] = fixed.name if fixed else names[1]
         if fixed:
             try:
                 words[f] = lips.subtitle_words(fixed)
@@ -276,14 +280,20 @@ def words_in(spec, src, out):
                 fail(str(e))
         else:
             ask.append(f)
-    heard = lips.listen([src / f for f in ask], lang) if ask else {}
-    words |= {f: heard[src / f][0] for f in ask}
+    try:
+        heard = lips.listen([src / f for f in ask], lang) if ask else {}
+    except (
+        RuntimeError
+    ) as e:  # no room on the GPU: a clip with a simpler mouth is better than none
+        print(f"could not listen to the words: {e}", flush=True)
+        heard = {}
+    words |= {f: heard.get(src / f, ([],))[0] for f in ask}
     for f, ws in words.items():
         if not ws:
             print(f"{f}: no words heard: the mouth goes by the loudness", flush=True)
             continue
         (out / "words").mkdir(exist_ok=True)
-        lips.write_words(out / "words" / lips.files_for(f, lang)[1], ws)
+        lips.write_words(out / "words" / kept[f], ws)
     return {f: lips.words_to_spans(ws, lang) for f, ws in words.items() if ws}
 
 
@@ -303,7 +313,8 @@ def hear(spec, src, out):
         frames = frames_of(s, fps)
         loud = loudness(src / s["voice"], fps, frames)
         if s["lips"] == "words" and s["voice"] in said:
-            sheet = lip_sheet(said[s["voice"]], loud, fps, hold)
+            # frame by frame: held longer, the lips of a short word (ผม) would never part
+            sheet = lip_sheet(said[s["voice"]], loud, fps, 1)
             shapes = [VOWELS[drawing(sheet, f) - 1] for f in range(frames)]
         else:
             sheet = talk_sheet(loud, 6, hold)

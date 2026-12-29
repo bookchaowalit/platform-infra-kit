@@ -172,6 +172,8 @@ class StoryTest(unittest.TestCase):
             spec = self.read("shots: {s01: {voice: v.wav}, s02: {seconds: 1}}")
             self.assertEqual([s["lips"] for s in spec["shots"].values()], ["words", "off"])  # fmt: skip
             self.fails("shots: {s01: {voice: v.wav, lips: sing}}", "lips")
+            quiet = self.read("shots: {s01: {voice: v.wav, lips: off}}")
+            self.assertEqual(quiet["shots"]["s01"]["lips"], "off")
         self.fails("shots: {s01: {seconds: 1, lips: loud}}", "follows a voice")
         self.fails("language: fr\nshots: {s01: {seconds: 1}}", "language")
 
@@ -209,6 +211,25 @@ class StoryTest(unittest.TestCase):
             self.assertGreater(mouth[20][0], 0.8, how)
             self.assertNotIn("mouth", spec["shots"]["s02"])
         self.assertIn("มา", (self.src / "words/v.srt").read_text(encoding="utf-8"))
+        # a word of a tenth of a second opens the mouth too, and is given back under its own name
+        (self.src / "v.srt").rename(self.src / "v.th.srt")
+        (self.src / "v.th.srt").write_text("1\n00:00:00,500 --> 00:00:00,620\nผม\n", encoding="utf-8")  # fmt: skip
+        import prod_lips
+
+        with (
+            mock.patch.object(sm, "length_of", return_value=1.5),
+            mock.patch.object(prod_anime, "loudness", return_value=np.array([1.0 if 12 <= i < 15 else 0.0 for i in range(48)])),
+            contextlib.redirect_stdout(io.StringIO()) as told,
+        ):  # fmt: skip
+            spec = self.read(story.format("words"))
+            sm.hear(spec, self.src, self.src)
+            self.assertGreater(max(m[0] for m in spec["shots"]["s01"]["mouth"]), 0.2)
+            self.assertTrue((self.src / "words/v.th.srt").is_file())
+            (self.src / "v.th.srt").unlink()
+            with mock.patch.object(prod_lips, "listen", side_effect=RuntimeError("out of memory")):  # fmt: skip
+                sm.hear(spec, self.src, self.src)
+            self.assertGreater(max(m[0] for m in spec["shots"]["s01"]["mouth"]), 0.2)
+        self.assertIn("out of memory", told.getvalue())
 
     def changed(self, old, new):
         self.assertIn(old, STORY)
