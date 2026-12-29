@@ -223,7 +223,8 @@ def train(place, rnd):
     cube((0, 1.0, -0.05), (60, 11, 0.1), material("floor", (0.3, 0.31, 0.33), 0.35))
     cube((0, 3.1, 0.55), (60, 0.12, 1.1), wall)
     cube((0, 3.1, 2.85), (60, 0.12, 0.9), wall)
-    cube((0, 1.2, 3.3), (60, 4.0, 0.08), wall)
+    if not place.get("open"):  # the camera over a crowd looks in from above
+        cube((0, 1.2, 3.3), (60, 4.0, 0.08), wall)
     glow = material("panel", (1.0, 0.97, 0.92), 0.4, 3.0)
     cube((0, 1.6, 3.24), (60, 0.3, 0.03), glow)
     strap, stripe = material("strap", (0.95, 0.65, 0.05), 0.5), material("stripe", (0.02, 0.3, 0.2), 0.4)  # fmt: skip

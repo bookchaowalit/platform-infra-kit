@@ -426,7 +426,7 @@ def main(job):
         far = math.dist(*people.seen_from(wide_view(shot, place), job["size"], TILT["map"]))  # fmt: skip
         place["words"] = far / 23 if shot["camera"] == "above" else 0.42  # their size
     if place["kind"] == "train":
-        place = {**place, "frames": job["frames"], "fps": job["fps"]}
+        place = {**place, "frames": job["frames"], "fps": job["fps"], "open": shot["camera"] == "crowd"}  # fmt: skip
     {**stage.PLACES, **places.PLACES}[place["kind"]](place, random.Random(place["seed"]))  # fmt: skip
     ride = job.get("ride")
     if ((crowd and shot["camera"] == "crowd") or ride) and place["kind"] not in (

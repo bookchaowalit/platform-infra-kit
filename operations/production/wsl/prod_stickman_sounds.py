@@ -189,8 +189,12 @@ def mix(rows, seconds, src, dest):
             if x is None:
                 x = files[name] = loaded(src / name)
         i = round(at * RATE)
-        x = x[: max(0, len(out) - i)]
-        if until and len(x) > (room := max(0, round((until[0] - at) * RATE))):
+        room = max(0, len(out) - i)
+        if until:
+            room = min(room, max(0, round((until[0] - at) * RATE)))
+        if not until:
+            x = x[:room]
+        elif len(x) > room:
             soft = min(room, RATE // 20)
             x = x[:room] * np.minimum(1, np.arange(room, 0, -1) / max(1, soft))
         out[i : i + len(x)] += x * 10 ** (db / 20)

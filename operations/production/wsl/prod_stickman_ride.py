@@ -98,6 +98,8 @@ def free(act, place, still):
     if not place["drives"] or still:  # no hand is needed to steer
         right = max(right, float(move not in ("stand", "listen")))
         left = max(left, float(move == "shock"))
+    elif right:  # one hand stays on the wheel
+        left = 0.0
     return [left, right]
 
 
@@ -111,7 +113,7 @@ def seated(p, acts, ride, who, t):
     since = t - acts[i]["at"]
     if i and since < moves.FADE:
         loose = moves.mix(free(acts[i - 1], place, still), loose, moves.ease(since / moves.FADE))  # fmt: skip
-    p = {**p, "hip": place["hip"] + 0.35 * max(-0.1, min(0.1, p["hip"] - moves.HIP)), "seat": "none", "go": 0.0,
+    p = {**p, "hip": place["hip"] + 0.35 * max(-0.1, min(0.1, p["hip"] - moves.HIP)), "seat": "none", "go": 0.0, "stretch": min(p["stretch"], 1.03),
          "lean": place["lean"] + 0.5 * (p["lean"] - 0.04), "feet": [list(f) for f in place["feet"]]}  # fmt: skip
     asked = [[a, b, c + up] for a, b, c in p["hands"]]
     p["hands"] = [moves.mix(list(rest), want, k) for rest, want, k in zip(place["hands"], asked, loose)]  # fmt: skip
@@ -145,7 +147,9 @@ def meet(rows, seconds):
     """The first two of what is in the far lane that would drive through each other, or None."""
     for i, a in enumerate(rows):
         for j, b in enumerate(rows[:i]):
-            room = (KINDS[a["kind"]]["size"][0] + KINDS[b["kind"]]["size"][0]) / 2
+            room = (
+                KINDS[a["kind"]]["size"][0] + KINDS[b["kind"]]["size"][0]
+            ) / 2 + 0.2  # bumpers
             first = a["at"] - b["at"]
             last = first + (a["speed"] - b["speed"]) * seconds
             if first * last <= 0 or min(abs(first), abs(last)) < room:

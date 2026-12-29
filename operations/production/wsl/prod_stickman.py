@@ -715,7 +715,7 @@ def helmeted(look):
         return look
     rows = [x for x in rows if x["kind"] not in wardrobe.HATS]
     if look.get("wear") == "glasses":
-        rows = [{"kind": "glasses", "color": ps.colour(wardrobe.WEAR["glasses"], "glasses")}]  # fmt: skip
+        rows = [{"kind": "glasses", "color": look.get("scarf") or [0, 0, 0]}]  # fmt: skip
     helmet = {"kind": "helmet", "color": ps.colour(wardrobe.WEAR["helmet"], "helmet")}
     out = {k: x for k, x in look.items() if k != "wear"}
     return {**out, "clothes": {**clothes, "wear": [*rows, helmet]}}
@@ -816,8 +816,9 @@ def read_shot(v, where, src, place):
     if traffic and (v.get("crowd") is not None or chart):
         fail(f"{where}.traffic: no crowd and no chart in the same shot")
     if where_at["kind"] != "road":
+        middle = ps.number(v.get("at", 0), f"{where}.at", -12, 12)
         for i, x in enumerate(traffic):
-            ends = [v.get("at", 0) + x["at"] + x["speed"] * t for t in (0, seconds)]
+            ends = [middle + x["at"] + x["speed"] * t for t in (0, seconds)]
             if max(map(abs, ends)) > 41:
                 fail(f"{where}.traffic {i + 1}: it goes past the end of the {where_at['kind']} (41 m): at, speed, or place: {{kind: road}}")  # fmt: skip
     if traffic and friend and moves.travelled(acts, seconds):

@@ -1144,6 +1144,14 @@ class RideTest(unittest.TestCase):
         self.assertGreater(p["hands"][0][2], rest["hands"][0][2])
         self.assertEqual(p["feet"], rest["feet"])
 
+    def test_who_drives_never_lets_go_with_both_hands(self):
+        seat = rides.KINDS["car"]["seats"][0]
+        for move, hold in itertools.product(rides.MOVES, moves.HOLDS):
+            if move != "eat" and hold not in moves.BOTH:
+                self.assertIn(
+                    0.0, rides.free({"move": move, "hold": hold}, seat, False)
+                )
+
     def test_the_feet_go_round_with_the_pedals(self):
         ride, act = {"kind": "bicycle", "speed": 3.5}, {"at": 0, "move": "stand", "mood": "calm", "hold": "none"}  # fmt: skip
         seat = rides.KINDS["bicycle"]["seats"][0]
