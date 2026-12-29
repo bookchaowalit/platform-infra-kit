@@ -130,7 +130,12 @@ if [ "${#problems[@]}" -eq 0 ]; then
       v="${BASH_REMATCH[1]}"
       [ "${BASH_REMATCH[2]}" = "$folder" ] || continue
       if [[ "$v" < "$cutoff" ]]; then
-        if rc purge "$REMOTE$name/versions/$v/$folder" --drive-use-trash=false --log-level NOTICE; then
+        old="$REMOTE$name/versions/$v/$folder"
+        # Google sometimes refuses to delete a whole folder (403 appNotAuthorizedToChild, seen
+        # 2026-12-29): then file by file, which reaches only the files this client created.
+        if rc purge "$old" --drive-use-trash=false --retries 1 --log-level NOTICE ||
+          { rc delete "$old" --drive-use-trash=false --log-level NOTICE &&
+            rc rmdirs "$old" --drive-use-trash=false --log-level NOTICE; }; then
           log "$name: removed old version $v/$folder"
         else
           problems+=("prune:$name")

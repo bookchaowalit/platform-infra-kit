@@ -40,10 +40,10 @@ class ShortKeep(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("data")
 
-    def backup(self, rule):
+    def backup(self, rule, path=""):
         (self.dir / "sources").write_text(self.sources)
         settings = {
-            "PATH": f"{Path(RCLONE).parent}:/usr/local/bin:/usr/bin:/bin",
+            "PATH": f"{path}{Path(RCLONE).parent}:/usr/local/bin:/usr/bin:/bin",
             "OFFSITE_RCLONE_CONFIG": f"{self.dir}/conf",
             "OFFSITE_SOURCES_FILE": f"{self.dir}/sources",
             "OFFSITE_REMOTE": f"{self.remote}/",
@@ -75,6 +75,25 @@ class ShortKeep(unittest.TestCase):
         self.assertTrue((self.remote / "ct110-files/current/timemachine/band").exists())
         again = self.backup("ct110-files/timemachine:3")
         self.assertEqual(again.returncode, 0, again.stdout + again.stderr)
+
+    def test_refused_folder_delete_falls_back_to_files(self):
+        fake = self.dir / "bin/rclone"
+        fake.parent.mkdir()
+        fake.write_text(
+            '#!/bin/sh\ncase " $* " in *" purge "*) exit 1;; esac\n'
+            f'exec {RCLONE} "$@"\n'
+        )
+        fake.chmod(0o755)
+        self.ancient_removed_by_hand()
+        result = self.backup("ct110-files/timemachine:3", path=f"{fake.parent}:")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse(self.has("ct110-files", self.old, "timemachine"))
+        self.assertTrue(self.has("ct110-files", self.old, "shared"))
+        self.assertTrue(self.has("ct110-files", self.new, "timemachine"))
+
+    def ancient_removed_by_hand(self):
+        for name in ("ct110-files", "other"):
+            shutil.rmtree(self.remote / name / "versions" / self.ancient)
 
     def test_no_rule_keeps_35_days(self):
         self.assertEqual(self.backup("").returncode, 0)
