@@ -1,0 +1,481 @@
+"""prod-ai stickman: a story played by a 3D stickman, from one text file (stickman.yaml).
+
+  size: 1080x1920            # 1920x1080 for a wide clip; fps, samples and quality are optional too
+  place: {kind: street, time: night}     # street, room or studio (color: "#f2b632"); night, dusk, day
+  character: {skin: "#f3f3f0", scarf: "#f27c1e"}
+  music: {make: "playful quirky ukulele, light percussion", bpm: 112}    # or music: song.mp3 (pushed)
+  shots:
+    s01: {seconds: 3.5, do: walk, mood: happy, camera: side, say: "วันเงินเดือนออก"}
+    s02:
+      seconds: 3
+      camera: close
+      do:                    # one thing after another; at: seconds from the start of the shot
+        - {move: stand, hold: phone}
+        - {at: 1, move: shock, mood: shocked, hold: phone}
+      say:
+        - {text: "เช็กยอดสักหน่อย", to: 1}
+        - {at: 1.2, text: "เหลือ 27 บาท?!", color: "#ffd030"}
+    s03: {seconds: 3, do: sit, mood: sad, say: "เพิ่งวันที่ 3 เอง..."}
+
+do       stand walk run wave cheer shock sit point think talk
+mood     calm happy sad angry worried shocked (left out: what fits the move)
+hold     phone
+camera   side front close wide (who walks is always seen going past)
+voice    a pushed sound file of the shot: it plays over the music, which goes down under it, and
+         a shot without seconds is as long as the voice
+at       metres along the place (0): another spot of the same street or room
+place    on a shot: another place for that shot alone
+
+PREVIEW=1 makes three small pictures of each shot in a minute or two (preview.jpg): look at them
+before the full render, which takes about 7 seconds a frame.
+
+Output: <project>_stickman.mp4 (captions and sound in it), captions.ass, shots/<shot>.mp4 without
+captions, shots/<shot>.blend to open in Blender, music.wav, check.jpg, stickman.json, stickman.txt.
+A shot whose own lines did not change is taken from the job's earlier version, so new words, a new
+voice or new music are made in seconds.
+
+SAMPLES=40 (more: cleaner, slower); QUALITY=0.67: share of the size that is rendered, then enlarged;
+LUFS=-14; FORCE=1: make everything again.
+"""
+
+import json
+import math
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+import prod_scene as ps
+import prod_stickman_moves as moves
+from prod_3d import BLENDER, HERE, env_num, fail
+
+VERSION = 2  # part of every key: raise it when the same input would give another result
+NAMES = ("stickman.yaml", "stickman.yml", "stickman.txt")
+SOUNDS = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg"}
+PLACES, TIMES = ("street", "room", "studio"), ("night", "dusk", "day")
+CAMERAS = ("side", "front", "close", "wide")
+REACH = {
+    "street": 26,
+    "room": 24,
+    "studio": 36,
+}  # metres from the middle that are built
+FITS = {"walk": "happy", "run": "worried", "wave": "happy", "cheer": "happy", "shock": "shocked", "sit": "sad"}  # fmt: skip
+KEYS = {
+    "top": {"size", "fps", "samples", "quality", "place", "character", "music", "shots"},
+    "place": {"kind", "time", "color", "seed"},
+    "character": {"skin", "scarf"},
+    "music": {"make", "bpm", "seed", "file", "level"},
+    "shot": {"seconds", "do", "mood", "hold", "camera", "say", "voice", "at", "place"},
+    "act": {"at", "move", "mood", "hold"},
+    "say": {"at", "to", "text", "color"},
+}  # fmt: skip
+
+
+# ---------- reading stickman.yaml ----------
+
+
+def one_of(v, where, allowed):
+    if v not in allowed:
+        fail(f"{where}: {', '.join(allowed)}, not {v!r}")
+    return v
+
+
+def pushed(v, where, src):
+    if not isinstance(v, str) or "/" in v or "\\" in v or v.startswith("."):
+        fail(f"{where}: the name of a pushed sound file, not {v!r}")
+    if pathlib.Path(v).suffix.lower() not in SOUNDS:
+        fail(f"{where}: a sound file ({', '.join(sorted(SOUNDS))}), not {v}")
+    if not (src / v).is_file():
+        fail(f"{where}: {v} is not in the project; push it first")
+    return v
+
+
+def read_place(v, where):
+    v = ps.table(v, where, KEYS["place"])
+    return {
+        "kind": one_of(v.get("kind", "street"), f"{where}.kind", PLACES),
+        "time": one_of(v.get("time", "night"), f"{where}.time", TIMES),
+        "color": ps.colour(v.get("color", "#f2b632"), f"{where}.color"),
+        "seed": int(ps.number(v.get("seed", 5), f"{where}.seed", 0, 1e6)),
+    }
+
+
+def read_music(v, src):
+    if v is None:
+        return None
+    v = {"file": v} if isinstance(v, str) else ps.table(v, "music", KEYS["music"])
+    level = ps.number(v.get("level", 0), "music.level", -30, 10)
+    if ("file" in v) == ("make" in v):
+        fail("music: a pushed file, or make: a description of new music")
+    if "file" in v:
+        return {"file": pushed(v["file"], "music", src), "level": level}
+    if not isinstance(v["make"], str) or not v["make"].strip() or "||" in v["make"]:
+        fail("music.make: one description, like 'calm lo-fi piano'")
+    bpm = int(ps.number(v["bpm"], "music.bpm", 30, 300)) if "bpm" in v else None
+    seed = int(ps.number(v.get("seed", 7), "music.seed", 0, 2**31 - 2))
+    return {"make": v["make"].strip(), "bpm": bpm, "seed": seed, "level": level}
+
+
+def read_acts(shot, where, seconds):
+    rows = shot.get("do", "stand")
+    plain = isinstance(rows, str)
+    rows = [{"move": rows}] if plain else rows
+    if not isinstance(rows, list) or not rows:
+        fail(f"{where}.do: a move, or a list of them")
+    out = []
+    for i, r in enumerate(rows):
+        w = f"{where}.do" if plain else f"{where}.do {i + 1}"
+        r = ps.table({"move": r} if isinstance(r, str) else r, w, KEYS["act"])
+        move = one_of(r.get("move"), f"{w}.move", tuple(moves.MOVES))
+        if i and "at" not in r:
+            fail(f"{w}: at: the second it begins")
+        at = ps.number(r.get("at", 0), f"{w}.at", 0, seconds)
+        if (i == 0 and at) or (i and at < out[-1]["at"] + 0.1):
+            fail(f"{w}.at: the first move is at 0, each next one at least 0.1 s later")
+        mood = r.get("mood", shot.get("mood", FITS.get(move, "calm")))
+        hold = r.get("hold", shot.get("hold", "none"))
+        out.append({"at": at, "move": move, "mood": one_of(mood, f"{w}.mood", tuple(moves.MOODS)),
+                    "hold": one_of(hold, f"{w}.hold", moves.HOLDS)})  # fmt: skip
+    return out
+
+
+def read_say(v, where, seconds):
+    if v is None:
+        return []
+    rows = [{"text": v}] if isinstance(v, str) else v
+    if not isinstance(rows, list):
+        fail(f"{where}.say: a text, or a list of them")
+    out = []
+    for i, r in enumerate(rows):
+        w = f"{where}.say {i + 1}"
+        r = ps.table({"text": r} if isinstance(r, str) else r, w, KEYS["say"])
+        if not isinstance(r.get("text"), str) or not r["text"].strip():
+            fail(f"{w}: text: the words, in quotes")
+        out.append({"at": ps.number(r.get("at", 0.15), f"{w}.at", 0, seconds), "to": r.get("to"),
+                    "text": r["text"].strip(), "color": ps.colour(r.get("color", "#ffffff"), f"{w}.color")})  # fmt: skip
+    for i, r in enumerate(out):
+        end = out[i + 1]["at"] if i + 1 < len(out) else seconds
+        r["to"] = end if r["to"] is None else ps.number(r["to"], f"{where}.say {i + 1}.to", 0, seconds)  # fmt: skip
+        if r["to"] - r["at"] < 0.2 or r["to"] > end:
+            fail(f"{where}.say {i + 1}: shown from {r['at']:g} to {r['to']:g} s: at least 0.2 s, and not over the next one")  # fmt: skip
+    return out
+
+
+def read_shot(v, where, src, place):
+    v = ps.table(v, where, KEYS["shot"])
+    voice = pushed(v["voice"], f"{where}.voice", src) if "voice" in v else None
+    if "seconds" in v:
+        seconds = ps.number(v["seconds"], f"{where}.seconds", 0.5, 60)
+        if voice and length_of(src / voice) > seconds + 0.001:
+            fail(f"{where}: {voice} is longer than {seconds:g} s; leave seconds out")
+    elif voice:
+        seconds = max(1.0, round(length_of(src / voice) + 0.3, 2))
+    else:
+        fail(f"{where}: seconds: how long it is")
+    own = ps.table(v.get("place"), f"{where}.place", KEYS["place"])
+    where_at = read_place({**place, **own}, f"{where}.place")
+    acts = read_acts(v, where, seconds)
+    at = ps.number(v.get("at", 0), f"{where}.at", -12, 12)
+    far, reach = abs(at) + moves.travelled(acts, seconds) / 2, REACH[where_at["kind"]]
+    if far > reach:
+        fail(
+            f"{where}: it goes {far:.0f} m from the middle and the {where_at['kind']} ends at {reach}: make the shot shorter, or at nearer to 0"
+        )
+    return {
+        "seconds": seconds,
+        "do": acts,
+        "camera": one_of(v.get("camera", "front"), f"{where}.camera", CAMERAS),
+        "at": at,
+        "place": where_at,
+        "say": read_say(v.get("say"), where, seconds),
+        "voice": voice,
+    }  # fmt: skip
+
+
+def length_of(path):
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                       capture_output=True, text=True, check=False)  # fmt: skip
+    try:
+        return float(r.stdout)
+    except ValueError:
+        fail(f"{path.name} is not a sound ffmpeg can read")
+
+
+def read_story(text, src):
+    data = ps.table(ps.load_yaml(text, "stickman.yaml"), "stickman.yaml", KEYS["top"])
+    look = ps.table(data.get("character"), "character", KEYS["character"])
+    place = ps.table(data.get("place"), "place", KEYS["place"])
+    read_place(place, "place")
+    shots = ps.table(data.get("shots"), "shots")
+    if not shots:
+        fail("shots: at least one, like s01: {seconds: 3, do: wave}")
+    out = {
+        "size": ps.read_size({"size": data.get("size", "1080x1920")}),
+        "fps": ps.read_fps(data),
+        "samples": int(ps.number(data.get("samples", 40), "samples", 1, 1024)),
+        "quality": ps.number(data.get("quality", 0.67), "quality", 0.1, 1),
+        "character": {
+            "skin": ps.colour(look.get("skin", "#f3f3f0"), "character.skin"),
+            "scarf": ps.colour(look.get("scarf", "#f27c1e"), "character.scarf"),
+        },
+        "music": read_music(data.get("music"), src),
+        "shots": {n: read_shot(s, f"shots.{n}", src, place) for n, s in shots.items()},
+    }
+    if sum(s["seconds"] for s in out["shots"].values()) > 180:
+        fail("the story is longer than 3 minutes: split it into two projects")
+    return out
+
+
+# ---------- making it ----------
+
+
+def frames_of(shot, fps):
+    """Rounded up, so that a voice or a caption never runs into the next shot."""
+    return max(2, math.ceil(shot["seconds"] * fps - 1e-6))
+
+
+def starts(spec):
+    """{shot: the second it begins}, and the length of it all, counted in whole frames."""
+    out, at = {}, 0
+    for n, s in spec["shots"].items():
+        out[n] = at / spec["fps"]
+        at += frames_of(s, spec["fps"])
+    return out, at / spec["fps"]
+
+
+def render_size(spec):
+    return [max(16, round(x * spec["quality"] / 2) * 2) for x in spec["size"]]
+
+
+def picture_of(spec, name):
+    """What the picture of a shot is made from: not its words nor its sound."""
+    s = spec["shots"][name]
+    place = dict(s["place"])
+    if place["kind"] != "studio":
+        place.pop("color")
+    shot = {k: s[k] for k in ("seconds", "do", "camera", "at")}
+    return {"shot": shot, "place": place, "character": spec["character"], "fps": spec["fps"],
+            "samples": spec["samples"], "size": render_size(spec), "full": spec["size"]}  # fmt: skip
+
+
+def keys_of(spec):
+    keys = {f"shots/{n}": ps.key(VERSION, picture_of(spec, n)) for n in spec["shots"]}
+    m = spec["music"]
+    if m and "make" in m:
+        keys["music"] = ps.key(VERSION, m["make"], m["bpm"], m["seed"], music_seconds(spec))  # fmt: skip
+    return keys
+
+
+def music_seconds(spec):
+    """Rounded up to 5 s, so that a small change of length keeps the music."""
+    return max(10, int(-(-(starts(spec)[1] + 2) // 5) * 5))
+
+
+def blender(job, name):
+    cmd = [str(BLENDER), "-b", "--factory-startup", "-P", str(HERE / "prod_stickman_blend.py")]  # fmt: skip
+    r = subprocess.run([*cmd, "--", json.dumps(job)], capture_output=True, text=True, timeout=12 * 3600, check=False)  # fmt: skip
+    if r.returncode or not any(x.startswith("RESULT ") for x in r.stdout.splitlines()):
+        tail = "\n".join((r.stdout + r.stderr).splitlines()[-25:])
+        fail(f"Blender could not make {name}:\n{tail}")
+
+
+def order(spec, name, folder, **more):
+    p = picture_of(spec, name)
+    p["place"].setdefault("color", [0, 0, 0])
+    return {**p, "frames": frames_of(spec["shots"][name], spec["fps"]), "out": str(folder), **more}  # fmt: skip
+
+
+def make_shot(spec, name, out):
+    folder = out / "shots"
+    folder.mkdir(exist_ok=True)
+    w, h = spec["size"]
+    with tempfile.TemporaryDirectory(dir=out) as tmp:
+        blender(order(spec, name, tmp, blend=str((folder / f"{name}.blend").resolve())), f"shots/{name}")  # fmt: skip
+        ps.ffmpeg("-framerate", spec["fps"], "-i", f"{tmp}/%04d.png", "-vf", f"scale={w}:{h}:flags=lanczos,setsar=1,format=yuv420p",
+                  "-c:v", "libx264", "-crf", 14, "-movflags", "+faststart", folder / f"{name}.mp4")  # fmt: skip
+    return [f"shots/{name}.mp4", f"shots/{name}.blend"], {}
+
+
+def make_music(spec, src, out):
+    m = spec["music"]
+    env = {**os.environ, "PROMPT": m["make"], "SECONDS": str(music_seconds(spec)), "COUNT": "1", "SEED": str(m["seed"]), "ADD": "0", "LUFS": "-14"}  # fmt: skip
+    for k in ("LYRICS", "KEY", "BPM"):
+        env.pop(k, None)
+    if m["bpm"]:
+        env["BPM"] = str(m["bpm"])
+    with tempfile.TemporaryDirectory(dir=out) as tmp:
+        subprocess.run([sys.executable, str(HERE / "prod_ai.py"), "compose", str(src), tmp], check=True, env=env)  # fmt: skip
+        made = next(pathlib.Path(tmp).glob("*.wav"))
+        made.replace(out / "music.wav")
+        pathlib.Path(tmp, "compose.txt").replace(out / "music.txt")
+    return ["music.wav", "music.txt"], {}
+
+
+def stamp(t):
+    cs = round(t * 100)
+    return f"{cs // 360000}:{cs // 6000 % 60:02d}:{cs // 100 % 60:02d}.{cs % 100:02d}"
+
+
+def captions(spec, wrap):
+    """The words as an .ass file: they pop up low in the picture, over no face."""
+    w, h = spec["size"]
+    big = round(min(w * 0.115, h * 0.075))
+    head = (f"[Script Info]\nPlayResX: {w}\nPlayResY: {h}\nWrapStyle: 2\n\n[V4+ Styles]\n"
+            "Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BackColour, Bold, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV\n"
+            f"Style: Big,Kanit,{big},&H00FFFFFF,&H00101010,&H80000000,1,1,{big * 0.073:.1f},{big * 0.025:.1f},2,{w // 14},{w // 14},{round(h * 0.156)}\n\n"
+            "[Events]\nFormat: Layer, Start, End, Style, Text\n")  # fmt: skip
+    pop = r"\fad(60,100)\fscx60\fscy60\t(0,130,\fscx108\fscy108)\t(130,210,\fscx100\fscy100)"
+    lines, (begin, _all) = [], starts(spec)
+    for n, s in spec["shots"].items():
+        for c in s["say"]:
+            r, g, b = c["color"]
+            clean = c["text"].replace("\\", "/").replace("{", "(").replace("}", ")")
+            text = r"\N".join(x for row in clean.splitlines() for x in wrap(row, big, w * 0.86))  # fmt: skip
+            lines.append(f"Dialogue: 0,{stamp(begin[n] + c['at'])},{stamp(begin[n] + c['to'])},Big,{{\\1c&H{b:02X}{g:02X}{r:02X}&{pop}}}{text}")  # fmt: skip
+    return head + "\n".join(lines) + "\n"
+
+
+def thai_wrap(text, size, width):
+    import prod_layout as pl
+
+    # libass sizes a font by its whole line height, Pillow by the em: Kanit's is 1.495 em
+    face = pl.Face(pl.kanit("Kanit-Bold.ttf"), size / 1.495, None)
+    return pl.wrap(text, face, width)
+
+
+def sound_graph(spec, music, lufs):
+    """(ffmpeg inputs after the video, filter) for the music, down under the voices."""
+    begin, total = starts(spec)
+    inputs, parts = [], []
+    voices = [(begin[n], s["voice"]) for n, s in spec["shots"].items() if s["voice"]]
+    if not music and not voices:
+        return [], ""
+    same = "aresample=48000,aformat=channel_layouts=stereo"
+    for i, (at, f) in enumerate(voices):
+        inputs.append(f)
+        parts.append(f"[{len(inputs)}:a]{same},adelay={round(at * 1000)}:all=1[v{i}]")
+    if voices:
+        names = "".join(f"[v{i}]" for i in range(len(voices)))
+        parts.append(f"{names}amix={len(voices)}:normalize=0,apad,atrim=0:{total:.3f}[voice]")  # fmt: skip
+    if music:
+        inputs.append(music)
+        level = spec["music"]["level"]
+        parts.append(f"[{len(inputs)}:a]{same},volume={level}dB,apad,atrim=0:{total:.3f},afade=out:st={max(0, total - 0.9):.3f}:d=0.9[music]")  # fmt: skip
+    if music and voices:
+        parts += ["[voice]asplit[say][side]", "[music]volume=-6dB[soft]",
+                  "[soft][side]sidechaincompress=threshold=0.03:ratio=6:attack=60:release=400[under]",
+                  "[under][say]amix=2:normalize=0[all]"]  # fmt: skip
+    else:
+        parts.append(f"[{'music' if music else 'voice'}]anull[all]")
+    end = f"loudnorm=I={lufs}:TP=-1.5," if lufs is not None else ""
+    parts.append(f"[all]{end}aresample=48000[a]")
+    return inputs, ";".join(parts)
+
+
+def finish(spec, src, out, project, lufs):
+    import prod_layout as pl
+
+    fonts = pl.kanit("Kanit-Bold.ttf").parent
+    m = spec["music"]
+    music = ((out / "music.wav").resolve() if "make" in m else m["file"]) if m else None
+    inputs, sound = sound_graph(spec, music, lufs)
+    dest = out / f"{project}_stickman.mp4"
+    with tempfile.TemporaryDirectory(dir=out) as tmp:
+        lst = pathlib.Path(tmp, "list.txt")
+        for n in spec["shots"]:
+            os.symlink((out / "shots" / f"{n}.mp4").resolve(), pathlib.Path(tmp, f"{n}.mp4"))  # fmt: skip
+        lst.write_text("".join(f"file '{n}.mp4'\n" for n in spec["shots"]), encoding="utf-8")  # fmt: skip
+        os.symlink((out / "captions.ass").resolve(), pathlib.Path(tmp, "c.ass"))
+        os.symlink(fonts.resolve(), pathlib.Path(tmp, "fonts"))
+        args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", "list.txt"]  # fmt: skip
+        for f in inputs:
+            args += ["-i", str((src / f).resolve())]
+        graph = "[0:v]ass=c.ass:fontsdir=fonts,format=yuv420p[v]" + (f";{sound}" if sound else "")  # fmt: skip
+        args += ["-filter_complex", graph, "-map", "[v]"]
+        if sound:
+            args += ["-map", "[a]", "-c:a", "aac", "-b:a", "192k"]
+        args += ["-t", f"{starts(spec)[1]:.3f}", "-c:v", "libx264", "-crf", "18", "-movflags", "+faststart", str(dest.resolve())]  # fmt: skip
+        subprocess.run(args, check=True, cwd=tmp)
+    pick_frames(dest, out / "check.jpg", spec)
+
+
+def looks(count):
+    """Frames (from 0) near the start, the middle and the end of count frames."""
+    return sorted({round((count - 1) * k) for k in (0.15, 0.5, 0.85)})
+
+
+def pick_frames(video, dest, spec):
+    """check.jpg: near the start, the middle and the end of each shot, words and all."""
+    want, at = [], 0
+    for s in spec["shots"].values():
+        n = frames_of(s, spec["fps"])
+        want += [at + f for f in looks(n)]
+        at += n
+    pick = "+".join(f"eq(n\\,{f})" for f in want)
+    cols = min(6, len(want))
+    ps.ffmpeg("-i", video, "-vf", f"select='{pick}',scale=-2:480,tile={cols}x{-(-len(want) // cols)}:padding=6", "-fps_mode", "vfr",
+              "-frames:v", 1, dest)  # fmt: skip
+
+
+def preview(spec, out):
+    small = {**spec, "samples": min(spec["samples"], 12), "quality": min(spec["quality"], 0.33)}  # fmt: skip
+    count = 0
+    with tempfile.TemporaryDirectory(dir=out) as tmp:
+        for n, s in spec["shots"].items():
+            folder = pathlib.Path(tmp, n)
+            folder.mkdir()
+            last = frames_of(s, spec["fps"])
+            only = [f + 1 for f in looks(last)]
+            blender(order(small, n, folder, only=only), f"the preview of {n}")
+            for f in sorted(folder.glob("*.png")):
+                count += 1
+                f.replace(pathlib.Path(tmp, f"{count:03d}.png"))
+            print(f"{n}: looked at", flush=True)
+        cols = min(6, count)
+        ps.ffmpeg("-i", f"{tmp}/%03d.png", "-vf", f"scale=-2:480,tile={cols}x{-(-count // cols)}:padding=6",
+                  "-frames:v", 1, out / "preview.jpg")  # fmt: skip
+
+
+def stickman(src, out):
+    from prod_ai import env_lufs
+
+    src, out = pathlib.Path(src), pathlib.Path(out)
+    given = [src / n for n in NAMES if (src / n).is_file()] if src.is_dir() else []
+    if len(given) != 1:
+        fail("push one stickman.yaml: the shots of the story (prod howto stickman)")
+    text = given[0].read_text(encoding="utf-8-sig")
+    spec = read_story(text, src)
+    if os.environ.get("SAMPLES", "").strip():
+        spec["samples"] = int(env_num("SAMPLES", 40, 1, 1024, int))
+    spec["quality"] = env_num("QUALITY", spec["quality"], 0.1, 1)
+    lufs = env_lufs()
+    if not BLENDER.exists():
+        fail(f"Blender is not at {BLENDER} (ai-setup)")
+    project = src.resolve().name
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "stickman.yaml").write_text(text, encoding="utf-8")
+    if os.environ.get("PREVIEW", "0") == "1":
+        preview(spec, out)
+        print("look at preview.jpg, then run it again without PREVIEW=1")
+        return
+    t0 = time.time()
+    # the words first: a mistake in them must not cost a long render
+    (out / "captions.ass").write_text(captions(spec, thai_wrap), encoding="utf-8")
+    job = ps.Register(out, "stickman", project, spec, keys_of(spec), lambda _s: ())
+    if "music" in job.keys:
+        job.part("music", lambda: make_music(spec, src, out))
+    for n in spec["shots"]:
+        job.part(f"shots/{n}", lambda n=n: make_shot(spec, n, out))
+    finish(spec, src, out, project, lufs)
+    job.finish(f"{len(spec['shots'])} shots, {starts(spec)[1]:.1f} s", t0, [
+        "To change it: edit stickman.yaml, push it and run prod ai stickman again; only the shots",
+        "whose picture changed are rendered. shots/<shot>.blend opens in Blender, every frame keyed."])  # fmt: skip
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3 or re.match("-", sys.argv[1]):
+        sys.exit(__doc__)
+    stickman(sys.argv[1], sys.argv[2])

@@ -1227,6 +1227,35 @@ Free, on the CPU. Each writes an MP4 on a background, a transparent ProRes 4444 
 | `prod ai character2d <project> [MOVE=idle\|wave\|nod\|talk\|dance\|all] [SECONDS=4]` | A 2D character from its parts exported as full-canvas PNGs (`body.png`, `head.png`, `arm_l.png`, `arm_r.png`, `leg_l.png` ...): pivots at the neck, shoulders and hips are found (or set in `rig.txt`: `head pivot=540,700 parent=body`); `eyes_closed.png` blinks, `mouth_open.png` opens with a pushed voice for `talk`. | `char_<move>.mp4`, `_alpha.mov`, `.gif`, `char_rig.jpg` (the pivots) |
 | `prod ai anime <project> [LAYERS=0] [FORCE=1]` | An anime shot from parts named in `anime.yaml` (see below). Change one part: only the shots that use it are made again. | `<shot>.mp4` or `.png`, `<project>_anime.mp4`, `cels/`, `effects/`, `looks/`, `layers/`, `psd/`, `sheets/`, `acting/`, `anime.json`, `anime.txt` |
 
+#### A story played by a stickman (`prod ai stickman`)
+
+`prod ai stickman <project> [PREVIEW=1] [SAMPLES=40] [QUALITY=0.67] [LUFS=-14] [FORCE=1]` makes a finished
+clip from one text file, so a new episode needs words and moves, not new code:
+
+```yaml
+# stickman.yaml, pushed to the project (a voice or a song it names goes with it)
+size: 1080x1920
+place: {kind: street, time: night}     # street, room, studio (color: "#f2b632"); night, dusk, day
+music: {make: "playful quirky ukulele", bpm: 112}   # made by ACE-Step; or music: song.mp3
+shots:
+  s01: {seconds: 3.5, do: walk, camera: side, say: "วันเงินเดือนออก"}
+  s02:
+    seconds: 3
+    camera: close
+    do: [{move: stand, hold: phone}, {at: 1, move: shock, hold: phone}]
+    say: [{text: "เช็กยอดสักหน่อย", to: 1}, {at: 1.2, text: "เหลือ 27 บาท?!", color: "#ffd030"}]
+  s03: {voice: s03.wav, do: sit, say: "เพิ่งวันที่ 3 เอง..."}   # as long as the voice
+```
+
+- Moves: stand walk run wave cheer shock sit point think talk. Moods: calm happy sad angry worried shocked.
+  Cameras: side front close wide. A shot can have its own `place`, and `at` (metres) picks another spot of it.
+- `PREVIEW=1` first: three small pictures a shot in `preview.jpg`. The full render takes about 7 s a frame.
+- Each shot is a part, as in `prod ai scene`: new words, voice or music do not render any picture again.
+- `<project>_stickman.mp4` is the clip; `shots/<shot>.mp4` has no captions, `shots/<shot>.blend` opens in
+  Blender with every frame keyed, `captions.ass` holds the words.
+- The mouth does not follow a voice yet. How the body moves is in `wsl/prod_stickman_moves.py` (plain
+  numbers, tested without Blender): add a move there. Tests: `prod_stickman_test.py`.
+
 #### An anime shot in parts (`prod ai anime`)
 
 ```yaml

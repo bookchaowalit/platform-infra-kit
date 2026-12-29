@@ -212,6 +212,10 @@ dieline with artwork (`SIZE=WxDxH` mm), app and web icons, seamless patterns, sh
 layers moved by `keyframes.txt` (also as Lottie JSON), logo intros in six styles, Lottie for web and apps, kinetic
 typography from `text.txt`, an explainer from `explainer.txt` scenes and a narration, a 2D character moved from
 its layer PNGs (idle, wave, nod, talk with a voice, dance).
+`prod ai stickman <project> [PREVIEW=1]` makes a finished clip of a 3D stickman from one pushed `stickman.yaml` (GPU, free):
+moves (stand walk run wave cheer shock sit point think talk), moods, `hold: phone`, places (street, room, studio; night, dusk,
+day), cameras, Thai captions (`say`), a `voice` file a shot, `music: {make: ..}` or a pushed song. Run `PREVIEW=1` and look at
+`preview.jpg` first; the full render takes about 7 s a frame. Only shots whose picture changed are made again. The format is in the README of `operations/production`.
 `prod ai anime <project> [LAYERS=0]` puts an anime shot together from parts named in a pushed `anime.yaml` (cels with
 their drawings and colour swaps, effects, light and colour, a time sheet, a camera with depth; free, CPU): a video a
 shot, and each part as a file (`cels/`, transparent `layers/`, `.psd`, `.cube`, XDTS, a timeline). Change one part and

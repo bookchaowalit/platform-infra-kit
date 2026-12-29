@@ -95,6 +95,7 @@ MODELS = {
     "layout": [FONT], "print": [FONT], "thumb": [FONT], "social": [FONT], "assemble": [FONT], "uipop": [FONT], "mograph": [FONT], "slides": [FONT],
     "webtoon": [("Mali, Itim, Sarabun and Kanit fonts (Google Fonts)", "SIL Open Font License 1.1")],
     "namecard": [FONT],
+    "stickman": [FONT, ("ACE-Step 1.5 (music, when music: make is used)", "MIT")],
     "infographic": [FONT],
     "menu": [FONT],
     "sticker": [("BiRefNet (cut-out)", "MIT"), ("Mali, Itim, Sarabun and Kanit fonts (Google Fonts)", "SIL Open Font License 1.1")],

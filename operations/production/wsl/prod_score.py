@@ -83,8 +83,14 @@ TOOL_HELPERS = {
     "mograph": ("_alpha",),  # the transparent layer for Final Cut Pro, not a post
     "slides": ("_sheet",),  # every slide on one sheet, for checking
 }
-HELPER_FILES = {"product": {"product.jpg"}}  # prod ai product's compare sheet
-PART_FOLDERS = {"anime": {"effects"}}  # parts the finished videos are made of
+HELPER_FILES = {
+    "product": {"product.jpg"},
+    "stickman": {"check.jpg", "preview.jpg"},
+}  # prod ai product's compare sheet
+PART_FOLDERS = {
+    "anime": {"effects"},
+    "stickman": {"shots"},
+}  # parts the finished videos are made of
 LIMIT = {"picture": 24, "video": 6, "sound": 8}
 WEIGHT = {"tech": 1, "quality": 2, "framing": 1, "brief": 2, "speech": 2}
 PART_TH = {"tech": "เทคนิค", "quality": "ความสวย", "framing": "องค์ประกอบ",
