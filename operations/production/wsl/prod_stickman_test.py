@@ -226,6 +226,19 @@ class StoryTest(unittest.TestCase):
             self.assertGreater(max(m[0] for m in spec["shots"]["s01"]["mouth"]), 0.2)
             self.assertTrue((self.src / "words/v.th.srt").is_file())
             (self.src / "v.th.srt").unlink()
+            (self.src / "old.wav").write_bytes(b"y")
+
+            def listen(paths, _lang):
+                if any(p.name == "v.wav" for p in paths):
+                    raise RuntimeError("out of memory")
+                return {p: ([(0.0, 1.0, "มา")], "th") for p in paths}
+
+            both = self.read("shots: {s01: {voice: v.wav}, s02: {voice: old.wav}}")
+            with mock.patch.object(prod_lips, "listen", listen):
+                said = sm.words_in(both, self.src, self.src)
+            self.assertEqual(
+                list(said), ["old.wav"]
+            )  # what was heard before is not lost
             with mock.patch.object(prod_lips, "listen", side_effect=RuntimeError("out of memory")):  # fmt: skip
                 sm.hear(spec, self.src, self.src)
             self.assertGreater(max(m[0] for m in spec["shots"]["s01"]["mouth"]), 0.2)

@@ -41,6 +41,7 @@ SAMPLES=40 (more: cleaner, slower); QUALITY=0.67: share of the size that is rend
 LUFS=-14; FORCE=1: make everything again.
 """
 
+import contextlib
 import json
 import math
 import os
@@ -282,18 +283,22 @@ def words_in(spec, src, out):
             ask.append(f)
     try:
         heard = lips.listen([src / f for f in ask], lang) if ask else {}
-    except (
-        RuntimeError
-    ) as e:  # no room on the GPU: a clip with a simpler mouth is better than none
-        print(f"could not listen to the words: {e}", flush=True)
+    except RuntimeError as e:
+        # no room on the GPU: a clip with a simpler mouth is better than none
+        print(f"could not listen to every voice: {e}", flush=True)
         heard = {}
+        for (
+            f
+        ) in ask:  # what was heard before is kept, and its shot is not rendered again
+            with contextlib.suppress(RuntimeError):
+                heard |= lips.listen([src / f], lang)
     words |= {f: heard.get(src / f, ([],))[0] for f in ask}
     for f, ws in words.items():
         if not ws:
             print(f"{f}: no words heard: the mouth goes by the loudness", flush=True)
             continue
         (out / "words").mkdir(exist_ok=True)
-        lips.write_words(out / "words" / kept[f], ws)
+        lips.write_words(out / "words" / kept[f], sorted(ws))
     return {f: lips.words_to_spans(ws, lang) for f, ws in words.items() if ws}
 
 
