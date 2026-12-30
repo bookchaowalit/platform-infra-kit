@@ -115,6 +115,8 @@ class Desk:
         result: dict = {
             "model": getattr(getattr(model, "info", None), "device_type", None),
             "trays": jobs.trays(model),
+            # Entities the card reloads on, found without relying on tray names.
+            "watch": [],
         }
         for entity in er.async_entries_for_config_entry(
             er.async_get(self.hass), entry_id
@@ -122,9 +124,12 @@ class Desk:
             state = self.hass.states.get(entity.entity_id)
             if state is None or entity.domain not in ("sensor", "binary_sensor"):
                 continue
+            if "empty" in state.attributes:  # a filament tray
+                result["watch"].append(entity.entity_id)
             for ending, name in ENDINGS.items():
                 if entity.entity_id.endswith(ending):
                     result[name] = state.state
+                    result["watch"].append(entity.entity_id)
         return result
 
     async def start(self, body: dict) -> dict:

@@ -43,6 +43,9 @@ class P1sPrintCard extends HTMLElement {
     this.pick = { slot: 1 };
     this.message = null;
     this.busy = false;
+    // True until the latest refresh succeeds: nothing can be confirmed or started on old data.
+    this.stale = true;
+    this.requests = 0;
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
   }
   getCardSize() {
@@ -54,8 +57,9 @@ class P1sPrintCard extends HTMLElement {
   set hass(hass) {
     this._hass = hass;
     // Reload when the printer or a slot changes, not on every state change in the house.
+    const watch = new Set(this.data.printer?.watch);
     const now = Object.keys(hass.states)
-      .filter((id) => /_print_status$|_ams_1_tray_[1-4]$/.test(id))
+      .filter((id) => /_print_status$/.test(id) || watch.has(id))
       .map((id) => hass.states[id].last_updated)
       .join();
     if (now !== this.seen) {
@@ -63,7 +67,6 @@ class P1sPrintCard extends HTMLElement {
       // A clear-bed confirmation is only good for the printer as it was when it was ticked.
       this.pick.bed = false;
       this.pick.near = false;
-      this.draw();
       this.load();
     }
   }
@@ -79,10 +82,17 @@ class P1sPrintCard extends HTMLElement {
     return body;
   }
   async load() {
+    const request = ++this.requests;
+    this.stale = true;
+    this.draw();
     try {
-      this.data = await this.call("jobs");
+      const data = await this.call("jobs");
+      if (request !== this.requests) return; // a newer refresh is on its way
+      this.data = data;
       this.loaded = true;
+      this.stale = false;
     } catch (err) {
+      if (request !== this.requests) return;
       this.say(err.message, true);
     }
     this.draw();
@@ -200,7 +210,7 @@ class P1sPrintCard extends HTMLElement {
       const box = make("input", {
         type: "checkbox",
         checked: pick[name] === true,
-        disabled: this.busy,
+        disabled: this.busy || this.stale,
       });
       box.onchange = () => {
         pick[name] = box.checked;
@@ -214,7 +224,7 @@ class P1sPrintCard extends HTMLElement {
       className: "main",
       type: "button",
       textContent: ready ? "เริ่มพิมพ์" : "เครื่องยังไม่ว่าง",
-      disabled: this.busy || !ready || !pick.bed || !pick.near,
+      disabled: this.busy || this.stale || !ready || !pick.bed || !pick.near,
     });
     go.onclick = () => this.start();
     return [...parts, go];

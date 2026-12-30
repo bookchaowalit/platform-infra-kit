@@ -104,7 +104,10 @@ def trays(model) -> dict[int, dict]:
         return {
             slot: {
                 "name": tray.name,
-                "type": tray.type,
+                # Support spools report their base material (e.g. PLA); never match them.
+                "type": "Support"
+                if str(tray.idx).startswith("GFS") or "support" in str(tray.name).lower()
+                else tray.type,
                 "color": tray.color,
                 "empty": tray.empty,
             }

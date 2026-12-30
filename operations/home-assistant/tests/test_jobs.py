@@ -86,13 +86,19 @@ class Jobs(unittest.TestCase):
         self.refused(plate=self.plate(filaments=PETG + ONE.format(2)))
 
     def test_trays_follow_hardware_position(self):
-        first = Fake(name="PETG black", type="PETG", color="#000000", empty=False)
-        second = Fake(name="Empty", type="Empty", color="#000000", empty=True)
+        first = Fake(idx="GFG00", name="PETG black", type="PETG", color="", empty=False)
+        second = Fake(idx="", name="Empty",type="Empty", color="#000000", empty=True)
         model = Fake(ams=Fake(data={0: Fake(tray=[first, second])}))
         found = jobs.trays(model)
         self.assertEqual((found[1]["type"], found[2]["empty"]), ("PETG", True))
         for broken in (None, Fake(ams=Fake(data={})), Fake(ams=Fake(data={1: None}))):
             self.assertEqual(jobs.trays(broken), {})
+
+    def test_support_spool_never_matches(self):
+        for idx, name in (("GFS02", "PLA"), ("", "Bambu Support for PLA")):
+            tray = Fake(idx=idx, name=name, type="PLA", color="", empty=False)
+            model = Fake(ams=Fake(data={0: Fake(tray=[tray])}))
+            self.assertEqual(jobs.trays(model)[1]["type"], "Support")
 
     def test_mapping(self):
         self.assertEqual(jobs.mapping(self.plate(), 1), "0")
