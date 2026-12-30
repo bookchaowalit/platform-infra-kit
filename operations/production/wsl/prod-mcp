@@ -118,6 +118,10 @@ POST_ARGS = {
     "now": {"type": "boolean", "description": "Publish at once when sent"},
     "private": {"type": "boolean", "description": "YouTube private, TikTok only me"},
     "ai": {"type": "boolean", "description": "Label as AI-generated / altered content"},
+    "campaign": {"type": "string", "description": "utm_campaign for the links of our sites: "
+                 "lower case a-z 0-9 _ - (default: <job name>_<yyyymm>)"},
+    "utm_content": {"type": "string", "description": "Optional utm_content, same rules"},
+    "no_utm": {"type": "boolean", "description": "Leave the links of our sites as they are"},
 }
 
 RUN_ARGS = {
@@ -349,12 +353,14 @@ def post_argv(a, job=None):
         if bad:
             raise Refused(f"unknown platforms: {', '.join(bad)} (ig, fb, yt, tiktok)")
     argv = [job or resolve(a["job"])]
-    for k in ("to", "file", "title", "thumb", "posttext", "at"):
+    for k in ("to", "file", "title", "thumb", "posttext", "at", "campaign"):
         if a.get(k):
             argv += [f"--{k}", a[k].strip() if k != "title" else a[k]]
-    for k in ("now", "private", "ai"):
+    if a.get("utm_content"):
+        argv += ["--utm-content", a["utm_content"].strip()]
+    for k in ("now", "private", "ai", "no_utm"):
         if a.get(k):
-            argv.append(f"--{k}")
+            argv.append("--no-utm" if k == "no_utm" else f"--{k}")
     caption = a.get("caption")
     if caption:
         argv += ["--caption-file", "-"]
@@ -379,6 +385,10 @@ def tool_plan(a):
         f = os.path.join(PLANS, name)
         if time.time() - os.path.getmtime(f) > PLAN_TTL:
             os.remove(f)
+    # The send plans again: past midnight at a month's end its own name would be another one.
+    shown = re.findall(r"^utm \(links of our sites\): .*\butm_campaign=([a-z0-9_-]+)", out, re.MULTILINE)
+    if shown and not a.get("campaign") and not a.get("no_utm"):
+        argv += ["--campaign", shown[-1]]  # the last: a title or caption is printed before it
     pid = secrets.token_hex(8)
     plan = {"made": time.time(), "argv": argv, "caption": caption,
             "digest": hashlib.sha256(out.encode()).hexdigest()}

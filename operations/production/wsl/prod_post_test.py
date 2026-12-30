@@ -276,9 +276,11 @@ class NothingWithoutYesTest(unittest.TestCase):
 
     JOB = "launch/social/v001"
 
-    def run_post(self, *argv):
-        """(what it printed, what it would have sent); any way out to the network fails the test."""
+    def run_post(self, *argv, caption="hello there"):
+        """(what it printed, what it would have sent); any way out to the network fails the test.
+        self.posts: the queued posts; self.err: the refusals; self.exit: the exit code, if any."""
         m = load()
+        self.posts, self.err, self.exit = [], io.StringIO(), None
 
         def no(*a, **k):
             raise AssertionError(f"went out: {a[:1]}")
@@ -296,7 +298,10 @@ class NothingWithoutYesTest(unittest.TestCase):
             m.qc_checks = lambda plan: ([], [])
             m.in_r2 = lambda paths: dict.fromkeys(paths, True)  # only lists a bucket
             m.lock = contextlib.nullcontext
-            m.write_post = lambda p: sent.append(("queued", p["at"]))
+            m.write_post = lambda p: (
+                self.posts.append(p),
+                sent.append(("queued", p["at"])),
+            )
             m.send_post = lambda p, alert: sent.append(
                 ("sent", [t["platform"] for t in p["targets"]])
             )
@@ -317,12 +322,15 @@ class NothingWithoutYesTest(unittest.TestCase):
             stack.enter_context(mock.patch.object(m.subprocess, "run", no))
             out = io.StringIO()
             stack.enter_context(contextlib.redirect_stdout(out))
+            stack.enter_context(contextlib.redirect_stderr(self.err))
             m.sys.argv, before = (
-                ["prod-post", self.JOB, "--caption", "hello there", *argv],
+                ["prod-post", self.JOB, "--caption", caption, *argv],
                 m.sys.argv,
             )
             try:
                 m.main()
+            except SystemExit as e:
+                self.exit = e.code
             finally:
                 m.sys.argv = before
         return out.getvalue(), sent
@@ -344,6 +352,275 @@ class NothingWithoutYesTest(unittest.TestCase):
         """The same run with --yes does reach the sender: the test above would notice a missing check."""
         _, sent = self.run_post("--now", "--yes")
         self.assertEqual([kind for kind, _ in sent], ["queued", "sent"])
+
+
+class UtmRulesTest(unittest.TestCase):
+    """Which links get utm_ values, and what they carry (the rules of tag_links)."""
+
+    def setUp(self):
+        self.m = load()
+        self.domains = self.m.UTM_DOMAINS
+
+    def tag(
+        self, text, platform="instagram", campaign="launch_social_202612", content=""
+    ):
+        return self.m.tag_links(text, platform, campaign, content, self.domains)
+
+    def test_an_address_that_may_go_on_or_has_an_encoded_utm_key_is_not_changed_wrongly(
+        self,
+    ):
+        for link in (
+            "https://bookchaowalit.com/x?coupon=VIP!",
+            "https://bookchaowalit.com/x?coupon=VIP:",
+            "https://bookchaowalit.com/x<br>",
+        ):
+            self.assertEqual(
+                self.m.tag_links(link, "tiktok", "c", "", self.domains), (link, 0)
+            )
+        for link in (
+            "https://bookchaowalit.com/shop/item(blue)",
+            "https://bookchaowalit.com/shop/owner's-guide",
+            "https://bookchaowalit.com/x?color[]=blue",
+            "https://bookchaowalit.com/ร้านค้า",
+        ):
+            got = self.m.tag_links(link, "tiktok", "c", "", self.domains)[0]
+            self.assertTrue(
+                got.startswith(link) and got.endswith("utm_campaign=c"), got
+            )
+        got = self.m.tag_links(
+            "https://bookchaowalit.com/?utm%5Fsource=mail",
+            "tiktok",
+            "c",
+            "",
+            self.domains,
+        )[0]
+        self.assertNotIn("utm_source=tiktok", got)
+        self.assertIn("utm_campaign=c", got)
+
+    def test_our_hosts_and_their_subdomains_get_the_values(self):
+        for link in (
+            "https://bookchaowalit.com/a",
+            "http://bookchaowalit.com/a",
+            "https://www.bookchaowalit.com/a",
+            "https://shop.bookchaowalit.com/a",
+            "https://BOOKCHAOWALIT.com:443/a",
+        ):
+            with self.subTest(link=link):
+                text, n = self.tag(link)
+                self.assertEqual(n, 1)
+                self.assertEqual(
+                    text,
+                    link
+                    + "?utm_source=instagram&utm_medium=social&utm_campaign=launch_social_202612",
+                )
+
+    def test_other_links_are_never_touched(self):
+        for link in (
+            "https://evilbookchaowalit.com/a",
+            "https://bookchaowalit.com.evil.com/a",
+            "https://notbookchaowalit.com/a",
+            "https://bookchaowalit.com@evil.com/a",
+            "https://example.com/bookchaowalit.com",
+            "https://example.org/a",
+        ):
+            with self.subTest(link=link):
+                self.assertEqual(self.tag(link), (link, 0))
+
+    def test_a_setting_adds_other_domains(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pathlib.Path(tmp, "utm-domains.txt").write_text(
+                "# our other shop\nShop.Example.net  # note\n\n", encoding="utf-8"
+            )
+            self.m.CONF = tmp
+            domains = self.m.utm_domains()
+        self.assertIn("shop.example.net", domains)
+        self.assertIn("bookchaowalit.com", domains)
+        self.assertEqual(
+            self.m.tag_links("https://shop.example.net/x", "tiktok", "c", "", domains)[
+                1
+            ],
+            1,
+        )
+        self.assertEqual(
+            self.m.tag_links("https://a.example.org/x", "tiktok", "c", "", domains)[1],
+            0,
+        )
+
+    def test_a_bad_domain_in_the_setting_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pathlib.Path(tmp, "utm-domains.txt").write_text(
+                "not a domain!\n", encoding="utf-8"
+            )
+            self.m.CONF = tmp
+            with self.assertRaises(self.m.Fail):
+                self.m.utm_domains()
+
+    def test_query_values_and_fragment_are_kept_and_an_existing_utm_value_wins(self):
+        text, n = self.tag(
+            "https://bookchaowalit.com/a?x=1&utm_source=mine#top", "facebook", "c"
+        )
+        self.assertEqual(n, 1)
+        self.assertEqual(
+            text,
+            "https://bookchaowalit.com/a?x=1&utm_source=mine&utm_medium=social&utm_campaign=c#top",
+        )
+
+    def test_adding_twice_changes_nothing(self):
+        once, _ = self.tag("ดู https://bookchaowalit.com/a?x=1#f", content="reel1")
+        self.assertEqual(self.tag(once, content="reel1"), (once, 0))
+
+    def test_punctuation_brackets_and_thai_next_to_a_link_are_kept(self):
+        cases = {
+            "(https://bookchaowalit.com/a).": "(https://bookchaowalit.com/a?{q}).",
+            "“https://bookchaowalit.com/a”": "“https://bookchaowalit.com/a?{q}”",
+            "ดู https://bookchaowalit.com/a, นะ": "ดู https://bookchaowalit.com/a?{q}, นะ",
+            "ลิงก์:https://bookchaowalit.com/a!": "ลิงก์:https://bookchaowalit.com/a?{q}!",
+        }
+        q = "utm_source=instagram&utm_medium=social&utm_campaign=launch_social_202612"
+        for before, after in cases.items():
+            with self.subTest(text=before):
+                self.assertEqual(self.tag(before)[0], after.format(q=q))
+
+    def test_a_bracket_that_closes_the_one_before_ends_a_link_with_a_query(self):
+        base = "https://bookchaowalit.com/shop?ref=launch"
+        self.assertEqual(
+            self.tag(f"Shop ({base})."),
+            (
+                f"Shop ({base}&utm_source=instagram&utm_medium=social&utm_campaign=launch_social_202612).",
+                1,
+            ),
+        )
+        for text in (
+            f"Shop {base})",
+            f"Shop ({base}!)",
+            f"Shop ({base}))",
+        ):  # not sure where it ends
+            self.assertEqual(self.tag(text), (text, 0))
+
+    def test_a_link_with_thai_running_on_from_it_is_left_alone(self):
+        text = "https://bookchaowalit.com/aนะครับ"  # where the link ends is not known
+        self.assertEqual(self.tag(text), (text, 0))
+
+    def test_hashtags_keep_their_count(self):
+        text = "ลองดู https://bookchaowalit.com/a #โปรโมชัน #ดี"
+        tagged, _ = self.tag(text)
+        self.assertEqual(
+            len(self.m.hashtag_spans(tagged)), len(self.m.hashtag_spans(text))
+        )
+        self.assertEqual(len(self.m.hashtag_spans(tagged)), 2)
+
+    def test_campaign_default_is_job_name_and_publish_month(self):
+        when = dt.datetime(2026, 12, 15, 3, 0, tzinfo=dt.UTC)
+        self.assertEqual(
+            self.m.utm_campaign("launch/social/v002", when), "launch_social_202612"
+        )
+        self.assertEqual(
+            self.m.utm_campaign("2026-12-31/name", when), "2026-12-31_name_202612"
+        )
+        # 23:30 UTC on 31 December is 1 January in Bangkok
+        late = dt.datetime(2026, 12, 31, 23, 30, tzinfo=dt.UTC)
+        self.assertTrue(self.m.utm_campaign("launch/social", late).endswith("_202701"))
+        long = self.m.utm_campaign("a" * 120 + "/social/v001", when)
+        self.assertLessEqual(len(long), 100)
+        self.assertTrue(long.endswith("_202612"))
+
+    def test_utm_words_are_lower_case_and_short(self):
+        self.assertEqual(
+            self.m.utm_word(" Spring-Sale_1 ", "--campaign"), "spring-sale_1"
+        )
+        for bad in ("", "a b", "ไทย", "a.b", "a" * 101, "a/b", "a&b"):
+            with self.subTest(value=bad), self.assertRaises(self.m.Fail):
+                self.m.utm_word(bad, "--campaign")
+
+
+class UtmPlanTest(unittest.TestCase):
+    """What the plan shows is what the sender gets, through the same prod-post run."""
+
+    def setUp(self):
+        self.h = NothingWithoutYesTest("test_yes_is_what_sends")
+
+    def test_each_platform_gets_its_own_source_and_the_plan_shows_it(self):
+        caption = (
+            "ดูโปรที่ https://bookchaowalit.com/shop?x=1#top และ https://other.example/a"
+        )
+        printed, sent = self.h.run_post("--now", "--yes", caption=caption)
+        self.assertEqual([kind for kind, _ in sent], ["queued", "sent"])
+        targets = self.h.posts[0]["targets"]
+        self.assertEqual(
+            sorted(t["platform"] for t in targets),
+            ["facebook", "instagram", "tiktok", "youtube"],
+        )
+        for t in targets:
+            with self.subTest(platform=t["platform"]):
+                self.assertRegex(
+                    t["caption"],
+                    rf"\?x=1&utm_source={t['platform']}&utm_medium=social"
+                    r"&utm_campaign=\w+#top",
+                )
+                self.assertIn("https://other.example/a", t["caption"])
+                for line in t["caption"].split("\n"):
+                    self.assertIn(f"  | {line}", printed)
+        self.assertIn(
+            "utm (links of our sites): utm_medium=social, utm_campaign=", printed
+        )
+
+    def test_no_utm_leaves_the_text_alone(self):
+        printed, _ = self.h.run_post("--now", "--no-utm")
+        self.assertIsNone(self.h.exit)
+        self.assertIn("hello there", printed)
+        self.assertNotIn("utm", printed)
+        self.assertEqual(self.h.posts, [])
+
+    def test_the_length_is_checked_after_the_link_grows(self):
+        base = "https://bookchaowalit.com/a "
+        caption = base + "ก" * (
+            2200 - len(base)
+        )  # exactly Instagram's limit before utm
+        title = [
+            "--title",
+            "a short title",
+        ]  # YouTube takes the first line as its title otherwise
+        self.h.run_post("--now", "--no-utm", *title, caption=caption)
+        self.assertIsNone(self.h.exit)  # the text as written fits
+        self.h.run_post(
+            "--now", *title, caption=caption
+        )  # with utm the link is longer than the limit
+        self.assertEqual(self.h.exit, 1)
+        self.assertIn("Instagram: caption is", self.h.err.getvalue())
+
+    def test_campaign_and_content_are_used_and_checked(self):
+        self.h.run_post("--now", "--yes", "--campaign", "Spring-Sale_2026", "--utm-content", "reel1",
+                        caption="https://bookchaowalit.com/a")  # fmt: skip
+        self.assertIn("utm_campaign=spring-sale_2026&utm_content=reel1",
+                      self.h.posts[0]["targets"][0]["caption"])  # fmt: skip
+        self.h.run_post(
+            "--now", "--campaign", "Bad Name", caption="https://bookchaowalit.com/a"
+        )
+        self.assertEqual(self.h.exit, 1)
+        self.assertIn("--campaign", self.h.err.getvalue())
+
+    def test_no_utm_with_a_campaign_is_refused(self):
+        self.h.run_post("--now", "--no-utm", "--campaign", "x")
+        self.assertEqual(self.h.exit, 2)  # die() exits 2
+        self.assertIn("--no-utm", self.h.err.getvalue())
+
+
+class QueuedBeforeUtmTest(unittest.TestCase):
+    """A post queued before this change has no caption per platform: it sends as it was."""
+
+    def test_the_post_caption_is_sent_when_the_target_has_none(self):
+        g = FakeGraph()
+        m = load()
+        m.graph = g
+        m.load = lambda name: {"ig_id": "IG", "page_id": "PAGE", "page_token": "T"}
+        m.r2_link = lambda path: "https://r2/a.jpg"
+        t = {"platform": "facebook", "fmt": "4x5", "path": "/j/a_4x5.jpg", "video": False,
+             "state": "queued"}  # fmt: skip
+        m.send_facebook(t, {"caption": "เก่า https://bookchaowalit.com/a"})
+        self.assertTrue(
+            any("เก่า https://bookchaowalit.com/a" in str(c[2]) for c in g.calls)
+        )
+        self.assertNotIn("utm_", str(g.calls))
 
 
 if __name__ == "__main__":

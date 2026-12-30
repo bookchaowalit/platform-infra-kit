@@ -28,7 +28,7 @@ case "$1" in
   channels) echo "Instagram      shop (ig)";;
   list) echo "no posts";;
   bad/social/v001) echo "not possible: Instagram: no file" >&2; exit 1;;
-  *) if [[ " $* " == *" --yes "* ]]; then echo "post 12110900abcd: sent"; else echo "plan for $1"; fi;;
+  *) if [[ " $* " == *" --yes "* ]]; then echo "post 12110900abcd: sent"; else echo "plan for $1"; echo "utm (links of our sites): utm_campaign=in_a_title"; echo "utm (links of our sites): utm_medium=social, utm_campaign=shown_202612"; fi;;
 esac
 """
 FAKE_VERSIONS = """#!/usr/bin/env bash
@@ -207,12 +207,47 @@ class Posting(Base):
         self.assertIn("sent", text)
         sent = [l for l in self.logged().splitlines() if "--yes" in l]
         self.assertEqual(
-            sent, ["etsy-launch/social/v002 --to ig,fb --now --caption-file - --yes"]
+            sent,
+            [
+                "etsy-launch/social/v002 --to ig,fb --now --caption-file - --campaign shown_202612 --yes"
+            ],
         )
         self.assertEqual(self.logged().count("caption=Shop open"), 2)
         text, err = self.call("prod_post_send", plan_id=pid)
         self.assertTrue(err)
         self.assertIn("no such plan", text)
+
+    def test_utm_options_reach_the_plan_and_the_send(self):
+        text, err = self.call(
+            "prod_post_plan",
+            job="etsy-launch",
+            to="ig",
+            caption="Shop open https://bookchaowalit.com/a",
+            campaign="spring-sale",
+            utm_content="reel1",
+            now=True,
+        )
+        self.assertFalse(err)
+        pid = text.split("plan_id: ")[1].split()[0]
+        self.call("prod_post_send", plan_id=pid)
+        sent = [l for l in self.logged().splitlines() if "--yes" in l]
+        self.assertEqual(
+            sent,
+            [
+                "etsy-launch/social/v002 --to ig --campaign spring-sale --utm-content reel1 --now --caption-file - --yes"
+            ],
+        )
+        text, err = self.call(
+            "prod_post_plan", job="etsy-launch", caption="Hi", no_utm=True
+        )
+        self.assertFalse(err)
+        self.assertIn("--no-utm", self.logged())
+
+    def test_a_plan_sends_the_campaign_name_it_showed(self):
+        text, _ = self.call("prod_post_plan", job="etsy-launch", to="ig", now=True)
+        self.call("prod_post_send", plan_id=text.split("plan_id: ")[1].split()[0])
+        sent = [line for line in self.logged().splitlines() if "--yes" in line]
+        self.assertIn("--campaign shown_202612", sent[0])
 
     def test_old_plan_is_refused(self):
         text, _ = self.call("prod_post_plan", job="etsy-launch", at="2026-12-12 19:00")

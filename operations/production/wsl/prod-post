@@ -41,7 +41,16 @@ Options for a job:
                          minute); --now publishes at once
   --private              YouTube private, TikTok only me (Instagram/Facebook have none)
   --ai                   YouTube: altered or synthetic content; TikTok: AI-generated label
+  --campaign NAME        utm_campaign for the links of our sites (lower case a-z 0-9 _ -,
+                         max 100); default <job name>_<yyyymm> of the publish month
+  --utm-content NAME     optional utm_content (same rules)
+  --no-utm               leave the links of our sites as they are
   --yes                  send; without it nothing is sent
+
+Links to our sites (bookchaowalit.com and its subdomains, plus the domains listed one
+per line in ~/.config/prod/social/utm-domains.txt) get utm_source (the platform),
+utm_medium=social, utm_campaign and utm_content. A utm_ value already in the link is
+kept. The plan shows each platform's final text; what is sent is that text.
 
 Files: 9:16 for Reels, Shorts and TikTok (YouTube: videos up to 3 min, longer ones
 16:9); 4:5 for Instagram and Facebook images; 16:9 for Facebook video. Instagram and
@@ -1509,9 +1518,114 @@ def describe(t, title, private):
     return f"  {p:<9} {connected(p)[0]}: {os.path.basename(t['path'])} ({what} {t['fmt']}{extra})"
 
 
+# --- utm: which channel brought a visitor -------------------------------------------
+
+UTM_DOMAINS = ("bookchaowalit.com",)  # our sites; more: ~/.config/prod/social/utm-domains.txt
+UTM_WORD = re.compile(r"[a-z0-9_-]{1,100}")
+URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
+URL_SAFE = re.compile(r"[A-Za-z0-9\-._~:/?#@!$&*+,;=%()'\[\]]")
+DOMAIN_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+")
+
+
+def utm_word(value, what):
+    """A utm value: lower case a-z 0-9 _ -, 1 to 100 characters (else refused, not changed)."""
+    word = (value or "").strip().lower()
+    if not UTM_WORD.fullmatch(word):
+        raise Fail(f"{what}: use a-z 0-9 _ - only, 1 to 100 characters: {value}")
+    return word
+
+
+def utm_domains():
+    """Our sites: the default plus the domains listed in utm-domains.txt, one per line."""
+    out = list(UTM_DOMAINS)
+    try:
+        with open(os.path.join(CONF, "utm-domains.txt"), encoding="utf-8") as f:
+            lines = [line.split("#", 1)[0].strip().lower() for line in f]
+    except FileNotFoundError:
+        lines = []
+    for d in lines:
+        if not d:
+            continue
+        if not DOMAIN_RE.fullmatch(d):
+            raise Fail(f"utm-domains.txt: not a domain: {d}")
+        if d not in out:
+            out.append(d)
+    return tuple(out)
+
+
+def utm_campaign(job, when):
+    """<job name>_<yyyymm> of the publish month (Bangkok): project/social/v002 -> project_social_202612."""
+    name = re.sub(r"/v\d{3,}$", "", job).replace("/", "_").replace(".", "_")
+    tail = "_" + when.astimezone(BKK).strftime("%Y%m")
+    return name[: 100 - len(tail)] + tail
+
+
+def add_utm(link, params):
+    """The link with each utm_ key it lacks added to its query. Its own values, and its #fragment, stay."""
+    main, hashed, fragment = link.partition("#")
+    base, _q, query = main.partition("?")
+    have = {urllib.parse.unquote(kv.split("=", 1)[0]).lower() for kv in query.split("&") if kv}
+    add = [f"{k}={v}" for k, v in params if k not in have]
+    if not add:
+        return link
+    return base + "?" + "&".join(x for x in [query, *add] if x) + hashed + fragment
+
+
+def link_in(word, before=""):
+    """The address in a word that begins with one, "" when it is not sure where the address ends:
+    then it is left as written, since a visit that is not counted is better than a broken link.
+    before: the character in front of it; "(" or "[" makes sure that its closing one ends the address."""
+    core = word
+    while core and (
+        core[-1] in ".,;:!?\"'”’»"
+        or (core[-1] in ")]" and core.count(core[-1]) > core.count("(" if core[-1] == ")" else "["))
+    ):
+        core = core[:-1]
+    end = {"(": ")", "[": "]"}.get(before, "")
+    closed = end and word[len(core) :][:1] == end and word[len(core) :].count(end) == 1
+    if core != word and "?" in core and not closed:
+        return ""  # coupon=VIP! may be the value itself
+    for i, c in enumerate(core):
+        if URL_SAFE.fullmatch(c):
+            continue
+        # a Thai path begins after a / or -; Thai that runs on from a word may be the next sentence
+        if c.isascii() or unicodedata.category(c)[0] not in "LMN":
+            return ""
+        if URL_SAFE.fullmatch(core[i - 1]) and core[i - 1] not in "/-_=":
+            return ""
+    return core
+
+
+def tag_links(text, platform, campaign, content, domains):
+    """The text with utm_ values added to each link of our sites (http or https, the host
+    exactly or as a subdomain). Other text is left as it was. Returns (text, links changed)."""
+    params = [("utm_source", platform), ("utm_medium", "social"), ("utm_campaign", campaign)]
+    if content:
+        params.append(("utm_content", content))
+    out, pos, changed = [], 0, 0
+    for m in URL_RE.finditer(text):
+        core = link_in(m.group(0), text[max(m.start() - 1, 0) : m.start()])
+        end = m.start() + len(core)
+        try:
+            host = (urllib.parse.urlsplit(core).hostname or "").rstrip(".")
+        except ValueError:
+            continue
+        if not any(host == d or host.endswith("." + d) for d in domains):
+            continue  # evilbookchaowalit.com and bookchaowalit.com.evil.com are not ours
+        new = add_utm(core, params)
+        if new != core:
+            out += [text[pos : m.start()], new]
+            pos = end
+            changed += 1
+    out.append(text[pos:])
+    return "".join(out), changed
+
+
 def post(a):
     if not JOB_RE.match(a.job):
         die(f"job must look like project/social/v001 (or YYYY-MM-DD/name): {a.job}")
+    if a.no_utm and (a.campaign or a.utm_content):
+        die("--no-utm leaves the links alone: leave out --campaign and --utm-content")
     caption = a.caption or ""
     if a.caption_file:
         if a.caption_file == "-":
@@ -1522,6 +1636,22 @@ def post(a):
     caption = caption.replace("\r\n", "\n").strip()
     title = (a.title or caption.split("\n", 1)[0]).strip()
     kind, at = when(a)
+    utm = None  # None: the links are left as they are
+    if not a.no_utm:
+        utm = {
+            "campaign": utm_word(a.campaign, "--campaign")
+            if a.campaign
+            else utm_campaign(a.job, at),
+            "content": utm_word(a.utm_content, "--utm-content") if a.utm_content else "",
+            "domains": utm_domains(),
+        }
+
+    def final(platform, text):
+        """The text this platform posts: the plan shows it and the send sends it."""
+        if utm is None:
+            return text
+        return tag_links(text, platform, utm["campaign"], utm["content"], utm["domains"])[0]
+
     if a.carousel and a.file:
         die("--carousel names its sources; leave out --file")
     sources = carousel_files(a.job, a.carousel) if a.carousel else None
@@ -1550,13 +1680,12 @@ def post(a):
             if why:
                 problems.append(why)
                 continue
-            if a.posttext and t["kind"] != "story":
-                if p not in texts:
+            if t["kind"] != "story":
+                if a.posttext and p not in texts:
                     problems.append(f"{PLATFORMS[p][0]}: no {p} text in {text_job}")
                     continue
-                t["caption"] = texts[p][0]
-            if t["kind"] != "story":
-                problems += check(p, t.get("caption", caption), title, a.private)
+                t["caption"] = final(p, texts[p][0] if a.posttext else caption)
+                problems += check(p, t["caption"], title, a.private)
             elif a.private:
                 problems.append(
                     "Instagram: a story has no private mode; drop --private"
@@ -1573,12 +1702,11 @@ def post(a):
             problems.append(f"{PLATFORMS[p][0]}: {why}")
             continue
         t = {"platform": p, "fmt": fmt, "path": path, "video": video, "state": "queued"}
-        if a.posttext:
-            if p not in texts:
-                problems.append(f"{PLATFORMS[p][0]}: no {p} text in {text_job}")
-                continue
-            t["caption"] = texts[p][0]
-        problems += check(p, t.get("caption", caption), title, a.private)
+        if a.posttext and p not in texts:
+            problems.append(f"{PLATFORMS[p][0]}: no {p} text in {text_job}")
+            continue
+        t["caption"] = final(p, texts[p][0] if a.posttext else caption)
+        problems += check(p, t["caption"], title, a.private)
         plan.append(t)
     meta_paths = [x for t in plan if t["platform"] in ("instagram", "facebook")
                   for x in t.get("paths") or [t["path"]]]  # fmt: skip
@@ -1616,10 +1744,23 @@ def post(a):
             print(f"  {t['platform']}:")
             for line in t["caption"].split("\n"):
                 print(f"  | {line}")
+    elif any(t["caption"] != caption for t in plan if "caption" in t) or len(
+        {t["caption"] for t in plan if "caption" in t}
+    ) > 1:  # links of ours get a platform's own utm_source: show each platform's text
+        print("caption, each platform's text as it is sent:")
+        for t in plan:
+            if "caption" not in t:  # a story
+                continue
+            print(f"  {t['platform']}:")
+            for line in t["caption"].split("\n"):
+                print(f"  | {line}")
     else:
         print("caption:" if caption else "caption: (none)")
         for line in caption.split("\n") if caption else []:
             print(f"  | {line}")
+    if utm is not None:
+        content = f", utm_content={utm['content']}" if utm["content"] else ""
+        print(f"utm (links of our sites): utm_medium=social, utm_campaign={utm['campaign']}{content}")
     if problems:
         sys.stdout.flush()
         print("\nnot possible:", file=sys.stderr)
@@ -2129,6 +2270,9 @@ def main():
         g2.add_argument("--now", action="store_true")
         ap.add_argument("--private", action="store_true")
         ap.add_argument("--ai", action="store_true")
+        ap.add_argument("--campaign")
+        ap.add_argument("--utm-content")
+        ap.add_argument("--no-utm", action="store_true")
         ap.add_argument("--yes", action="store_true")
         post(ap.parse_args(argv))
     except Fail as e:
