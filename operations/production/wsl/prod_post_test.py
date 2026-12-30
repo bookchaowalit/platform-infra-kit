@@ -366,6 +366,26 @@ class UtmRulesTest(unittest.TestCase):
     ):
         return self.m.tag_links(text, platform, campaign, content, self.domains)
 
+    def test_an_address_that_may_go_on_or_has_an_encoded_utm_key_is_not_changed_wrongly(
+        self,
+    ):
+        for link in (
+            "https://bookchaowalit.com/shop/item(blue)",
+            "https://bookchaowalit.com/x?coupon=VIP!",
+        ):
+            self.assertEqual(
+                self.m.tag_links(link, "tiktok", "c", "", self.domains), (link, 0)
+            )
+        got = self.m.tag_links(
+            "https://bookchaowalit.com/?utm%5Fsource=mail",
+            "tiktok",
+            "c",
+            "",
+            self.domains,
+        )[0]
+        self.assertNotIn("utm_source=tiktok", got)
+        self.assertIn("utm_campaign=c", got)
+
     def test_our_hosts_and_their_subdomains_get_the_values(self):
         for link in (
             "https://bookchaowalit.com/a",

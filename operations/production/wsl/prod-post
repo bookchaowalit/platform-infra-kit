@@ -1563,7 +1563,7 @@ def add_utm(link, params):
     """The link with each utm_ key it lacks added to its query. Its own values, and its #fragment, stay."""
     main, hashed, fragment = link.partition("#")
     base, _q, query = main.partition("?")
-    have = {kv.split("=", 1)[0].lower() for kv in query.split("&") if kv}
+    have = {urllib.parse.unquote(kv.split("=", 1)[0]).lower() for kv in query.split("&") if kv}
     add = [f"{k}={v}" for k, v in params if k not in have]
     if not add:
         return link
@@ -1583,6 +1583,8 @@ def tag_links(text, platform, campaign, content, domains):
         after = text[end : end + 1]
         if after and unicodedata.category(after)[0] in "LMN":
             continue  # a letter, digit or Thai mark runs on from it: not sure where the link ends
+        if after == "(" or ("?" in core and m.group(0)[len(core) :].startswith("!")):
+            continue  # /item(blue) and coupon=VIP! may be part of the address: leave it as written
         try:
             host = (urllib.parse.urlsplit(core).hostname or "").rstrip(".")
         except ValueError:

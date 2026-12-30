@@ -3720,7 +3720,8 @@ prod post stats                                         # views and likes, last 
   `launch_social_202612`; `--campaign NAME` changes it) and `--utm-content NAME`
   when given. A utm value already in the link is kept, and other links are not
   touched. `--no-utm` leaves the links alone. The plan shows each platform's
-  final text with its links; the send sends exactly that text. The caption
+  final text with its links. The send makes the plan again: give `--campaign`
+  when it may be sent in another month than it was planned. The caption
   length is checked after the links grow. YouTube titles are not changed.
 - Seeing the result by source: in the analytics of the site (PostHog, Google
   Analytics or similar) group visits by `utm_source` and `utm_campaign`. The
