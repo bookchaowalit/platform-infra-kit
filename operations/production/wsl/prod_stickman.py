@@ -83,6 +83,15 @@ zoom     the second at which the camera jumps in on the face, for the joke
 sound    more effects on the shot: [{at: 1.2, play: cash}]. play: step thud whoosh pop ding keys sip bite
          boing cash sad tada clap rain wind thunder bark meow cluck moo trumpet horn bell, or a pushed file; level: dB. The moves have their own sounds: sounds: off
          on the story leaves those out
+pov      on a shot, with camera: pov: the picture is what me sees. Nobody sees me, only my hands; friend: (and
+         third:) stands in front and looks at the camera, talk: works as usual (what me says is heard)
+         pov: {hands: [{at: 0, hold: paper, words: {title: "ใบจอง", big: "เตียงคู่", sub: "3 คืน", lines: ["เช็กอิน 10 ธ.ค."],
+         color: "#2f6fd0"}}, {at: 2, do: give}, {at: 3.5, do: wai}], look: [ahead, ..], counter: true, shelf: garland}
+         hands: do: none hold give take drink point press wave open thumb wai; hold: paper ticket phone (these have
+         words) money cup burger bowl (of food) box gift key flower trophy; side: right left both. A thing stays in the hand until
+         give. look: ahead hands down up left right, or [{at: 1, to: down}]; come: the seconds it takes to walk up to
+         friend; counter: true or {color, goods: [..]}: a table between the two; shelf: goods or {goods, color}: a
+         stall full of things behind friend. goods: fruit bottle jar box bowl candle garland basket
 camera   side front close wide (who walks is always seen going past); with two: talk (what talk: has by
          itself: both, then each who speaks), close (always who speaks), the others show both
 crowd    on a shot: many others, crowd: 40 or {count: 40, as: street, ...}. as: street (they walk past, both
@@ -224,6 +233,7 @@ import prod_stickman_map as atlas
 import prod_stickman_master as masters
 import prod_stickman_moves as moves
 import prod_stickman_pet as pets
+import prod_stickman_pov as pov
 import prod_stickman_ride as rides
 import prod_stickman_series as library
 import prod_stickman_sounds as effects
@@ -245,7 +255,18 @@ WEATHER = ("none", "rain", "storm", "snow", "wind")
 OPEN = ("street", "market", "beach", "park", "road", "temple")  # where there is weather
 TIMES = ("night", "dusk", "day")
 SIGN = (1080, 660)  # the picture on a sign
-CAMERAS = ("side", "front", "close", "wide", "talk", "crowd", "above", "fly", "chart")
+CAMERAS = (
+    "side",
+    "front",
+    "close",
+    "wide",
+    "talk",
+    "crowd",
+    "above",
+    "fly",
+    "chart",
+    "pov",
+)
 HIGH = ("above", "fly")  # they see all of a city or a map
 CLOTHES = {"outfit", "top", "bottom", "shoes", "hair", "wear", "extra"}
 USUAL = {
@@ -301,7 +322,7 @@ KEYS = {
     "line": {"who", "text", "voice", "at", "seconds", "do", "mood", "hold", "fx", "color", "camera", "gaze", "hand"},
     "music": {"make", "bpm", "seed", "file", "level"},
     "shot": {"seconds", "do", "mood", "hold", "camera", "say", "voice", "lips", "at", "place", "fx", "sign", "zoom", "sound", "friend", "talk", "outfit", "crowd", "city", "map", "chart", "number", "ride", "traffic",
-             "third", "touch", "pet", "transition", "look", "gaze", "split", "headline", "tags", "who", "hand", "effect", "blur", "drawn"},
+             "third", "touch", "pet", "transition", "look", "gaze", "split", "headline", "tags", "who", "hand", "effect", "blur", "drawn", "pov"},
     "drawn": {"files", "hold", "at", "loop", "over"},
     "effect": {"kind", "at", "seconds", "x", "up", "back", "size", "color", "thing"},
     "map": {"stand", "areas", "rest", "show"},
@@ -1143,6 +1164,8 @@ def read_split(v, where, src, place):
         w = f"{where}.split {i + 1}"
         row = ps.table({"do": row} if isinstance(row, str) else row, w, KEYS["half"])
         who = one_of(row.get("who", ("me", "friend")[i]), f"{w}.who", talk.WHO)
+        if row.get("camera") == "pov":
+            fail(f"{w}.camera: pov is for a whole shot, not for a half")
         own = {k: x for k, x in row.items() if k not in ("who", "tag", "number")}
         own["place"] = {
             **base,
@@ -1209,7 +1232,8 @@ def read_shot(v, where, src, place):
         part = v.get("friend")
         part = ps.table({"do": part} if isinstance(part, str) else part, f"{where}.friend", KEYS["friend"])  # fmt: skip
         friend = read_part(part, "friend", lines, f"{where}.friend", seconds)
-        check_two(acts, friend, where, seconds)
+        if v.get("camera") != "pov" and "pov" not in v:
+            check_two(acts, friend, where, seconds)
     third = None
     if "third" in v or any(x["who"] == "third" for x in lines):
         part = v.get("third")
@@ -1248,7 +1272,23 @@ def read_shot(v, where, src, place):
         fail(f"{where}.pet: there is no room for it on a map")
     chart = read_chart(v["chart"], f"{where}.chart", seconds) if "chart" in v else None
     usual = "chart" if chart else "talk" if lines else "front"
-    camera = one_of(v.get("camera", usual), f"{where}.camera", CAMERAS)
+    camera = one_of(v.get("camera", "pov" if "pov" in v else usual), f"{where}.camera", CAMERAS)  # fmt: skip
+    mine = None
+    if camera == "pov":
+        mine = pov.read(v.get("pov"), v, where, seconds, fail)
+        if v.get("zoom") is not None and not friend and not third:
+            fail(f"{where}.zoom: there is nobody in front of the eyes")
+        if where_at["kind"] in ("city", "map"):
+            fail(f"{where}.camera: pov is not for a {where_at['kind']}")
+        if any(moves.travelled(x or [], seconds) for x in (friend, third)):
+            fail(f"{where}.friend: who is in front of the eyes stands: not walk or run")
+        if any(isinstance(x, dict) and x.get("who") == "me" and {"do", "hand", "hold"} & set(x) for x in v.get("talk") or ()):  # fmt: skip
+            fail(f"{where}.talk: nobody sees me in camera: pov: no do, hand or hold on what I say, pov: {{hands: ..}} says what my hands do")  # fmt: skip
+        for i, r in enumerate(mine["hands"]):
+            if r["words"] and (part := pov.draw(r["words"], r["hold"])):
+                fail(f"{where}.pov.hands {i + 1}.words.{part}: too long for the {r['hold']}: fewer words")  # fmt: skip
+    elif "pov" in v:
+        fail(f"{where}.pov: goes with camera: pov")
     if chart:
         if where_at["kind"] != "studio":
             fail(f"{where}.chart: it stands in place: {{kind: studio}}")
@@ -1341,6 +1381,7 @@ def read_shot(v, where, src, place):
         "lines": lines,
         "camera": camera,
         "cuts": talk.cuts(lines, camera) if friend else None,
+        "pov": mine,
         "at": at,
         "place": where_at,
         "say": line_captions(lines, seconds) if lines else read_say(v.get("say"), where, seconds),
@@ -1540,7 +1581,7 @@ def read_story(text, src):
         on = shots[n].get("tags", True)
         if not isinstance(on, bool):
             fail(f"shots.{n}.tags: true or false")
-        there = [w for w in talk.WHO if w == "me" or s[w]]
+        there = [w for w in talk.WHO if (not s.get("pov") if w == "me" else s[w])]
         tags = {w: names[s["who"] if w == "me" else w] for w in there}
         s["tags"] = {w: x for w, x in tags.items() if x} if on and not s.get("split") else {}  # fmt: skip
         for i, half in enumerate(s.get("split") or []):
@@ -1755,6 +1796,8 @@ def picture_of(spec, name):
             shot["zoom_on"] = (
                 talk.speaker_at(s["lines"], s["zoom"]) if on == "both" else on
             )
+            if s.get("pov") and shot["zoom_on"] == "me":
+                shot["zoom_on"] = "friend" if s["friend"] else "third"  # nobody sees me
         out["friend"] = s["looks"].get("friend", spec["friend"])
     if s.get("look"):
         # raise it when a drawn look changes
@@ -1776,6 +1819,8 @@ def picture_of(spec, name):
         if s.get("third_mouth"):
             shot["third"]["lips"] = s["third_mouth"]
         out["third"] = s["looks"].get("third", spec["third"])
+    if s.get("pov"):
+        shot["pov"] = s["pov"]
     if s["touch"]:
         shot["touch"] = s["touch"]
     if s["pets"]:
@@ -1918,6 +1963,13 @@ def blender(job, name):
         if job["shot"].get("sign"):
             job = {**job, "sign_picture": str(pathlib.Path(tmp, "sign.png"))}
             draw_sign(job["shot"]["sign"], job["sign_picture"])
+        if job["shot"].get("pov"):
+            job = {**job, "pov_pictures": {}}
+            for i, x in enumerate(job["shot"]["pov"]["hands"]):
+                if x["hold"] in pov.PRINTED:
+                    picture = str(pathlib.Path(tmp, f"pov{i}.png"))
+                    job["pov_pictures"][str(i)] = picture
+                    pov.draw(x["words"], x["hold"], picture)
         if job["shot"].get("tags"):
             job = {**job, "tag_pictures": {}}
             for who, x in job["shot"]["tags"].items():
@@ -2172,6 +2224,7 @@ def make_effects(spec, src, out):
             own = own + (charts.number_cues(s["number"]) if s["number"] else [])
             own = own + [c for c in bodies.cues(s["touch"]) if 0 <= c[0] < s["seconds"]]
             own = own + pets.cues(s["pets"], s["seconds"])
+            own = own + (pov.cues(s["pov"], s["seconds"]) if s.get("pov") else [])
             seen = spec["fps"] * cards.LONG >= 2  # else it is a cut
             if seen and cards.CHANGES[s.get("transition") or "none"][1]:
                 own = [(0.0, "whoosh", -9), *own]
