@@ -134,7 +134,7 @@ def pushed(src):
     if src.is_dir() and not any(f.suffix.lower() in p3.MODELS for f in src.iterdir()):
         home, job = pathlib.Path.home() / "art/renders", src.name.lower().replace("_", "-")  # as prod names a job  # fmt: skip
         runs = [f for n in {src.name, job} for f in (home / n / "model3d").glob("v[0-9][0-9][0-9]")]  # fmt: skip
-        runs.sort(key=lambda f: (f.stat().st_mtime, f.name))
+        runs.sort(key=lambda f: (max((g.stat().st_mtime for g in f.glob("*.glb")), default=0), f.name))  # fmt: skip
         if runs and list(runs[-1].glob("*.glb")):
             print(f"using the prod model3d models in {runs[-1]}", flush=True)
             return p3.models(runs[-1])

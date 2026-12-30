@@ -10,6 +10,7 @@ read twice is taken as it was read the last time.
                 the voices and takes.txt with what was good, what is missing and what to record again"""
 
 import difflib
+import math
 import pathlib
 import subprocess
 
@@ -98,12 +99,31 @@ def matched(lines, heard, most=5):
     best = {i: max(r for r, *_x, j in found if j == i) for *_y, i in found}
     found = [x for x in found if x[0] >= best[x[3]] - 0.07]
     out, used = {}, set()
-    for i in sorted(best, key=lambda i: -best[i]):
-        for r, a, b, _i in sorted((x for x in found if x[3] == i), key=lambda x: (-x[2], -x[0])):  # fmt: skip
-            if not used & set(range(a, b + 1)):
+    of = {i: sorted((x for x in found if x[3] == i), key=lambda x: (-x[2], -x[0])) for i in best}  # fmt: skip
+
+    def take(i, after=-1, before=math.inf):
+        for r, a, b, _i in of[i]:
+            if after < a and b < before and not used & set(range(a, b + 1)):
                 out[i] = (a, b, r)
-                used |= set(range(a, b + 1))
-                break
+                used.update(range(a, b + 1))
+                return True
+        return False
+
+    for i in sorted((i for i in best if want.count(want[i]) == 1), key=lambda i: -best[i]):  # fmt: skip
+        take(i)
+    # the same words more than once: where the lines before and after it were read, or else in the order of the story
+    again = [i for i in sorted(best) if want.count(want[i]) > 1]
+    alone = {i: x for i, x in out.items()}
+    for w in dict.fromkeys(want[i] for i in again):
+        own = [i for i in again if want[i] == w]
+        spans = [(max((alone[k][1] for k in alone if k < i), default=-1), min((alone[k][0] for k in alone if k > i), default=len(got))) for i in own]  # fmt: skip
+        if len(set(spans)) == len(own):
+            for i, (after, before) in zip(own, spans):
+                take(i, after, before)
+        left = [i for i in own if i not in out]
+        here = [i for i in left if take(i)]
+        for i, x in zip(here, sorted(out[i] for i in here)):
+            out[i] = x
     return out
 
 
@@ -127,13 +147,27 @@ def trouble(x, level, a, b):
 # ---------- cutting ----------
 
 
+def room(asked, long):
+    """The quiet left before and after a line; less when the story gives it no more seconds than it takes."""
+    if isinstance(asked, (int, float)) and 0 <= asked - long < 0.36:
+        k = max(0, asked - long - 0.01) / 0.35
+        return 0.15 * k, 0.2 * k
+    return 0.15, 0.2
+
+
 def cut(data, src, dest, lang="th"):
     """Cuts the voices that are missing into dest. Returns ({file: path}, takes.txt)."""
     import prod_lips as lips
 
     src, dest = pathlib.Path(src), pathlib.Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
-    need = [w for w in wanted(data) if not (src / w[0]).is_file()]
+    need = [w for w in wanted(data) if pathlib.Path(w[0]).name == w[0] and w[0][:1] != "." and not (src / w[0]).is_file()]  # fmt: skip
+    asked = {}
+    for _w, r in recordings.rows_of(
+        data
+    ):  # one voice can be in two shots: the shorter one counts
+        if isinstance(r.get("seconds"), (int, float)):
+            asked[r["voice"]] = min(r["seconds"], asked.get(r["voice"], math.inf))
     takes, parts, notes = [], [], []
     for f in files(src):
         try:
@@ -157,7 +191,8 @@ def cut(data, src, dest, lang="th"):
         a, b, r = found[i]
         f, x, level = takes[parts[a][0]]
         begin, end = parts[a][1], parts[b][2]
-        sound_of(f, max(0, begin - 0.15), end + 0.2, dest / name)
+        before, after = room(asked.get(name), end - begin)
+        sound_of(f, max(0, begin - before), end + after, dest / name)
         out[name] = dest / name
         bad = trouble(x, level, begin, end)
         if r < SURE:

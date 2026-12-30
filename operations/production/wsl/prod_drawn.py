@@ -333,6 +333,8 @@ def drawn(src, out):
             fail(f"SIZE: like 1080x1920: {raw}")
         size = tuple(int(x) // 2 * 2 for x in m.groups())
     hold, fps = int(env_num("HOLD", 2, 1, 24)), int(env_num("FPS", 24, 1, 60))
+    if out.resolve() == (src if src.is_dir() else src.parent).resolve():
+        fail("the drawings and what is made of them need two folders")
     files = [src] if src.is_file() else sorted((f for f in src.iterdir() if f.suffix.lower() in PICTURES and not f.name.startswith(".")),
                                                key=lambda f: [int(x) if x.isdigit() else x for x in re.split(r"(\d+)", f.name)])  # fmt: skip
     if not files:
@@ -341,10 +343,14 @@ def drawn(src, out):
     if not made:
         fail("no drawing could be used:\n" + "\n".join(left))
     out.mkdir(parents=True, exist_ok=True)
-    for old in files_of(out, name):
-        old.unlink()
-    for i, (_n, _f, im) in enumerate(made, 1):
-        im.save(out / f"{name}_{i:03d}.png")
+    if (out / "drawn.txt").is_file():  # only what this wrote before
+        for old in re.findall(rf"(?m)^({re.escape(name)}_\d{{3,}}\.png)  (?:from|as) ", (out / "drawn.txt").read_text(encoding="utf-8")):  # fmt: skip
+            (out / old).unlink(missing_ok=True)
+    # a drawing that is not there keeps its time: the one before stays, and before the first there is none
+    there, seen = {n: im for n, _f, im in made}, Image.new("RGBA", made[0][2].size)
+    for n in range(1, max(there) + 1):
+        seen = there.get(n, seen)
+        seen.save(out / f"{name}_{n:03d}.png")
     w, h = (x // 2 * 2 for x in made[0][2].size)
     rate = f"{fps}/{hold}"
     base = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-framerate", rate, "-i", str(out / f"{name}_%03d.png")]  # fmt: skip
@@ -361,9 +367,10 @@ def drawn(src, out):
     numbers = [n for n, _f, _im in made]
     gone = sorted(set(range(1, max(numbers) + 1)) - set(numbers))
     if gone:
-        left.append(f"not there: drawing {', '.join(map(str, gone))}: the one before stays longer when it is drawn and pushed too, or draw them")  # fmt: skip
-    rows = [f"{name}_{i:03d}.png  from {f.name}" + (f", sheet {n}" if n != i else "") for i, (n, f, _im) in enumerate(made, 1)]  # fmt: skip
-    rows += ["", f"{len(made)} drawings, {hold} pictures of the clip each, {fps} a second: {len(made) * hold / fps:.2f} s",
+        left.append(f"not there: drawing {', '.join(map(str, gone))}: the one before stays in its place")  # fmt: skip
+    source = {n: f"from {f.name}" for n, f, _im in made}
+    rows = [f"{name}_{n:03d}.png  {source.get(n, 'as the one before')}" for n in range(1, max(numbers) + 1)]  # fmt: skip
+    rows += ["", f"{len(made)} drawings, {hold} pictures of the clip each, {fps} a second: {max(numbers) * hold / fps:.2f} s",
              f"in stickman.yaml: push {name}_001.png ... to the project of the story, and in the shot  drawn: {{files: {name}, hold: {hold}}}"]  # fmt: skip
     (out / "drawn.txt").write_text("\n".join([*left, *([""] if left else []), *rows]) + "\n", encoding="utf-8")  # fmt: skip
     print("\n".join([*left, *rows[-2:]]), flush=True)
