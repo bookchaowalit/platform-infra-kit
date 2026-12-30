@@ -4,9 +4,11 @@ Text files, colours, box geometry and the dieline need only the standard library
 pictures need Pillow, numpy and OpenCV."""
 
 import pathlib
+import struct
 import sys
 import tempfile
 import unittest
+import zlib
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import prod_assets as pa  # noqa: E402
@@ -190,6 +192,28 @@ class ArtworkTest(unittest.TestCase):
             Image.fromarray(grey).save(f, transparency=30000)
             img, _ = pl.load(f, whole=True)
             self.assertEqual(img.getpixel((2, 2)), (0, 0, 0))
+            self.assertEqual(img.getpixel((15, 2)), (255, 255, 255))
+            Image.fromarray(np.full((9, 9), 200, "int32")).save(f.with_suffix(".tif"))
+            img, _ = pl.load(f.with_suffix(".tif"), whole=True)
+            self.assertEqual(img.getpixel((2, 2)), (200, 200, 200))
+
+    def test_sixteen_bit_colour_with_a_see_through_key(self):
+        def part(name, body):
+            crc = zlib.crc32(name + body)
+            return struct.pack(">I", len(body)) + name + body + struct.pack(">I", crc)
+
+        row = b"\0" + struct.pack(">6H", 60000, 0, 0, 0, 0, 60000)
+        png = b"\x89PNG\r\n\x1a\n" + part(
+            b"IHDR", struct.pack(">IIBBBBB", 2, 1, 16, 2, 0, 0, 0)
+        )
+        png += part(b"tRNS", struct.pack(">3H", 60000, 0, 0))
+        png += part(b"IDAT", zlib.compress(row)) + part(b"IEND", b"")
+        with tempfile.TemporaryDirectory() as tmp:
+            f = pathlib.Path(tmp) / "k.png"
+            f.write_bytes(png)
+            img, _ = pl.load(f, whole=True)
+            self.assertEqual(img.getpixel((0, 0)), (255, 255, 255))
+            self.assertEqual(img.getpixel((1, 0)), (0, 0, 234))
 
 
 if __name__ == "__main__":

@@ -576,20 +576,24 @@ def load(path, whole=False):
 
     img = ImageOps.exif_transpose(Image.open(path))
     if whole:
+        clear = img.info.get("transparency")
         if img.mode.startswith(
             "I"
-        ):  # 16-bit grey: Pillow would clip it, and mix up its see-through grey
+        ):  # deep grey: Pillow would clip it, and mix up its see-through grey
             import numpy as np
 
-            grey, clear = np.asarray(img).astype("int64"), img.info.get("transparency")
+            grey = np.asarray(img).astype("int64")
             seen = np.full(grey.shape, 255) if clear is None else (grey != clear) * 255
+            if img.mode != "I" or grey.max() > 255:  # 16 bits a pixel
+                grey = grey >> 8
             img = Image.merge(
                 "LA",
-                [
-                    Image.fromarray(a.clip(0, 255).astype("uint8"))
-                    for a in (grey // 257, seen)
-                ],
+                [Image.fromarray(a.clip(0, 255).astype("uint8")) for a in (grey, seen)],
             )
+        elif (
+            isinstance(clear, tuple) and max(clear) > 255
+        ):  # a 16-bit key over 8-bit pixels
+            img.info["transparency"] = tuple(c >> 8 for c in clear)
         img = img.convert("RGBA")
         sheet = Image.new("RGBA", img.size, "white")
         sheet.alpha_composite(img)
