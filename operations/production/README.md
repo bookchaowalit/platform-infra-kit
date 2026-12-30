@@ -1387,7 +1387,7 @@ shots:
   otherwise. `face: dots` on the story brings back the plain face of before. What each mood does is a row of numbers in
   `wsl/prod_stickman_feel.py`; the shapes are in `wsl/prod_stickman_face.py`. The mood is in the body too: who stands,
   talks or listens has the posture, the resting hands and the gestures of its mood (`wsl/prod_stickman_manner.py`).
-  `style:` changes the body of the whole story: `round` (as usual), `chibi` (a big head on a small body with small dark
+  `style:` changes the body of the whole story: `round` (as usual), `chibi` (a head a little larger than usual with a fringe, small dark
   eyes, thick brows, cheeks and ears, a bold even line, soft shading and a set in paler colours, `wsl/prod_stickman_chibi.py`), `line` (a plain black and white stick figure on
   white) or `block` (made of boxes, `wsl/prod_stickman_block.py`; a design of our own, not of any game).
 - What is laid out on the screen (`wsl/prod_stickman_words.py`):

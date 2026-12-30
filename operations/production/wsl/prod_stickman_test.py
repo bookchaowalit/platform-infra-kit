@@ -1736,7 +1736,7 @@ class ScreenTest(unittest.TestCase):
         shot = "shots: {a: {seconds: 1, do: wave, place: {kind: park}}, b: {seconds: 1, do: wave, place: {kind: studio}}}\n"
         chibi, usual = self.read("style: chibi\n" + shot), self.read(shot)
         p = sm.picture_of(chibi, "a")
-        self.assertEqual((p["look"], p["face"], p["soft"]), ("2.5d", ["simple", 1], 1))
+        self.assertEqual((p["look"], p["face"], p["soft"]), ("2.5d", ["simple", 2], 1))
         self.assertNotIn("soft", sm.picture_of(chibi, "b"))  # its colour was asked for
         for k in ("soft", "style", "tags"):
             self.assertNotIn(k, sm.picture_of(usual, "a"))
@@ -1745,6 +1745,23 @@ class ScreenTest(unittest.TestCase):
         self.assertNotIn("soft", sm.picture_of(full, "a"))
         self.assertNotIn("face", sm.picture_of(full, "a"))
         self.refused("backdrop: blue\n" + shot, "face: big\n" + shot)
+
+    def test_a_tag_under_a_number_card_has_a_key_of_its_own(self):
+        text = (
+            "headline: x\ncharacter: {tag: a}\nshots: {a: {seconds: 1, do: wave%s}}\n"
+        )
+        self.assertNotIn("under", sm.picture_of(self.read(text % ""), "a")["shot"])
+        shot = sm.picture_of(self.read(text % ", number: {to: 4, title: b}"), "a")[
+            "shot"
+        ]
+        self.assertEqual(1, shot["under"])
+
+    def test_a_big_head_has_hair_of_its_own_for_every_kind(self):
+        self.assertEqual(sm.picture_of(self.read("style: chibi\nshots: {a: {seconds: 1, do: wave}}\n"), "a")["style"], ["chibi", 2])  # fmt: skip
+        text = (sm.HERE / "prod_stickman_chibi.py").read_text(encoding="utf-8")
+        table = text[text.index("ENDS = {") : text.index("def along(")]
+        for kind in wardrobe.HAIR:
+            self.assertIn(f'"{kind}":', table)
 
     def test_two_halves_have_a_character_and_a_place_each(self):
         s = self.halves("{do: wave, number: 5}, {mood: sad, place: {kind: park}, number: {to: 7, card: false}}")  # fmt: skip

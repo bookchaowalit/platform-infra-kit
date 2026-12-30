@@ -62,7 +62,7 @@ def tube(low, high, m):
 
 
 class Clothes:
-    def __init__(self, look, head, eyes=None, shine=None):
+    def __init__(self, look, head, eyes=None, own=None):
         self.waist = empty("waist")  # turned with the back
         self.waist.rotation_mode = "QUATERNION"
         self.soles = {lr: empty(f"shoe_{lr}") for lr in "lr"}
@@ -82,11 +82,7 @@ class Clothes:
                 head,
                 {x["kind"] for x in look.get("wear", [])},
                 bool(eyes),
-                shine
-                if look["hair"]["kind"] not in ("curly", "spiky")
-                and not {x["kind"] for x in look.get("wear", [])}
-                & {"cap", "beanie", "helmet", "chef"}
-                else None,
+                own,
             )
         for x in look.get("wear", []):
             hat(x["kind"], linear(x["color"]), head, "hair" in look, eyes)
@@ -444,11 +440,14 @@ class Clothes:
 # ---------- on the head: x is where the face looks, the skull is a ball of 0.27 ----------
 
 
-def hair(kind, col, head, worn_too, high=False, shine=None):
-    """high: it leaves room for the brows of the cartoon face. shine: what draws the bright band on it."""
+def hair(kind, col, head, worn_too, high=False, own=None):
+    """high: it leaves room for the brows of the cartoon face. own: what makes the
+    hair on the skull of a body that has its own."""
     m = material("hair", col, 0.55)
     hat_on = bool(worn_too & {"cap", "beanie", "helmet", "chef"})
     out = []
+    if own:
+        out += own(kind, col, m, hat_on)
     if kind == "curly" and not hat_on:
         for i in range(90):  # evenly over the ball, but not on the face
             z = 1 - 2 * (i + 0.5) / 90
@@ -456,7 +455,7 @@ def hair(kind, col, head, worn_too, high=False, shine=None):
             x, y = r * math.cos(a), r * math.sin(a)
             if x < 0.62 * (z + (0.12 if high else 0.35)) - 0.05 or z > 0.86:
                 out.append(ball(0.062, m, (0.262 * x, 0.262 * y, 0.262 * z + 0.012)))
-    else:
+    elif not own:
         out.append(
             egg(
                 m,
@@ -467,7 +466,11 @@ def hair(kind, col, head, worn_too, high=False, shine=None):
         )
     if kind in ("long", "bob"):
         low = -0.2 if kind == "long" else -0.09
-        out.append(egg(m, (-0.1, 0, low), (0.19, 0.27, 0.3 if kind == "long" else 0.2)))
+        if own:  # behind the shoulders, not over the chest
+            size = (0.13, 0.25, 0.27) if kind == "long" else (0.17, 0.262, 0.2)
+            out.append(egg(m, (-0.15 if kind == "long" else -0.1, 0, low + 0.03), size))
+        else:
+            out.append(egg(m, (-0.1, 0, low), (0.19, 0.27, 0.3 if kind == "long" else 0.2)))  # fmt: skip
     if kind == "ponytail":
         tail = egg(m, (-0.36, 0, -0.04), (0.075, 0.085, 0.21))
         tail.rotation_euler.y = 0.35
@@ -497,7 +500,7 @@ def hair(kind, col, head, worn_too, high=False, shine=None):
             spike.rotation_quaternion = (d + V((0.25, 0, 0.25))).to_track_quat("Z", "Y")
             out.append(spike)
     if (
-        kind in ("short", "ponytail", "bob", "long") and not hat_on
+        kind in ("short", "ponytail", "bob", "long") and not hat_on and not own
     ):  # a fringe, parted at a side
         for y, wide, turn in ((0.075, 0.15, -0.42), (-0.12, 0.1, 0.62)):
             lock = egg(
@@ -505,8 +508,6 @@ def hair(kind, col, head, worn_too, high=False, shine=None):
             )
             lock.rotation_euler = (turn, 0.55, 0)
             out.append(lock)
-    if shine:
-        shine(col, head, out)
     for o in out:
         o.parent = head
 
@@ -525,8 +526,14 @@ def hat(kind, col, head, haired, eyes=None):
             dark = material("rim", (0.03, 0.03, 0.035), 0.5)
             shell = egg(m, (-0.075, 0, 0.085), (0.295, 0.302, 0.265))
             shell.rotation_euler.y = -0.12
-            peak = egg(dark, (0.165, 0, 0.2), (0.14, 0.19, 0.016))
-            peak.rotation_euler.y = 0.12
+            if (
+                eyes and eyes[1] < 0
+            ):  # over the simple face: of the shell itself, at its edge
+                peak = egg(m, (0.165, 0, 0.155), (0.15, 0.2, 0.018))
+                peak.rotation_euler.y = 0.16
+            else:
+                peak = egg(dark, (0.165, 0, 0.2), (0.14, 0.19, 0.016))
+                peak.rotation_euler.y = 0.12
             stripe = egg(
                 material("stripe", (0.9, 0.9, 0.9), 0.4),
                 (-0.075, 0, 0.09),
@@ -554,7 +561,8 @@ def hat(kind, col, head, haired, eyes=None):
                 ]
         elif kind == "mustache":
             for side in (1, -1):
-                tip = egg(m, (0.262, side * 0.042, -0.042), (0.018, 0.05, 0.017))
+                low = eyes[1] - 0.012 if eyes and eyes[1] < 0 else 0.0
+                tip = egg(m, (0.262 + 0.2 * low, side * 0.042, -0.042 + low), (0.018, 0.05, 0.017))  # fmt: skip
                 tip.rotation_euler.x = side * -0.3
                 out.append(tip)
         elif kind == "blush":
@@ -571,8 +579,12 @@ def hat(kind, col, head, haired, eyes=None):
                 out.append(egg(m, (0, 0, 0), (0.006, 0.042, 0.02)))
                 on_skull(out[-1], side * y, z, 0.004)
         elif kind == "sunglasses":
+            low = eyes[1] - 0.035 if eyes and eyes[1] < 0 else 0.0
             for side in (1, -1):
-                if eyes:  # around the eyes of the cartoon face
+                if eyes and eyes[1] < 0:  # the small eyes of the simple face are lower
+                    lens = egg(m, (0.262, side * 0.088, eyes[1] + 0.002), (0.03, 0.078, 0.062))  # fmt: skip
+                    lens.rotation_euler.z = side * 0.3
+                elif eyes:  # around the eyes of the cartoon face
                     lens = egg(m, (0.285, side * 0.1, 0.043), (0.03, 0.108, 0.098))
                     lens.rotation_euler.z = side * 0.34
                 else:
@@ -580,10 +592,12 @@ def hat(kind, col, head, haired, eyes=None):
                 out.append(lens)
                 arm = rod(0.01, m)
                 between(
-                    arm, V((0.255, side * 0.16, 0.045)), V((0.0, side * 0.278, 0.05))
+                    arm,
+                    V((0.255, side * 0.16, 0.045 + low)),
+                    V((0.0, side * 0.278, 0.05 + low)),
                 )
                 out.append(arm)
-            out.append(cube((0.275, 0, 0.05), (0.014, 0.05, 0.018), m, 0.004))
+            out.append(cube((0.275, 0, 0.05 + low), (0.014, 0.05, 0.018), m, 0.004))
         else:  # headphones
             out = []  # a band over the top, from ear to ear
             arc = [

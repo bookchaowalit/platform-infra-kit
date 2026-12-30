@@ -127,7 +127,7 @@ headline big words at the top, on a shot or on the story for all of them; none o
 *word*   in say, text and headline: a key word in another colour
 backdrop on the story: full, or soft: a set in paler colours than the characters (as usual with chibi, in
          2.5d and 2d; not the studio, a map or the city from above)
-style    the body, for the whole story: round (as usual), chibi (a big head on a small body, a simple face
+style    the body, for the whole story: round (as usual), chibi (a head a little large, a simple face
          with pink cheeks and ears, a bold line and soft shading; look: 2.5d unless you say otherwise), line (thin black lines and a white head, on
          white, look: 2d and face: dots unless you say otherwise; of clothes only hair and what is on
          the head) or block (made of boxes, like a figure in a block game; clothes are its colours)
@@ -1554,6 +1554,10 @@ def picture_of(spec, name):
         shot["half"] = 1  # raise it when a half is seen in another way
     if s.get("tags"):
         shot["tags"] = s["tags"]
+        if shot.get("lift") == 2:
+            shot["under"] = (
+                1  # raise it when a tag stands elsewhere under a number card
+            )
     out = {"shot": shot, "place": place, "character": s["looks"].get("character", spec["character"]), "fps": spec["fps"],
            "samples": spec["samples"], "size": render_size(spec), "full": spec["size"]}  # fmt: skip
     out["motion"] = 2  # raise it when the body moves in another way
@@ -1571,12 +1575,15 @@ def picture_of(spec, name):
         # raise it when a drawn look changes
         out |= {"look": s["look"], "drawing": 2 if s["look"] == "2d" else 1}
     if spec["style"] != "round":
-        out["style"] = [spec["style"], 1]  # raise it when that body changes
+        out["style"] = [
+            spec["style"],
+            2 if spec["style"] == "chibi" else 1,
+        ]  # raise it when that body changes
     if spec["backdrop"] == "soft" and s.get("look") and place["kind"] not in ("studio", "city", "map"):  # fmt: skip
         out["soft"] = 1  # raise it when the paler sets change
     if spec["face"] != "dots":  # they keep the key they had
         # raise it when that face changes
-        out["face"] = 1 if spec["face"] == "cartoon" else ["simple", 1]
+        out["face"] = 1 if spec["face"] == "cartoon" else ["simple", 2]
         if s["lines"]:  # the eyes go to who speaks
             shot["said"] = {w: [[x["at"], x["end"]] for x in s["lines"] if x["who"] == w] for w in talk.WHO}  # fmt: skip
     if s["third"]:
