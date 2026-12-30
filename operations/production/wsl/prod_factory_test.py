@@ -920,6 +920,22 @@ class ShopBrandTest(unittest.TestCase):
         for name in ("cull.txt", "contactsheet.pdf", "optimize.txt"):
             self.assertIn(name, made)
 
+    def test_contactsheet_is_headed_with_the_project(self):
+        for said, headed in ((None, self.src.name), ("Bangkok", "Bangkok")):
+            for f in self.out.iterdir():
+                if f.is_file():
+                    f.unlink()
+            tools, seen = FakeTools(), []
+
+            def run(tool, src, out, env, tools=tools, seen=seen):
+                if tool == "contactsheet":
+                    seen.append(env.get("TITLE"))
+                return tools(tool, src, out, env)
+
+            job = {"FACTORY": "photoshoot"} | ({"TITLE": said} if said else {})
+            self.go(job, tools=run, shape="")
+            self.assertEqual(seen, [headed])
+
     def test_restaurant_menu_only_with_a_menu(self):
         tools = FakeTools()
         self.go({"FACTORY": "restaurant", "TITLE": "x"}, tools=tools, shape="")

@@ -868,7 +868,10 @@ def contactsheet(src, out):
             x = round(m + c * (cw + mm(3, 200)))
             y = round(m + mm(12, 200) + r * (ch + mm(3, 200)))
             ph = round(ch - mm(6, 200))
-            pic = fit_into(open_rgba(f).convert("RGB"), round(cw), ph, cover=False)
+            art = open_rgba(f)  # a cut-out lies on the page's white, not on black
+            flat = Image.new("RGB", art.size, (255, 255, 255))
+            flat.paste(art, mask=art.getchannel("A"))
+            pic = fit_into(flat, round(cw), ph, cover=False)
             im.paste(
                 pic, (x + (round(cw) - pic.width) // 2, y + (ph - pic.height) // 2)
             )

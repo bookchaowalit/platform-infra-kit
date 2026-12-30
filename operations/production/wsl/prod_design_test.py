@@ -128,6 +128,25 @@ class PictureTest(unittest.TestCase):
         inside = np.abs(tile[:, 1:] - tile[:, :-1]).mean()  # a typical step inside
         self.assertLess(across, inside * 3)
 
+    def test_contactsheet_puts_a_cutout_on_white(self):
+        import os
+        import tempfile
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            src, out = pathlib.Path(tmp, "boat"), pathlib.Path(tmp, "out")
+            src.mkdir()
+            out.mkdir()
+            Image.new("RGBA", (300, 200), (0, 0, 0, 0)).save(src / "a.png")
+            with (
+                mock.patch.object(pa, "Type") as words,
+                mock.patch.dict(os.environ, {"TITLE": ""}),
+            ):
+                pa.contactsheet(src, out)
+            self.assertIn("boat", words().block.call_args_list[0].args[3])
+            with Image.open(out / "contactsheet_01.jpg") as page:
+                self.assertEqual(page.convert("L").getextrema(), (255, 255))
+
     def test_scratches_found_edges_kept(self):
         import cv2
 
