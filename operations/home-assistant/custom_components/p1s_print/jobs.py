@@ -133,7 +133,7 @@ def check(plate: dict, slot: int, state: dict) -> None:
     if not tray or tray.get("empty") is not False:
         raise JobError(f"ช่อง {slot} ไม่มีเส้น")
     want, have = plate["filaments"][0]["type"], tray.get("type")
-    if not want or want != have:
+    if not want or want != have or have == "Support":
         raise JobError(f"ชนิดเส้นไม่ตรง ไฟล์ใช้ {want} แต่ช่อง {slot} เป็น {have}")
     try:
         same = float(plate["nozzle"]) == float(state.get("nozzle"))

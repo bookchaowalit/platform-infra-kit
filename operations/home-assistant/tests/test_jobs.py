@@ -99,6 +99,9 @@ class Jobs(unittest.TestCase):
             tray = Fake(idx=idx, name=name, type="PLA", color="", empty=False)
             model = Fake(ams=Fake(data={0: Fake(tray=[tray])}))
             self.assertEqual(jobs.trays(model)[1]["type"], "Support")
+            # Not even for a plate that itself declares "Support".
+            plate = self.plate(filaments=PETG.replace("PETG", "Support"))
+            self.refused(plate=plate, trays=jobs.trays(model))
 
     def test_mapping(self):
         self.assertEqual(jobs.mapping(self.plate(), 1), "0")
