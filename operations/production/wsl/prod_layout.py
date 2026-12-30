@@ -26,7 +26,7 @@ Settings (prod layout <project> KEY=VALUE):
                    (picture and a colour panel for the text) or frame
                    (picture inset on a light background, text below)
   WHOLE=0          frame: 1 shows the whole picture, nothing cut off (artwork for sale;
-                   see-through parts come out white; not with CAROUSEL)
+                   see-through parts come out white). Other styles and a carousel stay as they are
   TEXT_POS=auto    overlay: where the text goes, auto (the calmer side),
                    top or bottom (left or right on wide sizes)
   ALIGN=auto       left or center (auto: left on wide sizes, else center)
@@ -570,20 +570,20 @@ def tones(accent, dominant):
 # ---------- pictures ----------
 
 
-def load(path):
+def load(path, whole=False):
+    """The picture and whether it is a cut-out. whole: artwork as it is, white paper under see-through parts."""
     from PIL import Image, ImageOps
 
     img = ImageOps.exif_transpose(Image.open(path))
+    if whole:
+        img = img.convert("RGBA")
+        sheet = Image.new("RGBA", img.size, "white")
+        sheet.alpha_composite(img)
+        return sheet.convert("RGB"), False
     if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
         img = img.convert("RGBA")
         alpha = img.getchannel("A")
         hist = alpha.histogram()
-        if (
-            os.environ.get("WHOLE", "0") == "1"
-        ):  # artwork on sale: its paper is white, no edge is trimmed
-            sheet = Image.new("RGBA", img.size, "white")
-            sheet.alpha_composite(img)
-            return sheet.convert("RGB"), False
         if sum(hist[:128]) > 0.05 * img.width * img.height:
             bbox = alpha.point(lambda a: 255 if a > 16 else 0).getbbox()
             return img.crop(bbox) if bbox else img, True
@@ -1074,7 +1074,7 @@ def design(page, ctx, size, pageno, pages):
             if cutout:
                 enlarged = 1 / place_cutout(canvas, img, pic_box)
             elif img is not None:
-                whole = os.environ.get("WHOLE", "0") == "1"
+                whole = page.get("whole")
                 if whole:
                     clear = avoid(
                         pic_box, lg[1] if lg else None, gap
@@ -1255,10 +1255,6 @@ def layout(src, out):
         key=natural,
     )
     pages, carousel = read_pages(src, pictures)
-    if os.environ.get("WHOLE", "0") == "1" and (
-        carousel or os.environ.get("STYLE") != "frame"
-    ):
-        fail("WHOLE=1 is for single pictures with STYLE=frame, not for a carousel")
     if len(pages) > MAX_PAGES:
         fail(
             f"{len(pages)} pages: at most {MAX_PAGES} (use ONLY= or split the project)"
@@ -1294,7 +1290,12 @@ def layout(src, out):
     }
     for p in pages:
         if p.get("image"):
-            img, cut = load(p["image"])
+            p["whole"] = (
+                os.environ.get("WHOLE", "0") == "1"
+                and (p.get("style") or ctx["style"]) == "frame"
+                and not carousel
+            )
+            img, cut = load(p["image"], p["whole"])
             p["imgdata"] = (img, cut)
             p["palette"] = palette(img)
             p["focus"] = focus_point(img) if not cut else ((0.5, 0.5), None)

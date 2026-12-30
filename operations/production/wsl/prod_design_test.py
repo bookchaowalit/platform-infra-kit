@@ -5,6 +5,7 @@ pictures need Pillow, numpy and OpenCV."""
 
 import pathlib
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
@@ -167,6 +168,19 @@ class WholePictureTest(unittest.TestCase):
         self.assertEqual(
             pl.whole_box((100, 50, 900, 650), (400, 100)), (100, 250, 900, 450)
         )  # wide: full width
+
+
+@unittest.skipUnless(HAVE, "Pillow, numpy or OpenCV is not installed")
+class ArtworkTest(unittest.TestCase):
+    def test_white_paper_under_a_see_through_artwork(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = pathlib.Path(tmp) / "a.png"
+            Image.new("RGB", (40, 60)).save(f, transparency=(0, 0, 0))
+            img, cut = pl.load(f, whole=True)
+            self.assertEqual(
+                (img.size, img.getpixel((5, 5)), cut),
+                ((40, 60), (255, 255, 255), False),
+            )
 
 
 if __name__ == "__main__":
