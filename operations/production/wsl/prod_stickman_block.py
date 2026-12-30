@@ -120,9 +120,9 @@ class Block:
             long, wide = (0.42, 0.5) if kind == "dress" else (0.15, 0.43) if over else (0.28, 0.42)  # fmt: skip
             self.skirt(m, long, wide, 0.012)
         for one in worn.get("extra", []):
-            self.extra(one["kind"], linear(one["color"]), x + (0.012 if kind in ("suit", "coat", "hoodie") else 0))  # fmt: skip
+            self.wear_on(one["kind"], linear(one["color"]), x + (0.012 if kind in ("suit", "coat", "hoodie") else 0))  # fmt: skip
 
-    def extra(self, kind, col, x):
+    def wear_on(self, kind, col, x):
         m = material(kind, col, 0.6)
         if kind == "tie":
             self.on(cube((x + 0.004, 0, 0.49), (0.02, 0.05, 0.045), m, 0.005), cube((x, 0, 0.33), (0.014, 0.06, 0.29), m, 0.004))  # fmt: skip
