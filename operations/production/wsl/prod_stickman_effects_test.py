@@ -166,6 +166,10 @@ class Moves(unittest.TestCase):
         acts = story("do: [{move: cheer, hand: open}, {at: 1, move: talk, hold: phone}]")["shots"]["s1"]["do"]  # fmt: skip
         self.assertEqual(moves.pose(acts, 1.0)["fingers"][1], poses.fingers("mitten"))
 
+    def test_poses_as_close_as_they_may_be(self):
+        s = story("do: nod_twice", "moves: {nod_twice: {keys: [{at: 0}, {at: 0.27, nod: 0.2}, {at: 0.30, nod: 0.4}]}}")  # fmt: skip
+        self.assertEqual(len(s["shots"]["s1"]["do"]), 1)
+
     def test_changes_close_together_do_not_snap(self):
         acts = story("do: [{move: stand}, {move: wave, at: 1}, {move: point, at: 1.49}]")["shots"]["s1"]["do"]  # fmt: skip
         hips = [moves.pose(acts, i / 120)["hip"] for i in range(360)]
@@ -288,15 +292,17 @@ class Master(unittest.TestCase):
 
     def test_the_lines_of_a_caption(self):
         spec = {
-            "shots": {"a": {"say": [{"at": 0, "to": 1, "text": "First line|Second"}]}}
+            "shots": {
+                "a": {"say": [{"at": 0, "to": 1, "text": "First line|Second\nThird"}]}
+            }
         }
-        self.assertIn("\nFirst line\nSecond\n", masters.srt(spec, {"a": 0}, str))
+        self.assertIn("\nFirst line\nSecond\nThird\n", masters.srt(spec, {"a": 0}, str))
 
     def test_japanese_is_cut_between_its_letters(self):
         import prod_layout as pl
 
-        said = list(pl.japanese(["ありがとう。", "OK"]))
-        self.assertEqual(said, ["あ", "り", "が", "と", "う。", "OK"])
+        said = list(pl.japanese(["ありがとう。「ま", "OK"]))
+        self.assertEqual(said, ["あ", "り", "が", "と", "う。", "「ま", "OK"])
 
     def test_who_is_in_it(self):
         spec = {"size": [1080, 1920], "fps": 30, "language": "th"}

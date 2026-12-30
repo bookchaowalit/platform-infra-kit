@@ -1764,7 +1764,10 @@ def picture_of(spec, name):
             **s["map"],
             "borders": ps.key(atlas.FILE.read_text(encoding="utf-8")),
         }
-    if re.search("[\u3040-\u30ff\u3400-\u9fff]", json.dumps(out, ensure_ascii=False)):
+    if re.search(
+        "[^\u0000-\u024f\u0e00-\u0e7f\u2000-\u20bf]",
+        json.dumps(out, ensure_ascii=False),
+    ):
         out["letters"] = 2  # once these were empty boxes
     if '"kind": "coat"' in json.dumps(out):
         out["coat"] = 2  # raise it when that coat changes

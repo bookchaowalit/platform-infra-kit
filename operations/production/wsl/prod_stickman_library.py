@@ -123,7 +123,7 @@ def check(move, wrong):
         if more := sorted(set(map(str, k)) - {"at", *POINTS, *NUMBERS}):
             wrong(f"{w}: not known: {', '.join(more)} (known: at, {', '.join([*POINTS, *NUMBERS])})")  # fmt: skip
         row = {"at": number(k["at"], 0, 20, f"{w}.at")}
-        if (not i and row["at"]) or (i and row["at"] < out[-1]["at"] + 0.03):
+        if (not i and row["at"]) or (i and row["at"] < out[-1]["at"] + 0.03 - 1e-6):
             wrong(f"{w}.at: the first is at 0, each next one at least 0.03 s later")
         for n in POINTS:
             if n in k:

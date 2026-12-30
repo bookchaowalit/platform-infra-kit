@@ -1509,7 +1509,7 @@ shots:
   it in, push it and run again. Voices `a1.en.wav` beside `a1.wav`, all or none; with none, only the words change and the
   pictures are taken from the version before, unless a text is part of a picture. Japanese letters on
   cards and signs come from Noto. The code is `wsl/prod_stickman_into.py`.
-- `MASTER=1` adds `master/` (ProRes 422 HQ with and without captions, `voice.wav`, `music.wav`, `effects.wav` as they are before the clip is made as loud as `LUFS`, a 5.1 mix at -23 LUFS,
+- `MASTER=1` adds `master/` (ProRes 422 HQ with and without captions, `voice.wav`, `music.wav`, `effects.wav` as they are before the clip is made as loud as `LUFS` and its tops are held down (mix them in 32 bit, they can be over full together), a 5.1 mix at -23 LUFS,
   `.srt`) and `<project>_press.zip` (a picture of each shot, `press.txt` with what only the owner knows left open). There is no HDR
   and no cinema package: the pictures are made in ordinary colours, and a cinema's lab makes its own from the ProRes. The code
   is `wsl/prod_stickman_master.py`; tests of all of these: `prod_stickman_effects_test.py`.

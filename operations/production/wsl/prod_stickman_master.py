@@ -46,7 +46,10 @@ def srt(spec, begin, plain):
     out = []
     for n, s in spec["shots"].items():
         for c in s["say"]:
-            rows = (" ".join(x.split()) for x in plain(c["text"]).split("|"))
+            rows = (
+                " ".join(x.split())
+                for x in plain(c["text"]).replace("|", "\n").split("\n")
+            )
             text = "\n".join(x for x in rows if x)
             out.append(f"{len(out) + 1}\n{srt_time(begin[n] + c['at'])} --> {srt_time(begin[n] + c['to'])}\n{text}\n")  # fmt: skip
     return "\n".join(out)
