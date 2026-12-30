@@ -1,0 +1,12 @@
+{
+  "domain": "p1s_print",
+  "name": "P1S print desk",
+  "after_dependencies": ["bambu_lab"],
+  "codeowners": ["@bookchaowalit"],
+  "config_flow": false,
+  "dependencies": ["http", "frontend"],
+  "documentation": "https://github.com/bookchaowalit/platform-infra-kit/tree/main/operations/home-assistant",
+  "iot_class": "local_push",
+  "requirements": [],
+  "version": "1.0.0"
+}
