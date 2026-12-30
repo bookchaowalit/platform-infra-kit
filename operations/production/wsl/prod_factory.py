@@ -855,9 +855,8 @@ class RecipeError(ValueError):
 def runnable_tools():
     """The tools prod_ai.py runs (a factory step calls prod_ai.py <tool>)."""
     text = pathlib.Path(__file__).with_name("prod_ai.py").read_text(encoding="utf-8")
-    return set(re.findall(r'^    "([a-z0-9-]+)": lambda', text, re.MULTILINE)) - {
-        "factory"
-    }
+    table = text.split("\nTOOLS = {\n", 1)[1].split("\n}\n", 1)[0]
+    return set(re.findall(r'^    "([a-z0-9-]+)":', table, re.MULTILINE)) - {"factory"}
 
 
 def paid_tools():
