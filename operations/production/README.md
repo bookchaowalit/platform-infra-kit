@@ -1231,7 +1231,7 @@ Free, on the CPU. Each writes an MP4 on a background, a transparent ProRes 4444 
 
 #### A story played by a stickman (`prod ai stickman`)
 
-`prod ai stickman <project> [PREVIEW=1|ANIMATIC=1|SHEET=1] [SAMPLES=40] [QUALITY=0.67] [LUFS=-14] [FORCE=1]` makes a finished
+`prod ai stickman <project> [COLORS=1|PREVIEW=1|ANIMATIC=1|SHEET=1] [SAMPLES=40] [QUALITY=0.67] [LUFS=-14] [FORCE=1]` makes a finished
 clip from one text file, so a new episode needs words and moves, not new code:
 
 ```yaml
@@ -1479,6 +1479,10 @@ shots:
   uses the names: `who: fah`, `outfit: gym`, `place: ton_room` or `place: {is: ton_room, time: night}`. What the story
   says itself goes first. `episode: {number: 3, title: .., happened: ..}` is kept after the full clip, for
   `prod series show kan`. The job has a copy of the series file (`series.yaml`). `SHEET=1` draws it all: `sheet.jpg`.
+- `COLORS=1` shows how the story feels before anything is rendered or recorded: `colors.jpg` (the colours of each shot
+  along the clip, the moods of each person on the same line, a picture of each shot), `places.jpg` (every place in the
+  light the story uses, framed, and in the other times of day; a studio, a city or a map only as in its shot) and `colors.txt` (colour codes, and where colour and
+  mood do not go together: it only compares numbers, a person has to look).
 - `ANIMATIC=1` is the whole clip as a draft (`<project>_animatic.mp4`): a small picture every half second (`STEP=0.5`)
   with the real voices, captions, sounds and music, and each shot's name and seconds at the foot; `timing.txt` has them
   in a list. 20 s of clip took 37 s, the full one 8 minutes. The music it makes is used by the full clip.

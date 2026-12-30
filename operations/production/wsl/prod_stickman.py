@@ -154,6 +154,11 @@ Every run looks whether the story holds together (continuity.txt): clothes, hair
 shot to shot, the time of day, words that differ from the voice, captions too fast to read, heads cut off or
 over each other, captions over a face, and who looks different from the series. It never stops a job.
 
+COLORS=1 shows how the whole story feels before it is rendered, in a minute or two and without the voices:
+colors.jpg (the colours of each shot along the clip, the moods of each person, a picture of each shot),
+places.jpg (every place in the light the story uses, and in the other times of day) and colors.txt (the
+colour codes, and where colour and mood do not go together).
+
 SHEET=1 with a series draws who and what is in it (sheet.jpg): each person in four moods and all named
 clothes, and every place.
 
@@ -2119,6 +2124,12 @@ def pick_frames(video, dest, spec):
               "-frames:v", 1, dest)  # fmt: skip
 
 
+def card_picture(spec, kind, src):
+    """The intro or the outro when all of it is there."""
+    parts = cards.parts_of(spec[kind], spec["size"], src)
+    return cards.frame(cards.ground(spec["size"], spec[kind]["color"]), parts, spec[kind]["seconds"] * 0.8, spec["size"])  # fmt: skip
+
+
 def preview(spec, src, out):
     """preview.jpg; returns where the heads are in its pictures."""
     seen = {}
@@ -2128,8 +2139,7 @@ def preview(spec, src, out):
 
         def look(kind):
             w, h = render_size(small)
-            parts = cards.parts_of(spec[kind], spec["size"], src)
-            im = cards.frame(cards.ground(spec["size"], spec[kind]["color"]), parts, spec[kind]["seconds"] * 0.8, spec["size"])  # fmt: skip
+            im = card_picture(spec, kind, src)
             im.resize((w, h)).convert("RGBA").save(pathlib.Path(tmp, f"{count:03d}.png"))  # fmt: skip
 
         if spec["intro"]:
@@ -2282,9 +2292,9 @@ def stickman(src, out):
     text = given[0].read_text(encoding="utf-8-sig")
     data = ps.table(ps.load_yaml(text, "stickman.yaml"), "stickman.yaml", KEYS["top"])
     out.mkdir(parents=True, exist_ok=True)
-    looking, draft, sheet = (os.environ.get(k, "0") == "1" for k in ("PREVIEW", "ANIMATIC", "SHEET"))  # fmt: skip
-    if looking + draft + sheet > 1:
-        fail("one of PREVIEW=1, ANIMATIC=1 and SHEET=1 at a time")
+    looking, draft, colors, sheet = (os.environ.get(k, "0") == "1" for k in ("PREVIEW", "ANIMATIC", "COLORS", "SHEET"))  # fmt: skip
+    if looking + draft + colors + sheet > 1:
+        fail("one of PREVIEW=1, ANIMATIC=1, COLORS=1 and SHEET=1 at a time")
     if sheet:
         import prod_stickman_sheet
 
@@ -2298,8 +2308,8 @@ def stickman(src, out):
         (out / "record.txt").write_text(recordings.to_read(data, src), encoding="utf-8")
     if gone:
         names = ", ".join(dict.fromkeys(r["voice"] for _w, r in gone))
-        if not (looking or draft):
-            fail(f"not in the project: {names}: record.txt says what to read into each; push them, or look at it first with PREVIEW=1 or ANIMATIC=1")  # fmt: skip
+        if not (looking or draft or colors):
+            fail(f"not in the project: {names}: record.txt says what to read into each; push them, or look at it first with COLORS=1, PREVIEW=1 or ANIMATIC=1")  # fmt: skip
         print(f"still to be recorded (record.txt): {names}", flush=True)
         data = recordings.without(data, src)
     with tempfile.TemporaryDirectory() as tmp:
@@ -2307,11 +2317,12 @@ def stickman(src, out):
             try:
                 src = recordings.tidy(data, src, tmp, out / "voices")
             except ValueError as e:
-                fail(str(e))
-        tell(data, series, text, src, out, project, looking, draft)
+                if not colors:  # nothing is heard in those: as it was recorded will do
+                    fail(str(e))
+        tell(data, series, text, src, out, project, looking, draft, colors)
 
 
-def tell(data, series, text, src, out, project, looking, draft):
+def tell(data, series, text, src, out, project, looking, draft, colors=False):
     from prod_ai import env_lufs
 
     spec = read_story(data, src)
@@ -2331,6 +2342,12 @@ def tell(data, series, text, src, out, project, looking, draft):
     for kind in card_begins(spec):
         if wrong := cards.misfit(spec[kind], spec["size"], src):
             fail(f"{kind}.{wrong}: it does not fit: fewer or shorter words")
+    if colors:  # nothing is heard in it
+        import prod_stickman_colors
+
+        prod_stickman_colors.make(spec, data, series, src, out, project)
+        print("look at colors.jpg and places.jpg, then run it again without COLORS=1")
+        return
     hear(spec, src, out)
     if looking:
         check(spec, data, series, src, out, project, preview(spec, src, out))
