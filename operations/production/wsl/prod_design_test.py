@@ -161,8 +161,12 @@ class PictureTest(unittest.TestCase):
 
 class WholePictureTest(unittest.TestCase):
     def test_the_whole_picture_sits_in_the_middle(self):
-        self.assertEqual(pl.whole_box((100, 50, 900, 650), (300, 400)), (275, 50, 725, 650))  # tall: full height
-        self.assertEqual(pl.whole_box((100, 50, 900, 650), (400, 100)), (100, 250, 900, 450))  # wide: full width
+        self.assertEqual(
+            pl.whole_box((100, 50, 900, 650), (300, 400)), (275, 50, 725, 650)
+        )  # tall: full height
+        self.assertEqual(
+            pl.whole_box((100, 50, 900, 650), (400, 100)), (100, 250, 900, 450)
+        )  # wide: full width
 
 
 if __name__ == "__main__":

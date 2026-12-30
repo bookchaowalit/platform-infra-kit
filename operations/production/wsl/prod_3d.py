@@ -380,8 +380,8 @@ def product3d(src, out):
     """Product shots of each model on a seamless backdrop (a floor curving up into a wall).
     BG=#hex the backdrop (default: a light tint of the brand colour); LIGHT=studio (as light3d);
     ASPECT=4:5,9:16 the shapes; SAMPLES=64; TURN=1 also a 5 s turntable (TURN=0: none).
-    COLOUR=true keeps brand colours as they are in the model (COLOUR=soft: gentler highlights, strong
-    reds go pink); the backdrop then comes out almost white.
+    COLOUR=true keeps close to the model's own colours where a side faces the camera; light and
+    shadow still change them (COLOUR=soft, the default: gentler highlights, strong reds go pink).
     Views: front, three-quarter, side, top and close.
     Output: <name>_<aspect>_<view>.png, <name>_studio_turntable.mp4 and product3d.jpg."""
     out = pathlib.Path(out)

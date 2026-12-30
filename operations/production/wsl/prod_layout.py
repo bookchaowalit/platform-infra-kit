@@ -1069,7 +1069,8 @@ def design(page, ctx, size, pageno, pages):
             elif img is not None:
                 whole = os.environ.get("WHOLE", "0") == "1"
                 if whole:
-                    pic_box = whole_box(pic_box, img.size)
+                    clear = avoid(pic_box, lg[1] if lg else None, gap)  # the logo goes over nothing
+                    pic_box = whole_box(tuple(round(v) for v in clear), img.size)
                 pw, ph = pic_box[2] - pic_box[0], pic_box[3] - pic_box[1]
                 if whole:
                     pic, enlarged = img.resize((pw, ph), Image.LANCZOS), pw / img.width
