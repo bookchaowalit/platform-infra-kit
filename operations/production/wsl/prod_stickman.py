@@ -57,7 +57,17 @@ extra    tie bowtie backpack apron belt badge stethoscope: one or a list
 pitch    how much higher (or lower: -) the voice of character or friend is made, in semitones: with
          friend: {pitch: 5} one person can speak both
 do       stand walk run wave cheer shock sit point think talk listen type drink eat give take sleep fall laugh
-         cry dance (type brings a desk with a laptop, sleep a bed)
+         cry dance (type brings a desk with a laptop, sleep a bed), and: wai bow clap jump shrug facepalm
+         salute crossed hips kneel yawn show punch kick squat agree refuse look
+moves    moves of your own, on the story or in a series (then every episode has them), as key poses:
+         moves: {fan: {keys: [{at: 0}, {at: 0.3, right: [0.34, -0.14, 1.42]}, {at: 0.5}], again: 0}}, then
+         do: fan. A key says what is not as in standing (prod_stickman_library.py); again: repeats from there
+hand     on a shot, a move, a line or friend: the fingers of a raised hand: point open fist peace three four thumb
+         together mitten (none), or 0 to 5. fingers: true on the story gives each move the hand that fits it
+effect   on a shot: effect: fire, or up to five {kind, at, seconds, x (metres to the right), up, back, size,
+         color}. kind: fire smoke steam fountain splash explosion sparks dust confetti magic fireworks, or
+         break with thing: vase glass plate egg heart (it falls from up: metres and breaks at at:)
+blur     true, on the story or a shot: what moves fast is smeared, as in a film (it takes longer)
 mood     calm happy sad angry worried shocked sleepy excited scared confused annoyed smug shy bored love
          (left out: what fits the move)
 gaze     where the eyes look, beside mood on a shot, a move, a line or friend: ahead camera up down left
@@ -162,6 +172,12 @@ colour codes, and where colour and mood do not go together).
 SHEET=1 with a series draws who and what is in it (sheet.jpg): each person in four moods and all named
 clothes, and every place.
 
+INTO=en makes the same clip in another language. The first run writes words.en.yaml, every text on the screen:
+translate it, push it, run it again. Voices: a1.en.wav beside a1.wav, all or none (none: only the words change).
+
+MASTER=1 also makes, from the finished shots, what others ask for: master/ (ProRes with and without the words,
+voice, music and effects apart, 5.1 sound, .srt) and press/ (a picture of each shot, press.txt) as a zip.
+
 Output: <project>_stickman.mp4 (captions and sound in it), captions.ass, shots/<shot>.mp4 without
 captions, shots/<shot>.blend to open in Blender, music.wav, check.jpg, stickman.json, stickman.txt.
 A shot whose own lines did not change is taken from the job's earlier version, so new words, a new
@@ -187,13 +203,17 @@ import prod_stickman_body as bodies
 import prod_stickman_cards as cards
 import prod_stickman_chart as charts
 import prod_stickman_check as checking
-import prod_stickman_ride as rides
-import prod_stickman_feel as feel
 import prod_stickman_crowd as people
+import prod_stickman_effects as blasts
+import prod_stickman_feel as feel
+import prod_stickman_into as other
+import prod_stickman_library as poses
 import prod_stickman_looks as wardrobe
 import prod_stickman_map as atlas
+import prod_stickman_master as masters
 import prod_stickman_moves as moves
 import prod_stickman_pet as pets
+import prod_stickman_ride as rides
 import prod_stickman_series as library
 import prod_stickman_sounds as effects
 import prod_stickman_talk as talk
@@ -245,7 +265,7 @@ REACH = {
     "airport": 18,
 }  # metres from the middle that are built
 FITS = {"walk": "happy", "run": "worried", "wave": "happy", "cheer": "happy", "shock": "shocked", "sit": "sad", "drink": "happy", "eat": "happy",
-        "give": "happy", "take": "happy", "sleep": "sleepy", "fall": "shocked", "laugh": "happy", "cry": "sad", "dance": "happy"}  # fmt: skip
+        "give": "happy", "take": "happy", "sleep": "sleepy", "fall": "shocked", "laugh": "happy", "cry": "sad", "dance": "happy", **poses.FITS}  # fmt: skip
 LOOKS = ("3d", "2.5d", "2d")
 FACES = ("cartoon", "simple", "dots")
 STYLES = ("round", "line", "block", "chibi")
@@ -254,21 +274,23 @@ BACKDROPS = ("full", "soft")
 IN_BOXES = {"character": {"skin": "#f2c08f", "outfit": "casual", "hair": "short"}, "friend": {"skin": "#f7cfa6", "outfit": "party", "hair": "long"}, "third": {"skin": "#c98d5e", "outfit": "hoodie", "hair": "spiky"}}  # fmt: skip
 KEYS = {
     "top": {"size", "fps", "samples", "quality", "place", "character", "friend", "third", "music", "language", "sounds", "shots",
-            "channel", "intro", "outro", "transition", "recorded", "look", "face", "style", "backdrop", "headline", "series", "cast", "episode"},
+            "channel", "intro", "outro", "transition", "recorded", "look", "face", "style", "backdrop", "headline", "series", "cast", "episode",
+            "moves", "fingers", "blur"},
     "place": {"kind", "time", "color", "seed", "of", "weather"},
     "character": {"skin", "scarf", "pitch", "body", "tag"} | CLOTHES,
     "tag": {"text", "color"},
     "headline": {"text", "color"},
-    "half": {"who", "do", "mood", "hold", "fx", "gaze", "outfit", "place", "camera", "at", "sign", "pet", "zoom", "number", "tag"},
+    "half": {"who", "do", "mood", "hold", "fx", "gaze", "hand", "outfit", "place", "camera", "at", "sign", "pet", "zoom", "number", "tag"},
     "channel": {"name", "logo", "color"},
     "card": {"title", "sub", "button", "name", "logo", "color", "seconds", "voice"},
     "touch": {"do", "at", "seconds", "who", "by"},
     "pet": {"kind", "do", "at", "color"},
-    "friend": {"do", "mood", "hold", "fx", "outfit", "gaze"},
-    "line": {"who", "text", "voice", "at", "seconds", "do", "mood", "hold", "fx", "color", "camera", "gaze"},
+    "friend": {"do", "mood", "hold", "fx", "outfit", "gaze", "hand"},
+    "line": {"who", "text", "voice", "at", "seconds", "do", "mood", "hold", "fx", "color", "camera", "gaze", "hand"},
     "music": {"make", "bpm", "seed", "file", "level"},
     "shot": {"seconds", "do", "mood", "hold", "camera", "say", "voice", "lips", "at", "place", "fx", "sign", "zoom", "sound", "friend", "talk", "outfit", "crowd", "city", "map", "chart", "number", "ride", "traffic",
-             "third", "touch", "pet", "transition", "look", "gaze", "split", "headline", "tags", "who"},
+             "third", "touch", "pet", "transition", "look", "gaze", "split", "headline", "tags", "who", "hand", "effect", "blur"},
+    "effect": {"kind", "at", "seconds", "x", "up", "back", "size", "color", "thing"},
     "map": {"stand", "areas", "rest", "show"},
     "area": {"name", "at", "color", "up", "label", "people", "do", "mood"},
     "city": {"groups", "rest"},
@@ -280,7 +302,7 @@ KEYS = {
     "number": {"from", "to", "at", "seconds", "before", "after", "decimals", "color", "title", "card"},
     "ride": {"kind", "color", "speed", "start", "stop", "driver", "helmet"},
     "vehicle": {"kind", "at", "speed", "color"},
-    "act": {"at", "move", "mood", "hold", "fx", "gaze"},
+    "act": {"at", "move", "mood", "hold", "fx", "gaze", "hand"},
     "sound": {"at", "play", "level"},
     "say": {"at", "to", "text", "color"},
 }  # fmt: skip
@@ -453,6 +475,64 @@ def read_pets(v, where, goes):
     return out
 
 
+OWN = {}  # the moves that the story that is read now has of its own
+
+
+def read_moves(v):
+    out = {}
+    for n, x in ps.table(v, "moves").items():
+        if not isinstance(n, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,23}", n):
+            fail(f"moves: a name in small letters, digits and _, not {n!r}")
+        if n in moves.MOVES:
+            fail(f"moves.{n}: there is a move of that name already: take another")
+        out[n] = poses.check(x, lambda text, n=n: fail(f"moves.{n}: {text}"))
+    return out
+
+
+def read_hand(v, where):
+    """The fingers: a shape by its name, or how many are up."""
+    if isinstance(v, int) and not isinstance(v, bool) and v in poses.COUNTED:
+        return poses.COUNTED[v]
+    return one_of(v, where, tuple(poses.SHAPES))
+
+
+def read_effects(v, where, seconds, place):
+    """Fire, smoke, water, a blast or a thing that breaks, beside the characters."""
+    if v is None:
+        return []
+    rows, out = v if isinstance(v, list) else [v], []
+    if not 1 <= len(rows) <= 5:
+        fail(f"{where}: one to five, like [fire, {{kind: break, at: 1.5}}]")
+    if place["kind"] in ("city", "map"):
+        fail(f"{where}: not in a city or on a map: they are too small for it")
+    for i, r in enumerate(rows):
+        w = where if len(rows) == 1 else f"{where} {i + 1}"
+        r = ps.table({"kind": r} if isinstance(r, str) else r, w, KEYS["effect"])
+        kind = one_of(r.get("kind"), f"{w}.kind", tuple(blasts.KINDS))
+        lasts, _far, spot, colors = blasts.KINDS[kind]
+        if "thing" in r and kind != "break":
+            fail(f"{w}.thing: only for kind: break")
+        if "seconds" in r and not lasts:
+            fail(f"{w}.seconds: {kind} is over by itself")
+        thing = one_of(r.get("thing", "vase"), f"{w}.thing", tuple(blasts.THINGS))
+        usual = min(1.0, round(seconds / 2, 2)) if kind == "break" else 0
+        at = ps.number(r.get("at", usual), f"{w}.at", 0, round(seconds - 0.1, 3))
+        row = {"kind": kind, "at": at, "seconds": round(seconds - at, 3), "ends": "seconds" in r, "seed": 11 + i}  # fmt: skip
+        if "seconds" in r:
+            row["seconds"] = ps.number(r["seconds"], f"{w}.seconds", 0.2, round(seconds - at, 3))  # fmt: skip
+        for k, low, high in (("x", -6, 6), ("up", 0, 4), ("back", -1.2, 6)):
+            row[k] = ps.number(r.get(k, spot.get(k, 0)), f"{w}.{k}", low, high)
+        row["size"] = ps.number(r.get("size", 1), f"{w}.size", 0.2, 4)
+        base = [ps.colour(c, f"{w}.color") for c in colors]
+        if kind == "break":
+            base = [ps.colour(c, w) for c in blasts.THINGS[thing]]
+        if "color" in r:
+            c = ps.colour(r["color"], f"{w}.color")
+            base = [c, *([round(x + (y - x) * k) for x, y in zip(c, (255, 255, 255))] for k in (0.3, 0.6))]  # fmt: skip
+        out.append({**row, "colors": base, "mixed": "color" not in r, **({"thing": thing} if kind == "break" else {})})  # fmt: skip
+    return out
+
+
 def read_acts(shot, where, seconds):
     rows = shot.get("do", "stand")
     plain = isinstance(rows, str)
@@ -463,7 +543,7 @@ def read_acts(shot, where, seconds):
     for i, r in enumerate(rows):
         w = f"{where}.do" if plain else f"{where}.do {i + 1}"
         r = ps.table({"move": r} if isinstance(r, str) else r, w, KEYS["act"])
-        move = one_of(r.get("move"), f"{w}.move", tuple(moves.MOVES))
+        move = one_of(r.get("move"), f"{w}.move", (*moves.MOVES, *OWN))
         if i and "at" not in r:
             fail(f"{w}: at: the second it begins")
         at = ps.number(r.get("at", 0), f"{w}.at", 0, seconds)
@@ -483,6 +563,10 @@ def read_acts(shot, where, seconds):
                     "hold": hold, "fx": one_of(fx, f"{w}.fx", moves.FX)})  # fmt: skip
         if (gaze := r.get("gaze", shot.get("gaze"))) is not None:
             out[-1]["gaze"] = one_of(gaze, f"{w}.gaze", (*feel.GAZES, *talk.WHO))
+        if move in OWN:
+            out[-1]["own"] = OWN[move]
+        if (hand := r.get("hand", shot.get("hand"))) is not None:
+            out[-1]["hand"] = read_hand(hand, f"{w}.hand")
     return out
 
 
@@ -578,7 +662,7 @@ def read_lines(rows, where, src):
             fail(f"{w}.at: at least 0.3 s after the line before it")
         if any(o["who"] == x["who"] and o["end"] > x["at"] for o in out):
             fail(f"{w}.at: {x['who']} is still saying the line before")
-        x |= {k: r[k] for k in ("do", "mood", "hold", "fx", "gaze") if k in r}
+        x |= {k: r[k] for k in ("do", "mood", "hold", "fx", "gaze", "hand") if k in r}
         x["color"] = ps.colour(r.get("color", LINE_COLOR[x["who"]]), f"{w}.color")
         if "camera" in r:
             x["camera"] = one_of(r["camera"], f"{w}.camera", ("both", *talk.WHO))
@@ -604,9 +688,9 @@ def read_part(part, who, lines, where, seconds):
                 row = [r for r in rows if r["at"] <= x["at"]][-1]
                 row["then"] = [x["end"], part.get("gaze")]
         return rows
-    if any(k in x for x in own for k in ("do", "mood", "hold", "fx", "gaze")):
+    if any(k in x for x in own for k in ("do", "mood", "hold", "fx", "gaze", "hand")):
         fail(
-            f"{where}: do: is given, so the lines of {who} cannot have do, mood, hold, fx or gaze too"
+            f"{where}: do: is given, so the lines of {who} cannot have do, mood, hold, fx, gaze or hand too"
         )
     return read_acts(part, where, seconds)
 
@@ -1153,6 +1237,11 @@ def read_shot(v, where, src, place):
         fail(
             f"{where}.camera: {camera} looks down on place: {{kind: city}} or {{kind: map}}"
         )
+    hot = read_effects(v.get("effect"), f"{where}.effect", seconds, where_at)
+    if hot and chart:
+        fail(f"{where}.effect: not in a shot with a chart")
+    if not isinstance(v.get("blur", False), bool):
+        fail(f"{where}.blur: true or false")
     ride = None
     if v.get("ride") is not None:
         ride = read_ride(v["ride"], f"{where}.ride", seconds, where_at["kind"], acts, friend, camera)  # fmt: skip
@@ -1208,6 +1297,7 @@ def read_shot(v, where, src, place):
         "third": third,
         "touch": touch,
         "pets": animals,
+        "effects": hot,
         "transition": read_change(v.get("transition"), f"{where}.transition"),
         "crowd": crowd,
         "city": read_city(v.get("city"), f"{where}.city", seconds, where_at),
@@ -1347,6 +1437,11 @@ def read_story(text, src):
     data = text if isinstance(text, dict) else ps.load_yaml(text, "stickman.yaml")
     data = ps.table(data, "stickman.yaml", KEYS["top"])
     style = one_of(data.get("style", STYLES[0]), "style", STYLES)
+    OWN.clear()
+    OWN.update(read_moves(data.get("moves")))
+    for k in ("fingers", "blur"):
+        if not isinstance(data.get(k, False), bool):
+            fail(f"{k}: true or false")
     data, usual_looks = styled(data, style)
     if data.get("series"):  # the same person, whether first or second in cast
         usual_looks = dict.fromkeys(usual_looks, usual_looks["character"])
@@ -1388,6 +1483,14 @@ def read_story(text, src):
         "shots": {n: read_shot(s, f"shots.{n}", src, place) for n, s in shots.items()},
     }
     for n, s in out["shots"].items():
+        for one in s.get("split") or [s]:
+            one["blur"] = shots[n].get("blur", data.get("blur", False))
+            if data.get(
+                "fingers"
+            ):  # as each move asks for, where the story does not say it
+                for a in [*one["do"], *(one["friend"] or []), *(one["third"] or [])]:
+                    if (shape := poses.OF_MOVE.get(a["move"])) and "hand" not in a:
+                        a["hand"] = shape
         alone = LOOK_OF[s["who"]]  # who is seen in the place of character
         s["looks"] = {k: change_clothes(data.get(own), name, f"shots.{n}: {own}", *usual_looks[own])
                       for k, name in s.pop("outfits").items() if name is not None
@@ -1602,6 +1705,13 @@ def picture_of(spec, name):
     out = {"shot": shot, "place": place, "character": s["looks"].get("character", spec["character"]), "fps": spec["fps"],
            "samples": spec["samples"], "size": render_size(spec), "full": spec["size"]}  # fmt: skip
     out["motion"] = 2  # raise it when the body moves in another way
+    for acts in (s["do"], s["friend"] or [], s["third"] or []):
+        if len({a["move"] for a in acts} - set(moves.MANNERED)) and len({a["move"] for a in acts}) > 1:  # fmt: skip
+            out["motion"] = 3  # the same for how one move goes over into the next
+    if s["effects"]:
+        out |= {"effects": s["effects"], "blasts": 1}  # raise it when they are drawn in another way  # fmt: skip
+    if s.get("blur"):
+        out["blur"] = 1
     if s["friend"]:  # one alone keeps the key it had before there were two
         shot |= {"cuts": s["cuts"], "friend": {"do": s["friend"]}}
         if s.get("friend_mouth"):
@@ -1987,7 +2097,7 @@ def make_effects(spec, src, out):
             own = own + (charts.cues(s["chart"], s["seconds"]) if s["chart"] else [])
             own = own + (charts.number_cues(s["number"]) if s["number"] else [])
             own = own + [c for c in bodies.cues(s["touch"]) if 0 <= c[0] < s["seconds"]]
-            own = own + pets.cues(s["pets"], s["seconds"])
+            own = own + pets.cues(s["pets"], s["seconds"]) + blasts.cues(s["effects"], s["seconds"])  # fmt: skip
             seen = spec["fps"] * cards.LONG >= 2  # else it is a cut
             if seen and cards.CHANGES[s.get("transition") or "none"][1]:
                 own = [(0.0, "whoosh", -9), *own]
@@ -2008,9 +2118,9 @@ def make_effects(spec, src, out):
     return (out / "effects.wav").resolve()
 
 
-def sound_graph(spec, music, lufs, extra=None, videos=1):
+def sound_graph(spec, music, lufs, extra=None, videos=1, stems=False):
     """(ffmpeg inputs after the videos, filter) for the music, down under the voices, and an extra
-    file of effects over both."""
+    file of effects over both. stems: (inputs, filter, {voice, music, effects: its end}) instead."""
     begin, total = starts(spec)
     inputs, parts = [], []
     pitch = spec.get("pitch", {})
@@ -2044,8 +2154,8 @@ def sound_graph(spec, music, lufs, extra=None, videos=1):
     if music and voices:
         parts += ["[voice]asplit[say][side]", "[music]volume=-6dB[soft]",
                   "[soft][side]sidechaincompress=threshold=0.03:ratio=6:attack=60:release=400[under]",
-                  "[under][say]amix=2:normalize=0[all]"]  # fmt: skip
-    elif music or voices:
+                  *([] if stems else ["[under][say]amix=2:normalize=0[all]"])]  # fmt: skip
+    elif (music or voices) and not stems:
         parts.append(f"[{'music' if music else 'voice'}]anull[all]")
     last = "all"
     if extra:
@@ -2054,21 +2164,33 @@ def sound_graph(spec, music, lufs, extra=None, videos=1):
             f"[{len(inputs) + videos - 1}:a]{same},apad,atrim=0:{total:.3f}[fx]"
         )
         last = "fx"
-        if music or voices:
+        if (music or voices) and not stems:
             parts.append("[all][fx]amix=2:normalize=0,alimiter=limit=0.95:level=disabled:latency=1[both]")  # fmt: skip
             last = "both"
+    if stems:
+        ends = {"voice": "say" if music else "voice"} if voices else {}
+        ends |= {"music": "under" if voices else "music"} if music else {}
+        return inputs, ";".join(parts), ends | ({"effects": "fx"} if extra else {})
     end = f"loudnorm=I={lufs}:TP=-1.5," if lufs is not None else ""
     parts.append(f"[{last}]{end}aresample=48000[a]")
     return inputs, ";".join(parts)
 
 
-def finish(spec, src, out, dest, lufs, clips=None):
-    """The clip, dest, from the shots in clips (as usual those in shots/)."""
+BT709 = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]  # fmt: skip
+
+
+def music_file(spec, out):
+    m = spec["music"]
+    return ((out / "music.wav").resolve() if "make" in m else m["file"]) if m else None
+
+
+def finish(spec, src, out, dest, lufs=-14, clips=None, kind=None):
+    """The clip, dest, from the shots in clips (as usual those in shots/). kind: master (ProRes) or textless
+    (the same without words)."""
     import prod_layout as pl
 
     fonts = pl.kanit("Kanit-Bold.ttf").parent
-    m = spec["music"]
-    music = ((out / "music.wav").resolve() if "make" in m else m["file"]) if m else None
+    music = music_file(spec, out)
     parts = pieces(spec)
     plain = all(change == "none" for _n, _at, change in parts) and len(parts) == len(spec["shots"])  # fmt: skip
     videos = 1 if plain else len(parts)
@@ -2095,13 +2217,17 @@ def finish(spec, src, out, dest, lufs, clips=None):
             clip = cards.joined([(at, change) for _n, at, change in parts], spec["fps"]) + ";[clip]"  # fmt: skip
         for f in inputs:
             args += ["-i", str((src / f).resolve())]
-        graph = f"{clip}ass=c.ass:fontsdir=fonts,format=yuv420p[v]" + (f";{sound}" if sound else "")  # fmt: skip
+        # the shots have the colours of old television; every player takes a tall or HD clip for Rec.709
+        words = "" if kind == "textless" else "ass=c.ass:fontsdir=fonts,"
+        deep = "yuv422p10le" if kind else "yuv420p"
+        graph = f"{clip}{words}scale=in_color_matrix=bt601:out_color_matrix=bt709,format={deep},setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv[v]" + (f";{sound}" if sound else "")  # fmt: skip
         args += ["-filter_complex", graph, "-map", "[v]"]
         if sound:
-            args += ["-map", "[a]", "-c:a", "aac", "-b:a", "192k"]
-        args += ["-t", f"{starts(spec)[1]:.3f}", "-c:v", "libx264", "-crf", "18", "-movflags", "+faststart", str(dest.resolve())]  # fmt: skip
+            args += ["-map", "[a]", *(masters.SOUND if kind else ["-c:a", "aac", "-b:a", "192k"])]  # fmt: skip
+        args += ["-t", f"{starts(spec)[1]:.3f}", *(masters.PRORES if kind else ["-c:v", "libx264", "-crf", "18"]), *BT709, "-movflags", "+faststart", str(dest.resolve())]  # fmt: skip
         subprocess.run(args, check=True, cwd=tmp)
-    pick_frames(dest, out / "check.jpg", spec)
+    if not kind:
+        pick_frames(dest, out / "check.jpg", spec)
 
 
 def looks(count):
@@ -2268,11 +2394,12 @@ def heard_in(spec, src, everything=False):
     return out | {f: "".join(w[2] for w in heard[src / f][0]) for f in ask if src / f in heard}, wrong  # fmt: skip
 
 
-def check(spec, data, series, src, out, project, seen):
-    """continuity.txt, and what it says on the job's log. It never stops the job."""
+def check(spec, data, series, src, out, project, seen, read=True):
+    """continuity.txt, and what it says on the job's log. It never stops the job.
+    read: the words on the screen are in the language of the voices."""
     try:
         before = library.episodes(series["name"]) if series else {}
-        heard, wrong = heard_in(spec, src, bool(series and series["avoid"]))
+        heard, wrong = heard_in(spec, src, bool(series and series["avoid"])) if read else ({}, [])  # fmt: skip
         rows = checking.found(spec, data, series, before, project, heard, seen, thai_wrap, thai_wide)  # fmt: skip
         text = checking.report(rows, seen, wrong)
     except (Exception, SystemExit) as e:  # noqa: BLE001 - a check must not cost a finished clip
@@ -2303,6 +2430,13 @@ def stickman(src, out):
     data, series = library.expand(data)
     if series:  # with the job, so that it can be made again when the series has changed
         (out / "series.yaml").write_text(series["text"], encoding="utf-8")
+    into, read = os.environ.get("INTO", "").strip(), True
+    if into:
+        data, left, sheet, read = other.ready(data, src, into, ps.load_yaml, fail)
+        if left:
+            (out / f"words.{into}.yaml").write_text(sheet, encoding="utf-8")
+            print(f"{len(left)} texts to translate: fill in words.{into}.yaml, push it and run the same again")  # fmt: skip
+            return
     project, gone = src.resolve().name, recordings.missing(data, src)
     if gone or data.get("recorded"):
         (out / "record.txt").write_text(recordings.to_read(data, src), encoding="utf-8")
@@ -2319,10 +2453,10 @@ def stickman(src, out):
             except ValueError as e:
                 if not colors:  # nothing is heard in those: as it was recorded will do
                     fail(str(e))
-        tell(data, series, text, src, out, project, looking, draft, colors)
+        tell(data, series, text, src, out, project, looking, draft, colors, into, read)
 
 
-def tell(data, series, text, src, out, project, looking, draft, colors=False):
+def tell(data, series, text, src, out, project, looking, draft, colors=False, into="", read=True):  # fmt: skip
     from prod_ai import env_lufs
 
     spec = read_story(data, src)
@@ -2350,13 +2484,13 @@ def tell(data, series, text, src, out, project, looking, draft, colors=False):
         return
     hear(spec, src, out)
     if looking:
-        check(spec, data, series, src, out, project, preview(spec, src, out))
+        check(spec, data, series, src, out, project, preview(spec, src, out), read)
         print("look at preview.jpg, then run it again without PREVIEW=1")
         return
     if draft:
         step = env_num("STEP", 0.5, 0.1, 5)
         seen = animatic(spec, src, out, project, lufs, step)
-        check(spec, data, series, src, out, project, seen)
+        check(spec, data, series, src, out, project, seen, read)
         print(
             f"judge the pace with {project}_animatic.mp4, then run it again without ANIMATIC=1"
         )
@@ -2371,13 +2505,21 @@ def tell(data, series, text, src, out, project, looking, draft, colors=False):
         job.part("music", lambda: make_music(spec, src, out))
     for n in spec["shots"]:
         job.part(f"shots/{n}", lambda n=n: make_shot(spec, n, out))
-    finish(spec, src, out, out / f"{project}_stickman.mp4", lufs)
+    name = f"{project}_{into}" if into else project
+    finish(spec, src, out, out / f"{name}_stickman.mp4", lufs)
+    if os.environ.get("MASTER", "0") == "1":
+
+        def sound(spec, src, out):
+            return sound_graph(spec, music_file(spec, out), None, make_effects(spec, src, out), 0, True)  # fmt: skip
+
+        masters.make(spec, data, src, out, name, {
+            "finish": finish, "sound": sound, "starts": starts, "frames_of": frames_of, "plain": writing.plain})  # fmt: skip
     job.finish(f"{len(spec['shots'])} shots, {starts(spec)[1]:.1f} s", t0, [
         "To change it: edit stickman.yaml, push it and run prod ai stickman again; only the shots",
         "whose picture changed are rendered. shots/<shot>.blend opens in Blender, every frame keyed."])  # fmt: skip
     seen = {k: x for p in job.parts.values() for k, x in (p.get("seen") or {}).items()}
-    check(spec, data, series, src, out, project, seen)
-    if series:
+    check(spec, data, series, src, out, project, seen, read)
+    if series and not into:  # the same episode in another language is no new one
         library.remember(series, data, spec, project, out.resolve().name, starts(spec)[1])  # fmt: skip
 
 

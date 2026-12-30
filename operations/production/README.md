@@ -1231,7 +1231,7 @@ Free, on the CPU. Each writes an MP4 on a background, a transparent ProRes 4444 
 
 #### A story played by a stickman (`prod ai stickman`)
 
-`prod ai stickman <project> [COLORS=1|PREVIEW=1|ANIMATIC=1|SHEET=1] [SAMPLES=40] [QUALITY=0.67] [LUFS=-14] [FORCE=1]` makes a finished
+`prod ai stickman <project> [COLORS=1|PREVIEW=1|ANIMATIC=1|SHEET=1] [INTO=en] [MASTER=1] [SAMPLES=40] [QUALITY=0.67] [LUFS=-14] [FORCE=1]` makes a finished
 clip from one text file, so a new episode needs words and moves, not new code:
 
 ```yaml
@@ -1492,6 +1492,26 @@ shots:
   series or the episode before. From the pictures: a head cut off by the edge, heads over each other, a caption over a
   face. Shots kept from a version before this check have no measures of their heads. The code is
   `wsl/prod_stickman_check.py`, the series `wsl/prod_stickman_series.py`; tests: `prod_stickman_series_test.py`.
+- `effect:` on a shot, one or up to five: `fire` or `{kind: fire, at: 0.5, seconds: 2, x: 1, up: 0, back: 0, size: 1, color: ..}`.
+  Kinds: `fire smoke steam fountain splash explosion sparks dust confetti magic fireworks`, and `break` with
+  `thing: vase|glass|plate|egg|heart`, which falls from `up:` metres and is in pieces at `at:`. The camera makes room for
+  it, each has its sound. They are drawn (keyed shapes), not a simulation: where every piece is comes from
+  `wsl/prod_stickman_effects.py`, the shapes from `prod_stickman_effects_blend.py`.
+- Moves as key poses (`wsl/prod_stickman_library.py`): `wai bow clap jump shrug facepalm salute crossed hips kneel yawn show
+  punch kick squat agree refuse look`. A story, or a series for all its episodes, adds its own:
+  `moves: {fan: {about: .., keys: [{at: 0}, {at: 0.3, right: [0.34, -0.14, 1.42]}, {at: 0.5}], again: 0}}`, then `do: fan`.
+  A key says only what is not as in standing (`left right left_foot right_foot lean nod tilt turn down up sway flare hang
+  stretch shut open`). Every bigger move is now begun with a small dip and ends a little too tall.
+- `hand:` gives a raised hand fingers: `open point fist peace three four thumb together`, or a number from 0 to 5; `fingers: true`
+  on the story picks one for each move. A hand that holds something, or hangs down, is a ball as before; block people have none.
+- `blur: true` (story or shot) smears what moves fast. It takes about twice as long.
+- `INTO=en` makes the clip in another language: the first run only writes `words.en.yaml` (every text on the screen), fill
+  it in, push it and run again. Voices `a1.en.wav` beside `a1.wav`, all or none; with none, only the words change and the
+  pictures are taken from the version before, unless a text is part of a picture. The code is `wsl/prod_stickman_into.py`.
+- `MASTER=1` adds `master/` (ProRes 422 HQ with and without words, `voice.wav`, `music.wav`, `effects.wav`, a 5.1 mix at -23 LUFS,
+  `.srt`) and `<project>_press.zip` (a picture of each shot, `press.txt` with what only the owner knows left open). There is no HDR
+  and no cinema package: the pictures are made in ordinary colours, and a cinema's lab makes its own from the ProRes. The code
+  is `wsl/prod_stickman_master.py`; tests of all of these: `prod_stickman_effects_test.py`.
 - How the body moves is in `wsl/prod_stickman_moves.py` (plain
   numbers, tested without Blender): add a move there; places, furniture and things to hold are in
   `wsl/prod_stickman_stage.py`. Tests: `prod_stickman_test.py`.

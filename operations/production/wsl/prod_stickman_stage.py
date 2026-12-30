@@ -456,6 +456,14 @@ def evenly(thing):
             k.interpolation = "LINEAR"
 
 
+def held(thing, frames):
+    """It jumps after these frames, and is not on its way at them."""
+    for c in curves(thing):
+        for k in c.keyframe_points:
+            if round(k.co.x) in frames:
+                k.interpolation = "CONSTANT"
+
+
 # ---------- a map as a model ----------
 
 LAND = ((0.16, 0.36, 0.13), (0.26, 0.46, 0.17), (0.42, 0.48, 0.17), (0.2, 0.42, 0.24), (0.5, 0.44, 0.22))  # fmt: skip

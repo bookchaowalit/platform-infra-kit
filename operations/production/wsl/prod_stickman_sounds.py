@@ -9,7 +9,8 @@ import prod_stickman_moves as moves
 RATE = 48000
 NAMES = ("step", "thud", "whoosh", "pop", "ding", "keys", "sip", "bite", "boing", "cash", "sad", "tada",
          "engine", "motor", "brake", "horn", "bell", "waves", "birds", "rails",
-         "clap", "rain", "wind", "thunder", "bark", "meow", "cluck", "moo", "trumpet")  # fmt: skip
+         "clap", "rain", "wind", "thunder", "bark", "meow", "cluck", "moo", "trumpet",
+         "splash", "boom", "crackle", "shimmer", "crash", "zap")  # fmt: skip
 FLASH, EVERY = 0.7, 3.9  # the first lightning of a storm, and one after so many seconds
 AROUND = {  # what a place sounds like: name, dB, one every so many seconds
     "beach": ("waves", -16, 3.0),
@@ -52,6 +53,11 @@ def cues(shot):
             "eat": [(x, "bite", -4) for x in repeated(t + 0.6, 1.7, end)],
             "give": [(t + 0.05, "whoosh", -12)],
             "take": [(t + moves.TAKEN, "pop", -6)],
+            "clap": [(x, "clap", -7) for x in repeated(t + 0.37, 0.25, end)],
+            "jump": [(x, "whoosh", -14) for x in repeated(t + 0.24, 1.0, end)] + [(x, "thud", -11) for x in repeated(t + 0.6, 1.0, end)],
+            "facepalm": [(t + 0.42, "clap", -8)],
+            "punch": [(x, "whoosh", -9) for x in repeated(t + 0.24, 0.75, end)] + [(x, "whoosh", -9) for x in repeated(t + 0.59, 0.75, end)],
+            "kick": [(x, "whoosh", -7) for x in repeated(t + 0.3, 1.2, end)],
         }.get(move, [])  # fmt: skip
         out += [c for c in said if c[0] < end]  # a move cut short does not land
         if a.get("fx") in ("exclaim", "question") and move != "shock":
@@ -217,6 +223,38 @@ def made(name, turn=0):
         t = time(0.9)
         hz = 380 + 330 * np.sin(np.pi * np.minimum(1, t / 0.7)) + 18 * np.sin(2 * np.pi * 27 * t)  # fmt: skip
         x = np.tanh(2.6 * (tone(hz, t) + 0.6 * tone(2 * hz, t))) * np.sin(np.pi * t / 0.9) ** 0.6  # fmt: skip
+    elif name == "splash":
+        t = time(0.9)
+        x = noise(t, 500, 6000) * np.minimum(1, t * 80) * np.exp(-t * 7)
+        for at in rng.uniform(0.1, 0.7, 9):
+            k = np.maximum(t - at, 0)
+            x += 0.35 * (t >= at) * np.exp(-k * 45) * tone(500 + 2600 * k + rng.uniform(0, 400), t)  # fmt: skip
+    elif name == "boom":
+        t = time(1.5)
+        x = tone(38 + 90 * np.exp(-t * 14), t) * np.exp(-t * 3.4) + 0.8 * noise(t, 60, 1200) * np.exp(-t * 5.5)  # fmt: skip
+        x = np.tanh(1.8 * x)
+    elif name == "crackle":  # 2 s that fade into the next, begun every 1.5 s
+        t = time(2.0)
+        x = 0.22 * noise(t, 120, 900) * (0.8 + 0.2 * np.sin(2 * np.pi * 5 * t))
+        for at in rng.uniform(0, 1.9, 34):
+            k = np.maximum(t - at, 0)
+            x += rng.uniform(0.2, 0.9) * (t >= at) * np.exp(-k * 420) * noise(t, 1500, 7000)  # fmt: skip
+        x *= np.minimum(1, t / 0.5) * np.minimum(1, (2.0 - t) / 0.5)
+    elif name == "shimmer":
+        t = time(1.4)
+        x = np.zeros(len(t))
+        for i, hz in enumerate((1568, 1976, 2349, 2637, 3136, 3951, 4699)):
+            k = np.maximum(t - 0.09 * i, 0)
+            x += (t >= 0.09 * i) * np.exp(-k * 5) * tone(hz, t)
+    elif name == "crash":
+        t = time(0.9)
+        x = noise(t, 1500, 9000) * np.exp(-t * 14)
+        for at in rng.uniform(0, 0.4, 14):
+            k = np.maximum(t - at, 0)
+            x += 0.4 * (t >= at) * np.exp(-k * rng.uniform(14, 40)) * tone(rng.uniform(2200, 6800), t)  # fmt: skip
+    elif name == "zap":
+        t = time(0.4)
+        x = noise(t, 2500, 9000) * np.exp(-t * 11) * (0.5 + 0.5 * np.sign(np.sin(2 * np.pi * 70 * t)))  # fmt: skip
     else:  # tada
         parts = []
         for chord, long in (((523, 659, 784), 0.16), ((659, 784, 1047), 0.8)):

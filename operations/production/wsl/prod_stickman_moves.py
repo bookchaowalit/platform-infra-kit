@@ -5,11 +5,15 @@ pose(acts, t, length) is the body at t seconds. Points are [forward, left, up] i
 spot the character stands on; angles are radians. A new act fades in over FADE seconds."""
 
 import math
+from itertools import pairwise
 
 import prod_stickman_feel as feel
+import prod_stickman_library as library
 import prod_stickman_manner as manner
 
 FADE = 0.25
+DIP, REST = 0.15, 0.46  # seconds that a move is prepared, and until it has come to rest
+CALM = {"walk", "run", "sleep", "fall", "sit", "type"}  # they have a way of their own to begin  # fmt: skip
 LATER = {"hands": 0.38, "hip": 0.3, "lean": 0.3, "feet": 0.3, "sway": 0.34, "flare": 0.38, "nod": 0.2, "turn": 0.2}  # the head leads, the hands come last  # fmt: skip
 HIP, STAND = (
     0.89,
@@ -40,6 +44,7 @@ OWN_HANDS = (
     "fall",
     "cry",
     "dance",
+    *library.OWN_HANDS,
 )  # a held thing goes where they go
 SEATS = {"type": "desk", "sleep": "bed"}  # furniture a move needs
 TAKEN = 0.45  # when a hand that takes something has it
@@ -104,6 +109,7 @@ def body(**more):
         "tip": 0.0,  # how far a cup is tipped to the mouth
         "side": 0.0,  # 1: turned along the street, for who lies down
         "aim": [0.0, 0.0],  # the camera follows the head: metres forward, metres down
+        "fingers": [library.fingers("mitten")] * 2,
         "eye": 1.0, "brow": 0.0, "brow_up": 0.0, "mouth": [1.0, 1.0],
         **more,
     }  # fmt: skip
@@ -348,6 +354,11 @@ MOVES |= {"type": type_, "drink": drink, "eat": eat, "give": give, "take": take,
           "fall": fall, "laugh": laugh, "cry": cry, "dance": dance}  # fmt: skip
 
 
+def keyed(move):
+    return lambda t: body(**library.keyed(move, t, body()))
+
+
+MOVES |= {n: keyed(x) for n, x in library.LIBRARY.items()}
 MANNERED = ("stand", "talk", "listen")
 
 
@@ -370,7 +381,7 @@ def mannered(act, p, t):
 
 def one(act, t):
     """One act t seconds after it began, with its mood on the face."""
-    p = MOVES[act["move"]](t)
+    p = (keyed(act["own"]) if act.get("own") else MOVES[act["move"]])(t)
     if act["move"] in MANNERED:
         p = mannered(act, p, t)
     elif act["move"] in ("walk", "run", "think"):
@@ -393,6 +404,9 @@ def one(act, t):
     p["mouth"] = [a * b for a, b in zip(p["mouth"], mix([1.2, 0.25], mouth, k))]
     p["lid"] = max(p["lid"], LIDS.get(act["mood"], 0.0) * k)
     held, own = act["hold"], act["move"] in OWN_HANDS
+    if shape := act.get("hand"):  # the fingers of a hand that holds nothing
+        full = [held in BOTH or (held != "none" and i == 1) for i in (0, 1)]
+        p["fingers"] = [library.fingers("mitten" if x else shape) for x in full]
     r = ease(t / 0.5) if act.get("first", True) else 1.0
     z = p["hip"]
     if held in BOTH and act["move"] not in BUSY:
@@ -468,10 +482,30 @@ def furniture(acts, i, t):
     )
 
 
+def springy(p, acts, t):
+    """A bigger move is begun by going down a little, and ends a little too tall: there is weight in it."""
+    if p["side"] > 0:
+        return p
+    for a, b in pairwise(acts):
+        since = t - b["at"]
+        if not -DIP < since < REST or a["move"] == b["move"]:
+            continue
+        if {a["move"], b["move"]} <= set(MANNERED) or {a["move"], b["move"]} & CALM:
+            continue
+        dip = bump((since + DIP) / (DIP + 0.1)) if since < 0.1 else 0.0
+        tall = bump((since - 0.1) / 0.16) - 0.4 * bump((since - 0.26) / 0.2) if since > 0.1 else 0.0  # fmt: skip
+        p["hip"] -= 0.04 * dip
+        p["lean"] += 0.05 * dip
+        p["stretch"] += 0.05 * tall - 0.07 * dip
+        break
+    return p
+
+
 def pose(acts, t):
     """acts: [{at, move, mood, hold}], the first at 0. A held thing stays in a hand that had it."""
     i = max(k for k, a in enumerate(acts) if a["at"] <= t + 1e-9)
     p = blended(acts, i, t)
+    p = springy(p, acts, t)
     p["go"] = travelled(acts, t)
     p["lid"], p["shut"] = max(p["lid"], blink(t)), max(p["shut"], blink(t))
     p["gaze"], then = acts[i].get("gaze"), acts[i].get("then")
