@@ -25,6 +25,8 @@ Settings (prod layout <project> KEY=VALUE):
   STYLE=overlay    overlay (text on the picture over a dark fade), split
                    (picture and a colour panel for the text) or frame
                    (picture inset on a light background, text below)
+  WHOLE=0          frame: 1 shows the whole picture, nothing cut off (artwork for sale;
+                   see-through parts come out white). Other styles and a carousel stay as they are
   TEXT_POS=auto    overlay: where the text goes, auto (the calmer side),
                    top or bottom (left or right on wide sizes)
   ALIGN=auto       left or center (auto: left on wide sizes, else center)
@@ -568,10 +570,50 @@ def tones(accent, dominant):
 # ---------- pictures ----------
 
 
-def load(path):
+def keyed_png(path, img):
+    """A PNG whose see-through part is one named colour, as RGBA. Pillow loses that colour when the
+    file has 2, 4 or 16 bits a colour, so the pixels are read as they are in the file."""
+    import cv2
+    import numpy as np
+    from PIL import Image
+
+    depth = pathlib.Path(path).read_bytes()[24]
+    a = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
+    if (
+        a.ndim == 2
+    ):  # grey: a small depth is stretched to 0-255 by the reader, its key is not
+        key = img.info["transparency"]
+        key = key * 255 // (2**depth - 1) if depth < 8 else key
+        seen = (a != key) * 255
+        a = np.dstack([a, a, a])
+    else:
+        seen = (a[..., 3] > 0) * 255
+        a = a[..., 2::-1]
+    if a.dtype == np.uint16:
+        a = a >> 8
+    out = Image.fromarray(np.dstack([a, seen]).astype("uint8"), "RGBA")
+    img.load()  # the turn of a picture may stand after its pixels
+    turn = img.getexif()
+    if turn:
+        out.info["exif"] = turn.tobytes()
+    return out
+
+
+def load(path, whole=False):
+    """The picture and whether it is a cut-out. whole: artwork as it is, white paper under see-through parts."""
     from PIL import Image, ImageOps
 
-    img = ImageOps.exif_transpose(Image.open(path))
+    img = Image.open(path)
+    if whole and img.format == "PNG" and img.mode != "P" and "transparency" in img.info:
+        img = keyed_png(path, img)
+    img = ImageOps.exif_transpose(img)
+    if whole:
+        if img.has_transparency_data:  # every kind Pillow knows
+            img = img.convert("RGBA")
+            sheet = Image.new("RGBA", img.size, "white")
+            sheet.alpha_composite(img)
+            img = sheet
+        return img.convert("RGB"), False
     if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
         img = img.convert("RGBA")
         alpha = img.getchannel("A")
@@ -692,6 +734,15 @@ def place_cutout(canvas, cut, box, shadow=True):
         canvas.alpha_composite(sh, (x - 2 * r, y - 2 * r + r // 2))
     canvas.alpha_composite(pic, (x, y))
     return s
+
+
+def whole_box(box, size):
+    """The largest box of the picture's own shape in the middle of box: nothing of it is cut off."""
+    x0, y0, x1, y1 = box
+    k = min((x1 - x0) / size[0], (y1 - y0) / size[1])
+    w, h = max(1, round(size[0] * k)), max(1, round(size[1] * k))
+    x, y = x0 + (x1 - x0 - w) // 2, y0 + (y1 - y0 - h) // 2
+    return x, y, x + w, y + h
 
 
 def extend(img, W, H, side, focus):
@@ -1057,12 +1108,21 @@ def design(page, ctx, size, pageno, pages):
             if cutout:
                 enlarged = 1 / place_cutout(canvas, img, pic_box)
             elif img is not None:
+                whole = page.get("whole")
+                if whole:
+                    clear = avoid(
+                        pic_box, lg[1] if lg else None, gap
+                    )  # the logo goes over nothing
+                    pic_box = whole_box(tuple(round(v) for v in clear), img.size)
                 pw, ph = pic_box[2] - pic_box[0], pic_box[3] - pic_box[1]
-                pic, enlarged = crop_to(img, pw, ph, page["focus"])
+                if whole:
+                    pic, enlarged = img.resize((pw, ph), Image.LANCZOS), pw / img.width
+                else:
+                    pic, enlarged = crop_to(img, pw, ph, page["focus"])
                 r = max(6, int(0.022 * unit))
                 mask = Image.new("L", (pw, ph), 0)
                 ImageDraw.Draw(mask).rounded_rectangle(
-                    [0, 0, pw - 1, ph - 1], radius=r, fill=255
+                    [0, 0, pw - 1, ph - 1], radius=0 if whole else r, fill=255
                 )
                 sh = Image.new("RGBA", (pw + 6 * r, ph + 6 * r), (0, 0, 0, 0))
                 sh.paste((0, 0, 0, 70), (3 * r, 3 * r), mask)
@@ -1264,10 +1324,15 @@ def layout(src, out):
     }
     for p in pages:
         if p.get("image"):
-            img, cut = load(p["image"])
+            p["whole"] = (
+                os.environ.get("WHOLE", "0") == "1"
+                and (p.get("style") or ctx["style"]) == "frame"
+                and not carousel
+            )
+            img, cut = load(p["image"], p["whole"])
             p["imgdata"] = (img, cut)
             p["palette"] = palette(img)
-            p["focus"] = focus_point(img) if not cut else ((0.5, 0.5), None)
+            p["focus"] = ((0.5, 0.5), None) if cut or p["whole"] else focus_point(img)
     ctx["project_palette"] = next((p["palette"] for p in pages if p.get("image")), None)
     if (
         os.environ.get("ACCENT", "").strip().lower() == "first"

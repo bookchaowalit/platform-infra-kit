@@ -2,10 +2,13 @@
 
 The PBR maps need numpy and OpenCV; Blender jobs are checked by the self-test and real runs."""
 
+import os
 import pathlib
 import sys
 import tempfile
+import types
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import prod_3d as p3  # noqa: E402
@@ -30,6 +33,32 @@ class ModelsTest(unittest.TestCase):
             )
             with self.assertRaises(SystemExit):
                 p3.models(d / "c.png")
+
+
+class Product3dTest(unittest.TestCase):
+    def shoot(self, **env):
+        jobs = []
+        kit = types.SimpleNamespace(
+            brand_kit=lambda: (None, (20, 90, 80)), tint=lambda c, k: (230, 240, 238)
+        )
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.dict(os.environ, env),
+            mock.patch.dict(sys.modules, prod_design=kit),
+            mock.patch.object(p3, "blend", jobs.append),
+            mock.patch.object(p3, "video"),
+            mock.patch.object(p3, "sheet"),
+        ):
+            (pathlib.Path(tmp) / "a.glb").write_text("x")
+            p3.product3d(tmp, tmp)
+        return {j["colour"] for j in jobs}
+
+    def test_true_colours_reach_every_picture_and_the_turntable(self):
+        self.assertEqual(self.shoot(COLOUR="true"), {"true"})
+        self.assertEqual(self.shoot(COLOUR="1"), {"true"})
+        self.assertEqual(self.shoot(COLOUR=""), {"soft"})
+        with self.assertRaises(SystemExit):
+            self.shoot(COLOUR="loud")
 
 
 @unittest.skipUnless(HAVE, "numpy and OpenCV are not installed")
