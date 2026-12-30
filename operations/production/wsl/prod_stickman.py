@@ -113,6 +113,9 @@ intro    a picture before the first shot: intro: "words", or {title, sub, name, 
          color} on the story is used by both; intro: true shows only the channel
 look     how it is drawn, on the story or on a shot: 3d (as usual), 2.5d (a drawing with ink lines and two
          tones in a set with depth) or 2d (flat colours, seen straight from the front, 12 drawings a second)
+style    the body, for the whole story: round (as usual), line (thin black lines and a white head, on
+         white, look: 2d and face: dots unless you say otherwise; of clothes only hair and what is on
+         the head) or block (made of boxes, like a figure in a block game; clothes are its colours)
 transition  how one shot goes over into the next: none fade black white slide up wipe circle zoom blur pixel;
          on the story for all of them, on a shot for the change into that one. The clip stays as long
 recorded true: the voices are recordings of a person: silence at the ends, hum and hiss are taken out and
@@ -205,9 +208,11 @@ FITS = {"walk": "happy", "run": "worried", "wave": "happy", "cheer": "happy", "s
         "give": "happy", "take": "happy", "sleep": "sleepy", "fall": "shocked", "laugh": "happy", "cry": "sad", "dance": "happy"}  # fmt: skip
 LOOKS = ("3d", "2.5d", "2d")
 FACES = ("cartoon", "dots")
+STYLES = ("round", "line", "block")
+IN_BOXES = {"character": {"skin": "#f2c08f", "outfit": "casual", "hair": "short"}, "friend": {"skin": "#f7cfa6", "outfit": "party", "hair": "long"}, "third": {"skin": "#c98d5e", "outfit": "hoodie", "hair": "spiky"}}  # fmt: skip
 KEYS = {
     "top": {"size", "fps", "samples", "quality", "place", "character", "friend", "third", "music", "language", "sounds", "shots",
-            "channel", "intro", "outro", "transition", "recorded", "look", "face"},
+            "channel", "intro", "outro", "transition", "recorded", "look", "face", "style"},
     "place": {"kind", "time", "color", "seed", "of", "weather"},
     "character": {"skin", "scarf", "pitch", "body"} | CLOTHES,
     "channel": {"name", "logo", "color"},
@@ -1168,10 +1173,29 @@ def read_switch(v):
     return one_of({False: "off", True: "auto"}.get(v, v) if isinstance(v, bool) else v, "sounds", ("auto", "off"))  # fmt: skip
 
 
+def styled(data, style):
+    """What is usual in a story of that style, where it does not say so: (data, {who: usual look})."""
+    if style == "line":  # a black and white drawing on white
+        data = {"face": "dots", "look": "2d", **data}
+        place = data.get("place")
+        if place is None or (isinstance(place, dict) and "kind" not in place):
+            data["place"] = {"kind": "studio", "color": "#ffffff", "time": "day", **(place or {})}  # fmt: skip
+        return data, {k: (v[0], "none", "none" if k == "character" else v[2]) for k, v in USUAL.items()}  # fmt: skip
+    if style == "block":
+        data = dict(data)
+        for k, wears in IN_BOXES.items():
+            v = data.get(k)
+            if v is None or (isinstance(v, dict) and not set(v) & CLOTHES):
+                data[k] = {**wears, **(v or {})}
+    return data, USUAL
+
+
 def read_story(text, src):
     """text: stickman.yaml, or what was read from it."""
     data = text if isinstance(text, dict) else ps.load_yaml(text, "stickman.yaml")
     data = ps.table(data, "stickman.yaml", KEYS["top"])
+    style = one_of(data.get("style", STYLES[0]), "style", STYLES)
+    data, usual_looks = styled(data, style)
     place = ps.table(data.get("place"), "place", KEYS["place"])
     read_place(place, "place")
     shots = ps.table(data.get("shots"), "shots")
@@ -1185,11 +1209,14 @@ def read_story(text, src):
         "size": ps.read_size({"size": data.get("size", "1080x1920")}),
         "fps": ps.read_fps(data),
         "face": one_of(data.get("face", FACES[0]), "face", FACES),
+        "style": style,
         "samples": int(ps.number(data.get("samples", 40), "samples", 1, 1024)),
         "quality": ps.number(data.get("quality", 0.67), "quality", 0.1, 1),
-        "character": read_look(data.get("character"), "character", *USUAL["character"]),
-        "friend": read_look(data.get("friend"), "friend", *USUAL["friend"]),
-        "third": read_look(data.get("third"), "third", *USUAL["third"]),
+        "character": read_look(
+            data.get("character"), "character", *usual_looks["character"]
+        ),
+        "friend": read_look(data.get("friend"), "friend", *usual_looks["friend"]),
+        "third": read_look(data.get("third"), "third", *usual_looks["third"]),
         "intro": read_card(data.get("intro"), "intro", channel, src),
         "outro": read_card(data.get("outro"), "outro", channel, src),
         "pitch": {
@@ -1206,7 +1233,7 @@ def read_story(text, src):
         "shots": {n: read_shot(s, f"shots.{n}", src, place) for n, s in shots.items()},
     }
     for n, s in out["shots"].items():
-        s["looks"] = {k: change_clothes(data.get(k), name, f"shots.{n}: {k}", *USUAL[k])
+        s["looks"] = {k: change_clothes(data.get(k), name, f"shots.{n}: {k}", *usual_looks[k])
                       for k, name in s.pop("outfits").items() if name is not None}  # fmt: skip
         ride = s["ride"]
         if ride and ride["speed"] and rides.KINDS[ride["kind"]]["seats"][0]["drives"]:
@@ -1395,6 +1422,8 @@ def picture_of(spec, name):
         out["friend"] = s["looks"].get("friend", spec["friend"])
     if s.get("look"):
         out |= {"look": s["look"], "drawing": 1}  # raise it when a drawn look changes
+    if spec["style"] != "round":
+        out["style"] = [spec["style"], 1]  # raise it when that body changes
     if spec["face"] == "cartoon":  # dots keep the key they had
         out["face"] = 1  # raise it when the cartoon face changes
         if s["lines"]:  # the eyes go to who speaks
