@@ -17,14 +17,19 @@ from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import prod_stickman as sm  # noqa: E402
+import prod_stickman_body as bodies  # noqa: E402
+import prod_stickman_cards as cards  # noqa: E402
 import prod_stickman_chart as charts  # noqa: E402
 import prod_stickman_city as city  # noqa: E402
 import prod_stickman_crowd as people  # noqa: E402
+import prod_stickman_looks as wardrobe  # noqa: E402
 import prod_stickman_map as atlas  # noqa: E402
 import prod_stickman_moves as moves  # noqa: E402
+import prod_stickman_pet as pets  # noqa: E402
 import prod_stickman_ride as rides  # noqa: E402
 import prod_stickman_sounds as effects  # noqa: E402
 import prod_stickman_talk as talk  # noqa: E402
+import prod_stickman_voice as voices  # noqa: E402
 
 STORY = """
 fps: 24
@@ -1255,7 +1260,7 @@ class RideTest(unittest.TestCase):
 
     def test_every_place_is_built_and_has_an_end(self):
         self.assertEqual(set(sm.PLACES), set(sm.REACH))
-        stage = (sm.HERE / "prod_stickman_places.py").read_text(encoding="utf-8")
+        stage = "".join((sm.HERE / f"prod_stickman_{n}.py").read_text(encoding="utf-8") for n in ("places", "rooms"))  # fmt: skip
         old = {"street", "room", "office", "cafe", "studio", "city", "map"}
         for kind in set(sm.PLACES) - old:
             self.assertIn(f"def {kind}(place, rnd):", stage)
@@ -1294,6 +1299,260 @@ class RideTest(unittest.TestCase):
                 self.assertRaises(SystemExit),
             ):
                 self.shot(more)
+
+
+class MoreTest(unittest.TestCase):
+    """Sizes, three in a shot, touches, animals, weather, cards, changes and recorded voices."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.src = pathlib.Path(folder.name)
+
+    def shot(self, text, top=""):
+        return sm.read_story(
+            f"{top}\nshots:\n  s01: {{seconds: 3, {text}}}\n", self.src
+        )
+
+    def refused(self, words, text, top=""):
+        with (
+            contextlib.redirect_stderr(io.StringIO()) as said,
+            contextlib.redirect_stdout(said),
+            self.assertRaises(SystemExit) as e,
+        ):
+            self.shot(text, top)
+        self.assertIn(words, f"{e.exception}{said.getvalue()}")
+
+    def test_the_feet_stay_where_they_are_at_every_size(self):
+        for name in wardrobe.BODIES:
+            size = bodies.SIZES[name]
+            (x, y, up), (wide, _w, high) = bodies.sized((3.0, 0.6), size, {"hip": 0.8})
+            self.assertAlmostEqual(x + wide * 3.0, 3.0)
+            self.assertAlmostEqual(y + wide * 0.6, 0.6)
+            self.assertEqual(up + high * 0.0, 0.0)
+            seat = bodies.sized((0, 0), size, {"hip": 0.5, "seated": True})
+            self.assertAlmostEqual(seat[0][2] + high * 0.5, 0.5)
+
+    def test_an_adult_keeps_the_key_of_the_picture(self):
+        plain = sm.keys_of(self.shot("do: stand, friend: wave"))
+        same = sm.keys_of(self.shot("do: stand, friend: wave", "character: {body: adult}\nintro: hi\noutro: bye\ntransition: fade"))  # fmt: skip
+        self.assertEqual(plain, same)
+        for more in ("touch: hug", "pet: dog", "third: stand", "place: {kind: street, weather: rain}"):  # fmt: skip
+            self.assertNotEqual(plain, sm.keys_of(self.shot(f"do: stand, friend: wave, {more}")), more)  # fmt: skip
+
+    def test_an_elder_is_grey_and_bent(self):
+        look = self.shot("do: stand", "character: {body: elder}")["character"]
+        self.assertEqual(
+            look["clothes"]["hair"]["color"], sm.ps.colour(bodies.GREY, "")
+        )
+        look = self.shot("do: stand", 'character: {body: elder, hair: {kind: bun, color: "#000000"}}')["character"]  # fmt: skip
+        self.assertEqual(look["clothes"]["hair"]["color"], [0, 0, 0])
+        p = moves.pose([act("stand")], 1.0)
+        self.assertGreater(bodies.bent(p, "elder")["lean"], p["lean"] + 0.1)
+        self.assertIs(bodies.bent(p, "big"), p)
+
+    def test_clothes_of_a_shot_keep_the_size(self):
+        spec = self.shot("do: stand, outfit: suit", "character: {body: child}")
+        self.assertEqual(spec["shots"]["s01"]["looks"]["character"]["body"], "child")
+
+    def test_three_talk_and_each_has_a_mouth(self):
+        spec = sm.read_story("shots:\n  s01:\n    talk: [{who: third, text: a}, {who: me, text: b}, {who: friend, text: c}]\n", self.src)  # fmt: skip
+        s = spec["shots"]["s01"]
+        self.assertEqual([c[1] for c in s["cuts"]], ["both", "me", "friend"])
+        sm.hear(spec, self.src, self.src)
+        for k in ("mouth", "friend_mouth", "third_mouth"):
+            self.assertTrue(any(x[2] for x in s[k]), k)
+        shot = sm.picture_of(spec, "s01")["shot"]
+        self.assertEqual(shot["third"]["lips"], s["third_mouth"])
+
+    def test_who_touches_comes_close_and_goes_back_without_a_jump(self):
+        for do in bodies.TOUCHES:
+            row = {"do": do, "at": 1.0, "seconds": bodies.TOUCHES[do]}
+            self.assertEqual(bodies.near(row, 0.5), 0)
+            self.assertEqual(bodies.near(row, 1.0), 1)
+            self.assertEqual(bodies.near(row, 5.0), 0)
+            for side, by in ((1, True), (-1, False)):
+                last = None
+                for i in range(24 * 5):
+                    p = moves.pose([act("stand")], i / 24)
+                    p, go, sure = bodies.posed(p, row, i / 24, side, -0.5 * side, (1.0, 1.0), by)  # fmt: skip
+                    self.assertTrue(0 <= sure <= 1)
+                    self.assertTrue(all(f[2] >= 0.049 for f in p["feet"]))
+                    if last:
+                        self.assertLess(math.dist(last, go), 0.13, f"{do} {side} {i}")
+                    last = go
+                self.assertAlmostEqual(math.hypot(*last), 0, 3)
+
+    def test_hands_that_meet_are_within_reach(self):
+        for mine, other in ((1.0, 1.0), (1.0, 0.64), (0.94, 1.14)):
+            for do in ("shake", "highfive", "push"):
+                row = {"do": do, "at": 1.0, "seconds": 1.0}
+                far = bodies.APART[do] * (mine + other) / 4
+                hands = bodies.hold_of(row, 1.0, 1, (-far, 0), (far, 0), (mine, other))
+                shoulder = (-far + 0.06, 0, 1.28 * mine)
+                self.assertLess(math.dist(shoulder, hands[1]), 0.72 * mine + 0.12, (do, mine, other))  # fmt: skip
+
+    def test_two_right_hands_meet(self):
+        for do in ("shake", "highfive"):
+            row = {"do": do, "at": 1.0, "seconds": 1.0}
+            a = bodies.hold_of(row, 1.2, 1, (-0.4, 0), (0.4, 0), (1, 1))[1]
+            b = bodies.hold_of(row, 1.2, -1, (0.4, 0), (-0.4, 0), (1, 1))[1]
+            self.assertLess(math.dist(a, b), 0.12)
+
+    def test_what_cannot_touch_is_refused(self):
+        self.refused("it takes two", "touch: hug")
+        self.refused("holds a phone", "friend: stand, hold: phone, touch: hug")
+        self.refused("does walk", "friend: walk, do: walk, touch: hug")
+        self.refused("touch.who", "friend: stand, touch: {do: hug, who: [me, third]}")
+        self.refused("after the one before", "friend: stand, touch: [{do: hug, at: 0.5}, {do: push, at: 1}]")  # fmt: skip
+        self.refused("not in a shot with a ride", "friend: stand, ride: car, place: {kind: road}, touch: hug")  # fmt: skip
+        go = "[{move: walk}, {at: 0.5, move: stand}]"
+        self.shot(f"do: {go}, friend: {{do: {go}}}, touch: {{do: hug, at: 1.5}}")
+
+    def test_every_animal_does_everything_over_the_ground(self):
+        for kind in pets.KINDS:
+            for do in pets.DOES:
+                for i in range(60):
+                    p = pets.pose(kind, do, i / 12)
+                    self.assertTrue(all(f[2] >= 0 for f in p["feet"]), (kind, do))
+                    self.assertGreaterEqual(
+                        p["head"][2], pets.KINDS[kind]["head"] * 0.9
+                    )
+                    self.assertGreater(p["up"], 0.05)
+        self.assertEqual(pets.pose("cat", "sleep", 1)["lid"], 1.0)
+
+    def test_an_animal_calls_with_its_own_voice(self):
+        s = self.shot("do: stand, pet: [{kind: dog, do: call}, cat]")["shots"]["s01"]
+        self.assertEqual({c[1] for c in pets.cues(s["pets"], 3)}, {"bark"})
+        for k in pets.KINDS.values():
+            self.assertTrue(k["sound"] is None or k["sound"] in effects.NAMES)
+
+    def test_an_animal_goes_along(self):
+        s = self.shot("do: walk, pet: dog")["shots"]["s01"]
+        self.assertEqual(s["pets"][0]["do"], "walk")
+        self.refused("walks or runs along", "do: walk, pet: {kind: dog, do: sit}")
+        self.refused("does not sit", "do: stand, pet: {kind: elephant, do: sit}")
+        self.refused("one to 4", "do: stand, pet: [dog, dog, dog, dog, dog]")
+
+    def test_it_rains_outside_only(self):
+        self.refused("outdoors", "place: {kind: kitchen, weather: rain}")
+        s = self.shot("place: {kind: kitchen}", "place: {kind: road, weather: rain}")["shots"]["s01"]  # fmt: skip
+        self.assertNotIn("weather", s["place"])
+        s = self.shot("do: stand", "place: {kind: road, weather: storm}")["shots"][
+            "s01"
+        ]
+        self.assertEqual(s["place"]["weather"], "storm")
+        names = {c[1] for c in effects.around("park", 3, "storm")}
+        self.assertEqual(names, {"rain", "wind", "thunder"})
+        self.assertEqual({c[1] for c in effects.around("park", 3)}, {"birds"})
+        self.shot("place: {weather: off}", "place: {kind: road, weather: rain}")
+
+    def test_every_new_sound_is_made(self):
+        for name in ("clap", "rain", "wind", "thunder", "bark", "meow", "cluck", "moo", "trumpet"):  # fmt: skip
+            x = effects.made(name, 1)
+            self.assertAlmostEqual(float(abs(x).max()), 0.5, 2, name)
+
+    def test_cards_shift_the_shots_and_a_change_does_not(self):
+        plain = self.shot("do: stand")
+        with_cards = self.shot("do: stand", "intro: {title: hi, seconds: 2}\noutro: {title: bye, seconds: 1}")  # fmt: skip
+        self.assertEqual(sm.starts(plain), ({"s01": 0.0}, 3.0))
+        self.assertEqual(sm.starts(with_cards), ({"s01": 2.0}, 6.0))
+        rows = sm.pieces(with_cards)
+        self.assertEqual([r[0] for r in rows], ["intro", "shots/s01", "outro"])
+        self.assertEqual([r[1] for r in rows], [0.0, 2.0, 5.0])
+        self.assertEqual([r[2] for r in rows], ["none", "fade", "fade"])
+        graph = cards.joined([(at, c) for _n, at, c in rows], 24)
+        self.assertIn("offset=2.000000", graph)
+        self.assertIn("offset=5.000000", graph)
+        self.assertTrue(graph.endswith("[clip]"))
+
+    def test_the_sounds_come_after_all_videos(self):
+        spec = self.shot("do: stand", "intro: hi")
+        spec["music"] = {"level": 0}
+        inputs, graph = sm.sound_graph(spec, "m.wav", -14, videos=2)
+        self.assertEqual(inputs, ["m.wav"])
+        self.assertIn("[2:a]", graph)
+        self.assertIn("[1:a]", sm.sound_graph(spec, "m.wav", -14)[1])
+
+    def test_the_story_and_a_shot_choose_the_change(self):
+        text = "transition: slide\nshots:\n  a: {seconds: 1}\n  b: {seconds: 1}\n  c: {seconds: 1, transition: none}\n"  # fmt: skip
+        spec = sm.read_story(text, self.src)
+        self.assertEqual([s["transition"] for s in spec["shots"].values()], ["none", "slide", "none"])  # fmt: skip
+        self.refused("nothing comes before", "transition: fade")
+        self.refused("transition", "do: stand", "transition: dissolve")
+
+    def test_what_the_first_review_found(self):
+        self.refused("no third", "talk: [{who: me, text: a, camera: third}]")
+        # each animal calls when its mouth opens
+        rows = [{"kind": "dog", "do": "call"}, {"kind": "cat", "do": "call"}]
+        first = {}
+        for t, sound, _db in pets.cues(rows, 3):
+            first.setdefault(sound, t)
+        self.assertAlmostEqual(first["bark"], 0.12)
+        self.assertAlmostEqual(first["meow"], 0.12 + 1.3 - pets.LATE)
+        # too few pictures a second for a change: a cut
+        self.assertNotIn("xfade", cards.joined([(0, "none"), (2, "fade")], 1))
+        self.assertIn("xfade", cards.joined([(0, "none"), (2, "fade")], 12))
+        # a line with only a voice can be looked at before it is recorded
+        data = {"shots": {"s": {"talk": [{"who": "me", "voice": "x.wav"}]}}}
+        self.assertEqual(voices.without(data, self.src)["shots"]["s"]["talk"][0]["text"], "...")  # fmt: skip
+
+    def test_two_recordings_with_one_stem_are_refused(self):
+        data = {"shots": {"a": {"voice": "take.wav"}, "b": {"voice": "take.mp3"}}}
+        with tempfile.TemporaryDirectory() as a, self.assertRaisesRegex(ValueError, "called take"):  # fmt: skip
+            voices.tidy(data, self.src, a, self.src / "voices")
+
+    def test_what_the_second_review_found(self):
+        # one table for two shots, and captions with times
+        shot = {"voice": "x.wav", "say": [{"text": "a", "at": 5, "to": 6}]}
+        out = voices.without({"shots": {"a": shot, "b": shot}}, self.src)["shots"]
+        self.assertNotIn("voice", out["b"])
+        self.assertGreaterEqual(out["a"]["seconds"], 6)
+        # hands of a child and a tall one meet, each within its own reach
+        row = {"do": "highfive", "at": 1, "seconds": 0.5}
+        small, big = bodies.SIZES["child"][1], bodies.SIZES["tall"][1]
+        far = bodies.APART["highfive"] / 2
+        me, other = (-far * small, 0.0), (far * big, 0.0)
+        left = bodies.hold_of(row, 1.2, 1, me, other, (small, big))[1]
+        right = bodies.hold_of(row, 1.2, -1, other, me, (big, small))[1]
+        self.assertAlmostEqual(left[2], right[2])
+        self.assertAlmostEqual(left[0], -0.05)
+        self.assertAlmostEqual(right[0], 0.05)
+        # an animal stands when who it goes with stands
+        stand = pets.pose("dog", "stand", 2.0)
+        self.assertEqual(pets.going("dog", "walk", 2.0, 0.0)["feet"], stand["feet"])
+        self.assertEqual(pets.going("dog", "walk", 2.0, 1.0), pets.pose("dog", "walk", 2.0))  # fmt: skip
+        self.assertGreater(pets.pose("buffalo", "call", 0.7)["mouth"], 0.8)
+
+    def test_a_channel_is_on_both_cards(self):
+        spec = self.shot("do: stand", "channel: {name: ก้าน}\nintro: true\noutro: {title: bye, button: go}")  # fmt: skip
+        self.assertEqual((spec["intro"]["name"], spec["outro"]["name"]), ("ก้าน", "ก้าน"))
+        self.refused("title", "do: stand", "intro: true")
+        self.refused(
+            "is not in the project", "do: stand", "intro: {title: a, logo: no.png}"
+        )
+        (self.src / "bad.png").write_text("no picture")
+        self.refused("not a picture", "do: stand", "intro: {title: a, logo: bad.png}")
+
+    def test_what_is_still_to_be_recorded_is_told_and_left_out(self):
+        data = {"recorded": True, "shots": {"a": {"voice": "a.wav", "say": "สวัสดีครับ"}, "b": {"talk": [{"who": "me", "voice": "b.wav", "text": "ไปไหน", "mood": "happy"}]}}}  # fmt: skip
+        told = voices.to_read(data, self.src)
+        for words in ("a.wav", "สวัสดีครับ", "b.wav", "ไปไหน", "happy"):
+            self.assertIn(words, told)
+        self.assertEqual(len(voices.missing(data, self.src)), 2)
+        spec = sm.read_story(voices.without(data, self.src), self.src)
+        self.assertIsNone(spec["shots"]["a"]["voice"])
+        self.assertEqual(data["shots"]["a"]["voice"], "a.wav")
+
+    def test_no_three_in_a_ride_and_no_child_at_the_wheel(self):
+        self.refused("with three", "third: stand, ride: car, place: {kind: road}")
+        self.refused("cannot drive", "ride: car, place: {kind: road}", "character: {body: child}")  # fmt: skip
+        self.shot("ride: {kind: car, driver: friend}, friend: stand, place: {kind: road}", "character: {body: child}")  # fmt: skip
+
+    def test_a_crowd_of_children(self):
+        s = self.shot("do: stand, place: {kind: classroom}, crowd: {count: 6, as: around, body: child}")["shots"]["s01"]  # fmt: skip
+        self.assertTrue(all(b["look"]["body"] == "child" for b in s["crowd"]["bodies"]))
+        self.refused("body", "do: stand, crowd: {count: 6, body: giant}")
 
 
 if __name__ == "__main__":

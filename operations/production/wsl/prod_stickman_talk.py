@@ -1,4 +1,4 @@
-"""Who says what, and when, in a shot of prod ai stickman with two characters: plain numbers, no
+"""Who says what, and when, in a shot of prod ai stickman with two or three characters: plain numbers, no
 Blender (prod_stickman.py reads the lines, prod_stickman_test.py checks this).
 
 A line is {who, at, end, ...}: seconds of the shot. From the lines alone come the moves of both (one
@@ -6,7 +6,7 @@ talks, the other listens), the cuts of the camera and the mouth of a line that h
 
 import math
 
-WHO = ("me", "friend")
+WHO = ("me", "friend", "third")
 FIRST, GAP, LAST = 0.3, 0.2, 0.5  # before the first line, between two, after the last
 STAYS = (
     "sit",
@@ -42,7 +42,7 @@ def acts(lines, who):
 
 
 def cuts(lines, camera):
-    """[[second, both or me or friend]]: whom the camera shows from then on. talk: both for the first
+    """[[second, both or me or friend or third]]: whom the camera shows from then on. talk: both for the first
     line, then each speaker; close: always the speaker; any other camera: always both."""
     out = [[0, "both"]]
     for i, x in enumerate(lines):

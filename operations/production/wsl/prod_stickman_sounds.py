@@ -8,12 +8,21 @@ import prod_stickman_moves as moves
 
 RATE = 48000
 NAMES = ("step", "thud", "whoosh", "pop", "ding", "keys", "sip", "bite", "boing", "cash", "sad", "tada",
-         "engine", "motor", "brake", "horn", "bell", "waves", "birds", "rails")  # fmt: skip
+         "engine", "motor", "brake", "horn", "bell", "waves", "birds", "rails",
+         "clap", "rain", "wind", "thunder", "bark", "meow", "cluck", "moo", "trumpet")  # fmt: skip
+FLASH, EVERY = 0.7, 3.9  # the first lightning of a storm, and one after so many seconds
 AROUND = {  # what a place sounds like: name, dB, one every so many seconds
     "beach": ("waves", -16, 3.0),
     "park": ("birds", -20, 2.3),
     "road": ("birds", -23, 2.9),
     "train": ("rails", -17, 1.1),
+}
+
+
+WEATHER = {  # the same for the weather
+    "rain": ("rain", -15, 1.8),
+    "storm": ("rain", -11, 1.8),
+    "wind": ("wind", -14, 2.6),
 }
 
 
@@ -52,11 +61,16 @@ def cues(shot):
     return [(t, n, db) for t, n, db in out if t < shot["seconds"] - 0.02]
 
 
-def around(place, seconds):
-    if place not in AROUND:
-        return []
-    name, db, every = AROUND[place]
-    return [(t, name, db) for t in repeated(0.0, every, seconds)]
+def around(place, seconds, weather=None):
+    out = []
+    for row in (AROUND.get(place), WEATHER.get(weather)):
+        if row and not (row[0] == "birds" and weather):  # they hide
+            out += [(t, row[0], row[1]) for t in repeated(0.0, row[2], seconds)]
+    if weather == "storm":
+        out += [(t, "wind", -19) for t in repeated(0.4, 2.6, seconds)]
+        # after each flash (prod_stickman_weather.py)
+        out += [(t, "thunder", -5) for t in repeated(FLASH + 0.35, EVERY, seconds)]
+    return out
 
 
 def made(name, turn=0):
@@ -151,6 +165,58 @@ def made(name, turn=0):
     elif name == "rails":
         t = time(0.5)
         x = sum(np.exp(-np.abs(t - at) * 55) * noise(t, 90, 900) for at in (0.05, 0.2))
+    elif name == "clap":
+        t = time(0.16)
+        x = noise(t, 700, 3800) * (
+            np.exp(-t * 60) + 0.5 * np.exp(-np.abs(t - 0.012) * 220)
+        )
+    elif name == "rain":  # 2.4 s that fade into the next, begun every 1.8 s
+        t = time(2.4)
+        x = noise(t, 900, 9000) + 0.35 * noise(t, 200, 900)
+        for at in rng.uniform(0, 2.3, 60):
+            i = int(at * RATE)
+            drop = np.exp(-np.arange(480) / 60) * rng.uniform(0.3, 1.0)
+            x[i : i + 480] += drop[: len(x) - i] * np.sin(np.arange(min(480, len(x) - i)) * rng.uniform(0.2, 0.5))  # fmt: skip
+        x *= np.minimum(1, t / 0.6) * np.minimum(1, (2.4 - t) / 0.6)
+    elif name == "wind":
+        t = time(3.6)
+        x = noise(t, 180, 900) * (0.7 + 0.3 * np.sin(2 * np.pi * 0.7 * t)) * np.sin(np.pi * t / 3.6)  # fmt: skip
+        x += 0.12 * tone(420 + 160 * np.sin(2 * np.pi * 0.45 * t), t) * np.sin(np.pi * t / 3.6) ** 2  # fmt: skip
+    elif name == "thunder":
+        t = time(2.6)
+        roll = 0.55 + 0.45 * np.sin(
+            2 * np.pi * 3.1 * t + 2 * np.sin(2 * np.pi * 1.3 * t)
+        )
+        x = noise(t, 35, 260) * roll * np.exp(-t * 1.5) + 0.5 * noise(t, 300, 3000) * np.exp(-t * 14)  # fmt: skip
+    elif name == "bark":
+        t = time(0.52)
+        x = np.zeros(len(t))
+        for at in (0.0, 0.26):
+            k = np.maximum(t - at, 0)
+            on = (t >= at) * np.minimum(1, k * 90) * np.exp(-k * 17)
+            x += on * (np.tanh(3 * tone(430 + 260 * np.exp(-k * 22) - 500 * k, t)) + 0.6 * noise(t, 600, 2600))  # fmt: skip
+    elif name == "meow":
+        t = time(0.75)
+        hz = 520 + 330 * np.sin(np.pi * np.minimum(1, t / 0.62)) ** 1.3
+        x = tone(hz, t) + (0.2 + 0.6 * np.sin(np.pi * t / 0.75)) * tone(2 * hz, t) + 0.3 * tone(3 * hz, t)  # fmt: skip
+        x *= np.sin(np.pi * t / 0.75) ** 0.7
+    elif name == "cluck":
+        t = time(0.7)
+        x = np.zeros(len(t))
+        for at, hz, long in ((0.0, 700, 30), (0.16, 740, 30), (0.32, 980, 9)):
+            k = np.maximum(t - at, 0)
+            x += (t >= at) * np.minimum(1, k * 150) * np.exp(-k * long) * np.tanh(2 * tone(hz * (1 + 0.25 * np.sin(2 * np.pi * 5 * k)), t))  # fmt: skip
+    elif name == "moo":
+        t = time(1.1)
+        hz = 135 + 30 * np.sin(np.pi * t / 1.1)
+        x = (
+            sum(tone(hz * k, t) / k for k in (1, 2, 3, 5))
+            * np.sin(np.pi * t / 1.1) ** 0.6
+        )
+    elif name == "trumpet":
+        t = time(0.9)
+        hz = 380 + 330 * np.sin(np.pi * np.minimum(1, t / 0.7)) + 18 * np.sin(2 * np.pi * 27 * t)  # fmt: skip
+        x = np.tanh(2.6 * (tone(hz, t) + 0.6 * tone(2 * hz, t))) * np.sin(np.pi * t / 0.9) ** 0.6  # fmt: skip
     else:  # tada
         parts = []
         for chord, long in (((523, 659, 784), 0.16), ((659, 784, 1047), 0.8)):

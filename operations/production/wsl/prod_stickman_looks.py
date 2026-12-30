@@ -18,6 +18,14 @@ HAIR = {"short": "#2b1d16", "long": "#2b1d16", "bob": "#2b1d16", "ponytail": "#2
 WEAR = {"cap": "#2f7de1", "beanie": "#c0392b", "helmet": "#ff7a1a", "chef": "#fafafa", "crown": "#e8b321", "bow": "#c22a5a",
         "glasses": "#1b1b1f", "sunglasses": "#0b0b0d", "headphones": "#22252b", "mustache": "#2b1d16", "blush": "#ff9d9d"}  # fmt: skip
 EXTRA = {"tie": "#b3202c", "bowtie": "#b3202c", "backpack": "#d2463c", "apron": "#3f6b57", "belt": "#3a2416"}  # fmt: skip
+BODIES = (
+    "adult",
+    "child",
+    "teen",
+    "elder",
+    "big",
+    "tall",
+)  # their sizes: prod_stickman_body.py
 ONE = {"top": TOPS, "bottom": BOTTOMS, "shoes": SHOES, "hair": HAIR}  # one of each
 MANY = {"wear": WEAR, "extra": EXTRA}  # one or a list
 HATS = ("cap", "beanie", "helmet", "chef", "crown", "bow")

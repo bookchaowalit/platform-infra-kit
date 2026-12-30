@@ -9,11 +9,15 @@ import math
 FADE = 0.25
 HIP, STAND = 0.82, [[0.02, 0.09, 0.05], [-0.02, -0.09, 0.05]]
 SPEED = {"walk": 1.38, "run": 2.6}  # metres a second
-HOLDS = ("none", "phone", "money", "cup", "burger", "bag", "box", "sign")
+HOLDS = ("none", "phone", "money", "cup", "burger", "bag", "box", "sign",
+         "book", "key", "flower", "umbrella", "cane", "gift", "balloon", "microphone", "trophy")  # fmt: skip
 BOTH = {
     "box": 0.2,
     "sign": 0.2,
     "burger": 0.1,
+    "book": 0.16,
+    "gift": 0.15,
+    "trophy": 0.13,
 }  # carried with two hands: metres from the middle
 BUSY = ("type", "drink", "eat")  # moves that leave no two hands for a box or a sign
 FX = ("none", "exclaim", "question", "sweat", "tears", "zzz")
@@ -337,7 +341,7 @@ def one(act, t):
     r = ease(t / 0.5) if act.get("first", True) else 1.0
     z = p["hip"]
     if held in BOTH and act["move"] not in BUSY:
-        up = {"box": 0.22, "sign": 0.17, "burger": 0.27}[held]
+        up = {"box": 0.22, "sign": 0.17, "burger": 0.27, "book": 0.34, "gift": 0.22, "trophy": 0.26}[held]  # fmt: skip
         if act["move"] in ("give", "take"):  # both hands go where the right one goes
             x, _y, z = p["hands"][1]
             at, r = [x, 0.0, z], 1.0
@@ -348,10 +352,17 @@ def one(act, t):
     elif held != "none" and not own:
         if held == "bag":
             p["hands"][1] = mix(p["hands"][1], [0.1, -0.27, z + 0.02], r)
+        elif held == "cane":
+            p["hands"][1] = mix(p["hands"][1], [0.24, -0.26, z - 0.02], r)
+        elif held == "microphone":
+            p["hands"][1] = mix(p["hands"][1], [0.36, -0.06, z + 0.5], r)
+            p["elbow"] = mix(p["elbow"], 1.0, r)
         else:
             p["hands"][1] = mix(p["hands"][1], [0.36, -0.24, z + 0.22], r)
         if held == "phone" and act["move"] in ("stand", "listen", "think"):
             p["nod"] += 0.24 * r
+    if held == "book" and act["move"] in ("stand", "listen", "think", "walk"):
+        p["nod"] += 0.26 * r  # reads it
     return p
 
 
