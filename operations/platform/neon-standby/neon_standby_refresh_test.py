@@ -53,6 +53,7 @@ class RefreshTest(unittest.TestCase):
             },
             capture_output=True,
             text=True,
+            check=False,
         )
         got = {
             d.name: (d / "dump.name").read_text().strip()
@@ -60,9 +61,12 @@ class RefreshTest(unittest.TestCase):
         }
         for name, dump in got.items():
             stem = dump.removesuffix(".dump.age")
-            self.assertEqual((self.root / "inbox" / name / "dump.age").read_text(), stem)
             self.assertEqual(
-                (self.root / "inbox" / name / "manifest.tsv.age").read_text(), f"manifest {stem}"
+                (self.root / "inbox" / name / "dump.age").read_text(), stem
+            )
+            self.assertEqual(
+                (self.root / "inbox" / name / "manifest.tsv.age").read_text(),
+                f"manifest {stem}",
             )
         return run.returncode, got, run.stdout + run.stderr
 
@@ -92,7 +96,9 @@ class RefreshTest(unittest.TestCase):
         self.dump("daily/knowledge", "2026-12-27T020000-cccc.light")
         _, got, _ = self.refresh("knowledge")
         self.assertEqual(got["knowledge"], "2026-12-06T020000-aaaa.dump.age")
-        self.assertEqual(got["knowledge-light"], "2026-12-27T020000-cccc.light.dump.age")
+        self.assertEqual(
+            got["knowledge-light"], "2026-12-27T020000-cccc.light.dump.age"
+        )
 
     def test_older_light_dump_is_not_used(self) -> None:
         self.dump("daily/knowledge", "2026-12-27T020000-cccc.light")
