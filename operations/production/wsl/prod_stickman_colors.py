@@ -67,17 +67,18 @@ def halfway(line):
 
 def spot(place):
     """What makes two places one: a studio is only its colour."""
-    return checking.where(place) + ((tuple(place["color"]),) if place["kind"] == "studio" else ())  # fmt: skip
+    return ("studio", *place["color"]) if place["kind"] == "studio" else checking.where(place)  # fmt: skip
 
 
 def moments(spec):
-    """[(shot, frame from 1)]: the middle of each shot, and of each line where two talk."""
+    """[(shot, frame from 1, line or None)]: the middle of each shot, and of each line where two talk."""
     out = []
     for n, s in spec["shots"].items():
         last = max(2, int(s["seconds"] * spec["fps"]))
-        middle = 0.85 if s.get("chart") else 0.5  # the bars have grown by then
-        at = [halfway(x) for x in s.get("lines") or []] or [s["seconds"] * middle]
-        out += [(n, f) for f in sorted({min(last, max(1, round(t * spec["fps"]) + 1)) for t in at})]  # fmt: skip
+        middle = 0.95 if s.get("chart") else 0.5  # the bars have grown by then
+        at = [(halfway(x), x) for x in s.get("lines") or []] or [(s["seconds"] * middle, None)]  # fmt: skip
+        at = [(min(last, max(1, round(t * spec["fps"]) + 1)), x) for t, x in at]
+        out += [(n, f, x) for f, x in sorted(at, key=lambda r: r[0])]
     return out
 
 
@@ -422,10 +423,10 @@ def make(spec, data, series, src, out, project):
     small = {**spec, "samples": min(spec["samples"], 14), "quality": min(spec["quality"], 0.36)}  # fmt: skip
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         jobs, ask = [], {}
-        for n, f in moments(spec):
-            ask.setdefault(n, []).append(f)
+        for n, f, line in moments(spec):
+            ask.setdefault(n, []).append((f, line))
         for n, only in ask.items():
-            jobs.append((small, n, pathlib.Path(tmp, f"shot-{n}"), only))
+            jobs.append((small, n, pathlib.Path(tmp, f"shot-{n}"), sorted({f for f, _x in only})))  # fmt: skip
         for i, one in enumerate(places):
             if one["used"][0]["kind"] in BARE:
                 continue
@@ -449,15 +450,18 @@ def make(spec, data, series, src, out, project):
         for n, only in ask.items():
             s, colours = spec["shots"][n], []
             end = begin[n] + sm.frames_of(s, spec["fps"]) / spec["fps"]
-            lines = s.get("lines") or []
-            cut = [begin[n], *(begin[n] + (a + b) / 2 / spec["fps"] for a, b in itertools.pairwise(only)), end]  # fmt: skip
-            for i, f in enumerate(only):
+            cut = [begin[n], *(begin[n] + (a + b) / 2 / spec["fps"] for (a, _x), (b, _y) in itertools.pairwise(only)), end]  # fmt: skip
+            for i, (f, line) in enumerate(only):
                 im = picture(f"shot-{n}", f)
                 shades = palette(im)
                 colours += [(share / len(only), c) for share, c in shades]
                 t = (f - 1) / spec["fps"]
                 moods = [f"{called[w][0]} {FEEL[m][0]}" for w, rows in felt.items() for a, b, m in rows if a <= begin[n] + t < b]  # fmt: skip
-                said = min(lines, key=lambda x: abs(halfway(x) - t))["text"] or "" if lines else "\n".join(c["text"] for c in s["say"])  # fmt: skip
+                said = (
+                    (line["text"] or "")
+                    if line
+                    else "\n".join(c["text"] for c in s["say"])
+                )
                 where = [p for m, _h, _t, p in checking.scenes(spec) if m == n]
                 place = " | ".join(dict.fromkeys(f"{KIND[p['kind']]} {light(p)}" for p in where))  # fmt: skip
                 title = f"{n} {begin[n]:.1f}-{end:.1f} วิ" if i == 0 else f"{n} ต่อ"
@@ -467,7 +471,7 @@ def make(spec, data, series, src, out, project):
             shots.append((n, colours, feeling(felt, begin[n], end)))
         for kind, at in sm.card_begins(spec).items():
             im = sm.card_picture(spec, kind, src)
-            end = at + spec[kind]["seconds"]
+            end = at + sm.card_frames(spec, kind) / spec["fps"]
             one = {"shot": kind, "title": f"{kind} {at:.1f}-{end:.1f} วิ", "words": [spec[kind].get("title") or ""], "picture": im,
                    "shades": palette(im), "from": at, "to": end}  # fmt: skip
             shown.insert(0 if kind == "intro" else len(shown), one)
@@ -478,7 +482,7 @@ def make(spec, data, series, src, out, project):
             for k, p in enumerate(one["used"] + one["more"]):
                 used = k < len(one["used"])
                 if p["kind"] in BARE:
-                    im = picture(p["folder"], ask[p["shot"]][0])
+                    im = picture(p["folder"], ask[p["shot"]][0][0])
                 else:
                     im = picture(f"set{i}-p{k}", 13)
                 pictures.append((im, light(p) + ("  ใช้ในเรื่อง" if used else "  ไม่ได้ใช้"), used, palette(im)))  # fmt: skip

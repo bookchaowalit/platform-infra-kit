@@ -353,9 +353,9 @@ class ColorsTest(Base):
 
     def test_a_picture_of_each_shot_and_of_each_line(self):
         spec, _d, _s = self.story(TWO)
-        self.assertEqual([n for n, _f in colors.moments(spec)], ["a", "b", "b", "c", "d"])  # fmt: skip
-        self.assertEqual(colors.moments(spec)[0], ("a", 31))
-        for n, f in colors.moments(spec):
+        self.assertEqual([n for n, _f, _x in colors.moments(spec)], ["a", "b", "b", "c", "d"])  # fmt: skip
+        self.assertEqual(colors.moments(spec)[0], ("a", 31, None))
+        for n, f, _x in colors.moments(spec):
             self.assertTrue(1 <= f <= sm.frames_of(spec["shots"][n], 30))
 
     def test_moods_along_the_clip(self):
@@ -396,6 +396,10 @@ class ColorsTest(Base):
         told = colors.notes([("a", day, -1.5), ("b", mid, 0), ("c", dark, 1.4)])
         self.assertEqual([x[:2] for x in told], ["a:", "c:"])
         self.assertIn("ทุกช็อตสว่าง", colors.notes([(n, day, 0) for n in "abc"])[0])
+
+    def test_two_lines_at_once_have_a_picture_each(self):
+        spec, _d, _s = self.story("series: test\ncast: [ann, bob]\nfps: 30\nshots: {a: {talk: [{who: ann, at: 0, seconds: 2, text: First}, {who: bob, at: 0.5, seconds: 1, text: Second}]}}\n")  # fmt: skip
+        self.assertEqual([(f, x["text"]) for _n, f, x in colors.moments(spec)], [(31, "First"), (31, "Second")])  # fmt: skip
 
     def test_two_studios_are_told_apart(self):
         library.put(SERIES + '  red: {kind: studio, color: "#ff0000"}\n  blue: {kind: studio, color: "#0000ff"}\n')  # fmt: skip

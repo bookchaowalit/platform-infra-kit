@@ -2313,13 +2313,12 @@ def stickman(src, out):
         print(f"still to be recorded (record.txt): {names}", flush=True)
         data = recordings.without(data, src)
     with tempfile.TemporaryDirectory() as tmp:
-        if (
-            data.get("recorded") is True and not colors
-        ):  # nothing is heard in the colours
+        if data.get("recorded") is True:
             try:
                 src = recordings.tidy(data, src, tmp, out / "voices")
             except ValueError as e:
-                fail(str(e))
+                if not colors:  # nothing is heard in those: as it was recorded will do
+                    fail(str(e))
         tell(data, series, text, src, out, project, looking, draft, colors)
 
 
