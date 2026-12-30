@@ -39,7 +39,7 @@ from prod_stickman_stage import (  # noqa: E402
     TIMES, UP, aim, ball, between, cube, empty, lamp, linear, material, rod,
 )  # fmt: skip
 
-SWING = 0.35  # the most an elbow turns around its arm in a picture, radians
+SWING = 8.4  # the most an elbow turns around its arm, radians a second
 CLOSE = 0.22  # the least from a shoulder to its hand, metres
 BUILT = {**places.PLACES, **rooms.PLACES}
 THINGS = {**stage.THINGS, **things.THINGS}
@@ -72,6 +72,7 @@ def ik(a, t, l1, l2, bend):
 
 
 class Stickman:
+    swing = SWING / 24  # in one picture
     cartoon = False  # eyes with pupils and lids, a mouth with teeth; else dots
 
     def __init__(self, look, acts, picture=None, lit=True):
@@ -131,7 +132,7 @@ class Stickman:
                        *(self.drawn.moving if self.drawn else dots), self.scarf, self.tail, self.glow]  # fmt: skip
         if self.clothes:
             self.moving += self.clothes.moving
-        self.root, self.poles = None, [None, None]
+        self.root, self.poles, self.bent = None, [None, None], [None, None]
         if (
             self.size != bodies.SIZES["adult"]
         ):  # all of it hangs on one empty of that size
@@ -149,14 +150,17 @@ class Stickman:
     def eased(self, i, pole, arm):
         """The way an elbow points, turned a little at most since the picture before: where the arm
         comes to lie along the pole the elbow would jump to the other side."""
+        if self.poles[i] and (pole - self.bent[i][0]).length + (arm - self.bent[i][1]).length < 1e-7:  # fmt: skip
+            return self.poles[i]  # the same drawing once more
+        self.bent[i] = (pole.copy(), arm.copy())
         u = arm.normalized()
         new = (pole - u * pole.dot(u)).normalized()
         if self.poles[i]:
             old = self.poles[i] - u * self.poles[i].dot(u)
             old.normalize()
             way = math.atan2(old.cross(new).dot(u), old.dot(new))
-            if abs(way) > SWING:
-                new = Quaternion(u, math.copysign(SWING, way)) @ old
+            if abs(way) > self.swing:
+                new = Quaternion(u, math.copysign(self.swing, way)) @ old
         self.poles[i] = new
         return new
 
@@ -217,7 +221,7 @@ class Stickman:
             pole = -f * 0.7 * (1 - e) - UP * (0.6 * down + 0.8 * e) + s * side * out  # fmt: skip
             near = (goal - shoulder).length
             if near < CLOSE:  # a hand goes around the shoulder, not through it
-                goal = goal + s * side * math.sqrt(CLOSE**2 - near**2)
+                goal = goal + s * side * CLOSE * (1 - (near / CLOSE) ** 2)
             pole = self.eased(i, pole, goal - shoulder)
             elbow, hand = ik(shoulder, goal, 0.31, 0.31, pole)
             between(self.rods[f"upper_arm_{lr}"], shoulder, elbow)
@@ -814,6 +818,7 @@ def main(job):
     drawn, built = job.get("look"), set(bpy.data.objects)
     Actor.aside = 0.4 if drawn == "2d" else 0.0
     Stickman.cartoon = bool(job.get("face"))
+    Stickman.swing = SWING / (min(job["fps"], flat.DRAWN) if drawn == "2d" else job["fps"])  # fmt: skip
     who = cast(job)
     cam = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
     cam.data.clip_end = 3000
