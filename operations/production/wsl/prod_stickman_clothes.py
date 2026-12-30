@@ -429,7 +429,7 @@ def hair(kind, col, head, worn_too, high=False):
         out.append(
             egg(
                 m,
-                (-0.045, 0, 0.022) if high else (-0.036, 0, 0.034),
+                (-0.049, 0, 0.014) if high else (-0.036, 0, 0.034),
                 (0.283, 0.284, 0.283),
                 "hair",
             )
@@ -470,7 +470,7 @@ def hair(kind, col, head, worn_too, high=False):
     ):  # a fringe, parted at a side
         for y, wide, turn in ((0.075, 0.15, -0.42), (-0.12, 0.1, 0.62)):
             lock = egg(
-                m, (0.115, y, 0.236) if high else (0.15, y, 0.215), (0.09, wide, 0.05)
+                m, (0.1, y, 0.25) if high else (0.15, y, 0.215), (0.09, wide, 0.05)
             )
             lock.rotation_euler = (turn, 0.55, 0)
             out.append(lock)

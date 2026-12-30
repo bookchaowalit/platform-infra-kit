@@ -230,7 +230,7 @@ class Face:
             pupil.scale, love.scale = (NONE, (1, 1, 1)) if loving else ((1, 1, 1), NONE)
             upper.rotation_euler = (side * x["slant"], -upper_at, 0)
             lower.rotation_euler = (0, -lower_at, 0)
-            up = 0.172 + x["lift"] + 0.022 * x["odd"] * side
+            up = 0.163 + 0.75 * x["lift"] + 0.018 * x["odd"] * side
             high = math.asin(min(0.95, up / BROW))
             ahead = BROW * math.cos(high)
             brow.location = (ahead * math.cos(0.37), side * ahead * math.sin(0.37), up)
