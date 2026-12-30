@@ -106,6 +106,8 @@ place    on a shot: another place for that shot alone. Also: classroom hospital 
 intro    a picture before the first shot: intro: "words", or {title, sub, name, logo: logo.png, color,
          seconds: 1.8, voice}; outro: the same at the end, with button: "กดติดตาม". channel: {name, logo,
          color} on the story is used by both; intro: true shows only the channel
+look     how it is drawn, on the story or on a shot: 3d (as usual), 2.5d (a drawing with ink lines and two
+         tones in a set with depth) or 2d (flat colours, seen straight from the front, 12 drawings a second)
 transition  how one shot goes over into the next: none fade black white slide up wipe circle zoom blur pixel;
          on the story for all of them, on a shot for the change into that one. The clip stays as long
 recorded true: the voices are recordings of a person: silence at the ends, hum and hiss are taken out and
@@ -195,9 +197,10 @@ REACH = {
 }  # metres from the middle that are built
 FITS = {"walk": "happy", "run": "worried", "wave": "happy", "cheer": "happy", "shock": "shocked", "sit": "sad", "drink": "happy", "eat": "happy",
         "give": "happy", "take": "happy", "sleep": "sleepy", "fall": "shocked", "laugh": "happy", "cry": "sad", "dance": "happy"}  # fmt: skip
+LOOKS = ("3d", "2.5d", "2d")
 KEYS = {
     "top": {"size", "fps", "samples", "quality", "place", "character", "friend", "third", "music", "language", "sounds", "shots",
-            "channel", "intro", "outro", "transition", "recorded"},
+            "channel", "intro", "outro", "transition", "recorded", "look"},
     "place": {"kind", "time", "color", "seed", "of", "weather"},
     "character": {"skin", "scarf", "pitch", "body"} | CLOTHES,
     "channel": {"name", "logo", "color"},
@@ -208,7 +211,7 @@ KEYS = {
     "line": {"who", "text", "voice", "at", "seconds", "do", "mood", "hold", "fx", "color", "camera"},
     "music": {"make", "bpm", "seed", "file", "level"},
     "shot": {"seconds", "do", "mood", "hold", "camera", "say", "voice", "lips", "at", "place", "fx", "sign", "zoom", "sound", "friend", "talk", "outfit", "crowd", "city", "map", "chart", "number", "ride", "traffic",
-             "third", "touch", "pet", "transition"},
+             "third", "touch", "pet", "transition", "look"},
     "map": {"stand", "areas", "rest", "show"},
     "area": {"name", "at", "color", "up", "label", "people", "do", "mood"},
     "city": {"groups", "rest"},
@@ -317,6 +320,15 @@ def read_card(v, kind, channel, src):
     if long > out["seconds"] + 0.2501:  # it begins 0.15 s into the card
         fail(f"{kind}: {out['voice']} is longer than {out['seconds']:g} s; leave seconds out")  # fmt: skip
     return out
+
+
+def read_drawn(v, where, usual=None):
+    """How it is drawn: 3d (None, as it always was), 2.5d or 2d."""
+    if v is None:
+        return usual
+    v = str(v).lower().replace(" ", "")
+    v = one_of(v if v.endswith("d") else f"{v}d", where, LOOKS)
+    return None if v == "3d" else v
 
 
 def read_change(v, where, usual=None):
@@ -1188,6 +1200,9 @@ def read_story(text, src):
         elif s["transition"] is None:
             s["transition"] = usual or ("fade" if first else "none")
         first = False
+    drawn = read_drawn(data.get("look"), "look")
+    for n, s in out["shots"].items():
+        s["look"] = read_drawn(shots[n].get("look"), f"shots.{n}.look", drawn)
     out["ends"] = usual or "fade"  # the change into the outro
     if sum(s["seconds"] for s in out["shots"].values()) > 180:
         fail("the story is longer than 3 minutes: split it into two projects")
@@ -1355,6 +1370,8 @@ def picture_of(spec, name):
                 talk.speaker_at(s["lines"], s["zoom"]) if on == "both" else on
             )
         out["friend"] = s["looks"].get("friend", spec["friend"])
+    if s.get("look"):
+        out |= {"look": s["look"], "drawing": 1}  # raise it when a drawn look changes
     if s["third"]:
         shot["third"] = {"do": s["third"]}
         if s.get("third_mouth"):

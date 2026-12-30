@@ -4,6 +4,7 @@ Reading stickman.yaml, how the body moves, what a change makes again, captions a
 Blender and ffmpeg are not started here; the self-test makes a real clip."""
 
 import contextlib
+import importlib
 import io
 import itertools
 import json
@@ -1554,6 +1555,43 @@ class MoreTest(unittest.TestCase):
         self.refused("with three", "third: stand, ride: car, place: {kind: road}")
         self.refused("cannot drive", "ride: car, place: {kind: road}", "character: {body: child}")  # fmt: skip
         self.shot("ride: {kind: car, driver: friend}, friend: stand, place: {kind: road}", "character: {body: child}")  # fmt: skip
+
+    def test_the_look_is_of_the_story_or_of_a_shot(self):
+        def looks(more, own=""):
+            spec = self.shot(f"do: stand{own}", more)
+            return spec["shots"]["s01"]["look"], sm.picture_of(spec, "s01").get("look")
+
+        self.assertEqual(looks("look: 2d"), ("2d", "2d"))
+        self.assertEqual(looks("look: 2.5"), ("2.5d", "2.5d"))
+        self.assertEqual(looks("look: 2d", ", look: 2.5D"), ("2.5d", "2.5d"))
+        for usual in (looks(""), looks("look: 3d"), looks("look: 2d", ", look: 3d")):
+            self.assertEqual(
+                usual, (None, None)
+            )  # the key is as it was before there were looks
+        self.refused("look", "do: stand", "look: 4d")
+        self.refused("look", "do: stand, look: flat")
+
+    def test_a_drawing_is_held_and_lines_keep_their_width(self):
+        with mock.patch.dict(sys.modules, {"bpy": mock.MagicMock()}):
+            flat = importlib.import_module("prod_stickman_flat")
+
+        def seen(look, fps, frames, *times):
+            new = flat.begins(times, fps)
+            return [flat.drawn(i, look, fps, new) for i in range(frames)]
+
+        self.assertEqual(seen("2d", 24, 6), [0, 0, 2, 2, 4, 4])
+        self.assertEqual(
+            seen("2d", 24, 6, 0, 0.2), [0, 0, 2, 2, 4, 5]
+        )  # something begins at 5
+        self.assertEqual(seen("2d", 13, 16, 1.01, 1.12)[13:], [13, 14, 15])
+        self.assertEqual(len(set(seen("2d", 30, 30))), 12)
+        self.assertEqual(seen("2d", 4, 3), [0, 1, 2])
+        self.assertEqual(seen("2.5d", 24, 4), seen(None, 24, 4))
+        self.assertEqual(flat.straight((3, -4, 1.5), (0, 0, 1)), (0, -5, 1.5))
+        same = [(1, 0.02), (2, 0.0201), (3, 0.0199)]
+        self.assertEqual(flat.widths(same), [(1, 0.02)])
+        cut = [*same, (4, 0.05), (5, 0.05), (6, 0.02)]  # nothing in between at a cut
+        self.assertEqual(flat.widths(cut), [(1, 0.02), (3, 0.02), (4, 0.05), (5, 0.05), (6, 0.02)])  # fmt: skip
 
     def test_a_crowd_of_children(self):
         s = self.shot("do: stand, place: {kind: classroom}, crowd: {count: 6, as: around, body: child}")["shots"]["s01"]  # fmt: skip

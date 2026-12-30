@@ -8,6 +8,7 @@ import math
 import os
 import pathlib
 import random
+import shutil
 import sys
 
 import bpy
@@ -20,6 +21,7 @@ import prod_stickman_city as city  # noqa: E402
 import prod_stickman_clothes as clothes  # noqa: E402
 import prod_stickman_chart as charts  # noqa: E402
 import prod_stickman_crowd as people  # noqa: E402
+import prod_stickman_flat as flat  # noqa: E402
 import prod_stickman_map as atlas  # noqa: E402
 import prod_stickman_moves as moves  # noqa: E402
 import prod_stickman_pet as pets  # noqa: E402
@@ -271,6 +273,8 @@ def gpu():
 class Actor:
     """One body in the shot: where it stands, which way it looks and what it does."""
 
+    aside = 0.0  # radians more that a face turns to the camera: 2d sees it straight from the side
+
     def __init__(self, look, part, picture, at, ahead, opened, flip=1, ride=None):
         self.ride = ride  # (what it is in or on, who of the two this is)
         self.acts, self.lips = part["do"], part.get("lips")
@@ -279,6 +283,7 @@ class Actor:
         self.body, self.blown = look.get("body", "adult"), False
         self.at, self.ahead, self.opened, self.flip = at, ahead, opened, flip
         self.walks = any(a["move"] in moves.SPEED for a in self.acts)
+        self.reads = self.aside > 0 and any(a.get("hold") == "sign" for a in self.acts)
         if self.lips:
             self.acts = [{**a, "voiced": True} for a in self.acts]
             self.fps = part["fps"]
@@ -295,12 +300,15 @@ class Actor:
             p["hip"] += rides.shake(self.ride[0], t)
             p["go"] = rides.moved(self.ride[0], t)
         if self.walks or self.ride:
-            p["turn"] -= 0.35 if self.walks else 0.55  # the face a little to the camera
+            p["turn"] -= (
+                0.35 if self.walks else 0.55
+            ) + self.aside  # the face a little to the camera
         if self.blown:
             p["flap"] += 0.5 + 0.25 * math.sin(t * 9)
         self.x, self.y = middle + self.at[0] + p["go"], 0.6 + self.at[1]
         # who lies down is turned along the street
-        self.yaw = self.ahead + self.opened * (1 - p["side"])
+        # (not in 2d with a sign: it would be seen from its edge)
+        self.yaw = self.ahead + self.opened * (1 - p["side"] * (not self.reads))
 
     def place(self):
         p, x, y, yaw = self.p, self.x, self.y, self.yaw
@@ -427,7 +435,13 @@ def cast(job):
     trio = shot.get("third")
     goes = moves.travelled(shot["do"], job["frames"] / job["fps"]) > 0
     if not shot.get("friend"):
-        return {"me": Actor(job["character"], me, picture, (0, 0), 0.0, 0.0 if goes else FACING[shot["camera"]])}  # fmt: skip
+        opened = 0.0 if goes else FACING[shot["camera"]]
+        reads = any(a.get("hold") == "sign" for a in shot["do"])
+        if job.get("look") == "2d" and (reads or not goes):
+            opened = min(
+                opened, -0.69
+            )  # 2d looks straight from the side: turn as much as the camera did
+        return {"me": Actor(job["character"], me, picture, (0, 0), 0.0, opened)}
     friend = {**shot["friend"], "fps": job["fps"]}
     if trio:
         return cast_three(job, me, friend, {**trio, "fps": job["fps"]}, picture, goes)
@@ -508,7 +522,12 @@ def paint(materials, at, col, fps):
     for m in materials:
         if m is None or m.name.startswith("ink"):
             continue
-        slot = m.node_tree.nodes["Principled BSDF"].inputs["Base Color"]
+        shader = m.node_tree.nodes["Principled BSDF"].inputs["Base Color"]
+        # a node of its own: a drawn look puts another shader in the place of this one
+        node = m.node_tree.nodes.new("ShaderNodeRGB")
+        slot = node.outputs[0]
+        slot.default_value = shader.default_value
+        m.node_tree.links.new(slot, shader)
         if at > 0:
             slot.keyframe_insert("default_value", frame=1 + at * fps)
         slot.default_value = (*linear(col), 1)
@@ -664,9 +683,11 @@ def main(job):
             rim.data.energy *= 0.3
     if ride or place["kind"] in BUILT or sort:
         key.visible_glossy = rim.visible_glossy = False  # no lamp in the road
-    tall = job["size"][1] > job["size"][0]
+    tall = job["full"][1] > job["full"][0]  # a small picture of it is rounded
     if job.get("graph"):
         shot = {**shot, "at": charts.room(tall)[0]}
+    drawn, built = job.get("look"), set(bpy.data.objects)
+    Actor.aside = 0.4 if drawn == "2d" else 0.0
     who = cast(job)
     cam = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
     cam.data.clip_end = 3000
@@ -687,8 +708,11 @@ def main(job):
     for k, x in enumerate(job.get("traffic", [])):
         other = vehicles.Vehicle(x["kind"], x["color"], True, dark, f"other{k}")
         other.drive(shot["at"] + x["at"], x["speed"], frames, fps)
+    dry = set(bpy.data.objects)
     if sort:
         bad_weather(sort, place, shot, who, ride, middle, frames, fps)
+    built |= set(bpy.data.objects) - dry  # rain has no lines
+    lines = []
     herd = Pets(shot["pets"], who, moves.travelled(shot["do"], frames / fps), frames / fps) if shot.get("pets") else None  # fmt: skip
     cuts = shot.get("cuts") or [[0, "me"]]
     hip, half, on = None, None, None
@@ -703,8 +727,18 @@ def main(job):
         else None
     )
     crowded = Crowd(crowd, shot["at"], frames, fps) if crowd else None
+    acts = [shot["do"], *(shot[k]["do"] for k in ("friend", "third") if shot.get(k))]
+    new = [a.get("at", 0) for row in acts for a in row] + [c[0] for c in cuts]
+    new += [shot["zoom"]] if shot.get("zoom") is not None else []
+    new.append((frames - 1) / fps)  # and the last picture: something may just have come
+    if sort == "storm":  # no picture of a flash is left out
+        rows = weather.flashes(frames / fps)
+        new += [k / fps for k in range(frames) if any(t <= k / fps <= t + 0.18 for t, _k in rows[1:])]  # fmt: skip
+    new = flat.begins(new, fps)
+    # who drives cannot turn a sign to the camera: it stays where it is in 3d
+    aslant = ride and any(one.reads for one in who.values())
     for i in range(frames):
-        t = i / fps
+        t = flat.drawn(i, drawn, fps, new) / fps
         for one in who.values():
             one.move(t, middle)
         if row := bodies.now(shot.get("touch", []), t):
@@ -762,7 +796,8 @@ def main(job):
             at = tuple(base + V(to) + (V(at) - V(to)) * push)
             to, stop = tuple(base + V(to)), 5.6
         else:
-            at, to, lens, stop = view(kind, cx, cy, hip, t - cut[0], tall, half)
+            since = 0 if drawn == "2d" else t - cut[0]  # a drawing does not come nearer
+            at, to, lens, stop = view(kind, cx, cy, hip, since, tall, half)
             if ends and kind == "wide":  # an animal far away is seen too
                 lens *= min(1, (1.7 if tall else 4.0) / (half + 0.15))
         if not high and cut[1] == "friend" and who["friend"].flip < 0:
@@ -778,6 +813,9 @@ def main(job):
         if shot.get("lift") and kind not in ("above", "crowd"):
             up = 0.35 if kind == "close" else 0.5
             at, to = ((*x[:2], x[2] + up) for x in (at, to))
+        if drawn == "2d" and not (high or aslant):
+            at = flat.straight(at, to)
+        lines.append((i + 1, flat.wide(at, to, lens)))
         aim(cam, at, to)
         focus.location = to
         for one in who.values():
@@ -791,13 +829,29 @@ def main(job):
             o.keyframe_insert("rotation_euler", frame=i + 1)
         cam.data.keyframe_insert("lens", frame=i + 1)
         cam.data.dof.keyframe_insert("aperture_fstop", frame=i + 1)
+    if drawn:
+        flat.apply(
+            drawn,
+            place,
+            set(bpy.data.objects) - built,
+            lines,
+            sc,
+        )
+        if sort == "storm":
+            flat.lightning(weather.flashes(frames / fps), sc, fps)
     if job.get("blend"):
         bpy.ops.wm.save_as_mainfile(filepath=job["blend"], compress=True)
     done = []
+    last = None
     for n in job.get("only") or range(1, frames + 1):
-        sc.frame_set(n)
+        seen = flat.drawn(n - 1, drawn, fps, new) + 1
         sc.render.filepath = os.path.join(job["out"], f"{n:04d}.png")
-        bpy.ops.render.render(write_still=True)
+        if last and last[0] == seen:
+            shutil.copyfile(last[1], sc.render.filepath)  # the drawing stays
+        else:
+            sc.frame_set(seen)
+            bpy.ops.render.render(write_still=True)
+            last = (seen, sc.render.filepath)
         done.append(n)
     print("RESULT " + json.dumps({"frames": len(done), "device": sc.cycles.device}), flush=True)  # fmt: skip
 

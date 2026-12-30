@@ -35,17 +35,21 @@ def water(name, col, glow, clear):
     return m
 
 
-def lightning(o, strength, seconds, fps):
-    """Two quick flashes of a lamp, again and again."""
-    data = o.data
-    data.energy = 0
-    data.keyframe_insert("energy", frame=1)
-    t = FLASH
+def flashes(seconds):
+    """[(second, how bright from 0 to 1)]: two quick flashes, again and again."""
+    out, t = [(0, 0)], FLASH
     while t < seconds:
-        for at, k in ((0, 0), (0.04, 1), (0.1, 0.15), (0.16, 0.8), (0.34, 0)):
-            data.energy = strength * k
-            data.keyframe_insert("energy", frame=1 + (t + at) * fps)
+        out += [(t + at, k) for at, k in ((0, 0), (0.04, 1), (0.1, 0.15), (0.16, 0.8), (0.34, 0))]  # fmt: skip
         t += EVERY
+    return out
+
+
+def lightning(o, strength, seconds, fps):
+    """The flashes of a lamp."""
+    data = o.data
+    for t, k in flashes(seconds):
+        data.energy = strength * k
+        data.keyframe_insert("energy", frame=1 + t * fps)
     evenly(data)
 
 

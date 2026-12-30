@@ -304,8 +304,8 @@ def make_inputs(base):
         "s08: {seconds: 1.5, chart: {kind: line, data: [2, 3]}}, s09: {seconds: 1.5, chart: {kind: pie, data: [2, 3]}}, "
         "s10: {seconds: 0.8, number: {to: 25, after: คน}}, "
         "s11: {seconds: 0.8, place: {kind: road, time: day}, friend: wave, ride: {kind: motorbike, driver: friend}, traffic: [{kind: taxi, at: 4, speed: 3}]}, "
-        "s12: {seconds: 0.8, place: {kind: market, time: day}}, "
-        "s13: {seconds: 1, transition: slide, place: {kind: kitchen}, friend: stand, third: stand, touch: {do: hug, at: 0.4, who: [me, third]}}, "
+        "s12: {seconds: 0.8, look: 2d, place: {kind: market, time: day}}, "
+        "s13: {seconds: 1, look: 2.5d, transition: slide, place: {kind: kitchen}, friend: stand, third: stand, touch: {do: hug, at: 0.4, who: [me, third]}}, "
         "s14: {seconds: 0.8, transition: circle, place: {kind: park, weather: storm}, hold: umbrella, pet: [dog, {kind: chicken, do: call}]}}\n",
         encoding="utf-8",
     )
