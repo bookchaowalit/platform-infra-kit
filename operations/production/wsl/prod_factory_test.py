@@ -1425,6 +1425,19 @@ steps:
         self.assertEqual(f["steps"][1]["on"], "current")  # YAML reads on: as true
         self.assertEqual(f["requires"], {("layout", "TITLE"): "TITLE='the headline'"})
 
+    def test_every_tool_of_a_built_in_factory_may_be_in_a_recipe(self):
+        used = {
+            s["tool"]
+            for name in pf.BUILT_IN
+            if name in pf.FACTORIES
+            for s in pf.FACTORIES[name]["steps"]
+        }
+        self.assertIn(
+            "upscale", used
+        )  # its row in prod_ai.py is a plain function, not a lambda
+        self.assertEqual(used - pf.runnable_tools(), set())
+        self.assertNotIn("voice", pf.runnable_tools())  # takes one file, not a folder
+
     def test_mistakes_are_named(self):
         cases = {
             "x.yaml": (
