@@ -1005,7 +1005,8 @@ def main(job):
                 # two heads side by side need the whole width of a tall picture
                 if tall and "friend" in who:  # also at the end of the slow move in
                     most = max(o.man.size[2] for o in who.values())
-                    lens *= 0.9 * min(1.0, 1.3 / most) ** 2
+                    slim = job["full"][0] / job["full"][1] * 16 / 9
+                    lens *= 0.9 * min(1.0, 1.3 / most) ** 2 * min(1.0, slim)
                 elif tall:
                     lens *= 1.12
             if shot.get("half"):  # half as wide a picture
