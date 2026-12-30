@@ -592,8 +592,10 @@ def keyed_png(path, img):
     if a.dtype == np.uint16:
         a = a >> 8
     out = Image.fromarray(np.dstack([a, seen]).astype("uint8"), "RGBA")
-    if img.info.get("exif"):
-        out.info["exif"] = img.info["exif"]  # its turn, if it has one
+    img.load()  # the turn of a picture may stand after its pixels
+    turn = img.getexif()
+    if turn:
+        out.info["exif"] = turn.tobytes()
     return out
 
 

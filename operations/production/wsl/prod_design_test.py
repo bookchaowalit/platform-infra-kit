@@ -215,6 +215,12 @@ class ArtworkTest(unittest.TestCase):
                 img, _ = pl.load(f, whole=True)
                 self.assertEqual(img.getpixel((0, 0)), (255, 255, 255))
                 self.assertEqual(img.getpixel((1, 0)), near)
+            turn = Image.Exif()
+            turn[0x0112] = 6
+            body = png(8, 2, (0, 0, 0), b"\0\0\0\0\1\0")
+            cut = len(body) - 12  # after the pixels, before the end
+            f.write_bytes(body[:cut] + part(b"eXIf", turn.tobytes()[6:]) + body[cut:])
+            self.assertEqual(pl.load(f, whole=True)[0].size, (1, 2))
 
     def test_other_kinds_open_as_before(self):
         with tempfile.TemporaryDirectory() as tmp:
