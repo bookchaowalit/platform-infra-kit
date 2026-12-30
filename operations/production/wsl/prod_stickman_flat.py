@@ -206,7 +206,9 @@ def outline(objects, keys, even=False):
     """keys: what widths() gives. even: one bold line around all of it."""
     line, done = ink(), {}
     for o in objects:
-        if o.type != "MESH" or not o.data.materials or max(o.dimensions) < (0.072 if even else 0.09):  # fmt: skip
+        # a finger that comes later is not there yet
+        small = max(o.dimensions) < (0.072 if even else 0.09) and not o.name.startswith("pov_finger")  # fmt: skip
+        if o.type != "MESH" or not o.data.materials or small:
             continue
         more = BOLD * evened(o) if even else 1.0
         me = o.data

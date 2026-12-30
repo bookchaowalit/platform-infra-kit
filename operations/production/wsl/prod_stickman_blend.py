@@ -1053,7 +1053,8 @@ def main(job):
         if ends and (kind == "front" or (kind == "side" and herd)):
             kind = "two"
         if eyes:
-            now = sum(o.man.face()[2] for o in shown) / len(shown) if shown else high
+            ahead = eyes.high + pov.UNDER  # nobody there: straight on
+            now = sum(o.man.face()[2] for o in shown) / len(shown) if shown else ahead
             level = now if level is None else level + (now - level) * min(1, 3 / fps)
             at, to = (tuple(x) for x in eyes.put(t, (shot["at"], 0.6, level)))
             lens, stop = pov.LENS if tall else pov.LENS * 1.2, 11

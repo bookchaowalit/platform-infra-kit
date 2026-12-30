@@ -1278,6 +1278,8 @@ def read_shot(v, where, src, place):
             fail(f"{where}.camera: pov is not for a {where_at['kind']}")
         if any(moves.travelled(x or [], seconds) for x in (friend, third)):
             fail(f"{where}.friend: who is in front of the eyes stands: not walk or run")
+        if any(isinstance(x, dict) and x.get("who") == "me" and "do" in x for x in v.get("talk") or ()):  # fmt: skip
+            fail(f"{where}.talk: nobody sees me in camera: pov: no do: on what I say, pov: {{hands: ..}} says what my hands do")  # fmt: skip
         for i, r in enumerate(mine["hands"]):
             if r["words"] and (part := pov.draw(r["words"], r["hold"])):
                 fail(f"{where}.pov.hands {i + 1}.words.{part}: too long for the {r['hold']}: fewer words")  # fmt: skip

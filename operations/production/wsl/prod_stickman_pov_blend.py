@@ -266,8 +266,10 @@ def stall(data, x, y):
         for n in range(-10, 11):
             cube((x + n * 0.16, y - 0.8, 0.4), (0.16, 0.02, 0.8), cloth[n % 2])
         kinds = counter["goods"]
-        for n, dx in enumerate((-0.42, 0.42, -0.62, 0.62, -0.84, 0.84) if kinds else ()):  # fmt: skip
-            goods.one(kinds[n // 2 % len(kinds)], (x + dx, y - 0.55, 0.855), n // 2)
+        for n, dx in enumerate((-0.42, 0.42, -0.62, 0.62, -0.84, 0.84, -1.06, 1.06) if kinds else ()):  # fmt: skip
+            # a pair of each; with many kinds each has one place
+            kind = kinds[n % len(kinds)] if len(kinds) > 4 else kinds[n // 2 % len(kinds)]  # fmt: skip
+            goods.one(kind, (x + dx, y - 0.55, 0.855), n // 2)
     if shelf:
         cloth, kinds = [white, material("pov_back", linear(shelf["color"]), 0.85)], shelf["goods"]  # fmt: skip
         for n in range(-9, 10):  # striped cloth behind, and a roof of it

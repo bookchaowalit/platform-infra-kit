@@ -75,6 +75,8 @@ def _one(v, where, names, fail):
 def _rows(v, where, key, seconds, fail):
     """A word, a table or a list of tables that begin one after another."""
     rows = v if isinstance(v, list) else [v]
+    if not rows:
+        fail(f"{where}: an empty list: leave it out, or write what comes")
     out, last = [], -1.0
     for i, r in enumerate(rows):
         w = f"{where} {i + 1}" if len(rows) > 1 else where
@@ -137,10 +139,10 @@ def read(v, shot, where, seconds, fail):
                 fail(f"{w}.words: what is written on the {thing}")
         elif thing is not None or words is not None:
             fail(f"{w}: hold and words go with do: {', '.join(WITH)}")
-        side = _one(r.get("side", "both" if thing in ("box", "gift", "trophy", "bowl") else "right"), f"{w}.side", ("right", "left", "both"), fail)  # fmt: skip
+        side = _one(r.get("side", "both" if thing in ("box", "gift", "trophy", "bowl") else same["side"] if same and same["hold"] == thing else "right"), f"{w}.side", ("right", "left", "both"), fail)  # fmt: skip
         was = {"at": at, "do": do, "hold": thing if do in WITH else "none", "side": side, "words": words}  # fmt: skip
         hands.append(was)
-        if do == "give":
+        if do == "give" or do not in WITH:  # there is nothing in the hand any more
             was = None
     if hands[0]["at"] > 0:
         hands.insert(0, {"at": 0, "do": "none", "hold": "none", "side": "right", "words": None})  # fmt: skip
@@ -176,12 +178,16 @@ def mix(a, b, k):
     return a + (b - a) * k
 
 
+def look_at(rows, n, t):
+    """Where row n looks, coming from where the eyes were when it began."""
+    way = LOOKS[rows[n]["to"]]
+    k = moves.ease((t - rows[n]["at"]) / 0.45)
+    return mix(look_at(rows, n - 1, rows[n]["at"]), way, k) if n and k < 1 else way
+
+
 def eyes(pov, t, seconds, people=1):
     """(turned to the left, up, metres to who stands there, a little up and down)"""
-    row, before = now(pov["look"], t)
-    way = LOOKS[row["to"]]
-    if before:
-        way = mix(LOOKS[before["to"]], way, moves.ease((t - row["at"]) / 0.45))
+    way = look_at(pov["look"], pov["look"].index(now(pov["look"], t)[0]), t)
     come = pov["come"]
     k = min(1.0, t / come) if come else 1.0
     far = mix(FAR, NEAR, k * k * (3 - 2 * k)) if come else NEAR - 0.05 * moves.ease(t / max(seconds, 3))  # fmt: skip
@@ -272,39 +278,42 @@ def cues(pov, seconds):
     return [c for c in out if c[0] < seconds]
 
 
+def hand_at(rows, n, own, t):
+    """The hand on one side in row n, as the right one. It comes from where it was when that row began."""
+    r = rows[n]
+    got = of(r, t)
+    both = r["side"] == "both" or r["do"] == "wai"
+    place, way, shape = got["hand"] if both or r["side"] == own else (*AWAY, "fist")
+    hand = place, way, SHAPES[shape]
+    k = moves.ease((t - r["at"]) / EASE)
+    return mix(hand_at(rows, n - 1, own, r["at"]), hand, k) if n and k < 1 else hand
+
+
+def thing_at(rows, n, t):
+    """(where the thing in the hand is, how far it is tipped), or None."""
+    r = rows[n]
+    thing = of(r, t)["thing"]
+    if not thing or not thing[2]:
+        return None
+    (x, y, z), tip, _there = thing
+    new = (x, -y if r["side"] == "left" else y, z), tip
+    k = moves.ease((t - r["at"]) / EASE)
+    if not n or k >= 1:
+        return new
+    before = rows[n - 1]
+    same = before["hold"] == r["hold"] and before["do"] != "give"
+    old = thing_at(rows, n - 1, r["at"]) if same else None
+    return mix(old or ((x, new[0][1], z - 0.75), tip), new, k)  # or from below
+
+
 def pose(rows, t):
-    """{right, left: (place, where it points, [five fingers, is it seen from its edge]), thing: name, at, tip, there, words: which row}"""
-    row, before = now(rows, t)
-    k = moves.ease((t - row["at"]) / EASE) if before else 1.0
-
-    def side(r, own, when):
-        """One hand, as the right one."""
-        both = r["side"] == "both" or r["do"] == "wai"
-        got = of(r, when)
-        place, way, shape = got["hand"] if both or r["side"] == own else (*AWAY, "fist")
-        return place, way, SHAPES[shape]
-
-    out = {}
-    for own in ("right", "left"):
-        hand = side(row, own, t)
-        if before and k < 1:
-            hand = mix(side(before, own, row["at"]), hand, k)
-        if own == "left":
-            (a, b, c), (d, e, f), shape = hand
-            hand = ((a, -b, c), (d, -e, f), shape)
-        out[own] = hand
-    thing, n = of(row, t)["thing"], rows.index(row)
-    if thing and thing[2]:
-        at, tip, _there = thing
-        same = before and before["hold"] == row["hold"] and before["do"] != "give"
-        if before and k < 1:
-            old = of(before, row["at"])["thing"] if same else None
-            at = mix(old[0] if old else (at[0], at[1], at[2] - 0.75), at, k)
-        if row["side"] == "left":
-            at = (at[0], -at[1], at[2])
-        out |= {"thing": row["hold"], "at": at, "tip": tip, "row": n}
-    else:
-        out |= {"thing": None, "row": n}
+    """{right, left: (place, where it points, [five fingers, is it seen from its edge]), thing: name, at, tip, row}"""
+    n = rows.index(now(rows, t)[0])
+    out = {"right": hand_at(rows, n, "right", t), "thing": None, "row": n}
+    (a, b, c), (d, e, f), shape = hand_at(rows, n, "left", t)
+    out["left"] = (a, -b, c), (d, -e, f), shape
+    if thing := thing_at(rows, n, t):
+        out |= {"thing": rows[n]["hold"], "at": thing[0], "tip": thing[1]}
     return out
 
 

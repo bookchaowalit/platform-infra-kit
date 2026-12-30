@@ -1,5 +1,6 @@
 """camera: pov of prod ai stickman, without Blender: python3 prod_stickman_pov_test.py"""
 
+import importlib.util
 import json
 import pathlib
 import sys
@@ -10,6 +11,11 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import prod_stickman as st
 import prod_stickman_check as checking
 import prod_stickman_pov as pov
+
+# without them (CI) the pictures of the words cannot be drawn
+FONTS = all(importlib.util.find_spec(m) for m in ("PIL", "pythainlp"))
+if not FONTS:
+    pov.draw = lambda *_a: None
 
 
 def story(shot, **more):
@@ -63,6 +69,11 @@ def test_refused():
     refused({"pov": {}, "crowd": 10}, "crowd")
     refused({"pov": {"come": 9}}, "come")
 
+    refused({"pov": {"hands": []}}, "empty")
+    refused({"pov": {"look": []}}, "empty")
+    refused({"pov": {"hands": ["point", {"at": 1, "do": "give"}]}}, "what is in the hand")  # fmt: skip
+    refused({"pov": {}, "talk": [{"who": "me", "text": "ไป", "do": "walk"}]}, "nobody sees me")  # fmt: skip
+
 
 def test_hands():
     rows = story({"pov": {"hands": [{"hold": "money"}, {"at": 1, "do": "give"}, {"at": 2.8, "do": "wave"}]}})["shots"]["s01"]["pov"]["hands"]  # fmt: skip
@@ -94,6 +105,20 @@ def test_no_jumps():
                     way = max(abs(x - y) for x, y in zip(old["at"], new["at"]))
                     assert way < 0.16, (a, b, "thing", i, way)
                 old = new
+
+
+def test_interrupted():
+    """What begins before the last thing is done starts from where the hands and the eyes are."""
+    s = story({"pov": {"hands": ["none", {"at": 1, "do": "wave"}, {"at": 1.1, "do": "point"}], "look": ["ahead", {"at": 1, "to": "left"}, {"at": 1.1, "to": "right"}]}})  # fmt: skip
+    p = s["shots"]["s01"]["pov"]
+    for a, b in pairwise(range(33, 60)):
+        x, y = pov.pose(p["hands"], a / 30), pov.pose(p["hands"], b / 30)
+        assert max(abs(i - j) for i, j in zip(x["right"][0], y["right"][0])) < 0.16
+        assert abs(pov.eyes(p, a / 30, 3)[0] - pov.eyes(p, b / 30, 3)[0]) < 0.2
+    # what is given goes out of the hand that held it
+    rows = story({"pov": {"hands": [{"hold": "money", "side": "left"}, {"at": 1, "do": "give"}]}})["shots"]["s01"]["pov"]["hands"]  # fmt: skip
+    assert rows[1]["side"] == "left"
+    assert abs(pov.pose(rows, 0.99)["at"][1] - pov.pose(rows, 1.01)["at"][1]) < 0.01
 
 
 def test_eyes():
@@ -139,9 +164,7 @@ def test_into():
 
 
 def test_words():
-    try:
-        import PIL  # noqa: F401
-    except ImportError:
+    if not FONTS:
         return
     from PIL import Image
 
