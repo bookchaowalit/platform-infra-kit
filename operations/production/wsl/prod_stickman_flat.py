@@ -12,7 +12,7 @@ from mathutils import Matrix
 INK = (0.012, 0.011, 0.018)
 # eyes, brows and mouths, light, and what is as thin as a line itself: no line around them
 BARE = ("ink", "limb", "glow", "glasses", "sunglasses", "mustache", "blush",
-        "glint", "tag", "scope", "pens", "heart", "mouth", "tongue", "tooth")  # fmt: skip
+        "glint", "tag", "scope", "pens", "heart", "mouth", "tongue", "tooth", "fx_")  # fmt: skip
 BOLD = 1.5  # how much thicker the line of the big-headed ones is
 SAMPLES = 16  # flat colours need few: only the edges are smoothed
 SUN = (-0.42, -0.62, 0.66)  # where the light of the two tones comes from

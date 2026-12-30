@@ -13,6 +13,8 @@ episode (a part of prod_stickman.py). It is kept on WSL in ~/art/series/<name>/s
       outfits: {gym: {outfit: sport}}                                  # clothes with a name
   places:
     ton_room: {kind: room, seed: 5, about: a small rented room}
+  moves:                              # moves of its own for every episode, written as in a story (moves:)
+    fan: {about: fans the face, keys: [{at: 0}, {at: 0.3, right: [0.3, -0.12, 1.5]}, {at: 0.5, right: [0.3, 0.05, 1.5]}, {at: 0.7}], again: 0.3}
 
 A story then says series: kan and cast: [ton, fah] (the first is character, then friend, then third),
 and uses the names: who: fah, friend: .., outfit: gym, place: ton_room, place: {is: ton_room, time: night}.
@@ -43,7 +45,7 @@ FILE = "series.yaml"
 # the plates of the names, for who has no tag_color: by the place in the series, not in the episode
 PLATES = ("#2f7de1", "#d9467a", "#168a5b", "#b4570d", "#7a4bd1", "#0f7f8f", "#a8323a", "#4a5568")  # fmt: skip
 KEYS = {
-    "top": {"series", "title", "about", "tone", "rules", "avoid", "usual", "cast", "places"},
+    "top": {"series", "title", "about", "tone", "rules", "avoid", "usual", "cast", "places", "moves"},
     "person": {"name", "tag_color", "about", "speaks", "look", "outfits"},
     "episode": {"number", "title", "happened"},
 }  # fmt: skip
@@ -89,6 +91,7 @@ def check(data, where=FILE):
     if wrong := sorted(set(out["usual"]) & NOT_USUAL):
         fail(f"{where}: usual: {', '.join(wrong)} belongs to the story or to cast")
     out["cast"], out["places"] = {}, {}
+    out["moves"] = ps.table(data.get("moves"), f"{where}: moves")
     for i, (n, p) in enumerate(ps.table(data.get("cast"), f"{where}: cast").items()):
         if n in ("me", "friend", "third", "both", "ahead", "camera", "up", "down", "left", "right"):  # fmt: skip
             fail(f"{where}: cast.{n}: that name has a meaning of its own: take another")
@@ -138,6 +141,8 @@ def expand(data):
         return data, None
     series = {**load(data["series"]), "name": data["series"]}
     data = {**copy.deepcopy(series["usual"]), **copy.deepcopy(data)}
+    if series["moves"]:
+        data["moves"] = {**copy.deepcopy(series["moves"]), **ps.table(data.get("moves"), "moves")}  # fmt: skip
     names = [data["cast"]] if isinstance(data.get("cast"), str) else data.get("cast")
     if not isinstance(names, list) or not 1 <= len(names) <= 3 or len({str(n) for n in names}) < len(names):  # fmt: skip
         fail(f"cast: one to three of {', '.join(series['cast'])}")
@@ -282,6 +287,9 @@ def show(name):
         out += [f"      outfits: {', '.join(p['outfits'])}"] if p["outfits"] else []
     out.append("places")
     out += [f"  {n} ({p['kind']}): {p.get('about', '')}" for n, p in s["places"].items()]  # fmt: skip
+    if s["moves"]:
+        out.append("moves")
+        out += [f"  {n}: {(m or {}).get('about', '')}" for n, m in s["moves"].items()]
     out.append("episodes")
     for project, e in episodes(name).items():
         number = f"{e['number']}. " if "number" in e else ""
@@ -302,7 +310,7 @@ def try_out(data):
             "intro",
             "outro",
         )  # these can name files that only a project has
-        usual = {k: v for k, v in data["usual"].items() if k not in files}
+        usual = {"moves": data["moves"], **{k: v for k, v in data["usual"].items() if k not in files}}  # fmt: skip
         if "place" in usual:
             usual["place"] = place(usual["place"], data, "usual.place")
         for k in files:
@@ -328,6 +336,7 @@ def try_out(data):
                     sm.read_story({**usual, "character": person(p), "shots": {"a": shot}}, pathlib.Path(tmp))  # fmt: skip
                 except SystemExit as e:
                     fail(f"cast.{n}, {name}: {e}")
+        sm.read_moves(data["moves"])
         for n in data["places"]:
             sm.read_place(place(n, data, n), f"places.{n}")
 

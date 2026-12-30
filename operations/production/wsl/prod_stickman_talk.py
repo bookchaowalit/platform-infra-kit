@@ -31,12 +31,20 @@ def acts(lines, who):
     if not own or own[0]["at"] >= 0.1:
         out.append({"at": 0, "move": "listen"})
     for i, x in enumerate(own):
-        said = {k: x[k] for k in ("mood", "hold", "fx", "gaze") if x.get(k) is not None}
+        said = {
+            k: x[k]
+            for k in ("mood", "hold", "fx", "gaze", "hand")
+            if x.get(k) is not None
+        }
         move = x.get("do") or "talk"
         out.append({"at": x["at"] if out else 0, "move": move, **said})
         rest = own[i + 1]["at"] - x["end"] if i + 1 < len(own) else math.inf
         if move not in STAYS and rest >= 0.35:
-            for k in ("fx", "gaze"):  # of the line, not of the listening after it
+            for k in (
+                "fx",
+                "gaze",
+                "hand",
+            ):  # of the line, not of the listening after it
                 said.pop(k, None)
             out.append({"at": x["end"], "move": "listen", **said})
     return out

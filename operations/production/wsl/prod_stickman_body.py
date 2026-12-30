@@ -26,7 +26,8 @@ TOUCHES = {
     "push": 0.9,
 }  # how long each stays
 IN, OUT = 0.4, 0.45  # coming close, going back
-STILL = ("stand", "wave", "cheer", "point", "think", "talk", "listen", "laugh", "shock", "cry", "dance")  # fmt: skip
+STILL = ("stand", "wave", "cheer", "point", "think", "talk", "listen", "laugh", "shock", "cry", "dance",
+         "wai", "clap", "shrug", "salute", "hips", "show", "agree", "refuse")  # fmt: skip
 APART = {"hug": 0.56, "shake": 0.96, "highfive": 0.98, "push": 0.88}
 
 

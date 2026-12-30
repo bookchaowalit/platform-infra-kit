@@ -19,13 +19,16 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import prod_stickman_animals as animals  # noqa: E402
 import prod_stickman_block as blocks  # noqa: E402
 import prod_stickman_body as bodies  # noqa: E402
+import prod_stickman_chart as charts  # noqa: E402
 import prod_stickman_chibi as chibi  # noqa: E402
 import prod_stickman_city as city  # noqa: E402
 import prod_stickman_clothes as clothes  # noqa: E402
-import prod_stickman_chart as charts  # noqa: E402
 import prod_stickman_crowd as people  # noqa: E402
+import prod_stickman_effects as effects  # noqa: E402
+import prod_stickman_effects_blend as drawn_effects  # noqa: E402
 import prod_stickman_face as faces  # noqa: E402
 import prod_stickman_feel as feel  # noqa: E402
+import prod_stickman_fingers as fingers  # noqa: E402
 import prod_stickman_flat as flat  # noqa: E402
 import prod_stickman_map as atlas  # noqa: E402
 import prod_stickman_moves as moves  # noqa: E402
@@ -38,7 +41,17 @@ import prod_stickman_things as things  # noqa: E402
 import prod_stickman_vehicles as vehicles  # noqa: E402
 import prod_stickman_weather as weather  # noqa: E402
 from prod_stickman_stage import (  # noqa: E402
-    TIMES, UP, aim, ball, between, cube, empty, lamp, linear, material, rod,
+    TIMES,
+    UP,
+    aim,
+    ball,
+    between,
+    cube,
+    empty,
+    lamp,
+    linear,
+    material,
+    rod,
 )  # fmt: skip
 
 SWING = 8.4  # the most an elbow turns around its arm, radians a second
@@ -177,6 +190,10 @@ class Stickman:
             self.moving += self.clothes.moving
         if self.boxes:
             self.moving += self.boxes.moving
+        self.fingers = None
+        if any(a.get("hand", "mitten") != "mitten" for a in acts) and not block:
+            self.fingers = fingers.Fingers(limb, 0.7 if line else 1.0)
+            self.moving += self.fingers.moving
         self.root, self.poles, self.seen = None, [None, None], None
         if (
             self.size != bodies.SIZES["adult"]
@@ -300,6 +317,9 @@ class Stickman:
             )
             self.joints[f"elbow_{lr}"].location = elbow
             self.hands[i].location = hand
+            if self.fingers:
+                raised = moves.ease((p["hands"][i][2] - 0.9) / 0.16)
+                self.fingers.put(i, p["fingers"][i], elbow, hand, n + spine * 0.24, raised)  # fmt: skip
         self.head.location = n + spine * 0.24 * big / high
         self.head.rotation_euler = (p["tilt"] * flip, p["nod"], yaw + p["turn"] * flip)
         q = 1 / math.sqrt(p["stretch"])
@@ -938,6 +958,11 @@ def main(job):
     if sort:
         bad_weather(sort, place, shot, who, ride, middle, frames, fps)
     built |= set(bpy.data.objects) - dry  # rain has no lines
+    if job.get("effects"):
+        wanted = (
+            sorted(x - 1 for x in job["only"]) if job.get("only") else range(frames)
+        )
+        drawn_effects.build(job["effects"], shot["at"], wanted, fps, not drawn)
     tags = {k: stage.Tag(file) for k, file in job.get("tag_pictures", {}).items() if k in who}  # fmt: skip
     tops = {}
     lines = []
@@ -969,6 +994,14 @@ def main(job):
             one.place(who, t)
         gone = moves.travelled(shot["do"], t)
         ends = herd.put(t, middle, gone, pace(shot["do"], t)) if herd else []  # fmt: skip
+        for row in job.get("effects", []):  # what burns beside them is seen too
+            if seen_at := effects.seen_at(row):
+                sides = [shot["at"] + x for x in (*seen_at, -0.68, 0.68)]
+                if goes:  # who walks away from it leaves it behind, little by little
+                    here = who["me"].seen[0]
+                    far = min(abs(shot["at"] + x - here) for x in seen_at)
+                    sides = [here + (x - here) * effects.near(far) for x in sides]
+                ends = [*ends, *sides]
         if herd:
             herd.key(i + 1)
         if ride:
@@ -995,7 +1028,7 @@ def main(job):
         )
         if "friend" in who and not high:
             kind = "close" if cut[1] != "both" else "wide" if kind == "wide" else "two"
-        if ends and kind in ("front", "side"):
+        if ends and (kind == "front" or (kind == "side" and herd)):
             kind = "two"
         if kind == "fly":
             at, to, lens, stop = down(above, view("two" if "friend" in who else "front", cx, cy, hip, 0, tall, half), t * fps / frames)  # fmt: skip
@@ -1029,10 +1062,23 @@ def main(job):
                     most = max(o.man.size[2] for o in who.values())
                     slim = job["full"][0] / job["full"][1] * 16 / 9
                     lens *= 0.9 * min(1.0, 1.3 / most) ** 2 * min(1.0, slim)
-                elif tall:
+                elif tall and not (
+                    goes and job.get("effects")
+                ):  # room to walk away from it
                     lens *= 1.12
+            if (
+                tall
+                and kind == "close"
+                and "friend" not in who
+                and who["me"].man.fingers
+            ):
+                lens *= 0.72  # the hand is what it is about
             if shot.get("half"):  # half as wide a picture
                 lens *= (0.7 if kind == "close" and job["size"][0] < job["size"][1] / 2 else 0.9) if who["me"].man.big else 0.95  # fmt: skip
+                # what burns beside them is in it too
+                if job.get("effects") and ends and kind == "two" and tall:
+                    slim = job["size"][0] / job["size"][1] * 16 / 9
+                    lens *= min(1.0, slim * max(4.0, half * 4.1) / (half * 4.1))
             if ends and kind == "wide":  # an animal far away is seen too
                 lens *= min(1, (1.7 if tall else 4.0) / (half + 0.15))
         if not high and cut[1] == "friend" and who["friend"].flip < 0:
@@ -1079,6 +1125,14 @@ def main(job):
             o.keyframe_insert("rotation_euler", frame=i + 1)
         cam.data.keyframe_insert("lens", frame=i + 1)
         cam.data.dof.keyframe_insert("aperture_fstop", frame=i + 1)
+    if job.get("blur"):  # what moves fast is smeared, as in a film; a cut is not
+        sc.render.use_motion_blur, sc.render.motion_blur_shutter = True, 0.35
+        sc.render.motion_blur_position = "START"  # nothing of the picture before a cut
+        jumps = [
+            math.ceil(at * fps - 1e-6) for at, _who in cuts if at
+        ]  # the last picture before it
+        for o in (cam, cam.data, focus, key, rim):
+            stage.held(o, jumps)
     if drawn:
         flat.apply(
             drawn,
@@ -1091,6 +1145,8 @@ def main(job):
         )
         if sort == "storm":
             flat.lightning(weather.flashes(frames / fps), sc, fps)
+    if job.get("blur"):  # the steps of a smear are seen with few samples
+        sc.cycles.samples = max(sc.cycles.samples, 32)
     if job.get("blend"):
         bpy.ops.wm.save_as_mainfile(filepath=job["blend"], compress=True)
     done, seen = [], []

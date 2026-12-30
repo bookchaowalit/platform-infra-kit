@@ -675,8 +675,8 @@ CAPS = {
         None,
     ),
     "stickman": (
-        "prod ai stickman <project> [COLORS=1|PREVIEW=1|ANIMATIC=1|SHEET=1] [SAMPLES=40] [QUALITY=0.67] [FORCE=1]",
-        "a short cartoon story told by stickmen or chibi people (3D, 2.5D, 2D) from stickman.yaml: talk, moods, places, maps, charts, captions, voices, music; COLORS, PREVIEW, ANIMATIC first; a series",
+        "prod ai stickman <project> [COLORS=1|PREVIEW=1|ANIMATIC=1|SHEET=1] [INTO=en] [MASTER=1] [SAMPLES=40] [QUALITY=0.67] [FORCE=1]",
+        "a short cartoon story told by stickmen or chibi people (3D, 2.5D, 2D) from stickman.yaml: talk, moods, places, fire and water, charts, voices, music; PREVIEW first; INTO, MASTER",
         "video",
         ["text", "sound"],
         [
@@ -695,6 +695,10 @@ CAPS = {
             "shots/<shot>.blend",
             "words/<voice>.srt",
             "record.txt",
+            "words.<language>.yaml",
+            "master/<project>_master.mov",
+            "master/sound/mix_5.1.wav",
+            "<project>_press.zip",
             "effects.wav",
             "music.wav",
             "stickman.json",

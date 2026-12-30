@@ -27,6 +27,8 @@ USUAL = {"intro": 1.8, "outro": 2.6}
 PICTURES = {".png", ".jpg", ".jpeg", ".webp"}
 VERSION = 1  # part of the key of a card
 
+NOTO = pathlib.Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc")
+
 
 def cues(kind, card):
     """[(second, sound, dB)] of a card."""
@@ -40,13 +42,21 @@ def ink_on(color):
     return (24, 26, 32) if light > 165 else (255, 255, 255)
 
 
+def letters(size):
+    """The bold letters of a clip; what Kanit has none of (Japanese) comes from Noto."""
+    import prod_layout as pl
+
+    more = NOTO if NOTO.is_file() else None
+    return pl.Face(pl.kanit("Kanit-Bold.ttf"), size, more)
+
+
 def set_text(text, wide, big, rows):
     """(face, size, lines) of a text as large as it fits, or None."""
     import prod_layout as pl
 
     best = None
     for size in range(big, min(big, max(5, round(big * 0.4))) - 1, -max(1, big // 32)):
-        face = pl.Face(pl.kanit("Kanit-Bold.ttf"), size, None)
+        face = letters(size)
         lines = [x for row in text.splitlines() for x in pl.wrap(row, face, wide)]
         if not lines or len(lines) > rows or max(face.width(x) for x in lines) > wide:
             continue
