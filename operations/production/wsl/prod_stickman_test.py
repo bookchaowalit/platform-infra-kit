@@ -1798,6 +1798,35 @@ class ScreenTest(unittest.TestCase):
         self.assertEqual(writing.coloured("a|*b*", ["a", "b"], (255, 255, 255))[1], f"{yellow}b")  # fmt: skip
         self.assertEqual(voices.words_of({"say": "เงิน *หมด*"}), "เงิน หมด")
 
+    def test_stars_in_a_sum_stay(self):
+        for text in ("2*3*4 = 24", "a*b*c", "**", "5 * 4 * 3"):
+            self.assertEqual(writing.plain(text), text)
+        self.assertEqual(writing.plain("เหลือ*12*บาท"), "เหลือ12บาท")
+
+    def test_what_is_said_over_a_split_keeps_its_pitch_and_both_places_are_heard(self):
+        s = self.halves("{place: {kind: park}}, {place: {kind: beach, weather: rain}}")
+        a = s["shots"]["a"]
+        self.assertEqual(sm.voices_of({**a, "voice": "n.wav"}), [(0, "n.wav", "teller")])  # fmt: skip
+        with mock.patch.object(effects, "mix") as mix:
+            sm.make_effects(s, pathlib.Path("."), pathlib.Path("."))
+        heard = {r[1] for r in mix.call_args[0][0]}
+        for kind, sort in (("park", None), ("beach", "rain")):
+            self.assertLessEqual({c[1] for c in effects.around(kind, 3, sort)}, heard)
+
+    def test_a_long_word_at_the_top_fits_and_a_pale_card_can_be_read(self):
+        s = self.read("headline: antidisestablishmentarianism\nshots: {a: {seconds: 2, do: wave, number: {to: 4, title: t, color: '#ffffff'}}}\n")  # fmt: skip
+        ass = sm.captions(s, lambda row, _size, _wide: [row])
+        head = next(x for x in ass.splitlines() if "antidis" in x)
+        size = int(re.search(r"\\fs(\d+)", head).group(1))
+        self.assertLessEqual(writing.wide("antidisestablishmentarianism", size), 1080)
+        self.assertNotIn(r"\1c&HFFFFFF&}t", ass)
+        self.assertIn(writing.ass(writing.INK) + "}4", ass)
+
+    def test_a_coat_is_made_again(self):
+        with_, without = (self.read(f"character: {{top: {k}}}\nshots: {{a: {{seconds: 1, do: wave}}}}\n") for k in ("coat", "suit"))  # fmt: skip
+        self.assertEqual(sm.picture_of(with_, "a")["coat"], 2)
+        self.assertNotIn("coat", sm.picture_of(without, "a"))
+
     def test_a_headline_stays_over_shots_and_pushes_the_number_down(self):
         s = self.read("headline: 'big *news*'\nshots: {a: {seconds: 1, do: wave}, b: {seconds: 1, do: wave, number: {to: 5, title: left}}, c: {seconds: 1, do: wave, headline: none}}\n")  # fmt: skip
         ass = sm.captions(s, lambda row, _size, _wide: [row])

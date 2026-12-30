@@ -1004,7 +1004,7 @@ def main(job):
             ):
                 lens *= 0.94 if "third" in who else 1.0
             if shot.get("half"):  # half as wide a picture
-                lens *= 0.83 if who["me"].man.big else 0.95
+                lens *= (0.62 if kind == "close" and job["size"][0] < job["size"][1] / 2 else 0.83) if who["me"].man.big else 0.95  # fmt: skip
             if ends and kind == "wide":  # an animal far away is seen too
                 lens *= min(1, (1.7 if tall else 4.0) / (half + 0.15))
         if not high and cut[1] == "friend" and who["friend"].flip < 0:
@@ -1038,7 +1038,7 @@ def main(job):
             if name not in tops:  # now that the face has its shape
                 tops[name] = who[name].man.top()
             one, across = who[name], math.dist(at, to) * 36 / lens
-            tag.put(one.man.face(), one.man.size[2], cam, across, 0.95 if len(who) > 1 else 1.4, tops[name])  # fmt: skip
+            tag.put(one.man.face(), one.man.size[2], cam, across, 0.95 if len(who) > 1 else 1.4, tops[name], 18 / lens * job["size"][1] / max(job["size"]))  # fmt: skip
             tag.key(i + 1)
         cam.data.lens, cam.data.dof.aperture_fstop = lens, stop
         aim(key, (cx + 1.5, cy - 2.7, 2.9), (cx, cy, 1.1))

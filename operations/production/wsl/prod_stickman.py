@@ -1254,7 +1254,8 @@ def voices_of(shot):
     """[(second of the shot, sound file, who)] of all that is said in it."""
     if shot.get("lines"):
         return [(x["at"], x["voice"], x["who"]) for x in shot["lines"] if x["voice"]]
-    return [(0, shot["voice"], "me")] if shot["voice"] else []
+    # over a split nobody in the picture speaks: a voice as it is
+    return [(0, shot["voice"], "teller" if shot.get("split") else "me")] if shot["voice"] else []  # fmt: skip
 
 
 def length_of(path):
@@ -1604,6 +1605,8 @@ def picture_of(spec, name):
             **s["map"],
             "borders": ps.key(atlas.FILE.read_text(encoding="utf-8")),
         }
+    if '"kind": "coat"' in json.dumps(out):
+        out["coat"] = 2  # raise it when that coat changes
     return out
 
 
@@ -1773,7 +1776,7 @@ def drawn(spec, name, folder, title, blend=None, **more):
 
     def half(i):
         parts[i].mkdir()
-        own = {"blend": str(blend.with_stem(f"{blend.stem}_{parts[i].name}").resolve())} if blend else {}  # fmt: skip
+        own = {"blend": str(blend.with_stem(f"{blend.stem}.{parts[i].name}").resolve())} if blend else {}  # fmt: skip
         blender(order(half_of(spec, name, i), name, parts[i], **more, **own), f"{title}, {parts[i].name}")  # fmt: skip
 
     with ThreadPoolExecutor(2) as pool:
@@ -1797,7 +1800,7 @@ def make_shot(spec, name, out):
         drawn(spec, name, tmp, f"shots/{name}", folder / f"{name}.blend")
         ps.ffmpeg("-framerate", spec["fps"], "-i", f"{tmp}/%04d.png", "-vf", f"scale={w}:{h}:flags=lanczos,setsar=1,format=yuv420p",
                   "-c:v", "libx264", "-crf", 14, "-movflags", "+faststart", folder / f"{name}.mp4")  # fmt: skip
-    files = [f"{name}_left", f"{name}_right"] if spec["shots"][name].get("split") else [name]  # fmt: skip
+    files = [f"{name}.left", f"{name}.right"] if spec["shots"][name].get("split") else [name]  # fmt: skip
     return [f"shots/{name}.mp4", *(f"shots/{x}.blend" for x in files)], {}
 
 
@@ -1831,12 +1834,15 @@ def captions(spec, wrap, measure=writing.wide):
             "[Events]\nFormat: Layer, Start, End, Style, Text\n")  # fmt: skip
     pop = r"\fad(60,100)\fscx60\fscy60\t(0,130,\fscx108\fscy108)\t(130,210,\fscx100\fscy100)"
     lines, (begin, _all) = [], starts(spec)
-    before = None
-    for n, s in spec["shots"].items():
+    before, heads = (
+        None,
+        [s.get("headline") for s in spec["shots"].values()][1:] + [None],
+    )
+    for (n, s), after in zip(spec["shots"].items(), heads):
         until = begin[n] + (frames_of(s, spec["fps"]) - 0.5) / spec["fps"]
         top, below = s.get("headline"), 0
         if top:  # one that stays over two shots does not come again
-            line, below = writing.headline(top, begin[n], until, w, h, big, wrap, stamp, top != before)  # fmt: skip
+            line, below = writing.headline(top, begin[n], begin[n] + frames_of(s, spec["fps"]) / spec["fps"] if after == top else until, w, h, big, wrap, stamp, top != before, measure)  # fmt: skip
             lines.append(line)
         before = top
         for c in s["say"]:
@@ -1934,7 +1940,8 @@ def make_effects(spec, src, out):
             if seen and cards.CHANGES[s.get("transition") or "none"][1]:
                 own = [(0.0, "whoosh", -9), *own]
             # a motor ends with the ride, and what a place sounds like with the shot
-            on = [(c, s["seconds"]) for c in effects.around(s["place"]["kind"], s["seconds"], s["place"].get("weather"))]  # fmt: skip
+            places = {(x["place"]["kind"], x["place"].get("weather")) for x in s.get("split") or [s]}  # fmt: skip
+            on = [(c, s["seconds"]) for kind, sort in sorted(places, key=str) for c in effects.around(kind, s["seconds"], sort)]  # fmt: skip
             if s["ride"]:
                 stop = s["ride"].get("stop", s["seconds"])
                 on += [(c, s["seconds"] if c[1] == "brake" else stop) for c in rides.cues(s["ride"], s["seconds"])]  # fmt: skip

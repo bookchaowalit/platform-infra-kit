@@ -4,7 +4,8 @@ the top, and a card with a number (a part of prod_stickman.py; plain text for li
 import re
 import unicodedata
 
-KEY = re.compile(r"\*(\S(?:[^*\n]*\S)?)\*")  # *word* in a caption or a headline
+# *word* in a caption or a headline; 2*3*4 is a sum
+KEY = re.compile(r"(?<![0-9A-Za-z)*])\*([^\s*](?:[^*\n]*[^\s*])?)\*(?![0-9A-Za-z(*])")
 MARK, OTHER = (
     (255, 221, 64),
     (255, 128, 74),
@@ -72,11 +73,15 @@ def box(w, h, r):
             f"l {r} {h} b {a} {h} 0 {c} 0 {h - r} l 0 {r} b 0 {a} {a} 0 {r} 0")  # fmt: skip
 
 
-def headline(head, begin, end, w, h, big, wrap, stamp, pops=True):
+def headline(head, begin, end, w, h, big, wrap, stamp, pops=True, measure=wide):
     """(its line, how far down it comes)"""
     size = round(big * 1.12)
     text = safe(head["text"])
-    rows = [x for row in plain(text).splitlines() for x in wrap(row, size, w * 0.88)]
+    while True:  # one long word makes all of it smaller
+        rows = [x for row in plain(text).splitlines() for x in wrap(row, size, w * 0.88)]  # fmt: skip
+        if size <= 12 or max((measure(x, size) for x in rows), default=0) <= w * 0.92:
+            break
+        size = round(size * 0.94)
     said = r"\N".join(coloured(text, rows, head["color"], (255, 255, 255) if min(head["color"]) < 200 else None))  # fmt: skip
     pop = r"\fscx70\fscy70\t(0,140,\fscx106\fscy106)\t(140,220,\fscx100\fscy100)" if pops else ""  # fmt: skip
     y = round(h * TOP)
@@ -98,6 +103,12 @@ def card_size(longest, room, big, measure=wide):
     return round(size)
 
 
+def pale(color):
+    """Too light to be read on white, or to have white words on it."""
+    r, g, b = color
+    return 0.299 * r + 0.587 * g + 0.114 * b > 170
+
+
 def card(n, steps, begin, end, middle, top, room, big, stamp, measure=wide, most=None):
     """A number on a card: a coloured title and the number under it, which may run. middle: where on
     the width; room: the widest it may be; most: no larger than the card beside it."""
@@ -108,6 +119,7 @@ def card(n, steps, begin, end, middle, top, room, big, stamp, measure=wide, most
     while title and small > 8 and measure(title, small) > room - big * 0.8:
         small *= 0.95
     small, pad = round(small), round(big * 0.4)
+    count, name = (INK, INK) if pale(n["color"]) else (n["color"], (255, 255, 255))
     w = round(min(room, max(measure(longest, size), measure(title, small) if title else 0) + 2 * pad))  # fmt: skip
     high = round(small * 1.12) if title else 0
     body, x, edge = round(size * 1.12), round(middle - w / 2), max(2, round(big * 0.05))
@@ -116,7 +128,7 @@ def card(n, steps, begin, end, middle, top, room, big, stamp, measure=wide, most
     come = r"\fad(110,0)"
     rows.append(f"Dialogue: 1,{span}{{\\an7\\pos({x},{top}){look}{come}\\1c{ass(n['color'])}\\p1}}{box(w, high + body, big * 0.2)}")  # fmt: skip
     if title:
-        rows.append(f"Dialogue: 2,{span}{{\\an5\\pos({round(middle)},{top + high // 2}){come}\\bord0\\shad0\\fs{small}\\1c&HFFFFFF&}}{title}")  # fmt: skip
+        rows.append(f"Dialogue: 2,{span}{{\\an5\\pos({round(middle)},{top + high // 2}){come}\\bord0\\shad0\\fs{small}\\1c{ass(name)}}}{title}")  # fmt: skip
         inside = f"m 0 0 l {w} 0 l {w} {body - round(big * 0.2)} b {w} {body - round(big * 0.09)} {w - round(big * 0.09)} {body} {w - round(big * 0.2)} {body} l {round(big * 0.2)} {body} b {round(big * 0.09)} {body} 0 {body - round(big * 0.09)} 0 {body - round(big * 0.2)}"  # fmt: skip
     else:
         inside = box(w, body, big * 0.2)
@@ -124,5 +136,5 @@ def card(n, steps, begin, end, middle, top, room, big, stamp, measure=wide, most
     for a, to, _k, text in steps:
         until = end if to is None else begin + to
         words = safe(n["before"]) + text + (f" {after}" if after else "")
-        rows.append(f"Dialogue: 3,{stamp(begin + a)},{stamp(until)},Big,{{\\an5\\pos({round(middle)},{top + high + body // 2})\\bord0\\shad0\\fs{size}\\1c{ass(n['color'])}}}{words}")  # fmt: skip
+        rows.append(f"Dialogue: 3,{stamp(begin + a)},{stamp(until)},Big,{{\\an5\\pos({round(middle)},{top + high + body // 2})\\bord0\\shad0\\fs{size}\\1c{ass(count)}}}{words}")  # fmt: skip
     return rows

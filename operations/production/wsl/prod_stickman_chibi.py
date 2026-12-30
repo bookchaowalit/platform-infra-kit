@@ -9,8 +9,9 @@ import bmesh
 import bpy
 import prod_stickman_face as faces
 import prod_stickman_feel as feel
+import prod_stickman_looks as looks
 from mathutils import Vector as V
-from prod_stickman_stage import ball, empty, material, put
+from prod_stickman_stage import ball, empty, linear, material, put
 
 SKULL = faces.SKULL
 SIZES = {  # along and across, up, how big the head is, as in prod_stickman_body.py
@@ -123,7 +124,8 @@ class Face:
                 inner = ball(1, rose, (0.02, side * 0.284, -0.035), f"blush_ear_{lr}")
                 inner.scale, inner.rotation_euler = (0.01, 0.014, 0.024), (0, 0, side * -0.35)  # fmt: skip
                 ear.parent = inner.parent = head
-        tired = material("blush_tired", mixed(col, (0.2, 0.1, 0.32), 0.38), 0.8)
+        own = [x["color"] for x in clothes.get("wear", []) if x["kind"] == "tired" and x["color"] != looks.WEAR["tired"]]  # fmt: skip
+        tired = material("blush_tired", linear(own[0]) if own else mixed(col, (0.2, 0.1, 0.32), 0.38), 0.8)  # fmt: skip
         self.bags = [spot(f"tired_{s}", tired, s * EYES[0], EYES[1] - 0.05, (0.038, 0.02), head) for s in (1, -1)]  # fmt: skip
         self.tired = "tired" in on
         self.moving += self.bags
