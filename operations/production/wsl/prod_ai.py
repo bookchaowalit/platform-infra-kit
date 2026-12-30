@@ -152,6 +152,10 @@
   prod-ai lod     <input> <out>   levels of detail for game engines (prod_3d.py; LEVELS, FBX)
   prod-ai retopo  <input> <out>   clean quads over a scan or AI model, colours baked (prod_3d.py; FACES,
                                   TEXTURE, BAKE)
+  prod-ai sculpt  <input> <out>   fine detail on a model: skin, bark, stone, strokes, from sculpt.yaml
+                                  (prod_sculpt.py)
+  prod-ai facerig <input> <out>   a model's face that blinks, smiles and speaks, as shape keys (prod_facerig.py;
+                                  FACE, SUB_LANG, FPS, SIZE, SAMPLES, CLIP)
   prod-ai uv      <input> <out>   new UVs with the layout and a checker render (prod_3d.py; METHOD, ANGLE)
   prod-ai material <input> <out>  a material preset on a model (prod_3d.py; PRESET, COLOR)
   prod-ai light3d <input> <out>   a model rendered under lighting set-ups (prod_3d.py; LIGHT, ASPECT,
@@ -164,7 +168,11 @@
   prod-ai scene   <input> <out>   a 3D scene from parts (scene.yaml), only what changed made again
                                   (prod_scene.py; PASSES, USD, UNREAL, SAMPLES, FORCE)
   prod-ai stickman <input> <out>  a story played by a 3D stickman, from stickman.yaml (prod_stickman.py;
-                                  COLORS, PREVIEW, ANIMATIC, STEP, SHEET, INTO, MASTER, SAMPLES, QUALITY, LUFS, FORCE)
+                                  COLORS, PREVIEW, WATCH, RECORD, DRAW, HOLD, ANIMATIC, STEP, SHEET, INTO, MASTER, HDR, CINEMA,
+                                  SAMPLES, QUALITY, LUFS, FORCE)
+  prod-ai drawn   <input> <out>   drawings made by hand become a clip or a layer of a stickman shot
+                                  (prod_drawn.py; NAME, HOLD, FPS, FILL, SIZE)
+  prod-ai channelkit <input> <out>  pictures, texts and steps to open a channel, from channel.yaml (prod_channel.py)
   prod-ai photostory <input> <out>  a documentary or mystery story from pictures that move, from
                                   photostory.yaml (prod_photostory.py; PREVIEW, LUFS, FORCE)
   prod-ai mocap   <input> <out>   how people in a video move, as BVH skeletons (prod_mocap.py;
@@ -1773,6 +1781,8 @@ TOOLS = {
     "optimize3d": lambda src, out: __import__("prod_3d").optimize3d(src, out),
     "lod": lambda src, out: __import__("prod_3d").lod(src, out),
     "retopo": lambda src, out: __import__("prod_3d").retopo(src, out),
+    "sculpt": lambda src, out: __import__("prod_sculpt").sculpt(src, out),
+    "facerig": lambda src, out: __import__("prod_facerig").facerig(src, out),
     "uv": lambda src, out: __import__("prod_3d").uv(src, out),
     "material": lambda src, out: __import__("prod_3d").material(src, out),
     "light3d": lambda src, out: __import__("prod_3d").light3d(src, out),
@@ -1781,6 +1791,8 @@ TOOLS = {
     "export3d": lambda src, out: __import__("prod_3d").export3d(src, out),
     "scene": lambda src, out: __import__("prod_scene").scene(src, out),
     "stickman": lambda src, out: __import__("prod_stickman").stickman(src, out),
+    "drawn": lambda src, out: __import__("prod_drawn").drawn(src, out),
+    "channelkit": lambda src, out: __import__("prod_channel").make(src, out),
     "photostory": lambda src, out: __import__("prod_photostory").photostory(src, out),
     "mocap": lambda src, out: __import__("prod_mocap").mocap(src, out),
     "texture": lambda src, out: __import__("prod_3d").texture(src, out),

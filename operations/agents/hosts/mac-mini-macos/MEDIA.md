@@ -212,13 +212,16 @@ dieline with artwork (`SIZE=WxDxH` mm), app and web icons, seamless patterns, sh
 layers moved by `keyframes.txt` (also as Lottie JSON), logo intros in six styles, Lottie for web and apps, kinetic
 typography from `text.txt`, an explainer from `explainer.txt` scenes and a narration, a 2D character moved from
 its layer PNGs (idle, wave, nod, talk with a voice, dance).
-`prod ai stickman <project> [COLORS=1|PREVIEW=1|ANIMATIC=1|SHEET=1] [INTO=en] [MASTER=1]` makes a finished clip of a stickman from one pushed `stickman.yaml` (GPU, free),
+`prod ai stickman <project> [COLORS=1|PREVIEW=1|WATCH=1|RECORD=1|DRAW=<shot>|ANIMATIC=1|SHEET=1] [INTO=en] [MASTER=1] [HDR=1] [CINEMA=1]` makes a finished clip of a stickman from one pushed `stickman.yaml` (GPU, free),
 with a cartoon face (`mood:` calm happy sad angry worried shocked sleepy excited scared confused annoyed smug shy bored love;
 `gaze:` camera up down left right me friend third; `face: dots` on the story is the plain one),
 drawn as `look: 3d|2.5d|2d` (the same story in any of them; on the story or on a shot):
 moves (stand walk run wave cheer shock sit point think talk listen type drink eat give take sleep fall laugh cry dance wai bow clap jump shrug facepalm salute crossed hips kneel yawn show punch kick squat agree refuse look;
 own ones as key poses with `moves:`, also in a series), fingers (`hand: open|point|fist|peace|three|four|thumb|together` or 0-5, `fingers: true`),
 `effect: fire|smoke|steam|fountain|splash|explosion|sparks|dust|confetti|magic|fireworks` or `{kind: break, thing: vase|glass|plate|egg|heart, at: 1, up: 1}`, `blur: true`,
+`RECORD=1` (`record.pdf` to read from; one recording pushed as `take.m4a` is cut into the voices), `WATCH=1` (`watch.txt`: acting, timing, ending; advice only),
+`DRAW=<shot>` (sheets to draw on; photos go through `prod ai drawn <project> NAME=wave`, then `drawn: wave` on the shot), `HDR=1`, `CINEMA=1` (for a lab, not a finished DCP),
+`prod ai channelkit <project>` (from `channel.yaml`: pictures, texts, steps; the owner opens the accounts),
 `INTO=en` (another language: fill in `words.en.yaml`, push, run again), `MASTER=1` (ProRes, sounds apart, 5.1, .srt, press kit), moods,
 `hold: phone|money|cup|burger|bag|box|sign|book|key|flower|umbrella|cane|gift|balloon|microphone|trophy`, `fx: exclaim|question|sweat|tears|zzz`, `zoom: <second>`, own sound effects
 (`sound: [{at: 1, play: cash}]`), places (street, room, office, cafe, studio; night, dusk, day), cameras, Thai captions (`say`), a `voice` file a shot (the mouth follows what is said; `lips: loud|off`),
@@ -253,6 +256,7 @@ sweat one by one, over time); every number is in `acting/<shot>/<layer>.csv` to 
 sheet from `script.txt`; `prod ai optimize|variants|abtest|brandcheck|a11y|roi <project>` check and follow up
 (free, CPU): web-sized files, versions to test and the statistically sound winner, brand and accessibility
 checks, profit and baht per hour of a project.
+`prod ai sculpt <project>` (skin, scales, bark, stone, cloth, fur and strokes from `sculpt.yaml`; first run makes `<name>_guide.jpg`) and `prod ai facerig <project>` (a face that blinks, smiles and says a pushed sound; not tried with bones) work on 3D models.
 `prod ai optimize3d|lod|retopo|uv|material|light3d|product3d|physics|export3d|texture <project>` are 3D tools on
 Blender (headless, Cycles on the GPU): lighter models with Draco, levels of detail for game engines, clean quads
 with colours baked, UVs, material presets, lighting set-ups, product shots and a turntable on a seamless

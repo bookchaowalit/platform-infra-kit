@@ -192,14 +192,25 @@ def make(card, size, fps, frames, src, dest):
 WIDER = "pad=iw+8:ih+8:4:4,fillborders=4:4:4:4:smear"
 
 
-def joined(rows, fps):
+# fadewhite goes to the brightest there is, which on an HDR screen is a flash of 10,000 nits; this one goes
+# to the white of the clip (203 nits) in the same way
+# (nothing is kept with st(): ffmpeg shares that between the threads of a picture)
+WHITE = "if(eq(PLANE,0),573,512)"
+OUT, IN = "clip(P*5-4,0,1)", "clip(P*1.25-0.25,0,1)"
+OUT, IN = (f"({x}*{x}*(3-2*{x}))" for x in (OUT, IN))
+CALM = f"custom:expr='(A*{OUT}+{WHITE}*(1-{OUT}))*P+({WHITE}*{IN}+B*(1-{IN}))*(1-P)'"
+
+
+def joined(rows, fps, pixels="yuv420p"):
     """The ffmpeg graph that ends in [clip]. rows: [(second it begins, change into it)], one for each
     input video in turn; the first has nothing before it."""
-    same = f"settb=AVTB,fps={fps},format=yuv420p,setsar=1"
+    same = f"settb=AVTB,fps={fps},format={pixels},setsar=1"
     parts = [f"[{i}:v]{same}[p{i}]" for i in range(len(rows))]
     last = "p0"
     for i, (begin, name) in enumerate(rows[1:], 1):
         kind = CHANGES[name][0]
+        if kind == "fadewhite" and pixels.endswith("10le"):
+            kind = CALM
         if kind is None or fps * LONG < 2:  # no picture to change in: a cut
             parts.append(f"[{last}][p{i}]concat=n=2:v=1:a=0,{same}[j{i}]")
         else:  # the last picture stays, so that the next shot begins when it always did

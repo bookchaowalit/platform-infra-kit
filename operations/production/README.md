@@ -1231,7 +1231,7 @@ Free, on the CPU. Each writes an MP4 on a background, a transparent ProRes 4444 
 
 #### A story played by a stickman (`prod ai stickman`)
 
-`prod ai stickman <project> [COLORS=1|PREVIEW=1|ANIMATIC=1|SHEET=1] [INTO=en] [MASTER=1] [SAMPLES=40] [QUALITY=0.67] [LUFS=-14] [FORCE=1]` makes a finished
+`prod ai stickman <project> [COLORS=1|PREVIEW=1|WATCH=1|RECORD=1|DRAW=<shot>|ANIMATIC=1|SHEET=1] [INTO=en] [MASTER=1] [HDR=1] [CINEMA=1] [SAMPLES=40] [QUALITY=0.67] [LUFS=-14] [FORCE=1]` makes a finished
 clip from one text file, so a new episode needs words and moves, not new code:
 
 ```yaml
@@ -1513,9 +1513,28 @@ shots:
   `.srt`) and `<project>_press.zip` (a picture of each shot, `press.txt` with what only the owner knows left open). There is no HDR
   and no cinema package: the pictures are made in ordinary colours, and a cinema's lab makes its own from the ProRes. The code
   is `wsl/prod_stickman_master.py`; tests of all of these: `prod_stickman_effects_test.py`.
+- `HDR=1` makes `<project>_hdr.mp4` too (HEVC 10 bit, Rec.2100 PQ, up to about 1,000 nits): rendered again with bright fire and lights, not stretched from the ordinary clip.
+  `CINEMA=1` adds `cinema/` with all of `MASTER=1`: 16 bit X'Y'Z' pictures inside the 2K frame, six sounds, `.srt` and `cinema.txt`. It is what a lab packs into a DCP; the
+  packing itself is not done here and nothing was tried in a cinema. `fps: 24` is what every cinema can show. Code: `wsl/prod_stickman_cinema.py`, `prod_stickman_hdr_blend.py`.
+- Voices of a person: `RECORD=1` makes `record.pdf`, a page a line, to read from in one go. The one recording, pushed as `take.m4a` (any name that begins with `take`), is
+  cut into the voices the story names, on every run while some are missing; a line read twice is taken as it was read last. `takes/takes.txt` says what is good, unclear or missing. Listen to `takes/` once: when a line was left out and another line has nearly the same words, or is its last words, the wrong one can be cut.
+  Code: `wsl/prod_stickman_takes.py`. Tried with put-together sounds, not yet with a person.
+- `WATCH=1` looks at the acting, the timing and the ending before people do (`watch.txt`, `acting.jpg`; `wsl/prod_stickman_watch.py`): which face reads as another feeling, where nothing new
+  comes for 4 seconds, no pause before the last line, an ending that can be guessed and how it was understood. `endings.txt` (a last line on each line) is compared with the one in the story.
+  It advises. It cannot tell whether a joke is funny; five questions for real people are at its end.
+- Drawn by hand: `DRAW=<shot>` makes `guides/` (an A4 page for each drawing with the shot in pale blue, the same as pictures for a tablet, a time sheet). Photos of the drawn pages go through
+  `prod ai drawn <project> NAME=wave [HOLD=2]`, which sets them straight by their corner marks, takes the paper away and numbers them. Push `wave_001.png ...` to the story and write
+  `drawn: wave` or `drawn: {files: wave, hold: 2, at: 0, loop: false, over: true}` on the shot; `over: false` shows the drawings alone. Code: `wsl/prod_drawn.py`.
+- Tests of these: `prod_stickman_rest_test.py`.
 - How the body moves is in `wsl/prod_stickman_moves.py` (plain
   numbers, tested without Blender): add a move there; places, furniture and things to hold are in
   `wsl/prod_stickman_stage.py`. Tests: `prod_stickman_test.py`.
+
+#### Opening a channel (`prod ai channelkit`)
+
+`prod ai channelkit <project>` reads `channel.yaml` (name, handles, about, short, tagline, color, `series:` or `picture:`, platforms, first clips) and makes `profile.png`, `youtube_banner.png`,
+`facebook_cover.png`, `watermark.png`, `cover.png`, `kit.jpg` (all as they will be seen), `texts.txt` (counted for each app) and `steps.txt`. It opens no account, asks for no
+password and posts nothing. The sizes and limits are those known in 2026-12; the app has the last word. Code and every key: `wsl/prod_channel.py`.
 
 #### A documentary or mystery story (`prod ai photostory`)
 
@@ -1681,6 +1700,8 @@ Blender in the background (`~/.local/bin/blender`); renders use Cycles on the GP
 |---|---|---|
 | `prod ai optimize3d <project> [TRIS=20000] [TEXMAX=1024] [DRACO=1]` | Duplicate points welded, triangles cut to `TRIS` (or `RATIO`), textures shrunk, Draco compression: for the web, AR and games. | `<name>_opt.glb`, `optimize3d.txt` |
 | `prod ai lod <project> [LEVELS=1,0.5,0.25,0.1] [FBX=1]` | Levels of detail named `_LOD0`, `_LOD1` ... as Unity's LOD Group and Unreal read them. | `<name>_LOD0.glb` ..., `<name>_lods.glb`, `<name>_lods.jpg`, `lod.txt` |
+| `prod ai sculpt <project>` | Fine detail from `sculpt.yaml`: `surface: {kind: skin\|scales\|bark\|stone\|cloth\|wrinkles\|clay\|fur}` and `strokes:` (inflate, dent, ridge, crease, smooth, flatten, pull) at places read off `<name>_guide.jpg`, which a run without the file makes. | `<name>_sculpt.glb`, `.stl`, `<name>_game.glb` (light, with a normal map), `<name>_sculpt.jpg` |
+| `prod ai facerig <project> [FACE=front] [SUB_LANG=th] [CLIP=1]` | A face that blinks, smiles and speaks: 38 shape keys with ARKit's names, a cut mouth with teeth and tongue; says a pushed sound or plays `*_face.csv` of `prod ai mocap FACE=1`. `face.yaml` says where the parts are when no face is found. A model with bones has not been tried. | `<name>_face.glb`, `_shapes.jpg`, `_talk.mp4`, `_talk.glb` |
 | `prod ai retopo <project> [FACES=4000] [TEXTURE=1024] [BAKE=1]` | A scan or AI model rebuilt as even quads (a voxel remesh: even quads), its colours baked onto new UVs. | `<name>_retopo.glb`, `<name>_retopo.jpg` (before \| after), `retopo.txt` |
 | `prod ai uv <project> [METHOD=smart\|lightmap\|cube]` | New UVs, the layout as a picture, a checker copy rendered to show stretching. | `<name>_uv.glb`, `<name>_uv_uv.png`, `<name>_uv_checker.glb` and renders |
 | `prod ai material <project> [PRESET=gold] [COLOR=#hex]` | gold, silver, chrome, copper, plastic, matte, ceramic, rubber, glass or clay, in any colour; glTF keeps it. | `<name>_<preset>.glb`, `<name>_<preset>.jpg` |

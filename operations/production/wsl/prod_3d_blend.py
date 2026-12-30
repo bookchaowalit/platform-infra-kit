@@ -489,10 +489,8 @@ LIGHTS = {
 }
 
 
-def setup_render(objs, look, bg, w, h, samples):
-    scene = bpy.context.scene
-    pivot, height = normalise(objs)
-    scene.render.engine = "CYCLES"
+def use_gpu(scene):
+    """Cycles on the GPU when there is one."""
     prefs = bpy.context.preferences.addons["cycles"].preferences
     scene.cycles.device = "CPU"
     for kind in ("OPTIX", "CUDA"):
@@ -506,6 +504,13 @@ def setup_render(objs, look, bg, w, h, samples):
                 d.use = d.type == kind
             scene.cycles.device = "GPU"
             break
+
+
+def setup_render(objs, look, bg, w, h, samples):
+    scene = bpy.context.scene
+    pivot, height = normalise(objs)
+    scene.render.engine = "CYCLES"
+    use_gpu(scene)
     scene.cycles.samples = samples
     scene.cycles.use_denoising = True
     scene.render.resolution_x, scene.render.resolution_y = w, h
@@ -794,6 +799,12 @@ if job["op"].startswith("scene_"):  # prod_scene.py's parts and shots
         import prod_unreal_blend  # noqa: F401 - runs the job
     else:
         import prod_scene_blend  # noqa: F401 - runs the job
+elif job["op"].startswith(("face_", "sculpt_")):  # prod_facerig.py, prod_sculpt.py
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    if job["op"].startswith("face_"):
+        import prod_facerig_blend  # noqa: F401 - runs the job
+    else:
+        import prod_sculpt_blend  # noqa: F401 - runs the job
 else:
     {"info": op_info, "optimize": op_optimize, "lod": op_lod, "uv": op_uv, "retopo": op_retopo,
  "material": op_material, "render": op_render, "physics": op_physics, "convert": op_convert,

@@ -178,6 +178,14 @@ translate it, push it, run it again. Voices: a1.en.wav beside a1.wav, all or non
 MASTER=1 also makes, from the finished shots, what others ask for: master/ (ProRes with and without captions,
 voice, music and effects apart, 5.1 sound, .srt) and press/ (a picture of each shot, press.txt) as a zip.
 
+HDR=1 also makes <project>_hdr.mp4 for bright screens (Rec.2100 PQ, 10 bit; YouTube takes it): the shots are drawn
+once more, so fire, blasts and fireworks shine more than white. RECORD=1 makes record.pdf to read all of the voices from in one go; the one recording, pushed as take.m4a, is cut
+into the voices by itself (prod_stickman_takes.py). WATCH=1 has two small models look at the acting, the timing and the ending first (prod_stickman_watch.py):
+watch.txt and acting.jpg. DRAW=<shot> makes sheets to draw that shot on by hand, picture by picture
+(prod_drawn.py, prod ai drawn reads them back; the shot then says  drawn: {files: name, hold: 2, at: 0, loop: false, over: true};
+over: false shows the drawings alone). CINEMA=1 (with all of MASTER=1) makes cinema/: X'Y'Z'
+pictures and six sounds for the lab that makes a cinema's package; fps: 24 suits every cinema, some GB for a minute.
+
 Output: <project>_stickman.mp4 (captions and sound in it), captions.ass, shots/<shot>.mp4 without
 captions, shots/<shot>.blend to open in Blender, music.wav, check.jpg, stickman.json, stickman.txt.
 A shot whose own lines did not change is taken from the job's earlier version, so new words, a new
@@ -199,10 +207,12 @@ import tempfile
 import time
 from itertools import pairwise
 
+import prod_drawn as byhand
 import prod_scene as ps
 import prod_stickman_body as bodies
 import prod_stickman_cards as cards
 import prod_stickman_chart as charts
+import prod_stickman_cinema as cinema
 import prod_stickman_check as checking
 import prod_stickman_crowd as people
 import prod_stickman_effects as blasts
@@ -217,6 +227,7 @@ import prod_stickman_pet as pets
 import prod_stickman_ride as rides
 import prod_stickman_series as library
 import prod_stickman_sounds as effects
+import prod_stickman_takes as takes
 import prod_stickman_talk as talk
 import prod_stickman_voice as recordings
 import prod_stickman_words as writing
@@ -290,7 +301,8 @@ KEYS = {
     "line": {"who", "text", "voice", "at", "seconds", "do", "mood", "hold", "fx", "color", "camera", "gaze", "hand"},
     "music": {"make", "bpm", "seed", "file", "level"},
     "shot": {"seconds", "do", "mood", "hold", "camera", "say", "voice", "lips", "at", "place", "fx", "sign", "zoom", "sound", "friend", "talk", "outfit", "crowd", "city", "map", "chart", "number", "ride", "traffic",
-             "third", "touch", "pet", "transition", "look", "gaze", "split", "headline", "tags", "who", "hand", "effect", "blur"},
+             "third", "touch", "pet", "transition", "look", "gaze", "split", "headline", "tags", "who", "hand", "effect", "blur", "drawn"},
+    "drawn": {"files", "hold", "at", "loop", "over"},
     "effect": {"kind", "at", "seconds", "x", "up", "back", "size", "color", "thing"},
     "map": {"stand", "areas", "rest", "show"},
     "area": {"name", "at", "color", "up", "label", "people", "do", "mood"},
@@ -409,6 +421,23 @@ def read_drawn(v, where, usual=None):
     v = str(v).lower().replace(" ", "")
     v = one_of(v if v.endswith("d") else f"{v}d", where, LOOKS)
     return None if v == "3d" else v
+
+
+def read_by_hand(v, where, src, seconds):
+    """Drawings over the picture of a shot, or in its place (prod_drawn.py)."""
+    if v is None:
+        return None
+    v = ps.table({"files": v} if isinstance(v, str) else v, where, KEYS["drawn"])
+    name = v.get("files")
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", name) or name[-1].isdigit():  # fmt: skip
+        fail(f"{where}.files: the name before the numbers: wave for wave_001.png, wave_002.png ..., not {name!r}")  # fmt: skip
+    for k in ("loop", "over"):
+        if not isinstance(v.get(k, True), bool):
+            fail(f"{where}.{k}: true or false")
+    out = {"files": name, "hold": int(ps.number(v.get("hold", 2), f"{where}.hold", 1, 24)), "at": ps.number(v.get("at", 0), f"{where}.at", 0, round(seconds - 0.1, 6)),
+           "loop": v.get("loop", False), "over": v.get("over", True)}  # fmt: skip
+    found = byhand.files_of(src, name)
+    return {**out, "found": [str(f.resolve()) for f in found], "made_of": ps.key(*(f.read_bytes().hex() for f in found)) if found else None}  # fmt: skip
 
 
 def read_change(v, where, usual=None):
@@ -1299,6 +1328,7 @@ def read_shot(v, where, src, place):
         "touch": touch,
         "pets": animals,
         "effects": hot,
+        "drawn": read_by_hand(v.get("drawn"), f"{where}.drawn", src, seconds),
         "transition": read_change(v.get("transition"), f"{where}.transition"),
         "crowd": crowd,
         "city": read_city(v.get("city"), f"{where}.city", seconds, where_at),
@@ -1683,6 +1713,9 @@ def picture_of(spec, name):
     s = spec["shots"][name]
     if s.get("split"):
         return {"split": [picture_of(half_of(spec, name, i), name) for i in (0, 1)], "full": spec["size"]}  # fmt: skip
+    hand = {k: x for k, x in (s.get("drawn") or {}).items() if k != "found"}
+    if hand and not hand["over"] and hand["made_of"]:  # nothing else is seen in it
+        return {"drawn": hand, "shot": {"seconds": s["seconds"]}, "fps": spec["fps"], "size": render_size(spec), "full": spec["size"]}  # fmt: skip
     place = dict(s["place"])
     if place["kind"] != "studio":
         place.pop("color")
@@ -1769,9 +1802,16 @@ def picture_of(spec, name):
         json.dumps(out, ensure_ascii=False),
     ):
         out["letters"] = 2  # once these were empty boxes
+    if hand and hand["made_of"]:
+        out["drawn"] = hand
     if '"kind": "coat"' in json.dumps(out):
         out["coat"] = 2  # raise it when that coat changes
     return out
+
+
+def bright_keys(spec):
+    """Those of the shots of the HDR clip; raise the number when they are drawn in another way."""
+    return {f"hdr/shots/{n}": ps.key(VERSION, "hdr 1", picture_of(spec, n)) for n in spec["shots"]}  # fmt: skip
 
 
 def keys_of(spec):
@@ -1927,6 +1967,19 @@ def order(spec, name, folder, **more):
 
 
 def drawn(spec, name, folder, title, blend=None, **more):
+    """The pictures of a shot in a folder, with what was drawn by hand over them. Returns where the heads are."""
+    hand = spec["shots"][name].get("drawn")
+    if not hand or not hand["found"]:
+        return rendered(spec, name, folder, title, blend, **more)
+    got = {name: []}
+    if hand["over"]:
+        got = rendered(spec, name, folder, title, blend, **more)
+    frames = more.get("only") or range(1, frames_of(spec["shots"][name], spec["fps"]) + 1)  # fmt: skip
+    byhand.lay(hand["found"], hand, frames, spec["fps"], render_size(spec), folder, cinema.brights if more.get("hdr") else None)  # fmt: skip
+    return got
+
+
+def rendered(spec, name, folder, title, blend=None, **more):
     """The pictures of a shot in a folder; the two halves of one with split are made at the same time.
     Returns {the shot, or shot.left and shot.right: where the heads are}."""
     if not spec["shots"][name].get("split"):
@@ -1948,6 +2001,9 @@ def drawn(spec, name, folder, title, blend=None, **more):
         seen = list(pool.map(half, (0, 1)))
     w, h = render_size(spec)
     line = max(2, round(w * 0.004))
+    if more.get("hdr"):
+        cinema.halves(parts, (w, h), line, pathlib.Path(folder))
+        return {f"{name}.{p.name}": x for p, x in zip(parts, seen)}
     for f in sorted(parts[0].glob("*.png")):
         whole = Image.new("RGBA", (w, h), (255, 255, 255, 255))
         for i, part in enumerate(parts):
@@ -1966,8 +2022,23 @@ def make_shot(spec, name, out):
         seen = drawn(spec, name, tmp, f"shots/{name}", folder / f"{name}.blend")
         ps.ffmpeg("-framerate", spec["fps"], "-i", f"{tmp}/%04d.png", "-vf", f"scale={w}:{h}:flags=lanczos,setsar=1,format=yuv420p",
                   "-c:v", "libx264", "-crf", 14, "-movflags", "+faststart", folder / f"{name}.mp4")  # fmt: skip
+    hand = spec["shots"][name].get("drawn")
     files = [f"{name}.left", f"{name}.right"] if spec["shots"][name].get("split") else [name]  # fmt: skip
+    if hand and hand["found"] and not hand["over"]:
+        files = []
+    for end in {name, f"{name}.left", f"{name}.right"} - set(files):
+        (folder / f"{end}.blend").unlink(missing_ok=True)  # of an earlier picture of it
     return [f"shots/{name}.mp4", *(f"shots/{x}.blend" for x in files)], {"seen": seen}
+
+
+def make_bright(spec, name, out):
+    """A shot once more, for the HDR clip."""
+    folder = out / "hdr/shots"
+    folder.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out) as tmp:
+        drawn(spec, name, tmp, f"hdr/shots/{name}", hdr=1)
+        cinema.shot(pathlib.Path(tmp), spec["fps"], spec["size"], folder / f"{name}.mp4")  # fmt: skip
+    return [f"hdr/shots/{name}.mp4"], {}
 
 
 def make_music(spec, src, out):
@@ -2196,8 +2267,8 @@ def music_file(spec, out):
 
 
 def finish(spec, src, out, dest, lufs=-14, clips=None, kind=None):
-    """The clip, dest, from the shots in clips (as usual those in shots/). kind: master (ProRes) or textless
-    (the same without words)."""
+    """The clip, dest, from the shots in clips (as usual those in shots/). kind: master (ProRes), textless
+    (the same without words) or hdr."""
     import prod_layout as pl
 
     fonts = pl.kanit("Kanit-Bold.ttf").parent
@@ -2212,7 +2283,11 @@ def finish(spec, src, out, dest, lufs=-14, clips=None, kind=None):
         for n in spec["shots"]:
             os.symlink((clips / f"{n}.mp4").resolve(), pathlib.Path(tmp, f"{n}.mp4"))
         lst.write_text("".join(f"file '{n}.mp4'\n" for n in spec["shots"]), encoding="utf-8")  # fmt: skip
-        os.symlink((out / "captions.ass").resolve(), pathlib.Path(tmp, "c.ass"))
+        if kind == "hdr":
+            ass = (out / "captions.ass").read_text(encoding="utf-8")
+            pathlib.Path(tmp, "c.ass").write_text(cinema.words(ass), encoding="utf-8")
+        else:
+            os.symlink((out / "captions.ass").resolve(), pathlib.Path(tmp, "c.ass"))
         os.symlink(fonts.resolve(), pathlib.Path(tmp, "fonts"))
         args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y"]
         if plain:
@@ -2224,18 +2299,22 @@ def finish(spec, src, out, dest, lufs=-14, clips=None, kind=None):
                     args += ["-i", f"{n.removeprefix('shots/')}.mp4"]
                     continue
                 cards.make(spec[n], spec["size"], spec["fps"], card_frames(spec, n), src, pathlib.Path(tmp, f"_{n}.mp4"))  # fmt: skip
-                args += ["-i", f"_{n}.mp4"]
-            clip = cards.joined([(at, change) for _n, at, change in parts], spec["fps"]) + ";[clip]"  # fmt: skip
+                if kind == "hdr":
+                    cinema.card(pathlib.Path(tmp, f"_{n}.mp4"), pathlib.Path(tmp, f"_{n}_hdr.mp4"))  # fmt: skip
+                args += ["-i", f"_{n}_hdr.mp4" if kind == "hdr" else f"_{n}.mp4"]
+            clip = cards.joined([(at, change) for _n, at, change in parts], spec["fps"], "yuv420p10le" if kind == "hdr" else "yuv420p") + ";[clip]"  # fmt: skip
         for f in inputs:
             args += ["-i", str((src / f).resolve())]
         # the shots have the colours of old television; every player takes a tall or HD clip for Rec.709
         words = "" if kind == "textless" else "ass=c.ass:fontsdir=fonts,"
         deep = "yuv422p10le" if kind else "yuv420p"
         graph = f"{clip}{words}scale=in_color_matrix=bt601:out_color_matrix=bt709,format={deep},setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv[v]" + (f";{sound}" if sound else "")  # fmt: skip
+        if kind == "hdr":
+            graph = f"{clip}{words}format=yuv420p10le,{cinema.TAGS}[v]" + (f";{sound}" if sound else "")  # fmt: skip
         args += ["-filter_complex", graph, "-map", "[v]"]
         if sound:
-            args += ["-map", "[a]", *(masters.SOUND if kind else ["-c:a", "aac", "-b:a", "192k"])]  # fmt: skip
-        args += ["-t", f"{starts(spec)[1]:.3f}", *(masters.PRORES if kind else ["-c:v", "libx264", "-crf", "18"]), *BT709, "-movflags", "+faststart", str(dest.resolve())]  # fmt: skip
+            args += ["-map", "[a]", *(masters.SOUND if kind in ("master", "textless") else ["-c:a", "aac", "-b:a", "192k"])]  # fmt: skip
+        args += ["-t", f"{starts(spec)[1]:.3f}", *(cinema.last() if kind == "hdr" else [*(masters.PRORES if kind else ["-c:v", "libx264", "-crf", "18"]), *BT709]), "-movflags", "+faststart", str(dest.resolve())]  # fmt: skip
         subprocess.run(args, check=True, cwd=tmp)
     if not kind:
         pick_frames(dest, out / "check.jpg", spec)
@@ -2299,6 +2378,24 @@ def preview(spec, src, out):
         ps.ffmpeg("-i", f"{tmp}/%03d.png", "-vf", f"scale=-2:480,tile={cols}x{-(-count // cols)}:padding=6",
                   "-frames:v", 1, out / "preview.jpg")  # fmt: skip
     return seen
+
+
+def guides(spec, name, out):
+    """The sheets to draw a shot on (prod_drawn.py): a picture of it for every drawing."""
+    s = spec["shots"][name]
+    hand = s.get("drawn") or {"files": name, "hold": int(env_num("HOLD", 2, 1, 24, int)), "at": 0}  # fmt: skip
+    if hand["files"][-1].isdigit():  # s1_001.png is the first drawing of s1, not of s
+        hand = {**hand, "files": f"{hand['files']}_drawn"}
+    first = 1 + round(hand["at"] * spec["fps"])
+    only = list(range(first, frames_of(s, spec["fps"]) + 1, hand["hold"]))
+    small = {**spec, "samples": min(spec["samples"], 12), "quality": min(spec["quality"], 0.67)}  # fmt: skip
+    with tempfile.TemporaryDirectory(dir=out) as tmp:
+        plain = {
+            **small,
+            "shots": {**small["shots"], name: {**s, "drawn": None}},
+        }  # not what was drawn before
+        rendered(plain, name, tmp, f"the guides of {name}", only=only)
+        byhand.sheets([(f, pathlib.Path(tmp, f"{f:04d}.png")) for f in only], hand, spec["fps"], spec["size"], hand["files"], out)  # fmt: skip
 
 
 def timing(spec):
@@ -2430,9 +2527,14 @@ def stickman(src, out):
     text = given[0].read_text(encoding="utf-8-sig")
     data = ps.table(ps.load_yaml(text, "stickman.yaml"), "stickman.yaml", KEYS["top"])
     out.mkdir(parents=True, exist_ok=True)
-    looking, draft, colors, sheet = (os.environ.get(k, "0") == "1" for k in ("PREVIEW", "ANIMATIC", "COLORS", "SHEET"))  # fmt: skip
-    if looking + draft + colors + sheet > 1:
-        fail("one of PREVIEW=1, ANIMATIC=1, COLORS=1 and SHEET=1 at a time")
+    if (
+        os.environ.get("CINEMA", "0") == "1"
+        and data.get("fps", 30) not in cinema.FRAMES
+    ):
+        fail(f"CINEMA=1: fps: one of {', '.join(map(str, cinema.FRAMES))}; 24 is what every cinema can show")  # fmt: skip
+    looking, draft, colors, sheet, watch = (os.environ.get(k, "0") == "1" for k in ("PREVIEW", "ANIMATIC", "COLORS", "SHEET", "WATCH"))  # fmt: skip
+    if looking + draft + colors + sheet + watch > 1:
+        fail("one of PREVIEW=1, ANIMATIC=1, COLORS=1, SHEET=1 and WATCH=1 at a time")
     if sheet:
         import prod_stickman_sheet
 
@@ -2450,12 +2552,30 @@ def stickman(src, out):
             print(f"{len(left)} texts to translate: fill in words.{into}.yaml, push it and run the same again")  # fmt: skip
             return
     project, gone = src.resolve().name, recordings.missing(data, src)
+    asked = os.environ.get("RECORD", "0") == "1"
+    if gone or asked:
+        called = checking.names(None, data)
+        takes.pages(data, out / "record.pdf", lambda w: called(w) if w in talk.WHO else w)  # fmt: skip
+    if gone and takes.files(src):  # one long recording: its lines are cut out of it
+        made, words = takes.cut(data, src, out / "takes", data.get("language", "th"))
+        (out / "takes" / "takes.txt").write_text(words, encoding="utf-8")
+        print(words, flush=True)
+        # src is the project with the cut voices in it, for as long as this runs
+        linked = tempfile.TemporaryDirectory()
+        for f in [*src.iterdir(), *made.values()]:
+            pathlib.Path(linked.name, f.name).symlink_to(f.resolve())
+        src = pathlib.Path(linked.name)
+        gone = recordings.missing(data, src)
+    if asked:
+        (out / "record.txt").write_text(takes.HOW + recordings.to_read(data, src), encoding="utf-8")  # fmt: skip
+        print("record.pdf and record.txt say what to read; push the recording as take.m4a", flush=True)  # fmt: skip
+        return
     if gone or data.get("recorded"):
         (out / "record.txt").write_text(recordings.to_read(data, src), encoding="utf-8")
     if gone:
         names = ", ".join(dict.fromkeys(r["voice"] for _w, r in gone))
-        if not (looking or draft or colors):
-            fail(f"not in the project: {names}: record.txt says what to read into each; push them, or look at it first with COLORS=1, PREVIEW=1 or ANIMATIC=1")  # fmt: skip
+        if not (looking or draft or colors or watch):
+            fail(f"not in the project: {names}: record.txt says what to read into each; push them, or look at it first with COLORS=1, PREVIEW=1, WATCH=1 or ANIMATIC=1")  # fmt: skip
         print(f"still to be recorded (record.txt): {names}", flush=True)
         data = recordings.without(data, src)
     with tempfile.TemporaryDirectory() as tmp:
@@ -2488,7 +2608,9 @@ def tell(data, series, text, src, out, project, looking, draft, colors=False, in
     if os.environ.get("SAMPLES", "").strip():
         spec["samples"] = int(env_num("SAMPLES", 40, 1, 1024, int))
     spec["quality"] = env_num("QUALITY", spec["quality"], 0.1, 1)
-    lufs = env_lufs()
+    lufs, to_draw = env_lufs(), os.environ.get("DRAW", "").strip()
+    if to_draw and (to_draw not in spec["shots"] or spec["shots"][to_draw].get("split")):  # fmt: skip
+        fail(f"DRAW: one of the shots without split: {', '.join(n for n, s in spec['shots'].items() if not s.get('split'))}")  # fmt: skip
     if not BLENDER.exists():
         fail(f"Blender is not at {BLENDER} (ai-setup)")
     (out / "stickman.yaml").write_text(text, encoding="utf-8")
@@ -2507,7 +2629,20 @@ def tell(data, series, text, src, out, project, looking, draft, colors=False, in
         prod_stickman_colors.make(spec, data, series, src, out, project)
         print("look at colors.jpg and places.jpg, then run it again without COLORS=1")
         return
+    empty = [n for n, s in spec["shots"].items() if s.get("drawn") and not s["drawn"]["found"]]  # fmt: skip
+    watch = os.environ.get("WATCH", "0") == "1"
+    if empty and not (to_draw or looking or draft or watch):
+        first = spec["shots"][empty[0]]["drawn"]["files"]
+        fail(f"shots.{empty[0]}.drawn: no {first}_001.png, {first}_002.png ... in the project: DRAW={empty[0]} makes the sheets to draw on (prod howto drawn)")  # fmt: skip
     hear(spec, src, out)
+    if to_draw:
+        guides(spec, to_draw, out)
+        return
+    if watch:
+        import prod_stickman_watch
+
+        prod_stickman_watch.make(spec, data, src, out)
+        return
     if looking:
         check(spec, data, series, src, out, project, preview(spec, src, out), read)
         print("look at preview.jpg, then run it again without PREVIEW=1")
@@ -2520,25 +2655,35 @@ def tell(data, series, text, src, out, project, looking, draft, colors=False, in
             f"judge the pace with {project}_animatic.mp4, then run it again without ANIMATIC=1"
         )
         return
-    t0 = time.time()
+    t0, hdr = time.time(), os.environ.get("HDR", "0") == "1"
     # the words first: a mistake in them must not cost a long render
     (out / "captions.ass").write_text(
         captions(spec, thai_wrap, thai_wide), encoding="utf-8"
     )
-    job = ps.Register(out, "stickman", project, spec, keys_of(spec), lambda _s: ())
+    keys = {**keys_of(spec), **(bright_keys(spec) if hdr else {})}
+    job = ps.Register(out, "stickman", project, spec, keys, lambda _s: ())
     if "music" in job.keys:
         job.part("music", lambda: make_music(spec, src, out))
     for n in spec["shots"]:
         job.part(f"shots/{n}", lambda n=n: make_shot(spec, n, out))
     name = f"{project}_{into}" if into else project
     finish(spec, src, out, out / f"{name}_stickman.mp4", lufs)
-    if os.environ.get("MASTER", "0") == "1":
+    if hdr:
+        for n in spec["shots"]:
+            job.part(f"hdr/shots/{n}", lambda n=n: make_bright(spec, n, out))
+        finish(spec, src, out, out / f"{name}_hdr.mp4", lufs, out / "hdr/shots", "hdr")
+        print(f"{name}_hdr.mp4 is made", flush=True)
+    if os.environ.get("MASTER", "0") == "1" or os.environ.get("CINEMA", "0") == "1":
 
         def sound(spec, src, out):
             return sound_graph(spec, music_file(spec, out), None, make_effects(spec, src, out), 0, True)  # fmt: skip
 
         masters.make(spec, data, src, out, name, lufs, speech or spec["language"], {
             "finish": finish, "sound": sound, "starts": starts, "frames_of": frames_of, "plain": writing.plain})  # fmt: skip
+        if os.environ.get("CINEMA", "0") == "1":
+            begin, total = starts(spec)
+            cinema.cinema(spec, out / "master" / f"{name}_textless.mov", out / "master/sound",
+                          masters.srt(spec, begin, writing.plain), out, name, total)  # fmt: skip
     job.finish(f"{len(spec['shots'])} shots, {starts(spec)[1]:.1f} s", t0, [
         "To change it: edit stickman.yaml, push it and run prod ai stickman again; only the shots",
         "whose picture changed are rendered. shots/<shot>.blend opens in Blender, every frame keyed."])  # fmt: skip
