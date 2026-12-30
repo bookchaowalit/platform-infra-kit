@@ -1385,7 +1385,9 @@ shots:
 - Bodies: `body: child`, `teen`, `elder` (bent, grey), `big` or `tall` for each of the three, and for a crowd
   (`crowd: {count: 6, as: around, body: child}`).
 - Two who touch: `touch: hug` or `{do: hug, at: 1, seconds: 1.6, who: [me, third]}`; `do`: `hug`, `shake`, `highfive` or
-  `push` (`by:` who pushes). They come close and go back by themselves; both stand with empty hands.
+  `push` (`by:` who pushes). They come close (0.4 s before `at`)
+  and go back (0.45 s after it) by themselves; a shot that starts or stops sooner is a cut into or out of it. Both stand with
+  empty hands; a third one between them steps back.
 - Animals: `pet: dog`, or a list like `[{kind: cat, do: sleep, at: 0.9}]`; `kind`: `dog`, `cat`, `rabbit`, `chicken`, `buffalo`,
   `elephant`; `do`: `stand`, `sit`, `sleep`, `walk`, `run`, `jump`, `call` (with its voice). They go along with who walks.
 - Weather: `place: {kind: street, weather: rain}`; `rain`, `storm` (lightning and thunder), `snow` or `wind`, in the places

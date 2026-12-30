@@ -315,11 +315,18 @@ class Actor:
         )
 
 
+ASIDE = 0.75  # metres that a third one goes back
+
+
 def touch(who, row, t):
     """Two of them come close and hold each other: row is {do, at, seconds, who, by}."""
     pair = sorted((who[k] for k in row["who"]), key=lambda o: o.at[0])
     sizes = [o.man.size[1] for o in pair]
     middle = [(pair[0].x + pair[1].x) / 2, (pair[0].y + pair[1].y) / 2]
+    for o in who.values():  # who stands between the two makes room for them
+        if o not in pair and pair[0].x < o.x < pair[1].x:
+            o.y += ASIDE * bodies.near(row, t)
+            o.p = bodies.step({**o.p}, row, t)
     sure = []
     for i, (one, side) in enumerate(zip(pair, (1, -1))):
         k = bodies.near(row, t)
@@ -364,7 +371,7 @@ class Pets:
                     math.pi if x > 0 else 0.0,
                     0.85 if len(who) < 3 else -1.0,
                 )  # behind
-            self.rows.append((body, r, x, y, yaw, 0.37 * n))
+            self.rows.append((body, r, x, y, yaw, pets.LATE * n))
 
     def put(self, t, middle, come):
         """Moves them; returns the ends of what the camera has to see."""
@@ -547,7 +554,11 @@ def bad_weather(sort, place, shot, who, ride, middle, frames, fps):
         if ride["kind"] not in ("motorbike", "bicycle"):
             half = rides.KINDS[ride["kind"]]["size"][1] / 2 + 0.1
             dry = lambda _x, y: abs(y - rides.LANE) < half  # noqa: E731
-    elif not goes:
+    elif goes:  # who walks keeps a dry lane
+        lanes = [0.6 + o.at[1] for o in who.values() if any(a["hold"] == "umbrella" for a in o.acts)]  # fmt: skip
+        if lanes:
+            dry = lambda _x, y: any(abs(y - a) < 0.6 for a in lanes)  # noqa: E731
+    else:
         spots = [(middle + o.at[0] + 0.2 * math.cos(o.ahead + o.opened), 0.6 + o.at[1] + 0.2 * math.sin(o.ahead + o.opened)) for o in who.values() if any(a["hold"] == "umbrella" for a in o.acts)]  # fmt: skip
         if spots:
             dry = lambda x, y: any(math.hypot(x - a, y - b) < 0.68 for a, b in spots)  # noqa: E731

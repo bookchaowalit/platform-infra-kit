@@ -45,7 +45,7 @@ def set_text(text, wide, big, rows):
     import prod_layout as pl
 
     best = None
-    for size in range(big, max(5, round(big * 0.4)), -max(1, big // 32)):
+    for size in range(big, min(big, max(5, round(big * 0.4))) - 1, -max(1, big // 32)):
         face = pl.Face(pl.kanit("Kanit-Bold.ttf"), size, None)
         lines = [x for row in text.splitlines() for x in pl.wrap(row, face, wide)]
         if not lines or len(lines) > rows or max(face.width(x) for x in lines) > wide:
@@ -185,7 +185,7 @@ def joined(rows, fps):
     last = "p0"
     for i, (begin, name) in enumerate(rows[1:], 1):
         kind = CHANGES[name][0]
-        if kind is None:
+        if kind is None or fps * LONG < 2:  # no picture to change in: a cut
             parts.append(f"[{last}][p{i}]concat=n=2:v=1:a=0,{same}[j{i}]")
         else:  # the last picture stays, so that the next shot begins when it always did
             parts.append(f"[{last}]tpad=stop_mode=clone:stop_duration={LONG + 0.1:g},{same}[h{i}]")  # fmt: skip

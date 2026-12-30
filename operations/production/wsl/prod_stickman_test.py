@@ -1481,6 +1481,39 @@ class MoreTest(unittest.TestCase):
         self.refused("nothing comes before", "transition: fade")
         self.refused("transition", "do: stand", "transition: dissolve")
 
+    def test_what_the_first_review_found(self):
+        self.refused("no third", "talk: [{who: me, text: a, camera: third}]")
+        # each animal calls when its mouth opens
+        rows = [{"kind": "dog", "do": "call"}, {"kind": "cat", "do": "call"}]
+        first = {}
+        for t, sound, _db in pets.cues(rows, 3):
+            first.setdefault(sound, t)
+        self.assertAlmostEqual(first["bark"], 0.12)
+        self.assertAlmostEqual(first["meow"], 0.12 + 1.3 - pets.LATE)
+        # too few pictures a second for a change: a cut
+        self.assertNotIn("xfade", cards.joined([(0, "none"), (2, "fade")], 1))
+        self.assertIn("xfade", cards.joined([(0, "none"), (2, "fade")], 12))
+        # a line with only a voice can be looked at before it is recorded
+        data = {"shots": {"s": {"talk": [{"who": "me", "voice": "x.wav"}]}}}
+        self.assertEqual(voices.without(data, self.src)["shots"]["s"]["talk"][0]["text"], "...")  # fmt: skip
+
+    def test_two_recordings_with_one_stem_stay_two(self):
+        data = {"shots": {"a": {"voice": "take.wav"}, "b": {"voice": "take.mp3"}}}
+        for name in ("take.wav", "take.mp3"):
+            (self.src / name).write_bytes(b"x")
+
+        def cleaned(cmd, **_kw):
+            pathlib.Path(cmd[-1]).write_bytes(bytes(5000))
+            return mock.Mock(returncode=0)
+
+        with (
+            tempfile.TemporaryDirectory() as a,
+            tempfile.TemporaryDirectory() as b,
+            mock.patch.object(voices.subprocess, "run", cleaned),
+        ):
+            voices.tidy(data, self.src, a, b)
+            self.assertEqual(len(list(pathlib.Path(b).iterdir())), 2)
+
     def test_a_channel_is_on_both_cards(self):
         spec = self.shot("do: stand", "channel: {name: ก้าน}\nintro: true\noutro: {title: bye, button: go}")  # fmt: skip
         self.assertEqual((spec["intro"]["name"], spec["outro"]["name"]), ("ก้าน", "ก้าน"))

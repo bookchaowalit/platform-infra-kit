@@ -57,11 +57,12 @@ def fall(kind, place, middle, far, frames, fps, dry=None):
     near, back = -1.9, BACK.get(place["kind"], 4.3)
     area = (high - low) * (back - near)
 
-    def spots(count):
+    def spots(count, side=0.0):
         for _ in range(int(count)):
             x, y = rnd.uniform(low, high), rnd.uniform(near, back)
             z = rnd.uniform(0, HIGH)
-            if not (dry and dry(x, y)):
+            # a slanting drop: where it is at the height of an umbrella
+            if not (dry and dry(x - side * (z - 1.9), y)):
                 yield x, y, z
 
     if kind in ("rain", "storm"):
@@ -70,9 +71,9 @@ def fall(kind, place, middle, far, frames, fps, dry=None):
         layers = []
         for speed in (8.5, 10.0):
             rows = []
-            for x, y, z in spots(area * 4.2 * hard):
+            for x, y, z in spots(area * 4.2 * hard, lean / 0.3):
                 h = rnd.uniform(0.22, 0.42)
-                rows += [(x, y, z + k * HIGH, 0.0075, 0.0075, h, lean * h / 0.3) for k in (0, 1)]  # fmt: skip
+                rows += [(x + k * HIGH * lean / 0.3, y, z + k * HIGH, 0.0075, 0.0075, h, lean * h / 0.3) for k in (0, 1)]  # fmt: skip
             layers.append((cloud_of("rain", rows, m, (0, 0, 0)), speed, lean / 0.3))
         for i in range(frames):
             for o, speed, side in layers:

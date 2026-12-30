@@ -314,7 +314,7 @@ def read_card(v, kind, channel, src):
     out["voice"] = pushed(v["voice"], f"{kind}.voice", src) if "voice" in v else None
     long = length_of(src / out["voice"]) + 0.4 if out["voice"] else 0
     out["seconds"] = ps.number(v.get("seconds", round(max(cards.USUAL[kind], long), 2)), f"{kind}.seconds", 0.8, 15)  # fmt: skip
-    if long > out["seconds"] + 0.5:
+    if long > out["seconds"] + 0.2501:  # it begins 0.15 s into the card
         fail(f"{kind}: {out['voice']} is longer than {out['seconds']:g} s; leave seconds out")  # fmt: skip
     return out
 
@@ -1019,7 +1019,9 @@ def read_shot(v, where, src, place):
             )
         if crowd["as"] in ("queue", "around") and animals:
             fail(f"{where}.pet: the others stand there: only as: street or grid leaves it room")  # fmt: skip
-    elif camera == "crowd":
+    if not third and any(x.get("camera") == "third" for x in lines):
+        fail(f"{where}: a line has camera: third, but there is no third in the shot")
+    if camera == "crowd" and not crowd:
         fail(f"{where}.camera: crowd sees a crowd from above: it needs crowd:")
     zoom = None if v.get("zoom") is None else ps.number(v["zoom"], f"{where}.zoom", 0, round(seconds - 0.2, 6))  # fmt: skip
     at = ps.number(v.get("at", 0), f"{where}.at", -12, 12)
@@ -1765,6 +1767,16 @@ def preview(spec, src, out):
     small = {**spec, "samples": min(spec["samples"], 12), "quality": min(spec["quality"], 0.33)}  # fmt: skip
     count = 0
     with tempfile.TemporaryDirectory(dir=out) as tmp:
+
+        def look(kind):
+            w, h = render_size(small)
+            parts = cards.parts_of(spec[kind], spec["size"], src)
+            im = cards.frame(cards.ground(spec["size"], spec[kind]["color"]), parts, spec[kind]["seconds"] * 0.8, spec["size"])  # fmt: skip
+            im.resize((w, h)).convert("RGBA").save(pathlib.Path(tmp, f"{count:03d}.png"))  # fmt: skip
+
+        if spec["intro"]:
+            count += 1
+            look("intro")
         for n, s in spec["shots"].items():
             folder = pathlib.Path(tmp, n)
             folder.mkdir()
@@ -1775,14 +1787,9 @@ def preview(spec, src, out):
                 count += 1
                 f.replace(pathlib.Path(tmp, f"{count:03d}.png"))
             print(f"{n}: looked at", flush=True)
-        for kind in card_begins(spec):
+        if spec["outro"]:
             count += 1
-            w, h = render_size(small)
-            parts = cards.parts_of(spec[kind], spec["size"], src)
-            im = cards.frame(cards.ground(spec["size"], spec[kind]["color"]), parts, spec[kind]["seconds"] * 0.8, spec["size"])  # fmt: skip
-            im.resize((w, h)).convert("RGBA").save(
-                pathlib.Path(tmp, f"{count:03d}.png")
-            )
+            look("outro")
         cols = min(6, count)
         ps.ffmpeg("-i", f"{tmp}/%03d.png", "-vf", f"scale=-2:480,tile={cols}x{-(-count // cols)}:padding=6",
                   "-frames:v", 1, out / "preview.jpg")  # fmt: skip

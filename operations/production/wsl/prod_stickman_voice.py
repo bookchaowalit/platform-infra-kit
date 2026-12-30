@@ -72,6 +72,8 @@ def without(data, src):
     for _where, r in missing(data, src):
         r.pop("voice")
         r.pop("lips", None)
+        if "who" in r:  # a line without words still takes its turn
+            r.setdefault("text", "...")
         if "text" not in r and "title" not in r:
             r.setdefault("seconds", max(1.0, talk.reading_time(words_of(r)) + 0.3))
     return data
@@ -82,11 +84,13 @@ def tidy(data, src, folder, keep):
     src, folder, keep = pathlib.Path(src), pathlib.Path(folder), pathlib.Path(keep)
     keep.mkdir(parents=True, exist_ok=True)
     voices = {r["voice"] for _w, r in rows_of(data)}
+    stems = [pathlib.Path(v).stem for v in voices]
     for f in src.iterdir():
         if f.name not in voices:
             os.symlink(f.resolve(), folder / f.name)
             continue
-        made = keep / f"{f.stem}.wav"
+        # take.wav and take.mp3 are two recordings
+        made = keep / f"{f.stem if stems.count(f.stem) == 1 else f.name}.wav"
         r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(f), "-map", "0:a:0", "-ac", "1",
                             "-af", CLEAN, str(made)], capture_output=True, text=True, check=False)  # fmt: skip
         if r.returncode or made.stat().st_size < 4000:  # nothing over the silence

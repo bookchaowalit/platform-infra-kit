@@ -97,11 +97,15 @@ def pose(kind, do, t):
     return p
 
 
+LATE = 0.37  # seconds that each animal is ahead of the one before it, so that they do not move as one
+
+
 def cues(rows, seconds):
     """[(second, sound, dB)] of who calls."""
     out = []
-    for r in rows:
-        sound, t = KINDS[r["kind"]]["sound"], 0.12
+    for n, r in enumerate(rows):
+        sound, t = KINDS[r["kind"]]["sound"], 0.12 - LATE * n
+        t += 1.3 if t < 0 else 0
         while r["do"] == "call" and sound and t < seconds - 0.2:
             out.append((round(t, 3), sound, -7))
             t += 1.3
