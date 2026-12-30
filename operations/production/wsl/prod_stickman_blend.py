@@ -170,8 +170,9 @@ class Stickman:
         between(self.rods["torso"], h, c)
         between(self.rods["neck"], c, n)
         self.joints["hip"].location, self.joints["chest"].location = h, c
-        e, bones = p["elbow"], {"torso": (h, c)}
+        bones = {"torso": (h, c)}
         for i, (side, lr) in enumerate(((1, "l"), (-1, "r"))):
+            e = p["elbow"] + i * p["elbow_r"]
             hip = h + s * side * 0.05
             leg = world(p["feet"][i]) - hip
             # square to the leg: forward for who stands, up for who lies on the back
@@ -188,13 +189,15 @@ class Stickman:
             goal = world(p["hands"][i])
             if held[i]:
                 goal = goal.lerp(held[i], grip[1])
+            # under a hand in front, behind the body for one that swings back
+            down = moves.ease((goal - shoulder).dot(f) / 0.3)
             # the elbow hangs down and back; it goes out for a hand over the shoulder or on the hip
             out = (
                 0.2
                 + 0.6 * max(0.0, min(1.0, (goal.z - shoulder.z) / 0.3))
                 + 1.4 * p["flare"]
             )
-            elbow, hand = ik(shoulder, goal, 0.31, 0.31, -f * 0.7 * (1 - e) - UP * (0.6 + 0.8 * e) + s * side * out)  # fmt: skip
+            elbow, hand = ik(shoulder, goal, 0.31, 0.31, -f * 0.7 * (1 - e) - UP * (0.6 * down + 0.8 * e) + s * side * out)  # fmt: skip
             between(self.rods[f"upper_arm_{lr}"], shoulder, elbow)
             between(self.rods[f"forearm_{lr}"], elbow, hand)
             bones[f"upper_arm_{lr}"], bones[f"forearm_{lr}"] = (
@@ -609,7 +612,7 @@ class Crowd:
 
     def key(self, i):
         for man, b in self.men:
-            p = moves.pose(b["do"], b["phase"] + i / self.fps)
+            p = moves.pose([{**a, "close": True} for a in b["do"]], b["phase"] + i / self.fps)  # fmt: skip
             man.put(bodies.bent(p, b["look"].get("body")), 0, 0, 0)
             man.key(i + 1)
 

@@ -97,6 +97,7 @@ def body(**more):
         "hands": [[0.06, 0.2, 0.82], [0.06, -0.2, 0.82]],
         "sway": 0.0,  # metres that the hips are over the left foot
         "flare": 0.0,  # 1: the elbows point outward, for hands on the hips
+        "elbow_r": 0.0,  # the same for the right one alone
         "elbow": 0.0,  # 1: the elbows hang down, for a hand at the chin
         "nod": 0.04, "turn": 0.0, "tilt": 0.0, "stretch": 1.0, "flap": 0.0,
         "lid": 0.0,  # 1: the eyes are shut
@@ -216,7 +217,7 @@ def listen(t):
 def type_(t):
     k = ease(t / 0.3)
     tap = [0.03 * max(0.0, math.sin(t * 17 + a)) for a in (0.0, 2.1)]
-    return body(hip=mix(HIP, 0.5, k), lean=mix(0.04, 0.14, k), side=0.35 * k,
+    return body(hip=mix(HIP, 0.5, k), lean=mix(0.04, 0.14, k), side=0.35 * k, flare=0.7 * k,
                 feet=[[mix(0.02, 0.44, k), 0.1, 0.05], [mix(-0.02, 0.38, k), -0.1, 0.05]],
                 hands=[[mix(0.06, 0.43, k), mix(0.2, 0.1, k), 0.8 + 0.02 * k + tap[0]], [mix(0.06, 0.43, k), mix(-0.2, -0.1, k), 0.8 + 0.02 * k + tap[1]]],
                 nod=0.04 + 0.14 * k + 0.02 * math.sin(t * 5), turn=0.05 * math.sin(t * 1.3))  # fmt: skip
@@ -230,7 +231,7 @@ def to_mouth(t, long, up, down):
 
 def drink(t):
     r, k = ease(t / 0.3), to_mouth(t, 2.4, 0.3, 1.5)
-    return body(hands=[[0.06, 0.2, 0.8], mix(mix([0.06, -0.2, 0.8], [0.34, -0.2, 1.08], r), [0.38, -0.03, 1.47], k)],
+    return body(hands=[[0.06, 0.2, 0.8], mix(mix([0.06, -0.2, 0.8], [0.34, -0.2, 1.08], r), [0.35, -0.03, 1.48], k)],
                 elbow=0.3 * k, tip=k, nod=0.04 - 0.22 * k, lid=0.8 * k)  # fmt: skip
 
 
@@ -238,7 +239,7 @@ def eat(t):
     r, k = ease(t / 0.3), to_mouth(t, 1.7, 0.25, 0.7)
     chew = 0.0 if k > 0.5 or t < 0.9 else abs(math.sin(t * 11))
     held = [mix([0.06, 0.2 * s, 0.8], [0.34, 0.08 * s, 1.2], r) for s in (1, -1)]
-    return body(hands=[mix(h, [0.38, 0.08 * s, 1.47], k) for h, s in zip(held, (1, -1))],
+    return body(hands=[mix(h, [0.335, 0.08 * s, 1.48], k) for h, s in zip(held, (1, -1))],
                 nod=0.04 + 0.05 * k + 0.03 * chew, mouth=[1.0, 1.0 + 1.6 * bump((k - 0.2) / 0.8) + 0.9 * chew])  # fmt: skip
 
 
@@ -357,6 +358,10 @@ def mannered(act, p, t):
         x = manner.gestures(mood, t, round(act["at"] * 7))
     else:
         x = manner.idle(mood, t)
+    if act.get("close"):  # others stand right beside it
+        for k in ("left", "right"):
+            a, b, c = x[k]
+            x[k] = [a, max(-0.2, min(0.2, b)), c]
     nod = 0.17 * bump(((t - 0.6) % 2.6) / 0.45) if act["move"] == "listen" else 0.0
     return {**p, "hands": [x["left"], x["right"]], "hip": HIP - 0.01 + x["hop"] + x["breath"] - 0.12 * abs(x["sway"]),
             "lean": 0.03 + x["lean"], "nod": 0.03 + x["nod"] + nod, "tilt": x["tilt"], "turn": x["turn"],
@@ -403,10 +408,14 @@ def one(act, t):
         if held == "bag":
             p["hands"][1] = mix(p["hands"][1], [0.1, -0.27, z + 0.02], r)
         elif held == "cane":
-            p["hands"][1] = mix(p["hands"][1], [0.24, -0.26, z - 0.02], r)
+            p["hands"][1] = mix(p["hands"][1], [0.24, -0.26, min(z - 0.02, 0.79)], r)
         elif held == "microphone":
-            p["hands"][1] = mix(p["hands"][1], [0.36, -0.06, z + 0.5], r)
-            p["elbow"] = mix(p["elbow"], 1.0, r)
+            p["hands"][1] = mix(
+                p["hands"][1],
+                [0.36 + 0.5 * max(0.0, p["lean"] - 0.27), -0.06, z + 0.5],
+                r,
+            )
+            p["elbow_r"] = r * (1 - p["elbow"])
         else:
             p["hands"][1] = mix(p["hands"][1], [0.36, -0.24, z + 0.22], r)
         if held == "phone" and act["move"] in ("stand", "listen", "think"):
