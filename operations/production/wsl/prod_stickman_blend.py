@@ -34,6 +34,8 @@ import prod_stickman_map as atlas  # noqa: E402
 import prod_stickman_moves as moves  # noqa: E402
 import prod_stickman_pet as pets  # noqa: E402
 import prod_stickman_places as places  # noqa: E402
+import prod_stickman_pov as pov  # noqa: E402
+import prod_stickman_pov_blend as pov_blend  # noqa: E402
 import prod_stickman_ride as rides  # noqa: E402
 import prod_stickman_rooms as rooms  # noqa: E402
 import prod_stickman_stage as stage  # noqa: E402
@@ -70,6 +72,7 @@ FACING = {
     "above": -1.3,
     "fly": -1.05,
     "chart": -1.05,
+    "pov": -math.pi / 2,
 }
 
 
@@ -426,6 +429,7 @@ class Actor:
 
     said = ()  # [from, to] of its lines
     aside = 0.0  # radians more that a face turns to the camera: 2d sees it straight from the side
+    watched = False  # by the camera, which is the eyes of the one it talks to
 
     def __init__(self, look, part, picture, at, ahead, opened, flip=1, ride=None):
         self.ride = ride  # (what it is in or on, who of the two this is)
@@ -492,6 +496,8 @@ class Actor:
         """Where the pupils go: to who speaks or is spoken to, to the camera for who is alone, or as
         gaze: says. lens: where the camera is, once that is known."""
         p, to, me = self.p, self.p["gaze"], self.eye()
+        if self.watched and to in (None, "me"):
+            to = "camera"
         x = dict(zip(feel.NAMES, p["face"]))
         if to:  # asked for: the mood does not look away
             x |= {"aside": 0.0, "up": 0.0}
@@ -657,6 +663,11 @@ def cast(job):
             out["friend"] = rider("friend", job["friend"], {**shot["friend"], "fps": job["fps"]})  # fmt: skip
         return out
     trio = shot.get("third")
+    if shot.get("pov"):  # they stand in front of the eyes, one alone in the middle
+        there = [k for k in ("friend", "third") if shot.get(k)]
+        aside = (0.0,) if len(there) < 2 else (-0.36, 0.4)
+        return {k: Actor(job[k], {**shot[k], "fps": job["fps"]}, picture, (x, 0), 0.0, FACING["pov"] - 0.9 * x)
+                for k, x in zip(there, aside)}  # fmt: skip
     goes = moves.travelled(shot["do"], job["frames"] / job["fps"]) > 0
     if not shot.get("friend"):
         opened = 0.0 if goes else FACING[shot["camera"]]
@@ -929,16 +940,27 @@ def main(job):
     tall = job["full"][1] > job["full"][0]  # a small picture of it is rounded
     if job.get("graph"):
         shot = {**shot, "at": charts.room(tall)[0]}
+    mine = shot.get("pov")
+    sold = pov_blend.stall(mine, shot["at"], 0.6) if mine else set()
     drawn, built = job.get("look"), set(bpy.data.objects)
     Stickman.cartoon = job.get("face") and ("simple" if isinstance(job["face"], list) else "cartoon")  # fmt: skip
     Stickman.inked = bool(drawn)
     Stickman.style = (job.get("style") or ["round"])[0]
     Actor.aside = 0.4 if drawn == "2d" else (0.5 if shot.get("friend") else 0.26) if Stickman.style == "chibi" else 0.0  # fmt: skip
+    Actor.watched = bool(mine)
+    big = Stickman.style == "chibi"
     who = cast(job)
     cam = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
     cam.data.clip_end = 3000
     bpy.context.collection.objects.link(cam)
     sc.camera = cam
+    eyes = None
+    if mine:
+        body = job["character"].get("body", "adult")
+        high = 1.36 * (chibi.SIZES[body][1] / 0.78 if big else bodies.size_of(job["character"])[1])  # fmt: skip
+        eyes = pov_blend.View(mine, job["character"], job.get("pov_pictures", {}), high, job["frames"] / job["fps"], len(who))  # fmt: skip
+        cam.data.clip_start = 0.02
+    level = None  # how high the face is that the eyes rest on
     focus = empty("focus")
     cam.data.dof.use_dof = True
     cam.data.dof.focus_object = focus
@@ -1011,9 +1033,9 @@ def main(job):
         if crowded:
             crowded.key(i)
         cut = next(c for c in reversed(cuts) if c[0] <= t + 1e-9)
-        shown = list(who.values()) if cut[1] == "both" else [who[cut[1]]]
-        cx, cy, low = (sum(o.seen[k] for o in shown) / len(shown) for k in range(3))
-        wide = max(abs(o.seen[0] - cx) + 0.45 + 0.35 * o.p["side"] for o in shown)
+        shown = list(who.values()) if cut[1] == "both" or eyes else [who[cut[1]]]
+        cx, cy, low = (sum(o.seen[k] for o in shown) / len(shown) if shown else (shot["at"], 0.6, moves.HIP)[k] for k in range(3))  # fmt: skip
+        wide = max(abs(o.seen[0] - cx) + 0.45 + 0.35 * o.p["side"] for o in shown) if shown else 0.5  # fmt: skip
         alone = cut[1] != "both" and ("friend" in who or shot["camera"] == "close")
         if ends and not alone:  # the animals too
             left, right = min(cx - wide, *ends), max(cx + wide, *ends)
@@ -1030,7 +1052,12 @@ def main(job):
             kind = "close" if cut[1] != "both" else "wide" if kind == "wide" else "two"
         if ends and (kind == "front" or (kind == "side" and herd)):
             kind = "two"
-        if kind == "fly":
+        if eyes:
+            now = sum(o.man.face()[2] for o in shown) / len(shown) if shown else high
+            level = now if level is None else level + (now - level) * min(1, 3 / fps)
+            at, to = (tuple(x) for x in eyes.put(t, (shot["at"], 0.6, level)))
+            lens, stop = pov.LENS if tall else pov.LENS * 1.2, 11
+        elif kind == "fly":
             at, to, lens, stop = down(above, view("two" if "friend" in who else "front", cx, cy, hip, 0, tall, half), t * fps / frames)  # fmt: skip
         elif kind == "above":
             at, to = above
@@ -1081,7 +1108,7 @@ def main(job):
                     lens *= min(1.0, slim * max(4.0, half * 4.1) / (half * 4.1))
             if ends and kind == "wide":  # an animal far away is seen too
                 lens *= min(1, (1.7 if tall else 4.0) / (half + 0.15))
-        if not high and cut[1] == "friend" and who["friend"].flip < 0:
+        if not eyes and not high and cut[1] == "friend" and who["friend"].flip < 0:
             # who looks left is seen from the other side
             at = (2 * cx - at[0], *at[1:])
         if (
@@ -1090,19 +1117,21 @@ def main(job):
             k = moves.ease((t - shot["zoom"]) / 0.16)
             face = who[shot.get("zoom_on", "me")].man.face()
             to = moves.mix(list(to), list(face), 0.85 * k)
-            lens *= 1 + (0.35 if kind == "close" else 0.8) * k * (0.6 if who["me"].man.big else 1)  # fmt: skip
-        if shot.get("lift") and kind not in ("above", "crowd"):
+            lens *= 1 + (0.35 if kind == "close" else 0.8) * k * (0.6 if big else 1)  # fmt: skip
+        if shot.get("lift") and not eyes and kind not in ("above", "crowd"):
             up = 0.35 if kind == "close" else 0.5
             if who["me"].man.big:
                 up *= 0.8
             if shot["lift"] == 2:  # a headline and a number
                 up *= 1.5
             at, to = ((*x[:2], x[2] + up) for x in (at, to))
-        if drawn == "2d" and not (high or aslant):
+        if drawn == "2d" and not (high or aslant or eyes):
             at = flat.straight(at, to)
         lines.append((i + 1, flat.wide(at, to, lens)))
         aim(cam, at, to)
         focus.location = to
+        if eyes:
+            eyes.key(i + 1)
         for one in who.values():
             one.meets(who, t, at, high)
             one.man.key(i + 1)
@@ -1118,7 +1147,8 @@ def main(job):
             tag.put(one.man.face(), one.man.size[2], cam, across, room, tops[name], 18 / lens * job["size"][1] / max(job["size"]), free)  # fmt: skip
             tag.key(i + 1)
         cam.data.lens, cam.data.dof.aperture_fstop = lens, stop
-        aim(key, (cx + 1.5, cy - 2.7, 2.9), (cx, cy, 1.1))
+        # not so close to the hands of who looks that they turn white
+        aim(key, (cx + 2.2, cy - 4.2, 3.6) if eyes else (cx + 1.5, cy - 2.7, 2.9), (cx, cy, 1.1))  # fmt: skip
         aim(rim, (cx - 2.0, cy + 1.8, 2.8), (cx, cy, 1.2))
         for o in (cam, focus, key, rim):
             o.keyframe_insert("location", frame=i + 1)
@@ -1140,8 +1170,9 @@ def main(job):
             set(bpy.data.objects) - built,
             lines,
             sc,
-            who["me"].man.big,
+            big,
             bool(job.get("soft")),
+            [(eyes.parts, 0.0062), (sold, 0.007)] if eyes else (),
         )
         if sort == "storm":
             flat.lightning(weather.flashes(frames / fps), sc, fps)

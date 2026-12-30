@@ -1409,6 +1409,31 @@ shots:
 
   Work clothes: `outfit: doctor|nurse|engineer|teacher|seller|chef|rider`, `extra: [badge, stethoscope]`,
   `hold: clipboard`, and `wear: tired` for dark rings under the eyes.
+- `camera: pov` shows what `me` sees ("POV: your first ..."). Nobody sees `me`, only two hands and what they hold;
+  `friend` (and `third`) stands in front and looks at the camera, `talk:` works as usual:
+
+  ```yaml
+  headline: "POV: สั่งส้มตำ *ครั้งแรก*"
+  shots:
+    s01:
+      seconds: 4
+      friend: {do: take, mood: happy}
+      pov:
+        hands:                                   # one thing after another
+          - {hold: paper, words: {title: "ใบสั่ง", big: "ส้มตำ", sub: "เผ็ดน้อย", lines: ["โต๊ะ 4"], color: "#2f6fd0"}}
+          - {at: 1.5, do: give}
+          - {at: 3, do: wai}
+        look: [{to: ahead}, {at: 2, to: down}]   # ahead hands down up left right
+        come: 1.2                                # seconds it takes to walk up to who stands there
+        counter: {color: "#d8402f", goods: [fruit, jar]}      # a table between the two (true: an empty one)
+        shelf: [fruit, basket, bottle]           # a stall full of things behind them
+  ```
+
+  `do`: none hold give take drink point press wave open thumb wai. `hold`: paper, ticket and phone (with `words`),
+  money cup burger bowl box gift key flower trophy; `side: right|left|both`. Goods: fruit bottle jar box bowl candle
+  garland basket. A thing stays in the hand until `give`. Not with a ride, a crowd, a chart, a map, a split, touches or
+  pets. The hands and words are in `wsl/prod_stickman_pov.py`, the shapes in `wsl/prod_stickman_pov_blend.py`; tests:
+  `prod_stickman_pov_test.py`.
 - `look: 3d|2.5d|2d`, on the story for all shots or on one shot, is how it is drawn. Moves, places, props, voices and
   sounds are the same in all three, so a finished story needs that one line changed:
   - `3d` (usual): soft light and shadows, a camera with depth.
