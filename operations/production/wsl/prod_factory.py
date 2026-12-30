@@ -1461,6 +1461,8 @@ def factory(src, out):
             for stem, f in items.items():  # last: the step's input wins any name
                 link(f, step_in / f"{stem}{f.suffix.lower()}")
             env = step_env(st, steps)
+            if tool == "contactsheet" and not env.get("TITLE", "").strip():
+                env["TITLE"] = folder.name  # its own input folder is only named after the step
             ref = env.get(
                 "MATCH", ""
             ).strip()  # a reference picture ONLY left out still reaches grade
