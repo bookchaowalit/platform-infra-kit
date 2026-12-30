@@ -1574,10 +1574,16 @@ class MoreTest(unittest.TestCase):
     def test_a_drawing_is_held_and_lines_keep_their_width(self):
         with mock.patch.dict(sys.modules, {"bpy": mock.MagicMock()}):
             flat = importlib.import_module("prod_stickman_flat")
-        self.assertEqual([round(flat.held(i / 24, "2d", 24) * 24) for i in range(5)], [0, 0, 2, 2, 4])  # fmt: skip
-        self.assertEqual([flat.every("2d", fps) for fps in (4, 12, 24, 60)], [1, 1, 2, 5])  # fmt: skip
-        for look in (None, "2.5d"):
-            self.assertAlmostEqual(flat.held(5 / 24, look, 24), 5 / 24)
+
+        def seen(look, fps, frames):
+            return [flat.drawn(i, look, fps, frames) for i in range(frames)]
+
+        self.assertEqual(
+            seen("2d", 24, 6), [0, 0, 2, 2, 4, 5]
+        )  # the last one has its own
+        self.assertEqual(len(set(seen("2d", 30, 31)[:-1])), 12)
+        self.assertEqual(seen("2d", 4, 3), [0, 1, 2])
+        self.assertEqual(seen("2.5d", 24, 4), seen(None, 24, 4))
         self.assertEqual(flat.straight((3, -4, 1.5), (0, 0, 1)), (0, -5, 1.5))
         same = [(1, 0.02), (2, 0.0201), (3, 0.0199)]
         self.assertEqual(flat.widths(same), [(1, 0.02)])

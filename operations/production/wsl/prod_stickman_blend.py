@@ -433,7 +433,13 @@ def cast(job):
     trio = shot.get("third")
     goes = moves.travelled(shot["do"], job["frames"] / job["fps"]) > 0
     if not shot.get("friend"):
-        return {"me": Actor(job["character"], me, picture, (0, 0), 0.0, 0.0 if goes else FACING[shot["camera"]])}  # fmt: skip
+        opened = 0.0 if goes else FACING[shot["camera"]]
+        reads = any(a.get("hold") == "sign" for a in shot["do"])
+        if job.get("look") == "2d" and (reads or not goes):
+            opened = min(
+                opened, -0.69
+            )  # 2d looks straight from the side: turn as much as the camera did
+        return {"me": Actor(job["character"], me, picture, (0, 0), 0.0, opened)}
     friend = {**shot["friend"], "fps": job["fps"]}
     if trio:
         return cast_three(job, me, friend, {**trio, "fps": job["fps"]}, picture, goes)
@@ -514,7 +520,12 @@ def paint(materials, at, col, fps):
     for m in materials:
         if m is None or m.name.startswith("ink"):
             continue
-        slot = m.node_tree.nodes["Principled BSDF"].inputs["Base Color"]
+        shader = m.node_tree.nodes["Principled BSDF"].inputs["Base Color"]
+        # a node of its own: a drawn look puts another shader in the place of this one
+        node = m.node_tree.nodes.new("ShaderNodeRGB")
+        slot = node.outputs[0]
+        slot.default_value = shader.default_value
+        m.node_tree.links.new(slot, shader)
         if at > 0:
             slot.keyframe_insert("default_value", frame=1 + at * fps)
         slot.default_value = (*linear(col), 1)
@@ -715,7 +726,7 @@ def main(job):
     )
     crowded = Crowd(crowd, shot["at"], frames, fps) if crowd else None
     for i in range(frames):
-        t = flat.held(i / fps, drawn, fps)
+        t = flat.drawn(i, drawn, fps, frames) / fps
         for one in who.values():
             one.move(t, middle)
         if row := bodies.now(shot.get("touch", []), t):
@@ -814,18 +825,21 @@ def main(job):
             lines,
             sc,
         )
+        if sort == "storm":
+            flat.lightning(weather.flashes(frames / fps), sc, fps)
     if job.get("blend"):
         bpy.ops.wm.save_as_mainfile(filepath=job["blend"], compress=True)
     done = []
+    last = None
     for n in job.get("only") or range(1, frames + 1):
-        sc.frame_set(n)
+        seen = flat.drawn(n - 1, drawn, fps, frames) + 1
         sc.render.filepath = os.path.join(job["out"], f"{n:04d}.png")
-        same = os.path.join(job["out"], f"{n - 1:04d}.png")
-        if (n - 1) % flat.every(drawn, fps) and done and done[-1] == n - 1:
-            shutil.copyfile(same, sc.render.filepath)  # the drawing stays
-            done.append(n)
-            continue
-        bpy.ops.render.render(write_still=True)
+        if last and last[0] == seen:
+            shutil.copyfile(last[1], sc.render.filepath)  # the drawing stays
+        else:
+            sc.frame_set(seen)
+            bpy.ops.render.render(write_still=True)
+            last = (seen, sc.render.filepath)
         done.append(n)
     print("RESULT " + json.dumps({"frames": len(done), "device": sc.cycles.device}), flush=True)  # fmt: skip
 

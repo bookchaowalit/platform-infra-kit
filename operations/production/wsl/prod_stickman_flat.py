@@ -9,8 +9,8 @@ import math
 import bpy
 
 INK = (0.012, 0.011, 0.018)
-# materials of eyes, brows and mouths, and of light: no line around them
-BARE = ("ink", "glow")
+# eyes, brows and mouths, light, and what is as thin as a line itself: no line around them
+BARE = ("ink", "glow", "glasses", "sunglasses", "mustache", "blush")
 DRAWN = 12  # drawings a second in 2d
 SAMPLES = 16  # flat colours need few: only the edges are smoothed
 SUN = (-0.42, -0.62, 0.66)  # where the light of the two tones comes from
@@ -23,14 +23,12 @@ LIGHT = {
 SHADE = {"day": (0.62, 0.66, 0.86), "dusk": (0.6, 0.5, 0.7), "night": (0.45, 0.45, 0.72)}  # fmt: skip
 
 
-def held(t, look, fps):
-    """The second that is drawn at t: in 2d a drawing stays for two pictures of 24."""
-    step = every(look, fps)
-    return math.floor(t * fps / step + 1e-6) * step / fps
-
-
-def every(look, fps):
-    return max(1, round(fps / DRAWN)) if look == "2d" else 1
+def drawn(i, look, fps, frames):
+    """The picture (from 0) whose drawing is seen at picture i: in 2d a drawing stays until the next
+    twelfth of a second. The last picture has its own: something may begin there."""
+    if look != "2d" or fps <= DRAWN or i == frames - 1:
+        return i
+    return math.ceil(i * DRAWN // fps * fps / DRAWN - 1e-9)
 
 
 def straight(at, to):
@@ -195,6 +193,13 @@ def outline(objects, keys):
             shell.thickness = metres
             if len(keys) > 1:
                 shell.keyframe_insert("thickness", frame=frame)
+
+
+def lightning(flashes, sc, fps):
+    """No lamp lights a drawing: the whole picture gets brighter. flashes: [(second, 0 to 1)]."""
+    for t, k in flashes:
+        sc.view_settings.exposure = 1.3 * k
+        sc.keyframe_insert("view_settings.exposure", frame=1 + t * fps)
 
 
 def apply(look, place, cast, seen, sc):
