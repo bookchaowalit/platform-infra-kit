@@ -490,7 +490,11 @@ class UtmRulesTest(unittest.TestCase):
                 1,
             ),
         )
-        for text in (f"Shop {base})", f"Shop ({base}!)", f"Shop ({base}))"):  # not sure where it ends
+        for text in (
+            f"Shop {base})",
+            f"Shop ({base}!)",
+            f"Shop ({base}))",
+        ):  # not sure where it ends
             self.assertEqual(self.tag(text), (text, 0))
 
     def test_a_link_with_thai_running_on_from_it_is_left_alone(self):

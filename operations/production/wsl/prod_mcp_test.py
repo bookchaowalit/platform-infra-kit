@@ -207,7 +207,10 @@ class Posting(Base):
         self.assertIn("sent", text)
         sent = [l for l in self.logged().splitlines() if "--yes" in l]
         self.assertEqual(
-            sent, ["etsy-launch/social/v002 --to ig,fb --now --caption-file - --campaign shown_202612 --yes"]
+            sent,
+            [
+                "etsy-launch/social/v002 --to ig,fb --now --caption-file - --campaign shown_202612 --yes"
+            ],
         )
         self.assertEqual(self.logged().count("caption=Shop open"), 2)
         text, err = self.call("prod_post_send", plan_id=pid)
