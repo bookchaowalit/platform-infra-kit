@@ -106,7 +106,7 @@ class SeriesTest(Base):
         self.refused(f"cast: ann\n{shots}", "series")
 
     def test_the_place_in_cast_does_not_change_a_look(self):
-        library.put("series: bare\ncast: {x: {name: X, about: }, y: {look: {hair: long}}}\nplaces: {home: {kind: room, about: }}\nusual: {place: home}\n")  # fmt: skip
+        library.put("series: bare\ncast: {x: {name: X, about: , tag_color: }, y: {look: {hair: long}}}\nplaces: {home: {kind: room, about: }}\nusual: {place: home}\n")  # fmt: skip
         for style in ("round", "chibi", "block", "line"):
             looks = []
             for cast in ("[x, y]", "[y, x]"):
@@ -128,6 +128,8 @@ class SeriesTest(Base):
         with self.assertRaises(SystemExit) as e:
             library.put(card)
         self.assertIn("seconds", str(e.exception))
+        with self.assertRaises(SystemExit):
+            library.put(card.replace("{intro:", "{channel: {logo: a.png}, intro:"))
         library.put(card.replace("0.5", "2"))
 
     def test_a_name_only_counts_where_a_person_is_meant(self):
@@ -240,7 +242,7 @@ class CheckTest(Base):
         spec["shots"]["a"]["voice"] = "v.wav"
         rows = checking.found(spec, data, series, heard={"v.wav": "this is a secret"})
         self.assertIn("secret", rows[0][2])
-        spec, data, series = self.story("intro: a secret\n" + self.HEAD + "  a: {seconds: 2}\n")  # fmt: skip
+        spec, data, series = self.story("intro: 'a sec|ret'\n" + self.HEAD + "  a: {seconds: 2}\n")  # fmt: skip
         self.assertEqual([r[1] for r in checking.found(spec, data, series)], ["intro"])  # fmt: skip
 
     def test_the_check_never_stops_a_job(self):
@@ -270,6 +272,9 @@ class CheckTest(Base):
         self.assertIn("ซับทับหน้า", rows({**ok, "me": [0.1, 0.6, 0.4, 0.9]})[0])
         beside = {"a": [[13, {"me": [0.05, 0.6, 0.3, 0.9]}]]}
         self.assertEqual(self.found(text, seen=beside, wrap=plain_wrap, wide=lambda _t, _s: 100), [])  # fmt: skip
+        two = text.replace("say: hello", "say: 'hi|much wider'")
+        high = {"a": [[13, {"me": [0.05, 0.5, 0.3, 0.76]}]]}
+        self.assertEqual(self.found(two, seen=high, wrap=plain_wrap, wide=lambda t, _s: 90 * len(t)), [])  # fmt: skip
         half = rows(ok, [0.5, 0.2, 1.2, 0.5])[0]
         self.assertTrue("Ann" in half and "จอขวา" in half, half)
         self.assertEqual(rows({**ok, "me": [-0.5, 0.2, -0.1, 0.4]}), [])  # not there

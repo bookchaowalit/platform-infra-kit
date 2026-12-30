@@ -183,6 +183,11 @@ def earlier(before, project, data):
     return rows[:at]
 
 
+def shows(texts, w):
+    """Is a word in one of the texts, over two lines too?"""
+    return bool(sound(w)) and any(sound(w) in sound(x) for x in texts)
+
+
 def in_series(spec, data, series, before, project, heard):
     """before: what is known of the episodes; the one made now does not count."""
     import prod_stickman_series as library
@@ -197,11 +202,10 @@ def in_series(spec, data, series, before, project, heard):
             out.append((LOOK, "", f"{own.get('tag', {}).get('text', n)}: หน้าตาหรือชุดไม่เหมือนตอน {past[-1][0]}"))  # fmt: skip
     for n, s in spec["shots"].items():
         shown = [c["text"] for c in s["say"]] + [(s.get("headline") or {}).get("text", "")]  # fmt: skip
-        text = writing.plain(" ".join(shown))
-        out += [(FIX, n, f"มีคำที่ซีรีส์นี้ไม่ใช้: {w}") for w in series["avoid"] if w in text]  # fmt: skip
+        out += [(FIX, n, f"มีคำที่ซีรีส์นี้ไม่ใช้: {w}") for w in series["avoid"] if shows(shown, w)]  # fmt: skip
     for k in ("intro", "outro"):
-        text = " ".join(str(v) for x, v in (spec.get(k) or {}).items() if x in ("title", "sub", "button", "name") and v)  # fmt: skip
-        out += [(FIX, k, f"มีคำที่ซีรีส์นี้ไม่ใช้: {w}") for w in series["avoid"] if w in text]  # fmt: skip
+        shown = [str(v) for x, v in (spec.get(k) or {}).items() if x in ("title", "sub", "button", "name") and v]  # fmt: skip
+        out += [(FIX, k, f"มีคำที่ซีรีส์นี้ไม่ใช้: {w}") for w in series["avoid"] if shows(shown, w)]  # fmt: skip
     for n, f, _who, _text in said_by(spec):
         got = sound(heard.get(f, ""))
         out += [(FIX, n, f"ในเสียง {f} มีคำที่ซีรีส์นี้ไม่ใช้: {w}") for w in series["avoid"] if sound(w) and sound(w) in got]  # fmt: skip
@@ -212,17 +216,17 @@ def in_series(spec, data, series, before, project, heard):
 
 
 def captions_top(spec, wrap, wide=None):
-    """{shot: [(from, to, how far down the words begin, half as wide as they are; 0 to 1)]}"""
+    """{shot: [(from, to, how far down a row of words begins, half as wide as it is; 0 to 1)]}"""
     w, h = spec["size"]
     big, out = round(min(w * 0.115, h * 0.075)), {}
     for n, s in spec["shots"].items():
         for c in s["say"]:
             text = writing.plain(writing.safe(c["text"]))
             lines = [y for x in text.splitlines() for y in (wrap(x, big, w * 0.86) or [""])]  # fmt: skip
-            rows = len(lines)
-            half = max(wide(y, big) for y in lines) / w / 2 if wide else 0.43
             # a font's line in libass is as high as its size; the first row has air over it
-            out.setdefault(n, []).append((c["at"], c["to"], 1 - 0.156 - (rows - 0.2) * big / h, half))  # fmt: skip
+            for i, y in enumerate(lines):
+                half = wide(y, big) / w / 2 if wide else 0.43
+                out.setdefault(n, []).append((c["at"], c["to"], 1 - 0.156 - (len(lines) - i - 0.2) * big / h, half))  # fmt: skip
     return out
 
 

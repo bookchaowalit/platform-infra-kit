@@ -93,10 +93,12 @@ def check(data, where=FILE):
         if n in ("me", "friend", "third", "both", "ahead", "camera", "up", "down", "left", "right"):  # fmt: skip
             fail(f"{where}: cast.{n}: that name has a meaning of its own: take another")
         p = told(ps.table(p, f"{where}: cast.{n}", KEYS["person"]), f"{where}: cast.{n}", ("name", "about", "speaks"))  # fmt: skip
+        if p.get("tag_color") is None:
+            p["tag_color"] = PLATES[i % len(PLATES)]
         look = ps.table(p.get("look"), f"{where}: cast.{n}.look")
         if "tag" in look:
             fail(f"{where}: cast.{n}: name: and tag_color: make the tag")
-        out["cast"][n] = {"tag_color": PLATES[i % len(PLATES)], **p, "look": look, "outfits": ps.table(p.get("outfits"), f"{where}: cast.{n}.outfits")}  # fmt: skip
+        out["cast"][n] = {**p, "look": look, "outfits": ps.table(p.get("outfits"), f"{where}: cast.{n}.outfits")}  # fmt: skip
     if not out["cast"]:
         fail(f"{where}: cast: at least one person")
     for n, p in ps.table(data.get("places"), f"{where}: places").items():
@@ -310,7 +312,7 @@ def try_out(data):
                 isinstance(v, dict) and k != "music"
             ):  # the rest of a card is looked at without its files
                 bare = {x: y for x, y in v.items() if x not in ("voice", "logo")}
-                tries.append({"title": "-", **bare})
+                tries.append({"title": "-", **bare, "logo": "none"})
             for one in tries:
                 try:
                     sm.read_story({**usual, k: one, "shots": {"a": {"seconds": 1}}}, pathlib.Path(tmp))  # fmt: skip
