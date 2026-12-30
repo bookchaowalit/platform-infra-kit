@@ -611,6 +611,8 @@ shots:
         self.assertEqual((line["face"], line["shots"]["a"]["look"]), ("dots", "2d"))
         self.assertEqual(line["shots"]["a"]["place"]["kind"], "studio")
         self.assertIsNone(line["character"]["scarf"])
+        named = self.read("style: line\nplace: {kind: studio}\n" + shot)
+        self.assertEqual(named["shots"]["a"]["place"], line["shots"]["a"]["place"])
         self.assertEqual(block["character"]["clothes"]["top"]["kind"], "tshirt")
         self.assertEqual(
             (block["face"], block["shots"]["a"]["look"]), ("cartoon", None)

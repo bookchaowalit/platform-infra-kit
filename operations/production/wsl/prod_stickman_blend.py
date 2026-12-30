@@ -74,7 +74,6 @@ def ik(a, t, l1, l2, bend):
 
 class Stickman:
     style = "round"  # or line (thin and black, a white head), or block (made of boxes)
-    swing = SWING / 24  # in one picture
     cartoon = False  # eyes with pupils and lids, a mouth with teeth; else dots
 
     def __init__(self, look, acts, picture=None, lit=True):
@@ -83,19 +82,20 @@ class Stickman:
         line, block = self.style == "line", self.style == "block"
         skin = material("skin", (1, 1, 1) if line else linear(look["skin"]), 0.45)
         ink = material("ink", (0.01, 0.01, 0.012), 0.3)
-        limb = ink if line else skin
+        limb = material("limb", (0.01, 0.01, 0.012), 0.3) if line else skin
         if line and look.get("clothes"):  # only what is on the head
             look = {**look, "clothes": {k: v for k, v in look["clothes"].items() if k in ("hair", "wear")}}  # fmt: skip
         # how far aside the arms and the legs begin, and where the face is
         self.aside = (blocks.SHOULDER, blocks.HIP) if block else (0.0, 0.02) if line else (0.05, 0.05)  # fmt: skip
         self.front = blocks.FRONT if block else 0.255
+        self.sole = 0.026 if line else 0.0  # how much thinner its feet are
         scarf = look.get("scarf") or [0, 0, 0]
         cloth = material("scarf", linear(scarf), 0.8)
         r = 0.025 if line else 0.052
         self.rods = {n: rod(r, limb, n) for n in ("torso", "neck", "upper_arm_l", "upper_arm_r", "forearm_l", "forearm_r", "thigh_l", "thigh_r", "shin_l", "shin_r")}  # fmt: skip
         self.joints = {n: ball(r * 1.02, limb, name=n) for n in ("hip", "chest", "elbow_l", "elbow_r", "knee_l", "knee_r", "ankle_l", "ankle_r")}  # fmt: skip
         self.hands = [
-            ball(0.038 if line else 0.07, limb, name=f"hand_{s}") for s in "lr"
+            ball(0.056 if line else 0.07, limb, name=f"hand_{s}") for s in "lr"
         ]
         self.feet = [
             ball(0.04 if line else 0.085, limb, name=f"foot_{s}") for s in "lr"
@@ -167,7 +167,7 @@ class Stickman:
             self.moving += self.clothes.moving
         if self.boxes:
             self.moving += self.boxes.moving
-        self.root, self.poles, self.bent = None, [None, None], [None, None]
+        self.root, self.poles, self.seen = None, [None, None], None
         if (
             self.size != bodies.SIZES["adult"]
         ):  # all of it hangs on one empty of that size
@@ -182,20 +182,17 @@ class Stickman:
         at = self.head.location
         return self.root.location + at * self.root.scale if self.root else at
 
-    def eased(self, i, pole, arm):
-        """The way an elbow points, turned a little at most since the picture before: where the arm
-        comes to lie along the pole the elbow would jump to the other side."""
-        if self.poles[i] and (pole - self.bent[i][0]).length + (arm - self.bent[i][1]).length < 1e-7:  # fmt: skip
-            return self.poles[i]  # the same drawing once more
-        self.bent[i] = (pole.copy(), arm.copy())
+    def eased(self, i, pole, arm, since):
+        """The way an elbow points, turned a little at most since seconds ago: where the arm comes to
+        lie along the pole the elbow would jump to the other side."""
         u = arm.normalized()
         new = (pole - u * pole.dot(u)).normalized()
-        if self.poles[i]:
+        if self.poles[i] and since is not None:
             old = self.poles[i] - u * self.poles[i].dot(u)
             old.normalize()
             way = math.atan2(old.cross(new).dot(u), old.dot(new))
-            if abs(way) > self.swing:
-                new = Quaternion(u, math.copysign(self.swing, way)) @ old
+            if abs(way) > SWING * since:
+                new = Quaternion(u, math.copysign(SWING * since, way)) @ old
         self.poles[i] = new
         return new
 
@@ -207,6 +204,9 @@ class Stickman:
         base = V((x, y, 0))
         wide, high, big = self.size
         held = [None, None]
+        # t: the second of this drawing
+        since = None if self.seen is None else max(0.0, p.get("t", 0.0) - self.seen)
+        self.seen = p.get("t", 0.0)
         if self.root:
             self.root.location, self.root.scale = bodies.sized((x, y), self.size, p)
         if grip:
@@ -230,7 +230,7 @@ class Stickman:
         for i, (side, lr) in enumerate(((1, "l"), (-1, "r"))):
             e = p["elbow"] + i * p["elbow_r"]
             hip = h + s * side * self.aside[1]
-            leg = world(p["feet"][i]) - hip
+            leg = world(p["feet"][i]) - UP * self.sole - hip
             # square to the leg: forward for who stands, up for who lies on the back
             knee, ankle = ik(hip, hip + leg, 0.43, 0.43, UP * leg.dot(f) - f * leg.z)
             between(self.rods[f"thigh_{lr}"], hip, knee)
@@ -245,7 +245,10 @@ class Stickman:
             goal = p["hands"][i]
             if self.boxes:  # beside the box of the chest, not in it
                 near = 1 - moves.ease((goal[0] - 0.1) / 0.12)
-                goal = [goal[0], side * moves.mix(side * goal[1], max(side * goal[1], 0.235), near), goal[2]]  # fmt: skip
+                over = (
+                    0.03 if p["seat"] == "desk" else 0.0
+                )  # its hands are thicker than the keys are low
+                goal = [goal[0], side * moves.mix(side * goal[1], max(side * goal[1], 0.235), near), goal[2] + over]  # fmt: skip
             goal = world(goal)
             if held[i]:
                 goal = goal.lerp(held[i], grip[1])
@@ -261,7 +264,7 @@ class Stickman:
             near = (goal - shoulder).length
             if near < CLOSE:  # a hand goes around the shoulder, not through it
                 goal = goal + s * side * CLOSE * (1 - (near / CLOSE) ** 2)
-            pole = self.eased(i, pole, goal - shoulder)
+            pole = self.eased(i, pole, goal - shoulder, since)
             elbow, hand = ik(shoulder, goal, 0.31, 0.31, pole)
             between(self.rods[f"upper_arm_{lr}"], shoulder, elbow)
             between(self.rods[f"forearm_{lr}"], elbow, hand)
@@ -412,6 +415,7 @@ class Actor:
             ) + self.aside  # the face a little to the camera
         if self.blown:
             p["flap"] += 0.5 + 0.25 * math.sin(t * 9)
+        p["t"] = t
         self.x, self.y = middle + self.at[0] + p["go"], 0.6 + self.at[1]
         # who lies down is turned along the street
         # (not in 2d with a sign: it would be seen from its edge)
@@ -684,7 +688,7 @@ class Crowd:
     def key(self, i):
         for man, b in self.men:
             p = moves.pose([{**a, "close": True} for a in b["do"]], b["phase"] + i / self.fps)  # fmt: skip
-            man.put(bodies.bent(p, b["look"].get("body")), 0, 0, 0)
+            man.put({**bodies.bent(p, b["look"].get("body")), "t": i / self.fps}, 0, 0, 0)  # fmt: skip
             man.key(i + 1)
 
 
@@ -864,7 +868,6 @@ def main(job):
     Actor.aside = 0.4 if drawn == "2d" else 0.0
     Stickman.cartoon = bool(job.get("face"))
     Stickman.style = (job.get("style") or ["round"])[0]
-    Stickman.swing = SWING / (min(job["fps"], flat.DRAWN) if drawn == "2d" else job["fps"])  # fmt: skip
     who = cast(job)
     cam = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
     cam.data.clip_end = 3000

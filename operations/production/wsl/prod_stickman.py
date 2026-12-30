@@ -1178,7 +1178,7 @@ def styled(data, style):
     if style == "line":  # a black and white drawing on white
         data = {"face": "dots", "look": "2d", **data}
         place = data.get("place")
-        if place is None or (isinstance(place, dict) and "kind" not in place):
+        if place is None or (isinstance(place, dict) and place.get("kind", "studio") == "studio"):  # fmt: skip
             data["place"] = {"kind": "studio", "color": "#ffffff", "time": "day", **(place or {})}  # fmt: skip
         return data, {k: (v[0], "none", "none" if k == "character" else v[2]) for k, v in USUAL.items()}  # fmt: skip
     if style == "block":

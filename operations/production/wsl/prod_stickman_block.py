@@ -53,7 +53,7 @@ def bell(low, high, m):
 class Block:
     def __init__(self, look, skin, head, eyes):
         worn = look.get("clothes") or {}
-        self.parts, self.knots, self.hem = [], [], None
+        self.parts, self.knots, self.hems = [], [], []
         self.waist = empty("waist")
         self.waist.rotation_mode = "QUATERNION"
         kinds = {k: worn[k]["kind"] for k in ("top", "bottom", "shoes") if k in worn}
@@ -67,8 +67,7 @@ class Block:
             hair(worn["hair"]["kind"], material("hair", linear(worn["hair"]["color"]), 0.6), head, hats)  # fmt: skip
         self.hats(worn, look, head, "hair" in worn, eyes)
         self.moving = [self.waist, *self.feet, *(o for o, *_ in (*self.parts, *self.knots))]  # fmt: skip
-        if self.hem:
-            self.moving.append(self.hem[0])
+        self.moving += [o for o, _long in self.hems]
 
     def around(self, bone, a, b, size, m, bevel=0.012):
         """A box along a bone of both sides, from share a to share b of it."""
@@ -87,7 +86,7 @@ class Block:
     def top(self, kind, m, skin, worn):
         white = material("white", (0.85, 0.86, 0.88), 0.8)
         self.on(cube((0, 0, 0.255), (DEEP, WIDE, 0.57), m, 0.016, "chest"))
-        self.on(cube((0, 0, 0.54), (0.11, 0.13, 0.12), skin, 0.01, "neck"))
+        self.on(cube((0, 0, 0.555), (0.11, 0.13, 0.19), skin, 0.01, "neck"))
         sleeve = white if kind == "vest" else m
         short = BARE.get(kind, 1.02) if kind else 0
         long = kind and kind not in BARE
@@ -115,7 +114,11 @@ class Block:
             for side in (1, -1):
                 self.on(cube((0, side * 0.1, 0.26), (DEEP + 0.012, 0.035, 0.57), shine, 0.003))  # fmt: skip
         if kind in ("dress", "coat"):
-            self.skirt(m, 0.42 if kind == "dress" else 0.28, 0.5 if kind == "dress" else 0.42)  # fmt: skip
+            over = (
+                worn.get("bottom", {}).get("kind") == "skirt"
+            )  # a short coat, that ends over it
+            long, wide = (0.42, 0.5) if kind == "dress" else (0.15, 0.43) if over else (0.28, 0.42)  # fmt: skip
+            self.skirt(m, long, wide, 0.012)
         for one in worn.get("extra", []):
             self.extra(one["kind"], linear(one["color"]), x + (0.012 if kind in ("suit", "coat", "hoodie") else 0))  # fmt: skip
 
@@ -138,18 +141,15 @@ class Block:
             for side in (1, -1):
                 self.on(cube((0, side * 0.115, 0.33), (DEEP + 0.014, 0.04, 0.44), dark, 0.004))  # fmt: skip
 
-    def skirt(self, m, long, wide):
-        if self.hem and long <= self.hem[1]:
-            return
-        if self.hem:
-            bpy.data.objects.remove(self.hem[0])
-        self.hem = (bell((wide, 0.32), (WIDE + 0.008, DEEP + 0.008), m), long)
+    def skirt(self, m, long, wide, over=0.0):
+        """over: how much wider it is, to lie over another one."""
+        self.hems.append((bell((wide, 0.32 + over), (WIDE + 0.008 + over, DEEP + 0.008 + over), m), long))  # fmt: skip
 
     def legs(self, kinds, cloth, skin):
         kind, m = kinds.get("bottom"), cloth.get("bottom", skin)
-        if kinds.get("top") == "dress":
-            kind, m = "skirt", skin
-        elif kind == "skirt":
+        if kind is None and kinds.get("top") == "dress":
+            m = cloth["top"]
+        if kind == "skirt":
             self.skirt(m, 0.3, 0.44)
         whole = m if kind in ("trousers", "jeans") else skin
         self.on(cube((0, 0, -0.02), (DEEP - 0.004, WIDE - 0.004, 0.1), m, 0.01, "hips"))
@@ -168,9 +168,18 @@ class Block:
         for x in rows:
             kind, col = x["kind"], linear(x["color"])
             if kind in HATS:
-                HATS[kind](material(kind, col, 0.7), col, head)
+                place = head
+                if kind == "crown" and not haired:  # it stands on the head itself
+                    place = empty("crown")
+                    place.parent, place.location.z = head, -0.034
+                HATS[kind](material(kind, col, 0.7), col, place)
             elif kind in ON_FACE:
-                clothes.hat(kind, col, head, haired, eyes)
+                place = empty(
+                    "on_face"
+                )  # what lies on a ball goes back to the flat face
+                back = {"mustache": -0.045, "blush": -0.018, "sunglasses": -0.015}
+                place.parent, place.location.x = head, back.get(kind, 0.0)
+                clothes.hat(kind, col, place, haired, eyes)
             else:  # what was made for a ball is widened for a box
                 over = empty("hats")
                 over.parent, over.scale = head, (1.06, 1.12, 1.1)
@@ -190,8 +199,7 @@ class Block:
             o.location = bones[name][1]
         for o, at in zip(self.feet, feet):
             o.location, o.rotation_euler.z = at, yaw
-        if self.hem:
-            o, long = self.hem
+        for o, long in self.hems:
             knees = [bones[f"thigh_{lr}"][1] for lr in "lr"]
             down = ((knees[0] + knees[1]) / 2 - hips).normalized()
             turned(o, hips + down * long, hips - down * 0.02, left)
