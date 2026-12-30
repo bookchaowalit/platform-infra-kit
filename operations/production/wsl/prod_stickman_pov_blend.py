@@ -37,10 +37,7 @@ class Hand:
 
     def put(self, place, way, shape):
         at, d = V(place), V(way).normalized()
-        inner = V((0, self.side, 0))  # to the other hand: the thumb is there
-        if abs(d.y) > 0.8:  # a hand that points there itself has it on top
-            inner = UP
-        inner = (inner - d * inner.dot(d)).normalized()
+        inner = V(pov.across(d, self.side, shape[6]))  # the thumb is there
         elbow = V((at.x - 0.42, at.y - 0.26 * self.side, at.z - 0.8))
         between(self.arm, elbow, at)
         if self.cuff:

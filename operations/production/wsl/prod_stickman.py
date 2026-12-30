@@ -1164,6 +1164,8 @@ def read_split(v, where, src, place):
         w = f"{where}.split {i + 1}"
         row = ps.table({"do": row} if isinstance(row, str) else row, w, KEYS["half"])
         who = one_of(row.get("who", ("me", "friend")[i]), f"{w}.who", talk.WHO)
+        if row.get("camera") == "pov":
+            fail(f"{w}.camera: pov is for a whole shot, not for a half")
         own = {k: x for k, x in row.items() if k not in ("who", "tag", "number")}
         own["place"] = {
             **base,
@@ -1274,12 +1276,14 @@ def read_shot(v, where, src, place):
     mine = None
     if camera == "pov":
         mine = pov.read(v.get("pov"), v, where, seconds, fail)
+        if v.get("zoom") is not None and not friend and not third:
+            fail(f"{where}.zoom: there is nobody in front of the eyes")
         if where_at["kind"] in ("city", "map"):
             fail(f"{where}.camera: pov is not for a {where_at['kind']}")
         if any(moves.travelled(x or [], seconds) for x in (friend, third)):
             fail(f"{where}.friend: who is in front of the eyes stands: not walk or run")
-        if any(isinstance(x, dict) and x.get("who") == "me" and "do" in x for x in v.get("talk") or ()):  # fmt: skip
-            fail(f"{where}.talk: nobody sees me in camera: pov: no do: on what I say, pov: {{hands: ..}} says what my hands do")  # fmt: skip
+        if any(isinstance(x, dict) and x.get("who") == "me" and {"do", "hand", "hold"} & set(x) for x in v.get("talk") or ()):  # fmt: skip
+            fail(f"{where}.talk: nobody sees me in camera: pov: no do, hand or hold on what I say, pov: {{hands: ..}} says what my hands do")  # fmt: skip
         for i, r in enumerate(mine["hands"]):
             if r["words"] and (part := pov.draw(r["words"], r["hold"])):
                 fail(f"{where}.pov.hands {i + 1}.words.{part}: too long for the {r['hold']}: fewer words")  # fmt: skip
@@ -1793,7 +1797,7 @@ def picture_of(spec, name):
                 talk.speaker_at(s["lines"], s["zoom"]) if on == "both" else on
             )
             if s.get("pov") and shot["zoom_on"] == "me":
-                shot["zoom_on"] = "friend"  # nobody sees me
+                shot["zoom_on"] = "friend" if s["friend"] else "third"  # nobody sees me
         out["friend"] = s["looks"].get("friend", spec["friend"])
     if s.get("look"):
         # raise it when a drawn look changes

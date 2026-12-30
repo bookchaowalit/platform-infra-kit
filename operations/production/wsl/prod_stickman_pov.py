@@ -56,6 +56,7 @@ FAR, NEAR = (
 LENS = 21.0  # wide, as eyes see
 UNDER = 0.34  # metres under the face that the eyes rest on: the hands are seen too
 EASE = 0.32  # seconds from one thing the hands do to the next
+MOST = 40  # things the hands do, or places the eyes look at, in one shot
 GIVEN = 0.75  # seconds after which what is given is gone, and what is taken is there
 AWAY = (
     (0.34, -0.3, -0.72),
@@ -75,6 +76,8 @@ def _one(v, where, names, fail):
 def _rows(v, where, key, seconds, fail):
     """A word, a table or a list of tables that begin one after another."""
     rows = v if isinstance(v, list) else [v]
+    if len(rows) > MOST:
+        fail(f"{where}: at most {MOST} in one shot")
     if not rows:
         fail(f"{where}: an empty list: leave it out, or write what comes")
     out, last = [], -1.0
@@ -122,7 +125,7 @@ def read(v, shot, where, seconds, fail):
     v = ps.table(v, f"{where}.pov", KEYS["pov"])
     hands, was = [], None
     for w, at, r in _rows(v.get("hands", "none"), f"{where}.pov.hands", "hand", seconds, fail):  # fmt: skip
-        do = _one(r.get("do", "hold" if r.get("hold") else "none"), f"{w}.do", DOES, fail)  # fmt: skip
+        do = _one(r.get("do", "hold" if r.get("hold") is not None else "none"), f"{w}.do", DOES, fail)  # fmt: skip
         # what was in the hand stays there
         same = (
             was if do in ("hold", "give", "drink") and r.get("hold") is None else None
@@ -131,7 +134,15 @@ def read(v, shot, where, seconds, fail):
         if do in WITH:
             if thing is None and not same:
                 fail(f"{w}.hold: what is in the hand: {', '.join(HOLDS)}")
-            thing = _one(thing, f"{w}.hold", HOLDS, fail) if thing else same["hold"]
+            thing = (
+                _one(thing, f"{w}.hold", HOLDS, fail)
+                if thing is not None
+                else same["hold"]
+            )
+            if same and same["do"] == "take" and at < same["at"] + GIVEN:
+                fail(
+                    f"{w}.at: what is taken is in the hand {GIVEN} seconds after it began"
+                )
             if words is not None and thing not in PRINTED:
                 fail(f"{w}.words: only on {', '.join(PRINTED)}")
             words = _words(words, f"{w}.words", fail) if words is not None else same["words"] if same and same["hold"] == thing else None  # fmt: skip
@@ -139,7 +150,7 @@ def read(v, shot, where, seconds, fail):
                 fail(f"{w}.words: what is written on the {thing}")
         elif thing is not None or words is not None:
             fail(f"{w}: hold and words go with do: {', '.join(WITH)}")
-        side = _one(r.get("side", "both" if thing in ("box", "gift", "trophy", "bowl") else same["side"] if same and same["hold"] == thing else "right"), f"{w}.side", ("right", "left", "both"), fail)  # fmt: skip
+        side = _one(r.get("side", same["side"] if same else "both" if thing in ("box", "gift", "trophy", "bowl") else "right"), f"{w}.side", ("right", "left", "both"), fail)  # fmt: skip
         was = {"at": at, "do": do, "hold": thing if do in WITH else "none", "side": side, "words": words}  # fmt: skip
         hands.append(was)
         if do == "give" or do not in WITH:  # there is nothing in the hand any more
@@ -150,7 +161,7 @@ def read(v, shot, where, seconds, fail):
             for w, at, r in _rows(v.get("look", "ahead"), f"{where}.pov.look", "look", seconds, fail)]  # fmt: skip
     if look[0]["at"] > 0:
         look.insert(0, {"at": 0, "to": "ahead"})
-    out = {"hands": hands, "look": look, "come": ps.number(v.get("come", 0), f"{where}.pov.come", 0, seconds), "version": 1}  # fmt: skip
+    out = {"hands": hands, "look": look, "come": ps.number(v.get("come", 0), f"{where}.pov.come", 0, seconds), "version": 2}  # fmt: skip
     if v.get("counter") not in (None, False):
         c = ps.table({} if v["counter"] is True else v["counter"], f"{where}.pov.counter", KEYS["counter"])  # fmt: skip
         out["counter"] = {"color": ps.colour(c.get("color", "#d8402f"), f"{where}.pov.counter.color"),
@@ -200,14 +211,24 @@ def eyes(pov, t, seconds, people=1):
     return way[0] + turn, way[1] + 0.006 * math.sin(t * 1.3), far, bob
 
 
-SHAPES = {  # how much is seen of the thumb and of four fingers, and is the hand seen from its edge
-    "grip": (1.0, 0.0, 0.0, 0.0, 0.0, 0.0),
-    "fist": (0.35, 0.0, 0.0, 0.0, 0.0, 0.0),
-    "point": (0.0, 1.0, 0.0, 0.0, 0.0, 0.0),
-    "open": (1.0, 1.0, 1.0, 1.0, 1.0, 0.0),
-    "thumb": (1.0, 0.0, 0.0, 0.0, 0.0, 0.0),
-    "flat": (0.8, 1.0, 1.0, 1.0, 1.0, 1.0),
+SHAPES = {  # how much is seen of the thumb and of four fingers, is the hand seen from its edge, is its thumb on top
+    "grip": (1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+    "fist": (0.35, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+    "point": (0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+    "open": (1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0),
+    "thumb": (1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0),
+    "flat": (0.8, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0),
 }
+
+
+def across(way, side, top):
+    """Where the thumb is on a hand that points along way (a unit vector): to the other hand, or on top of it. In
+    between it goes round by the side of the eyes, so that it never turns over at once."""
+    v = (-3.2 * top * (1 - top), side * (1 - top), top)
+    along = sum(a * b for a, b in zip(v, way))
+    v = [a - along * b for a, b in zip(v, way)]
+    long = math.sqrt(sum(a * a for a in v))
+    return tuple(a / long for a in v)
 
 
 def of(row, t):
@@ -301,8 +322,7 @@ def thing_at(rows, n, t):
     if not n or k >= 1:
         return new
     before = rows[n - 1]
-    same = before["hold"] == r["hold"] and before["do"] != "give"
-    old = thing_at(rows, n - 1, r["at"]) if same else None
+    old = thing_at(rows, n - 1, r["at"]) if before["hold"] == r["hold"] else None
     return mix(old or ((x, new[0][1], z - 0.75), tip), new, k)  # or from below
 
 

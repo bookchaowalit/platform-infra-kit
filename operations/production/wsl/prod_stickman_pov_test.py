@@ -74,6 +74,29 @@ def test_refused():
     refused({"pov": {"hands": ["point", {"at": 1, "do": "give"}]}}, "what is in the hand")  # fmt: skip
     refused({"pov": {}, "talk": [{"who": "me", "text": "ไป", "do": "walk"}]}, "nobody sees me")  # fmt: skip
 
+    refused({"pov": {}, "talk": [{"who": "me", "text": "Hi", "hand": 2}]}, "nobody sees me")  # fmt: skip
+    refused({"pov": {}, "zoom": 1}, "nobody in front")
+    refused({"split": [{"camera": "pov"}, {"do": "wave"}]}, "whole shot")
+    refused({"pov": {"hands": {"do": "hold", "hold": False}}}, "hold")
+    refused({"pov": {"hands": [{"do": "take", "hold": "money"}, {"at": 0.3, "do": "give"}]}}, "in the hand")  # fmt: skip
+    refused({"pov": {"look": [{"at": i / 20, "to": "left"} for i in range(50)]}}, "at most")  # fmt: skip
+
+
+def test_thumb():
+    """The thumb goes round the hand, it does not turn over at once."""
+    todo = [{"do": d, "hold": "cup"} if d in pov.WITH else {"do": d} for d in pov.DOES]
+    for other in todo:
+        for a, b in ((other, {"do": "thumb"}), ({"do": "thumb"}, other)):
+            rows = story({"pov": {"hands": [a, {**b, "at": 1}]}})["shots"]["s01"]["pov"]["hands"]  # fmt: skip
+            old = None
+            for i in range(25, 50):
+                _place, way, shape = pov.pose(rows, i / 30)["right"]
+                long = sum(x * x for x in way) ** 0.5
+                new = pov.across([x / long for x in way], 1, shape[6])
+                if old:
+                    assert sum(x * y for x, y in zip(old, new)) > 0.6, (a, b, i)
+                old = new
+
 
 def test_hands():
     rows = story({"pov": {"hands": [{"hold": "money"}, {"at": 1, "do": "give"}, {"at": 2.8, "do": "wave"}]}})["shots"]["s01"]["pov"]["hands"]  # fmt: skip
@@ -120,6 +143,12 @@ def test_interrupted():
     assert rows[1]["side"] == "left"
     assert abs(pov.pose(rows, 0.99)["at"][1] - pov.pose(rows, 1.01)["at"][1]) < 0.01
 
+    rows = story({"pov": {"hands": [{"hold": "box", "side": "left"}, {"at": 1, "do": "give"}, {"at": 1.2, "hold": "box"}]}})["shots"]["s01"]["pov"]["hands"]  # fmt: skip
+    assert rows[1]["side"] == "left"
+    rows = story({"pov": {"hands": [{"hold": "money"}, {"at": 1, "do": "give"}, {"at": 1.2, "hold": "money"}]}})["shots"]["s01"]["pov"]["hands"]  # fmt: skip
+    a, b = pov.pose(rows, 1.19), pov.pose(rows, 1.21)
+    assert max(abs(i - j) for i, j in zip(a["at"], b["at"])) < 0.05
+
 
 def test_eyes():
     s = story({"pov": {"come": 1.5, "look": [{"to": "ahead"}, {"at": 2, "to": "down"}]}})  # fmt: skip
@@ -149,6 +178,8 @@ def test_talk():
     p = st.picture_of(spec, "s01")
     assert p["shot"]["zoom_on"] == "friend"
     assert len(spec["shots"]["s01"]["say"]) == 2
+    spec = story({"pov": {}, "zoom": 1, "third": "wave"})
+    assert st.picture_of(spec, "s01")["shot"]["zoom_on"] in spec["shots"]["s01"] and st.picture_of(spec, "s01")["shot"]["zoom_on"] != "me"  # fmt: skip
 
 
 def test_into():
