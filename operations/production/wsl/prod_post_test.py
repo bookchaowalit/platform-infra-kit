@@ -370,11 +370,22 @@ class UtmRulesTest(unittest.TestCase):
         self,
     ):
         for link in (
-            "https://bookchaowalit.com/shop/item(blue)",
             "https://bookchaowalit.com/x?coupon=VIP!",
+            "https://bookchaowalit.com/x?coupon=VIP:",
+            "https://bookchaowalit.com/x<br>",
         ):
             self.assertEqual(
                 self.m.tag_links(link, "tiktok", "c", "", self.domains), (link, 0)
+            )
+        for link in (
+            "https://bookchaowalit.com/shop/item(blue)",
+            "https://bookchaowalit.com/shop/owner's-guide",
+            "https://bookchaowalit.com/x?color[]=blue",
+            "https://bookchaowalit.com/ร้านค้า",
+        ):
+            got = self.m.tag_links(link, "tiktok", "c", "", self.domains)[0]
+            self.assertTrue(
+                got.startswith(link) and got.endswith("utm_campaign=c"), got
             )
         got = self.m.tag_links(
             "https://bookchaowalit.com/?utm%5Fsource=mail",
