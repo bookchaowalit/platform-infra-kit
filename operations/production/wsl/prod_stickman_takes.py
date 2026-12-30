@@ -95,6 +95,11 @@ def matched(lines, heard, most=5):
                     found.append((r, a, b, i))
                 if len(words) > 1.6 * len(w) + 6:
                     break
+    # what was said for one line is not a poor reading of another that is much like it
+    top = {}
+    for r, a, b, _i in found:
+        top[a, b] = max(r, top.get((a, b), 0))
+    found = [x for x in found if x[0] >= top[x[1], x[2]] - 0.02]
     # the best first; of two that are nearly as good the later one, which was read again for a reason
     best = {i: max(r for r, *_x, j in found if j == i) for *_y, i in found}
     found = [x for x in found if x[0] >= best[x[3]] - 0.07]
@@ -117,13 +122,11 @@ def matched(lines, heard, most=5):
     for w in dict.fromkeys(want[i] for i in again):
         own = [i for i in again if want[i] == w]
         spans = [(max((alone[k][1] for k in alone if k < i), default=-1), min((alone[k][0] for k in alone if k > i), default=len(got))) for i in own]  # fmt: skip
-        if len(set(spans)) == len(own):
-            for i, (after, before) in zip(own, spans):
-                take(i, after, before)
-        left = [i for i in own if i not in out]
-        here = [i for i in left if take(i)]
-        for i, x in zip(here, sorted(out[i] for i in here)):
-            out[i] = x
+        rows = [([k for k, x in zip(own, spans) if x == span], span) for span in dict.fromkeys(spans)]  # fmt: skip
+        for some, span in [*rows, (own, (-1, len(got)))]:
+            here = [i for i in some if i not in out and take(i, *span)]
+            for i, x in zip(here, sorted(out[i] for i in here)):
+                out[i] = x
     return out
 
 

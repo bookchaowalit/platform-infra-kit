@@ -167,6 +167,12 @@ class Takes(unittest.TestCase):
         ]
         got = takes.matched(two, [(0, two[i]) for i in (0, 1, 2, 2)])
         self.assertEqual({i: x[0] for i, x in got.items()}, {0: 0, 1: 1, 2: 3})
+        four = ["thank you very much", "thank you very much", "the bus is waiting outside", "thank you very much"]  # fmt: skip
+        got = takes.matched(four, [(0, four[i]) for i in (0, 1, 2, 3, 3)])
+        self.assertEqual({i: x[0] for i, x in got.items()}, {0: 0, 1: 1, 2: 2, 3: 4})
+        alike = [f"please meet me at the old station at {x}" for x in ("five", "nine", "five")]  # fmt: skip
+        got = takes.matched(alike, [(0, alike[0]), (0, alike[2])])
+        self.assertEqual({i: x[0] for i, x in got.items()}, {0: 0, 2: 1})
         near = ["we are going home", "we are going home", "we are going homes"]
         got = takes.matched(near, [(0, "we are going hom"), (0, "we are going hom"), (0, near[2])])  # fmt: skip
         self.assertEqual({i: x[0] for i, x in got.items()}, {0: 0, 1: 1, 2: 2})
