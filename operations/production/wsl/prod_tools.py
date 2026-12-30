@@ -676,7 +676,7 @@ CAPS = {
     ),
     "stickman": (
         "prod ai stickman <project> [PREVIEW=1] [SAMPLES=40] [QUALITY=0.67] [FORCE=1]",
-        "a short story played by up to three 3D stickmen (child to elder) who talk and hug, from stickman.yaml: 21 moves, moods, props, 20 places, animals, weather, vehicles, crowds, maps, charts, intro and outro, transitions, camera, Thai captions, recorded voices the mouths follow, sounds, music; PREVIEW=1 first",
+        "a short story played by up to three stickmen in 3D, 2.5D or flat 2D (look: 3d|2.5d|2d; child to elder) who talk and hug, from stickman.yaml: 21 moves, moods, props, 20 places, animals, weather, vehicles, crowds, maps, charts, intro and outro, transitions, camera, Thai captions, recorded voices the mouths follow, sounds, music; PREVIEW=1 first",
         "video",
         ["text", "sound"],
         [

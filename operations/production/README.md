@@ -1380,6 +1380,14 @@ shots:
 
   `transition` is `none`, `fade`, `black`, `white`, `slide`, `up`, `wipe`, `circle`, `zoom`, `blur` or `pixel`. It takes
   0.36 s and does not change the length of the clip. Cards and changes are put in at the end, so no shot is rendered again.
+- `look: 3d|2.5d|2d`, on the story for all shots or on one shot, is how it is drawn. Moves, places, props, voices and
+  sounds are the same in all three, so a finished story needs that one line changed:
+  - `3d` (usual): soft light and shadows, a camera with depth.
+  - `2.5d`: ink lines, each colour in two tones, in a set with depth that the camera goes through.
+  - `2d`: ink lines and flat colours, seen straight from the front, twelve drawings a second. A city keeps two tones,
+    and `camera: above|crowd|fly` keeps looking down.
+
+  A frame takes under a second (3d: about 7). The code is in `wsl/prod_stickman_flat.py`.
 - Three who talk: `third:` looks, speaks (`who: third`) and moves like `friend:`. It stands between the two. There is no
   ride, chart or map with three.
 - Bodies: `body: child`, `teen`, `elder` (bent, grey), `big` or `tall` for each of the three, and for a crowd

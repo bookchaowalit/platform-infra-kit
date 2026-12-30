@@ -8,6 +8,7 @@ import math
 import os
 import pathlib
 import random
+import shutil
 import sys
 
 import bpy
@@ -20,6 +21,7 @@ import prod_stickman_city as city  # noqa: E402
 import prod_stickman_clothes as clothes  # noqa: E402
 import prod_stickman_chart as charts  # noqa: E402
 import prod_stickman_crowd as people  # noqa: E402
+import prod_stickman_flat as flat  # noqa: E402
 import prod_stickman_map as atlas  # noqa: E402
 import prod_stickman_moves as moves  # noqa: E402
 import prod_stickman_pet as pets  # noqa: E402
@@ -271,6 +273,8 @@ def gpu():
 class Actor:
     """One body in the shot: where it stands, which way it looks and what it does."""
 
+    aside = 0.0  # radians more that a face turns to the camera: 2d sees it straight from the side
+
     def __init__(self, look, part, picture, at, ahead, opened, flip=1, ride=None):
         self.ride = ride  # (what it is in or on, who of the two this is)
         self.acts, self.lips = part["do"], part.get("lips")
@@ -295,7 +299,9 @@ class Actor:
             p["hip"] += rides.shake(self.ride[0], t)
             p["go"] = rides.moved(self.ride[0], t)
         if self.walks or self.ride:
-            p["turn"] -= 0.35 if self.walks else 0.55  # the face a little to the camera
+            p["turn"] -= (
+                0.35 if self.walks else 0.55
+            ) + self.aside  # the face a little to the camera
         if self.blown:
             p["flap"] += 0.5 + 0.25 * math.sin(t * 9)
         self.x, self.y = middle + self.at[0] + p["go"], 0.6 + self.at[1]
@@ -667,6 +673,8 @@ def main(job):
     tall = job["size"][1] > job["size"][0]
     if job.get("graph"):
         shot = {**shot, "at": charts.room(tall)[0]}
+    drawn, built = job.get("look"), set(bpy.data.objects)
+    Actor.aside = 0.4 if drawn == "2d" else 0.0
     who = cast(job)
     cam = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
     cam.data.clip_end = 3000
@@ -687,8 +695,11 @@ def main(job):
     for k, x in enumerate(job.get("traffic", [])):
         other = vehicles.Vehicle(x["kind"], x["color"], True, dark, f"other{k}")
         other.drive(shot["at"] + x["at"], x["speed"], frames, fps)
+    dry = set(bpy.data.objects)
     if sort:
         bad_weather(sort, place, shot, who, ride, middle, frames, fps)
+    built |= set(bpy.data.objects) - dry  # rain has no lines
+    lines = []
     herd = Pets(shot["pets"], who, moves.travelled(shot["do"], frames / fps), frames / fps) if shot.get("pets") else None  # fmt: skip
     cuts = shot.get("cuts") or [[0, "me"]]
     hip, half, on = None, None, None
@@ -704,7 +715,7 @@ def main(job):
     )
     crowded = Crowd(crowd, shot["at"], frames, fps) if crowd else None
     for i in range(frames):
-        t = i / fps
+        t = flat.held(i / fps, drawn, fps)
         for one in who.values():
             one.move(t, middle)
         if row := bodies.now(shot.get("touch", []), t):
@@ -762,7 +773,8 @@ def main(job):
             at = tuple(base + V(to) + (V(at) - V(to)) * push)
             to, stop = tuple(base + V(to)), 5.6
         else:
-            at, to, lens, stop = view(kind, cx, cy, hip, t - cut[0], tall, half)
+            since = 0 if drawn == "2d" else t - cut[0]  # a drawing does not come nearer
+            at, to, lens, stop = view(kind, cx, cy, hip, since, tall, half)
             if ends and kind == "wide":  # an animal far away is seen too
                 lens *= min(1, (1.7 if tall else 4.0) / (half + 0.15))
         if not high and cut[1] == "friend" and who["friend"].flip < 0:
@@ -778,6 +790,9 @@ def main(job):
         if shot.get("lift") and kind not in ("above", "crowd"):
             up = 0.35 if kind == "close" else 0.5
             at, to = ((*x[:2], x[2] + up) for x in (at, to))
+        if drawn == "2d" and not high:
+            at = flat.straight(at, to)
+        lines.append((i + 1, flat.wide(at, to, lens)))
         aim(cam, at, to)
         focus.location = to
         for one in who.values():
@@ -791,12 +806,25 @@ def main(job):
             o.keyframe_insert("rotation_euler", frame=i + 1)
         cam.data.keyframe_insert("lens", frame=i + 1)
         cam.data.dof.keyframe_insert("aperture_fstop", frame=i + 1)
+    if drawn:
+        flat.apply(
+            drawn,
+            place,
+            set(bpy.data.objects) - built,
+            lines,
+            sc,
+        )
     if job.get("blend"):
         bpy.ops.wm.save_as_mainfile(filepath=job["blend"], compress=True)
     done = []
     for n in job.get("only") or range(1, frames + 1):
         sc.frame_set(n)
         sc.render.filepath = os.path.join(job["out"], f"{n:04d}.png")
+        same = os.path.join(job["out"], f"{n - 1:04d}.png")
+        if (n - 1) % flat.every(drawn, fps) and done and done[-1] == n - 1:
+            shutil.copyfile(same, sc.render.filepath)  # the drawing stays
+            done.append(n)
+            continue
         bpy.ops.render.render(write_still=True)
         done.append(n)
     print("RESULT " + json.dumps({"frames": len(done), "device": sc.cycles.device}), flush=True)  # fmt: skip

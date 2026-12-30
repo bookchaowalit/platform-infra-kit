@@ -212,7 +212,8 @@ dieline with artwork (`SIZE=WxDxH` mm), app and web icons, seamless patterns, sh
 layers moved by `keyframes.txt` (also as Lottie JSON), logo intros in six styles, Lottie for web and apps, kinetic
 typography from `text.txt`, an explainer from `explainer.txt` scenes and a narration, a 2D character moved from
 its layer PNGs (idle, wave, nod, talk with a voice, dance).
-`prod ai stickman <project> [PREVIEW=1]` makes a finished clip of a 3D stickman from one pushed `stickman.yaml` (GPU, free):
+`prod ai stickman <project> [PREVIEW=1]` makes a finished clip of a stickman from one pushed `stickman.yaml` (GPU, free),
+drawn as `look: 3d|2.5d|2d` (the same story in any of them; on the story or on a shot):
 moves (stand walk run wave cheer shock sit point think talk listen type drink eat give take sleep fall laugh cry dance), moods,
 `hold: phone|money|cup|burger|bag|box|sign|book|key|flower|umbrella|cane|gift|balloon|microphone|trophy`, `fx: exclaim|question|sweat|tears|zzz`, `zoom: <second>`, own sound effects
 (`sound: [{at: 1, play: cash}]`), places (street, room, office, cafe, studio; night, dusk, day), cameras, Thai captions (`say`), a `voice` file a shot (the mouth follows what is said; `lips: loud|off`),
