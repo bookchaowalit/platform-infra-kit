@@ -576,8 +576,12 @@ def load(path, whole=False):
 
     img = ImageOps.exif_transpose(Image.open(path))
     if whole:
-        clear = img.info.get("transparency")
-        if img.mode[0] in "IF" or (isinstance(clear, tuple) and max(clear) > 255):
+        with open(path, "rb") as f:
+            head = f.read(25)
+        deep = (
+            head[:8] == b"\x89PNG\r\n\x1a\n" and head[24] == 16
+        )  # Pillow does not say
+        if img.mode[0] in "IF" or (deep and "transparency" in img.info):
             fail(
                 f"{path}: WHOLE=1 needs 8 bits a colour; save the picture as an 8-bit PNG first"
             )
