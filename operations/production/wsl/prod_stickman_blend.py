@@ -191,7 +191,7 @@ class Stickman:
         if self.boxes:
             self.moving += self.boxes.moving
         self.fingers = None
-        if any(a.get("hand") for a in acts) and not block:
+        if any(a.get("hand", "mitten") != "mitten" for a in acts) and not block:
             self.fingers = fingers.Fingers(limb, 0.7 if line else 1.0)
             self.moving += self.fingers.moving
         self.root, self.poles, self.seen = None, [None, None], None
@@ -1116,7 +1116,9 @@ def main(job):
         cam.data.dof.keyframe_insert("aperture_fstop", frame=i + 1)
     if job.get("blur"):  # what moves fast is smeared, as in a film; a cut is not
         sc.render.use_motion_blur, sc.render.motion_blur_shutter = True, 0.35
-        jumps = [round(at * fps) for at, _who in cuts if at]
+        jumps = [
+            math.ceil(at * fps - 1e-6) for at, _who in cuts if at
+        ]  # the last picture before it
         for o in (cam, cam.data, focus, key, rim):
             stage.held(o, jumps)
     if drawn:

@@ -2,13 +2,14 @@
 from the finished shots (a part of prod_stickman.py; prod_stickman_test.py checks it).
 
 master/<name>_master.mov     ProRes 422 HQ, 10 bit, Rec.709, sound uncompressed (24 bit, 48 kHz)
-master/<name>_textless.mov   the same without captions, to put another language on it
+master/<name>_textless.mov   the same without captions; a sign, a name tag or a chart is in the picture
 master/sound/                voice.wav, music.wav and effects.wav: together they are the mix; mix_5.1.wav: the voice
                              in the middle, music in front and behind, effects in front and in the bass (-23 LUFS)
 master/<name>.srt            the captions as a text file
-press/                       a picture of each shot without words, press.txt
+press/                       a picture of each shot without captions, press.txt
 <name>_press.zip             press/ in one file"""
 
+import re
 import subprocess
 import tempfile
 import zipfile
@@ -21,7 +22,7 @@ AROUND = ("[v]pan=mono|c0=0.5*c0+0.5*c1[c];"
           "[e]asplit[e1][e2];[e2]pan=mono|c0=0.5*c0+0.5*c1,lowpass=f=110,volume=-4dB[low];"
           "[m1][e1]amix=2:normalize=0[front];"
           "[front][c][low][back]amerge=4,pan=5.1(side)|FL=c0|FR=c1|FC=c2|LFE=c3|SL=c4|SR=c5,"
-          "loudnorm=I=-23:TP=-2:LRA=15,aresample=48000[a]")  # fmt: skip
+          "{level}aresample=48000[a]")  # fmt: skip
 
 
 def run(*args, cwd=None):
@@ -60,10 +61,26 @@ def stems(sound, src, folder, total):
         run(*args, "-filter_complex", ";".join([graph, *long]), *maps)
 
 
+def loudest(file):
+    """dB of the loudest moment."""
+    said = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-i", str(file), "-af", "volumedetect", "-f", "null", "-"],
+                          capture_output=True, text=True, check=True).stderr  # fmt: skip
+    found = re.search(r"max_volume: (-?[\d.]+) dB", said)
+    return float(found[1]) if found else -99.0
+
+
 def surround(folder, total):
     args = [x for n in ("voice", "music", "effects") for x in ("-i", folder / f"{n}.wav")]  # fmt: skip
-    graph = "[0:a]anull[v];[1:a]anull[m];[2:a]anull[e];" + AROUND
+    # silence has no loudness: made louder it is no silence but noise
+    level = "loudnorm=I=-23:TP=-2:LRA=15," if any(loudest(f) > -70 for f in args[1::2]) else ""  # fmt: skip
+    graph = "[0:a]anull[v];[1:a]anull[m];[2:a]anull[e];" + AROUND.format(level=level)
     run(*args, "-filter_complex", graph, "-map", "[a]", *SOUND, "-t", f"{total:.3f}", folder / "mix_5.1.wav")  # fmt: skip
+
+
+def tag_of(person):
+    tag = person.get("tag") if isinstance(person, dict) else None
+    tag = tag.get("text") if isinstance(tag, dict) else tag
+    return tag if isinstance(tag, str) and tag != "none" else None
 
 
 def press_text(spec, data, total, name):
@@ -71,7 +88,7 @@ def press_text(spec, data, total, name):
     ep = data.get("episode") if isinstance(data.get("episode"), dict) else {}
     intro = spec.get("intro") or {}
     title = ep.get("title") or intro.get("title") or name
-    cast = [t["text"] for k in ("character", "friend", "third") if (t := (spec.get("tags") or {}).get(k))]  # fmt: skip
+    cast = [t for k in ("character", "friend", "third") if (t := tag_of(data.get(k)))]  # fmt: skip
     rows = [
         ("ชื่อเรื่อง", title),
         ("ตอนที่", ep.get("number")),

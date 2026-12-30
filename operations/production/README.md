@@ -1495,7 +1495,7 @@ shots:
 - `effect:` on a shot, one or up to five: `fire` or `{kind: fire, at: 0.5, seconds: 2, x: 1, up: 0, back: 0, size: 1, color: ..}`.
   Kinds: `fire smoke steam fountain splash explosion sparks dust confetti magic fireworks`, and `break` with
   `thing: vase|glass|plate|egg|heart`, which falls from `up:` metres and is in pieces at `at:`. The camera makes room for
-  it, each has its sound. They are drawn (keyed shapes), not a simulation: where every piece is comes from
+  it (not `camera: close`, which stays on the face), each has its sound. They are drawn (keyed shapes), not a simulation: where every piece is comes from
   `wsl/prod_stickman_effects.py`, the shapes from `prod_stickman_effects_blend.py`.
 - Moves as key poses (`wsl/prod_stickman_library.py`): `wai bow clap jump shrug facepalm salute crossed hips kneel yawn show
   punch kick squat agree refuse look`. A story, or a series for all its episodes, adds its own:
@@ -1507,8 +1507,9 @@ shots:
 - `blur: true` (story or shot) smears what moves fast. It takes about twice as long.
 - `INTO=en` makes the clip in another language: the first run only writes `words.en.yaml` (every text on the screen), fill
   it in, push it and run again. Voices `a1.en.wav` beside `a1.wav`, all or none; with none, only the words change and the
-  pictures are taken from the version before, unless a text is part of a picture. The code is `wsl/prod_stickman_into.py`.
-- `MASTER=1` adds `master/` (ProRes 422 HQ with and without words, `voice.wav`, `music.wav`, `effects.wav`, a 5.1 mix at -23 LUFS,
+  pictures are taken from the version before, unless a text is part of a picture. Signs, charts and tags have
+  Thai and Latin letters only. The code is `wsl/prod_stickman_into.py`.
+- `MASTER=1` adds `master/` (ProRes 422 HQ with and without captions, `voice.wav`, `music.wav`, `effects.wav`, a 5.1 mix at -23 LUFS,
   `.srt`) and `<project>_press.zip` (a picture of each shot, `press.txt` with what only the owner knows left open). There is no HDR
   and no cinema package: the pictures are made in ordinary colours, and a cinema's lab makes its own from the ProRes. The code
   is `wsl/prod_stickman_master.py`; tests of all of these: `prod_stickman_effects_test.py`.

@@ -8,7 +8,10 @@ them the voices stay as they are and only the words on the screen change."""
 import pathlib
 import re
 
-SHOWN = ("say", "text", "title", "sub", "before", "after", "unit", "headline", "sign", "tag", "label", "button")  # fmt: skip
+import prod_stickman_talk as talk
+import prod_stickman_words as writing
+
+SHOWN = ("say", "text", "title", "sub", "before", "after", "unit", "headline", "sign", "tag", "label", "button", "intro", "outro")  # fmt: skip
 SPOKEN = ("th", "en", "ja")  # the languages whose words the mouths can follow
 EMPTY = ("", "none")
 
@@ -59,10 +62,19 @@ def translated(data, table, lang, spoken):
         return table.get(v, v) if key in SHOWN else v
 
     out = walk(data, change)
+    shots = out["shots"].values() if isinstance(out.get("shots"), dict) else ()
     if spoken and lang in SPOKEN:
         out["language"] = lang
-    elif spoken and out.get("lips") != "off":
-        out["lips"] = "loud"  # nobody here hears its words
+    elif spoken:
+        for s in shots:  # nobody here hears its words
+            if isinstance(s, dict) and "split" not in s:
+                s.setdefault("lips", "loud")
+    for s, old in zip(shots, data["shots"].values() if shots else ()):
+        rows = s.get("talk") if isinstance(s, dict) else None
+        for line, was in zip(rows if isinstance(rows, list) else (), old.get("talk") or ()):  # fmt: skip
+            if isinstance(line, dict) and isinstance(was.get("text"), str) and not line.get("voice"):  # fmt: skip
+                # the mouth goes on as long as before: the pictures stay
+                line.setdefault("seconds", talk.reading_time(writing.plain(was["text"].strip())))  # fmt: skip
     return out
 
 

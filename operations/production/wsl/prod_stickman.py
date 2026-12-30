@@ -197,6 +197,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from itertools import pairwise
 
 import prod_scene as ps
 import prod_stickman_body as bodies
@@ -280,7 +281,7 @@ KEYS = {
     "character": {"skin", "scarf", "pitch", "body", "tag"} | CLOTHES,
     "tag": {"text", "color"},
     "headline": {"text", "color"},
-    "half": {"who", "do", "mood", "hold", "fx", "gaze", "hand", "outfit", "place", "camera", "at", "sign", "pet", "zoom", "number", "tag"},
+    "half": {"effect", "who", "do", "mood", "hold", "fx", "gaze", "hand", "outfit", "place", "camera", "at", "sign", "pet", "zoom", "number", "tag"},
     "channel": {"name", "logo", "color"},
     "card": {"title", "sub", "button", "name", "logo", "color", "seconds", "voice"},
     "touch": {"do", "at", "seconds", "who", "by"},
@@ -1091,7 +1092,7 @@ def read_headline(v, where, usual=None):
     return {"text": text.strip(), "color": ps.colour(v.get("color", "#ffe45c"), f"{where}.color")}  # fmt: skip
 
 
-BESIDE = {"seconds", "voice", "say", "sound", "place", "transition", "look", "split", "headline", "tags"}  # fmt: skip
+BESIDE = {"seconds", "voice", "say", "sound", "place", "transition", "look", "split", "headline", "tags", "blur"}  # fmt: skip
 
 
 def read_split(v, where, src, place):
@@ -1706,7 +1707,7 @@ def picture_of(spec, name):
            "samples": spec["samples"], "size": render_size(spec), "full": spec["size"]}  # fmt: skip
     out["motion"] = 2  # raise it when the body moves in another way
     for acts in (s["do"], s["friend"] or [], s["third"] or []):
-        if len({a["move"] for a in acts} - set(moves.MANNERED)) and len({a["move"] for a in acts}) > 1:  # fmt: skip
+        if any(moves.springs(a, b) for a, b in pairwise(acts)):
             out["motion"] = 3  # the same for how one move goes over into the next
     if s["effects"]:
         out |= {"effects": s["effects"], "blasts": 1}  # raise it when they are drawn in another way  # fmt: skip
@@ -2097,13 +2098,21 @@ def make_effects(spec, src, out):
             own = own + (charts.cues(s["chart"], s["seconds"]) if s["chart"] else [])
             own = own + (charts.number_cues(s["number"]) if s["number"] else [])
             own = own + [c for c in bodies.cues(s["touch"]) if 0 <= c[0] < s["seconds"]]
-            own = own + pets.cues(s["pets"], s["seconds"]) + blasts.cues(s["effects"], s["seconds"])  # fmt: skip
+            own = own + pets.cues(s["pets"], s["seconds"])
             seen = spec["fps"] * cards.LONG >= 2  # else it is a cut
             if seen and cards.CHANGES[s.get("transition") or "none"][1]:
                 own = [(0.0, "whoosh", -9), *own]
             # a motor ends with the ride, and what a place sounds like with the shot
             places = {(x["place"]["kind"], x["place"].get("weather")) for x in s.get("split") or [s]}  # fmt: skip
             on = [(c, s["seconds"]) for c in sorted({c for kind, sort in places for c in effects.around(kind, s["seconds"], sort)})]  # fmt: skip
+            for one in s.get("split") or [
+                s
+            ]:  # a fire that is out is not heard any more
+                for *cue, end in blasts.cues(one["effects"], s["seconds"]):
+                    if end is None:
+                        own = [*own, tuple(cue)]
+                    else:
+                        on.append((tuple(cue), end))
             if s["ride"]:
                 stop = s["ride"].get("stop", s["seconds"])
                 on += [(c, s["seconds"] if c[1] == "brake" else stop) for c in rides.cues(s["ride"], s["seconds"])]  # fmt: skip
@@ -2131,7 +2140,7 @@ def sound_graph(spec, music, lufs, extra=None, videos=1, stems=False):
     ]
     voices += [(at + 0.15, spec[k]["voice"], 0) for k, at in card_begins(spec).items() if spec[k]["voice"]]  # fmt: skip
     if not music and not voices and not extra:
-        return [], ""
+        return ([], "", {}) if stems else ([], "")
     same = "aresample=48000,aformat=channel_layouts=stereo"
     for i, (at, f, up) in enumerate(voices):
         inputs.append(f)

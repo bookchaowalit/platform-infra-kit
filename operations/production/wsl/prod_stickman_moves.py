@@ -482,15 +482,19 @@ def furniture(acts, i, t):
     )
 
 
+def springs(a, b):
+    """The change from one act to the next has weight in it."""
+    both = {a["move"], b["move"]}
+    return len(both) == 2 and not both <= set(MANNERED) and not both & CALM
+
+
 def springy(p, acts, t):
     """A bigger move is begun by going down a little, and ends a little too tall: there is weight in it."""
     if p["side"] > 0:
         return p
     for a, b in pairwise(acts):
         since = t - b["at"]
-        if not -DIP < since < REST or a["move"] == b["move"]:
-            continue
-        if {a["move"], b["move"]} <= set(MANNERED) or {a["move"], b["move"]} & CALM:
+        if not -DIP < since < REST or not springs(a, b):
             continue
         dip = bump((since + DIP) / (DIP + 0.1)) if since < 0.1 else 0.0
         tall = bump((since - 0.1) / 0.16) - 0.4 * bump((since - 0.26) / 0.2) if since > 0.1 else 0.0  # fmt: skip

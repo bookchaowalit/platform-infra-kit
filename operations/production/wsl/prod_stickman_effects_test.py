@@ -3,6 +3,7 @@ language and the master files."""
 
 import math
 import pathlib
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -61,11 +62,24 @@ class Effects(unittest.TestCase):
 
     def test_an_effect_has_its_sound(self):
         for kind in blasts.KINDS:
-            for at, name, _db in blasts.cues(story(f"effect: {kind}")["shots"]["s1"]["effects"], 3):  # fmt: skip
+            for at, name, _db, _end in blasts.cues(story(f"effect: {kind}")["shots"]["s1"]["effects"], 3):  # fmt: skip
                 self.assertIn(name, sounds.NAMES)
                 self.assertLess(at, 3)
         for name in ("splash", "boom", "crackle", "shimmer", "crash", "zap"):
             self.assertGreater(abs(sounds.made(name)).max(), 0.05, name)
+
+    def test_a_fire_that_is_out_is_not_heard(self):
+        rows = story("effect: {kind: fire, at: 0.5, seconds: 0.3}")["shots"]["s1"][
+            "effects"
+        ]
+        self.assertEqual(
+            [(c[1], c[3]) for c in blasts.cues(rows, 3)], [("crackle", 0.8)]
+        )
+
+    def test_on_one_half_of_a_split(self):
+        s = story("blur: false, split: [{do: wave, effect: fire}, stand]", "blur: true")["shots"]["s1"]  # fmt: skip
+        self.assertEqual([len(h["effects"]) for h in s["split"]], [1, 0])
+        self.assertEqual([h["blur"] for h in s["split"]], [False, False])
 
     def test_mistakes_are_named(self):
         for shot, word in (("effect: flood", "effect"), ("effect: {kind: fire, thing: egg}", "thing"),
@@ -143,6 +157,11 @@ class Hands(unittest.TestCase):
 
 
 class Keys(unittest.TestCase):
+    def test_only_a_change_that_moves_in_a_new_way(self):
+        for second, motion in (("walk", 2), ("talk", 2), ("cheer", 3)):
+            k = key(story(f"do: [{{move: stand}}, {{at: 1, move: {second}}}]"))
+            self.assertEqual(k["motion"], motion, second)
+
     def test_what_is_not_used_makes_no_new_picture(self):
         k = key(story("do: wave"))
         for word in ("effects", "blur", "blasts"):
@@ -184,6 +203,23 @@ class Into(unittest.TestCase):
         self.assertEqual((spoken, got["shots"]["b"]["talk"][0]["voice"], got["language"]), (True, "a1.en.wav", "en"))  # fmt: skip
         self.assertEqual(self.DATA["shots"]["b"]["talk"][0]["voice"], "a1.wav")
 
+    def test_the_time_of_a_line_stays(self):
+        data = {
+            "intro": "ไป",
+            "shots": {"a": {"seconds": 2, "talk": [{"who": "me", "text": "ไป"}]}},
+        }
+        self.assertEqual(other.words(data), ["ไป"])
+        got = other.translated(data, {"ไป": "Machen Sie sich sofort auf den Weg"}, "de", False)  # fmt: skip
+        self.assertEqual(
+            got["shots"]["a"]["talk"][0]["seconds"], talk.reading_time("ไป")
+        )
+        self.assertTrue(got["intro"].startswith("Machen"))
+
+    def test_a_language_whose_words_nobody_hears(self):
+        got = other.translated({"shots": {"a": {"voice": "a.wav"}, "b": {"voice": "a.wav", "lips": "off"}}}, {}, "fr", True)  # fmt: skip
+        self.assertEqual([x["lips"] for x in got["shots"].values()], ["loud", "off"])
+        self.assertNotIn("lips", got)
+
     def test_a_language_is_no_path(self):
         for lang in ("../x", "EN", "english"):
             with self.assertRaises(SystemExit):
@@ -195,6 +231,25 @@ class Master(unittest.TestCase):
         spec = {"shots": {"a": {"say": [{"at": 0.5, "to": 2, "text": "*ดี* มาก"}]}}}
         self.assertEqual(masters.srt(spec, {"a": 61}, lambda t: t.replace("*", "")), "1\n00:01:01,500 --> 00:01:03,000\nดี มาก\n")  # fmt: skip
 
+    def test_who_is_in_it(self):
+        spec = {"size": [1080, 1920], "fps": 30, "language": "th"}
+        said = masters.press_text(spec, {"character": {"tag": "Mali"}, "friend": {"tag": {"text": "Noi"}}}, 61, "x")  # fmt: skip
+        self.assertIn("Mali, Noi", said)
+        self.assertIn("1:01", said)
+
+    def test_a_story_without_a_sound(self):
+        spec = story(top="sounds: off")
+        self.assertEqual(sm.sound_graph(spec, None, None, None, 0, True), ([], "", {}))
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "no ffmpeg here")
+    def test_silence_stays_silent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            masters.stems(([], "", {}), tmp, tmp, 1.0)
+            masters.surround(tmp, 1.0)
+            self.assertLess(masters.loudest(tmp / "mix_5.1.wav"), -80)
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "no ffmpeg here")
     def test_the_sounds_apart(self):
         def sound(f, hz):
             subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", f"sine=f={hz}:d=1", str(f)], check=True)  # fmt: skip

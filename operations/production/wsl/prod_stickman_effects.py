@@ -368,7 +368,7 @@ def fade(row, t):
 
 
 def cues(rows, seconds):
-    """[(second, sound, dB)] of the effects of a shot."""
+    """[(second, sound, dB, the second it is over or None)] of the effects of a shot."""
     out = []
     for r in rows:
         at, end = r["at"], min(seconds, r["at"] + r["seconds"])
@@ -376,7 +376,7 @@ def cues(rows, seconds):
         def every(step, name, db, first=0.0, at=at, end=end):
             t = at + first
             while t < end - 0.1:
-                out.append((round(t, 3), name, db))
+                out.append((round(t, 3), name, db, end))
                 t += step
 
         match r["kind"]:
@@ -391,8 +391,8 @@ def cues(rows, seconds):
                 every(STEP, "boom", -12, 0.6 * STEP)
                 every(STEP, "crackle", -15, 0.6 * STEP + 0.1)
             case "confetti":
-                out.append((at, "tada", -9))
+                out.append((at, "tada", -9, None))
             case "splash" | "sparks" | "dust" | "explosion" | "break":
                 name, db = {"splash": ("splash", -4), "sparks": ("zap", -6), "dust": ("thud", -10), "explosion": ("boom", 0), "break": ("crash", -3)}[r["kind"]]  # fmt: skip
-                out.append((at, name, db))
+                out.append((at, name, db, None))
     return [c for c in out if c[0] < seconds - 0.02]
