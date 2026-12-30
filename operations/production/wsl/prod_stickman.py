@@ -1577,7 +1577,7 @@ def picture_of(spec, name):
     if spec["style"] != "round":
         out["style"] = [
             spec["style"],
-            2 if spec["style"] == "chibi" else 1,
+            3 if spec["style"] == "chibi" else 1,
         ]  # raise it when that body changes
     if spec["backdrop"] == "soft" and s.get("look") and place["kind"] not in ("studio", "city", "map"):  # fmt: skip
         out["soft"] = 1  # raise it when the paler sets change

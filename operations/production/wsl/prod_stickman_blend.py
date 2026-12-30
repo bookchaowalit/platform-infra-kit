@@ -1002,7 +1002,12 @@ def main(job):
             elif (
                 who["me"].man.big and kind in ("front", "two") and not shot.get("half")
             ):
-                lens *= 1.12 if tall and "third" not in who else 1.0
+                # two heads side by side need the whole width of a tall picture
+                if tall and "friend" in who:  # also at the end of the slow move in
+                    most = max(o.man.size[2] for o in who.values())
+                    lens *= 0.9 * min(1.0, 1.3 / most) ** 2
+                elif tall:
+                    lens *= 1.12
             if shot.get("half"):  # half as wide a picture
                 lens *= (0.7 if kind == "close" and job["size"][0] < job["size"][1] / 2 else 0.9) if who["me"].man.big else 0.95  # fmt: skip
             if ends and kind == "wide":  # an animal far away is seen too
