@@ -146,6 +146,12 @@ class Moves(unittest.TestCase):
         for hand in moves.pose(s["shots"]["s1"]["do"], 1.0)["hands"]:
             self.assertAlmostEqual(hand[2], 1.55, 2)
 
+    def test_the_other_hand_goes_along_with_what_both_hold(self):
+        s = story("do: lift, hold: book", "moves: {lift: {keys: [{at: 0}, {at: 0.4, right: [0.3, -0.2, 1.55]}]}}")  # fmt: skip
+        left, right = moves.pose(s["shots"]["s1"]["do"], 1.0)["hands"]
+        self.assertAlmostEqual(left[2], right[2], 2)
+        self.assertAlmostEqual(left[1], -right[1], 2)
+
     def test_the_fingers_close_when_a_thing_is_there(self):
         acts = story("do: [{move: cheer, hand: open}, {at: 1, move: talk, hold: phone}]")["shots"]["s1"]["do"]  # fmt: skip
         self.assertEqual(moves.pose(acts, 1.0)["fingers"][1], poses.fingers("mitten"))

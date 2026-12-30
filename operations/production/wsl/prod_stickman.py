@@ -1787,7 +1787,7 @@ def set_sign(text, where="sign"):
     import prod_layout as pl
 
     for size in range(300, 50, -10):
-        face = pl.Face(pl.kanit("Kanit-Bold.ttf"), size, None)
+        face = cards.letters(size)
         rows = [
             x for row in text.splitlines() for x in pl.wrap(row, face, SIGN[0] - 150)
         ]
@@ -1819,7 +1819,7 @@ def set_words(w, where="chart"):
     """(size in metres, rows) of the words of a chart, as large as they fit."""
     import prod_layout as pl
 
-    face, em = pl.Face(pl.kanit("Kanit-Bold.ttf"), 200, None), w["em"]
+    face, em = cards.letters(200), w["em"]
     while em >= 0.085:
         wide = w["wide"] / em * 200
         rows = [w["text"]] if w["rows"] == 1 else pl.wrap(w["text"], face, wide)
@@ -1835,11 +1835,10 @@ def is_dark(color):
 
 def draw_words(w, back, dest):
     """Words of a chart as a picture without a ground; returns its height in metres."""
-    import prod_layout as pl
     from PIL import Image, ImageDraw
 
     em, rows = set_words(w)
-    face = pl.Face(pl.kanit("Kanit-Bold.ttf"), 200, None)
+    face = cards.letters(200)
     behind = {"back": back, "foot": (30, 34, 44)}.get(w["on"]) if isinstance(w["on"], str) else w["on"]  # fmt: skip
     ink = (255, 255, 255) if is_dark(behind) else (24, 26, 32)
     wide = round(max(face.width(x) for x in rows)) + 40
@@ -1853,10 +1852,9 @@ def draw_words(w, back, dest):
 
 def draw_label(text, color, dest, rim=(255, 255, 255)):
     """The words of an area on a round plate, light or dark as its colour asks."""
-    import prod_layout as pl
     from PIL import Image, ImageDraw
 
-    face = pl.Face(pl.kanit("Kanit-Bold.ttf"), 150, None)
+    face = cards.letters(150)
     w, h = round(face.width(text)) + 130, 256
     im = Image.new("RGBA", (w, h), (*color, 0))
     d = ImageDraw.Draw(im)
@@ -2071,14 +2069,13 @@ def thai_wrap(text, size, width):
     import prod_layout as pl
 
     # libass sizes a font by its whole line height, Pillow by the em: Kanit's is 1.495 em
-    face = pl.Face(pl.kanit("Kanit-Bold.ttf"), size / 1.495, None)
+    face = cards.letters(size / 1.495)
     return pl.wrap(text, face, width)
 
 
 def thai_wide(text, size):
-    import prod_layout as pl
 
-    return pl.Face(pl.kanit("Kanit-Bold.ttf"), size / 1.495, None).width(text)
+    return cards.letters(size / 1.495).width(text)
 
 
 def make_effects(spec, src, out):

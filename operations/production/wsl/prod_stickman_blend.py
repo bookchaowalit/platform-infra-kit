@@ -1068,6 +1068,11 @@ def main(job):
                 lens *= 0.72  # the hand is what it is about
             if shot.get("half"):  # half as wide a picture
                 lens *= (0.7 if kind == "close" and job["size"][0] < job["size"][1] / 2 else 0.9) if who["me"].man.big else 0.95  # fmt: skip
+                if (
+                    ends and kind == "two" and tall
+                ):  # what burns beside them is in it too
+                    slim = job["size"][0] / job["size"][1] * 16 / 9
+                    lens *= min(1.0, slim * max(4.0, half * 4.1) / (half * 4.1))
             if ends and kind == "wide":  # an animal far away is seen too
                 lens *= min(1, (1.7 if tall else 4.0) / (half + 0.15))
         if not high and cut[1] == "friend" and who["friend"].flip < 0:

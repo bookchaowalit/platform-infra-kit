@@ -22,7 +22,7 @@ def is_code(v):
 
 def is_shown(key, v):
     """Whether v is read on the screen: headline: none and tag: none are no words, a caption "none" is one."""
-    return key in SHOWN and (key in ("say", "text") or v.strip() not in EMPTY)
+    return key in SHOWN and (key in ("say", "text", "sign") or v.strip() not in EMPTY)
 
 
 def walk(v, do, key=None):
@@ -73,7 +73,7 @@ def translated(data, table, lang, spoken):
         out["language"] = lang
     elif spoken:
         for s in shots:  # nobody here hears its words
-            if isinstance(s, dict) and "split" not in s and voices(s) and s.get("lips") not in ("off", False):  # fmt: skip
+            if isinstance(s, dict) and not s.get("split") and voices(s) and s.get("lips") not in ("off", False):  # fmt: skip
                 s["lips"] = "loud"
     for s, old in zip(shots, data["shots"].values() if shots else ()):
         rows = s.get("talk") if isinstance(s, dict) else None

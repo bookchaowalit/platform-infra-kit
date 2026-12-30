@@ -404,6 +404,7 @@ def one(act, t):
     p["mouth"] = [a * b for a, b in zip(p["mouth"], mix([1.2, 0.25], mouth, k))]
     p["lid"] = max(p["lid"], LIDS.get(act["mood"], 0.0) * k)
     held, own = act["hold"], act["move"] in OWN_HANDS
+    put = ()
     if keys := (act.get("own") or {}).get(
         "keys"
     ):  # the hand goes where the story puts it
@@ -414,7 +415,7 @@ def one(act, t):
         p["fingers"] = [library.fingers("mitten" if x else shape) for x in full]
     r = ease(t / 0.5) if act.get("first", True) else 1.0
     z = p["hip"]
-    if held in BOTH and act["move"] not in BUSY and not (keys and own):
+    if held in BOTH and act["move"] not in BUSY and not put:
         up = {"box": 0.22, "sign": 0.17, "burger": 0.27, "book": 0.34, "gift": 0.22, "trophy": 0.26}[held]  # fmt: skip
         if act["move"] in ("give", "take"):  # both hands go where the right one goes
             x, _y, z = p["hands"][1]
@@ -423,6 +424,10 @@ def one(act, t):
             at = mix([0.34, 0.0, z + up], [-0.35, 0.0, z + 0.34], p["side"])
         grip = [[at[0], BOTH[held] * s, at[2]] for s in (1, -1)]
         p["hands"] = mix(p["hands"], grip, r)
+    elif held in BOTH and len(put) == 1:  # the other hand goes along on its side of it
+        k = 1 if "right" in put else 0
+        x, y, z = p["hands"][k]
+        p["hands"][1 - k] = mix(p["hands"][1 - k], [x, -y, z], r)
     elif held != "none" and not own:
         if held == "bag":
             p["hands"][1] = mix(p["hands"][1], [0.1, -0.27, z + 0.02], r)
