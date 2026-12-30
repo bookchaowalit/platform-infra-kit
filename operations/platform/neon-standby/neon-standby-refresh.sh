@@ -83,13 +83,25 @@ for t in $targets; do
   queue "$t" "$manifest"
 
   # The full dump of such a target can be a month old, while its light dumps are at most a week old
-  # and hold every current row. Keep the newest light one beside it, as database <t>-light, so the
-  # standby also has today's data and not only the full history of last month.
+  # and hold every current row. Such a target has a second database, <t>-light, that always holds its
+  # newest dump: a light one, or the full one in the days after that was made. It never lags behind
+  # <t>, so the runbook can name one database to go back to.
   light=$(find "$MIRROR/daily/$t" -name '*.light.*manifest.tsv.age' 2>/dev/null | sort | tail -n 1)
-  if [ -n "$light" ] && [[ "$(basename "$light")" > "$(basename "$manifest")" ]]; then
-    log "INFO $t: full copy is $(basename "$manifest" | cut -c1-10), newest rows are in $t-light ($(basename "$light" | cut -c1-10))"
-    queue "$t-light" "$light"
+  if [ -z "$light" ] && ! grep -q -- "^$t-light " <<<"$have"; then
+    continue
   fi
+  if grep -qxF -- "$t-light" <<<"$targets"; then
+    log "FAIL $t: its light copy needs the name $t-light, which is a target of its own"
+    failed+=("$t-light")
+    continue
+  fi
+  newest="$manifest"
+  if [ -n "$light" ] && [[ "$(basename "$light")" > "$(basename "$manifest")" ]]; then
+    newest="$light"
+  fi
+  [ -n "$newest" ] || continue
+  log "INFO $t: full copy is $(basename "$manifest" | cut -c1-10), newest rows are in $t-light ($(basename "$newest" | cut -c1-10))"
+  queue "$t-light" "$newest"
 done
 # One stream into the CT (still encrypted); -h follows the links to the mirror files.
 if [ "$pushed" -gt 0 ] && ! tar -C "$stage" -chf - . \

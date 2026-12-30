@@ -100,16 +100,35 @@ class RefreshTest(unittest.TestCase):
             got["knowledge-light"], "2026-12-27T020000-cccc.light.dump.age"
         )
 
-    def test_older_light_dump_is_not_used(self) -> None:
+    def test_a_newer_full_dump_goes_into_both(self) -> None:
         self.dump("daily/knowledge", "2026-12-27T020000-cccc.light")
         self.dump("daily/knowledge", "2027-01-03T020000-dddd")
         _, got, _ = self.refresh("knowledge")
-        self.assertEqual(got, {"knowledge": "2027-01-03T020000-dddd.dump.age"})
+        full = "2027-01-03T020000-dddd.dump.age"
+        self.assertEqual(got, {"knowledge": full, "knowledge-light": full})
 
-    def test_only_light_dumps_give_one_database(self) -> None:
+    def test_a_light_copy_does_not_stay_behind_when_light_dumps_end(self) -> None:
+        self.dump("daily/knowledge", "2027-01-03T020000-dddd")
+        (self.root / "have").write_text(
+            "knowledge-light 2026-12-27T020000-cccc.light.dump.age\n"
+        )
+        _, got, _ = self.refresh("knowledge")
+        self.assertEqual(got["knowledge-light"], "2027-01-03T020000-dddd.dump.age")
+
+    def test_a_target_with_the_name_of_a_light_copy_keeps_its_own_dump(self) -> None:
+        self.dump("daily/shop", "2026-12-09T020000-aaaa")
+        self.dump("daily/shop", "2026-12-27T020000-cccc.light")
+        self.dump("daily/shop-light", "2026-12-30T020000-bbbb")
+        code, got, out = self.refresh("shop", "shop-light")
+        self.assertEqual(code, 1)
+        self.assertEqual(got["shop-light"], "2026-12-30T020000-bbbb.dump.age")
+        self.assertIn("a target of its own", out)
+
+    def test_only_light_dumps_fill_both(self) -> None:
         self.dump("daily/knowledge", "2026-12-27T020000-cccc.light")
         _, got, out = self.refresh("knowledge")
-        self.assertEqual(got, {"knowledge": "2026-12-27T020000-cccc.light.dump.age"})
+        light = "2026-12-27T020000-cccc.light.dump.age"
+        self.assertEqual(got, {"knowledge": light, "knowledge-light": light})
         self.assertIn("only light dumps", out)
 
     def test_dumps_the_standby_holds_are_skipped(self) -> None:
