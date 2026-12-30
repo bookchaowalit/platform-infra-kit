@@ -974,6 +974,11 @@ def read_shot(v, where, src, place):
                 fail(f"{where}: no {k} in a shot with three")
         if where_at["kind"] == "map":
             fail(f"{where}: there is no room for three on a map")
+    there = {"me": acts, "friend": friend, "third": third}
+    for who, rows in there.items():
+        for to in {a.get("gaze") for a in rows or []} & set(talk.WHO):
+            if to == who or not there[to]:
+                fail(f"{where}.gaze: {who} cannot look at {to}: " + ("that is itself" if to == who else "not in this shot"))  # fmt: skip
     outfits = {"character": v.get("outfit"), "friend": None, "third": None}
     for k in ("friend", "third"):
         if isinstance(v.get(k), dict):
@@ -1384,6 +1389,8 @@ def picture_of(spec, name):
         out |= {"look": s["look"], "drawing": 1}  # raise it when a drawn look changes
     if spec["face"] == "cartoon":  # dots keep the key they had
         out["face"] = 1  # raise it when the cartoon face changes
+        if s["lines"] and s["lips"] == "off":  # the eyes still go to who speaks
+            shot["said"] = {w: [[x["at"], x["end"]] for x in s["lines"] if x["who"] == w] for w in talk.WHO}  # fmt: skip
     if s["third"]:
         shot["third"] = {"do": s["third"]}
         if s.get("third_mouth"):

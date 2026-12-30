@@ -1383,7 +1383,7 @@ shots:
 - Faces: eyes with whites, pupils and lids, brows, and a mouth with teeth and a tongue. `mood:` is one of `calm`,
   `happy`, `sad`, `angry`, `worried`, `shocked`, `sleepy`, `excited`, `scared`, `confused`, `annoyed`, `smug`, `shy`, `bored`
   and `love` (hearts), on a shot, a move, a line or `friend:`. Two who talk look at each other, one alone looks at the camera,
-  who holds a phone or a book looks at it; `gaze: camera|up|down|left|right|ahead|me|friend|third` beside a mood says
+  who holds a phone or a book and does not talk looks at it; `gaze: camera|up|down|left|right|ahead|me|friend|third` beside a mood says
   otherwise. `face: dots` on the story brings back the plain face of before. What each mood does is a row of numbers in
   `wsl/prod_stickman_feel.py`; the shapes are in `wsl/prod_stickman_face.py`.
 - `look: 3d|2.5d|2d`, on the story for all shots or on one shot, is how it is drawn. Moves, places, props, voices and

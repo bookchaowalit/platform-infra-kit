@@ -87,7 +87,10 @@ class Stickman:
         self.skull = ball(0.27, skin, name="skull")
         self.drawn, self.gaze, dots = None, (0, 0), []
         if self.cartoon:
-            self.drawn = faces.Face(self.head, skin)
+            on = {x["kind"] for x in (look.get("clothes") or {}).get("wear", [])}
+            self.drawn = faces.Face(
+                self.head, skin, "cap" in on or look.get("wear") == "cap"
+            )
         else:
             self.eyes = [ball(0.042, ink, name=f"eye_{s}") for s in "lr"]
             self.brows = [cube((0, 0, 0), (0.016, 0.1, 0.02), ink, 0.008, f"brow_{s}") for s in "lr"]  # fmt: skip
@@ -290,6 +293,7 @@ def gpu():
 class Actor:
     """One body in the shot: where it stands, which way it looks and what it does."""
 
+    said = ()  # [from, to] of its lines, where no lips tell them
     aside = 0.0  # radians more that a face turns to the camera: 2d sees it straight from the side
 
     def __init__(self, look, part, picture, at, ahead, opened, flip=1, ride=None):
@@ -342,11 +346,13 @@ class Actor:
         )
 
     def says(self, t):
-        return bool(self.lips) and self.lips[round(t * self.fps)][2] > 0.5
+        if self.lips:
+            return self.lips[round(t * self.fps)][2] > 0.5
+        return any(a <= t < b for a, b in self.said)
 
-    def looks(self, who, t):
+    def looks(self, who, t, lens=None):
         """Where the pupils go: to who speaks or is spoken to, to the camera for who is alone, or as
-        gaze: says."""
+        gaze: says. lens: where the camera is, once that is known."""
         p, to, me = self.p, self.p["gaze"], self.eye()
         x = dict(zip(feel.NAMES, p["face"]))
         if to:  # asked for: the mood does not look away
@@ -361,6 +367,13 @@ class Actor:
             at = who[to].eye()
         elif to == "camera" or not (others or self.walks or self.ride):
             at = me + V((0, -4, 0))
+            if lens is not None:
+                d, turn = V(lens) - me, self.yaw + p["turn"] * self.flip
+                off = (math.atan2(d.y, d.x) - turn + math.pi) % (2 * math.pi) - math.pi
+                if (
+                    to or abs(off) < 0.75
+                ):  # who is seen from the side does not squint at it
+                    at = V(lens)
         elif others and not (self.walks or self.ride):
             at = next((o for o in others if o.says(t)), others[0]).eye()
         else:
@@ -370,6 +383,12 @@ class Actor:
         aside = (math.atan2(d.y, d.x) - turn + math.pi) % (2 * math.pi) - math.pi
         up = math.atan2(d.z, math.hypot(d.x, d.y)) + p["nod"]
         return feel.eyes(x, [max(-1, min(1, v)) for v in (aside / 0.75, up / 0.6)], t)
+
+    def meets(self, who, t, lens):
+        """The eyes again, now that the camera has its place."""
+        if self.man.drawn:
+            self.man.gaze = self.looks(who, t, lens)
+            self.man.drawn.put(self.p["face"], self.p["shut"], self.man.gaze)
 
     def place(self, who, t):
         p, x, y, yaw = self.p, self.x, self.y, self.yaw
@@ -580,10 +599,13 @@ class Crowd:
             man.key(i + 1)
 
 
+FACIAL = ("ink", "eyeball", "glint", "heart", "blush", "mouth", "tongue", "tooth")
+
+
 def paint(materials, at, col, fps):
     """Turns all of a body, but not its eyes and mouth, into one colour in a third of a second."""
     for m in materials:
-        if m is None or m.name.startswith("ink"):
+        if m is None or m.name.startswith(FACIAL):
             continue
         shader = m.node_tree.nodes["Principled BSDF"].inputs["Base Color"]
         # a node of its own: a drawn look puts another shader in the place of this one
@@ -801,6 +823,8 @@ def main(job):
     new = flat.begins(new, fps)
     # who drives cannot turn a sign to the camera: it stays where it is in 3d
     aslant = ride and any(one.reads for one in who.values())
+    for name, one in who.items():
+        one.said = shot.get("said", {}).get(name, ())
     for i in range(frames):
         t = flat.drawn(i, drawn, fps, new) / fps
         for one in who.values():
@@ -809,7 +833,6 @@ def main(job):
             touch(who, row, t)
         for one in who.values():
             one.place(who, t)
-            one.man.key(i + 1)
         gone = moves.travelled(shot["do"], t)
         ends = herd.put(t, middle, gone, pace(shot["do"], t)) if herd else []  # fmt: skip
         if herd:
@@ -883,6 +906,8 @@ def main(job):
         aim(cam, at, to)
         focus.location = to
         for one in who.values():
+            one.meets(who, t, None if high else at)
+            one.man.key(i + 1)
             one.fx.put(one.p, t, cam)
             one.fx.key(i + 1)
         cam.data.lens, cam.data.dof.aperture_fstop = lens, stop

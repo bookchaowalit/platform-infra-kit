@@ -165,7 +165,8 @@ class Layer:
 
 
 class Face:
-    def __init__(self, head, skin):
+    def __init__(self, head, skin, capped=False):
+        self.most = 0.172 if capped else 1.0  # the brim of a cap is over it
         ink = material("ink", (0.01, 0.01, 0.012), 0.3)
         white = material("eyeball", (0.95, 0.95, 0.94), 0.25)
         glint = material("glint", (1, 1, 1), 0.3, 1.0)
@@ -228,9 +229,12 @@ class Face:
             aim = (0, RISE * 0.6 - 0.42 * gaze[1], -side * TURN * 0.75 + 0.5 * gaze[0])
             pupil.rotation_euler = love.rotation_euler = aim
             pupil.scale, love.scale = (NONE, (1, 1, 1)) if loving else ((1, 1, 1), NONE)
-            upper.rotation_euler = (side * x["slant"], -upper_at, 0)
+            # level when shut: a slant would leave a gap
+            level = 1 - max(0.0, min(1.0, shut))
+            upper.rotation_euler = (side * x["slant"] * level, -upper_at, 0)
             lower.rotation_euler = (0, -lower_at, 0)
             up = 0.163 + 0.75 * x["lift"] + 0.018 * x["odd"] * side
+            up = min(self.most, up)
             high = math.asin(min(0.95, up / BROW))
             ahead = BROW * math.cos(high)
             brow.location = (ahead * math.cos(0.37), side * ahead * math.sin(0.37), up)

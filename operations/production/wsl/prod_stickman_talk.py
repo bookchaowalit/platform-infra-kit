@@ -36,7 +36,8 @@ def acts(lines, who):
         out.append({"at": x["at"] if out else 0, "move": move, **said})
         rest = own[i + 1]["at"] - x["end"] if i + 1 < len(own) else math.inf
         if move not in STAYS and rest >= 0.35:
-            said.pop("fx", None)
+            for k in ("fx", "gaze"):  # of the line, not of the listening after it
+                said.pop(k, None)
             out.append({"at": x["end"], "move": "listen", **said})
     return out
 
