@@ -70,12 +70,14 @@ def without(data, src):
     """The story without the recordings that are not there: a shot is as long as its words need."""
     data = copy.deepcopy(data)
     for _where, r in missing(data, src):
-        r.pop("voice")
+        r.pop("voice", None)  # two shots can be one table (a yaml anchor)
         r.pop("lips", None)
         if "who" in r:  # a line without words still takes its turn
             r.setdefault("text", "...")
         if "text" not in r and "title" not in r:
-            r.setdefault("seconds", max(1.0, talk.reading_time(words_of(r)) + 0.3))
+            said = r.get("say") if isinstance(r.get("say"), list) else []
+            times = [x[k] for x in said if isinstance(x, dict) for k in ("at", "to") if isinstance(x.get(k), (int, float))]  # fmt: skip
+            r.setdefault("seconds", round(max([1.0, talk.reading_time(words_of(r)) + 0.3, *(x + 0.5 for x in times)]), 2))  # fmt: skip
     return data
 
 
@@ -84,13 +86,16 @@ def tidy(data, src, folder, keep):
     src, folder, keep = pathlib.Path(src), pathlib.Path(folder), pathlib.Path(keep)
     keep.mkdir(parents=True, exist_ok=True)
     voices = {r["voice"] for _w, r in rows_of(data)}
-    stems = [pathlib.Path(v).stem for v in voices]
+    stems = [pathlib.Path(v).stem for v in sorted(voices)]
+    if twice := sorted({x for x in stems if stems.count(x) > 1}):
+        raise ValueError(
+            f"two recordings are called {twice[0]}: give each its own name"
+        )
     for f in src.iterdir():
         if f.name not in voices:
             os.symlink(f.resolve(), folder / f.name)
             continue
-        # take.wav and take.mp3 are two recordings
-        made = keep / f"{f.stem if stems.count(f.stem) == 1 else f.name}.wav"
+        made = keep / f"{f.stem}.wav"
         r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(f), "-map", "0:a:0", "-ac", "1",
                             "-af", CLEAN, str(made)], capture_output=True, text=True, check=False)  # fmt: skip
         if r.returncode or made.stat().st_size < 4000:  # nothing over the silence

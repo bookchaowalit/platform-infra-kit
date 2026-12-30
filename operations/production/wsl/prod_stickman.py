@@ -1630,7 +1630,8 @@ def make_effects(spec, src, out):
             own = own + (charts.number_cues(s["number"]) if s["number"] else [])
             own = own + [c for c in bodies.cues(s["touch"]) if 0 <= c[0] < s["seconds"]]
             own = own + pets.cues(s["pets"], s["seconds"])
-            if cards.CHANGES[s.get("transition") or "none"][1]:
+            seen = spec["fps"] * cards.LONG >= 2  # else it is a cut
+            if seen and cards.CHANGES[s.get("transition") or "none"][1]:
                 own = [(0.0, "whoosh", -9), *own]
             # a motor ends with the ride, and what a place sounds like with the shot
             on = [(c, s["seconds"]) for c in effects.around(s["place"]["kind"], s["seconds"], s["place"].get("weather"))]  # fmt: skip
@@ -1755,7 +1756,7 @@ def pick_frames(video, dest, spec):
         at = round(begin[name] * spec["fps"])
         want += [at + f for f in looks(frames_of(s, spec["fps"]))]
     for kind, at in card_begins(spec).items():
-        want.append(round(at * spec["fps"]) + round(card_frames(spec, kind) * 0.8))
+        want.append(round(at * spec["fps"]) + int((card_frames(spec, kind) - 1) * 0.8))  # fmt: skip
     want.sort()
     pick = "+".join(f"eq(n\\,{f})" for f in want)
     cols = min(6, len(want))

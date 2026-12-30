@@ -90,7 +90,7 @@ def posed(p, row, t, side, spot, sizes, by):
     spot: metres from the middle of the two; sizes: heights of this one and of the other."""
     k, do = near(row, t), row["do"]
     p = step({**p}, row, t)
-    go = (-side * APART[do] * sum(sizes) / 4 - spot) * k
+    go = (-side * APART[do] * sizes[0] / 2 - spot) * k
     hands, across = k, 0.0
     if do == "hug":
         across = -0.2 * side * k
@@ -117,7 +117,8 @@ def posed(p, row, t, side, spot, sizes, by):
 def hold_of(row, t, side, me, other, sizes):
     """Where the hands of who stands at me belong, in metres of the world: [left, right], None for a
     hand that is free. The right one is on the camera's side."""
-    middle, y = (me[0] + other[0]) / 2, (me[1] + other[1]) / 2
+    share = sizes[0] / sum(sizes)  # a short arm reaches less far
+    middle, y = me[0] + (other[0] - me[0]) * share, (me[1] + other[1]) / 2
     mean = sum(sizes) / 2
     if row["do"] == "hug":  # on the back of the other one
         x, high = other[0] + 0.06 * side, sizes[1]
@@ -126,7 +127,7 @@ def hold_of(row, t, side, me, other, sizes):
         pump = 0.05 * math.sin((t - row["at"]) * 13) * near(row, t)
         return [None, (middle - 0.035 * side, y - 0.1, 1.02 * mean + pump)]
     if row["do"] == "highfive":
-        return [None, (middle - 0.05 * side, y - 0.2, 1.52 * mean)]
+        return [None, (middle - 0.05 * side, y - 0.2, 1.52 * min(sizes))]
     x, high = other[0] - 0.14 * side, sizes[1]  # a push on the chest
     return [(x, y + 0.08, 1.16 * high), (x, y - 0.1, 1.14 * high)]
 

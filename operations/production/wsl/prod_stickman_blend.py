@@ -373,14 +373,14 @@ class Pets:
                 )  # behind
             self.rows.append((body, r, x, y, yaw, pets.LATE * n))
 
-    def put(self, t, middle, come):
+    def put(self, t, middle, come, speed):
         """Moves them; returns the ends of what the camera has to see."""
         out = []
         for body, r, x, y, yaw, late in self.rows:
             x = middle + x + come
             if not self.goes and r["do"] in SPEED:  # past the one who stands
                 x += SPEED[r["do"]] * (t - self.seconds * 0.5) * math.cos(yaw)
-            p = pets.pose(r["kind"], r["do"], t + late)
+            p = pets.going(r["kind"], r["do"], t + late, speed) if self.goes else pets.pose(r["kind"], r["do"], t + late)  # fmt: skip
             body.put(p, x, 0.6 + y, yaw)
             if self.goes or r["do"] not in SPEED:
                 far = 0.75 * pets.reach(r["kind"])
@@ -555,9 +555,9 @@ def bad_weather(sort, place, shot, who, ride, middle, frames, fps):
             half = rides.KINDS[ride["kind"]]["size"][1] / 2 + 0.1
             dry = lambda _x, y: abs(y - rides.LANE) < half  # noqa: E731
     elif goes:  # who walks keeps a dry lane
-        lanes = [0.6 + o.at[1] for o in who.values() if any(a["hold"] == "umbrella" for a in o.acts)]  # fmt: skip
+        lanes = [0.45 + o.at[1] for o in who.values() if any(a["hold"] == "umbrella" for a in o.acts)]  # fmt: skip
         if lanes:
-            dry = lambda _x, y: any(abs(y - a) < 0.6 for a in lanes)  # noqa: E731
+            dry = lambda _x, y: any(abs(y - a) < 0.75 for a in lanes)  # noqa: E731
     else:
         spots = [(middle + o.at[0] + 0.2 * math.cos(o.ahead + o.opened), 0.6 + o.at[1] + 0.2 * math.sin(o.ahead + o.opened)) for o in who.values() if any(a["hold"] == "umbrella" for a in o.acts)]  # fmt: skip
         if spots:
@@ -701,7 +701,9 @@ def main(job):
         for one in who.values():
             one.place()
             one.man.key(i + 1)
-        ends = herd.put(t, middle, moves.travelled(shot["do"], t)) if herd else []
+        gone = moves.travelled(shot["do"], t)
+        speed = (moves.travelled(shot["do"], t + 0.02) - gone) / 0.02
+        ends = herd.put(t, middle, gone, speed) if herd else []
         if herd:
             herd.key(i + 1)
         if ride:
@@ -751,6 +753,8 @@ def main(job):
             to, stop = tuple(base + V(to)), 5.6
         else:
             at, to, lens, stop = view(kind, cx, cy, hip, t - cut[0], tall, half)
+            if ends and kind == "wide":  # an animal far away is seen too
+                lens *= min(1, (1.7 if tall else 4.0) / (half + 0.15))
         if not high and cut[1] == "friend" and who["friend"].flip < 0:
             # who looks left is seen from the other side
             at = (2 * cx - at[0], *at[1:])

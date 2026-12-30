@@ -17,6 +17,7 @@ KINDS = {  # body: half its length, width and height; leg: how long; head: its r
     "elephant": {"body": (0.5, 0.32, 0.36), "leg": 0.42, "thick": 0.11, "head": 0.29, "neck": (0.2, 0.18), "color": "#8d97a8", "sound": "trumpet", "far": 1.15},
 }  # fmt: skip
 DOES = ("stand", "sit", "sleep", "walk", "run", "jump", "call")
+LOUD = {"moo": 1.1, "trumpet": 0.9}  # seconds that a long call takes
 MOST = 4  # in a shot
 SITS = ("dog", "cat", "rabbit")  # the others stand, or lie down
 
@@ -25,6 +26,15 @@ def reach(kind):
     """From the middle to the nose, with some room."""
     b = KINDS[kind]
     return b["body"][0] + b["neck"][0] + 2 * b["head"]
+
+
+def going(kind, do, t, speed):
+    """The pose of one that goes along with who walks: it stands still when they do."""
+    k = min(1.0, abs(speed) / 0.5)
+    if k >= 1:
+        return pose(kind, do, t)
+    a, b = pose(kind, "stand", t), pose(kind, do, t)
+    return {n: moves.mix(a[n], b[n], k) for n in b}
 
 
 def turned(x, z, a):
@@ -82,7 +92,7 @@ def pose(kind, do, t):
         feet = [[front + 0.02, y * 0.75, 0.0] if i < 2 else [rear + 0.12, y * 1.5, 0.0] for i, (_x, y) in enumerate(hips)]  # fmt: skip
     elif do == "call":
         c = t % 1.3
-        open_ = moves.bump((c - 0.1) / 0.45)
+        open_ = moves.bump((c - 0.1) / LOUD.get(k["sound"], 0.45))
         p |= {"nod": -0.28 * open_, "mouth": open_, "turn": 0.1 * math.sin(t)}
     p["feet"] = [[round(v, 5) for v in f] for f in feet]
     p["hips"] = []

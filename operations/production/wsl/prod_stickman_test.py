@@ -1497,22 +1497,32 @@ class MoreTest(unittest.TestCase):
         data = {"shots": {"s": {"talk": [{"who": "me", "voice": "x.wav"}]}}}
         self.assertEqual(voices.without(data, self.src)["shots"]["s"]["talk"][0]["text"], "...")  # fmt: skip
 
-    def test_two_recordings_with_one_stem_stay_two(self):
+    def test_two_recordings_with_one_stem_are_refused(self):
         data = {"shots": {"a": {"voice": "take.wav"}, "b": {"voice": "take.mp3"}}}
-        for name in ("take.wav", "take.mp3"):
-            (self.src / name).write_bytes(b"x")
+        with tempfile.TemporaryDirectory() as a, self.assertRaisesRegex(ValueError, "called take"):  # fmt: skip
+            voices.tidy(data, self.src, a, self.src / "voices")
 
-        def cleaned(cmd, **_kw):
-            pathlib.Path(cmd[-1]).write_bytes(bytes(5000))
-            return mock.Mock(returncode=0)
-
-        with (
-            tempfile.TemporaryDirectory() as a,
-            tempfile.TemporaryDirectory() as b,
-            mock.patch.object(voices.subprocess, "run", cleaned),
-        ):
-            voices.tidy(data, self.src, a, b)
-            self.assertEqual(len(list(pathlib.Path(b).iterdir())), 2)
+    def test_what_the_second_review_found(self):
+        # one table for two shots, and captions with times
+        shot = {"voice": "x.wav", "say": [{"text": "a", "at": 5, "to": 6}]}
+        out = voices.without({"shots": {"a": shot, "b": shot}}, self.src)["shots"]
+        self.assertNotIn("voice", out["b"])
+        self.assertGreaterEqual(out["a"]["seconds"], 6)
+        # hands of a child and a tall one meet, each within its own reach
+        row = {"do": "highfive", "at": 1, "seconds": 0.5}
+        small, big = bodies.SIZES["child"][1], bodies.SIZES["tall"][1]
+        far = bodies.APART["highfive"] / 2
+        me, other = (-far * small, 0.0), (far * big, 0.0)
+        left = bodies.hold_of(row, 1.2, 1, me, other, (small, big))[1]
+        right = bodies.hold_of(row, 1.2, -1, other, me, (big, small))[1]
+        self.assertAlmostEqual(left[2], right[2])
+        self.assertAlmostEqual(left[0], -0.05)
+        self.assertAlmostEqual(right[0], 0.05)
+        # an animal stands when who it goes with stands
+        stand = pets.pose("dog", "stand", 2.0)
+        self.assertEqual(pets.going("dog", "walk", 2.0, 0.0)["feet"], stand["feet"])
+        self.assertEqual(pets.going("dog", "walk", 2.0, 1.0), pets.pose("dog", "walk", 2.0))  # fmt: skip
+        self.assertGreater(pets.pose("buffalo", "call", 0.7)["mouth"], 0.8)
 
     def test_a_channel_is_on_both_cards(self):
         spec = self.shot("do: stand", "channel: {name: ก้าน}\nintro: true\noutro: {title: bye, button: go}")  # fmt: skip
