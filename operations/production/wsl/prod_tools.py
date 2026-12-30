@@ -597,14 +597,14 @@ CAPS = {
             "<name>_game.glb",
             "<name>_sculpt.stl",
             "<name>_sculpt.jpg",
-            "guide.jpg",
+            "<name>_guide.jpg",
         ],
         "gpu",
         None,
     ),
     "facerig": (
         "prod ai facerig <project> [FACE=front] [SUB_LANG=th] [CLIP=1]",
-        "a 3D model's face learns to blink, smile and speak (38 shapes with ARKit's names); says a pushed sound or plays a captured face; bones are not kept",
+        "a 3D model's face learns to blink, smile and speak (38 shapes with ARKit's names); says a pushed sound or plays a captured face; not tried with bones",
         "3d",
         [M3, "sound"],
         [

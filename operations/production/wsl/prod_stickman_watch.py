@@ -97,7 +97,9 @@ def timing(spec, begin, total):
         a, b = words[-2:]
         if a[4] == b[4] and b[0] - a[1] < PAUSE:
             out.append((b[4], f"เว้นก่อนประโยคสุดท้ายแค่ {max(0, b[0] - a[1]):.2f} วินาที: ถ้าเป็นมุก เว้นราวครึ่งวินาทีให้คนตามทัน"))  # fmt: skip
-        after = begin[b[4]] + spec["shots"][b[4]]["seconds"] - b[1]
+        after = (
+            begin[order[-1]] + spec["shots"][order[-1]]["seconds"] - b[1]
+        )  # a silent shot after it is time too
         if after < AFTER and (
             b[2] or not spec.get("outro")
         ):  # words of a teller stay to the end, a card comes after

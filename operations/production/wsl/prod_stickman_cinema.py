@@ -16,6 +16,7 @@ WHITE = 203  # nits of what is white and does not shine (ITU-R BT.2408)
 MOST = 1000
 FRAMES = (24, 25, 30, 48, 50, 60)  # a second, that a cinema's package can have
 SCREENS = {"flat": (1998, 1080), "scope": (2048, 858)}
+NUMBERED = "[0-9]" * 7 + ".tif"
 EARS = ("L", "R", "C", "LFE", "Ls", "Rs")
 TAGS = (
     "setparams=colorspace=bt2020nc:color_primaries=bt2020:color_trc=smpte2084:range=tv"
@@ -91,7 +92,13 @@ def words(ass):
         r, g, b = bright((r, g, b))
         return f"&H{alpha}{b:02X}{g:02X}{r:02X}"
 
-    return re.sub(r"&H([0-9A-Fa-f]{2})?([0-9A-Fa-f]{6})(?![0-9A-Fa-f])", one, ass)
+    def line(x):
+        color = r"&H([0-9A-Fa-f]{2})?([0-9A-Fa-f]{6})(?![0-9A-Fa-f])"
+        if x.startswith("Dialogue:"):  # what is read stays as it is written
+            return re.sub(r"\{[^}]*\}", lambda m: re.sub(color, one, m[0]), x)
+        return re.sub(color, one, x)
+
+    return "".join(map(line, ass.splitlines(keepends=True)))
 
 
 def run(*args):
@@ -168,7 +175,7 @@ def cinema(spec, master, sound, srt, out, name, total):
     folder = out / "cinema"
     (folder / "picture").mkdir(parents=True, exist_ok=True)
     (folder / "sound").mkdir(exist_ok=True)
-    for old in (folder / "picture").glob("*.tif"):
+    for old in (folder / "picture").glob(NUMBERED):
         old.unlink()
     screen, (w, h) = screen_for(spec["size"])
     table = folder / "xyz.cube"
@@ -184,7 +191,7 @@ def cinema(spec, master, sound, srt, out, name, total):
     outs = [x for e in EARS for x in ("-map", f"[{e}]", *masters.SOUND, "-t", f"{total:.3f}", folder / "sound" / f"{name}_{e}.wav")]  # fmt: skip
     run("-i", sound / "mix_5.1.wav", "-filter_complex", split, *outs)
     (folder / f"{name}.srt").write_text(srt, encoding="utf-8")
-    count, fps = len(list((folder / "picture").glob("*.tif"))), spec["fps"]
+    count, fps = len(list((folder / "picture").glob(NUMBERED))), spec["fps"]
     (folder / "cinema.txt").write_text(ABOUT.format(
         name=name, count=count, w=w, h=h, screen=screen, fps=fps, cw=spec["size"][0], ch=spec["size"][1], ears=", ".join(EARS),
         burned="they are in the ProRes clip with words", ask="" if fps == 24 else " (24 is what every one of them can show)"), encoding="utf-8")  # fmt: skip

@@ -2018,6 +2018,12 @@ def make_shot(spec, name, out):
     folder = out / "shots"
     folder.mkdir(exist_ok=True)
     w, h = spec["size"]
+    for end in (
+        "",
+        ".left",
+        ".right",
+    ):  # one from before must not be taken for that of this clip
+        (folder / f"{name}{end}.blend").unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         seen = drawn(spec, name, tmp, f"shots/{name}", folder / f"{name}.blend")
         ps.ffmpeg("-framerate", spec["fps"], "-i", f"{tmp}/%04d.png", "-vf", f"scale={w}:{h}:flags=lanczos,setsar=1,format=yuv420p",
@@ -2388,7 +2394,11 @@ def guides(spec, name, out):
     only = list(range(first, frames_of(s, spec["fps"]) + 1, hand["hold"]))
     small = {**spec, "samples": min(spec["samples"], 12), "quality": min(spec["quality"], 0.67)}  # fmt: skip
     with tempfile.TemporaryDirectory(dir=out) as tmp:
-        rendered(small, name, tmp, f"the guides of {name}", only=only)
+        plain = {
+            **small,
+            "shots": {**small["shots"], name: {**s, "drawn": None}},
+        }  # not what was drawn before
+        rendered(plain, name, tmp, f"the guides of {name}", only=only)
         byhand.sheets([(f, pathlib.Path(tmp, f"{f:04d}.png")) for f in only], hand, spec["fps"], spec["size"], hand["files"], out)  # fmt: skip
 
 

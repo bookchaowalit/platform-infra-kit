@@ -99,6 +99,8 @@ def near(p, normal, pts, looks, size):
 
 def stroke(skin, row, pts, looks, span):
     """One brush over the skin."""
+    if not row["amount"]:
+        return
     size, amount = row["size"], row["amount"]
     normal = skin.normals()
     k, way, far = near(skin.p, normal, pts, looks, size)
@@ -168,11 +170,29 @@ def op_work():
         near_ = np.clip(1.0 * np.linalg.norm(skin.even(6) - skin.p, axis=1) / (0.004 * span), 0, 1)  # fmt: skip
         skin.p += (skin.even(6) - skin.p) * (1 - near_)[:, None]
     begun = skin.p.copy()
-    tree = BVHTree.FromPolygons([tuple(x) for x in skin.p], [tuple(int(i) for i in t) for t in skin.tris])  # fmt: skip
+    three = [tuple(map(int, t)) for t in skin.tris]
+
+    def of_skin():
+        return BVHTree.FromPolygons([tuple(x) for x in skin.p], three), skin.p.copy()
+
+    tree, then = of_skin()
     offset = np.array(fine.matrix_world.translation)
     tree_at = Vector(offset)
 
-    def reach(view, path):
+    def reach(view, path, size):
+        """on_skin, on the skin as it is now: the tree is made again where a stroke before has moved it."""
+        nonlocal tree, then
+        got = hit(view, path)
+        moved = np.linalg.norm(skin.p - then, axis=1)
+        on = moved > 0.02 * size
+        if on.any():
+            p, far = skin.p[on], size + moved.max()
+            if not len(got[0]) or np.any(np.all((p > got[0].min(0) - far) & (p < got[0].max(0) + far), axis=1)):  # fmt: skip
+                tree, then = of_skin()
+                got = hit(view, path)
+        return got
+
+    def hit(view, path):
         u, v, side = squares[view]
         r, up, _back = pv.sides(view)
         return on_skin(tree, (u - tree_at.dot(r), v - tree_at.dot(up), side), view, path)  # fmt: skip
@@ -185,17 +205,17 @@ def op_work():
         ways = [(row["view"], row["path"])]
         if row["mirror"]:
             ways.append((other[row["view"]], [[1 - x, y] for x, y in row["path"]]))
-        for view, path in ways:
-            pts, looks = reach(view, path)
+        for pts, looks in [reach(view, path, row["size"]) for view, path in ways]:
             if len(pts):
                 stroke(skin, row, pts, looks, span)
             else:
                 missed.append(f"strokes[{i}]")
+    left = follow(light, begun, skin, three)
     for i, row in enumerate(job["plan"]["surface"]):
         normal = skin.normals()
         k = 1.0
         if row["where"]:
-            pts, looks = reach(row["where"]["view"], row["where"]["path"])
+            pts, looks = reach(row["where"]["view"], row["where"]["path"], row["where"]["size"] * side)  # fmt: skip
             if not len(pts):
                 missed.append(f"surface[{i}]")
                 continue
@@ -209,13 +229,34 @@ def op_work():
     bpy.ops.object.shade_smooth()
     b.save(job["out"] + "_sculpt.glb", [fine])
     b.save(job["out"] + "_sculpt.stl", [fine])
-    bake(light, fine, job["texture"], span)
+    bake(light, fine, job["texture"], span, left)
     b.save(job["out"] + "_game.glb", [light])
     moved = float(np.linalg.norm(skin.p - begun, axis=1).max() / span)
     b.done(before=before, after=len(fine.data.polygons), light=len(light.data.polygons), deep=moved, missed=missed)  # fmt: skip
 
 
-def bake(light, fine, size, span):
+def follow(light, begun, skin, three):
+    """The light one takes the large forms of the strokes; returns how far the fine one is from it at most after that."""
+    by = skin.p - begun
+    if np.abs(by).max() < 1e-9:
+        return 0.0
+    old = BVHTree.FromPolygons([tuple(x) for x in begun], three)
+    for v in light.data.vertices:
+        at, _n, i, _d = old.find_nearest(v.co)
+        if i is not None:
+            corners = skin.tris[i]
+            k = 1 / (np.linalg.norm(begun[corners] - np.array(at), axis=1) + 1e-9)
+            v.co += Vector((by[corners] * k[:, None]).sum(0) / k.sum())
+    light.data.update()
+    light.data.calc_loop_triangles()
+    now = BVHTree.FromPolygons([v.co[:] for v in light.data.vertices], [t.vertices[:] for t in light.data.loop_triangles])  # fmt: skip
+    on = np.flatnonzero(np.linalg.norm(by, axis=1) > 1e-6)
+    return max(
+        now.find_nearest(Vector(skin.p[i]))[3] for i in on[:: max(1, len(on) // 20000)]
+    )
+
+
+def bake(light, fine, size, span, left):
     """The detail of the fine one as a normal map on the light one."""
     img = bpy.data.images.new("detail", size, size, float_buffer=False)
     img.colorspace_settings.name = "Non-Color"
@@ -238,7 +279,7 @@ def bake(light, fine, size, span):
     sc.cycles.samples = 4
     b.select([fine, light])
     bpy.context.view_layer.objects.active = light
-    bpy.ops.object.bake(type="NORMAL", use_selected_to_active=True, cage_extrusion=0.03 * span, max_ray_distance=0.08 * span, margin=12)  # fmt: skip
+    bpy.ops.object.bake(type="NORMAL", use_selected_to_active=True, cage_extrusion=0.03 * span + 1.05 * left, max_ray_distance=0.08 * span + 2.1 * left, margin=12)  # fmt: skip
     img.pack()
     for m in light.data.materials:
         t = m.node_tree

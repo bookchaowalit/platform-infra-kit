@@ -4,6 +4,8 @@ lines, a first look at the acting, and the kit to open a channel. No Blender and
 import datetime
 import importlib.util
 import pathlib
+import shutil
+import subprocess
 import tempfile
 import unittest
 from typing import ClassVar
@@ -13,6 +15,7 @@ import numpy as np
 import prod_channel as channel
 import prod_drawn as byhand
 import prod_stickman as sm
+import prod_stickman_cards as cards
 import prod_stickman_cinema as cinema
 import prod_stickman_takes as takes
 import prod_stickman_watch as watch
@@ -27,6 +30,23 @@ def story(shot, src=HERE, top=""):
 
 
 class Bright(unittest.TestCase):
+    def test_only_the_colours_of_a_caption_change(self):
+        got = cinema.words(r"Style: Big,&H00FFFFFF" + "\n" + r"Dialogue: 0,,{\1c&HFFFFFF&}Use &HFFFFFF")  # fmt: skip
+        self.assertEqual(got.count("&HFFFFFF"), 1)
+        self.assertTrue(got.endswith("Use &HFFFFFF"))
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg is not here")
+    def test_a_change_through_white_is_no_brighter_than_white(self):
+        graph = cards.joined([(0, "none"), (1, "white")], 24, "yuv420p10le")
+        gray = ["-f", "lavfi", "-i", "color=gray:s=32x32:r=24:d=1"]
+        r = subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", *gray, *gray, "-filter_complex", graph, "-map", "[clip]", "-f", "rawvideo", "-"],
+                           capture_output=True, check=True)  # fmt: skip
+        y = np.frombuffer(r.stdout, np.uint16).reshape(-1, 32 * 48)[:, :1024].mean(1)
+        self.assertEqual(len(y), 48)
+        self.assertLess(y.max(), 580)
+        self.assertGreater(y.max(), y[0] + 20)
+        self.assertAlmostEqual(y[-1], y[0], delta=2)
+
     def test_the_curve_is_that_of_the_standard(self):
         self.assertAlmostEqual(cinema.pq(10000), 1, 6)
         self.assertAlmostEqual(cinema.pq(100), 0.508, 3)
@@ -45,6 +65,31 @@ class Bright(unittest.TestCase):
 
 
 class Drawn(unittest.TestCase):
+    def test_a_sheet_that_is_not_there_keeps_its_time(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            a, b = pathlib.Path(tmp, "a"), pathlib.Path(tmp, "b")
+            a.mkdir()
+            b.mkdir()
+            (a / "x.png").write_bytes(b"")
+            (b / "wave_9.jpg").write_bytes(b"mine")
+            made = [(n, a / "x.png", Image.new("RGBA", (64, 64), (n, 0, 0, 255))) for n in (1, 3)]  # fmt: skip
+            with mock.patch.object(byhand, "read", return_value=(made, [])), mock.patch("subprocess.run"), mock.patch.dict("os.environ", {"NAME": "wave"}):  # fmt: skip
+                byhand.drawn(a, b)
+                with self.assertRaises(SystemExit):
+                    byhand.drawn(a, a)
+            red = [Image.open(b / f"wave_{i:03d}.png").getpixel((0, 0))[0] for i in (1, 2, 3)]  # fmt: skip
+            self.assertEqual(red, [1, 1, 3])
+            self.assertEqual((b / "wave_9.jpg").read_bytes(), b"mine")
+
+    def test_guides_of_a_shot_that_has_its_drawings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Image.new("RGBA", (9, 16)).save(pathlib.Path(tmp, "star_001.png"))
+            s = story("do: wave, drawn: {files: star, over: false}", tmp)
+            with mock.patch.object(sm, "blender", return_value=[]) as made, mock.patch.object(byhand, "sheets"):  # fmt: skip
+                sm.guides(s, "s1", pathlib.Path(tmp))
+            self.assertIn("place", made.call_args[0][0])
+            self.assertGreater(len(made.call_args[0][0]["only"]), 10)
+
     ROW: ClassVar = {"at": 0.5, "hold": 2, "loop": False}
 
     def test_which_drawing_is_seen(self):
@@ -107,6 +152,22 @@ class Drawn(unittest.TestCase):
 
 
 class Takes(unittest.TestCase):
+    def test_the_same_words_of_two_go_in_the_order_of_the_story(self):
+        got = takes.matched(["ขอบคุณครับ", "ไปกันเถอะ", "ขอบคุณครับ"], [(0, "ขอบคุณครับ"), (0, "ไปกันเถอะ"), (0, "ขอบคุณครับ")])  # fmt: skip
+        self.assertEqual({i: x[0] for i, x in got.items()}, {0: 0, 1: 1, 2: 2})
+
+    def test_a_line_read_in_its_time_still_fits(self):
+        for asked, long in ((1, 1.0), (1.2, 1.0), (2, 1.0), (None, 1.0)):
+            total = long + sum(takes.room(asked, long))
+            self.assertLessEqual(total, asked or 9)
+        self.assertEqual(takes.room(None, 1), (0.15, 0.2))
+
+    def test_nothing_is_cut_to_another_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data = {"shots": {"a": {"voice": "../x.wav", "say": "ไปกันเถอะ"}}}
+            made, _words = takes.cut(data, tmp, pathlib.Path(tmp, "takes"))
+            self.assertEqual(made, {})
+
     LINES: ClassVar = ["เป้าหมายปีใหม่ของต้น", "ลืมแปรงฟันไปวันหนึ่ง เธอเลิกแปรงเลยไหม", "วันต่อมาก็แปรงต่อ"]  # fmt: skip
 
     def test_pieces_between_the_silences(self):
@@ -145,6 +206,11 @@ class Takes(unittest.TestCase):
 
 
 class Watch(unittest.TestCase):
+    def test_a_silent_shot_after_the_last_words_is_time_to_laugh(self):
+        text = "shots:\n  a: {seconds: 2, talk: [{who: me, text: 'one', at: 0.1, seconds: 0.5}, {who: friend, text: 'two', at: 1.2, seconds: 0.7}]}\n"
+        self.assertTrue(any("ตัดใน" in x for x in self.told(text)))
+        self.assertFalse(any("ตัดใน" in x for x in self.told(text + "  b: {seconds: 2, do: shock}\n")))  # fmt: skip
+
     def told(self, text):
         spec = sm.read_story(text, HERE)
         begin, total = sm.starts(spec)
@@ -177,6 +243,13 @@ class Watch(unittest.TestCase):
 
 
 class Channel(unittest.TestCase):
+    def test_the_name_of_a_picture_and_where_to_sign_in(self):
+        c = channel.read(self.TEXT.replace("series: kan", "picture: 'face  a.png'") + "platforms: [instagram, facebook, youtube]\n")  # fmt: skip
+        self.assertEqual(c["picture"], "face  a.png")
+        text = channel.steps(c)
+        self.assertEqual(text.count("prod post auth meta"), 1)
+        self.assertIn("prod post auth youtube", text)
+
     TEXT = "name: ช่อง\nabout: เล่าเรื่อง\nseries: kan\nhandles: ['@Kan.Story', 'a b']\nstart: 2027-01-05\nevery: 3\nfirst: [หนึ่ง, สอง]\nai_voice: true\n"  # fmt: skip
 
     def test_texts_are_counted(self):

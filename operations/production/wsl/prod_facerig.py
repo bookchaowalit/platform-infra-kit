@@ -128,6 +128,8 @@ def lids_of(pic, upper, lower, brow):
     edge = max(2, round(0.04 * wide))
     mask[:edge], mask[-edge:], mask[:, :edge], mask[:, -edge:] = (cv2.GC_BGD,) * 4
     old = int(cv2.contourArea(at.astype(np.float32)))
+    if not (mask == cv2.GC_FGD).any():  # an eye as thin as a line
+        return upper, lower
     cv2.setRNGSeed(1)
     cv2.grabCut(part, mask, None, np.zeros((1, 65)), np.zeros((1, 65)), 6, cv2.GC_INIT_WITH_MASK)  # fmt: skip
     on = np.isin(mask, (cv2.GC_FGD, cv2.GC_PR_FGD)).astype(np.uint8)
@@ -199,7 +201,7 @@ def locate(f, given, hand, look, tmp):
         return {"view": view, "hand": {"eyes": [[*put(a, b), *put(c, d)] for a, b, c, d in hand["eyes"]],
                          "mouth": [put(*x) for x in hand["mouth"]], "chin": put(*hand["chin"])}}  # fmt: skip
     if not got:
-        if view != "front" and len(squares):  # the picture to read face.yaml off
+        if not given and view != "front":  # the picture to read face.yaml off
             p3.blend({"op": "face_look", "in": str(f), "out": f"{tmp}/a", "view": "front", "size": 768})  # fmt: skip
         draw_found(f"{tmp}/a_0.png", [], look)
         fail(f"{f.name}: no face found on any side. For an animal or a robot: say where its parts are in face.yaml, on "
@@ -270,7 +272,7 @@ def said(src, sound, fps, lang):
 def clip(frames, sound, fps, dest):
     cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-framerate", str(fps), "-i", str(frames / "%04d.png")]  # fmt: skip
     if sound:
-        cmd += ["-i", str(sound), "-af", "apad", "-shortest", "-c:a", "aac", "-b:a", "192k"]  # fmt: skip
+        cmd += ["-i", str(sound), "-map", "0:v:0", "-map", "1:a:0", "-af", "apad", "-shortest", "-c:a", "aac", "-b:a", "192k"]  # fmt: skip
     subprocess.run([*cmd, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-movflags", "+faststart", str(dest)], check=True)  # fmt: skip
 
 

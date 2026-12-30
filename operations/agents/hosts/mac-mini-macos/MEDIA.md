@@ -256,7 +256,7 @@ sweat one by one, over time); every number is in `acting/<shot>/<layer>.csv` to 
 sheet from `script.txt`; `prod ai optimize|variants|abtest|brandcheck|a11y|roi <project>` check and follow up
 (free, CPU): web-sized files, versions to test and the statistically sound winner, brand and accessibility
 checks, profit and baht per hour of a project.
-`prod ai sculpt <project>` (skin, scales, bark, stone, cloth, fur and strokes from `sculpt.yaml`; first run makes `guide.jpg`) and `prod ai facerig <project>` (a face that blinks, smiles and says a pushed sound; bones not kept) work on 3D models.
+`prod ai sculpt <project>` (skin, scales, bark, stone, cloth, fur and strokes from `sculpt.yaml`; first run makes `<name>_guide.jpg`) and `prod ai facerig <project>` (a face that blinks, smiles and says a pushed sound; not tried with bones) work on 3D models.
 `prod ai optimize3d|lod|retopo|uv|material|light3d|product3d|physics|export3d|texture <project>` are 3D tools on
 Blender (headless, Cycles on the GPU): lighter models with Draco, levels of detail for game engines, clean quads
 with colours baked, UVs, material presets, lighting set-ups, product shots and a turntable on a seamless

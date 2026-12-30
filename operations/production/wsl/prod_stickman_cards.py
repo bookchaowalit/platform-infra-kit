@@ -192,6 +192,15 @@ def make(card, size, fps, frames, src, dest):
 WIDER = "pad=iw+8:ih+8:4:4,fillborders=4:4:4:4:smear"
 
 
+# fadewhite goes to the brightest there is, which on an HDR screen is a flash of 10,000 nits; this one goes
+# to the white of the clip (203 nits) in the same way
+CALM = (
+    "custom:expr='st(0,if(eq(PLANE,0),573,512));st(1,clip((P-0.8)/0.2,0,1));st(2,clip((P-0.2)/0.8,0,1));"
+    "st(1,ld(1)*ld(1)*(3-2*ld(1)));st(2,ld(2)*ld(2)*(3-2*ld(2)));"
+    "(A*ld(1)+ld(0)*(1-ld(1)))*P+(ld(0)*ld(2)+B*(1-ld(2)))*(1-P)'"
+)
+
+
 def joined(rows, fps, pixels="yuv420p"):
     """The ffmpeg graph that ends in [clip]. rows: [(second it begins, change into it)], one for each
     input video in turn; the first has nothing before it."""
@@ -200,6 +209,8 @@ def joined(rows, fps, pixels="yuv420p"):
     last = "p0"
     for i, (begin, name) in enumerate(rows[1:], 1):
         kind = CHANGES[name][0]
+        if kind == "fadewhite" and pixels.endswith("10le"):
+            kind = CALM
         if kind is None or fps * LONG < 2:  # no picture to change in: a cut
             parts.append(f"[{last}][p{i}]concat=n=2:v=1:a=0,{same}[j{i}]")
         else:  # the last picture stays, so that the next shot begins when it always did

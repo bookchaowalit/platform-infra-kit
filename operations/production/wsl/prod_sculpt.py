@@ -22,7 +22,7 @@ strokes  do: inflate (out), dent (in), ridge (a raised line), crease (a sharp fo
 Settings: FACES=600000 (50000-3000000, of the fine model)  TEXTURE=2048 (512-4096)  SAMPLES=32
 
 Output per model: <name>_sculpt.glb and .stl (the fine one: print it, render it), <name>_game.glb (the model as light as it was, the
-detail as a normal map), <name>_sculpt.jpg (before | fine | light) and sculpt.txt.
+detail as a normal map), <name>_sculpt.jpg (before | fine | light) and sculpted.txt.
 It adds to a shape, it does not make one: start from a model that looks right from afar. prod ai retopo first when its faces are very uneven.
 """
 
@@ -132,7 +132,8 @@ def pushed(src):
     """The models: the pushed ones, or those of the latest prod model3d run."""
     src = pathlib.Path(src)
     if src.is_dir() and not any(f.suffix.lower() in p3.MODELS for f in src.iterdir()):
-        runs = sorted((pathlib.Path.home() / "art/renders" / src.name / "model3d").glob("v[0-9][0-9][0-9]"))  # fmt: skip
+        home, job = pathlib.Path.home() / "art/renders", src.name.lower().replace("_", "-")  # as prod names a job  # fmt: skip
+        runs = sorted((home / job / "model3d").glob("v[0-9][0-9][0-9]"))
         if runs and list(runs[-1].glob("*.glb")):
             print(f"using the prod model3d models in {runs[-1]}", flush=True)
             return p3.models(runs[-1])
@@ -167,7 +168,7 @@ def sculpt(src, out):
             rows.append(f"{f.name}: beside the model, nothing done: {', '.join(r['missed'])}")  # fmt: skip
         print("\n".join(rows[-2:] if r["missed"] else rows[-1:]), flush=True)
     if work:
-        (out / "sculpt.txt").write_text("\n".join(rows) + "\n", encoding="utf-8")
+        (out / "sculpted.txt").write_text("\n".join(rows) + "\n", encoding="utf-8")
     else:
         print("no sculpt.yaml yet: read the places off the _guide.jpg (prod howto sculpt)", flush=True)  # fmt: skip
     print(f"done in {time.time() - t0:.0f}s", flush=True)

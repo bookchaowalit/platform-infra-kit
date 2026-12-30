@@ -49,7 +49,9 @@ def read(text):
     for k in ("name", "about", "short", "tagline", "series", "picture"):
         if v.get(k) is not None and not isinstance(v[k], str):
             fail(f"channel.yaml: {k}: words, not {v[k]!r}")
-        out[k] = " ".join((v.get(k) or "").split())
+        out[k] = (v.get(k) or "").strip()
+        if k != "picture":  # the name of a file is as it is
+            out[k] = " ".join(out[k].split())
     if bool(out["series"]) == bool(out["picture"]):
         fail("channel.yaml: series: or picture:, one of the two, for the face of the channel")  # fmt: skip
     if "/" in out["picture"] or out["picture"].startswith("."):
@@ -125,7 +127,8 @@ def steps(c):
         rows = [*own[p], f"คัดลอกชื่อและคำแนะนำตัวจาก texts.txt แล้วใส่ {pictures[p]}", "เปิดการยืนยันตัวตนสองขั้น"]  # fmt: skip
         out += [f"   [ ] {x}" for x in rows]
         i += 1
-    out += [f"{i}. ต่อกับระบบโพสต์ (ทำเมื่ออยากให้ระบบช่วยโพสต์)", "   [ ] เปิด Terminal แล้วรัน  prod post auth  ของแต่ละที่ และล็อกอินบัญชีของช่องนี้ ไม่ใช่บัญชีส่วนตัว",
+    logins = dict.fromkeys("meta" if p in ("instagram", "facebook") else p for p in c["platforms"])  # fmt: skip
+    out += [f"{i}. ต่อกับระบบโพสต์ (ทำเมื่ออยากให้ระบบช่วยโพสต์)", *(f"   [ ] เปิด Terminal แล้วรัน  prod post auth {x}" for x in logins), "   [ ] ล็อกอินด้วยบัญชีของช่องนี้ ไม่ใช่บัญชีส่วนตัว",
             "   [ ] ก่อนโพสต์ทุกครั้ง ระบบแสดงแผนให้ดูก่อน และรอคุณอนุมัติ"]  # fmt: skip
     i += 1
     out += [f"{i}. ก่อนลงคลิปแรก", "   [ ] ดูคลิปในโทรศัพท์จริงทั้งเปิดและปิดเสียง", "   [ ] ถ้าแอปถามว่าใช้ AI ทำหรือไม่ ให้ตอบตามจริง"]  # fmt: skip

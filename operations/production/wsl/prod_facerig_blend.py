@@ -209,6 +209,8 @@ def op_build():
     o = bpy.context.view_layer.objects.active
     if o.data.shape_keys:
         o.shape_key_clear()
+    if not o.data.materials:  # or the first of these would be its skin
+        o.data.materials.append(plain("skin", (0.8, 0.8, 0.8), 0.6))
     slots = {}
     for name, color, rough in (("mouth", (0.05, 0.004, 0.007), 0.9), ("teeth", (0.86, 0.84, 0.78), 0.25), ("tongue", (0.55, 0.1, 0.1), 0.45), ("lashes", (0.025, 0.015, 0.012), 0.8)):  # fmt: skip
         o.data.materials.append(plain(f"face_{name}", color, rough))
