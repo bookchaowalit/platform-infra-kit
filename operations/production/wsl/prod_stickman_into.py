@@ -35,7 +35,8 @@ def words(data):
     out = {}
 
     def see(key, v):
-        if key in SHOWN and v.strip() not in EMPTY and any(c.isalpha() for c in v):
+        said = key in ("say", "text") or v.strip() not in EMPTY  # tag: none is no word
+        if key in SHOWN and said and any(c.isalpha() for c in v):
             out[v] = None
         return v
 
@@ -68,8 +69,8 @@ def translated(data, table, lang, spoken):
         out["language"] = lang
     elif spoken:
         for s in shots:  # nobody here hears its words
-            if isinstance(s, dict) and "split" not in s and voices(s):
-                s.setdefault("lips", "loud")
+            if isinstance(s, dict) and "split" not in s and voices(s) and s.get("lips") != "off":  # fmt: skip
+                s["lips"] = "loud"
     for s, old in zip(shots, data["shots"].values() if shots else ()):
         rows = s.get("talk") if isinstance(s, dict) else None
         for line, was in zip(rows if isinstance(rows, list) else (), old.get("talk") or ()):  # fmt: skip

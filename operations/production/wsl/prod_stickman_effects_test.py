@@ -135,6 +135,16 @@ class Moves(unittest.TestCase):
         still = story("do: [{move: stand}, {at: 1, move: talk}]")["shots"]["s1"]["do"]
         self.assertAlmostEqual(moves.pose(still, 0.95)["hip"], plain, 2)
 
+    def test_a_move_of_the_story_lifts_what_is_held(self):
+        s = story("do: lift, hold: phone", "moves: {lift: {keys: [{at: 0}, {at: 0.4, right: [0.3, -0.2, 1.6]}]}}")  # fmt: skip
+        self.assertAlmostEqual(
+            moves.pose(s["shots"]["s1"]["do"], 1.0)["hands"][1][2], 1.6, 2
+        )
+
+    def test_the_fingers_close_when_a_thing_is_there(self):
+        acts = story("do: [{move: cheer, hand: open}, {at: 1, move: talk, hold: phone}]")["shots"]["s1"]["do"]  # fmt: skip
+        self.assertEqual(moves.pose(acts, 1.0)["fingers"][1], poses.fingers("mitten"))
+
     def test_changes_close_together_do_not_snap(self):
         acts = story("do: [{move: stand}, {move: wave, at: 1}, {move: point, at: 1.49}]")["shots"]["s1"]["do"]  # fmt: skip
         hips = [moves.pose(acts, i / 120)["hip"] for i in range(360)]
@@ -226,9 +236,10 @@ class Into(unittest.TestCase):
         self.assertTrue(got["intro"].startswith("Machen"))
 
     def test_a_language_whose_words_nobody_hears(self):
-        got = other.translated({"shots": {"a": {"voice": "a.wav"}, "b": {"voice": "a.wav", "lips": "off"}, "c": {"seconds": 1}}}, {}, "fr", True)  # fmt: skip
+        got = other.translated({"shots": {"a": {"voice": "a.wav"}, "b": {"voice": "a.wav", "lips": "off"}, "c": {"seconds": 1}, "d": {"voice": "a.wav", "lips": "words"}}}, {}, "fr", True)  # fmt: skip
         self.assertEqual(
-            [x.get("lips") for x in got["shots"].values()], ["loud", "off", None]
+            [x.get("lips") for x in got["shots"].values()],
+            ["loud", "off", None, "loud"],
         )
         self.assertNotIn("lips", got)
 
@@ -248,6 +259,7 @@ class Master(unittest.TestCase):
         said = masters.press_text(spec, {"character": {"tag": "Mali"}, "friend": {"tag": {"text": "Noi"}}}, 61, "x")  # fmt: skip
         self.assertIn("Mali, Noi", said)
         self.assertIn("1:01", said)
+        self.assertIn("1:00", masters.press_text(spec, {}, 59.6, "x"))
 
     def test_a_story_without_a_sound(self):
         spec = story(top="sounds: off")

@@ -29,6 +29,10 @@ def run(*args, cwd=None):
     subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *map(str, args)], check=True, cwd=cwd)  # fmt: skip
 
 
+# a sound apart may be louder than full before it is mixed: in whole numbers its tops would be cut off
+STEM = ("-c:a", "pcm_f32le", "-ar", "48000")
+
+
 def srt_time(t):
     ms = round(t * 1000)
     return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
@@ -54,9 +58,9 @@ def stems(sound, src, folder, total):
         file = folder / f"{name}.wav"
         if name in ends:
             long.append(f"[{ends[name]}]apad[{name}_all]")
-            maps += ["-map", f"[{name}_all]", *SOUND, "-t", f"{total:.3f}", file]
+            maps += ["-map", f"[{name}_all]", *STEM, "-t", f"{total:.3f}", file]
         else:
-            run("-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", f"{total:.3f}", *SOUND, file)  # fmt: skip
+            run("-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", f"{total:.3f}", *STEM, file)  # fmt: skip
     if maps:
         run(*args, "-filter_complex", ";".join([graph, *long]), *maps)
 
@@ -87,6 +91,7 @@ def press_text(spec, data, total, name):
     w, h = spec["size"]
     ep = data.get("episode") if isinstance(data.get("episode"), dict) else {}
     intro = spec.get("intro") or {}
+    long = round(total)
     title = ep.get("title") or intro.get("title") or name
     cast = [t for k in ("character", "friend", "third") if (t := tag_of(data.get(k)))]  # fmt: skip
     rows = [
@@ -95,7 +100,7 @@ def press_text(spec, data, total, name):
         ("ซีรีส์", data.get("series")),
         ("เรื่องย่อ", ep.get("happened")),
         ("ตัวละคร", ", ".join(cast)),
-        ("ความยาว", f"{int(total // 60)}:{round(total % 60):02d} นาที"),
+        ("ความยาว", f"{long // 60}:{long % 60:02d} นาที"),
         ("ภาพ", f"{w}x{h} {spec['fps']} ภาพต่อวินาที"),
         ("ภาษาเสียง", spec["language"]),
         ("เทคนิค", "แอนิเมชันคอมพิวเตอร์ (Blender)"),

@@ -186,7 +186,11 @@ class Effect:
                 part[2] = False
                 continue
             p, wide, turn = got
+            was = tuple(o.location)
             o.location = [a + b * row["size"] for a, b in zip(self.spot, p)]
+            if there and math.dist(was, o.location) > 0.5 * row["size"]:
+                # it begins again from its start: it does not fly back
+                self.before.setdefault(o.name, set()).add(frame - 1)
             if (
                 not there and not first
             ):  # else it would grow all the time since it was last seen

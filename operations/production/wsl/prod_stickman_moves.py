@@ -404,6 +404,10 @@ def one(act, t):
     p["mouth"] = [a * b for a, b in zip(p["mouth"], mix([1.2, 0.25], mouth, k))]
     p["lid"] = max(p["lid"], LIDS.get(act["mood"], 0.0) * k)
     held, own = act["hold"], act["move"] in OWN_HANDS
+    if keys := (act.get("own") or {}).get(
+        "keys"
+    ):  # the hand goes where the story puts it
+        own = own or any("right" in k for k in keys)
     if shape := act.get("hand"):  # the fingers of a hand that holds nothing
         full = [held in BOTH or (held != "none" and i == 1) for i in (0, 1)]
         p["fingers"] = [library.fingers("mitten" if x else shape) for x in full]
@@ -516,6 +520,11 @@ def pose(acts, t):
         p["gaze"] = then[1]
     a, since = acts[i], t - acts[i]["at"]
     p["hold"] = a["hold"] if in_hand(acts, i, t) else "none"
+    if p["hold"] != "none" and p.get(
+        "fingers"
+    ):  # they are around it as soon as it is there
+        round_it = library.fingers("mitten")
+        p["fingers"] = [round_it if k or p["hold"] in BOTH else f for k, f in enumerate(p["fingers"])]  # fmt: skip
     p["fx"], p["since"] = a.get("fx", "none"), since
     p["seat"], p["grown"] = furniture(acts, i, t)
     return p

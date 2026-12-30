@@ -1495,7 +1495,7 @@ shots:
 - `effect:` on a shot, one or up to five: `fire` or `{kind: fire, at: 0.5, seconds: 2, x: 1, up: 0, back: 0, size: 1, color: ..}`.
   Kinds: `fire smoke steam fountain splash explosion sparks dust confetti magic fireworks`, and `break` with
   `thing: vase|glass|plate|egg|heart`, which falls from `up:` metres and is in pieces at `at:`. The camera makes room for
-  it (not `camera: close`, which stays on the face), each but steam has its sound. An effect high up or far aside is the writer's to keep in the picture. They are drawn (keyed shapes), not a simulation: where every piece is comes from
+  it (not `camera: close`, which stays on the face), each but steam and smoke has its sound. An effect high up or far aside is the writer's to keep in the picture. They are drawn (keyed shapes), not a simulation: where every piece is comes from
   `wsl/prod_stickman_effects.py`, the shapes from `prod_stickman_effects_blend.py`.
 - Moves as key poses (`wsl/prod_stickman_library.py`): `wai bow clap jump shrug facepalm salute crossed hips kneel yawn show
   punch kick squat agree refuse look`. A story, or a series for all its episodes, adds its own:
