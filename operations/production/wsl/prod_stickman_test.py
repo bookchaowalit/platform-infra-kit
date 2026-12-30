@@ -25,6 +25,7 @@ import prod_stickman_city as city  # noqa: E402
 import prod_stickman_crowd as people  # noqa: E402
 import prod_stickman_feel as feel  # noqa: E402
 import prod_stickman_looks as wardrobe  # noqa: E402
+import prod_stickman_manner as manner  # noqa: E402
 import prod_stickman_map as atlas  # noqa: E402
 import prod_stickman_moves as moves  # noqa: E402
 import prod_stickman_pet as pets  # noqa: E402
@@ -1585,6 +1586,33 @@ class MoreTest(unittest.TestCase):
             )  # the key is as it was before there were looks
         self.refused("look", "do: stand", "look: 4d")
         self.refused("look", "do: stand, look: flat")
+
+    def test_every_mood_has_a_way_to_stand_and_to_talk(self):
+        self.assertEqual(set(manner.MANNERS), set(moves.MOODS))
+        for mood in moves.MOODS:
+            for move in moves.MANNERED:
+                acts = [{**act(move), "mood": mood}]
+                was = moves.pose(acts, 0)
+                for i in range(1, 120):
+                    p = moves.pose(acts, i / 24)
+                    for a, b in zip(was["hands"], p["hands"], strict=True):
+                        self.assertLess(math.dist(a, b), 0.22, (mood, move, i))
+                    hip = [0, 0, p["hip"]]
+                    for foot in p["feet"]:
+                        self.assertLess(math.dist(foot, hip), 0.86, (mood, move))
+                    was = p
+        said = [
+            moves.pose([{**act("talk"), "mood": m}], 1.0)["hands"] for m in moves.MOODS
+        ]
+        self.assertGreater(len({str(x) for x in said}), 13)
+
+    def test_a_foot_on_the_ground_stays_where_it_is(self):
+        for move in ("walk", "run"):
+            for i in range(200):
+                a, b = (moves.pose([act(move)], t) for t in (i / 100, i / 100 + 0.01))
+                for p, q in zip(a["feet"], b["feet"], strict=True):
+                    if move == "walk" and p[2] == q[2] == 0.05:
+                        self.assertAlmostEqual(q[0] - p[0], -0.01 * moves.SPEED[move])
 
     def test_every_mood_has_a_face_that_can_be_mixed(self):
         self.assertEqual(set(feel.FEELS), set(moves.MOODS))

@@ -161,8 +161,10 @@ class Stickman:
         def world(q):
             return base + f * q[0] + s * q[1] + UP * q[2]
 
-        spine = UP * math.cos(p["lean"]) + f * math.sin(p["lean"])
-        h = world((0, 0, p["hip"]))
+        # the hips go over one foot, the chest stays more in the middle
+        spine = UP * math.cos(p["lean"]) + f * math.sin(p["lean"]) - s * 0.9 * p["sway"]
+        spine.normalize()
+        h = world((0, p["sway"], p["hip"]))
         c = h + spine * 0.46 * p["stretch"]
         n = c + spine * 0.12 * p["stretch"]
         between(self.rods["torso"], h, c)
@@ -186,7 +188,13 @@ class Stickman:
             goal = world(p["hands"][i])
             if held[i]:
                 goal = goal.lerp(held[i], grip[1])
-            elbow, hand = ik(shoulder, goal, 0.31, 0.31, -f * (1 - e) - UP * (0.4 + e) + s * side * (0.5 - 0.2 * e))  # fmt: skip
+            # the elbow hangs down and back; it goes out for a hand over the shoulder or on the hip
+            out = (
+                0.2
+                + 0.6 * max(0.0, min(1.0, (goal.z - shoulder.z) / 0.3))
+                + 1.4 * p["flare"]
+            )
+            elbow, hand = ik(shoulder, goal, 0.31, 0.31, -f * 0.7 * (1 - e) - UP * (0.6 + 0.8 * e) + s * side * out)  # fmt: skip
             between(self.rods[f"upper_arm_{lr}"], shoulder, elbow)
             between(self.rods[f"forearm_{lr}"], elbow, hand)
             bones[f"upper_arm_{lr}"], bones[f"forearm_{lr}"] = (
@@ -316,6 +324,9 @@ class Actor:
         if self.lips:
             p["mouth"] = moves.spoken(p["mouth"], self.lips[round(t * self.fps)])
             p["face"] = feel.speaking(p["face"], self.lips[round(t * self.fps)])
+            i = round(t * self.fps)  # the head goes with the loud words
+            near = [x[0] * x[2] for x in self.lips[max(0, i - 3) : i + 4]]
+            p["nod"] += 0.07 * sum(near) / len(near) * (1 - p["side"])
         if self.ride:
             p = self.p = rides.seated(p, self.acts, *self.ride, t)
             p["seated"] = True

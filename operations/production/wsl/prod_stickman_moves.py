@@ -7,9 +7,14 @@ spot the character stands on; angles are radians. A new act fades in over FADE s
 import math
 
 import prod_stickman_feel as feel
+import prod_stickman_manner as manner
 
 FADE = 0.25
-HIP, STAND = 0.82, [[0.02, 0.09, 0.05], [-0.02, -0.09, 0.05]]
+LATER = {"hands": 0.38, "hip": 0.3, "lean": 0.3, "feet": 0.3, "sway": 0.34, "flare": 0.38, "nod": 0.2, "turn": 0.2}  # the head leads, the hands come last  # fmt: skip
+HIP, STAND = (
+    0.89,
+    [[0.02, 0.09, 0.05], [-0.02, -0.09, 0.05]],
+)  # the knees almost straight
 SPEED = {"walk": 1.38, "run": 2.6}  # metres a second
 HOLDS = ("none", "phone", "money", "cup", "burger", "bag", "box", "sign",
          "book", "key", "flower", "umbrella", "cane", "gift", "balloon", "microphone", "trophy")  # fmt: skip
@@ -89,7 +94,9 @@ def mix(a, b, k):
 def body(**more):
     return {
         "hip": HIP, "lean": 0.04, "feet": STAND,
-        "hands": [[0.06, 0.2, 0.8], [0.06, -0.2, 0.8]],
+        "hands": [[0.06, 0.2, 0.82], [0.06, -0.2, 0.82]],
+        "sway": 0.0,  # metres that the hips are over the left foot
+        "flare": 0.0,  # 1: the elbows point outward, for hands on the hips
         "elbow": 0.0,  # 1: the elbows hang down, for a hand at the chin
         "nod": 0.04, "turn": 0.0, "tilt": 0.0, "stretch": 1.0, "flap": 0.0,
         "lid": 0.0,  # 1: the eyes are shut
@@ -110,39 +117,43 @@ def lifted(p, up):
 
 
 def stride(t, rate, step, lift, lean, hip, swing):
+    """step: metres before and behind the body: 4 * step * rate is the speed, so no foot slides."""
     a0 = t * rate * 2 * math.pi
     feet, hands = [], []
     for k, side in enumerate((1, -1)):
-        a = a0 + k * math.pi
-        feet.append(
-            [step * math.cos(a), 0.07 * side, 0.05 + max(0, -math.sin(a)) * lift]
-        )
-        s = -math.cos(a)
-        hands.append([swing * s, 0.16 * side, 0.86 + 0.13 * abs(s)])
+        u = (t * rate + k / 2) % 1
+        if u < 0.5:  # on the ground
+            x, z = step * (1 - 4 * u), 0.0
+        else:  # through the air
+            v = 2 * u - 1
+            x, z = -step * math.cos(v * math.pi), lift * math.sin(math.pi * v**0.8)
+        feet.append([x, 0.07 * side, 0.05 + z])
+        s = -math.cos(a0 + k * math.pi - 0.25)  # the arms come a little later
+        hands.append([0.04 + swing * s, 0.17 * side, 0.85 + 0.12 * max(0.0, s) + 0.03 * abs(s)])  # fmt: skip
     return body(
-        hip=hip - 0.035 * math.cos(2 * a0), lean=lean, feet=feet, hands=hands,
-        nod=-0.05 + 0.05 * math.cos(2 * a0 + 0.6), tilt=0.07 * math.sin(a0), flap=0.3 + 0.2 * math.sin(2 * a0),
+        hip=hip - 0.025 * math.cos(2 * a0), lean=lean, feet=feet, hands=hands,
+        nod=0.03 * math.cos(2 * a0 + 0.6), tilt=0.04 * math.sin(a0 - 0.4), sway=0.022 * math.sin(a0),
+        flap=0.3 + 0.2 * math.sin(2 * a0),
     )  # fmt: skip
 
 
 def stand(t):
-    b = 0.008 * math.sin(t * 2.2)
-    return body(hip=HIP + b, nod=0.04 + b, turn=0.06 * math.sin(t * 0.9))
+    return body()  # the rest is in mannered()
 
 
 def walk(t):
-    return stride(t, 1.0, 0.34, 0.2, 0.07, 0.80, 0.34)
+    return stride(t, 1.0, SPEED["walk"] / 4, 0.15, 0.05, 0.855, 0.3)
 
 
 def run(t):
-    p = stride(t, 1.7, 0.42, 0.36, 0.26, 0.79, 0.36)
+    p = stride(t, 1.7, SPEED["run"] / 6.8, 0.34, 0.24, 0.83, 0.36)
     return lifted(p, 0.05 * abs(math.sin(t * 1.7 * 2 * math.pi)))
 
 
 def wave(t):
     k = ease(t / 0.35)
     s = 0.13 * math.sin(t * 11) * k
-    return body(hands=[[0.08, mix(0.2, 0.46 + s, k), mix(0.8, 1.7, k)], [0.06, -0.2, 0.8]],
+    return body(hands=[[0.08, mix(0.2, 0.46 + s, k), mix(0.8, 1.77, k)], [0.06, -0.2, 0.82]],
                 tilt=0.08 * k, nod=-0.04)  # fmt: skip
 
 
@@ -151,7 +162,7 @@ def cheer(t):
     k = ease(t / 0.2)
     up = 0.2 * bump((beat - 0.25) / 0.75) if beat > 0.25 else 0.0
     dip = 0.07 * bump(beat / 0.25) if beat < 0.25 else 0.0
-    p = body(hands=[[0.05, mix(0.2, 0.43, k) * s, mix(0.8, 1.76, k)] for s in (1, -1)], hip=HIP - dip * k, nod=-0.12 * k,
+    p = body(hands=[[0.05, mix(0.2, 0.43, k) * s, mix(0.8, 1.83, k)] for s in (1, -1)], hip=HIP - dip * k, nod=-0.12 * k,
              stretch=1 - 0.6 * dip + 0.25 * up, flap=2 * up)  # fmt: skip
     return lifted(p, up * k)
 
@@ -162,7 +173,7 @@ def shock(t):
     settle = ease((t - 0.7) / 0.4)
     p = body(
         hip=HIP - 0.09 * squash, lean=0.05 - 0.14 * hit, nod=0.05 - 0.1 * hit,
-        hands=[[mix(0.05, 0.12, hit), mix(0.2, 0.42, hit) * s, mix(0.8, 1.52, hit)] for s in (1, -1)],
+        hands=[[mix(0.05, 0.12, hit), mix(0.2, 0.42, hit) * s, mix(0.8, 1.58, hit)] for s in (1, -1)],
         tilt=0.012 * math.sin(t * 58) * (hit if t > 0.55 else 0),
         stretch=1 - 0.16 * squash + 0.16 * hit * (1 - settle),
     )  # fmt: skip
@@ -183,30 +194,23 @@ def sit(t):
 
 def point(t):
     k = back(t / 0.3)
-    return body(hands=[[mix(0.06, 0.5, k), mix(0.2, 0.26, k), mix(0.8, 1.3, k)], [0.02, -0.24, 0.92]],
+    return body(hands=[[mix(0.06, 0.5, k), mix(0.2, 0.26, k), mix(0.8, 1.37, k)], [0.02, -0.22, 0.92]],
                 lean=0.04 + 0.08 * k, nod=-0.02)  # fmt: skip
 
 
 def think(t):
     k = ease(t / 0.4)
-    return body(hands=[[mix(0.06, 0.27, k), mix(0.2, 0.06, k), mix(0.8, 1.33, k)], [mix(0.06, 0.2, k), mix(-0.2, 0.0, k), mix(0.8, 1.02, k)]],
+    return body(hands=[[mix(0.06, 0.27, k), mix(0.2, 0.06, k), mix(0.8, 1.4, k)], [mix(0.06, 0.2, k), mix(-0.2, 0.0, k), mix(0.8, 1.08, k)]],
                 elbow=k, tilt=0.14 * k + 0.02 * math.sin(t * 2), nod=-0.12 * k, turn=0.2 * k)  # fmt: skip
 
 
 def talk(t):
-    s = math.sin(t * 5.2)
-    return body(hands=[[0.27 + 0.05 * s, 0.2, 1.08 + 0.1 * s], [0.25 - 0.05 * s, -0.2, 1.02 - 0.08 * s]],
-                nod=0.03 + 0.05 * math.sin(t * 7), tilt=0.04 * math.sin(t * 2.6),
-                mouth=[1.0, 0.7 + 1.6 * abs(math.sin(t * 9) * math.cos(t * 3.7))])  # fmt: skip
+    return body(mouth=[1.0, 0.7 + 1.6 * abs(math.sin(t * 9) * math.cos(t * 3.7))])
 
 
 def listen(t):
     """Stands, looks at who talks and nods now and then."""
-    n = bump(((t - 0.6) % 2.1) / 0.45)
-    p = stand(t)
-    p["nod"] += 0.17 * n
-    p["tilt"] = 0.05 * ease(t / 0.4) + 0.02 * math.sin(t * 1.1)
-    return p
+    return body()
 
 
 def type_(t):
@@ -226,27 +230,27 @@ def to_mouth(t, long, up, down):
 
 def drink(t):
     r, k = ease(t / 0.3), to_mouth(t, 2.4, 0.3, 1.5)
-    return body(hands=[[0.06, 0.2, 0.8], mix(mix([0.06, -0.2, 0.8], [0.34, -0.2, 1.08], r), [0.36, -0.03, 1.5], k)],
+    return body(hands=[[0.06, 0.2, 0.8], mix(mix([0.06, -0.2, 0.8], [0.34, -0.2, 1.08], r), [0.38, -0.03, 1.47], k)],
                 elbow=0.3 * k, tip=k, nod=0.04 - 0.22 * k, lid=0.8 * k)  # fmt: skip
 
 
 def eat(t):
     r, k = ease(t / 0.3), to_mouth(t, 1.7, 0.25, 0.7)
     chew = 0.0 if k > 0.5 or t < 0.9 else abs(math.sin(t * 11))
-    held = [mix([0.06, 0.2 * s, 0.8], [0.34, 0.08 * s, 1.16], r) for s in (1, -1)]
-    return body(hands=[mix(h, [0.36, 0.08 * s, 1.5], k) for h, s in zip(held, (1, -1))],
+    held = [mix([0.06, 0.2 * s, 0.8], [0.34, 0.08 * s, 1.2], r) for s in (1, -1)]
+    return body(hands=[mix(h, [0.38, 0.08 * s, 1.47], k) for h, s in zip(held, (1, -1))],
                 nod=0.04 + 0.05 * k + 0.03 * chew, mouth=[1.0, 1.0 + 1.6 * bump((k - 0.2) / 0.8) + 0.9 * chew])  # fmt: skip
 
 
 def give(t):
     k = back(t / 0.35)
-    return body(hands=[[0.04, 0.22, 0.82], mix([0.12, -0.2, 0.95], [0.56, -0.16, 1.06], k)],
+    return body(hands=[[0.04, 0.22, 0.82], mix([0.12, -0.2, 0.95], [0.56, -0.16, 1.12], k)],
                 lean=0.04 + 0.1 * k, nod=-0.02)  # fmt: skip
 
 
 def take(t):
     out, back_ = ease(t / 0.4), ease((t - TAKEN - 0.1) / 0.4)
-    reach = mix([0.06, -0.2, 0.8], [0.56, -0.12, 1.12], out)
+    reach = mix([0.06, -0.2, 0.8], [0.56, -0.12, 1.16], out)
     return body(hands=[[0.04, 0.22, 0.82], mix(reach, [0.36, -0.2, 1.12], back_)],
                 lean=0.04 + 0.14 * (out - back_), nod=0.06 + 0.12 * back_)  # fmt: skip
 
@@ -279,23 +283,28 @@ def laugh(t):
     k = ease(t / 0.25)
     j = abs(math.sin(t * 13)) * k
     return body(hip=HIP - 0.03 * j, lean=0.04 - 0.16 * k, nod=-0.2 * k + 0.05 * j, stretch=1 - 0.03 * j, lid=0.9 * k,
-                hands=[[mix(0.06, 0.18, k), mix(0.2, 0.06, k), mix(0.8, 1.0, k)], [mix(0.06, 0.2, k), mix(-0.2, -0.06, k), mix(0.8, 0.98, k)]],
+                hands=[[mix(0.06, 0.18, k), mix(0.2, 0.06, k), mix(0.8, 1.06, k)], [mix(0.06, 0.2, k), mix(-0.2, -0.06, k), mix(0.8, 1.03, k)]],
                 mouth=[1 + 0.1 * k, 1 + (0.6 + 0.8 * j) * k])  # fmt: skip
 
 
 def cry(t):
+    """Bent, the fists at the cheeks, and the shoulders go up and down in sobs."""
     k = ease(t / 0.35)
-    j = 0.5 + 0.5 * math.sin(t * 15)
-    return body(lean=0.04 - 0.05 * k, nod=-0.16 * k, hip=HIP - 0.03 * k - 0.012 * j * k, lid=0.85 * k,
-                hands=[[mix(0.06, 0.2, k), mix(0.2, 0.36, k) * s, mix(0.8, 1.02, k) + 0.02 * j * k] for s in (1, -1)],
-                tilt=0.05 * math.sin(t * 2.4), mouth=[1.0, 1 + (4.0 + 1.2 * j) * k])  # fmt: skip
+    j = max(0.0, math.sin(t * 11)) * (0.6 + 0.4 * math.sin(t * 2.3))
+    rub = 0.02 * math.sin(t * 9)
+    return body(
+        lean=0.04 + 0.13 * k, nod=(0.12 - 0.1 * j) * k, hip=HIP + (0.018 * j - 0.03) * k, lid=0.85 * k,
+        hands=[[mix(0.06, 0.4, k), mix(0.2, 0.17, k) * s, mix(0.82, 1.5 + rub * s + 0.02 * j, k)] for s in (1, -1)],
+        tilt=0.06 * math.sin(t * 1.9) * k, sway=0.02 * math.sin(t * 1.9) * k, stretch=1 + 0.02 * j * k,
+        mouth=[1.0, 1 + (4.0 + 1.2 * j) * k],
+    )  # fmt: skip
 
 
 def dance(t):
     a, k = t * 2 * math.pi * 1.05, ease(t / 0.3)
     s = math.sin(a) * k
     return body(hip=HIP - 0.05 * k * abs(math.cos(a)), tilt=0.16 * s, turn=0.25 * s, nod=0.03 + 0.05 * math.cos(2 * a), flap=0.3 * abs(s),
-                hands=[[0.12, side * (0.36 + 0.08 * s), mix(0.8, 1.2 + 0.42 * side * math.sin(a), k)] for side in (1, -1)],
+                hands=[[0.12, side * (0.36 + 0.08 * s), mix(0.8, 1.26 + 0.42 * side * math.sin(a), k)] for side in (1, -1)],
                 feet=[[0.02, 0.13, 0.05 + 0.12 * max(0.0, s)], [-0.02, -0.13, 0.05 + 0.12 * max(0.0, -s)]])  # fmt: skip
 
 
@@ -338,9 +347,31 @@ MOVES |= {"type": type_, "drink": drink, "eat": eat, "give": give, "take": take,
           "fall": fall, "laugh": laugh, "cry": cry, "dance": dance}  # fmt: skip
 
 
+MANNERED = ("stand", "talk", "listen")
+
+
+def mannered(act, p, t):
+    """The body p of who stands, talks or listens, held and moved as its mood asks for."""
+    mood = act["mood"]
+    if act["move"] == "talk":
+        x = manner.gestures(mood, t, round(act["at"] * 7))
+    else:
+        x = manner.idle(mood, t)
+    nod = 0.17 * bump(((t - 0.6) % 2.6) / 0.45) if act["move"] == "listen" else 0.0
+    return {**p, "hands": [x["left"], x["right"]], "hip": HIP - 0.01 + x["hop"] + x["breath"] - 0.12 * abs(x["sway"]),
+            "lean": 0.03 + x["lean"], "nod": 0.03 + x["nod"] + nod, "tilt": x["tilt"], "turn": x["turn"],
+            "sway": x["sway"], "flare": x["flare"]}  # fmt: skip
+
+
 def one(act, t):
     """One act t seconds after it began, with its mood on the face."""
     p = MOVES[act["move"]](t)
+    if act["move"] in MANNERED:
+        p = mannered(act, p, t)
+    elif act["move"] in ("walk", "run", "think"):
+        held = manner.MANNERS[act["mood"]][0]
+        for k in ("lean", "nod"):
+            p[k] += 0.8 * held[k]
     if act.get("voiced"):  # the voice opens the mouth, not the move
         p["mouth"] = [1.0, 1.0]
     eye, brow, brow_up, mouth = MOODS[act["mood"]]
@@ -399,10 +430,9 @@ def blended(acts, i, t):
     first = i == 0 or acts[i - 1]["hold"] != acts[i]["hold"]
     since = t - acts[i]["at"]
     p = one({**acts[i], "first": first}, since)
-    if i and since < FADE:
+    if i and since < max(LATER.values()):
         q = blended(acts, i - 1, t)
-        k = ease(since / FADE)
-        p = {n: mix(q[n], p[n], k) for n in p}
+        p = {n: mix(q[n], p[n], ease(since / LATER.get(n, FADE))) for n in p}
     return p
 
 

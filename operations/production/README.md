@@ -1385,7 +1385,8 @@ shots:
   and `love` (hearts), on a shot, a move, a line or `friend:`. Two who talk look at each other, one alone looks at the camera,
   who holds a phone or a book and does not talk looks at it; `gaze: camera|up|down|left|right|ahead|me|friend|third` beside a mood says
   otherwise. `face: dots` on the story brings back the plain face of before. What each mood does is a row of numbers in
-  `wsl/prod_stickman_feel.py`; the shapes are in `wsl/prod_stickman_face.py`.
+  `wsl/prod_stickman_feel.py`; the shapes are in `wsl/prod_stickman_face.py`. The mood is in the body too: who stands,
+  talks or listens has the posture, the resting hands and the gestures of its mood (`wsl/prod_stickman_manner.py`).
 - `look: 3d|2.5d|2d`, on the story for all shots or on one shot, is how it is drawn. Moves, places, props, voices and
   sounds are the same in all three, so a finished story needs that one line changed:
   - `3d` (usual): soft light and shadows, a camera with depth.
