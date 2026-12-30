@@ -21,6 +21,8 @@ import prod_stickman_city as city  # noqa: E402
 import prod_stickman_clothes as clothes  # noqa: E402
 import prod_stickman_chart as charts  # noqa: E402
 import prod_stickman_crowd as people  # noqa: E402
+import prod_stickman_face as faces  # noqa: E402
+import prod_stickman_feel as feel  # noqa: E402
 import prod_stickman_flat as flat  # noqa: E402
 import prod_stickman_map as atlas  # noqa: E402
 import prod_stickman_moves as moves  # noqa: E402
@@ -67,6 +69,8 @@ def ik(a, t, l1, l2, bend):
 
 
 class Stickman:
+    cartoon = False  # eyes with pupils and lids, a mouth with teeth; else dots
+
     def __init__(self, look, acts, picture=None, lit=True):
         before = set(bpy.data.objects)
         self.size = bodies.size_of(look)
@@ -81,12 +85,21 @@ class Stickman:
         self.feet = [ball(0.085, skin, name=f"foot_{s}") for s in "lr"]
         self.head = empty("head")
         self.skull = ball(0.27, skin, name="skull")
-        self.eyes = [ball(0.042, ink, name=f"eye_{s}") for s in "lr"]
-        self.brows = [cube((0, 0, 0), (0.016, 0.1, 0.02), ink, 0.008, f"brow_{s}") for s in "lr"]  # fmt: skip
-        self.mouth = ball(0.05, ink, name="mouth")
-        for o in (self.skull, *self.eyes, *self.brows, self.mouth):
+        self.drawn, self.gaze, dots = None, (0, 0), []
+        if self.cartoon:
+            on = {x["kind"] for x in (look.get("clothes") or {}).get("wear", [])}
+            self.drawn = faces.Face(
+                self.head, skin, bool(on & faces.BRIMS) or look.get("wear") == "cap"
+            )
+        else:
+            self.eyes = [ball(0.042, ink, name=f"eye_{s}") for s in "lr"]
+            self.brows = [cube((0, 0, 0), (0.016, 0.1, 0.02), ink, 0.008, f"brow_{s}") for s in "lr"]  # fmt: skip
+            self.mouth = ball(0.05, ink, name="mouth")
+            dots = [*self.eyes, *self.brows, self.mouth]
+        for o in (self.skull, *dots):
             o.parent = self.head
-        stage.worn(look.get("wear"), linear(scarf), self.head)
+        over = [faces.GLASSES] if self.cartoon else []
+        stage.worn(look.get("wear"), linear(scarf), self.head, *over)
         bpy.ops.mesh.primitive_torus_add(major_radius=0.1, minor_radius=0.05)
         self.scarf = bpy.context.object
         self.scarf.name = "scarf"
@@ -95,7 +108,9 @@ class Stickman:
         self.tail = cube((0, 0, 0), (0.035, 0.11, 0.4), cloth, 0.015, "scarf_tail")
         self.scarf.hide_render = self.tail.hide_render = not look.get("scarf")
         self.clothes = (
-            clothes.Clothes(look["clothes"], self.head) if look.get("clothes") else None
+            clothes.Clothes(look["clothes"], self.head, *over)
+            if look.get("clothes")
+            else None
         )
         if self.clothes and not self.clothes.bare_feet:
             for o in self.feet:
@@ -109,8 +124,8 @@ class Stickman:
             if lit
             else empty("no_light")
         )
-        self.moving = [*self.rods.values(), *self.joints.values(), *self.hands, *self.feet, self.head, *self.eyes,
-                       *self.brows, self.mouth, self.scarf, self.tail, self.glow]  # fmt: skip
+        self.moving = [*self.rods.values(), *self.joints.values(), *self.hands, *self.feet, self.head,
+                       *(self.drawn.moving if self.drawn else dots), self.scarf, self.tail, self.glow]  # fmt: skip
         if self.clothes:
             self.moving += self.clothes.moving
         self.root = None
@@ -184,13 +199,16 @@ class Stickman:
         self.head.rotation_euler = (p["tilt"] * flip, p["nod"], yaw + p["turn"] * flip)
         q = 1 / math.sqrt(p["stretch"])
         self.head.scale = (q * big / wide, q * big / wide, p["stretch"] * big / high)
-        for i, side in enumerate((1, -1)):
+        if self.drawn:
+            self.drawn.put(p["face"], p["shut"], self.gaze)
+        for i, side in enumerate(() if self.drawn else (1, -1)):
             self.eyes[i].location = (0.255, side * 0.085, 0.03)
             self.eyes[i].scale = (0.45, 0.85 * p["eye"] * (1 + 0.2 * p["lid"]), 1.35 * p["eye"] * (1 - 0.88 * p["lid"]))  # fmt: skip
             self.brows[i].location = (0.262, side * 0.09, 0.125 + p["brow_up"])
             self.brows[i].rotation_euler = (side * p["brow"], 0, 0)
-        self.mouth.location = (0.256, 0, -0.085)
-        self.mouth.scale = (0.35, *p["mouth"])
+        if not self.drawn:
+            self.mouth.location = (0.256, 0, -0.085)
+            self.mouth.scale = (0.35, *p["mouth"])
         self.scarf.location = c + spine * 0.09
         self.scarf.rotation_euler = (0, p["lean"], yaw)
         self.tail.location = c - f * 0.12 + s * 0.05 - UP * 0.12
@@ -218,6 +236,8 @@ class Stickman:
             o.keyframe_insert("location", frame=frame)
             o.keyframe_insert("rotation_quaternion" if o.rotation_mode == "QUATERNION" else "rotation_euler", frame=frame)  # fmt: skip
             o.keyframe_insert("scale", frame=frame)
+        if self.drawn:
+            self.drawn.key(frame)
         for thing in (*self.things.values(), *self.seats.values()):
             thing.key(frame)
         if self.glow.data:
@@ -273,6 +293,7 @@ def gpu():
 class Actor:
     """One body in the shot: where it stands, which way it looks and what it does."""
 
+    said = ()  # [from, to] of its lines
     aside = 0.0  # radians more that a face turns to the camera: 2d sees it straight from the side
 
     def __init__(self, look, part, picture, at, ahead, opened, flip=1, ride=None):
@@ -294,6 +315,7 @@ class Actor:
         self.grip = None
         if self.lips:
             p["mouth"] = moves.spoken(p["mouth"], self.lips[round(t * self.fps)])
+            p["face"] = feel.speaking(p["face"], self.lips[round(t * self.fps)])
         if self.ride:
             p = self.p = rides.seated(p, self.acts, *self.ride, t)
             p["seated"] = True
@@ -310,8 +332,72 @@ class Actor:
         # (not in 2d with a sign: it would be seen from its edge)
         self.yaw = self.ahead + self.opened * (1 - p["side"] * (not self.reads))
 
-    def place(self):
+    def eye(self):
+        """About where its head is."""
+        wide, high, _head = self.man.size
+        ahead = math.sin(self.p["lean"]) * 0.8 * wide
+        up = (self.p["hip"] + 0.8 * math.cos(self.p["lean"])) * high
+        return V(
+            (
+                self.x + ahead * math.cos(self.yaw),
+                self.y + ahead * math.sin(self.yaw),
+                up,
+            )
+        )
+
+    def says(self, t):
+        """(does it speak, when that line began or its last one ended)."""
+        now = [a for a, b in self.said if a <= t < b]
+        return bool(now), max(now or [b for _a, b in self.said if b <= t], default=-1)
+
+    def looks(self, who, t, lens=None, high=False):
+        """Where the pupils go: to who speaks or is spoken to, to the camera for who is alone, or as
+        gaze: says. lens: where the camera is, once that is known."""
+        p, to, me = self.p, self.p["gaze"], self.eye()
+        x = dict(zip(feel.NAMES, p["face"]))
+        if to:  # asked for: the mood does not look away
+            x |= {"aside": 0.0, "up": 0.0}
+        act = [a for a in self.acts if a["at"] <= t + 1e-9][-1]
+        if act.get("hold") in feel.READS and self.says(t)[0]:  # not to the book
+            x |= {"aside": 0.0, "up": 0.0}
+        goes = act["move"] in moves.SPEED or self.ride  # it looks where it goes
+        others = [o for o in who.values() if o is not self]
+        fixed = {"up": (0, 0.9), "down": (0, -0.9), "ahead": (0, 0)}
+        if to in fixed:
+            return feel.eyes(x, fixed[to], t)
+        if to in ("left", "right"):  # of the picture
+            at = me + V((-3 if to == "left" else 3, -0.8, 0))
+        elif to in who and who[to] is not self:
+            at = who[to].eye()
+        elif to == "camera" or not (others or goes):
+            at = me + V((0, -4, 0))
+            if lens is not None:
+                d, turn = V(lens) - me, self.yaw + p["turn"] * self.flip
+                off = (math.atan2(d.y, d.x) - turn + math.pi) % (2 * math.pi) - math.pi
+                if to or (
+                    not high and abs(off) < 0.75
+                ):  # who is seen from the side does not squint at it
+                    at = V(lens)
+        elif others and not goes:
+            at = max(others, key=lambda o: o.says(t)).eye()
+        else:
+            return feel.eyes(x, None, t)
+        d = at - me
+        turn = self.yaw + p["turn"] * self.flip
+        aside = (math.atan2(d.y, d.x) - turn + math.pi) % (2 * math.pi) - math.pi
+        up = math.atan2(d.z, math.hypot(d.x, d.y)) + p["nod"]
+        return feel.eyes(x, [max(-1, min(1, v)) for v in (aside / 0.75, up / 0.6)], t)
+
+    def meets(self, who, t, lens, high):
+        """The eyes again, now that the camera has its place."""
+        if self.man.drawn:
+            self.man.gaze = self.looks(who, t, lens, high)
+            self.man.drawn.put(self.p["face"], self.p["shut"], self.man.gaze)
+
+    def place(self, who, t):
         p, x, y, yaw = self.p, self.x, self.y, self.yaw
+        if self.man.drawn:
+            self.man.gaze = self.looks(who, t)
         self.man.put(p, x, y, yaw, self.flip, self.grip)
         wide, high, _head = self.man.size
         # the camera does not hop with a jump
@@ -517,10 +603,13 @@ class Crowd:
             man.key(i + 1)
 
 
+FACIAL = ("ink", "eyeball", "glint", "heart", "blush", "mouth", "tongue", "tooth")
+
+
 def paint(materials, at, col, fps):
     """Turns all of a body, but not its eyes and mouth, into one colour in a third of a second."""
     for m in materials:
-        if m is None or m.name.startswith("ink"):
+        if m is None or m.name.startswith(FACIAL):
             continue
         shader = m.node_tree.nodes["Principled BSDF"].inputs["Base Color"]
         # a node of its own: a drawn look puts another shader in the place of this one
@@ -688,6 +777,7 @@ def main(job):
         shot = {**shot, "at": charts.room(tall)[0]}
     drawn, built = job.get("look"), set(bpy.data.objects)
     Actor.aside = 0.4 if drawn == "2d" else 0.0
+    Stickman.cartoon = bool(job.get("face"))
     who = cast(job)
     cam = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
     cam.data.clip_end = 3000
@@ -737,6 +827,8 @@ def main(job):
     new = flat.begins(new, fps)
     # who drives cannot turn a sign to the camera: it stays where it is in 3d
     aslant = ride and any(one.reads for one in who.values())
+    for name, one in who.items():
+        one.said = shot.get("said", {}).get(name, ())
     for i in range(frames):
         t = flat.drawn(i, drawn, fps, new) / fps
         for one in who.values():
@@ -744,8 +836,7 @@ def main(job):
         if row := bodies.now(shot.get("touch", []), t):
             touch(who, row, t)
         for one in who.values():
-            one.place()
-            one.man.key(i + 1)
+            one.place(who, t)
         gone = moves.travelled(shot["do"], t)
         ends = herd.put(t, middle, gone, pace(shot["do"], t)) if herd else []  # fmt: skip
         if herd:
@@ -819,6 +910,8 @@ def main(job):
         aim(cam, at, to)
         focus.location = to
         for one in who.values():
+            one.meets(who, t, at, high)
+            one.man.key(i + 1)
             one.fx.put(one.p, t, cam)
             one.fx.key(i + 1)
         cam.data.lens, cam.data.dof.aperture_fstop = lens, stop

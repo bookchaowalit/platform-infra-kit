@@ -23,6 +23,7 @@ import prod_stickman_cards as cards  # noqa: E402
 import prod_stickman_chart as charts  # noqa: E402
 import prod_stickman_city as city  # noqa: E402
 import prod_stickman_crowd as people  # noqa: E402
+import prod_stickman_feel as feel  # noqa: E402
 import prod_stickman_looks as wardrobe  # noqa: E402
 import prod_stickman_map as atlas  # noqa: E402
 import prod_stickman_moves as moves  # noqa: E402
@@ -183,7 +184,7 @@ class StoryTest(Story):
         shot = "shots: {{s01: {{seconds: 2, {}}}}}".format
         self.fails("shots: {}", "at least one")
         self.fails(shot("do: fly"), "shots.s01.do.move")
-        self.fails(shot("mood: bored"), "mood")
+        self.fails(shot("mood: hungry"), "mood")
         self.fails(shot("camera: top"), "camera")
         self.fails(shot("doo: walk"), "no setting")
         self.fails(shot("do: [{move: stand}, {move: sit}]"), "at:")
@@ -598,6 +599,20 @@ shots:
         self.assertEqual(s["say"][0]["to"], 1)
         self.wrong(a + ", {who: me, at: 1, text: stop}", "still saying")
         self.wrong(a + ", {who: friend, at: 0.4, text: stop}", "0.3 s")
+
+    def test_the_cartoon_face_is_usual_and_dots_keep_their_key(self):
+        shot = "shots: {s: {seconds: 1, do: stand, gaze: up}}"
+        spec, dots = self.read(shot), self.read("face: dots\n" + shot)
+        self.assertEqual(sm.picture_of(spec, "s")["face"], 1)
+        self.assertNotIn("face", sm.picture_of(dots, "s"))
+        self.assertEqual(spec["shots"]["s"]["do"][0]["gaze"], "up")
+        self.assertNotIn("gaze", self.read("shots: {s: {seconds: 1}}")["shots"]["s"]["do"][0])  # fmt: skip
+        self.fails("face: anime\n" + shot, "face")
+        self.fails("shots: {s: {seconds: 1, gaze: moon}}", "gaze")
+        s = self.read(
+            "shots: {s: {talk: [{who: me, text: hi, mood: shy, gaze: friend}]}}"
+        )
+        self.assertIn("friend", [a.get("gaze") for a in s["shots"]["s"]["do"]])
 
     def test_mistakes_in_two_are_named(self):
         me = "{who: me, text: a}"
@@ -1570,6 +1585,49 @@ class MoreTest(unittest.TestCase):
             )  # the key is as it was before there were looks
         self.refused("look", "do: stand", "look: 4d")
         self.refused("look", "do: stand, look: flat")
+
+    def test_every_mood_has_a_face_that_can_be_mixed(self):
+        self.assertEqual(set(feel.FEELS), set(moves.MOODS))
+        seen = set()
+        for mood in moves.MOODS:
+            for k in range(20):
+                p = moves.pose([{**act("stand"), "mood": mood}, {**act("laugh", 0.5), "mood": mood}], k / 10)  # fmt: skip
+                x = dict(zip(feel.NAMES, p["face"], strict=True))
+                upper, lower = feel.lids(x, p["shut"])
+                self.assertGreaterEqual(upper, lower - 1e-9, mood)
+                parts = feel.mouth(x)
+                (_w, _c, _s, top, low), hole = parts["line"], parts["hole"]
+                self.assertTrue(low < hole[4] <= hole[3] < top, mood)
+                self.assertGreaterEqual(parts["teeth"][4], hole[4] - 1e-9)
+            seen.add(tuple(round(v, 3) for v in moves.pose([{**act("stand"), "mood": mood}], 0.5)["face"]))  # fmt: skip
+        self.assertEqual(len(seen), len(moves.MOODS))
+
+    def test_a_gaze_goes_to_one_who_is_there_and_ends_with_its_line(self):
+        self.refused("cannot look at third", "do: stand, friend: stand, gaze: third")
+        self.refused("cannot look at me", "do: stand, gaze: me")
+        self.refused("gaze", "gaze: {up: true}, talk: [{who: me, text: Hi, do: sit, gaze: up}]")  # fmt: skip
+        rows = talk.acts(
+            [
+                {"who": "me", "at": 0.3, "end": 1.0, "gaze": "up"},
+                {"who": "friend", "at": 1.2, "end": 2.0},
+            ],
+            "me",
+        )
+        self.assertEqual([r.get("gaze") for r in rows], [None, "up", None])
+        sits = [{**act("sit"), "gaze": "up", "then": [0.8, None]}]
+        self.assertEqual([moves.pose(sits, t)["gaze"] for t in (0.5, 1)], ["up", None])
+
+    def test_shut_eyes_meet_and_the_voice_opens_the_mouth(self):
+        x = dict(feel.USUAL)
+        self.assertAlmostEqual(*feel.lids(x, 1))
+        self.assertGreater(feel.lids({**x, "joy": 1}, 1)[0], feel.lids(x, 1)[0])
+        face = list(x.values())
+        wide = dict(zip(feel.NAMES, feel.speaking(face, [1, 0, 1]), strict=True))
+        self.assertGreater(wide["gape"], 0.7)
+        self.assertEqual(feel.speaking(face, [0, 0, 0]), face)
+        for t in range(50):
+            aside, up = feel.eyes({**x, "aside": 0.9, "up": -0.9}, (1, 1), t / 7)
+            self.assertTrue(abs(aside) <= 1 and abs(up) <= 1)
 
     def test_a_drawing_is_held_and_lines_keep_their_width(self):
         with mock.patch.dict(sys.modules, {"bpy": mock.MagicMock()}):

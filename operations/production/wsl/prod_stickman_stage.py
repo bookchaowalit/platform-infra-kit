@@ -782,7 +782,7 @@ def sign(picture):
     return Thing("sign", [cube((0, 0, 0), (0.035, 0.76, 0.48), wood, 0.012), put(me)])
 
 
-def worn(kind, col, head):
+def worn(kind, col, head, eyes=(0.09, 0.03, 0.078, 0.272)):
     """What tells the two characters apart: parts on the head, x is where the face looks."""
     out = []
     if kind == "cap":
@@ -801,14 +801,19 @@ def worn(kind, col, head):
         out.append(ball(0.036, cloth, (0.03, 0, 0.305), "bow"))
     elif kind == "glasses":
         frame = material("glasses", col, 0.35)
+        y, z, r, x = eyes  # aside, up, radius, ahead
         for side in (1, -1):
-            bpy.ops.mesh.primitive_torus_add(major_radius=0.078, minor_radius=0.011, location=(0.272, side * 0.09, 0.03), rotation=(0, math.pi / 2, 0))  # fmt: skip
+            bpy.ops.mesh.primitive_torus_add(major_radius=r, minor_radius=0.011, location=(x, side * y, z), rotation=(0, math.pi / 2, 0))  # fmt: skip
             out.append(bpy.context.object)
             out[-1].data.materials.append(frame)
-        out.append(cube((0.276, 0, 0.04), (0.012, 0.03, 0.014), frame, 0.004))
+        out.append(cube((x + 0.004, 0, z + 0.01), (0.012, 0.03, 0.014), frame, 0.004))
         for side in (1, -1):
             arm = rod(0.009, frame)
-            between(arm, V((0.26, side * 0.165, 0.04)), V((0.0, side * 0.272, 0.05)))
+            between(
+                arm,
+                V((x - 0.012, side * (y + r - 0.003), z + 0.01)),
+                V((0.0, side * 0.272, 0.05)),
+            )
             out.append(arm)
     for o in out:
         o.parent = head

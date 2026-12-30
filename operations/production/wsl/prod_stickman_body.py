@@ -101,7 +101,8 @@ def posed(p, row, t, side, spot, sizes, by):
         across = -0.2 * side * k
         p["lean"] += (0.1 + 0.4 * max(0.0, sizes[0] - sizes[1])) * k
         p["nod"] += 0.12 * k
-        p["lid"] = max(p["lid"], 0.95 * moves.ease((k - 0.6) / 0.4))
+        for n in ("lid", "shut"):
+            p[n] = max(p[n], 0.95 * moves.ease((k - 0.6) / 0.4))
         p["lean"] += 0.02 * math.sin(t * 4) * k
     elif do == "push" and by:
         hands = moves.ease((t - row["at"] + 0.2) / 0.2) * (1 - moves.ease((t - row["at"] - 0.35) / 0.3))  # fmt: skip

@@ -60,7 +60,7 @@ def tube(low, high, m):
 
 
 class Clothes:
-    def __init__(self, look, head):
+    def __init__(self, look, head, eyes=None):
         self.waist = empty("waist")  # turned with the back
         self.waist.rotation_mode = "QUATERNION"
         self.soles = {lr: empty(f"shoe_{lr}") for lr in "lr"}
@@ -79,9 +79,10 @@ class Clothes:
                 linear(look["hair"]["color"]),
                 head,
                 {x["kind"] for x in look.get("wear", [])},
+                bool(eyes),
             )
         for x in look.get("wear", []):
-            hat(x["kind"], linear(x["color"]), head, "hair" in look)
+            hat(x["kind"], linear(x["color"]), head, "hair" in look, eyes)
         self.bare_feet = "shoes" not in look
         self.moving = [
             self.waist,
@@ -412,7 +413,8 @@ class Clothes:
 # ---------- on the head: x is where the face looks, the skull is a ball of 0.27 ----------
 
 
-def hair(kind, col, head, worn_too):
+def hair(kind, col, head, worn_too, high=False):
+    """high: it leaves room for the brows of the cartoon face."""
     m = material("hair", col, 0.55)
     hat_on = bool(worn_too & {"cap", "beanie", "helmet", "chef"})
     out = []
@@ -421,10 +423,17 @@ def hair(kind, col, head, worn_too):
             z = 1 - 2 * (i + 0.5) / 90
             a, r = i * 2.39996, math.sqrt(1 - z * z)
             x, y = r * math.cos(a), r * math.sin(a)
-            if x < 0.62 * (z + 0.35) - 0.05 or z > 0.86:
+            if x < 0.62 * (z + (0.12 if high else 0.35)) - 0.05 or z > 0.86:
                 out.append(ball(0.062, m, (0.262 * x, 0.262 * y, 0.262 * z + 0.012)))
     else:
-        out.append(egg(m, (-0.036, 0, 0.034), (0.283, 0.284, 0.283), "hair"))
+        out.append(
+            egg(
+                m,
+                (-0.049, 0, 0.014) if high else (-0.036, 0, 0.034),
+                (0.283, 0.284, 0.283),
+                "hair",
+            )
+        )
     if kind in ("long", "bob"):
         low = -0.2 if kind == "long" else -0.09
         out.append(egg(m, (-0.1, 0, low), (0.19, 0.27, 0.3 if kind == "long" else 0.2)))
@@ -460,17 +469,19 @@ def hair(kind, col, head, worn_too):
         kind in ("short", "ponytail", "bob", "long") and not hat_on
     ):  # a fringe, parted at a side
         for y, wide, turn in ((0.075, 0.15, -0.42), (-0.12, 0.1, 0.62)):
-            lock = egg(m, (0.15, y, 0.215), (0.09, wide, 0.05))
+            lock = egg(
+                m, (0.1, y, 0.25) if high else (0.15, y, 0.215), (0.09, wide, 0.05)
+            )
             lock.rotation_euler = (turn, 0.55, 0)
             out.append(lock)
     for o in out:
         o.parent = head
 
 
-def hat(kind, col, head, haired):
+def hat(kind, col, head, haired, eyes=None):
     if kind in ("cap", "bow", "glasses"):
         top = empty(f"wears_{kind}")
-        worn(kind, col, top)
+        worn(kind, col, top, *([eyes] if eyes else []))
     else:
         top = empty(f"wears_{kind}")
         m, out = material(kind, col, 0.8 if kind in ("beanie", "chef") else 0.35), []
@@ -522,7 +533,12 @@ def hat(kind, col, head, haired):
                 o.rotation_euler.z = side * 0.52
         elif kind == "sunglasses":
             for side in (1, -1):
-                out.append(egg(m, (0.268, side * 0.088, 0.03), (0.016, 0.08, 0.062)))
+                if eyes:  # around the eyes of the cartoon face
+                    lens = egg(m, (0.285, side * 0.1, 0.043), (0.03, 0.108, 0.098))
+                    lens.rotation_euler.z = side * 0.34
+                else:
+                    lens = egg(m, (0.268, side * 0.088, 0.03), (0.016, 0.08, 0.062))
+                out.append(lens)
                 arm = rod(0.01, m)
                 between(
                     arm, V((0.255, side * 0.16, 0.045)), V((0.0, side * 0.278, 0.05))
@@ -548,5 +564,7 @@ def hat(kind, col, head, haired):
         for o in out:
             o.parent = top
     top.parent = head
+    if eyes and kind == "beanie":  # its fold leaves the brows free
+        top.rotation_euler.y -= 0.17
     if haired and kind in ("cap", "beanie", "helmet", "chef", "crown", "bow"):
         top.scale = (1.07, 1.07, 1.07)

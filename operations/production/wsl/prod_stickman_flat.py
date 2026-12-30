@@ -10,7 +10,8 @@ import bpy
 
 INK = (0.012, 0.011, 0.018)
 # eyes, brows and mouths, light, and what is as thin as a line itself: no line around them
-BARE = ("ink", "glow", "glasses", "sunglasses", "mustache", "blush")
+BARE = ("ink", "glow", "glasses", "sunglasses", "mustache", "blush",
+        "glint", "heart", "mouth", "tongue", "tooth")  # fmt: skip
 DRAWN = 12  # drawings a second in 2d
 SAMPLES = 16  # flat colours need few: only the edges are smoothed
 SUN = (-0.42, -0.62, 0.66)  # where the light of the two tones comes from

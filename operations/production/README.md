@@ -1380,6 +1380,12 @@ shots:
 
   `transition` is `none`, `fade`, `black`, `white`, `slide`, `up`, `wipe`, `circle`, `zoom`, `blur` or `pixel`. It takes
   0.36 s and does not change the length of the clip. Cards and changes are put in at the end, so no shot is rendered again.
+- Faces: eyes with whites, pupils and lids, brows, and a mouth with teeth and a tongue. `mood:` is one of `calm`,
+  `happy`, `sad`, `angry`, `worried`, `shocked`, `sleepy`, `excited`, `scared`, `confused`, `annoyed`, `smug`, `shy`, `bored`
+  and `love` (hearts), on a shot, a move, a line or `friend:`. Two who talk look at each other, one alone looks at the camera,
+  who holds a phone or a book and does not talk looks at it; `gaze: camera|up|down|left|right|ahead|me|friend|third` beside a mood says
+  otherwise. `face: dots` on the story brings back the plain face of before. What each mood does is a row of numbers in
+  `wsl/prod_stickman_feel.py`; the shapes are in `wsl/prod_stickman_face.py`.
 - `look: 3d|2.5d|2d`, on the story for all shots or on one shot, is how it is drawn. Moves, places, props, voices and
   sounds are the same in all three, so a finished story needs that one line changed:
   - `3d` (usual): soft light and shadows, a camera with depth.

@@ -6,6 +6,8 @@ spot the character stands on; angles are radians. A new act fades in over FADE s
 
 import math
 
+import prod_stickman_feel as feel
+
 FADE = 0.25
 HIP, STAND = 0.82, [[0.02, 0.09, 0.05], [-0.02, -0.09, 0.05]]
 SPEED = {"walk": 1.38, "run": 2.6}  # metres a second
@@ -45,8 +47,21 @@ MOODS = {  # eye size, brow tilt (+ angry, - sad), brow height, mouth [wide, hig
     "worried": (1.1, -0.35, 0.03, [0.8, 0.2]),
     "shocked": (1.5, -0.3, 0.05, [0.75, 1.5]),
     "sleepy": (0.95, -0.15, 0.0, [0.7, 0.2]),
+    "excited": (1.2, 0.0, 0.04, [1.5, 0.9]),
+    "scared": (1.3, -0.5, 0.04, [1.1, 0.6]),
+    "confused": (1.0, -0.2, 0.03, [0.7, 0.2]),
+    "annoyed": (0.9, 0.25, -0.01, [0.9, 0.2]),
+    "smug": (0.95, 0.15, 0.02, [1.3, 0.25]),
+    "shy": (0.9, -0.3, 0.01, [0.6, 0.2]),
+    "bored": (0.95, 0.0, 0.0, [1.0, 0.16]),
+    "love": (1.2, -0.1, 0.03, [1.3, 0.5]),
 }
-LIDS = {"sleepy": 0.55}  # how far the eyes are shut
+LIDS = {
+    "sleepy": 0.55,
+    "annoyed": 0.35,
+    "smug": 0.3,
+    "bored": 0.45,
+}  # how far the eyes are shut
 
 
 def ease(t):
@@ -332,6 +347,10 @@ def one(act, t):
     k = (
         ease((t - 0.2) / 0.1) if act["move"] == "shock" else 1.0
     )  # the face goes with the jump
+    p["face"] = feel.of(
+        act, k, p["mouth"]
+    )  # the cartoon face; what follows is the one of dots
+    p["shut"] = p["lid"]
     p["eye"] *= mix(1.0, eye, k)
     p["brow"] += brow * k
     p["brow_up"] += brow_up * k
@@ -415,7 +434,10 @@ def pose(acts, t):
     i = max(k for k, a in enumerate(acts) if a["at"] <= t + 1e-9)
     p = blended(acts, i, t)
     p["go"] = travelled(acts, t)
-    p["lid"] = max(p["lid"], blink(t))
+    p["lid"], p["shut"] = max(p["lid"], blink(t)), max(p["shut"], blink(t))
+    p["gaze"], then = acts[i].get("gaze"), acts[i].get("then")
+    if then and t >= then[0]:  # the line that asked for it is over
+        p["gaze"] = then[1]
     a, since = acts[i], t - acts[i]["at"]
     p["hold"] = a["hold"] if in_hand(acts, i, t) else "none"
     p["fx"], p["since"] = a.get("fx", "none"), since
