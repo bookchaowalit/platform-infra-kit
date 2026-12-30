@@ -85,7 +85,7 @@ def step(p, row, t):
     return p
 
 
-def posed(p, row, t, side, spot, sizes, by):
+def posed(p, row, t, side, spot, sizes, by, far=APART):
     """(the body p of who is on side, metres to go along x and y, how sure the hands are) in a touch.
     spot: metres from the middle of the two; sizes: heights of this one and of the other."""
     k, do = near(row, t), row["do"]
@@ -95,7 +95,7 @@ def posed(p, row, t, side, spot, sizes, by):
     more = max(0.0, apart - 0.3)
     p["lean"] += 1.25 * more * k * (sizes[0] > sizes[1])
     near_by = 1 - 1.25 * more
-    go = (-side * APART[do] * sizes[0] / 2 * near_by - spot) * k
+    go = (-side * far[do] * sizes[0] / 2 * near_by - spot) * k
     hands, across = k, 0.0
     if do == "hug":
         across = -0.2 * side * k

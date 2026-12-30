@@ -18,6 +18,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import prod_stickman_animals as animals  # noqa: E402
 import prod_stickman_block as blocks  # noqa: E402
 import prod_stickman_body as bodies  # noqa: E402
+import prod_stickman_chibi as chibi  # noqa: E402
 import prod_stickman_city as city  # noqa: E402
 import prod_stickman_clothes as clothes  # noqa: E402
 import prod_stickman_chart as charts  # noqa: E402
@@ -72,13 +73,15 @@ def ik(a, t, l1, l2, bend):
 
 
 class Stickman:
-    style = "round"  # or line (thin and black, a white head), or block (made of boxes)
-    cartoon = False  # eyes with pupils and lids, a mouth with teeth; else dots
+    style = "round"  # or line (thin and black, a white head), block (made of boxes), chibi (a big head)
+    inked = False  # it is drawn, not lit
+    cartoon = None  # cartoon: eyes with pupils and lids, a mouth with teeth; simple: small dark eyes; else dots
 
     def __init__(self, look, acts, picture=None, lit=True):
         before = set(bpy.data.objects)
-        self.size = bodies.size_of(look)
         line, block = self.style == "line", self.style == "block"
+        self.big = self.style == "chibi"  # its head
+        self.size = chibi.SIZES[look.get("body", "adult")] if self.big else bodies.size_of(look)  # fmt: skip
         skin = material("skin", (1, 1, 1) if line else linear(look["skin"]), 0.45)
         ink = material("ink", (0.01, 0.01, 0.012), 0.3)
         limb = material("limb", (0.01, 0.01, 0.012), 0.3) if line else skin
@@ -112,7 +115,9 @@ class Stickman:
             ring.parent = self.head
             ring.visible_shadow = ring.visible_diffuse = ring.visible_glossy = False  # fmt: skip
         self.drawn, self.gaze, dots = None, (0, 0), []
-        if self.cartoon:
+        if self.cartoon == "simple":
+            self.drawn = chibi.Face(self.head, skin, linear(look["skin"]) if not line else (1, 1, 1), look.get("clothes") or {})  # fmt: skip
+        elif self.cartoon:
             on = {x["kind"] for x in (look.get("clothes") or {}).get("wear", [])}
             self.drawn = faces.Face(
                 self.head,
@@ -127,7 +132,7 @@ class Stickman:
             dots = [*self.eyes, *self.brows, self.mouth]
         for o in (self.skull, *dots):
             o.parent = self.head
-        over = [faces.GLASSES] if self.cartoon else []
+        over = {"cartoon": [faces.GLASSES], "simple": [chibi.GLASSES]}.get(self.cartoon, [])  # fmt: skip
         if not block:
             stage.worn(look.get("wear"), linear(scarf), self.head, *over)
         bpy.ops.mesh.primitive_torus_add(major_radius=0.1, minor_radius=0.05)
@@ -144,7 +149,12 @@ class Stickman:
                 o.hide_render = True
             self.scarf.scale = (1.25, 2.1, 1.3)
         self.clothes = (
-            clothes.Clothes(look["clothes"], self.head, *over)
+            clothes.Clothes(
+                self.put_on(look["clothes"]),
+                self.head,
+                *(over or [None]),
+                chibi.shine if self.big and self.inked else None,
+            )
             if look.get("clothes") and not block
             else None
         )
@@ -175,6 +185,12 @@ class Stickman:
                 if o.parent is None:
                     o.parent = self.root
             self.moving.append(self.root)
+
+    def put_on(self, worn):
+        """Without what the simple face draws by itself."""
+        if self.cartoon != "simple":
+            return worn
+        return {**worn, "wear": [x for x in worn.get("wear", []) if x["kind"] != "tired"]}  # fmt: skip
 
     def face(self):
         """Where the head is in the world."""
@@ -249,6 +265,8 @@ class Stickman:
                 )  # its hands are thicker than the keys are low
                 goal = [goal[0], side * moves.mix(side * goal[1], max(side * goal[1], 0.235), near), goal[2] + over]  # fmt: skip
             goal = world(goal)
+            if self.big:
+                goal, longer = chibi.reached(goal, n, spine, s * side, self.size)
             if held[i]:
                 goal = goal.lerp(held[i], grip[1])
             # under a hand in front, behind the body for one that swings back
@@ -264,7 +282,8 @@ class Stickman:
             if near < CLOSE:  # a hand goes around the shoulder, not through it
                 goal = goal + s * side * CLOSE * (1 - (near / CLOSE) ** 2)
             pole = self.eased(i, pole, goal - shoulder, since)
-            elbow, hand = ik(shoulder, goal, 0.31, 0.31, pole)
+            arm = chibi.ARM + longer if self.big else 0.31
+            elbow, hand = ik(shoulder, goal, arm, arm, pole)
             between(self.rods[f"upper_arm_{lr}"], shoulder, elbow)
             between(self.rods[f"forearm_{lr}"], elbow, hand)
             bones[f"upper_arm_{lr}"], bones[f"forearm_{lr}"] = (
@@ -384,7 +403,7 @@ class Actor:
         self.ride = ride  # (what it is in or on, who of the two this is)
         self.acts, self.lips = part["do"], part.get("lips")
         self.man = Stickman(look, self.acts, picture)
-        self.fx = stage.Fx({a.get("fx", "none") for a in self.acts}, self.man.head, self.man.face)  # fmt: skip
+        self.fx = stage.Fx({a.get("fx", "none") for a in self.acts}, self.man.head, self.man.face, self.man.size[2] if self.man.big else 1.0)  # fmt: skip
         self.body, self.blown = look.get("body", "adult"), False
         self.at, self.ahead, self.opened, self.flip = at, ahead, opened, flip
         self.walks = any(a["move"] in moves.SPEED for a in self.acts)
@@ -425,6 +444,8 @@ class Actor:
         wide, high, _head = self.man.size
         ahead = math.sin(self.p["lean"]) * 0.8 * wide
         up = (self.p["hip"] + 0.8 * math.cos(self.p["lean"])) * high
+        if self.man.big:
+            up = self.p["hip"] * high + (0.58 * high + 0.24 * _head) * math.cos(self.p["lean"])  # fmt: skip
         return V(
             (
                 self.x + ahead * math.cos(self.yaw),
@@ -513,7 +534,7 @@ def touch(who, row, t):
     for i, (one, side) in enumerate(zip(pair, (1, -1))):
         k = bodies.near(row, t)
         both = (sizes[i], sizes[1 - i])
-        one.p, go, hands = bodies.posed(one.p, row, t, side, one.x - middle[0], both, one is who[row["by"]])  # fmt: skip
+        one.p, go, hands = bodies.posed(one.p, row, t, side, one.x - middle[0], both, one is who[row["by"]], chibi.APART if one.man.big else bodies.APART)  # fmt: skip
         one.x += go[0]
         one.y += (middle[1] - one.y) * k + go[1]
         to = -0.15 if side > 0 else math.pi + 0.15
@@ -623,14 +644,10 @@ def cast(job):
         return {"me": Actor(job["character"], me, picture, (-0.4, 0), 0.0, 0.0),
                 "friend": Actor(job["friend"], friend, picture, (0.4, 0.4), 0.0, 0.0)}  # fmt: skip
     # a bed, a desk or who falls needs room between them
-    far = (
-        0.5
-        + sum(
-            max(ROOM.get(a[k], 0) for a in x["do"] for k in ("move", "hold"))
-            for x in (me, friend)
-        )
-        / 2
-    )
+    far = (0.62 if Stickman.style == "chibi" else 0.5) + sum(
+        max(ROOM.get(a[k], 0) for a in x["do"] for k in ("move", "hold"))
+        for x in (me, friend)
+    ) / 2
     return {"me": Actor(job["character"], me, picture, (-far, 0), 0.0, -0.75),
             "friend": Actor(job["friend"], friend, picture, (far, 0), math.pi, 0.75, -1)}  # fmt: skip
 
@@ -865,7 +882,8 @@ def main(job):
         shot = {**shot, "at": charts.room(tall)[0]}
     drawn, built = job.get("look"), set(bpy.data.objects)
     Actor.aside = 0.4 if drawn == "2d" else 0.0
-    Stickman.cartoon = bool(job.get("face"))
+    Stickman.cartoon = job.get("face") and ("simple" if isinstance(job["face"], list) else "cartoon")  # fmt: skip
+    Stickman.inked = bool(drawn)
     Stickman.style = (job.get("style") or ["round"])[0]
     who = cast(job)
     cam = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
@@ -891,6 +909,7 @@ def main(job):
     if sort:
         bad_weather(sort, place, shot, who, ride, middle, frames, fps)
     built |= set(bpy.data.objects) - dry  # rain has no lines
+    tags = {k: stage.Tag(file) for k, file in job.get("tag_pictures", {}).items() if k in who}  # fmt: skip
     lines = []
     herd = Pets(shot["pets"], who, moves.travelled(shot["do"], frames / fps), frames / fps) if shot.get("pets") else None  # fmt: skip
     cuts = shot.get("cuts") or [[0, "me"]]
@@ -970,6 +989,14 @@ def main(job):
         else:
             since = 0 if drawn == "2d" else t - cut[0]  # a drawing does not come nearer
             at, to, lens, stop = view(kind, cx, cy, hip, since, tall, half)
+            if who["me"].man.big and kind == "close":  # the head is higher and wider
+                at, to, lens = (*at[:2], at[2] + 0.2), (*to[:2], to[2] + 0.17), lens * 0.8  # fmt: skip
+            elif (
+                who["me"].man.big and kind in ("front", "two") and not shot.get("half")
+            ):
+                lens *= 0.94 if "third" in who else 1.14
+            if shot.get("half"):  # half as wide a picture
+                lens *= 0.83 if who["me"].man.big else 0.95
             if ends and kind == "wide":  # an animal far away is seen too
                 lens *= min(1, (1.7 if tall else 4.0) / (half + 0.15))
         if not high and cut[1] == "friend" and who["friend"].flip < 0:
@@ -981,9 +1008,13 @@ def main(job):
             k = moves.ease((t - shot["zoom"]) / 0.16)
             face = who[shot.get("zoom_on", "me")].man.face()
             to = moves.mix(list(to), list(face), 0.85 * k)
-            lens *= 1 + (0.35 if kind == "close" else 0.8) * k
+            lens *= 1 + (0.35 if kind == "close" else 0.8) * k * (0.6 if who["me"].man.big else 1)  # fmt: skip
         if shot.get("lift") and kind not in ("above", "crowd"):
             up = 0.35 if kind == "close" else 0.5
+            if who["me"].man.big:
+                up *= 0.8
+            if shot["lift"] == 2:  # a headline and a number
+                up *= 1.5
             at, to = ((*x[:2], x[2] + up) for x in (at, to))
         if drawn == "2d" and not (high or aslant):
             at = flat.straight(at, to)
@@ -995,6 +1026,10 @@ def main(job):
             one.man.key(i + 1)
             one.fx.put(one.p, t, cam)
             one.fx.key(i + 1)
+        for name, tag in tags.items():
+            one, across = who[name], math.dist(at, to) * 36 / lens
+            tag.put(one.man.face(), one.man.size[2], cam, across, 0.95 if len(who) > 1 else 1.4)  # fmt: skip
+            tag.key(i + 1)
         cam.data.lens, cam.data.dof.aperture_fstop = lens, stop
         aim(key, (cx + 1.5, cy - 2.7, 2.9), (cx, cy, 1.1))
         aim(rim, (cx - 2.0, cy + 1.8, 2.8), (cx, cy, 1.2))
@@ -1010,6 +1045,8 @@ def main(job):
             set(bpy.data.objects) - built,
             lines,
             sc,
+            who["me"].man.big,
+            bool(job.get("soft")),
         )
         if sort == "storm":
             flat.lightning(weather.flashes(frames / fps), sc, fps)

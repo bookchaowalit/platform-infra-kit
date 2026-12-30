@@ -135,6 +135,15 @@ class Block:
         elif kind == "apron":
             self.on(cube((x + 0.004, 0, 0.2), (0.014, 0.26, 0.42), m, 0.004))
             self.on(cube((0, 0, 0.12), (DEEP + 0.012, WIDE + 0.012, 0.03), m, 0.003))
+        elif kind == "badge":
+            self.on(cube((x + 0.004, 0.09, 0.38), (0.014, 0.08, 0.06), material("card", (0.93, 0.94, 0.96), 0.6), 0.003),
+                    cube((x + 0.007, 0.09, 0.4), (0.014, 0.08, 0.02), m, 0.003))  # fmt: skip
+        elif kind == "stethoscope":
+            for s in (1, -1):
+                self.on(cube((x + 0.004, s * 0.07, 0.43), (0.014, 0.018, 0.22), m, 0.003))  # fmt: skip
+            self.on(cube((x + 0.004, 0, 0.325), (0.014, 0.158, 0.018), m, 0.003),
+                    cube((x + 0.004, 0, 0.27), (0.014, 0.018, 0.1), m, 0.003),
+                    cube((x + 0.008, 0, 0.215), (0.02, 0.05, 0.05), material("chest_piece", (0.72, 0.75, 0.8), 0.3), 0.004))  # fmt: skip
         else:  # a backpack
             dark = material("straps", clothes.darker(col, 0.55), 0.7)
             self.on(cube((-0.18, 0, 0.27), (0.17, 0.29, 0.4), m, 0.02), cube((-0.275, 0, 0.19), (0.04, 0.2, 0.17), dark, 0.01))  # fmt: skip

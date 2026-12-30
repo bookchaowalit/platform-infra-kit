@@ -17,7 +17,7 @@ HIP, STAND = (
 )  # the knees almost straight
 SPEED = {"walk": 1.38, "run": 2.6}  # metres a second
 HOLDS = ("none", "phone", "money", "cup", "burger", "bag", "box", "sign",
-         "book", "key", "flower", "umbrella", "cane", "gift", "balloon", "microphone", "trophy")  # fmt: skip
+         "book", "key", "flower", "umbrella", "cane", "gift", "balloon", "microphone", "trophy", "clipboard")  # fmt: skip
 BOTH = {
     "box": 0.2,
     "sign": 0.2,

@@ -842,6 +842,43 @@ def carried(kind, right, left, f, tip, yaw):
 # ---------- over the head ----------
 
 
+class Tag:
+    """The name of a character on a plate over the head: as large in the picture near and far."""
+
+    def __init__(self, file):
+        image = bpy.data.images.load(file)
+        image.pack()
+        self.wide = image.size[0] / image.size[1]
+        me = bpy.data.meshes.new("tag")
+        a = self.wide / 2
+        me.from_pydata([(-a, 0, 0), (a, 0, 0), (a, 1, 0), (-a, 1, 0)], [], [(0, 1, 2, 3)])  # fmt: skip
+        uv = me.uv_layers.new()
+        for k, at in enumerate(((0, 0), (1, 0), (1, 1), (0, 1))):
+            uv.data[k].uv = at
+        m = material("tag", (0, 0, 0), 1.0)
+        shader, links = m.node_tree.nodes["Principled BSDF"], m.node_tree.links
+        picture = m.node_tree.nodes.new("ShaderNodeTexImage")
+        picture.image = image
+        links.new(picture.outputs["Alpha"], shader.inputs["Alpha"])
+        links.new(picture.outputs["Color"], shader.inputs["Emission Color"])
+        shader.inputs["Emission Strength"].default_value = 1.0
+        me.materials.append(m)
+        self.o = put(me, name="tag")
+        self.o.rotation_mode = "QUATERNION"
+        self.o.visible_shadow = self.o.visible_diffuse = self.o.visible_glossy = False
+
+    def put(self, head, big, camera, seen, room):
+        """seen: how much of the world is in the picture, metres; room: the widest it may be."""
+        size = min(0.052 * seen, room / self.wide)
+        self.o.location = head + UP * (0.27 * big + 0.09 + 0.02 * seen)
+        self.o.scale = (size,) * 3
+        self.o.rotation_quaternion = camera.rotation_euler.to_quaternion()
+
+    def key(self, frame):
+        for k in ("location", "rotation_quaternion", "scale"):
+            self.o.keyframe_insert(k, frame=frame)
+
+
 def letter(text, col, size):
     c = bpy.data.curves.new(f"fx_{text}", "FONT")
     c.body, c.size, c.extrude, c.bevel_depth = text, size, 0.03, 0.012
@@ -857,7 +894,8 @@ def letter(text, col, size):
 class Fx:
     """! ? z over the head, turned to the camera, and drops of sweat or tears on it."""
 
-    def __init__(self, kinds, head, face=None):
+    def __init__(self, kinds, head, face=None, big=1.0):
+        self.big = big  # how big the head is
         self.head, self.face = head, face or (lambda: head.location)
         red, violet, blue = (0.85, 0.02, 0.01), (0.12, 0.08, 0.6), (0.12, 0.35, 0.95)
         self.letters = {}
@@ -883,13 +921,13 @@ class Fx:
                 o.hide_render = now != kind
                 if kind == "zzz":
                     c = (t / 2.4 + i / 3) % 1.0
-                    o.location = head + side * (0.2 + 0.3 * c) + UP * (0.28 + 0.5 * c) + look * 0.2  # fmt: skip
+                    o.location = head + side * (0.2 * self.big + 0.3 * c) + UP * (0.28 * self.big + 0.5 * c) + look * 0.2  # fmt: skip
                     size = (0.35 + 0.75 * c) * min(1.0, 5 * c, 5 * (1 - c))
                 else:
                     pop = moves.back(since / 0.22) * (
                         1 - moves.ease((since - 1.4) / 0.2)
                     )
-                    o.location = head + side * 0.38 + UP * (0.2 + 0.02 * math.sin(t * 9)) + look * 0.1  # fmt: skip
+                    o.location = head + side * 0.38 * self.big + UP * (0.2 * self.big + 0.02 * math.sin(t * 9)) + look * 0.1  # fmt: skip
                     size = pop
                 o.scale = (max(size, 0.001),) * 3
                 o.rotation_quaternion = look.to_track_quat("Z", "Y")

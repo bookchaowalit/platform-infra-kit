@@ -10,6 +10,7 @@ import pathlib
 import subprocess
 
 import prod_stickman_talk as talk
+import prod_stickman_words as words
 
 # silence before and after goes, then hum and hiss; every voice comes out equally loud
 QUIET = "silenceremove=start_periods=1:start_threshold=-42dB:start_silence=0.06"
@@ -20,10 +21,10 @@ def words_of(row):
     """What is read in a shot or a line: its text, or the captions of the shot."""
     said = row.get("text", row.get("say"))
     if isinstance(said, str):
-        return " ".join(said.split())
+        return " ".join(words.plain(said).split())
     if isinstance(said, list):
         parts = [x.get("text") if isinstance(x, dict) else x for x in said]
-        return " ".join(" ".join(str(x).split()) for x in parts if x)
+        return " ".join(" ".join(words.plain(str(x)).split()) for x in parts if x)
     return " ".join(str(row.get(k) or "") for k in ("title", "sub")).strip()
 
 
