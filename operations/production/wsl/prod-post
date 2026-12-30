@@ -1571,16 +1571,18 @@ def add_utm(link, params):
     return base + "?" + "&".join(x for x in [query, *add] if x) + hashed + fragment
 
 
-def link_in(word):
+def link_in(word, before=""):
     """The address in a word that begins with one, "" when it is not sure where the address ends:
-    then it is left as written, since a visit that is not counted is better than a broken link."""
+    then it is left as written, since a visit that is not counted is better than a broken link.
+    before: the character in front of it; "(" or "[" makes sure that its closing one ends the address."""
     core = word
     while core and (
         core[-1] in ".,;:!?\"'”’»"
         or (core[-1] in ")]" and core.count(core[-1]) > core.count("(" if core[-1] == ")" else "["))
     ):
         core = core[:-1]
-    if core != word and "?" in core:
+    closed = before and word[len(core) :][:1] == {"(": ")", "[": "]"}.get(before)
+    if core != word and "?" in core and not closed:
         return ""  # coupon=VIP! may be the value itself
     for i, c in enumerate(core):
         if URL_SAFE.fullmatch(c):
@@ -1601,7 +1603,7 @@ def tag_links(text, platform, campaign, content, domains):
         params.append(("utm_content", content))
     out, pos, changed = [], 0, 0
     for m in URL_RE.finditer(text):
-        core = link_in(m.group(0))
+        core = link_in(m.group(0), text[max(m.start() - 1, 0) : m.start()])
         end = m.start() + len(core)
         try:
             host = (urllib.parse.urlsplit(core).hostname or "").rstrip(".")

@@ -385,6 +385,10 @@ def tool_plan(a):
         f = os.path.join(PLANS, name)
         if time.time() - os.path.getmtime(f) > PLAN_TTL:
             os.remove(f)
+    # The send plans again: past midnight at a month's end its own name would be another one.
+    shown = re.search(r"^utm \(links of our sites\): .*\butm_campaign=([a-z0-9_-]+)", out, re.MULTILINE)
+    if shown and not a.get("campaign") and not a.get("no_utm"):
+        argv += ["--campaign", shown[1]]
     pid = secrets.token_hex(8)
     plan = {"made": time.time(), "argv": argv, "caption": caption,
             "digest": hashlib.sha256(out.encode()).hexdigest()}

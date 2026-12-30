@@ -481,6 +481,18 @@ class UtmRulesTest(unittest.TestCase):
             with self.subTest(text=before):
                 self.assertEqual(self.tag(before)[0], after.format(q=q))
 
+    def test_a_bracket_that_closes_the_one_before_ends_a_link_with_a_query(self):
+        base = "https://bookchaowalit.com/shop?ref=launch"
+        self.assertEqual(
+            self.tag(f"Shop ({base})."),
+            (
+                f"Shop ({base}&utm_source=instagram&utm_medium=social&utm_campaign=launch_social_202612).",
+                1,
+            ),
+        )
+        for text in (f"Shop {base})", f"Shop ({base}!)"):  # not sure where it ends
+            self.assertEqual(self.tag(text), (text, 0))
+
     def test_a_link_with_thai_running_on_from_it_is_left_alone(self):
         text = "https://bookchaowalit.com/aนะครับ"  # where the link ends is not known
         self.assertEqual(self.tag(text), (text, 0))
