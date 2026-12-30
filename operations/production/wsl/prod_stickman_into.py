@@ -11,7 +11,7 @@ import re
 import prod_stickman_talk as talk
 import prod_stickman_words as writing
 
-SHOWN = ("say", "text", "title", "sub", "before", "after", "unit", "headline", "sign", "tag", "label", "button", "intro", "outro")  # fmt: skip
+SHOWN = ("say", "text", "title", "sub", "before", "after", "unit", "headline", "sign", "tag", "label", "button", "intro", "outro", "channel")  # fmt: skip
 SPOKEN = ("th", "en", "ja")  # the languages whose words the mouths can follow
 EMPTY = ("", "none")
 
@@ -23,7 +23,8 @@ def is_code(v):
 def walk(v, do, key=None):
     """The same tables with do(key, words) in place of every text."""
     if isinstance(v, dict):
-        return {k: walk(x, do, k) for k, x in v.items()}
+        shown = key in ("intro", "outro", "channel")  # the name on a card is read too
+        return {k: walk(x, do, "title" if shown and k == "name" else k) for k, x in v.items()}  # fmt: skip
     if isinstance(v, list):
         return [walk(x, do, key) for x in v]
     return do(key, v) if isinstance(v, str) else v
@@ -67,7 +68,7 @@ def translated(data, table, lang, spoken):
         out["language"] = lang
     elif spoken:
         for s in shots:  # nobody here hears its words
-            if isinstance(s, dict) and "split" not in s:
+            if isinstance(s, dict) and "split" not in s and voices(s):
                 s.setdefault("lips", "loud")
     for s, old in zip(shots, data["shots"].values() if shots else ()):
         rows = s.get("talk") if isinstance(s, dict) else None

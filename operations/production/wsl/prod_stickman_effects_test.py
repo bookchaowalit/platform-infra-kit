@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from itertools import pairwise
 from typing import ClassVar
 
 import prod_stickman as sm
@@ -134,6 +135,11 @@ class Moves(unittest.TestCase):
         still = story("do: [{move: stand}, {at: 1, move: talk}]")["shots"]["s1"]["do"]
         self.assertAlmostEqual(moves.pose(still, 0.95)["hip"], plain, 2)
 
+    def test_changes_close_together_do_not_snap(self):
+        acts = story("do: [{move: stand}, {move: wave, at: 1}, {move: point, at: 1.49}]")["shots"]["s1"]["do"]  # fmt: skip
+        hips = [moves.pose(acts, i / 120)["hip"] for i in range(360)]
+        self.assertLess(max(abs(a - b) for a, b in pairwise(hips)), 0.012)
+
 
 class Hands(unittest.TestCase):
     def test_numbers_and_names(self):
@@ -150,6 +156,8 @@ class Hands(unittest.TestCase):
     def test_the_story_gives_hands_that_fit(self):
         self.assertEqual(story("do: point", "fingers: true")["shots"]["s1"]["do"][0]["hand"], "point")  # fmt: skip
         self.assertNotIn("hand", story("do: point")["shots"]["s1"]["do"][0])
+        block = story("do: point", "fingers: true\nstyle: block")
+        self.assertNotIn("hand", block["shots"]["s1"]["do"][0])
 
     def test_a_line_has_a_hand(self):
         rows = talk.acts([{"who": "me", "at": 0.3, "end": 1.0, "hand": "peace"}], "me")
@@ -188,14 +196,16 @@ class Into(unittest.TestCase):
             )
 
     def test_what_is_read_is_asked_for_once(self):
-        self.assertEqual(other.words(self.DATA), ["หนึ่ง", "สอง", "บาท"])
+        self.assertEqual(other.words(self.DATA), ["ช่อง", "หนึ่ง", "สอง", "บาท"])
         got, left, sheet, _voices = self.ready({"words.en.yaml": '"สอง": "two"\n'})
         self.assertIsNone(got)
-        self.assertEqual(left, ["หนึ่ง", "บาท"])
+        self.assertEqual(left, ["ช่อง", "หนึ่ง", "บาท"])
         self.assertIn('"สอง": "two"', sheet)
 
     def test_words_and_voices(self):
-        table = {"words.en.yaml": '"หนึ่ง": one\n"สอง": two\n"บาท": baht\n'}
+        table = {
+            "words.en.yaml": '"หนึ่ง": one\n"สอง": two\n"บาท": baht\n"ช่อง": Channel\n'
+        }
         got, _left, _sheet, spoken = self.ready(table)
         self.assertEqual((spoken, got["shots"]["b"]["talk"][0]["voice"]), (False, "a1.wav"))  # fmt: skip
         self.assertEqual(got["shots"]["a"]["say"], ["one", {"text": "two"}])
@@ -216,8 +226,10 @@ class Into(unittest.TestCase):
         self.assertTrue(got["intro"].startswith("Machen"))
 
     def test_a_language_whose_words_nobody_hears(self):
-        got = other.translated({"shots": {"a": {"voice": "a.wav"}, "b": {"voice": "a.wav", "lips": "off"}}}, {}, "fr", True)  # fmt: skip
-        self.assertEqual([x["lips"] for x in got["shots"].values()], ["loud", "off"])
+        got = other.translated({"shots": {"a": {"voice": "a.wav"}, "b": {"voice": "a.wav", "lips": "off"}, "c": {"seconds": 1}}}, {}, "fr", True)  # fmt: skip
+        self.assertEqual(
+            [x.get("lips") for x in got["shots"].values()], ["loud", "off", None]
+        )
         self.assertNotIn("lips", got)
 
     def test_a_language_is_no_path(self):

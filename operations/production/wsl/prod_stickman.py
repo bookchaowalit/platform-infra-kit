@@ -1486,8 +1486,8 @@ def read_story(text, src):
     for n, s in out["shots"].items():
         for one in s.get("split") or [s]:
             one["blur"] = shots[n].get("blur", data.get("blur", False))
-            if data.get(
-                "fingers"
+            if (
+                data.get("fingers") and style != "block"
             ):  # as each move asks for, where the story does not say it
                 for a in [*one["do"], *(one["friend"] or []), *(one["third"] or [])]:
                     if (shape := poses.OF_MOVE.get(a["move"])) and "hand" not in a:
@@ -2439,9 +2439,10 @@ def stickman(src, out):
     data, series = library.expand(data)
     if series:  # with the job, so that it can be made again when the series has changed
         (out / "series.yaml").write_text(series["text"], encoding="utf-8")
-    into, read = os.environ.get("INTO", "").strip(), True
+    into, read, speech = os.environ.get("INTO", "").strip(), True, ""
     if into:
-        data, left, sheet, read = other.ready(data, src, into, ps.load_yaml, fail)
+        data, left, sheet, spoken = other.ready(data, src, into, ps.load_yaml, fail)
+        read, speech = spoken and into in other.SPOKEN, into if spoken else ""
         if left:
             (out / f"words.{into}.yaml").write_text(sheet, encoding="utf-8")
             print(f"{len(left)} texts to translate: fill in words.{into}.yaml, push it and run the same again")  # fmt: skip
@@ -2462,10 +2463,23 @@ def stickman(src, out):
             except ValueError as e:
                 if not colors:  # nothing is heard in those: as it was recorded will do
                     fail(str(e))
-        tell(data, series, text, src, out, project, looking, draft, colors, into, read)
+        tell(
+            data,
+            series,
+            text,
+            src,
+            out,
+            project,
+            looking,
+            draft,
+            colors,
+            into,
+            read,
+            speech,
+        )
 
 
-def tell(data, series, text, src, out, project, looking, draft, colors=False, into="", read=True):  # fmt: skip
+def tell(data, series, text, src, out, project, looking, draft, colors=False, into="", read=True, speech=""):  # fmt: skip
     from prod_ai import env_lufs
 
     spec = read_story(data, src)
@@ -2521,7 +2535,7 @@ def tell(data, series, text, src, out, project, looking, draft, colors=False, in
         def sound(spec, src, out):
             return sound_graph(spec, music_file(spec, out), None, make_effects(spec, src, out), 0, True)  # fmt: skip
 
-        masters.make(spec, data, src, out, name, {
+        masters.make(spec, data, src, out, name, lufs, speech or spec["language"], {
             "finish": finish, "sound": sound, "starts": starts, "frames_of": frames_of, "plain": writing.plain})  # fmt: skip
     job.finish(f"{len(spec['shots'])} shots, {starts(spec)[1]:.1f} s", t0, [
         "To change it: edit stickman.yaml, push it and run prod ai stickman again; only the shots",

@@ -501,7 +501,6 @@ def springy(p, acts, t):
         p["hip"] -= 0.04 * dip
         p["lean"] += 0.05 * dip
         p["stretch"] += 0.05 * tall - 0.07 * dip
-        break
     return p
 
 

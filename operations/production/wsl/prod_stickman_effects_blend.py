@@ -7,7 +7,7 @@ from itertools import pairwise
 import bmesh
 import bpy
 import prod_stickman_effects as effects
-from prod_stickman_stage import cone, cube, lamp, linear, material, put
+from prod_stickman_stage import cone, cube, held, lamp, linear, material, put
 
 GLOWS = ("fire", "explosion", "sparks", "magic", "fireworks")
 WATER = ("splash", "fountain")
@@ -140,7 +140,7 @@ class Effect:
         x, y = at + row["x"], 0.6 + row["back"]
         self.spot = (x, y, 0.0 if row["kind"] == "break" else row["up"])
         looks, meshes = tints(row, n), {}
-        self.parts, self.whole = [], None
+        self.parts, self.whole, self.before = [], None, {}
         for p in effects.pieces(row):
             m = looks[p["tint"] if p["tint"] == "smoke" else p["tint"] % (len(looks) - ("smoke" in looks))]  # fmt: skip
             if p["shape"] == "shard":
@@ -193,6 +193,7 @@ class Effect:
                 o.scale = (GONE,) * 3
                 o.keyframe_insert("scale", frame=frame - 1)
                 o.keyframe_insert("location", frame=frame - 1)
+                self.before.setdefault(o.name, set()).add(frame - 1)
             o.scale = [max(GONE, w * size) for w in wide]
             o.rotation_euler = turn
             for k in ("location", "scale", "rotation_euler"):
@@ -218,6 +219,8 @@ def build(rows, at, frames, fps, lit):
     for e in out:
         for k, i in enumerate(frames):
             e.key(i, fps, not k)
+        for name, before in e.before.items():  # it is there at once
+            held(bpy.data.objects[name], before)
         for o in [e.whole, *(p[0] for p in e.parts)] if e.whole else []:
             o.scale = (
                 1,

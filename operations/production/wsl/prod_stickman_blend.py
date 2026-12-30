@@ -1116,6 +1116,7 @@ def main(job):
         cam.data.dof.keyframe_insert("aperture_fstop", frame=i + 1)
     if job.get("blur"):  # what moves fast is smeared, as in a film; a cut is not
         sc.render.use_motion_blur, sc.render.motion_blur_shutter = True, 0.35
+        sc.render.motion_blur_position = "START"  # nothing of the picture before a cut
         jumps = [
             math.ceil(at * fps - 1e-6) for at, _who in cuts if at
         ]  # the last picture before it

@@ -104,23 +104,27 @@ def press_text(spec, data, total, name):
     return "".join(f"{k}: {v}\n" for k, v in rows if v) + "\nเติมเองก่อนส่ง\n" + "".join(f"{k}:\n" for k in ask)  # fmt: skip
 
 
-def make(spec, data, src, out, name, tools):
-    """tools: finish, sound_graph, make_effects, starts, frames_of and plain of prod_stickman.py."""
+def make(spec, data, src, out, name, lufs, speech, tools):
+    """speech: the language of the voices. tools: finish, sound_graph, make_effects, starts, frames_of and plain of prod_stickman.py."""
     begin, total = tools["starts"](spec)
     master, press = out / "master", out / "press"
     (master / "sound").mkdir(parents=True, exist_ok=True)
     press.mkdir(exist_ok=True)
-    tools["finish"](spec, src, out, master / f"{name}_master.mov", kind="master")
-    tools["finish"](spec, src, out, master / f"{name}_textless.mov", kind="textless")
+    tools["finish"](spec, src, out, master / f"{name}_master.mov", lufs, kind="master")
+    tools["finish"](
+        spec, src, out, master / f"{name}_textless.mov", lufs, kind="textless"
+    )
     print("the ProRes files are made", flush=True)
     stems(tools["sound"](spec, src, out), src, master / "sound", total)
     surround(master / "sound", total)
     print("the parts of the sound and 5.1 are made", flush=True)
     (master / f"{name}.srt").write_text(srt(spec, begin, tools["plain"]), "utf-8")
     for n, s in spec["shots"].items():
-        at = begin[n] + tools["frames_of"](s, spec["fps"]) / spec["fps"] * 0.6
+        at = begin[n] + (tools["frames_of"](s, spec["fps"]) - 1) * 0.6 / spec["fps"]
         run("-ss", f"{at:.3f}", "-i", master / f"{name}_textless.mov", "-frames:v", 1, "-q:v", 2, press / f"{n}.jpg")  # fmt: skip
-    (press / "press.txt").write_text(press_text(spec, data, total, name), "utf-8")
+    (press / "press.txt").write_text(
+        press_text({**spec, "language": speech}, data, total, name), "utf-8"
+    )
     pack = out / f"{name}_press.zip"
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         new = out / tmp / "press.zip"
