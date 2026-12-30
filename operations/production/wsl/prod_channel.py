@@ -49,7 +49,7 @@ def read(text):
     for k in ("name", "about", "short", "tagline", "series", "picture"):
         if v.get(k) is not None and not isinstance(v[k], str):
             fail(f"channel.yaml: {k}: words, not {v[k]!r}")
-        out[k] = (v.get(k) or "").strip()
+        out[k] = v.get(k) or ""
         if k != "picture":  # the name of a file is as it is
             out[k] = " ".join(out[k].split())
     if bool(out["series"]) == bool(out["picture"]):

@@ -38,14 +38,14 @@ class Bright(unittest.TestCase):
     @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg is not here")
     def test_a_change_through_white_is_no_brighter_than_white(self):
         graph = cards.joined([(0, "none"), (1, "white")], 24, "yuv420p10le")
-        gray = ["-f", "lavfi", "-i", "color=gray:s=32x32:r=24:d=1"]
-        r = subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", *gray, *gray, "-filter_complex", graph, "-map", "[clip]", "-f", "rawvideo", "-"],
+        gray = ["-f", "lavfi", "-i", "color=gray:s=64x64:r=24:d=1"]
+        r = subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", *gray, *gray, "-filter_complex_threads", "4", "-filter_complex", graph, "-map", "[clip]", "-f", "rawvideo", "-"],
                            capture_output=True, check=True)  # fmt: skip
-        y = np.frombuffer(r.stdout, np.uint16).reshape(-1, 32 * 48)[:, :1024].mean(1)
+        y = np.frombuffer(r.stdout, np.uint16).reshape(-1, 64 * 96)[:, :4096]
         self.assertEqual(len(y), 48)
         self.assertLess(y.max(), 580)
-        self.assertGreater(y.max(), y[0] + 20)
-        self.assertAlmostEqual(y[-1], y[0], delta=2)
+        self.assertGreater(y.mean(1).max(), y[0].mean() + 20)
+        self.assertAlmostEqual(y[-1].mean(), y[0].mean(), delta=2)
 
     def test_the_curve_is_that_of_the_standard(self):
         self.assertAlmostEqual(cinema.pq(10000), 1, 6)
@@ -72,6 +72,7 @@ class Drawn(unittest.TestCase):
             b.mkdir()
             (a / "x.png").write_bytes(b"")
             (b / "wave_9.jpg").write_bytes(b"mine")
+            (b / "wave_099.png").write_bytes(b"mine")
             made = [(n, a / "x.png", Image.new("RGBA", (64, 64), (n, 0, 0, 255))) for n in (1, 3)]  # fmt: skip
             with mock.patch.object(byhand, "read", return_value=(made, [])), mock.patch("subprocess.run"), mock.patch.dict("os.environ", {"NAME": "wave"}):  # fmt: skip
                 byhand.drawn(a, b)
@@ -79,7 +80,11 @@ class Drawn(unittest.TestCase):
                     byhand.drawn(a, a)
             red = [Image.open(b / f"wave_{i:03d}.png").getpixel((0, 0))[0] for i in (1, 2, 3)]  # fmt: skip
             self.assertEqual(red, [1, 1, 3])
-            self.assertEqual((b / "wave_9.jpg").read_bytes(), b"mine")
+            for n in ("wave_9.jpg", "wave_099.png"):
+                self.assertEqual((b / n).read_bytes(), b"mine")
+            with mock.patch.object(byhand, "read", return_value=(made[:1], [])), mock.patch("subprocess.run"), mock.patch.dict("os.environ", {"NAME": "wave"}):  # fmt: skip
+                byhand.drawn(a, b)
+            self.assertEqual(sorted(f.name for f in b.glob("*.png")), ["wave_001.png", "wave_099.png"])  # fmt: skip
 
     def test_guides_of_a_shot_that_has_its_drawings(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -154,6 +159,16 @@ class Drawn(unittest.TestCase):
 class Takes(unittest.TestCase):
     def test_the_same_words_of_two_go_in_the_order_of_the_story(self):
         got = takes.matched(["ขอบคุณครับ", "ไปกันเถอะ", "ขอบคุณครับ"], [(0, "ขอบคุณครับ"), (0, "ไปกันเถอะ"), (0, "ขอบคุณครับ")])  # fmt: skip
+        self.assertEqual({i: x[0] for i, x in got.items()}, {0: 0, 1: 1, 2: 2})
+        two = [
+            "thank you very much",
+            "the bus is waiting outside",
+            "thank you very much",
+        ]
+        got = takes.matched(two, [(0, two[i]) for i in (0, 1, 2, 2)])
+        self.assertEqual({i: x[0] for i, x in got.items()}, {0: 0, 1: 1, 2: 3})
+        near = ["we are going home", "we are going home", "we are going homes"]
+        got = takes.matched(near, [(0, "we are going hom"), (0, "we are going hom"), (0, near[2])])  # fmt: skip
         self.assertEqual({i: x[0] for i, x in got.items()}, {0: 0, 1: 1, 2: 2})
 
     def test_a_line_read_in_its_time_still_fits(self):

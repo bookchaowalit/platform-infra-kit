@@ -180,17 +180,11 @@ def op_work():
     tree_at = Vector(offset)
 
     def reach(view, path, size):
-        """on_skin, on the skin as it is now: the tree is made again where a stroke before has moved it."""
+        """on_skin, on the skin as it is now."""
         nonlocal tree, then
-        got = hit(view, path)
-        moved = np.linalg.norm(skin.p - then, axis=1)
-        on = moved > 0.02 * size
-        if on.any():
-            p, far = skin.p[on], size + moved.max()
-            if not len(got[0]) or np.any(np.all((p > got[0].min(0) - far) & (p < got[0].max(0) + far), axis=1)):  # fmt: skip
-                tree, then = of_skin()
-                got = hit(view, path)
-        return got
+        if np.abs(skin.p - then).max() > 0.01 * size:
+            tree, then = of_skin()
+        return hit(view, path)
 
     def hit(view, path):
         u, v, side = squares[view]
@@ -210,7 +204,7 @@ def op_work():
                 stroke(skin, row, pts, looks, span)
             else:
                 missed.append(f"strokes[{i}]")
-    left = follow(light, begun, skin, three)
+    left = follow(light, begun, skin, three, span)
     for i, row in enumerate(job["plan"]["surface"]):
         normal = skin.normals()
         k = 1.0
@@ -235,25 +229,34 @@ def op_work():
     b.done(before=before, after=len(fine.data.polygons), light=len(light.data.polygons), deep=moved, missed=missed)  # fmt: skip
 
 
-def follow(light, begun, skin, three):
-    """The light one takes the large forms of the strokes; returns how far the fine one is from it at most after that."""
+def follow(light, begun, skin, three, span):
+    """The light one takes the large forms of the strokes, with more faces when it has too few for them; returns
+    how far the fine one is from it at most after that."""
     by = skin.p - begun
-    if np.abs(by).max() < 1e-9:
+    on = np.flatnonzero(np.linalg.norm(by, axis=1) > 1e-6 * span)
+    if not len(on):
         return 0.0
     old = BVHTree.FromPolygons([tuple(x) for x in begun], three)
-    for v in light.data.vertices:
-        at, _n, i, _d = old.find_nearest(v.co)
-        if i is not None:
-            corners = skin.tris[i]
-            k = 1 / (np.linalg.norm(begun[corners] - np.array(at), axis=1) + 1e-9)
-            v.co += Vector((by[corners] * k[:, None]).sum(0) / k.sum())
-    light.data.update()
-    light.data.calc_loop_triangles()
-    now = BVHTree.FromPolygons([v.co[:] for v in light.data.vertices], [t.vertices[:] for t in light.data.loop_triangles])  # fmt: skip
-    on = np.flatnonzero(np.linalg.norm(by, axis=1) > 1e-6)
-    return max(
-        now.find_nearest(Vector(skin.p[i]))[3] for i in on[:: max(1, len(on) // 20000)]
-    )
+    while True:
+        me = light.data
+        was = [v.co.copy() for v in me.vertices]
+        for v in me.vertices:
+            at, _n, i, _d = old.find_nearest(v.co)
+            if i is not None:
+                corners = skin.tris[i]
+                k = 1 / (np.linalg.norm(begun[corners] - np.array(at), axis=1) + 1e-9)
+                v.co += Vector((by[corners] * k[:, None]).sum(0) / k.sum())
+        me.update()
+        me.calc_loop_triangles()
+        now = BVHTree.FromPolygons([v.co[:] for v in me.vertices], [t.vertices[:] for t in me.loop_triangles])  # fmt: skip
+        left = max(now.find_nearest(Vector(skin.p[i]))[3] for i in on[:: max(1, len(on) // 20000)])  # fmt: skip
+        if left < 0.02 * span or 4 * len(me.polygons) > 30000:
+            return left
+        for v, co in zip(me.vertices, was):
+            v.co = co
+        m = light.modifiers.new("more", "SUBSURF")
+        m.subdivision_type, m.levels, m.boundary_smooth = "SIMPLE", 1, "PRESERVE_CORNERS"  # fmt: skip
+        b.apply_modifier(light, m)
 
 
 def bake(light, fine, size, span, left):

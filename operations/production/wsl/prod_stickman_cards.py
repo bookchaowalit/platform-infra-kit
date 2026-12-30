@@ -194,11 +194,11 @@ WIDER = "pad=iw+8:ih+8:4:4,fillborders=4:4:4:4:smear"
 
 # fadewhite goes to the brightest there is, which on an HDR screen is a flash of 10,000 nits; this one goes
 # to the white of the clip (203 nits) in the same way
-CALM = (
-    "custom:expr='st(0,if(eq(PLANE,0),573,512));st(1,clip((P-0.8)/0.2,0,1));st(2,clip((P-0.2)/0.8,0,1));"
-    "st(1,ld(1)*ld(1)*(3-2*ld(1)));st(2,ld(2)*ld(2)*(3-2*ld(2)));"
-    "(A*ld(1)+ld(0)*(1-ld(1)))*P+(ld(0)*ld(2)+B*(1-ld(2)))*(1-P)'"
-)
+# (nothing is kept with st(): ffmpeg shares that between the threads of a picture)
+WHITE = "if(eq(PLANE,0),573,512)"
+OUT, IN = "clip(P*5-4,0,1)", "clip(P*1.25-0.25,0,1)"
+OUT, IN = (f"({x}*{x}*(3-2*{x}))" for x in (OUT, IN))
+CALM = f"custom:expr='(A*{OUT}+{WHITE}*(1-{OUT}))*P+({WHITE}*{IN}+B*(1-{IN}))*(1-P)'"
 
 
 def joined(rows, fps, pixels="yuv420p"):

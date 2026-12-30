@@ -2018,20 +2018,16 @@ def make_shot(spec, name, out):
     folder = out / "shots"
     folder.mkdir(exist_ok=True)
     w, h = spec["size"]
-    for end in (
-        "",
-        ".left",
-        ".right",
-    ):  # one from before must not be taken for that of this clip
-        (folder / f"{name}{end}.blend").unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         seen = drawn(spec, name, tmp, f"shots/{name}", folder / f"{name}.blend")
         ps.ffmpeg("-framerate", spec["fps"], "-i", f"{tmp}/%04d.png", "-vf", f"scale={w}:{h}:flags=lanczos,setsar=1,format=yuv420p",
                   "-c:v", "libx264", "-crf", 14, "-movflags", "+faststart", folder / f"{name}.mp4")  # fmt: skip
+    hand = spec["shots"][name].get("drawn")
     files = [f"{name}.left", f"{name}.right"] if spec["shots"][name].get("split") else [name]  # fmt: skip
-    files = [
-        x for x in files if (folder / f"{x}.blend").exists()
-    ]  # none of a shot that is drawn by hand
+    if hand and hand["found"] and not hand["over"]:
+        files = []
+    for end in {name, f"{name}.left", f"{name}.right"} - set(files):
+        (folder / f"{end}.blend").unlink(missing_ok=True)  # of an earlier picture of it
     return [f"shots/{name}.mp4", *(f"shots/{x}.blend" for x in files)], {"seen": seen}
 
 
