@@ -1736,7 +1736,7 @@ class ScreenTest(unittest.TestCase):
         shot = "shots: {a: {seconds: 1, do: wave, place: {kind: park}}, b: {seconds: 1, do: wave, place: {kind: studio}}}\n"
         chibi, usual = self.read("style: chibi\n" + shot), self.read(shot)
         p = sm.picture_of(chibi, "a")
-        self.assertEqual((p["look"], p["face"], p["soft"]), ("2.5d", ["simple", 1], 1))
+        self.assertEqual((p["look"], p["face"], p["soft"]), ("2.5d", ["simple", 2], 1))
         self.assertNotIn("soft", sm.picture_of(chibi, "b"))  # its colour was asked for
         for k in ("soft", "style", "tags"):
             self.assertNotIn(k, sm.picture_of(usual, "a"))

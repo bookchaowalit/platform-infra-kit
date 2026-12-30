@@ -1579,7 +1579,7 @@ def picture_of(spec, name):
         out["soft"] = 1  # raise it when the paler sets change
     if spec["face"] != "dots":  # they keep the key they had
         # raise it when that face changes
-        out["face"] = 1 if spec["face"] == "cartoon" else ["simple", 1]
+        out["face"] = 1 if spec["face"] == "cartoon" else ["simple", 2]
         if s["lines"]:  # the eyes go to who speaks
             shot["said"] = {w: [[x["at"], x["end"]] for x in s["lines"] if x["who"] == w] for w in talk.WHO}  # fmt: skip
     if s["third"]:

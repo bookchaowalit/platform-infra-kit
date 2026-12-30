@@ -526,8 +526,14 @@ def hat(kind, col, head, haired, eyes=None):
             dark = material("rim", (0.03, 0.03, 0.035), 0.5)
             shell = egg(m, (-0.075, 0, 0.085), (0.295, 0.302, 0.265))
             shell.rotation_euler.y = -0.12
-            peak = egg(dark, (0.165, 0, 0.2), (0.14, 0.19, 0.016))
-            peak.rotation_euler.y = 0.12
+            if (
+                eyes and eyes[1] < 0
+            ):  # over the simple face: of the shell itself, at its edge
+                peak = egg(m, (0.165, 0, 0.155), (0.15, 0.2, 0.018))
+                peak.rotation_euler.y = 0.16
+            else:
+                peak = egg(dark, (0.165, 0, 0.2), (0.14, 0.19, 0.016))
+                peak.rotation_euler.y = 0.12
             stripe = egg(
                 material("stripe", (0.9, 0.9, 0.9), 0.4),
                 (-0.075, 0, 0.09),
@@ -555,7 +561,8 @@ def hat(kind, col, head, haired, eyes=None):
                 ]
         elif kind == "mustache":
             for side in (1, -1):
-                tip = egg(m, (0.262, side * 0.042, -0.042), (0.018, 0.05, 0.017))
+                low = eyes[1] - 0.012 if eyes and eyes[1] < 0 else 0.0
+                tip = egg(m, (0.262 + 0.2 * low, side * 0.042, -0.042 + low), (0.018, 0.05, 0.017))  # fmt: skip
                 tip.rotation_euler.x = side * -0.3
                 out.append(tip)
         elif kind == "blush":

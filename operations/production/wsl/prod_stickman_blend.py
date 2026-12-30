@@ -888,10 +888,10 @@ def main(job):
     if job.get("graph"):
         shot = {**shot, "at": charts.room(tall)[0]}
     drawn, built = job.get("look"), set(bpy.data.objects)
-    Actor.aside = 0.4 if drawn == "2d" else (0.5 if shot.get("friend") else 0.26) if Stickman.style == "chibi" else 0.0  # fmt: skip
     Stickman.cartoon = job.get("face") and ("simple" if isinstance(job["face"], list) else "cartoon")  # fmt: skip
     Stickman.inked = bool(drawn)
     Stickman.style = (job.get("style") or ["round"])[0]
+    Actor.aside = 0.4 if drawn == "2d" else (0.5 if shot.get("friend") else 0.26) if Stickman.style == "chibi" else 0.0  # fmt: skip
     who = cast(job)
     cam = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
     cam.data.clip_end = 3000
@@ -1002,7 +1002,7 @@ def main(job):
             elif (
                 who["me"].man.big and kind in ("front", "two") and not shot.get("half")
             ):
-                lens *= 1.0 if "third" in who else 1.12
+                lens *= 1.12 if tall and "third" not in who else 1.0
             if shot.get("half"):  # half as wide a picture
                 lens *= (0.7 if kind == "close" and job["size"][0] < job["size"][1] / 2 else 0.9) if who["me"].man.big else 0.95  # fmt: skip
             if ends and kind == "wide":  # an animal far away is seen too
@@ -1039,7 +1039,9 @@ def main(job):
                 tops[name] = who[name].man.top()
             one, across = who[name], math.dist(at, to) * 36 / lens
             room = min(0.95 if len(who) > 1 else 1.4, 0.92 * across * job["size"][0] / max(job["size"]))  # fmt: skip
-            tag.put(one.man.face(), one.man.size[2], cam, across, room, tops[name], 18 / lens * job["size"][1] / max(job["size"]))  # fmt: skip
+            # a headline and a number take the top of a tall picture
+            free = 0.42 if tall and shot.get("lift") == 2 else 0.96
+            tag.put(one.man.face(), one.man.size[2], cam, across, room, tops[name], 18 / lens * job["size"][1] / max(job["size"]), free)  # fmt: skip
             tag.key(i + 1)
         cam.data.lens, cam.data.dof.aperture_fstop = lens, stop
         aim(key, (cx + 1.5, cy - 2.7, 2.9), (cx, cy, 1.1))

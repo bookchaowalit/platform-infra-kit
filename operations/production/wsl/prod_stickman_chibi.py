@@ -152,7 +152,10 @@ class Face:
             here = not (closed or loving)
             dot.scale = (0.005, WIDE * big, HIGH * big * high) if here else NONE
             dot.location.z = -0.4 * HIGH * (1 - min(1.0, high))
-            for o, r in zip(shine, (0.0095, 0.0055)):
+            for o, r, z in zip(shine, (0.0095, 0.0055), (0.4, -0.4)):
+                # in the dark of the eye, also under a heavy lid
+                r *= 0.55 + 0.45 * min(1.0, high)
+                o.location.z = dot.location.z + z * HIGH * big * high
                 o.scale = (0.003, r * big, r * big * 1.15) if here and high > 0.45 else NONE  # fmt: skip
             love.scale = (1, 1, 1) if loving and not closed else NONE
             joy = x["joy"] > 0.5

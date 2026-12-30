@@ -790,6 +790,8 @@ def worn(kind, col, head, eyes=(0.09, 0.03, 0.078, 0.272)):
         crown, brim = ball(1, cloth, (-0.04, 0, 0.13), "cap"), ball(1, cloth, (0.17, 0, 0.205), "brim")  # fmt: skip
         crown.scale, crown.rotation_euler.y = (0.252, 0.258, 0.19), -0.28
         brim.scale, brim.rotation_euler.y = (0.17, 0.17, 0.018), 0.06
+        if eyes[1] < 0:  # at the edge of the cap over the simple face, not on it
+            brim.location.z, brim.rotation_euler.y = 0.165, 0.16
         out = [crown, brim]
     elif kind == "bow":
         cloth = material("bow", col, 0.7)
@@ -867,10 +869,11 @@ class Tag:
         self.o.rotation_mode = "QUATERNION"
         self.o.visible_shadow = self.o.visible_diffuse = self.o.visible_glossy = False
 
-    def put(self, head, big, camera, seen, room, top=0.0, rise=1.0):
+    def put(self, head, big, camera, seen, room, top=0.0, rise=1.0, free=0.96):
         """seen: how much of the world is in the picture, metres; room: the widest it may be;
         top: how far the hair or the hat goes over the middle of the head;
-        rise: how far up the picture goes, for a metre away from the camera."""
+        rise: how far up the picture goes, for a metre away from the camera;
+        free: how much of that nothing else covers."""
         size = min(0.052 * seen, room / self.wide)
         self.o.location = head + UP * (
             max(0.27 * big + 0.09, top * big + 0.03) + 0.02 * seen
@@ -878,7 +881,7 @@ class Tag:
         turn, near = camera.rotation_euler.to_quaternion(), 1.0
         at = turn.inverted() @ (self.o.location - camera.location)
         face = turn.inverted() @ (head - camera.location)
-        edge = -at.z * rise * 0.96 - size
+        edge = -at.z * rise * free - size
         if (
             at.y > edge and abs(face.y) < -face.z * rise
         ):  # it would be cut: over the hat, not above it
