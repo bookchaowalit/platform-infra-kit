@@ -121,13 +121,23 @@ def trophy():
     return Thing("trophy", [*out, *(ring(0.05, 0.011, gold, (0, s * 0.115, 0.14), (0, math.pi / 2, 0)) for s in (1, -1))])  # fmt: skip
 
 
-THINGS = {f.__name__: f for f in (book, key, flower, umbrella, cane, gift, balloon, microphone, trophy)}  # fmt: skip
+def clipboard():
+    wood, paper = material("board", (0.42, 0.22, 0.09), 0.7), material("page", (0.93, 0.93, 0.9), 0.9)  # fmt: skip
+    ink, steel = material("pens", (0.35, 0.38, 0.45), 0.9), material("clip", (0.55, 0.58, 0.62), 0.3)  # fmt: skip
+    out = [cube((0, 0, 0.02), (0.014, 0.24, 0.32), wood, 0.006), cube((0.009, 0, 0.005), (0.006, 0.2, 0.265), paper), cube((0.014, 0, 0.165), (0.018, 0.09, 0.035), steel, 0.004)]  # fmt: skip
+    for k in range(5):
+        out.append(cube((0.013, 0.02 * (k % 2), 0.095 - 0.042 * k), (0.003, 0.15 - 0.04 * (k % 2), 0.009), ink))  # fmt: skip
+    return Thing("clipboard", out)
+
+
+THINGS = {f.__name__: f for f in (book, key, flower, umbrella, cane, gift, balloon, microphone, trophy, clipboard)}  # fmt: skip
 
 
 def carried(kind, right, left, f, _tip, yaw):
     """Where it is and how it is turned, from the two hands."""
     mid = (right + left) / 2
     return {
+        "clipboard": lambda: (right + f * 0.07 + UP * 0.05, (0, -0.12, yaw)),
         "book": lambda: (mid + f * 0.02 + UP * 0.03, (0, -0.55, yaw)),
         "key": lambda: (right + f * 0.05 + UP * 0.05, (0, 0, yaw + 0.6)),
         "flower": lambda: (right + f * 0.05 + UP * 0.05, (0, 0.12, yaw)),

@@ -1,7 +1,7 @@
 """What the characters of prod ai stickman can wear: names, usual colours and whole outfits. Plain
 data, no Blender (prod_stickman_clothes.py makes the clothes, prod_stickman_test.py checks this)."""
 
-TOPS = {"tshirt": "#3b82c4", "shirt": "#f2f4f7", "polo": "#2f8f5b", "hoodie": "#6b5bd2", "suit": "#26324a", "coat": "#f4f6f8", "vest": "#ff7a1a", "dress": "#d9467a"}  # fmt: skip
+TOPS = {"tshirt": "#3b82c4", "shirt": "#f2f4f7", "polo": "#2f8f5b", "hoodie": "#6b5bd2", "suit": "#26324a", "coat": "#f4f6f8", "vest": "#ff7a1a", "dress": "#d9467a", "scrubs": "#2f9c95"}  # fmt: skip
 BOTTOMS = {
     "trousers": "#39424f",
     "jeans": "#35578c",
@@ -16,8 +16,8 @@ SHOES = {
 }
 HAIR = {"short": "#2b1d16", "long": "#2b1d16", "bob": "#2b1d16", "ponytail": "#2b1d16", "bun": "#2b1d16", "spiky": "#2b1d16", "curly": "#2b1d16"}  # fmt: skip
 WEAR = {"cap": "#2f7de1", "beanie": "#c0392b", "helmet": "#ff7a1a", "chef": "#fafafa", "crown": "#e8b321", "bow": "#c22a5a",
-        "glasses": "#1b1b1f", "sunglasses": "#0b0b0d", "headphones": "#22252b", "mustache": "#2b1d16", "blush": "#ff9d9d"}  # fmt: skip
-EXTRA = {"tie": "#b3202c", "bowtie": "#b3202c", "backpack": "#d2463c", "apron": "#3f6b57", "belt": "#3a2416"}  # fmt: skip
+        "glasses": "#1b1b1f", "sunglasses": "#0b0b0d", "headphones": "#22252b", "mustache": "#2b1d16", "blush": "#ff9d9d", "tired": "#8d7a9c"}  # fmt: skip
+EXTRA = {"tie": "#b3202c", "bowtie": "#b3202c", "backpack": "#d2463c", "apron": "#3f6b57", "belt": "#3a2416", "badge": "#2f7de1", "stethoscope": "#33415c"}  # fmt: skip
 BODIES = (
     "adult",
     "child",
@@ -37,7 +37,11 @@ OUTFITS = {
     "suit": {"top": "suit", "bottom": {"kind": "trousers", "color": "#26324a"}, "shoes": "leather", "extra": "tie"},
     "student": {"top": "shirt", "bottom": {"kind": "shorts", "color": "#1f3a7a"}, "shoes": {"kind": "sneakers", "color": "#1d1d20"}, "extra": "backpack"},
     "schoolgirl": {"top": "shirt", "bottom": "skirt", "shoes": "leather", "extra": ["bowtie", "backpack"]},
-    "doctor": {"top": "coat", "bottom": {"kind": "trousers", "color": "#5f93a8"}, "shoes": {"kind": "sneakers", "color": "#f5f5f5"}},
+    "doctor": {"top": "coat", "bottom": {"kind": "trousers", "color": "#5f93a8"}, "shoes": {"kind": "sneakers", "color": "#f5f5f5"}, "extra": ["badge", "stethoscope"]},
+    "nurse": {"top": "scrubs", "bottom": {"kind": "trousers", "color": "#2f9c95"}, "shoes": {"kind": "sneakers", "color": "#f5f5f5"}, "extra": "badge"},
+    "engineer": {"top": "vest", "bottom": "jeans", "shoes": "boots", "wear": {"kind": "helmet", "color": "#f2b632"}, "extra": "badge"},
+    "teacher": {"top": {"kind": "shirt", "color": "#f6e7c1"}, "bottom": {"kind": "trousers", "color": "#6b4a35"}, "shoes": "leather", "wear": "glasses", "extra": ["tie", "badge"]},
+    "seller": {"top": {"kind": "polo", "color": "#e2574c"}, "bottom": "jeans", "shoes": "sneakers", "extra": "apron"},
     "chef": {"top": {"kind": "shirt", "color": "#fafafa"}, "bottom": "trousers", "shoes": "leather", "wear": "chef", "extra": "apron"},
     "rider": {"top": "vest", "bottom": "trousers", "shoes": "boots", "wear": "helmet", "extra": {"kind": "backpack", "color": "#ff7a1a"}},
     "pajamas": {"top": {"kind": "shirt", "color": "#8fb7e8"}, "bottom": {"kind": "trousers", "color": "#8fb7e8"}, "shoes": "slippers"},

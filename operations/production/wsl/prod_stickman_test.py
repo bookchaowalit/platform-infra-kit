@@ -11,6 +11,7 @@ import json
 import math
 import os
 import pathlib
+import re
 import sys
 import tempfile
 import unittest
@@ -33,6 +34,7 @@ import prod_stickman_ride as rides  # noqa: E402
 import prod_stickman_sounds as effects  # noqa: E402
 import prod_stickman_talk as talk  # noqa: E402
 import prod_stickman_voice as voices  # noqa: E402
+import prod_stickman_words as writing  # noqa: E402
 
 STORY = """
 fps: 24
@@ -1695,7 +1697,7 @@ class MoreTest(unittest.TestCase):
         )
 
     def test_lines_keep_their_width(self):
-        with mock.patch.dict(sys.modules, {"bpy": mock.MagicMock()}):
+        with mock.patch.dict(sys.modules, {"bpy": mock.MagicMock(), "mathutils": mock.MagicMock()}):  # fmt: skip
             flat = importlib.import_module("prod_stickman_flat")
 
         self.assertEqual(flat.straight((3, -4, 1.5), (0, 0, 1)), (0, -5, 1.5))
@@ -1708,6 +1710,170 @@ class MoreTest(unittest.TestCase):
         s = self.shot("do: stand, place: {kind: classroom}, crowd: {count: 6, as: around, body: child}")["shots"]["s01"]  # fmt: skip
         self.assertTrue(all(b["look"]["body"] == "child" for b in s["crowd"]["bodies"]))
         self.refused("body", "do: stand, crowd: {count: 6, body: giant}")
+
+
+class ScreenTest(unittest.TestCase):
+    """The big head, two halves beside each other, names, cards and key words."""
+
+    CAST = "character: {tag: ก}\nfriend: {tag: {text: ข, color: '#112233'}}\n"
+
+    def read(self, text):
+        return sm.read_story(text, pathlib.Path("."))
+
+    def refused(self, *stories):
+        for text in stories:
+            with (
+                self.subTest(text),
+                contextlib.redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit),
+            ):
+                self.read(text)
+
+    def halves(self, halves, more=""):
+        return self.read(f"{self.CAST}shots:\n  a: {{seconds: 3, {more}split: [{halves}]}}\n")  # fmt: skip
+
+    def test_a_big_head_brings_what_is_usual_for_it(self):
+        shot = "shots: {a: {seconds: 1, do: wave, place: {kind: park}}, b: {seconds: 1, do: wave, place: {kind: studio}}}\n"
+        chibi, usual = self.read("style: chibi\n" + shot), self.read(shot)
+        p = sm.picture_of(chibi, "a")
+        self.assertEqual((p["look"], p["face"], p["soft"]), ("2.5d", ["simple", 1], 1))
+        self.assertNotIn("soft", sm.picture_of(chibi, "b"))  # its colour was asked for
+        for k in ("soft", "style", "tags"):
+            self.assertNotIn(k, sm.picture_of(usual, "a"))
+        self.assertNotIn("tags", sm.picture_of(usual, "a")["shot"])
+        full = self.read("style: chibi\nlook: 3d\nbackdrop: full\nface: dots\n" + shot)  # fmt: skip
+        self.assertNotIn("soft", sm.picture_of(full, "a"))
+        self.assertNotIn("face", sm.picture_of(full, "a"))
+        self.refused("backdrop: blue\n" + shot, "face: big\n" + shot)
+
+    def test_two_halves_have_a_character_and_a_place_each(self):
+        s = self.halves("{do: wave, number: 5}, {mood: sad, place: {kind: park}, number: {to: 7, card: false}}")  # fmt: skip
+        left, right = sm.picture_of(s, "a")["split"]
+        self.assertEqual([x["size"] for x in (left, right)], [[362, 1286]] * 2)
+        self.assertEqual((left["place"]["kind"], right["place"]["kind"]), ("street", "park"))  # fmt: skip
+        self.assertEqual([x["shot"]["tags"]["me"]["text"] for x in (left, right)], ["ก", "ข"])  # fmt: skip
+        self.assertEqual(right["character"], s["friend"])
+        numbers = [x["number"] for x in s["shots"]["a"]["split"]]
+        self.assertEqual([x.get("card") for x in numbers], [True, None])
+        same = self.halves("{who: me}, {who: me, tag: ค, outfit: suit}")
+        a, b = sm.picture_of(same, "a")["split"]
+        self.assertEqual(b["shot"]["tags"]["me"]["text"], "ค")
+        self.assertNotEqual(a["character"], b["character"])
+        self.assertEqual(a["character"], same["character"])
+
+    def test_a_split_is_put_together_as_a_picture_like_the_others(self):
+        from PIL import Image
+
+        s = self.halves("wave, wave")
+
+        def made(order, title):
+            col = (255, 0, 0, 255) if title.endswith("left") else (0, 0, 255, 255)
+            Image.new("RGBA", (180, 640), col).save(pathlib.Path(order["folder"], "0001.png"))  # fmt: skip
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(sm, "blender", made), mock.patch.object(sm, "order", lambda _s, _n, folder, **_k: {"folder": folder}):  # fmt: skip
+            sm.drawn(s, "a", pathlib.Path(tmp), "a")
+            with Image.open(pathlib.Path(tmp, "0001.png")) as im:
+                self.assertEqual((im.mode, im.size), ("RGBA", tuple(sm.render_size(s))))
+                w, h = im.size
+                self.assertEqual([im.getpixel((x, h // 2))[:3] for x in (5, w // 2, w - 5)], [(255, 0, 0), (255, 255, 255), (0, 0, 255)])  # fmt: skip
+
+    def test_a_split_is_two_simple_halves(self):
+        for halves in ("wave", "wave, wave, wave", "{friend: wave}, wave", "{seconds: 2}, wave", "{who: dog}, wave"):  # fmt: skip
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):  # fmt: skip
+                self.halves(halves)
+        for more in ("do: wave, ", "number: 4, ", "crowd: 5, "):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):  # fmt: skip
+                self.halves("wave, wave", more)
+
+    def test_names_are_there_for_who_is_and_can_be_left_out(self):
+        s = self.read(self.CAST + "shots: {a: {seconds: 1, do: wave}, b: {seconds: 1, do: wave, friend: wave}, c: {seconds: 1, do: wave, tags: false}}\n")  # fmt: skip
+        self.assertEqual([list(x["tags"]) for x in s["shots"].values()], [["me"], ["me", "friend"], []])  # fmt: skip
+        self.refused("character: {tag: 'a name that is much too long'}\nshots: {a: {seconds: 1, do: wave}}\n")  # fmt: skip
+
+    def test_a_key_word_has_a_colour_of_its_own(self):
+        self.assertEqual(writing.plain("2 * 3 is *six* and *so on*"), "2 * 3 is six and so on")  # fmt: skip
+        rows = writing.coloured("ab *cd ef* gh", ["ab cd", "ef gh"], (255, 255, 255))
+        yellow, white = (rf"{{\1c{writing.ass(c)}}}" for c in (writing.MARK, (255, 255, 255)))  # fmt: skip
+        self.assertEqual(rows, [f"ab {yellow}cd", f"ef {white}gh"])
+        self.assertEqual(writing.coloured("a|*b*", ["a", "b"], (255, 255, 255))[1], f"{yellow}b")  # fmt: skip
+        self.assertEqual(voices.words_of({"say": "เงิน *หมด*"}), "เงิน หมด")
+
+    def test_stars_in_a_sum_stay(self):
+        for text in ("2*3*4 = 24", "2 *3 + 4* 5 = 26", "a*b*c", "**", "5 * 4 * 3"):
+            self.assertEqual(writing.plain(text), text)
+        self.assertEqual(writing.plain("ปี 2567 *เหลือ 12* บาท"), "ปี 2567 เหลือ 12 บาท")
+        self.assertEqual(writing.plain("เหลือ*12*บาท"), "เหลือ12บาท")
+
+    def test_what_is_said_over_a_split_keeps_its_pitch_and_both_places_are_heard(self):
+        s = self.halves("{place: {kind: park}}, {place: {kind: beach, weather: rain}}")
+        a = s["shots"]["a"]
+        self.assertEqual(sm.voices_of({**a, "voice": "n.wav"}), [(0, "n.wav", "teller")])  # fmt: skip
+        with mock.patch.object(effects, "mix") as mix:
+            sm.make_effects(s, pathlib.Path("."), pathlib.Path("."))
+        heard = {r[1] for r in mix.call_args[0][0]}
+        for kind, sort in (("park", None), ("beach", "rain")):
+            self.assertLessEqual({c[1] for c in effects.around(kind, 3, sort)}, heard)
+
+    def test_a_long_word_at_the_top_fits_and_a_pale_card_can_be_read(self):
+        s = self.read("headline: antidisestablishmentarianism\nshots: {a: {seconds: 2, do: wave, number: {to: 4, title: t, color: '#ffffff'}}}\n")  # fmt: skip
+        ass = sm.captions(s, lambda row, _size, _wide: [row])
+        head = next(x for x in ass.splitlines() if "antidis" in x)
+        size = int(re.search(r"\\fs(\d+)", head).group(1))
+        self.assertLessEqual(writing.wide("antidisestablishmentarianism", size), 1080)
+        self.assertNotIn(r"\1c&HFFFFFF&}t", ass)
+        self.assertIn(writing.ass(writing.INK) + "}4", ass)
+
+    def test_many_rows_at_the_top_leave_room_for_the_card(self):
+        rows = "|".join("abcdefghijklmno")
+        s = self.read(f"headline: '{rows}'\nshots: {{a: {{seconds: 2, do: wave, number: {{to: 4, title: t}}}}}}\n")  # fmt: skip
+        ass = sm.captions(s, lambda row, _size, _wide: [row])
+        top = [int(m) for m in re.findall(r"\\an7\\pos\(\d+,(\d+)\)", ass)]
+        self.assertLess(max(top), 1920 * 0.45)
+
+    def test_rain_in_both_halves_is_heard_once(self):
+        s = self.halves("{place: {kind: beach, weather: rain}}, {place: {kind: park, weather: rain}}")  # fmt: skip
+        with mock.patch.object(effects, "mix") as mix:
+            sm.make_effects(s, pathlib.Path("."), pathlib.Path("."))
+        rows = mix.call_args[0][0]
+        self.assertEqual(len(rows), len(set(rows)))
+
+    def test_a_split_in_another_size_is_made_again(self):
+        a = self.halves("wave, wave")
+        b = {**a, "size": [a["size"][0] + 2, a["size"][1]]}
+        self.assertNotEqual(sm.picture_of(a, "a"), sm.picture_of(b, "a"))
+
+    def test_a_coat_is_made_again(self):
+        with_, without = (self.read(f"character: {{top: {k}}}\nshots: {{a: {{seconds: 1, do: wave}}}}\n") for k in ("coat", "suit"))  # fmt: skip
+        self.assertEqual(sm.picture_of(with_, "a")["coat"], 2)
+        self.assertNotIn("coat", sm.picture_of(without, "a"))
+
+    def test_a_headline_stays_over_shots_and_pushes_the_number_down(self):
+        s = self.read("headline: 'big *news*'\nshots: {a: {seconds: 1, do: wave}, b: {seconds: 1, do: wave, number: {to: 5, title: left}}, c: {seconds: 1, do: wave, headline: none}}\n")  # fmt: skip
+        ass = sm.captions(s, lambda row, _size, _wide: [row])
+        heads = [x for x in ass.splitlines() if "big" in x]
+        self.assertEqual([r"\t(0,140" in x for x in heads], [True, False])
+        tops = [int(re.search(r"pos\(\d+,(\d+)\)", x).group(1)) for x in ass.splitlines() if "left" in x or r"\p1" in x]  # fmt: skip
+        self.assertGreater(min(tops), 1920 * writing.TOP + 100)
+        self.assertEqual(sm.picture_of(s, "a")["shot"]["lift"], True)
+        self.assertEqual(sm.picture_of(s, "b")["shot"]["lift"], 2)
+        self.assertNotIn("lift", sm.picture_of(s, "c")["shot"])
+
+    def test_two_cards_beside_each_other_are_alike_and_fit(self):
+        s = self.halves("{number: {to: 1234567, title: a, after: baht}}, {number: {to: 5, title: b}}")  # fmt: skip
+        ass = sm.captions(s, lambda row, _size, _wide: [row])
+        sizes = {m for x in ass.splitlines() if x.startswith("Dialogue: 3") for m in re.findall(r"\\fs(\d+)", x)}  # fmt: skip
+        self.assertEqual(len(sizes), 1)
+        for x in ass.splitlines():
+            if m := re.search(r"\\an7\\pos\((\d+),\d+\).*\\p1\}m \d+ 0 l (\d+) 0", x):  # fmt: skip
+                left, wide = map(int, m.groups())
+                self.assertTrue(left % 540 > 0 and left % 540 + wide < 540, x)
+        self.refused("shots: {a: {seconds: 2, do: wave, number: {to: 4, title: x, card: false}}}\n")  # fmt: skip
+
+    def test_the_sounds_of_both_halves_are_heard(self):
+        s = self.halves("{do: cheer, number: 5}, {do: cry}")
+        with mock.patch.object(effects, "mix") as mix:
+            sm.make_effects(s, pathlib.Path("."), pathlib.Path("."))
+        self.assertIn("cash" if charts.number_cues(s["shots"]["a"]["split"][0]["number"])[0][1] == "cash" else charts.number_cues(s["shots"]["a"]["split"][0]["number"])[0][1], [r[1] for r in mix.call_args[0][0]])  # fmt: skip
 
 
 if __name__ == "__main__":

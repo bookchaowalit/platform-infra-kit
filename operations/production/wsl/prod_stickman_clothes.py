@@ -10,6 +10,7 @@ from itertools import pairwise
 import bpy
 from mathutils import Matrix
 from mathutils import Vector as V
+from prod_stickman_chibi import beam, on_skull
 from prod_stickman_stage import (
     ball,
     between,
@@ -27,6 +28,7 @@ SLEEVE = {
     "tshirt": 0.62,
     "polo": 0.62,
     "dress": 0.5,
+    "scrubs": 0.66,
     "vest": 1.0,
 }  # of the upper arm; else to the hand
 
@@ -60,7 +62,7 @@ def tube(low, high, m):
 
 
 class Clothes:
-    def __init__(self, look, head, eyes=None):
+    def __init__(self, look, head, eyes=None, shine=None):
         self.waist = empty("waist")  # turned with the back
         self.waist.rotation_mode = "QUATERNION"
         self.soles = {lr: empty(f"shoe_{lr}") for lr in "lr"}
@@ -80,6 +82,11 @@ class Clothes:
                 head,
                 {x["kind"] for x in look.get("wear", [])},
                 bool(eyes),
+                shine
+                if look["hair"]["kind"] not in ("curly", "spiky")
+                and not {x["kind"] for x in look.get("wear", [])}
+                & {"cap", "beanie", "helmet", "chef"}
+                else None,
             )
         for x in look.get("wear", []):
             hat(x["kind"], linear(x["color"]), head, "hair" in look, eyes)
@@ -189,6 +196,18 @@ class Clothes:
                     0.002,
                 )
             )
+        if kind == "scrubs":  # a deep collar and a pocket on the chest
+            for side in (1, -1):
+                edge = cube((front - 0.004, side * 0.026, 0.42), (0.02, 0.016, 0.12), dark, 0.004)  # fmt: skip
+                edge.rotation_euler.x = side * -0.42
+                self.on(edge)
+            self.on(cube((front - 0.006, -0.055, 0.28), (0.016, 0.055, 0.06), dark, 0.004))  # fmt: skip
+        if kind == "coat":
+            for side in (1, -1):  # its pockets, and pens in the one on the chest
+                self.on(cube((front - 0.004, side * 0.066, 0.06), (0.016, 0.062, 0.075), m, 0.005))  # fmt: skip
+            self.on(cube((front - 0.012, -0.066, 0.28), (0.016, 0.05, 0.055), m, 0.004))
+            for y, ink in ((-0.058, (0.05, 0.15, 0.6)), (-0.074, (0.7, 0.05, 0.05))):
+                self.on(cube((front - 0.008, y, 0.32), (0.01, 0.009, 0.045), material("pens", ink, 0.4), 0.002))  # fmt: skip
         if kind == "coat":
             if under == "skirt":  # a short one, that ends over the skirt
                 self.skirt(m, 0.118, 0.17, 0.15)
@@ -345,6 +364,18 @@ class Clothes:
             self.on(cube((front + 0.01, 0, 0.09), (0.014, 0.2, 0.2), m, 0.005))
             self.flap = cube((0, 0, 0), (0.014, 0.24, 0.3), m, 0.005)
             self.flap.rotation_mode = "QUATERNION"
+        elif kind == "badge":
+            card = material("card", (0.93, 0.94, 0.96), 0.6)
+            self.on(cube((front + 0.006, 0.064, 0.29), (0.01, 0.066, 0.05), card, 0.003),
+                    cube((front + 0.009, 0.064, 0.306), (0.01, 0.066, 0.018), m, 0.003),
+                    cube((front + 0.009, 0.064, 0.279), (0.009, 0.04, 0.007), material("pens", (0.15, 0.16, 0.2), 0.8)))  # fmt: skip
+        elif kind == "stethoscope":
+            pipe = material("scope", col, 0.5)
+            half = [(-0.07, 0.03, 0.5), (-0.02, 0.1, 0.505), (0.06, 0.1, 0.47), (front + 0.01, 0.066, 0.4), (front + 0.014, 0.045, 0.31), (front + 0.014, 0.016, 0.255), (front + 0.014, 0, 0.245)]  # fmt: skip
+            path = [*half, *((x, -y, z) for x, y, z in half[-2::-1])]
+            self.on(beam("scope", pipe, path, 0.0085, 0.9),
+                    beam("scope", pipe, [(front + 0.014, 0, 0.25), (front + 0.018, 0.004, 0.2), (front + 0.018, 0, 0.16)], 0.0085, 0.9),
+                    egg(material("chest_piece", (0.72, 0.75, 0.8), 0.3), (front + 0.02, 0, 0.14), (0.012, 0.027, 0.027)))  # fmt: skip
         else:  # a backpack
             dark = material("straps", darker(col, 0.55), 0.7)
             self.on(
@@ -413,8 +444,8 @@ class Clothes:
 # ---------- on the head: x is where the face looks, the skull is a ball of 0.27 ----------
 
 
-def hair(kind, col, head, worn_too, high=False):
-    """high: it leaves room for the brows of the cartoon face."""
+def hair(kind, col, head, worn_too, high=False, shine=None):
+    """high: it leaves room for the brows of the cartoon face. shine: what draws the bright band on it."""
     m = material("hair", col, 0.55)
     hat_on = bool(worn_too & {"cap", "beanie", "helmet", "chef"})
     out = []
@@ -474,6 +505,8 @@ def hair(kind, col, head, worn_too, high=False):
             )
             lock.rotation_euler = (turn, 0.55, 0)
             out.append(lock)
+    if shine:
+        shine(col, head, out)
     for o in out:
         o.parent = head
 
@@ -531,6 +564,12 @@ def hat(kind, col, head, haired, eyes=None):
             ]
             for side, o in zip((1, -1), out, strict=True):
                 o.rotation_euler.z = side * 0.52
+        elif kind == "tired":  # dark rings under the eyes
+            y, z = (0.092, -0.052) if eyes else (0.085, -0.04)
+            m = material("blush_tired", col, 0.8)
+            for side in (1, -1):
+                out.append(egg(m, (0, 0, 0), (0.006, 0.042, 0.02)))
+                on_skull(out[-1], side * y, z, 0.004)
         elif kind == "sunglasses":
             for side in (1, -1):
                 if eyes:  # around the eyes of the cartoon face

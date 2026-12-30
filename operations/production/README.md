@@ -1387,8 +1387,26 @@ shots:
   otherwise. `face: dots` on the story brings back the plain face of before. What each mood does is a row of numbers in
   `wsl/prod_stickman_feel.py`; the shapes are in `wsl/prod_stickman_face.py`. The mood is in the body too: who stands,
   talks or listens has the posture, the resting hands and the gestures of its mood (`wsl/prod_stickman_manner.py`).
-  `style:` changes the body of the whole story: `round` (as usual), `line` (a plain black and white stick figure on
+  `style:` changes the body of the whole story: `round` (as usual), `chibi` (a big head on a small body with small dark
+  eyes, thick brows, cheeks and ears, a bold even line, soft shading and a set in paler colours, `wsl/prod_stickman_chibi.py`), `line` (a plain black and white stick figure on
   white) or `block` (made of boxes, `wsl/prod_stickman_block.py`; a design of our own, not of any game).
+- What is laid out on the screen (`wsl/prod_stickman_words.py`):
+
+  ```yaml
+  headline: "จบพร้อมกัน *เงินไม่เท่ากัน*"        # big, at the top; *..* is a key word in another colour, also in say and text
+  character: {outfit: doctor, tag: "หมอ"}        # a name on a plate over the head; tags: false on a shot leaves it out
+  friend: {outfit: seller, tag: {text: "แม่ค้า", color: "#d9467a"}}
+  shots:
+    s01:
+      seconds: 3
+      split:                                     # two pictures beside each other: the character left, the friend right
+        - {do: stand, mood: sad, hold: clipboard, number: {to: 100000, title: "เงินเข้า", after: "บาท"}}   # on a card
+        - {do: wave, mood: happy, place: {kind: market}, number: {to: 50000, title: "เงินเข้า", after: "บาท"}}
+      say: "คนหนึ่งเหนื่อย *อีกคนยิ้ม*"
+  ```
+
+  Work clothes: `outfit: doctor|nurse|engineer|teacher|seller|chef|rider`, `extra: [badge, stethoscope]`,
+  `hold: clipboard`, and `wear: tired` for dark rings under the eyes.
 - `look: 3d|2.5d|2d`, on the story for all shots or on one shot, is how it is drawn. Moves, places, props, voices and
   sounds are the same in all three, so a finished story needs that one line changed:
   - `3d` (usual): soft light and shadows, a camera with depth.

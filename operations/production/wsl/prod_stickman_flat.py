@@ -7,11 +7,13 @@ the same story and the same movement as in 3D, with other materials and another 
 import math
 
 import bpy
+from mathutils import Matrix
 
 INK = (0.012, 0.011, 0.018)
 # eyes, brows and mouths, light, and what is as thin as a line itself: no line around them
 BARE = ("ink", "limb", "glow", "glasses", "sunglasses", "mustache", "blush",
-        "glint", "heart", "mouth", "tongue", "tooth")  # fmt: skip
+        "glint", "tag", "scope", "pens", "heart", "mouth", "tongue", "tooth")  # fmt: skip
+BOLD = 1.5  # how much thicker the line of the big-headed ones is
 SAMPLES = 16  # flat colours need few: only the edges are smoothed
 SUN = (-0.42, -0.62, 0.66)  # where the light of the two tones comes from
 # what the time of day does to every colour, and to its darker tone
@@ -20,6 +22,7 @@ LIGHT = {
     "dusk": (1.0, 0.8, 0.72),
     "night": (0.62, 0.68, 0.95),
 }
+WASH = {"day": (0.72, 0.8, 0.86), "dusk": (0.62, 0.42, 0.42), "night": (0.16, 0.2, 0.38)}  # fmt: skip
 SHADE = {"day": (0.62, 0.66, 0.86), "dusk": (0.6, 0.5, 0.7), "night": (0.45, 0.45, 0.72)}  # fmt: skip
 
 
@@ -88,8 +91,25 @@ def meeting(nodes, links):
     return _maths(nodes, links, "MULTIPLY", _maths(nodes, links, "SUBTRACT", n.outputs["AO"], 0.55), 9.0)  # fmt: skip
 
 
-def redraw(m, look, time, near=True):
-    """A material made of light and shine becomes one of flat colour. near: darker where things meet."""
+def paled(nodes, links, color, time):
+    """A colour of the set, lighter and greyer: what stands in front of it is seen first."""
+    less = nodes.new("ShaderNodeHueSaturation")
+    less.inputs["Saturation"].default_value = 0.72
+    mix = nodes.new("ShaderNodeMix")
+    mix.data_type = "RGBA"
+    mix.inputs["Factor"].default_value = 0.34
+    if isinstance(color, tuple):
+        less.inputs["Color"].default_value = (*color[:3], 1)
+    else:
+        links.new(color, less.inputs["Color"])
+    links.new(less.outputs["Color"], mix.inputs["A"])
+    mix.inputs["B"].default_value = (*WASH[time], 1)
+    return mix.outputs["Result"]
+
+
+def redraw(m, look, time, near=True, round_=False, soft=False):
+    """A material made of light and shine becomes one of flat colour. near: darker where things meet;
+    round_: the two tones run into each other; soft: a paler colour."""
     if not m.use_nodes:
         return
     nodes, links = m.node_tree.nodes, m.node_tree.links
@@ -99,13 +119,18 @@ def redraw(m, look, time, near=True):
     color, alpha = _of(old.inputs["Base Color"]), _of(old.inputs["Alpha"])
     glow, power = _of(old.inputs["Emission Color"]), _of(old.inputs["Emission Strength"])  # fmt: skip
     light = LIGHT[time]
+    if soft:
+        color = paled(nodes, links, color, time)
     if look == "2.5d":
         n = nodes.new("ShaderNodeNewGeometry")
         dot = nodes.new("ShaderNodeVectorMath")
         dot.operation = "DOT_PRODUCT"
         links.new(n.outputs["Normal"], dot.inputs[0])
         dot.inputs[1].default_value = SUN
-        lit = _maths(nodes, links, "MULTIPLY", _maths(nodes, links, "SUBTRACT", dot.outputs["Value"], 0.02), 22.0)  # fmt: skip
+        low, steep = (-0.75, 0.95) if round_ else (0.02, 22.0)
+        lit = _maths(nodes, links, "MULTIPLY", _maths(nodes, links, "SUBTRACT", dot.outputs["Value"], low), steep)  # fmt: skip
+        if round_:
+            lit = _maths(nodes, links, "MINIMUM", lit, 1.0)
         lit = (
             lit
             if not near
@@ -165,12 +190,25 @@ def ink():
     return m
 
 
-def outline(objects, keys):
-    """keys: what widths() gives."""
+def evened(o):
+    """How much thicker the shell of an object has to be for a line as thick as everywhere: a shape that
+    was pressed flat is first made of that size."""
+    if o.animation_data is None and max(o.scale) - min(o.scale) > 1e-4:
+        o.data = o.data.copy()
+        o.data.transform(Matrix.Diagonal((*o.scale, 1)))
+        o.scale = (1, 1, 1)
+        bpy.context.view_layer.update()
+    size = o.matrix_world.to_scale()
+    return 2 / max(1e-3, size.x + size.y)
+
+
+def outline(objects, keys, even=False):
+    """keys: what widths() gives. even: one bold line around all of it."""
     line, done = ink(), {}
     for o in objects:
-        if o.type != "MESH" or not o.data.materials or max(o.dimensions) < 0.09:
+        if o.type != "MESH" or not o.data.materials or max(o.dimensions) < (0.072 if even else 0.09):  # fmt: skip
             continue
+        more = BOLD * evened(o) if even else 1.0
         me = o.data
         if me.materials[0] and me.materials[0].name.startswith(BARE):
             continue
@@ -182,7 +220,7 @@ def outline(objects, keys):
         shell.use_flip_normals, shell.use_rim = True, False
         shell.material_offset = done[me.name]
         for frame, metres in keys:
-            shell.thickness = metres
+            shell.thickness = metres * more
             if len(keys) > 1:
                 shell.keyframe_insert("thickness", frame=frame)
 
@@ -194,8 +232,9 @@ def lightning(flashes, sc, fps):
         sc.keyframe_insert("view_settings.exposure", frame=1 + t * fps)
 
 
-def apply(look, place, cast, seen, sc):
-    """After all is built and moved: cast is what gets lines, seen the width of them in every frame."""
+def apply(look, place, cast, seen, sc, big=False, soft=False):
+    """After all is built and moved: cast is what gets lines, seen the width of them in every frame.
+    big: the big-headed ones, with round shadows and a bold line; soft: a set that is paler than they are."""
     time = place["time"]
     wall = bpy.data.materials.get("wall")
     if (
@@ -213,8 +252,9 @@ def apply(look, place, cast, seen, sc):
         "2.5d" if place["kind"] == "city" else look
     )  # without them its houses run into each other
     for m in list(bpy.data.materials):
-        redraw(m, tones, time, m.name not in own)
-    outline(cast, widths(seen))
+        mine = m.name in own
+        redraw(m, tones, time, not mine, big and mine, soft and not mine)
+    outline(cast, widths(seen), big)
     sc.cycles.samples = min(sc.cycles.samples, SAMPLES)
     sc.cycles.use_denoising = False
     sc.cycles.max_bounces = 0
