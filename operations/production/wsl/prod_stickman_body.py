@@ -90,11 +90,11 @@ def posed(p, row, t, side, spot, sizes, by):
     spot: metres from the middle of the two; sizes: heights of this one and of the other."""
     k, do = near(row, t), row["do"]
     p = step({**p}, row, t)
-    more = max(0.0, sizes[0] - sizes[1]) if do in ("shake", "highfive") else 0.0
-    p["lean"] += (
-        0.5 * more * k
-    )  # the tall one bends to the small one, and they stand closer
-    near_by = 1 - 0.5 * abs(sizes[0] - sizes[1]) if do in ("shake", "highfive") else 1
+    # arms too far apart in height: the tall one bends, and they stand closer
+    apart = abs(sizes[0] - sizes[1]) if do in ("shake", "highfive") else 0.0
+    more = max(0.0, apart - 0.3)
+    p["lean"] += 1.25 * more * k * (sizes[0] > sizes[1])
+    near_by = 1 - 1.25 * more
     go = (-side * APART[do] * sizes[0] / 2 * near_by - spot) * k
     hands, across = k, 0.0
     if do == "hug":

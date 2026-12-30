@@ -398,14 +398,12 @@ class Pets:
             body.key(frame)
 
 
-def pace(acts, t, seconds):
-    """How fast they go around t, 0 to 1 of the fastest in the shot: it eases in and out of a stop."""
-
-    def speed(a):
-        return (moves.travelled(acts, a + 0.15) - moves.travelled(acts, max(0, a - 0.15))) / (0.15 + min(a, 0.15))  # fmt: skip
-
-    top = max(speed(seconds * n / 40) for n in range(41))
-    return min(1.0, speed(t) / (0.95 * top)) if top > 0.01 else 0.0
+def pace(acts, t):
+    """1 while they go, less just before and after a stop: it eases."""
+    a, b = max(0, t - 0.15), t + 0.15
+    speed = (moves.travelled(acts, b) - moves.travelled(acts, a)) / (b - a)
+    usual = [moves.SPEED[x["move"]] for x in acts if x["move"] in moves.SPEED]
+    return min(1.0, speed / (0.9 * min(usual))) if usual else 0.0
 
 
 SPEED = {"walk": 1.0, "run": 2.2}  # of an animal, metres a second
@@ -715,7 +713,7 @@ def main(job):
             one.place()
             one.man.key(i + 1)
         gone = moves.travelled(shot["do"], t)
-        ends = herd.put(t, middle, gone, pace(shot["do"], t, frames / fps)) if herd else []  # fmt: skip
+        ends = herd.put(t, middle, gone, pace(shot["do"], t)) if herd else []  # fmt: skip
         if herd:
             herd.key(i + 1)
         if ride:
