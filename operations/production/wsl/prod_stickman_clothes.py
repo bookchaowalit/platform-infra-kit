@@ -564,5 +564,7 @@ def hat(kind, col, head, haired, eyes=None):
         for o in out:
             o.parent = top
     top.parent = head
+    if eyes and kind == "beanie":  # its fold leaves the brows free
+        top.rotation_euler.y -= 0.17
     if haired and kind in ("cap", "beanie", "helmet", "chef", "crown", "bow"):
         top.scale = (1.07, 1.07, 1.07)

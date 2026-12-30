@@ -544,8 +544,13 @@ def read_part(part, who, lines, where, seconds):
     """The moves of one of the two: its own do:, or talking and listening as the lines go."""
     own = [x for x in lines if x["who"] == who]
     if "do" not in part and lines:
-        part = {**part, "do": talk.acts(lines, who)}
-    elif any(k in x for x in own for k in ("do", "mood", "hold", "fx", "gaze")):
+        rows = read_acts({**part, "do": talk.acts(lines, who)}, where, seconds)
+        for x in own:
+            if x.get("gaze"):  # it ends with the line, whatever the body goes on doing
+                row = [r for r in rows if r["at"] <= x["at"]][-1]
+                row["then"] = [x["end"], part.get("gaze")]
+        return rows
+    if any(k in x for x in own for k in ("do", "mood", "hold", "fx", "gaze")):
         fail(
             f"{where}: do: is given, so the lines of {who} cannot have do, mood, hold, fx or gaze too"
         )
@@ -1389,7 +1394,7 @@ def picture_of(spec, name):
         out |= {"look": s["look"], "drawing": 1}  # raise it when a drawn look changes
     if spec["face"] == "cartoon":  # dots keep the key they had
         out["face"] = 1  # raise it when the cartoon face changes
-        if s["lines"] and s["lips"] == "off":  # the eyes still go to who speaks
+        if s["lines"]:  # the eyes go to who speaks
             shot["said"] = {w: [[x["at"], x["end"]] for x in s["lines"] if x["who"] == w] for w in talk.WHO}  # fmt: skip
     if s["third"]:
         shot["third"] = {"do": s["third"]}

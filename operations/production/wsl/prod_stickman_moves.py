@@ -435,7 +435,9 @@ def pose(acts, t):
     p = blended(acts, i, t)
     p["go"] = travelled(acts, t)
     p["lid"], p["shut"] = max(p["lid"], blink(t)), max(p["shut"], blink(t))
-    p["gaze"] = acts[i].get("gaze")
+    p["gaze"], then = acts[i].get("gaze"), acts[i].get("then")
+    if then and t >= then[0]:  # the line that asked for it is over
+        p["gaze"] = then[1]
     a, since = acts[i], t - acts[i]["at"]
     p["hold"] = a["hold"] if in_hand(acts, i, t) else "none"
     p["fx"], p["since"] = a.get("fx", "none"), since

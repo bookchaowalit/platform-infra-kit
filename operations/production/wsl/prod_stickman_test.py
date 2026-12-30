@@ -1613,6 +1613,8 @@ class MoreTest(unittest.TestCase):
             "me",
         )
         self.assertEqual([r.get("gaze") for r in rows], [None, "up", None])
+        sits = [{**act("sit"), "gaze": "up", "then": [0.8, None]}]
+        self.assertEqual([moves.pose(sits, t)["gaze"] for t in (0.5, 1)], ["up", None])
 
     def test_shut_eyes_meet_and_the_voice_opens_the_mouth(self):
         x = dict(feel.USUAL)

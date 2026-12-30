@@ -12,6 +12,7 @@ from prod_stickman_stage import cube, empty, material, put
 SKULL = 0.27
 EYE = 0.084  # its radius
 TURN, RISE = 0.34, 0.17  # where the eyes are on the skull, radians
+BRIMS = {"cap", "helmet", "beanie"}  # they come down to the brows
 BROW = 0.29  # how far from the middle of the head
 GLASSES = (
     0.086,
@@ -166,7 +167,7 @@ class Layer:
 
 class Face:
     def __init__(self, head, skin, capped=False):
-        self.most = 0.172 if capped else 1.0  # the brim of a cap is over it
+        self.most = 0.172 if capped else 1.0  # a brim is over it
         ink = material("ink", (0.01, 0.01, 0.012), 0.3)
         white = material("eyeball", (0.95, 0.95, 0.94), 0.25)
         glint = material("glint", (1, 1, 1), 0.3, 1.0)

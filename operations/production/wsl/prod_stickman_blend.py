@@ -89,7 +89,7 @@ class Stickman:
         if self.cartoon:
             on = {x["kind"] for x in (look.get("clothes") or {}).get("wear", [])}
             self.drawn = faces.Face(
-                self.head, skin, "cap" in on or look.get("wear") == "cap"
+                self.head, skin, bool(on & faces.BRIMS) or look.get("wear") == "cap"
             )
         else:
             self.eyes = [ball(0.042, ink, name=f"eye_{s}") for s in "lr"]
@@ -293,7 +293,7 @@ def gpu():
 class Actor:
     """One body in the shot: where it stands, which way it looks and what it does."""
 
-    said = ()  # [from, to] of its lines, where no lips tell them
+    said = ()  # [from, to] of its lines
     aside = 0.0  # radians more that a face turns to the camera: 2d sees it straight from the side
 
     def __init__(self, look, part, picture, at, ahead, opened, flip=1, ride=None):
@@ -346,17 +346,21 @@ class Actor:
         )
 
     def says(self, t):
-        if self.lips:
-            return self.lips[round(t * self.fps)][2] > 0.5
-        return any(a <= t < b for a, b in self.said)
+        """(does it speak, when its last line began)."""
+        began = max((a for a, _b in self.said if a <= t), default=-1)
+        return any(a <= t < b for a, b in self.said), began
 
-    def looks(self, who, t, lens=None):
+    def looks(self, who, t, lens=None, high=False):
         """Where the pupils go: to who speaks or is spoken to, to the camera for who is alone, or as
         gaze: says. lens: where the camera is, once that is known."""
         p, to, me = self.p, self.p["gaze"], self.eye()
         x = dict(zip(feel.NAMES, p["face"]))
         if to:  # asked for: the mood does not look away
             x |= {"aside": 0.0, "up": 0.0}
+        act = [a for a in self.acts if a["at"] <= t + 1e-9][-1]
+        if act.get("hold") in feel.READS and self.says(t)[0]:  # not to the book
+            x |= {"aside": 0.0, "up": 0.0}
+        goes = act["move"] in moves.SPEED or self.ride  # it looks where it goes
         others = [o for o in who.values() if o is not self]
         fixed = {"up": (0, 0.9), "down": (0, -0.9), "ahead": (0, 0)}
         if to in fixed:
@@ -365,17 +369,17 @@ class Actor:
             at = me + V((-3 if to == "left" else 3, -0.8, 0))
         elif to in who and who[to] is not self:
             at = who[to].eye()
-        elif to == "camera" or not (others or self.walks or self.ride):
+        elif to == "camera" or not (others or goes):
             at = me + V((0, -4, 0))
             if lens is not None:
                 d, turn = V(lens) - me, self.yaw + p["turn"] * self.flip
                 off = (math.atan2(d.y, d.x) - turn + math.pi) % (2 * math.pi) - math.pi
-                if (
-                    to or abs(off) < 0.75
+                if to or (
+                    not high and abs(off) < 0.75
                 ):  # who is seen from the side does not squint at it
                     at = V(lens)
-        elif others and not (self.walks or self.ride):
-            at = next((o for o in others if o.says(t)), others[0]).eye()
+        elif others and not goes:
+            at = max(others, key=lambda o: o.says(t)).eye()
         else:
             return feel.eyes(x, None, t)
         d = at - me
@@ -384,10 +388,10 @@ class Actor:
         up = math.atan2(d.z, math.hypot(d.x, d.y)) + p["nod"]
         return feel.eyes(x, [max(-1, min(1, v)) for v in (aside / 0.75, up / 0.6)], t)
 
-    def meets(self, who, t, lens):
+    def meets(self, who, t, lens, high):
         """The eyes again, now that the camera has its place."""
         if self.man.drawn:
-            self.man.gaze = self.looks(who, t, lens)
+            self.man.gaze = self.looks(who, t, lens, high)
             self.man.drawn.put(self.p["face"], self.p["shut"], self.man.gaze)
 
     def place(self, who, t):
@@ -906,7 +910,7 @@ def main(job):
         aim(cam, at, to)
         focus.location = to
         for one in who.values():
-            one.meets(who, t, None if high else at)
+            one.meets(who, t, at, high)
             one.man.key(i + 1)
             one.fx.put(one.p, t, cam)
             one.fx.key(i + 1)
