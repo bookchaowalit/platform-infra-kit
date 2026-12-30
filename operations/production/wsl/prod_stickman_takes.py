@@ -138,6 +138,14 @@ def matched(lines, heard, most=5):
     return out
 
 
+def of_another(i, lines, heard):
+    """The line that what was heard fits better than line i, or nothing."""
+    now = checking.sound(heard)
+    r = [alike(checking.sound(x), now) for x in lines]
+    k = max(range(len(r)), key=r.__getitem__)
+    return lines[k] if r[k] > r[i] + 1e-6 else ""
+
+
 def trouble(x, level, a, b):
     """What is wrong with the sound of a piece, in words, or nothing."""
     import numpy as np
@@ -206,6 +214,9 @@ def cut(data, src, dest, lang="th"):
         sound_of(f, max(0, begin - before), end + after, dest / name)
         out[name] = dest / name
         bad = trouble(x, level, begin, end)
+        words_heard = " ".join(t for _k, t in said[a : b + 1])
+        if other := of_another(i, [w[4] for w in need], words_heard):
+            bad.insert(0, f"อาจเป็นเสียงของอีกประโยค ฟังก่อนใช้: {other}")
         if r < SURE:
             bad.insert(0, f"พูดไม่ตรงบท ได้ยินว่า \"{' '.join(t for _k, t in said[a : b + 1])}\"")  # fmt: skip
         rows.append(f"[{'ควรอัดใหม่' if bad else 'ใช้ได้'}] {name} ({where}): {words}" + "".join(f"\n    {x}" for x in bad))  # fmt: skip

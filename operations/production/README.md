@@ -1517,7 +1517,7 @@ shots:
   `CINEMA=1` adds `cinema/` with all of `MASTER=1`: 16 bit X'Y'Z' pictures inside the 2K frame, six sounds, `.srt` and `cinema.txt`. It is what a lab packs into a DCP; the
   packing itself is not done here and nothing was tried in a cinema. `fps: 24` is what every cinema can show. Code: `wsl/prod_stickman_cinema.py`, `prod_stickman_hdr_blend.py`.
 - Voices of a person: `RECORD=1` makes `record.pdf`, a page a line, to read from in one go. The one recording, pushed as `take.m4a` (any name that begins with `take`), is
-  cut into the voices the story names, on every run while some are missing; a line read twice is taken as it was read last. `takes/takes.txt` says what is good, unclear or missing.
+  cut into the voices the story names, on every run while some are missing; a line read twice is taken as it was read last. `takes/takes.txt` says what is good, unclear or missing. Listen to `takes/` once: when a line was left out and another line has nearly the same words, or is its last words, the wrong one can be cut.
   Code: `wsl/prod_stickman_takes.py`. Tried with put-together sounds, not yet with a person.
 - `WATCH=1` looks at the acting, the timing and the ending before people do (`watch.txt`, `acting.jpg`; `wsl/prod_stickman_watch.py`): which face reads as another feeling, where nothing new
   comes for 4 seconds, no pause before the last line, an ending that can be guessed and how it was understood. `endings.txt` (a last line on each line) is compared with the one in the story.

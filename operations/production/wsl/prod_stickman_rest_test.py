@@ -182,6 +182,9 @@ class Takes(unittest.TestCase):
         can = [f"i know you {x} make it to the station before the last train leaves" for x in ("can", "can't")]  # fmt: skip
         got = takes.matched(can, [(0, can[0]), (0, can[0])])
         self.assertEqual({i: x[0] for i, x in got.items()}, {0: 1})
+        lamp = ["turn the kitchen light on", "turn the kitchen light off"]
+        self.assertEqual(takes.of_another(1, lamp, "turn the kitchen lights on"), lamp[0])  # fmt: skip
+        self.assertEqual(takes.of_another(0, lamp, "turn the kitchen lights on"), "")
         turned = ["one is for the road", "all of us went home", "nobody saw the dog"]
         got = takes.matched(turned, [(0, turned[2]), (0, turned[0]), (0, turned[1])])
         self.assertEqual({i: x[0] for i, x in got.items()}, {0: 1, 1: 2, 2: 0})
