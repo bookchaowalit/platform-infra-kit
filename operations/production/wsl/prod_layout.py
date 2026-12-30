@@ -608,7 +608,7 @@ def load(path, whole=False):
         img = keyed_png(path, img)
     img = ImageOps.exif_transpose(img)
     if whole:
-        if img.mode in ("RGBA", "LA", "P"):
+        if img.has_transparency_data:  # every kind Pillow knows
             img = img.convert("RGBA")
             sheet = Image.new("RGBA", img.size, "white")
             sheet.alpha_composite(img)

@@ -585,6 +585,9 @@ def aim(cam, angle, elevation, height, aspect, objs=None, zoom=1.0, spin=False):
 
 def op_render():
     objs = load(job["in"])
+    brought = {
+        light.name for light in bpy.data.lights
+    }  # the model's own lights stay as they are
     w, h = job.get("size", [1080, 1080])
     bg = job.get("bg")
     pivot, height, cam = setup_render(
@@ -601,7 +604,8 @@ def op_render():
     ):  # AgX turns a strong red to pink; this keeps the model's own colours
         scene.view_settings.view_transform = "Standard"
         for light in bpy.data.lights:  # they are set for AgX, too strong without it; exposure would dim unlit colours too
-            light.energy *= 0.28
+            if light.name not in brought:
+                light.energy *= 0.28
         sky = scene.world.node_tree.nodes["Background"].inputs["Strength"]
         sky.default_value *= 0.28
     for view in job.get(
