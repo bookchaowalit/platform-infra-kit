@@ -283,6 +283,7 @@ class Actor:
         self.body, self.blown = look.get("body", "adult"), False
         self.at, self.ahead, self.opened, self.flip = at, ahead, opened, flip
         self.walks = any(a["move"] in moves.SPEED for a in self.acts)
+        self.reads = self.aside > 0 and any(a.get("hold") == "sign" for a in self.acts)
         if self.lips:
             self.acts = [{**a, "voiced": True} for a in self.acts]
             self.fps = part["fps"]
@@ -306,7 +307,8 @@ class Actor:
             p["flap"] += 0.5 + 0.25 * math.sin(t * 9)
         self.x, self.y = middle + self.at[0] + p["go"], 0.6 + self.at[1]
         # who lies down is turned along the street
-        self.yaw = self.ahead + self.opened * (1 - p["side"])
+        # (not in 2d with a sign: it would be seen from its edge)
+        self.yaw = self.ahead + self.opened * (1 - p["side"] * (not self.reads))
 
     def place(self):
         p, x, y, yaw = self.p, self.x, self.y, self.yaw
@@ -681,7 +683,7 @@ def main(job):
             rim.data.energy *= 0.3
     if ride or place["kind"] in BUILT or sort:
         key.visible_glossy = rim.visible_glossy = False  # no lamp in the road
-    tall = job["size"][1] > job["size"][0]
+    tall = job["full"][1] > job["full"][0]  # a small picture of it is rounded
     if job.get("graph"):
         shot = {**shot, "at": charts.room(tall)[0]}
     drawn, built = job.get("look"), set(bpy.data.objects)
@@ -725,8 +727,13 @@ def main(job):
         else None
     )
     crowded = Crowd(crowd, shot["at"], frames, fps) if crowd else None
+    acts = [shot["do"], *(shot[k]["do"] for k in ("friend", "third") if shot.get(k))]
+    new = [a.get("at", 0) for row in acts for a in row] + [c[0] for c in cuts]
+    new += [shot["zoom"]] if shot.get("zoom") is not None else []
+    new += [t for t, _k in weather.flashes(frames / fps)] if sort == "storm" else []
+    new = flat.begins(new, fps)
     for i in range(frames):
-        t = flat.drawn(i, drawn, fps, frames) / fps
+        t = flat.drawn(i, drawn, fps, new) / fps
         for one in who.values():
             one.move(t, middle)
         if row := bodies.now(shot.get("touch", []), t):
@@ -832,7 +839,7 @@ def main(job):
     done = []
     last = None
     for n in job.get("only") or range(1, frames + 1):
-        seen = flat.drawn(n - 1, drawn, fps, frames) + 1
+        seen = flat.drawn(n - 1, drawn, fps, new) + 1
         sc.render.filepath = os.path.join(job["out"], f"{n:04d}.png")
         if last and last[0] == seen:
             shutil.copyfile(last[1], sc.render.filepath)  # the drawing stays

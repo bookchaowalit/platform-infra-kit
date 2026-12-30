@@ -1387,7 +1387,8 @@ shots:
   - `2d`: ink lines and flat colours, seen straight from the front, twelve drawings a second. A city keeps two tones,
     and `camera: above|crowd|fly` keeps looking down.
 
-  A frame takes under a second (3d: about 7). The code is in `wsl/prod_stickman_flat.py`.
+  A new drawing also comes where something begins. A saved `.blend` moves in every frame; the clip holds the drawings.
+  A frame takes about a second or less (3d: about 7). The code is in `wsl/prod_stickman_flat.py`.
 - Three who talk: `third:` looks, speaks (`who: third`) and moves like `friend:`. It stands between the two. There is no
   ride, chart or map with three.
 - Bodies: `body: child`, `teen`, `elder` (bent, grey), `big` or `tall` for each of the three, and for a crowd

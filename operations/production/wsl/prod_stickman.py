@@ -1371,7 +1371,7 @@ def picture_of(spec, name):
             )
         out["friend"] = s["looks"].get("friend", spec["friend"])
     if s.get("look"):
-        out["look"] = s["look"]
+        out |= {"look": s["look"], "drawing": 1}  # raise it when a drawn look changes
     if s["third"]:
         shot["third"] = {"do": s["third"]}
         if s.get("third_mouth"):

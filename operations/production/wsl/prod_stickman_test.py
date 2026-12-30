@@ -1575,13 +1575,16 @@ class MoreTest(unittest.TestCase):
         with mock.patch.dict(sys.modules, {"bpy": mock.MagicMock()}):
             flat = importlib.import_module("prod_stickman_flat")
 
-        def seen(look, fps, frames):
-            return [flat.drawn(i, look, fps, frames) for i in range(frames)]
+        def seen(look, fps, frames, *times):
+            new = flat.begins(times, fps)
+            return [flat.drawn(i, look, fps, new) for i in range(frames)]
 
+        self.assertEqual(seen("2d", 24, 6), [0, 0, 2, 2, 4, 4])
         self.assertEqual(
-            seen("2d", 24, 6), [0, 0, 2, 2, 4, 5]
-        )  # the last one has its own
-        self.assertEqual(len(set(seen("2d", 30, 31)[:-1])), 12)
+            seen("2d", 24, 6, 0, 0.2), [0, 0, 2, 2, 4, 5]
+        )  # something begins at 5
+        self.assertEqual(seen("2d", 13, 16, 1.01, 1.12)[13:], [13, 14, 15])
+        self.assertEqual(len(set(seen("2d", 30, 30))), 12)
         self.assertEqual(seen("2d", 4, 3), [0, 1, 2])
         self.assertEqual(seen("2.5d", 24, 4), seen(None, 24, 4))
         self.assertEqual(flat.straight((3, -4, 1.5), (0, 0, 1)), (0, -5, 1.5))

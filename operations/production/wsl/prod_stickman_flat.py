@@ -23,12 +23,18 @@ LIGHT = {
 SHADE = {"day": (0.62, 0.66, 0.86), "dusk": (0.6, 0.5, 0.7), "night": (0.45, 0.45, 0.72)}  # fmt: skip
 
 
-def drawn(i, look, fps, frames):
+def begins(times, fps):
+    """The first pictures (from 0) at which what begins at these seconds is seen."""
+    return sorted({math.ceil(t * fps - 1e-6) for t in times})
+
+
+def drawn(i, look, fps, new=()):
     """The picture (from 0) whose drawing is seen at picture i: in 2d a drawing stays until the next
-    twelfth of a second. The last picture has its own: something may begin there."""
-    if look != "2d" or fps <= DRAWN or i == frames - 1:
+    twelfth of a second, or until something begins (new: the pictures where it does)."""
+    if look != "2d" or fps <= DRAWN:
         return i
-    return math.ceil(i * DRAWN // fps * fps / DRAWN - 1e-9)
+    first = math.ceil(i * DRAWN // fps * fps / DRAWN - 1e-9)
+    return max([first, *(n for n in new if n <= i)])
 
 
 def straight(at, to):
