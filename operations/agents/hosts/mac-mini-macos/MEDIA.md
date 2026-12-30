@@ -214,13 +214,16 @@ typography from `text.txt`, an explainer from `explainer.txt` scenes and a narra
 its layer PNGs (idle, wave, nod, talk with a voice, dance).
 `prod ai stickman <project> [PREVIEW=1]` makes a finished clip of a 3D stickman from one pushed `stickman.yaml` (GPU, free):
 moves (stand walk run wave cheer shock sit point think talk listen type drink eat give take sleep fall laugh cry dance), moods,
-`hold: phone|money|cup|burger|bag|box|sign`, `fx: exclaim|question|sweat|tears|zzz`, `zoom: <second>`, own sound effects
+`hold: phone|money|cup|burger|bag|box|sign|book|key|flower|umbrella|cane|gift|balloon|microphone|trophy`, `fx: exclaim|question|sweat|tears|zzz`, `zoom: <second>`, own sound effects
 (`sound: [{at: 1, play: cash}]`), places (street, room, office, cafe, studio; night, dusk, day), cameras, Thai captions (`say`), a `voice` file a shot (the mouth follows what is said; `lips: loud|off`),
 two who talk to each other (`talk: [{who: me, text: .., voice: ..}, {who: friend, text: ..}]`: time, mouths, camera and captions follow; `friend:` how the second one looks or what it does),
 a crowd (`crowd: 40`, or `{count: 100, as: street|queue|around|grid, groups: [{count: 22, at: 1, color: "#ff8a1f"}]}`; `camera: crowd` sees it from above), a small city or a map (`place: {kind: city}` or `{kind: map, of: thailand|world}`, `camera: above|fly`, `map: {areas: [{name: ภูเก็ต, at: 1, color: "#e23b3b", up: 2, label: "ภูเก็ต"}]}`),
 a chart beside the character (`place: {kind: studio}`, `chart: {kind: bars|line|pie, title: .., data: [{label: "2567", value: 462240}]}`) or a number that runs (`number: {to: 392, after: "คนต่อวัน"}`),
 in or on a vehicle that drives (`ride: car|taxi|pickup|motorbike|bicycle|tuktuk|bus`, others behind: `traffic: [{kind: taxi, speed: 4}]`, in place street, road or studio),
-places also classroom, hospital, market, shop, train, beach, park, road, temple, `music: {make: ..}` or a pushed song. Run `PREVIEW=1` and look at
+a third one (`third:`, `who: third`), sizes (`body: child|teen|elder|big|tall`), two who touch (`touch: hug|shake|highfive|push`), animals (`pet: dog|cat|rabbit|chicken|buffalo|elephant`),
+weather (`place: {kind: street, weather: rain|storm|snow|wind}`), an opening and a closing (`channel: {name, logo}`, `intro: ".."`, `outro: {title, button}`), changes between shots (`transition: fade|slide|wipe|circle|zoom|..`),
+voices the owner records (`recorded: true` cleans them; before they exist `PREVIEW=1` writes `record.txt`: what to say into which file),
+places also classroom, hospital, market, shop, train, beach, park, road, temple, kitchen, gym, bank, airport, `music: {make: ..}` or a pushed song. Run `PREVIEW=1` and look at
 `preview.jpg` first; the full render takes about 7 s a frame. Only shots whose picture changed are made again. The format is in the README of `operations/production`.
 `prod ai photostory <project> [PREVIEW=1]` makes a finished documentary or mystery clip from one pushed `photostory.yaml`
 (GPU, free): `style: documentary|mystery`, and for each shot `picture:` (words, drawn by SDXL) or `file:` (a pushed photo), `move`,

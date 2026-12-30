@@ -14,20 +14,28 @@ import bpy
 from mathutils import Vector as V
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import prod_stickman_animals as animals  # noqa: E402
+import prod_stickman_body as bodies  # noqa: E402
 import prod_stickman_city as city  # noqa: E402
 import prod_stickman_clothes as clothes  # noqa: E402
 import prod_stickman_chart as charts  # noqa: E402
 import prod_stickman_crowd as people  # noqa: E402
 import prod_stickman_map as atlas  # noqa: E402
 import prod_stickman_moves as moves  # noqa: E402
+import prod_stickman_pet as pets  # noqa: E402
 import prod_stickman_places as places  # noqa: E402
 import prod_stickman_ride as rides  # noqa: E402
+import prod_stickman_rooms as rooms  # noqa: E402
 import prod_stickman_stage as stage  # noqa: E402
+import prod_stickman_things as things  # noqa: E402
 import prod_stickman_vehicles as vehicles  # noqa: E402
+import prod_stickman_weather as weather  # noqa: E402
 from prod_stickman_stage import (  # noqa: E402
     TIMES, UP, aim, ball, between, cube, empty, lamp, linear, material, rod,
 )  # fmt: skip
 
+BUILT = {**places.PLACES, **rooms.PLACES}
+THINGS = {**stage.THINGS, **things.THINGS}
 HIGH = ("above", "fly")  # cameras over a city or a map
 TILT = {"city": 0.8, "map": 0.95}  # how far they look down
 ROOM = {"sleep": 0.75, "fall": 0.55, "type": 0.35, "sign": 0.5}
@@ -58,6 +66,8 @@ def ik(a, t, l1, l2, bend):
 
 class Stickman:
     def __init__(self, look, acts, picture=None, lit=True):
+        before = set(bpy.data.objects)
+        self.size = bodies.size_of(look)
         skin = material("skin", linear(look["skin"]), 0.45)
         ink = material("ink", (0.01, 0.01, 0.012), 0.3)
         scarf = look.get("scarf") or [0, 0, 0]
@@ -89,7 +99,7 @@ class Stickman:
             for o in self.feet:
                 o.hide_render = True
         kinds = {a["hold"] for a in acts} - {"none"}
-        self.things = {k: stage.sign(picture) if k == "sign" else stage.THINGS[k]() for k in sorted(kinds)}  # fmt: skip
+        self.things = {k: stage.sign(picture) if k == "sign" else THINGS[k]() for k in sorted(kinds)}  # fmt: skip
         seats = {moves.SEATS[a["move"]] for a in acts if a["move"] in moves.SEATS}
         self.seats = {k: stage.SEATS[k]() for k in sorted(seats)}
         self.glow = (
@@ -101,12 +111,35 @@ class Stickman:
                        *self.brows, self.mouth, self.scarf, self.tail, self.glow]  # fmt: skip
         if self.clothes:
             self.moving += self.clothes.moving
+        self.root = None
+        if (
+            self.size != bodies.SIZES["adult"]
+        ):  # all of it hangs on one empty of that size
+            self.root = empty("body")
+            for o in set(bpy.data.objects) - before - {self.root}:
+                if o.parent is None:
+                    o.parent = self.root
+            self.moving.append(self.root)
 
-    def put(self, p, x, y, yaw, flip=1):
-        """flip -1: the mirror image, so that the right hand is on the camera's side for who looks left."""
+    def face(self):
+        """Where the head is in the world."""
+        at = self.head.location
+        return self.root.location + at * self.root.scale if self.root else at
+
+    def put(self, p, x, y, yaw, flip=1, grip=None):
+        """flip -1: the mirror image, so that the right hand is on the camera's side for who looks left.
+        grip: (where the left and the right hand hold somebody, how sure they are)."""
         f = V((math.cos(yaw), math.sin(yaw), 0))
         s = V((-f.y, f.x, 0)) * flip
         base = V((x, y, 0))
+        wide, high, big = self.size
+        held = [None, None]
+        if self.root:
+            self.root.location, self.root.scale = bodies.sized((x, y), self.size, p)
+        if grip:
+            held = [None if q is None else V(q) for q in grip[0]]
+            if self.root:  # from the world to the size of this body
+                held = [q and V([(q[k] - self.root.location[k]) / self.root.scale[k] for k in range(3)]) for q in held]  # fmt: skip
 
         def world(q):
             return base + f * q[0] + s * q[1] + UP * q[2]
@@ -133,7 +166,10 @@ class Stickman:
             self.feet[i].scale = (1.35, 0.85, 0.6)
             self.feet[i].rotation_euler.z = yaw
             shoulder = c + s * side * 0.05
-            elbow, hand = ik(shoulder, world(p["hands"][i]), 0.31, 0.31, -f * (1 - e) - UP * (0.4 + e) + s * side * (0.5 - 0.2 * e))  # fmt: skip
+            goal = world(p["hands"][i])
+            if held[i]:
+                goal = goal.lerp(held[i], grip[1])
+            elbow, hand = ik(shoulder, goal, 0.31, 0.31, -f * (1 - e) - UP * (0.4 + e) + s * side * (0.5 - 0.2 * e))  # fmt: skip
             between(self.rods[f"upper_arm_{lr}"], shoulder, elbow)
             between(self.rods[f"forearm_{lr}"], elbow, hand)
             bones[f"upper_arm_{lr}"], bones[f"forearm_{lr}"] = (
@@ -142,10 +178,10 @@ class Stickman:
             )
             self.joints[f"elbow_{lr}"].location = elbow
             self.hands[i].location = hand
-        self.head.location = n + spine * 0.24
+        self.head.location = n + spine * 0.24 * big / high
         self.head.rotation_euler = (p["tilt"] * flip, p["nod"], yaw + p["turn"] * flip)
         q = 1 / math.sqrt(p["stretch"])
-        self.head.scale = (q, q, p["stretch"])
+        self.head.scale = (q * big / wide, q * big / wide, p["stretch"] * big / high)
         for i, side in enumerate((1, -1)):
             self.eyes[i].location = (0.255, side * 0.085, 0.03)
             self.eyes[i].scale = (0.45, 0.85 * p["eye"] * (1 + 0.2 * p["lid"]), 1.35 * p["eye"] * (1 - 0.88 * p["lid"]))  # fmt: skip
@@ -163,7 +199,12 @@ class Stickman:
         left, right = self.hands[0].location, self.hands[1].location
         for kind, thing in self.things.items():
             on = p["hold"] == kind
-            thing.show(on, *stage.carried(kind, right, left, f, p["tip"], yaw))
+            thing.show(
+                on,
+                *(things if kind in things.THINGS else stage).carried(
+                    kind, right, left, f, p["tip"], yaw
+                ),
+            )
         for kind, seat in self.seats.items():
             seat.show(p["seat"] == kind, base, (0, 0, yaw), p["grown"])
         if self.glow.data:
@@ -234,7 +275,8 @@ class Actor:
         self.ride = ride  # (what it is in or on, who of the two this is)
         self.acts, self.lips = part["do"], part.get("lips")
         self.man = Stickman(look, self.acts, picture)
-        self.fx = stage.Fx({a.get("fx", "none") for a in self.acts}, self.man.head)
+        self.fx = stage.Fx({a.get("fx", "none") for a in self.acts}, self.man.head, self.man.face)  # fmt: skip
+        self.body, self.blown = look.get("body", "adult"), False
         self.at, self.ahead, self.opened, self.flip = at, ahead, opened, flip
         self.walks = any(a["move"] in moves.SPEED for a in self.acts)
         if self.lips:
@@ -242,26 +284,111 @@ class Actor:
             self.fps = part["fps"]
 
     def move(self, t, middle):
-        p = self.p = moves.pose(self.acts, t)
+        """The pose, the spot and the way it looks; place() puts it there."""
+        p = self.p = bodies.bent(moves.pose(self.acts, t), self.body)
+        self.grip = None
         if self.lips:
             p["mouth"] = moves.spoken(p["mouth"], self.lips[round(t * self.fps)])
         if self.ride:
             p = self.p = rides.seated(p, self.acts, *self.ride, t)
+            p["seated"] = True
             p["hip"] += rides.shake(self.ride[0], t)
             p["go"] = rides.moved(self.ride[0], t)
         if self.walks or self.ride:
             p["turn"] -= 0.35 if self.walks else 0.55  # the face a little to the camera
-        x, y = middle + self.at[0] + p["go"], 0.6 + self.at[1]
+        if self.blown:
+            p["flap"] += 0.5 + 0.25 * math.sin(t * 9)
+        self.x, self.y = middle + self.at[0] + p["go"], 0.6 + self.at[1]
         # who lies down is turned along the street
-        yaw = self.ahead + self.opened * (1 - p["side"])
-        self.man.put(p, x, y, yaw, self.flip)
+        self.yaw = self.ahead + self.opened * (1 - p["side"])
+
+    def place(self):
+        p, x, y, yaw = self.p, self.x, self.y, self.yaw
+        self.man.put(p, x, y, yaw, self.flip, self.grip)
+        wide, high, _head = self.man.size
         # the camera does not hop with a jump
-        low = p["hip"] if self.ride else min(p["hip"], moves.HIP) - p["aim"][1]
+        low = p["hip"] if self.ride else (min(p["hip"], moves.HIP) - p["aim"][1]) * high
         self.seen = (
-            x + p["aim"][0] * math.cos(yaw),
-            y + p["aim"][0] * math.sin(yaw),
+            x + p["aim"][0] * wide * math.cos(yaw),
+            y + p["aim"][0] * wide * math.sin(yaw),
             low,
         )
+
+
+def touch(who, row, t):
+    """Two of them come close and hold each other: row is {do, at, seconds, who, by}."""
+    pair = sorted((who[k] for k in row["who"]), key=lambda o: o.at[0])
+    sizes = [o.man.size[1] for o in pair]
+    middle = [(pair[0].x + pair[1].x) / 2, (pair[0].y + pair[1].y) / 2]
+    sure = []
+    for i, (one, side) in enumerate(zip(pair, (1, -1))):
+        k = bodies.near(row, t)
+        both = (sizes[i], sizes[1 - i])
+        one.p, go, hands = bodies.posed(one.p, row, t, side, one.x - middle[0], both, one is who[row["by"]])  # fmt: skip
+        one.x += go[0]
+        one.y += (middle[1] - one.y) * k + go[1]
+        to = -0.15 if side > 0 else math.pi + 0.15
+        turn = (to - one.yaw + math.pi) % (2 * math.pi) - math.pi  # the short way
+        one.yaw += turn * k
+        sure.append(hands)
+    spots = [(o.x, o.y) for o in pair]
+    for i, (one, side) in enumerate(zip(pair, (1, -1))):
+        if sure[i] > 0:
+            held = bodies.hold_of(row, t, side, spots[i], spots[1 - i], (sizes[i], sizes[1 - i]))  # fmt: skip
+            one.grip = (held, sure[i])
+
+
+class Pets:
+    """The animals of a shot: they stand beside the characters, go with them or walk past."""
+
+    def __init__(self, rows, who, goes, seconds):
+        self.goes, self.seconds, self.rows = goes, seconds, []
+        room = max(ROOM.get(a[k], 0) for o in who.values() for a in o.acts for k in ("move", "hold"))  # fmt: skip
+        ends = max(abs(o.at[0]) for o in who.values())
+        sides = [0, 0]
+        for n, r in enumerate(rows):
+            k = pets.KINDS[r["kind"]]
+            body = animals.Animal(r["kind"], r["color"], n)
+            x, y = r["at"], -0.15
+            if x is None and goes:
+                x = -ends - 0.35 - pets.reach(r["kind"]) - 0.75 * n
+            elif x is None and len(who) == 2 and n == 0 and not room and k["far"] < 1:
+                x, y = 0.0, -0.55  # between the two, a little in front
+            elif x is None:
+                side = 0 if sides[0] <= sides[1] else 1
+                x = (1, -1)[side] * (ends + room + k["far"] + 0.8 * sides[side])
+                sides[side] += 1
+            yaw = 0.0 if goes else (-math.pi + 0.75 if x >= 0 else -0.75)
+            if not goes and r["do"] in SPEED:
+                yaw, y = (
+                    math.pi if x > 0 else 0.0,
+                    0.85 if len(who) < 3 else -1.0,
+                )  # behind
+            self.rows.append((body, r, x, y, yaw, 0.37 * n))
+
+    def put(self, t, middle, come):
+        """Moves them; returns the ends of what the camera has to see."""
+        out = []
+        for body, r, x, y, yaw, late in self.rows:
+            x = middle + x + come
+            if not self.goes and r["do"] in SPEED:  # past the one who stands
+                x += SPEED[r["do"]] * (t - self.seconds * 0.5) * math.cos(yaw)
+            p = pets.pose(r["kind"], r["do"], t + late)
+            body.put(p, x, 0.6 + y, yaw)
+            if self.goes or r["do"] not in SPEED:
+                far = 0.75 * pets.reach(r["kind"])
+                out += (
+                    [middle + come + 0.75] if self.goes else []
+                )  # who walks leans ahead
+                out += [x - far, x + far]
+        return out
+
+    def key(self, frame):
+        for body, *_ in self.rows:
+            body.key(frame)
+
+
+SPEED = {"walk": 1.0, "run": 2.2}  # of an animal, metres a second
 
 
 def cast(job):
@@ -279,10 +406,13 @@ def cast(job):
         if shot.get("friend"):
             out["friend"] = rider("friend", job["friend"], {**shot["friend"], "fps": job["fps"]})  # fmt: skip
         return out
+    trio = shot.get("third")
     goes = moves.travelled(shot["do"], job["frames"] / job["fps"]) > 0
     if not shot.get("friend"):
         return {"me": Actor(job["character"], me, picture, (0, 0), 0.0, 0.0 if goes else FACING[shot["camera"]])}  # fmt: skip
     friend = {**shot["friend"], "fps": job["fps"]}
+    if trio:
+        return cast_three(job, me, friend, {**trio, "fps": job["fps"]}, picture, goes)
     if goes:
         return {"me": Actor(job["character"], me, picture, (-0.4, 0), 0.0, 0.0),
                 "friend": Actor(job["friend"], friend, picture, (0.4, 0.4), 0.0, 0.0)}  # fmt: skip
@@ -297,6 +427,22 @@ def cast(job):
     )
     return {"me": Actor(job["character"], me, picture, (-far, 0), 0.0, -0.75),
             "friend": Actor(job["friend"], friend, picture, (far, 0), math.pi, 0.75, -1)}  # fmt: skip
+
+
+def cast_three(job, me, friend, third, picture, goes):
+    """The third one stands between the other two and looks to the camera, or walks in front."""
+    look = [job[k] for k in ("character", "friend", "third")]
+    if goes:
+        spots = ((-0.75, 0), (0.0, 0.45), (0.75, 0))
+        return {k: Actor(a, b, picture, at, 0.0, 0.0) for k, a, b, at in zip(("me", "friend", "third"), look, (me, friend, third), spots)}  # fmt: skip
+    room = max(ROOM.get(a[k], 0) for x in (me, friend, third) for a in x["do"] for k in ("move", "hold"))  # fmt: skip
+    far = 0.95 + room
+    # its right hand is on the camera's side for who is on its right
+    first = next((r for r in job["shot"].get("touch", []) if "third" in r["who"]), None)
+    flip = 1 if first and "friend" in first["who"] else -1
+    return {"me": Actor(look[0], me, picture, (-far, 0), 0.0, -0.75),
+            "friend": Actor(look[1], friend, picture, (far, 0), math.pi, 0.75, -1),
+            "third": Actor(look[2], third, picture, (0.0, 0.3), 0.0, -math.pi / 2, flip)}  # fmt: skip
 
 
 class Crowd:
@@ -334,7 +480,8 @@ class Crowd:
 
     def key(self, i):
         for man, b in self.men:
-            man.put(moves.pose(b["do"], b["phase"] + i / self.fps), 0, 0, 0)
+            p = moves.pose(b["do"], b["phase"] + i / self.fps)
+            man.put(bodies.bent(p, b["look"].get("body")), 0, 0, 0)
             man.key(i + 1)
 
 
@@ -355,7 +502,9 @@ def paint(materials, at, col, fps):
 def overview(crowd, shot, goes, size):
     """The camera that sees all of a crowd, or the middle of a street of people, and the character
     from where it starts to where it ends (goes: metres)."""
-    room = 2.4 if shot.get("friend") else 1.0  # also for who lies down
+    room = (
+        2.6 if shot.get("third") else 2.4 if shot.get("friend") else 1.0
+    )  # also for who lies down
     spots = [(shot["at"] + x, y) for _b, x, y, *_ in crowd["people"]]
     if crowd["as"] == "street":  # they come and go: the middle of every lane
         spots = [(shot["at"] + side * 3.2, y) for _x, y in spots for side in (-1, 1)]
@@ -389,6 +538,28 @@ def down(above, near, k):
             35 + (lens - 35) * k, stop + (16 - stop) * left)  # fmt: skip
 
 
+def bad_weather(sort, place, shot, who, ride, middle, frames, fps):
+    """Rain, a storm, snow or wind; nothing falls into a cabin or under an umbrella."""
+    goes = moves.travelled(shot["do"], frames / fps)
+    far, dry = goes, None
+    if ride:
+        far = abs(rides.moved(ride, frames / fps))
+        if ride["kind"] not in ("motorbike", "bicycle"):
+            half = rides.KINDS[ride["kind"]]["size"][1] / 2 + 0.1
+            dry = lambda _x, y: abs(y - rides.LANE) < half  # noqa: E731
+    elif not goes:
+        spots = [(middle + o.at[0], 0.6 + o.at[1]) for o in who.values() if any(a["hold"] == "umbrella" for a in o.acts)]  # fmt: skip
+        if spots:
+            dry = lambda x, y: any(math.hypot(x - a, y - b) < 0.6 for a, b in spots)  # noqa: E731
+    weather.fall(sort, place, shot["at"], far, frames, fps, dry)
+    if sort == "storm":
+        flash = lamp("lightning", "SUN", 0, 0.1, (0.75, 0.85, 1.0))
+        flash.rotation_euler = (0.6, -0.5, 0.0)
+        weather.lightning(flash, 7.0, frames / fps, fps)
+    for o in who.values():
+        o.blown = sort in ("storm", "wind")
+
+
 def main(job):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene
@@ -414,6 +585,9 @@ def main(job):
         back.inputs[0].default_value = (0.5, 0.5, 0.5, 1)
     if place["kind"] in places.OUTDOORS and place["time"] == "day":
         back.inputs[0].default_value = (*places.SKY, 1)
+    sort = place.get("weather")
+    if sort in weather.GREY and not _share:
+        back.inputs[0].default_value = (*weather.GREY[sort], 1)
     crowd = job.get("crowd")
     if crowd and crowd["as"] == "grid":
         place = {**place, "deep": True}
@@ -427,11 +601,11 @@ def main(job):
         place["words"] = far / 23 if shot["camera"] == "above" else 0.42  # their size
     if place["kind"] == "train":
         place = {**place, "frames": job["frames"], "fps": job["fps"], "open": shot["camera"] == "crowd"}  # fmt: skip
-    {**stage.PLACES, **places.PLACES}[place["kind"]](place, random.Random(place["seed"]))  # fmt: skip
+    {**stage.PLACES, **BUILT}[place["kind"]](place, random.Random(place["seed"]))  # fmt: skip
     ride = job.get("ride")
     if ((crowd and shot["camera"] == "crowd") or ride) and place["kind"] not in (
         "studio",
-        *places.PLACES,
+        *BUILT,
     ):  # the ground in front too
         cube(
             (0, -23, -0.06),
@@ -451,6 +625,9 @@ def main(job):
             warm,
         )
         sun.rotation_euler = (0.75, 0.25, 0.5)
+        if sort in weather.GREY:  # behind the clouds
+            sun.data.energy *= 0.3
+            sun.data.angle = 0.6
     if place.get("deep"):  # the same light on the first row and the last
         aim(
             lamp("over_all", "SUN", 2.6, 0.35, (1, 0.97, 0.92)), (-6, -9, 14), (0, 4, 0)
@@ -463,7 +640,7 @@ def main(job):
         if shot["camera"] == "above":  # nor a bright spot on a map seen from far away
             key.data.energy *= 0.3
             rim.data.energy *= 0.3
-    if ride or place["kind"] in places.PLACES:
+    if ride or place["kind"] in BUILT or sort:
         key.visible_glossy = rim.visible_glossy = False  # no lamp in the road
     tall = job["size"][1] > job["size"][0]
     if job.get("graph"):
@@ -488,6 +665,9 @@ def main(job):
     for k, x in enumerate(job.get("traffic", [])):
         other = vehicles.Vehicle(x["kind"], x["color"], True, dark, f"other{k}")
         other.drive(shot["at"] + x["at"], x["speed"], frames, fps)
+    if sort:
+        bad_weather(sort, place, shot, who, ride, middle, frames, fps)
+    herd = Pets(shot["pets"], who, moves.travelled(shot["do"], frames / fps), frames / fps) if shot.get("pets") else None  # fmt: skip
     cuts = shot.get("cuts") or [[0, "me"]]
     hip, half, on = None, None, None
     goes = moves.travelled(shot["do"], frames / fps)
@@ -505,7 +685,14 @@ def main(job):
         t = i / fps
         for one in who.values():
             one.move(t, middle)
+        if row := bodies.now(shot.get("touch", []), t):
+            touch(who, row, t)
+        for one in who.values():
+            one.place()
             one.man.key(i + 1)
+        ends = herd.put(t, middle, moves.travelled(shot["do"], t)) if herd else []
+        if herd:
+            herd.key(i + 1)
         if ride:
             come = rides.moved(ride, t)
             under.put(middle + come, rides.LANE, rides.shake(ride, t), come)
@@ -516,6 +703,10 @@ def main(job):
         shown = list(who.values()) if cut[1] == "both" else [who[cut[1]]]
         cx, cy, low = (sum(o.seen[k] for o in shown) / len(shown) for k in range(3))
         wide = max(abs(o.seen[0] - cx) + 0.45 + 0.35 * o.p["side"] for o in shown)
+        alone = cut[1] != "both" and ("friend" in who or shot["camera"] == "close")
+        if ends and not alone:  # the animals too
+            left, right = min(cx - wide, *ends), max(cx + wide, *ends)
+            cx, wide = (left + right) / 2, (right - left) / 2
         slow = 1 if cut is not on else min(1, 5 / fps)
         hip = low if slow == 1 else hip + (low - hip) * slow
         half = wide if slow == 1 else half + (wide - half) * slow
@@ -526,6 +717,8 @@ def main(job):
         )
         if "friend" in who and not high:
             kind = "close" if cut[1] != "both" else "wide" if kind == "wide" else "two"
+        if ends and kind in ("front", "side"):
+            kind = "two"
         if kind == "fly":
             at, to, lens, stop = down(above, view("two" if "friend" in who else "front", cx, cy, hip, 0, tall, half), t * fps / frames)  # fmt: skip
         elif kind == "above":
@@ -554,7 +747,7 @@ def main(job):
             shot.get("zoom") is not None and t > shot["zoom"] >= cut[0]
         ):  # until the next cut
             k = moves.ease((t - shot["zoom"]) / 0.16)
-            face = who[shot.get("zoom_on", "me")].man.head.location
+            face = who[shot.get("zoom_on", "me")].man.face()
             to = moves.mix(list(to), list(face), 0.85 * k)
             lens *= 1 + (0.35 if kind == "close" else 0.8) * k
         if shot.get("lift") and kind not in ("above", "crowd"):

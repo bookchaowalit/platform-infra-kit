@@ -852,8 +852,8 @@ def letter(text, col, size):
 class Fx:
     """! ? z over the head, turned to the camera, and drops of sweat or tears on it."""
 
-    def __init__(self, kinds, head):
-        self.head = head
+    def __init__(self, kinds, head, face=None):
+        self.head, self.face = head, face or (lambda: head.location)
         red, violet, blue = (0.85, 0.02, 0.01), (0.12, 0.08, 0.6), (0.12, 0.35, 0.95)
         self.letters = {}
         for kind, text, col, size, count in (("exclaim", "!", red, 0.5, 1), ("question", "?", violet, 0.46, 1), ("zzz", "Z", blue, 0.34, 3)):  # fmt: skip
@@ -870,7 +870,7 @@ class Fx:
 
     def put(self, p, t, camera):
         now, since = p["fx"], p["since"]
-        head = self.head.location
+        head = self.face()
         look = (camera.location - head).normalized()
         side = UP.cross(look).normalized()
         for kind, row in self.letters.items():

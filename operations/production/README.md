@@ -1369,7 +1369,35 @@ shots:
   `at` metres from the middle, a `speed` below 0 comes the other way. Two that would touch are refused before the render.
   Seats and sizes are in `wsl/prod_stickman_ride.py`, the shapes in `wsl/prod_stickman_vehicles.py` and
   `wsl/prod_stickman_places.py`.
-- Clothes, for `character` and `friend`; on a shot, `outfit:` changes them for that shot:
+- An opening, a closing and changes between shots:
+
+  ```yaml
+  channel: {name: "ชื่อช่อง", logo: logo.png, color: "#1f2a44"}     # on both cards; logo: a pushed picture
+  intro: {title: "กลับบ้านปีใหม่", sub: "ในรอบสามปี"}                  # or intro: "words", or intro: true
+  outro: {title: "ปีนี้กลับบ้านกันนะ", button: "กดติดตาม", seconds: 2.6}
+  transition: slide                                                # for all shots; on a shot: into that one
+  ```
+
+  `transition` is `none`, `fade`, `black`, `white`, `slide`, `up`, `wipe`, `circle`, `zoom`, `blur` or `pixel`. It takes
+  0.36 s and does not change the length of the clip. Cards and changes are put in at the end, so no shot is rendered again.
+- Three who talk: `third:` looks, speaks (`who: third`) and moves like `friend:`. It stands between the two. There is no
+  ride, chart or map with three.
+- Bodies: `body: child`, `teen`, `elder` (bent, grey), `big` or `tall` for each of the three, and for a crowd
+  (`crowd: {count: 6, as: around, body: child}`).
+- Two who touch: `touch: hug` or `{do: hug, at: 1, seconds: 1.6, who: [me, third]}`; `do`: `hug`, `shake`, `highfive` or
+  `push` (`by:` who pushes). They come close and go back by themselves; both stand with empty hands.
+- Animals: `pet: dog`, or a list like `[{kind: cat, do: sleep, at: 0.9}]`; `kind`: `dog`, `cat`, `rabbit`, `chicken`, `buffalo`,
+  `elephant`; `do`: `stand`, `sit`, `sleep`, `walk`, `run`, `jump`, `call` (with its voice). They go along with who walks.
+- Weather: `place: {kind: street, weather: rain}`; `rain`, `storm` (lightning and thunder), `snow` or `wind`, in the places
+  `street`, `market`, `beach`, `park`, `road` and `temple`. It has its own sound, and it stays dry under an umbrella.
+- Voices that a person records: write the story first and name files that do not exist yet. `PREVIEW=1` shows the pictures and
+  writes `record.txt`: which file, what to say, in what mood, in how long. Push the recordings (a phone is enough) and put
+  `recorded: true` in the story: silence at the ends, hum and hiss go, all voices are equally loud (`voices/` has the clean ones).
+- Sizes and touches are in `wsl/prod_stickman_body.py`, animals in `prod_stickman_pet.py` (how they move) and
+  `prod_stickman_animals.py` (their shapes), weather in `prod_stickman_weather.py`, cards and changes in
+  `prod_stickman_cards.py`, recordings in `prod_stickman_voice.py`, the kitchen, gym, bank and airport in
+  `prod_stickman_rooms.py`, and the newer things to hold in `prod_stickman_things.py`.
+- Clothes, for `character`, `friend` and `third`; on a shot, `outfit:` changes them for that shot:
 
   ```yaml
   character: {hair: short, outfit: office}

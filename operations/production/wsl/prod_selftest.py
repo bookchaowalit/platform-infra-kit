@@ -293,6 +293,7 @@ def make_inputs(base):
     (base / "man/stickman.yaml").write_text(
         "size: 180x320\nfps: 4\nplace: {kind: studio}\n"
         "character: {outfit: chef, hair: short}\nfriend: {outfit: party, hair: bun, wear: [crown, blush]}\n"
+        "third: {body: elder, outfit: casual}\nintro: ทดสอบ\noutro: {title: จบ, button: ติดตาม}\n"
         "shots: {s01: {seconds: 0.5, do: wave, hold: sign, sign: ทดสอบ, say: ทดสอบ}, "
         "s02: {seconds: 0.5, do: type, fx: exclaim, zoom: 0.2, place: {kind: office}}, "
         "s03: {talk: [{who: me, text: ก, seconds: 0.3}, {who: friend, text: ข, seconds: 0.3}]}, "
@@ -303,7 +304,9 @@ def make_inputs(base):
         "s08: {seconds: 1.5, chart: {kind: line, data: [2, 3]}}, s09: {seconds: 1.5, chart: {kind: pie, data: [2, 3]}}, "
         "s10: {seconds: 0.8, number: {to: 25, after: คน}}, "
         "s11: {seconds: 0.8, place: {kind: road, time: day}, friend: wave, ride: {kind: motorbike, driver: friend}, traffic: [{kind: taxi, at: 4, speed: 3}]}, "
-        "s12: {seconds: 0.8, place: {kind: market, time: day}}}\n",
+        "s12: {seconds: 0.8, place: {kind: market, time: day}}, "
+        "s13: {seconds: 1, transition: slide, place: {kind: kitchen}, friend: stand, third: stand, touch: {do: hug, at: 0.4, who: [me, third]}}, "
+        "s14: {seconds: 0.8, transition: circle, place: {kind: park, weather: storm}, hold: umbrella, pet: [dog, {kind: chicken, do: call}]}}\n",
         encoding="utf-8",
     )
     (base / "cap/a.srt").write_text(

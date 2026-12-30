@@ -7,6 +7,7 @@ hundred cost little more than twenty. The same seed gives the same crowd."""
 import math
 import random
 
+import prod_stickman_body as bodies
 import prod_stickman_looks as wardrobe
 import prod_stickman_moves as moves
 
@@ -50,6 +51,10 @@ DEPTH = {
     "park": 1.8,
     "road": 3.0,
     "temple": 2.8,
+    "kitchen": 2.0,
+    "gym": 1.5,
+    "bank": 1.5,
+    "airport": 1.8,
 }  # metres behind the middle that are free
 LEAD = 0.6  # where the character stands in the depth of a place
 LANE, SPACE = 0.6, 0.8  # between two rows of people, and between two in a row
@@ -57,11 +62,15 @@ REACH = 9.0  # metres to the left and right of the middle that a street of peopl
 KERB = (2.7, 0.1)  # the pavement of the street begins here and is so high
 
 
-def look(rnd, outfit):
+def look(rnd, outfit, body=None):
     """What one of them wears, as character: is written in stickman.yaml."""
     out = {"outfit": outfit, "skin": rnd.choice(SKINS), "scarf": "none"}
     hair = rnd.choice(("short", "long", "bob", "ponytail", "bun", "spiky", "curly"))
     out["hair"] = {"kind": hair, "color": rnd.choice(HAIRS)}
+    if body and body != "adult":
+        out["body"] = body
+        if body == "elder":
+            out["hair"]["color"] = bodies.GREY
     if outfit in ("casual", "hoodie", "sport", "party"):
         top = wardrobe.OUTFITS[outfit]["top"]
         kind = top if isinstance(top, str) else top["kind"]
@@ -200,7 +209,7 @@ def made(crowd, place, seconds, two):
                     }
                 )
             ids.append(len(bodies))
-            bodies.append({"look": look(rnd, rnd.choice(crowd["outfit"])), "do": do, "phase": phase, "paint": paint})  # fmt: skip
+            bodies.append({"look": look(rnd, rnd.choice(crowd["outfit"]), rnd.choice(crowd["body"]) if crowd.get("body") else None), "do": do, "phase": phase, "paint": paint})  # fmt: skip
         own.append(ids)
     order = list(range(len(where)))
     if crowd["as"] != "grid":
