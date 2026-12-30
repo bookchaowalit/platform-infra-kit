@@ -1481,7 +1481,7 @@ shots:
   `prod series show kan`. The job has a copy of the series file (`series.yaml`). `SHEET=1` draws it all: `sheet.jpg`.
 - `COLORS=1` shows how the story feels before anything is rendered or recorded: `colors.jpg` (the colours of each shot
   along the clip, the moods of each person on the same line, a picture of each shot), `places.jpg` (every place in the
-  light the story uses, framed, and in the other times of day) and `colors.txt` (colour codes, and where colour and
+  light the story uses, framed, and in the other times of day; a studio, a city or a map only as in its shot) and `colors.txt` (colour codes, and where colour and
   mood do not go together: it only compares numbers, a person has to look).
 - `ANIMATIC=1` is the whole clip as a draft (`<project>_animatic.mp4`): a small picture every half second (`STEP=0.5`)
   with the real voices, captions, sounds and music, and each shot's name and seconds at the foot; `timing.txt` has them

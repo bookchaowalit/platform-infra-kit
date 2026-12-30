@@ -397,6 +397,23 @@ class ColorsTest(Base):
         self.assertEqual([x[:2] for x in told], ["a:", "c:"])
         self.assertIn("ทุกช็อตสว่าง", colors.notes([(n, day, 0) for n in "abc"])[0])
 
+    def test_two_studios_are_told_apart(self):
+        library.put(SERIES + '  red: {kind: studio, color: "#ff0000"}\n  blue: {kind: studio, color: "#0000ff"}\n')  # fmt: skip
+        spec, _d, series = self.story("series: test\ncast: ann\nshots: {a: {seconds: 1, split: [{do: wave, place: red}, {do: stand, place: blue}]}}\n")  # fmt: skip
+        self.assertEqual([(x["name"], x["used"][0]["folder"]) for x in colors.sets(spec, series)], [("red", "shot-a/left"), ("blue", "shot-a/right")])  # fmt: skip
+
+    def test_both_halves_of_one_person_count(self):
+        spec, _d, _s = self.story("series: test\ncast: ann\nshots: {a: {seconds: 2, split: [{who: ann, do: [{move: stand, mood: sad}, {move: wave, at: 1, mood: happy}]}, {who: ann, do: wave, mood: happy}]}}\n")  # fmt: skip
+        self.assertEqual(colors.feelings(spec, {"a": 0})["me"], [(0, 1, "sad"), (1, 2, "happy"), (0, 2, "happy")])  # fmt: skip
+
+    def test_a_very_high_sheet_can_be_kept(self):
+        from PIL import Image
+
+        dest = pathlib.Path(self.tmp.name, "high.jpg")
+        colors.keep(Image.new("L", (20, 66000)), dest)
+        with Image.open(dest) as im:
+            self.assertEqual(im.height, 30000)
+
     def test_how_it_is_laid_out(self):
         self.assertEqual([colors.in_rows(n, True) for n in (2, 7, 8, 9, 14)], [4, 7, 5, 5, 7])  # fmt: skip
         self.assertEqual(colors.free([(0, 100, 50)], 10, 100, 40), 123)
@@ -410,7 +427,10 @@ class ColorsTest(Base):
 
         def drawn(spec, n, folder, _title, only):
             for f in only:
-                Image.new("RGB", sm.render_size(spec), (90, 140, 90)).save(pathlib.Path(folder, f"{f:04d}.png"))  # fmt: skip
+                for part in ("left", "right", "") if spec["shots"][n].get("split") else ("",):  # fmt: skip
+                    to = pathlib.Path(folder, part, f"{f:04d}.png")
+                    to.parent.mkdir(exist_ok=True)
+                    Image.new("RGB", sm.render_size(spec), (90, 140, 90)).save(to)
 
         spec, data, series = self.story(TWO + "outro: {title: bye, seconds: 1}\n")
         with mock.patch.object(sm, "drawn", drawn), contextlib.redirect_stdout(io.StringIO()):  # fmt: skip

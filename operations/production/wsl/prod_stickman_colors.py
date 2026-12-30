@@ -4,7 +4,8 @@ prod_stickman.py).
   colors.jpg   the colour script: a strip of every shot's colours as long as the shot is, the moods of each
                person along the same line, then a picture of each shot (of each line in a talk) with its colours
   places.jpg   the set sheet: every place of the story, empty but for one person as a measure, in the light the
-               story uses and in the other times of day it could have
+               story uses and in the other times of day it could have (a studio, a city from above and a
+               map only as they are in their shot)
   colors.txt   the same in words, with the colour codes, and where colour and mood do not go together
 
 It works from the story alone: voices that are not there yet do not matter."""
@@ -60,12 +61,22 @@ WIDE, SET = 2000, (464, 290)  # the sheet, a picture of a place
 # ---------- what the story says ----------
 
 
+def halfway(line):
+    return (line["at"] + line["end"]) / 2
+
+
+def spot(place):
+    """What makes two places one: a studio is only its colour."""
+    return checking.where(place) + ((tuple(place["color"]),) if place["kind"] == "studio" else ())  # fmt: skip
+
+
 def moments(spec):
     """[(shot, frame from 1)]: the middle of each shot, and of each line where two talk."""
     out = []
     for n, s in spec["shots"].items():
         last = max(2, int(s["seconds"] * spec["fps"]))
-        at = [(x["at"] + x["end"]) / 2 for x in s.get("lines") or []] or [s["seconds"] / 2]  # fmt: skip
+        middle = 0.85 if s.get("chart") else 0.5  # the bars have grown by then
+        at = [halfway(x) for x in s.get("lines") or []] or [s["seconds"] * middle]
         out += [(n, f) for f in sorted({min(last, max(1, round(t * spec["fps"]) + 1)) for t in at})]  # fmt: skip
     return out
 
@@ -80,7 +91,7 @@ def feelings(spec, begin):
             for a, end in zip(acts, ends):
                 row = out.setdefault(who, [])
                 start = begin[n] + a["at"]
-                if row and row[-1][2] == a["mood"] and start - row[-1][1] < 0.1:
+                if row and row[-1][2] == a["mood"] and abs(start - row[-1][1]) < 0.1:
                     row[-1] = (row[-1][0], begin[n] + end, a["mood"])
                 else:
                     row.append((start, begin[n] + end, a["mood"]))
@@ -104,32 +115,34 @@ def light(place):
 
 
 def names_of_places(series):
-    """{(kind, seed, of): (name, about)} of the places that have a name."""
+    """{spot: (name, about)} of the places that have a name."""
     import prod_stickman as sm
     import prod_stickman_series as library
 
     out = {}
     for n, p in (series or {}).get("places", {}).items():
-        out[checking.where(sm.read_place(library.place(n, series, n), n))] = (n, p.get("about", ""))  # fmt: skip
+        out[spot(sm.read_place(library.place(n, series, n), n))] = (n, p.get("about", ""))  # fmt: skip
     return out
 
 
 def sets(spec, series=None):
     """[{name, about, shots, used: [place as it is used], more: [the same in the times it is not used]}]"""
     named, out = names_of_places(series), {}
-    for n, _half, _there, place in checking.scenes(spec):
-        k = checking.where(place)
-        if place["kind"] == "studio":
-            k = (*k, tuple(place["color"]))
-        name, about = named.get(checking.where(place), (KIND[place["kind"]], ""))
+    for n, half, _there, place in checking.scenes(spec):
+        k, folder = spot(place), f"shot-{n}"
+        if half is not None:
+            folder += "/right" if half is spec["shots"][n]["split"][1] else "/left"
+        name, about = named.get(k, (KIND[place["kind"]], ""))
         one = out.setdefault(k, {"name": name, "about": about, "shots": [], "used": []})
         if n not in one["shots"]:
             one["shots"].append(n)
         if all(light(place) != light(p) for p in one["used"]):
-            one["used"].append({**place, "shot": n})
+            one["used"].append({**place, "shot": n, "folder": folder})
     for one in out.values():
         first = {
-            k: v for k, v in one["used"][0].items() if k not in ("weather", "shot")
+            k: v
+            for k, v in one["used"][0].items()
+            if k not in ("weather", "shot", "folder")
         }
         have = {p["time"] for p in one["used"] if not p.get("weather")}
         one["more"] = [] if first["kind"] in BARE else [{**first, "time": t} for t in TIME if t not in have]  # fmt: skip
@@ -296,9 +309,11 @@ def script_sheet(spec, title, begin, total, shown, felt, called, remarks):
         page.colours((x_of(one["from"]), strip[0], x_of(one["to"]), strip[1]), one["shades"], False)  # fmt: skip
     middle, step = (curve[0] + curve[1]) / 2, (curve[1] - curve[0]) / 4.4
     page.d.line((GAP, middle, WIDE - GAP, middle), fill=(206, 206, 200), width=2)
+    clear = 0
     for n, t in begin.items():
         page.d.line((x_of(t), strip[0], x_of(t), curve[1] + 8), fill=(226, 225, 218), width=2)  # fmt: skip
-        page.write(x_of(t) + 6, strip[1] + 30, n, 22, color=SOFT)
+        if x_of(t) >= clear:  # a long story has no room for every name
+            clear = x_of(t) + 18 + page.write(x_of(t) + 6, strip[1] + 30, n, 22, color=SOFT)  # fmt: skip
     beside, labels = 0, []
     for who, pieces in felt.items():
         text, color = called[who]
@@ -307,7 +322,7 @@ def script_sheet(spec, title, begin, total, shown, felt, called, remarks):
         last = None
         for a, b, mood in pieces:
             y = y_of(mood)
-            if last and a - last[0] < 0.1:
+            if last and abs(a - last[0]) < 0.1:
                 page.d.line((x_of(a), last[1], x_of(a), y), fill=color, width=4)
             page.d.line((x_of(a), y, x_of(b), y), fill=color, width=8)
             under = 30 if who == "friend" else -12
@@ -358,6 +373,13 @@ def places_sheet(title, rows):
             page.write(x, at + SET[1] + 56, under, 22, used, INK if used else SOFT, SET[0])  # fmt: skip
         y += -(-len(pictures) // 4) * (SET[1] + 90) + 14
     return page.im
+
+
+def keep(im, dest):
+    """A JPEG is at most 65535 high: a very long story is made smaller."""
+    if im.height > 30000:
+        im = im.resize((max(1, im.width * 30000 // im.height), 30000))
+    im.save(dest, quality=92)
 
 
 def fitted(im, size):
@@ -426,7 +448,7 @@ def make(spec, data, series, src, out, project):
         shown, shots = [], []
         for n, only in ask.items():
             s, colours = spec["shots"][n], []
-            end = begin[n] + s["seconds"]
+            end = begin[n] + sm.frames_of(s, spec["fps"]) / spec["fps"]
             lines = s.get("lines") or []
             cut = [begin[n], *(begin[n] + (a + b) / 2 / spec["fps"] for a, b in itertools.pairwise(only)), end]  # fmt: skip
             for i, f in enumerate(only):
@@ -435,9 +457,7 @@ def make(spec, data, series, src, out, project):
                 colours += [(share / len(only), c) for share, c in shades]
                 t = (f - 1) / spec["fps"]
                 moods = [f"{called[w][0]} {FEEL[m][0]}" for w, rows in felt.items() for a, b, m in rows if a <= begin[n] + t < b]  # fmt: skip
-                said = next((x["text"] or "" for x in lines if x["at"] <= t <= x["end"]), None)  # fmt: skip
-                if said is None:
-                    said = "\n".join(c["text"] for c in s["say"])
+                said = min(lines, key=lambda x: abs(halfway(x) - t))["text"] or "" if lines else "\n".join(c["text"] for c in s["say"])  # fmt: skip
                 where = [p for m, _h, _t, p in checking.scenes(spec) if m == n]
                 place = " | ".join(dict.fromkeys(f"{KIND[p['kind']]} {light(p)}" for p in where))  # fmt: skip
                 title = f"{n} {begin[n]:.1f}-{end:.1f} วิ" if i == 0 else f"{n} ต่อ"
@@ -458,14 +478,14 @@ def make(spec, data, series, src, out, project):
             for k, p in enumerate(one["used"] + one["more"]):
                 used = k < len(one["used"])
                 if p["kind"] in BARE:
-                    im = picture(f"shot-{p['shot']}", ask[p["shot"]][0])
+                    im = picture(p["folder"], ask[p["shot"]][0])
                 else:
                     im = picture(f"set{i}-p{k}", 13)
                 pictures.append((im, light(p) + ("  ใช้ในเรื่อง" if used else "  ไม่ได้ใช้"), used, palette(im)))  # fmt: skip
             rows.append((one["name"], "  ".join(x for x in (one["about"], f"ช็อต {', '.join(one['shots'])}") if x), pictures))  # fmt: skip
         title = (data.get("episode") or {}).get("title") or project
-        script_sheet(spec, f"แผ่นวางสี: {title}", begin, total, shown, felt, called, remarks).save(out / "colors.jpg", quality=92)  # fmt: skip
-        places_sheet(f"แผ่นฉาก: {title}", rows).save(out / "places.jpg", quality=92)
+        keep(script_sheet(spec, f"แผ่นวางสี: {title}", begin, total, shown, felt, called, remarks), out / "colors.jpg")  # fmt: skip
+        keep(places_sheet(f"แผ่นฉาก: {title}", rows), out / "places.jpg")
     text = in_words(shown, places, remarks)
     (out / "colors.txt").write_text(text, encoding="utf-8")
     print(text, flush=True)
