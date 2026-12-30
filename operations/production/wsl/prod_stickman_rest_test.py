@@ -173,6 +173,18 @@ class Takes(unittest.TestCase):
         alike = [f"please meet me at the old station at {x}" for x in ("five", "nine", "five")]  # fmt: skip
         got = takes.matched(alike, [(0, alike[0]), (0, alike[2])])
         self.assertEqual({i: x[0] for i, x in got.items()}, {0: 0, 2: 1})
+        # one of another is read again at the end
+        got = takes.matched(four, [(0, four[i]) for i in (0, 1, 2, 3, 2)])
+        self.assertEqual({i: x[0] for i, x in got.items()}, {0: 0, 1: 1, 2: 4, 3: 3})
+        doors = ["please open the front door", "please open the back door"]
+        got = takes.matched(doors, [(0, "please open the door"), (0, doors[1])])
+        self.assertEqual({i: x[0] for i, x in got.items()}, {0: 0, 1: 1})
+        can = [f"i know you {x} make it to the station before the last train leaves" for x in ("can", "can't")]  # fmt: skip
+        got = takes.matched(can, [(0, can[0]), (0, can[0])])
+        self.assertEqual({i: x[0] for i, x in got.items()}, {0: 1})
+        turned = ["one is for the road", "all of us went home", "nobody saw the dog"]
+        got = takes.matched(turned, [(0, turned[2]), (0, turned[0]), (0, turned[1])])
+        self.assertEqual({i: x[0] for i, x in got.items()}, {0: 1, 1: 2, 2: 0})
         near = ["we are going home", "we are going home", "we are going homes"]
         got = takes.matched(near, [(0, "we are going hom"), (0, "we are going hom"), (0, near[2])])  # fmt: skip
         self.assertEqual({i: x[0] for i, x in got.items()}, {0: 0, 1: 1, 2: 2})

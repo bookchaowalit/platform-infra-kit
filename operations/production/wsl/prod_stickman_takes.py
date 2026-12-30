@@ -95,38 +95,46 @@ def matched(lines, heard, most=5):
                     found.append((r, a, b, i))
                 if len(words) > 1.6 * len(w) + 6:
                     break
-    # what was said for one line is not a poor reading of another that is much like it
-    top = {}
-    for r, a, b, _i in found:
-        top[a, b] = max(r, top.get((a, b), 0))
-    found = [x for x in found if x[0] >= top[x[1], x[2]] - 0.02]
-    # the best first; of two that are nearly as good the later one, which was read again for a reason
-    best = {i: max(r for r, *_x, j in found if j == i) for *_y, i in found}
-    found = [x for x in found if x[0] >= best[x[3]] - 0.07]
-    out, used = {}, set()
-    of = {i: sorted((x for x in found if x[3] == i), key=lambda x: (-x[2], -x[0])) for i in best}  # fmt: skip
+    # what is another line word for word is not a poor reading of this one
+    whole = {}
+    for r, a, b, i in found:
+        if r >= 0.98 and r > whole.get((a, b), (0, 0))[0]:
+            whole[a, b] = (r, want[i])
+    found = [x for x in found if (x[1], x[2]) not in whole or whole[x[1], x[2]][1] == want[x[3]]]  # fmt: skip
+    of = {}
+    for r, a, b, i in found:
+        of.setdefault(i, []).append((r, a, b))
+    # first the story from its beginning to its end: best[p] is (how alike in all, {line: reading}) before piece p
+    best = [(0.0, {})] * (len(got) + 1)
+    for i in range(len(want)):
+        new = list(best)
+        for r, a, b in of.get(i, ()):
+            if best[a][0] + r > new[b + 1][0] + 1e-9:
+                new[b + 1] = (best[a][0] + r, {**best[a][1], i: (a, b, r)})
+        for q in range(1, len(new)):
+            if new[q - 1][0] >= new[q][0] - 1e-9:
+                new[q] = new[q - 1]
+        best = new
+    out = dict(best[-1][1])
+    used = {k for a, b, _r in out.values() for k in range(a, b + 1)}
+    first = {i: x[1] for i, x in out.items()}
 
-    def take(i, after=-1, before=math.inf):
-        for r, a, b, _i in of[i]:
-            if after < a and b < before and not used & set(range(a, b + 1)):
+    def free(a, b):
+        return not used & set(range(a, b + 1))
+
+    # then what is left over: a line read out of its turn, or read again, which is for the line it follows
+    for i in sorted(set(of) - set(out)):
+        for r, a, b in sorted(of[i], key=lambda x: (-round(x[0], 1), -x[2])):
+            if i not in out and free(a, b):
                 out[i] = (a, b, r)
                 used.update(range(a, b + 1))
-                return True
-        return False
-
-    for i in sorted((i for i in best if want.count(want[i]) == 1), key=lambda i: -best[i]):  # fmt: skip
-        take(i)
-    # the same words more than once: where the lines before and after it were read, or else in the order of the story
-    again = [i for i in sorted(best) if want.count(want[i]) > 1]
-    alone = {i: x for i, x in out.items()}
-    for w in dict.fromkeys(want[i] for i in again):
-        own = [i for i in again if want[i] == w]
-        spans = [(max((alone[k][1] for k in alone if k < i), default=-1), min((alone[k][0] for k in alone if k > i), default=len(got))) for i in own]  # fmt: skip
-        rows = [([k for k, x in zip(own, spans) if x == span], span) for span in dict.fromkeys(spans)]  # fmt: skip
-        for some, span in [*rows, (own, (-1, len(got)))]:
-            here = [i for i in some if i not in out and take(i, *span)]
-            for i, x in zip(here, sorted(out[i] for i in here)):
-                out[i] = x
+    for r, a, b, _i in sorted(found, key=lambda x: (-x[2], -x[0])):
+        mine = [(-round(q, 2), a - first[i], i, q) for q, c, d, i in found if (c, d) == (a, b) and i in first and first[i] < a and q >= out[i][2] - 0.07]  # fmt: skip
+        if mine and free(a, b):
+            *_x, i, q = min(mine)
+            out[i] = (a, b, q)
+            used.update(range(a, b + 1))
+            del first[i]  # the last reading is the one that counts
     return out
 
 
