@@ -184,8 +184,10 @@ def earlier(before, project, data):
 
 
 def shows(texts, w):
-    """Is a word in one of the texts, over two lines too?"""
-    return bool(sound(w)) and any(sound(w) in sound(x) for x in texts)
+    """Are the words in the texts, over two lines or two texts too? A line can end inside a word."""
+    text = writing.plain("\n".join(texts))
+    ways = (re.sub(r"\s*[\n|]\s*", between, text) for between in (" ", ""))
+    return any(" ".join(w.split()) in " ".join(x.split()) for x in ways)
 
 
 def in_series(spec, data, series, before, project, heard):

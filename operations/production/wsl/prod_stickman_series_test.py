@@ -131,6 +131,7 @@ class SeriesTest(Base):
         with self.assertRaises(SystemExit):
             library.put(card.replace("{intro:", "{channel: {logo: a.png}, intro:"))
         library.put(card.replace("0.5", "2"))
+        library.put(bad.replace("music: {bpm: 100}", "channel: {logo: a.png}, intro: {title: none}"))  # fmt: skip
 
     def test_a_name_only_counts_where_a_person_is_meant(self):
         library.put(SERIES.replace("bob:", "front:"))
@@ -244,6 +245,9 @@ class CheckTest(Base):
         self.assertIn("secret", rows[0][2])
         spec, data, series = self.story("intro: 'a sec|ret'\n" + self.HEAD + "  a: {seconds: 2}\n")  # fmt: skip
         self.assertEqual([r[1] for r in checking.found(spec, data, series)], ["intro"])  # fmt: skip
+        self.assertFalse(checking.shows(["I am now here"], "nowhere"))
+        self.assertTrue(checking.shows(["buy", "now"], "buy now"))
+        self.assertTrue(checking.shows(["quick|money"], "quick money"))
 
     def test_the_check_never_stops_a_job(self):
         spec, data, series = self.story(self.HEAD + "  a: {seconds: 2, say: hello}\n")

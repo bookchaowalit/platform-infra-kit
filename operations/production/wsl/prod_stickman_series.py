@@ -312,7 +312,9 @@ def try_out(data):
                 isinstance(v, dict) and k != "music"
             ):  # the rest of a card is looked at without its files
                 bare = {x: y for x, y in v.items() if x not in ("voice", "logo")}
-                tries.append({"title": "-", **bare, "logo": "none"})
+                if bare.get("title") in (None, "none", False):
+                    bare["title"] = "-"  # a card of only a logo
+                tries.append({**bare, "logo": "none"})
             for one in tries:
                 try:
                     sm.read_story({**usual, k: one, "shots": {"a": {"seconds": 1}}}, pathlib.Path(tmp))  # fmt: skip
