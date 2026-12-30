@@ -578,17 +578,14 @@ def load(path, whole=False):
     if whole:
         with open(path, "rb") as f:
             head = f.read(25)
-        deep = (
-            head[:8] == b"\x89PNG\r\n\x1a\n" and head[24] == 16
-        )  # Pillow does not say
-        if img.mode[0] in "IF" or (deep and "transparency" in img.info):
-            fail(
-                f"{path}: WHOLE=1 needs 8 bits a colour; save the picture as an 8-bit PNG first"
-            )
-        img = img.convert("RGBA")
-        sheet = Image.new("RGBA", img.size, "white")
-        sheet.alpha_composite(img)
-        return sheet.convert("RGB"), False
+        key = "transparency" in img.info and img.mode != "P"
+        plain = head[:8] == b"\x89PNG\r\n\x1a\n" and head[24] == 8
+        if img.mode in ("RGBA", "LA", "P") or (key and plain):
+            img = img.convert("RGBA")
+            sheet = Image.new("RGBA", img.size, "white")
+            sheet.alpha_composite(img)
+            img = sheet
+        return img.convert("RGB"), False  # other kinds open as they always did
     if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
         img = img.convert("RGBA")
         alpha = img.getchannel("A")

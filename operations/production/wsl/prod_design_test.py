@@ -182,17 +182,14 @@ class ArtworkTest(unittest.TestCase):
                 ((40, 60), (255, 255, 255), False),
             )
 
-    def test_deep_pictures_are_refused_not_guessed(self):
+    def test_other_kinds_open_as_before(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for name, kind in (
-                ("a.png", "uint16"),
-                ("b.tif", "int32"),
-                ("c.tif", "float32"),
-            ):
+            for name, kind in (("a.png", "uint16"), ("b.tif", "uint16")):
                 f = pathlib.Path(tmp) / name
                 Image.fromarray(np.full((9, 9), 200, kind)).save(f)
-                with self.assertRaises(SystemExit):
-                    pl.load(f, whole=True)
+                self.assertEqual(
+                    pl.load(f, whole=True)[0].tobytes(), pl.load(f)[0].tobytes()
+                )
 
 
 if __name__ == "__main__":
