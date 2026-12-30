@@ -311,6 +311,8 @@ def venc(nvenc, final=False):
             "19" if final else "16",
             "-b:v",
             "0",
+            "-pix_fmt",  # xfade may hand on yuv444p, which many players refuse
+            "yuv420p",
         ]
     return [
         "-c:v",
@@ -319,6 +321,8 @@ def venc(nvenc, final=False):
         "medium" if final else "fast",
         "-crf",
         "18" if final else "15",
+        "-pix_fmt",
+        "yuv420p",
     ]
 
 

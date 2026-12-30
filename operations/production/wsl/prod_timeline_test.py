@@ -380,8 +380,18 @@ def unit():
     return _sh
 
 
+def test_a_joined_film_plays_everywhere():
+    import prod_assemble as pa
+
+    for nvenc in (True, False):
+        for final in (True, False):
+            args = pa.venc(nvenc, final)
+            assert args[args.index("-pix_fmt") + 1] == "yuv420p"
+
+
 if __name__ == "__main__":
     unit()
+    test_a_joined_film_plays_everywhere()
     if shutil_which("ffmpeg") and shutil_which("ffprobe") and has_ass():
         main()
     else:
