@@ -380,6 +380,8 @@ def product3d(src, out):
     """Product shots of each model on a seamless backdrop (a floor curving up into a wall).
     BG=#hex the backdrop (default: a light tint of the brand colour); LIGHT=studio (as light3d);
     ASPECT=4:5,9:16 the shapes; SAMPLES=64; TURN=1 also a 5 s turntable (TURN=0: none).
+    COLOUR=true keeps brand colours as they are in the model (COLOUR=soft: gentler highlights, strong
+    reds go pink); the backdrop then comes out almost white.
     Views: front, three-quarter, side, top and close.
     Output: <name>_<aspect>_<view>.png, <name>_studio_turntable.mp4 and product3d.jpg."""
     out = pathlib.Path(out)
@@ -400,6 +402,9 @@ def product3d(src, out):
             fail(f"ASPECT: {', '.join(SIZES)}")
     samples = int(env_num("SAMPLES", 64, 8, 2048, int))
     turn = os.environ.get("TURN", "1") != "0"
+    colour = os.environ.get("COLOUR", "").strip().lower() or "soft"
+    if colour not in ("soft", "true"):
+        fail("COLOUR must be soft or true")
     views = [
         ["front", 0, 10],
         ["three-quarter", 35, 16],
@@ -413,12 +418,12 @@ def product3d(src, out):
         for a in aspects:
             tag = a.replace(":", "x")
             blend({"op": "render", "in": str(f), "out": str(out / f"{name}_{tag}"), "size": list(SIZES[a]), "samples": samples,
-                   "light": look, "bg": bg, "views": views})  # fmt: skip
+                   "light": look, "bg": bg, "views": views, "colour": colour})  # fmt: skip
             shots.append(out / f"{name}_{tag}_three-quarter.png")
         if turn:
             stem = out / f"{name}_turn"
             blend({"op": "render", "in": str(f), "out": str(stem), "size": [864, 1080], "samples": max(12, samples // 6),
-                   "light": look, "bg": bg, "views": [], "turntable": 150})  # fmt: skip
+                   "light": look, "bg": bg, "views": [], "turntable": 150, "colour": colour})  # fmt: skip
             video(pathlib.Path(f"{stem}_frames"), out / f"{name}_studio_turntable.mp4")
         print(
             f"{f.name}: {len(views) * len(aspects)} shots{', a turntable' if turn else ''}",

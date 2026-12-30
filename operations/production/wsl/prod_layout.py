@@ -25,6 +25,7 @@ Settings (prod layout <project> KEY=VALUE):
   STYLE=overlay    overlay (text on the picture over a dark fade), split
                    (picture and a colour panel for the text) or frame
                    (picture inset on a light background, text below)
+  WHOLE=0          frame: 1 shows the whole picture, nothing cut off (artwork for sale)
   TEXT_POS=auto    overlay: where the text goes, auto (the calmer side),
                    top or bottom (left or right on wide sizes)
   ALIGN=auto       left or center (auto: left on wide sizes, else center)
@@ -694,6 +695,15 @@ def place_cutout(canvas, cut, box, shadow=True):
     return s
 
 
+def whole_box(box, size):
+    """The largest box of the picture's own shape in the middle of box: nothing of it is cut off."""
+    x0, y0, x1, y1 = box
+    k = min((x1 - x0) / size[0], (y1 - y0) / size[1])
+    w, h = max(1, round(size[0] * k)), max(1, round(size[1] * k))
+    x, y = x0 + (x1 - x0 - w) // 2, y0 + (y1 - y0 - h) // 2
+    return x, y, x + w, y + h
+
+
 def extend(img, W, H, side, focus):
     """The picture whole-ish on the side away from the text, blending into a
     blurred, darker copy of itself that fills the rest."""
@@ -1057,6 +1067,8 @@ def design(page, ctx, size, pageno, pages):
             if cutout:
                 enlarged = 1 / place_cutout(canvas, img, pic_box)
             elif img is not None:
+                if os.environ.get("WHOLE", "0") == "1":
+                    pic_box = whole_box(pic_box, img.size)
                 pw, ph = pic_box[2] - pic_box[0], pic_box[3] - pic_box[1]
                 pic, enlarged = crop_to(img, pw, ph, page["focus"])
                 r = max(6, int(0.022 * unit))

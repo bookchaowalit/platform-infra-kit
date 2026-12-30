@@ -596,6 +596,9 @@ def op_render():
         job.get("samples", 64),
     )
     scene = bpy.context.scene
+    if job.get("colour") == "true":  # AgX turns a strong red to pink; this keeps the model's own colours
+        scene.view_settings.view_transform = "Standard"
+        scene.view_settings.exposure = -1.6  # the lights are set for AgX, too strong without it
     for view in job.get(
         "views", [["front", 0, 12], ["three-quarter", 35, 18], ["side", 90, 10]]
     ):

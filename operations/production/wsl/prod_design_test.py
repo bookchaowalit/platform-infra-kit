@@ -10,6 +10,7 @@ import unittest
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import prod_assets as pa  # noqa: E402
 import prod_design as pd  # noqa: E402
+import prod_layout as pl  # noqa: E402
 
 try:
     import cv2  # noqa: F401
@@ -156,6 +157,12 @@ class PictureTest(unittest.TestCase):
         m = pa.scratches(cv2, np, g, 0.6)
         self.assertGreater(m[50, 200], 0)
         self.assertEqual(m[300, 200], 0)
+
+
+class WholePictureTest(unittest.TestCase):
+    def test_the_whole_picture_sits_in_the_middle(self):
+        self.assertEqual(pl.whole_box((100, 50, 900, 650), (300, 400)), (275, 50, 725, 650))  # tall: full height
+        self.assertEqual(pl.whole_box((100, 50, 900, 650), (400, 100)), (100, 250, 900, 450))  # wide: full width
 
 
 if __name__ == "__main__":

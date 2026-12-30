@@ -650,7 +650,7 @@ CAPS = {
         None,
     ),
     "product3d": (
-        "prod ai product3d <project> [BG=#hex] [ASPECT=4:5,9:16] [TURN=1]",
+        "prod ai product3d <project> [BG=#hex] [ASPECT=4:5,9:16] [TURN=1] [COLOUR=true]",
         "product shots of a model on a seamless backdrop in the brand colour: front, 3/4, side, top and close in post and story shapes, and a turntable video",
         "3d",
         [M3],

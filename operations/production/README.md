@@ -1731,7 +1731,7 @@ Blender in the background (`~/.local/bin/blender`); renders use Cycles on the GP
 | `prod ai uv <project> [METHOD=smart\|lightmap\|cube]` | New UVs, the layout as a picture, a checker copy rendered to show stretching. | `<name>_uv.glb`, `<name>_uv_uv.png`, `<name>_uv_checker.glb` and renders |
 | `prod ai material <project> [PRESET=gold] [COLOR=#hex]` | gold, silver, chrome, copper, plastic, matte, ceramic, rubber, glass or clay, in any colour; glTF keeps it. | `<name>_<preset>.glb`, `<name>_<preset>.jpg` |
 | `prod ai light3d <project> [LIGHT=studio\|...\|all] [ASPECT=1:1] [BG=]` | Renders under studio, soft, dramatic, top, neon or outdoor light, transparent or on a backdrop. | `<name>_<light>_<view>.png`, `light3d.jpg` |
-| `prod ai product3d <project> [BG=#hex] [ASPECT=4:5,9:16] [TURN=1]` | Product shots on a seamless backdrop (default: a tint of the brand colour): front, 3/4, side, top, close, and a 5 s turntable. | `<name>_<aspect>_<view>.png`, `<name>_studio_turntable.mp4`, `product3d.jpg` |
+| `prod ai product3d <project> [BG=#hex] [ASPECT=4:5,9:16] [TURN=1] [COLOUR=true]` | Product shots on a seamless backdrop (default: a tint of the brand colour): front, 3/4, side, top, close, and a 5 s turntable. `COLOUR=true` keeps brand colours as they are in the model (the default softens strong reds to pink). | `<name>_<aspect>_<view>.png`, `<name>_studio_turntable.mp4`, `product3d.jpg` |
 | `prod ai physics <project> [COUNT=6] [SECONDS=4] [BOUNCE=0.35]` | Copies of the model dropped onto a floor, bouncing and settling (rigid bodies). Slow: `--night` for long ones. | `<name>_drop.mp4` |
 | `prod ai mocap <project> [PEOPLE=1-4] [CAMERA=still\|moving] [HANDS=1] [FACE=1] [PARTS=arms,head] [GAIN='arms=1.2,head=0.5'] [SMOOTH=0.2] [START=0] [LENGTH=60] [FLOOR=1]` | How people in a video move, as skeletons (BVH) that a scene's model, an anime drawing, Blender or Unreal can use (see below). Free, on the CPU, offline. | `<name>.bvh` (or `<name>_p1.bvh` ...), `<name>_face.csv`, `<name>_raw.bvh`, `<name>_mocap.mp4` (the points found \| the skeleton from the front and the side), `mocap.txt` |
 | `prod ai scene <project> [PASSES=still\|all\|0] [USD=0] [UNREAL=1] [SAMPLES=64] [FORCE=1]` | A 3D scene from parts named in `scene.yaml` (see below). Change one part: only the shots that use it are made again. | `<shot>.png` or `.mp4`, `<project>_scene.mp4`, `assets/`, `lights/`, `shots/`, `usd/`, `exr/`, `scene.json`, `scene.txt` |
@@ -3500,7 +3500,7 @@ prod layout shop STYLE=frame TITLE='แชมพูสมุนไพร' PRICE=
   whose shape is far from the page's (a square photo on a wide banner) is not
   cropped hard: it stays whole on the side away from the text and blends into a
   blurred copy. `split`: picture and a colour panel; `frame`: the picture inset
-  with rounded corners on a light background.
+  with rounded corners on a light background; `WHOLE=1` keeps all of it, for artwork on sale.
 - Crops keep faces in the frame (YuNet, as `prod ai reframe`), else the busiest
   part (`FOCUS=` to choose). A transparent PNG (from `prod ai rmbg`) is placed
   whole with a soft shadow, which suits product posts.
