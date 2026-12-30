@@ -112,6 +112,8 @@ class SeriesTest(Base):
             for cast in ("[x, y]", "[y, x]"):
                 spec, _d, _s = self.story(f"series: bare\nstyle: {style}\ncast: {cast}\nshots: {{a: {{seconds: 1, friend: {{do: wave, outfit: sport}}}}}}\n")  # fmt: skip
                 looks.append([spec["character"], spec["friend"]])
+                tags = spec["shots"]["a"]["tags"]
+                self.assertEqual([t["color"] for t in tags.values() if t["text"] == "X"], [[47, 125, 225]])  # fmt: skip
                 self.assertEqual(spec["shots"]["a"]["place"]["kind"], "room")
             self.assertEqual(looks[0], looks[1][::-1], style)
         self.assertEqual(sheet.stories(library.load("bare"))[0][1], "")
@@ -122,6 +124,16 @@ class SeriesTest(Base):
             library.put(bad)
         self.assertIn("music", str(e.exception))
         library.put(bad.replace("{bpm: 100}", "song.mp3"))  # the project has that one
+        card = bad.replace("music: {bpm: 100}", "intro: {title: Hi, voice: v.wav, seconds: 0.5}")  # fmt: skip
+        with self.assertRaises(SystemExit) as e:
+            library.put(card)
+        self.assertIn("seconds", str(e.exception))
+        library.put(card.replace("0.5", "2"))
+
+    def test_a_name_only_counts_where_a_person_is_meant(self):
+        library.put(SERIES.replace("bob:", "front:"))
+        spec, _d, _s = self.story("series: test\ncast: [ann, front]\nshots: {a: {seconds: 1, camera: front, friend: wave, ride: {kind: taxi, driver: front}}}\n")  # fmt: skip
+        self.assertEqual(spec["shots"]["a"]["ride"]["driver"], "friend")
 
     def test_a_voice_to_be_recorded_of_one_alone(self):
         import prod_stickman_voice as recordings
@@ -228,6 +240,8 @@ class CheckTest(Base):
         spec["shots"]["a"]["voice"] = "v.wav"
         rows = checking.found(spec, data, series, heard={"v.wav": "this is a secret"})
         self.assertIn("secret", rows[0][2])
+        spec, data, series = self.story("intro: a secret\n" + self.HEAD + "  a: {seconds: 2}\n")  # fmt: skip
+        self.assertEqual([r[1] for r in checking.found(spec, data, series)], ["intro"])  # fmt: skip
 
     def test_the_check_never_stops_a_job(self):
         spec, data, series = self.story(self.HEAD + "  a: {seconds: 2, say: hello}\n")
@@ -237,8 +251,9 @@ class CheckTest(Base):
         with contextlib.redirect_stdout(io.StringIO()):
             sm.check(spec, data, series, here, here, "p", {})
             self.assertIn("v.srt", (here / "continuity.txt").read_text())
-            with mock.patch.object(checking, "found", side_effect=KeyError("x")):
-                sm.check(spec, data, series, here, here, "p", {})
+            for e in (KeyError("x"), SystemExit("y")):
+                with mock.patch.object(checking, "found", side_effect=e):
+                    sm.check(spec, data, series, here, here, "p", {})
         self.assertIn("did not work", (here / "continuity.txt").read_text())
 
     def test_heads_in_the_picture(self):
@@ -253,6 +268,8 @@ class CheckTest(Base):
         self.assertIn("ขอบภาพ", rows({**ok, "me": [-0.1, 0.2, 0.2, 0.4]})[0])
         self.assertIn("บังกัน", rows({**ok, "me": [0.4, 0.2, 0.7, 0.4]})[0])
         self.assertIn("ซับทับหน้า", rows({**ok, "me": [0.1, 0.6, 0.4, 0.9]})[0])
+        beside = {"a": [[13, {"me": [0.05, 0.6, 0.3, 0.9]}]]}
+        self.assertEqual(self.found(text, seen=beside, wrap=plain_wrap, wide=lambda _t, _s: 100), [])  # fmt: skip
         half = rows(ok, [0.5, 0.2, 1.2, 0.5])[0]
         self.assertTrue("Ann" in half and "จอขวา" in half, half)
         self.assertEqual(rows({**ok, "me": [-0.5, 0.2, -0.1, 0.4]}), [])  # not there

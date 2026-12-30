@@ -144,6 +144,7 @@ def said_by(spec):
         elif s["voice"]:
             who = "teller" if s.get("split") else s.get("who") or "me"
             out.append((n, s["voice"], who, "".join(c["text"] for c in s["say"])))
+    out += [(k, spec[k]["voice"], "teller", "") for k in ("intro", "outro") if (spec.get(k) or {}).get("voice")]  # fmt: skip
     return out
 
 
@@ -198,6 +199,9 @@ def in_series(spec, data, series, before, project, heard):
         shown = [c["text"] for c in s["say"]] + [(s.get("headline") or {}).get("text", "")]  # fmt: skip
         text = writing.plain(" ".join(shown))
         out += [(FIX, n, f"มีคำที่ซีรีส์นี้ไม่ใช้: {w}") for w in series["avoid"] if w in text]  # fmt: skip
+    for k in ("intro", "outro"):
+        text = " ".join(str(v) for x, v in (spec.get(k) or {}).items() if x in ("title", "sub", "button", "name") and v)  # fmt: skip
+        out += [(FIX, k, f"มีคำที่ซีรีส์นี้ไม่ใช้: {w}") for w in series["avoid"] if w in text]  # fmt: skip
     for n, f, _who, _text in said_by(spec):
         got = sound(heard.get(f, ""))
         out += [(FIX, n, f"ในเสียง {f} มีคำที่ซีรีส์นี้ไม่ใช้: {w}") for w in series["avoid"] if sound(w) and sound(w) in got]  # fmt: skip
@@ -207,16 +211,18 @@ def in_series(spec, data, series, before, project, heard):
 # ---------- what the pictures show ----------
 
 
-def captions_top(spec, wrap):
-    """{shot: [(from, to, how far down the words begin, 0 to 1)]}"""
+def captions_top(spec, wrap, wide=None):
+    """{shot: [(from, to, how far down the words begin, half as wide as they are; 0 to 1)]}"""
     w, h = spec["size"]
     big, out = round(min(w * 0.115, h * 0.075)), {}
     for n, s in spec["shots"].items():
         for c in s["say"]:
             text = writing.plain(writing.safe(c["text"]))
-            rows = sum(max(1, len(wrap(x, big, w * 0.86))) for x in text.splitlines())
+            lines = [y for x in text.splitlines() for y in (wrap(x, big, w * 0.86) or [""])]  # fmt: skip
+            rows = len(lines)
+            half = max(wide(y, big) for y in lines) / w / 2 if wide else 0.43
             # a font's line in libass is as high as its size; the first row has air over it
-            out.setdefault(n, []).append((c["at"], c["to"], 1 - 0.156 - (rows - 0.2) * big / h))  # fmt: skip
+            out.setdefault(n, []).append((c["at"], c["to"], 1 - 0.156 - (rows - 0.2) * big / h, half))  # fmt: skip
     return out
 
 
@@ -244,7 +250,11 @@ def in_picture(spec, seen, tops, name):
                 cut = max(-x0 / wide, (x1 - 1) / wide, -y0 / high, (y1 - 1) / high)
                 if cut > 0.06:
                     note(worst, ("edge", who), cut, t)
-                for a, b, top in tops.get(n, []):
+                # where the head is in the whole picture: a half of a split is half as wide
+                left, right = [x / 2 + 0.5 * (side == "right") for x in (x0, x1)] if side else (x0, x1)  # fmt: skip
+                for a, b, top, half in tops.get(n, []):
+                    if right < 0.5 - half or left > 0.5 + half:
+                        continue  # beside the words
                     # the chin may touch the words, the mouth may not go under them
                     if a <= t <= b and (over := (y1 - top) / high) > 0.22:
                         note(worst, ("words", who), over, t)
@@ -277,14 +287,14 @@ def names(spec, data):
     return lambda who: str(tags.get(who) or usual.get(who, who))
 
 
-def found(spec, data, series=None, before=None, project="", heard=None, seen=None, wrap=None):  # fmt: skip
+def found(spec, data, series=None, before=None, project="", heard=None, seen=None, wrap=None, wide=None):  # fmt: skip
     """[(how bad, shot, what)], what should be changed first."""
     name = names(spec, data)
     out = people(spec, name) + times(spec) + sides(spec, name) + voices(spec, heard or {}, name) + reading(spec)  # fmt: skip
     if series:
         out += in_series(spec, data, series, before or {}, project, heard or {})  # fmt: skip
     if seen:
-        out += in_picture(spec, seen, captions_top(spec, wrap), name)
+        out += in_picture(spec, seen, captions_top(spec, wrap, wide), name)
     order = {n: i for i, n in enumerate(spec["shots"])}
     return sorted(dict.fromkeys(out), key=lambda r: (r[0] != FIX, order.get(r[1], -1)))
 

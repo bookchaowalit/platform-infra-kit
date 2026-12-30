@@ -40,6 +40,8 @@ import prod_stickman_talk as talk
 from prod_3d import fail
 
 FILE = "series.yaml"
+# the plates of the names, for who has no tag_color: by the place in the series, not in the episode
+PLATES = ("#2f7de1", "#d9467a", "#168a5b", "#b4570d", "#7a4bd1", "#0f7f8f", "#a8323a", "#4a5568")  # fmt: skip
 KEYS = {
     "top": {"series", "title", "about", "tone", "rules", "avoid", "usual", "cast", "places"},
     "person": {"name", "tag_color", "about", "speaks", "look", "outfits"},
@@ -87,14 +89,14 @@ def check(data, where=FILE):
     if wrong := sorted(set(out["usual"]) & NOT_USUAL):
         fail(f"{where}: usual: {', '.join(wrong)} belongs to the story or to cast")
     out["cast"], out["places"] = {}, {}
-    for n, p in ps.table(data.get("cast"), f"{where}: cast").items():
+    for i, (n, p) in enumerate(ps.table(data.get("cast"), f"{where}: cast").items()):
         if n in ("me", "friend", "third", "both", "ahead", "camera", "up", "down", "left", "right"):  # fmt: skip
             fail(f"{where}: cast.{n}: that name has a meaning of its own: take another")
         p = told(ps.table(p, f"{where}: cast.{n}", KEYS["person"]), f"{where}: cast.{n}", ("name", "about", "speaks"))  # fmt: skip
         look = ps.table(p.get("look"), f"{where}: cast.{n}.look")
         if "tag" in look:
             fail(f"{where}: cast.{n}: name: and tag_color: make the tag")
-        out["cast"][n] = {**p, "look": look, "outfits": ps.table(p.get("outfits"), f"{where}: cast.{n}.outfits")}  # fmt: skip
+        out["cast"][n] = {"tag_color": PLATES[i % len(PLATES)], **p, "look": look, "outfits": ps.table(p.get("outfits"), f"{where}: cast.{n}.outfits")}  # fmt: skip
     if not out["cast"]:
         fail(f"{where}: cast: at least one person")
     for n, p in ps.table(data.get("places"), f"{where}: places").items():
@@ -110,7 +112,8 @@ def load(name):
     if not file.is_file():
         there = ", ".join(all_names()) or "none yet: prod series put <file.yaml>"
         fail(f"series: no {name} (there: {there})")
-    return check(ps.load_yaml(file.read_text(encoding="utf-8"), f"series {name}"))
+    text = file.read_text(encoding="utf-8")
+    return {**check(ps.load_yaml(text, f"series {name}")), "text": text}
 
 
 def all_names():
@@ -176,7 +179,7 @@ def dressed(v, who, series):
     return copy.deepcopy(own[v]) if isinstance(v, str) and v in own else v
 
 
-def shot(s, where, series, roles, me="me"):
+def shot(s, where, series, roles, me="me", talking=False):
     """A shot, a half or a line of it with roles in the place of names."""
     if not isinstance(s, dict):
         return s
@@ -187,9 +190,12 @@ def shot(s, where, series, roles, me="me"):
 
     if "who" in s:
         s["who"] = [role(x) for x in s["who"]] if isinstance(s["who"], list) else role(s["who"])  # fmt: skip
-    for k in ("gaze", "camera", "by"):
+    # outside of talk a camera is a kind of picture, whoever has that name
+    for k in ("gaze", "by", *(["camera"] if talking else [])):
         if k in s:
             s[k] = role(s[k])
+    if isinstance(s.get("ride"), dict) and "driver" in s["ride"]:
+        s["ride"] = {**s["ride"], "driver": role(s["ride"]["driver"])}
     if "place" in s:
         s["place"] = place(s["place"], series, f"{where}.place")
     if "outfit" in s:
@@ -205,7 +211,7 @@ def shot(s, where, series, roles, me="me"):
                 k == "split"
             ):  # the left half shows the first one, the right one the second
                 rows = [{"who": who, **({"do": x} if isinstance(x, str) else x)} if isinstance(x, (str, dict)) else x for who, x in zip(("me", "friend"), rows)] + rows[2:]  # fmt: skip
-            s[k] = [shot(x, f"{where}.{k} {i + 1}", series, roles) for i, x in enumerate(rows)]  # fmt: skip
+            s[k] = [shot(x, f"{where}.{k} {i + 1}", series, roles, talking=k == "talk") for i, x in enumerate(rows)]  # fmt: skip
         elif isinstance(s.get(k), dict):
             s[k] = shot(s[k], f"{where}.{k}", series, roles)
     return s
@@ -298,11 +304,19 @@ def try_out(data):
         if "place" in usual:
             usual["place"] = place(usual["place"], data, "usual.place")
         for k in files:
-            try:
-                sm.read_story({**usual, k: data["usual"].get(k), "shots": {"a": {"seconds": 1}}}, pathlib.Path(tmp))  # fmt: skip
-            except SystemExit as e:
-                if "not in the project" not in str(e):
-                    fail(f"usual: {e}")
+            v = data["usual"].get(k)
+            tries = [v]
+            if (
+                isinstance(v, dict) and k != "music"
+            ):  # the rest of a card is looked at without its files
+                bare = {x: y for x, y in v.items() if x not in ("voice", "logo")}
+                tries.append({"title": "-", **bare})
+            for one in tries:
+                try:
+                    sm.read_story({**usual, k: one, "shots": {"a": {"seconds": 1}}}, pathlib.Path(tmp))  # fmt: skip
+                except SystemExit as e:
+                    if "not in the project" not in str(e):
+                        fail(f"usual: {e}")
         for n, p in data["cast"].items():
             for name, look in [("look", None), *p["outfits"].items()]:
                 shot = {"seconds": 1, **({"outfit": look} if look is not None else {})}

@@ -2263,11 +2263,14 @@ def check(spec, data, series, src, out, project, seen):
     try:
         before = library.episodes(series["name"]) if series else {}
         heard, wrong = heard_in(spec, src, bool(series and series["avoid"]))
-        rows = checking.found(spec, data, series, before, project, heard, seen, thai_wrap)  # fmt: skip
+        rows = checking.found(spec, data, series, before, project, heard, seen, thai_wrap, thai_wide)  # fmt: skip
         text = checking.report(rows, seen, wrong)
-    except Exception as e:  # noqa: BLE001 - a check must not cost a finished clip
+    except (Exception, SystemExit) as e:  # noqa: BLE001 - a check must not cost a finished clip
         text = f"the check did not work: {type(e).__name__}: {e}\n"
-    (out / "continuity.txt").write_text(text, encoding="utf-8")
+    try:
+        (out / "continuity.txt").write_text(text, encoding="utf-8")
+    except OSError as e:
+        print(f"continuity.txt was not written: {e}", flush=True)
     print(text, flush=True)
 
 
@@ -2289,8 +2292,7 @@ def stickman(src, out):
         return
     data, series = library.expand(data)
     if series:  # with the job, so that it can be made again when the series has changed
-        kept = library.root() / series["name"] / library.FILE
-        (out / "series.yaml").write_text(kept.read_text(encoding="utf-8"), encoding="utf-8")  # fmt: skip
+        (out / "series.yaml").write_text(series["text"], encoding="utf-8")
     project, gone = src.resolve().name, recordings.missing(data, src)
     if gone or data.get("recorded"):
         (out / "record.txt").write_text(recordings.to_read(data, src), encoding="utf-8")
