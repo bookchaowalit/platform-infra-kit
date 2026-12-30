@@ -175,7 +175,7 @@ clothes, and every place.
 INTO=en makes the same clip in another language. The first run writes words.en.yaml, every text on the screen:
 translate it, push it, run it again. Voices: a1.en.wav beside a1.wav, all or none (none: only the words change).
 
-MASTER=1 also makes, from the finished shots, what others ask for: master/ (ProRes with and without the words,
+MASTER=1 also makes, from the finished shots, what others ask for: master/ (ProRes with and without captions,
 voice, music and effects apart, 5.1 sound, .srt) and press/ (a picture of each shot, press.txt) as a zip.
 
 Output: <project>_stickman.mp4 (captions and sound in it), captions.ass, shots/<shot>.mp4 without

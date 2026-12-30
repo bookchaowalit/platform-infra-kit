@@ -140,7 +140,7 @@ class Effect:
         x, y = at + row["x"], 0.6 + row["back"]
         self.spot = (x, y, 0.0 if row["kind"] == "break" else row["up"])
         looks, meshes = tints(row, n), {}
-        self.parts, self.whole, self.before = [], None, {}
+        self.parts, self.whole, self.before, self.broken = [], None, {}, False
         for p in effects.pieces(row):
             m = looks[p["tint"] if p["tint"] == "smoke" else p["tint"] % (len(looks) - ("smoke" in looks))]  # fmt: skip
             if p["shape"] == "shard":
@@ -208,6 +208,11 @@ class Effect:
             fallen = min(row["up"], effects.GRAVITY * (since + drop) ** 2 / 2) if since > -drop else 0.0  # fmt: skip
             self.whole.location = (*self.spot[:2], row["up"] - fallen)
             s = row["size"] if since < 0 else GONE
+            if (
+                since >= 0 and not self.broken and not first
+            ):  # it does not get smaller first
+                self.before[self.whole.name] = {frame - 1}
+            self.broken = since >= 0
             self.whole.scale = (s, s, s)
             self.whole.keyframe_insert("location", frame=frame)
             self.whole.keyframe_insert("scale", frame=frame)

@@ -141,6 +141,11 @@ class Moves(unittest.TestCase):
             moves.pose(s["shots"]["s1"]["do"], 1.0)["hands"][1][2], 1.6, 2
         )
 
+    def test_a_move_of_the_story_lifts_what_both_hands_hold(self):
+        s = story("do: lift, hold: book", "moves: {lift: {keys: [{at: 0}, {at: 0.4, left: [0.3, 0.18, 1.55], right: [0.3, -0.18, 1.55]}]}}")  # fmt: skip
+        for hand in moves.pose(s["shots"]["s1"]["do"], 1.0)["hands"]:
+            self.assertAlmostEqual(hand[2], 1.55, 2)
+
     def test_the_fingers_close_when_a_thing_is_there(self):
         acts = story("do: [{move: cheer, hand: open}, {at: 1, move: talk, hold: phone}]")["shots"]["s1"]["do"]  # fmt: skip
         self.assertEqual(moves.pose(acts, 1.0)["fingers"][1], poses.fingers("mitten"))
@@ -235,11 +240,17 @@ class Into(unittest.TestCase):
         )
         self.assertTrue(got["intro"].startswith("Machen"))
 
+    def test_none_is_a_word_in_a_caption_only(self):
+        data = {"headline": "none", "shots": {"a": {"say": "none"}}}
+        self.assertEqual(other.words(data), ["none"])
+        got = other.translated(data, {"none": "aucun"}, "fr", False)
+        self.assertEqual((got["headline"], got["shots"]["a"]["say"]), ("none", "aucun"))
+
     def test_a_language_whose_words_nobody_hears(self):
-        got = other.translated({"shots": {"a": {"voice": "a.wav"}, "b": {"voice": "a.wav", "lips": "off"}, "c": {"seconds": 1}, "d": {"voice": "a.wav", "lips": "words"}}}, {}, "fr", True)  # fmt: skip
+        got = other.translated({"shots": {"a": {"voice": "a.wav"}, "b": {"voice": "a.wav", "lips": "off"}, "c": {"seconds": 1}, "d": {"voice": "a.wav", "lips": "words"}, "e": {"voice": "a.wav", "lips": False}}}, {}, "fr", True)  # fmt: skip
         self.assertEqual(
             [x.get("lips") for x in got["shots"].values()],
-            ["loud", "off", None, "loud"],
+            ["loud", "off", None, "loud", False],
         )
         self.assertNotIn("lips", got)
 

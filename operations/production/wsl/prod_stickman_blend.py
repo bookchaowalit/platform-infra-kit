@@ -1023,7 +1023,7 @@ def main(job):
         )
         if "friend" in who and not high:
             kind = "close" if cut[1] != "both" else "wide" if kind == "wide" else "two"
-        if ends and kind in ("front", "side"):
+        if ends and (kind == "front" or (kind == "side" and herd)):
             kind = "two"
         if kind == "fly":
             at, to, lens, stop = down(above, view("two" if "friend" in who else "front", cx, cy, hip, 0, tall, half), t * fps / frames)  # fmt: skip

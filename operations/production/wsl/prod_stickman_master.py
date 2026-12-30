@@ -125,7 +125,9 @@ def make(spec, data, src, out, name, lufs, speech, tools):
     print("the parts of the sound and 5.1 are made", flush=True)
     (master / f"{name}.srt").write_text(srt(spec, begin, tools["plain"]), "utf-8")
     for n, s in spec["shots"].items():
-        at = begin[n] + (tools["frames_of"](s, spec["fps"]) - 1) * 0.6 / spec["fps"]
+        at = (
+            begin[n] + (tools["frames_of"](s, spec["fps"]) - 1) * 0.8 / spec["fps"]
+        )  # what goes over into it is done
         run("-ss", f"{at:.3f}", "-i", master / f"{name}_textless.mov", "-frames:v", 1, "-q:v", 2, press / f"{n}.jpg")  # fmt: skip
     (press / "press.txt").write_text(
         press_text({**spec, "language": speech}, data, total, name), "utf-8"

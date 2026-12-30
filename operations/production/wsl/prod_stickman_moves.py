@@ -407,13 +407,14 @@ def one(act, t):
     if keys := (act.get("own") or {}).get(
         "keys"
     ):  # the hand goes where the story puts it
-        own = own or any("right" in k for k in keys)
+        put = {n for k in keys for n in ("left", "right") if n in k}
+        own = own or "right" in put or (held in BOTH and bool(put))
     if shape := act.get("hand"):  # the fingers of a hand that holds nothing
         full = [held in BOTH or (held != "none" and i == 1) for i in (0, 1)]
         p["fingers"] = [library.fingers("mitten" if x else shape) for x in full]
     r = ease(t / 0.5) if act.get("first", True) else 1.0
     z = p["hip"]
-    if held in BOTH and act["move"] not in BUSY:
+    if held in BOTH and act["move"] not in BUSY and not (keys and own):
         up = {"box": 0.22, "sign": 0.17, "burger": 0.27, "book": 0.34, "gift": 0.22, "trophy": 0.26}[held]  # fmt: skip
         if act["move"] in ("give", "take"):  # both hands go where the right one goes
             x, _y, z = p["hands"][1]

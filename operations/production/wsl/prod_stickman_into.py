@@ -20,6 +20,11 @@ def is_code(v):
     return bool(re.fullmatch(r"[a-z]{2,3}", v))
 
 
+def is_shown(key, v):
+    """Whether v is read on the screen: headline: none and tag: none are no words, a caption "none" is one."""
+    return key in SHOWN and (key in ("say", "text") or v.strip() not in EMPTY)
+
+
 def walk(v, do, key=None):
     """The same tables with do(key, words) in place of every text."""
     if isinstance(v, dict):
@@ -35,8 +40,7 @@ def words(data):
     out = {}
 
     def see(key, v):
-        said = key in ("say", "text") or v.strip() not in EMPTY  # tag: none is no word
-        if key in SHOWN and said and any(c.isalpha() for c in v):
+        if is_shown(key, v) and any(c.isalpha() for c in v):
             out[v] = None
         return v
 
@@ -61,7 +65,7 @@ def translated(data, table, lang, spoken):
     def change(key, v):
         if key == "voice" and spoken:
             return voice_of(v, lang)
-        return table.get(v, v) if key in SHOWN else v
+        return table.get(v, v) if is_shown(key, v) else v
 
     out = walk(data, change)
     shots = out["shots"].values() if isinstance(out.get("shots"), dict) else ()
@@ -69,7 +73,7 @@ def translated(data, table, lang, spoken):
         out["language"] = lang
     elif spoken:
         for s in shots:  # nobody here hears its words
-            if isinstance(s, dict) and "split" not in s and voices(s) and s.get("lips") != "off":  # fmt: skip
+            if isinstance(s, dict) and "split" not in s and voices(s) and s.get("lips") not in ("off", False):  # fmt: skip
                 s["lips"] = "loud"
     for s, old in zip(shots, data["shots"].values() if shots else ()):
         rows = s.get("talk") if isinstance(s, dict) else None
