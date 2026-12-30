@@ -1436,6 +1436,7 @@ steps:
             "upscale", used
         )  # its row in prod_ai.py is a plain function, not a lambda
         self.assertEqual(used - pf.runnable_tools(), set())
+        self.assertNotIn("voice", pf.runnable_tools())  # takes one file, not a folder
 
     def test_mistakes_are_named(self):
         cases = {
