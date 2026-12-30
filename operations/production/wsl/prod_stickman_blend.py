@@ -730,8 +730,13 @@ def main(job):
     acts = [shot["do"], *(shot[k]["do"] for k in ("friend", "third") if shot.get(k))]
     new = [a.get("at", 0) for row in acts for a in row] + [c[0] for c in cuts]
     new += [shot["zoom"]] if shot.get("zoom") is not None else []
-    new += [t for t, _k in weather.flashes(frames / fps)] if sort == "storm" else []
+    new.append((frames - 1) / fps)  # and the last picture: something may just have come
+    if sort == "storm":  # no picture of a flash is left out
+        rows = weather.flashes(frames / fps)
+        new += [k / fps for k in range(frames) if any(t <= k / fps <= t + 0.18 for t, _k in rows[1:])]  # fmt: skip
     new = flat.begins(new, fps)
+    # who drives cannot turn a sign to the camera: it stays where it is in 3d
+    aslant = ride and any(one.reads for one in who.values())
     for i in range(frames):
         t = flat.drawn(i, drawn, fps, new) / fps
         for one in who.values():
@@ -808,7 +813,7 @@ def main(job):
         if shot.get("lift") and kind not in ("above", "crowd"):
             up = 0.35 if kind == "close" else 0.5
             at, to = ((*x[:2], x[2] + up) for x in (at, to))
-        if drawn == "2d" and not high:
+        if drawn == "2d" and not (high or aslant):
             at = flat.straight(at, to)
         lines.append((i + 1, flat.wide(at, to, lens)))
         aim(cam, at, to)
