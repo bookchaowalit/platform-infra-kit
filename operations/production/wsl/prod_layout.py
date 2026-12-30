@@ -25,7 +25,8 @@ Settings (prod layout <project> KEY=VALUE):
   STYLE=overlay    overlay (text on the picture over a dark fade), split
                    (picture and a colour panel for the text) or frame
                    (picture inset on a light background, text below)
-  WHOLE=0          frame: 1 shows the whole picture, nothing cut off (artwork for sale)
+  WHOLE=0          frame: 1 shows the whole picture, nothing cut off (artwork for sale;
+                   see-through parts come out white; not with CAROUSEL)
   TEXT_POS=auto    overlay: where the text goes, auto (the calmer side),
                    top or bottom (left or right on wide sizes)
   ALIGN=auto       left or center (auto: left on wide sizes, else center)
@@ -577,6 +578,12 @@ def load(path):
         img = img.convert("RGBA")
         alpha = img.getchannel("A")
         hist = alpha.histogram()
+        if (
+            os.environ.get("WHOLE", "0") == "1"
+        ):  # artwork on sale: its paper is white, no edge is trimmed
+            sheet = Image.new("RGBA", img.size, "white")
+            sheet.alpha_composite(img)
+            return sheet.convert("RGB"), False
         if sum(hist[:128]) > 0.05 * img.width * img.height:
             bbox = alpha.point(lambda a: 255 if a > 16 else 0).getbbox()
             return img.crop(bbox) if bbox else img, True
@@ -1069,7 +1076,9 @@ def design(page, ctx, size, pageno, pages):
             elif img is not None:
                 whole = os.environ.get("WHOLE", "0") == "1"
                 if whole:
-                    clear = avoid(pic_box, lg[1] if lg else None, gap)  # the logo goes over nothing
+                    clear = avoid(
+                        pic_box, lg[1] if lg else None, gap
+                    )  # the logo goes over nothing
                     pic_box = whole_box(tuple(round(v) for v in clear), img.size)
                 pw, ph = pic_box[2] - pic_box[0], pic_box[3] - pic_box[1]
                 if whole:
@@ -1246,6 +1255,10 @@ def layout(src, out):
         key=natural,
     )
     pages, carousel = read_pages(src, pictures)
+    if os.environ.get("WHOLE", "0") == "1" and (
+        carousel or os.environ.get("STYLE") != "frame"
+    ):
+        fail("WHOLE=1 is for single pictures with STYLE=frame, not for a carousel")
     if len(pages) > MAX_PAGES:
         fail(
             f"{len(pages)} pages: at most {MAX_PAGES} (use ONLY= or split the project)"

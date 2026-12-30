@@ -38,7 +38,9 @@ class ModelsTest(unittest.TestCase):
 class Product3dTest(unittest.TestCase):
     def shoot(self, **env):
         jobs = []
-        kit = types.SimpleNamespace(brand_kit=lambda: (None, (20, 90, 80)), tint=lambda c, k: (230, 240, 238))
+        kit = types.SimpleNamespace(
+            brand_kit=lambda: (None, (20, 90, 80)), tint=lambda c, k: (230, 240, 238)
+        )
         with (
             tempfile.TemporaryDirectory() as tmp,
             mock.patch.dict(os.environ, env),
