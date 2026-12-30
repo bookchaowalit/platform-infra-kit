@@ -17,6 +17,7 @@ from mathutils import Vector as V
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import prod_stickman_animals as animals  # noqa: E402
+import prod_stickman_block as blocks  # noqa: E402
 import prod_stickman_body as bodies  # noqa: E402
 import prod_stickman_city as city  # noqa: E402
 import prod_stickman_clothes as clothes  # noqa: E402
@@ -72,27 +73,53 @@ def ik(a, t, l1, l2, bend):
 
 
 class Stickman:
+    style = "round"  # or line (thin and black, a white head), or block (made of boxes)
     cartoon = False  # eyes with pupils and lids, a mouth with teeth; else dots
 
     def __init__(self, look, acts, picture=None, lit=True):
         before = set(bpy.data.objects)
         self.size = bodies.size_of(look)
-        skin = material("skin", linear(look["skin"]), 0.45)
+        line, block = self.style == "line", self.style == "block"
+        skin = material("skin", (1, 1, 1) if line else linear(look["skin"]), 0.45)
         ink = material("ink", (0.01, 0.01, 0.012), 0.3)
+        limb = material("limb", (0.01, 0.01, 0.012), 0.3) if line else skin
+        if line and look.get("clothes"):  # only what is on the head
+            look = {**look, "clothes": {k: v for k, v in look["clothes"].items() if k in ("hair", "wear")}}  # fmt: skip
+        # how far aside the arms and the legs begin, and where the face is
+        self.aside = (blocks.SHOULDER, blocks.HIP) if block else (0.0, 0.02) if line else (0.05, 0.05)  # fmt: skip
+        self.front = blocks.FRONT if block else 0.255
+        self.sole = 0.026 if line else 0.0  # how much thinner its feet are
         scarf = look.get("scarf") or [0, 0, 0]
         cloth = material("scarf", linear(scarf), 0.8)
-        r = 0.052
-        self.rods = {n: rod(r, skin, n) for n in ("torso", "neck", "upper_arm_l", "upper_arm_r", "forearm_l", "forearm_r", "thigh_l", "thigh_r", "shin_l", "shin_r")}  # fmt: skip
-        self.joints = {n: ball(r * 1.02, skin, name=n) for n in ("hip", "chest", "elbow_l", "elbow_r", "knee_l", "knee_r", "ankle_l", "ankle_r")}  # fmt: skip
-        self.hands = [ball(0.07, skin, name=f"hand_{s}") for s in "lr"]
-        self.feet = [ball(0.085, skin, name=f"foot_{s}") for s in "lr"]
+        r = 0.025 if line else 0.052
+        self.rods = {n: rod(r, limb, n) for n in ("torso", "neck", "upper_arm_l", "upper_arm_r", "forearm_l", "forearm_r", "thigh_l", "thigh_r", "shin_l", "shin_r")}  # fmt: skip
+        self.joints = {n: ball(r * 1.02, limb, name=n) for n in ("hip", "chest", "elbow_l", "elbow_r", "knee_l", "knee_r", "ankle_l", "ankle_r")}  # fmt: skip
+        self.hands = [
+            ball(0.066 if line else 0.07, limb, name=f"hand_{s}") for s in "lr"
+        ]
+        self.feet = [
+            ball(0.04 if line else 0.085, limb, name=f"foot_{s}") for s in "lr"
+        ]
         self.head = empty("head")
-        self.skull = ball(0.27, skin, name="skull")
+        if block:
+            self.skull = cube((0, 0, 0), (0.42, 0.47, 0.44), skin, 0.03, "skull")
+        else:
+            self.skull = ball(0.27, skin, name="skull")
+        if line:  # a ring around the head, as thick as the body
+            ring = ball(0.3, flat.ink(), name="line_head")
+            ring.data = ring.data.copy()  # inside out: only its far side is seen
+            ring.data.flip_normals()
+            ring.data.materials[0].name = "ink_ring"  # a line needs no line of its own
+            ring.parent = self.head
+            ring.visible_shadow = ring.visible_diffuse = ring.visible_glossy = False  # fmt: skip
         self.drawn, self.gaze, dots = None, (0, 0), []
         if self.cartoon:
             on = {x["kind"] for x in (look.get("clothes") or {}).get("wear", [])}
             self.drawn = faces.Face(
-                self.head, skin, bool(on & faces.BRIMS) or look.get("wear") == "cap"
+                self.head,
+                skin,
+                bool(on & faces.BRIMS) or look.get("wear") == "cap",
+                self.front if block else None,
             )
         else:
             self.eyes = [ball(0.042, ink, name=f"eye_{s}") for s in "lr"]
@@ -102,7 +129,8 @@ class Stickman:
         for o in (self.skull, *dots):
             o.parent = self.head
         over = [faces.GLASSES] if self.cartoon else []
-        stage.worn(look.get("wear"), linear(scarf), self.head, *over)
+        if not block:
+            stage.worn(look.get("wear"), linear(scarf), self.head, *over)
         bpy.ops.mesh.primitive_torus_add(major_radius=0.1, minor_radius=0.05)
         self.scarf = bpy.context.object
         self.scarf.name = "scarf"
@@ -110,9 +138,15 @@ class Stickman:
         bpy.ops.object.shade_smooth()
         self.tail = cube((0, 0, 0), (0.035, 0.11, 0.4), cloth, 0.015, "scarf_tail")
         self.scarf.hide_render = self.tail.hide_render = not look.get("scarf")
+        self.boxes = None
+        if block:
+            self.boxes = blocks.Block(look, skin, self.head, blocks.GLASSES)
+            for o in (*self.rods.values(), *self.joints.values(), *self.hands, *self.feet):  # fmt: skip
+                o.hide_render = True
+            self.scarf.scale = (1.25, 2.1, 1.3)
         self.clothes = (
             clothes.Clothes(look["clothes"], self.head, *over)
-            if look.get("clothes")
+            if look.get("clothes") and not block
             else None
         )
         if self.clothes and not self.clothes.bare_feet:
@@ -131,6 +165,8 @@ class Stickman:
                        *(self.drawn.moving if self.drawn else dots), self.scarf, self.tail, self.glow]  # fmt: skip
         if self.clothes:
             self.moving += self.clothes.moving
+        if self.boxes:
+            self.moving += self.boxes.moving
         self.root, self.poles, self.seen = None, [None, None], None
         if (
             self.size != bodies.SIZES["adult"]
@@ -184,7 +220,7 @@ class Stickman:
         # the hips go over one foot, the chest stays more in the middle
         spine = UP * math.cos(p["lean"]) + f * math.sin(p["lean"]) - s * 0.9 * p["sway"]
         spine.normalize()
-        h = world((0, p["sway"], p["hip"]))
+        h = world((0, p["sway"], p["hip"] - self.sole))
         c = h + spine * 0.46 * p["stretch"]
         n = c + spine * 0.12 * p["stretch"]
         between(self.rods["torso"], h, c)
@@ -193,8 +229,8 @@ class Stickman:
         bones = {"torso": (h, c)}
         for i, (side, lr) in enumerate(((1, "l"), (-1, "r"))):
             e = p["elbow"] + i * p["elbow_r"]
-            hip = h + s * side * 0.05
-            leg = world(p["feet"][i]) - hip
+            hip = h + s * side * self.aside[1]
+            leg = world(p["feet"][i]) - UP * self.sole - hip
             # square to the leg: forward for who stands, up for who lies on the back
             knee, ankle = ik(hip, hip + leg, 0.43, 0.43, UP * leg.dot(f) - f * leg.z)
             between(self.rods[f"thigh_{lr}"], hip, knee)
@@ -205,8 +241,15 @@ class Stickman:
             self.feet[i].location = ankle + f * 0.05
             self.feet[i].scale = (1.35, 0.85, 0.6)
             self.feet[i].rotation_euler.z = yaw
-            shoulder = c + s * side * 0.05
-            goal = world(p["hands"][i])
+            shoulder = c + s * side * self.aside[0]
+            goal = p["hands"][i]
+            if self.boxes:  # beside the box of the chest, not in it
+                near = 1 - moves.ease((goal[0] - 0.1) / 0.12)
+                over = (
+                    0.012 if p["seat"] == "desk" else 0.0
+                )  # its hands are thicker than the keys are low
+                goal = [goal[0], side * moves.mix(side * goal[1], max(side * goal[1], 0.235), near), goal[2] + over]  # fmt: skip
+            goal = world(goal)
             if held[i]:
                 goal = goal.lerp(held[i], grip[1])
             # under a hand in front, behind the body for one that swings back
@@ -238,12 +281,16 @@ class Stickman:
         if self.drawn:
             self.drawn.put(p["face"], p["shut"], self.gaze)
         for i, side in enumerate(() if self.drawn else (1, -1)):
-            self.eyes[i].location = (0.255, side * 0.085, 0.03)
+            self.eyes[i].location = (self.front, side * 0.085, 0.03)
             self.eyes[i].scale = (0.45, 0.85 * p["eye"] * (1 + 0.2 * p["lid"]), 1.35 * p["eye"] * (1 - 0.88 * p["lid"]))  # fmt: skip
-            self.brows[i].location = (0.262, side * 0.09, 0.125 + p["brow_up"])
+            self.brows[i].location = (
+                self.front + 0.007,
+                side * 0.09,
+                0.125 + p["brow_up"],
+            )
             self.brows[i].rotation_euler = (side * p["brow"], 0, 0)
         if not self.drawn:
-            self.mouth.location = (0.256, 0, -0.085)
+            self.mouth.location = (self.front + 0.001, 0, -0.085)
             self.mouth.scale = (0.35, *p["mouth"])
         self.scarf.location = c + spine * 0.09
         self.scarf.rotation_euler = (0, p["lean"], yaw)
@@ -252,6 +299,8 @@ class Stickman:
         if self.clothes:
             feet = {lr: o.location for lr, o in zip("lr", self.feet)}
             self.clothes.put(bones, feet, spine, f, p["stretch"], yaw)
+        if self.boxes:
+            self.boxes.put(bones, [o.location for o in self.feet], spine, f, p["stretch"], yaw)  # fmt: skip
         left, right = self.hands[0].location, self.hands[1].location
         for kind, thing in self.things.items():
             on = p["hold"] == kind
@@ -818,6 +867,7 @@ def main(job):
     drawn, built = job.get("look"), set(bpy.data.objects)
     Actor.aside = 0.4 if drawn == "2d" else 0.0
     Stickman.cartoon = bool(job.get("face"))
+    Stickman.style = (job.get("style") or ["round"])[0]
     who = cast(job)
     cam = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
     cam.data.clip_end = 3000

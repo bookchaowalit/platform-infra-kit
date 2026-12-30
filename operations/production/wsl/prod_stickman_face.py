@@ -166,7 +166,9 @@ class Layer:
 
 
 class Face:
-    def __init__(self, head, skin, capped=False):
+    def __init__(self, head, skin, capped=False, front=None):
+        """front: how far ahead the face of a head that is a box is; None: the head is a ball."""
+        self.front = front
         self.most = 0.172 if capped else 1.0  # a brim is over it
         ink = material("ink", (0.01, 0.01, 0.012), 0.3)
         white = material("eyeball", (0.95, 0.95, 0.94), 0.25)
@@ -180,6 +182,9 @@ class Face:
             at.location = (flat * math.cos(TURN), side * flat * math.sin(TURN), far * math.sin(RISE))  # fmt: skip
             at.rotation_euler = (0, -RISE, side * TURN)
             at.scale = (0.68, 1.0, 1.13)
+            if front:
+                at.location, at.scale = (front - 0.012, side * 0.092, 0.036), (0.42, 1.0, 1.13)  # fmt: skip
+                at.rotation_euler = (0, 0, 0)
             at.parent = head
             pupil, love = patch(f"pupil_{lr}", ink, disc(1), 1.045), patch(f"heart_{lr}", pink, heart, 1.045)  # fmt: skip
             shine = [patch(f"glint_{lr}", glint, disc(0.3, (0.36, 0.38)), 1.07),
@@ -196,6 +201,8 @@ class Face:
             cheek = round_(f"cheek_{lr}", rose, 1)
             cheek.location = (0.213, side * 0.148, -0.065)
             cheek.rotation_euler = (0, 0.2, side * 0.6)
+            if front:
+                cheek.location.x, cheek.rotation_euler = front, (0, 0, 0)
             brow.parent = cheek.parent = head
             self.eyes.append((side, pupil, love, upper, lower, brow, cheek))
             self.moving += [pupil, love, upper, lower, brow, cheek]
@@ -210,7 +217,7 @@ class Face:
             "gaps": ink,
         }
         # the skull itself gets a shell of ink in 2d: the mouth is laid on one that never has it
-        skull = round_("mouth_ground", glint, SKULL)
+        skull = cube((0, 0, 0), (2 * front, 0.47, 0.44), glint, 0, "mouth_ground") if front else round_("mouth_ground", glint, SKULL)  # fmt: skip
         skull.parent, skull.hide_render = head, True
         self.mouth = {}
         for i, (k, m) in enumerate(colours.items()):
@@ -228,6 +235,8 @@ class Face:
             key.value = (x["pupil"] * PUPIL[1] - PUPIL[0]) / (PUPIL[2] - PUPIL[0])
         for side, pupil, love, upper, lower, brow, cheek in self.eyes:
             aim = (0, RISE * 0.6 - 0.42 * gaze[1], -side * TURN * 0.75 + 0.5 * gaze[0])
+            if self.front:
+                aim = (0, -0.42 * gaze[1], 0.5 * gaze[0])
             pupil.rotation_euler = love.rotation_euler = aim
             pupil.scale, love.scale = (NONE, (1, 1, 1)) if loving else ((1, 1, 1), NONE)
             # level when shut: a slant would leave a gap
@@ -244,6 +253,9 @@ class Face:
                 -high,
                 side * 0.37,
             )
+            if self.front:
+                brow.location = (self.front + 0.008, side * 0.1, up)
+                brow.rotation_euler = (side * x["brow"] + 0.12 * x["odd"], 0, 0)
             k = max(0.001, x["blush"])
             cheek.scale = (0.012 * k, 0.038 * k, 0.023 * k)
         shapes = feel.mouth(x)

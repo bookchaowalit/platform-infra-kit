@@ -601,6 +601,36 @@ shots:
         self.wrong(a + ", {who: me, at: 1, text: stop}", "still saying")
         self.wrong(a + ", {who: friend, at: 0.4, text: stop}", "0.3 s")
 
+    def test_a_style_brings_what_is_usual_for_it(self):
+        shot = "shots: {a: {seconds: 2, do: stand, friend: stand}}\n"
+        usual, line, block = (
+            self.read(x + shot) for x in ("", "style: line\n", "style: block\n")
+        )
+        self.assertNotIn("style", sm.picture_of(usual, "a"))
+        self.assertEqual(sm.picture_of(line, "a")["style"][0], "line")
+        self.assertEqual((line["face"], line["shots"]["a"]["look"]), ("dots", "2d"))
+        self.assertEqual(line["shots"]["a"]["place"]["kind"], "studio")
+        self.assertIsNone(line["character"]["scarf"])
+        named = self.read("style: line\nplace: {kind: studio}\n" + shot)
+        self.assertEqual(named["shots"]["a"]["place"], line["shots"]["a"]["place"])
+        own = "shots:\n  a: {seconds: 2, do: stand, place: {kind: studio}}"
+        own = self.read("style: line\nplace: {kind: park}\n" + own)
+        self.assertEqual(own["shots"]["a"]["place"]["color"], line["shots"]["a"]["place"]["color"])  # fmt: skip
+        self.assertEqual(own["shots"]["a"]["place"]["time"], "day")
+        self.assertEqual(block["character"]["clothes"]["top"]["kind"], "tshirt")
+        self.assertEqual(
+            (block["face"], block["shots"]["a"]["look"]), ("cartoon", None)
+        )
+        own = self.read(
+            "style: line\nlook: 3d\nface: cartoon\nplace: {kind: park}\n" + shot
+        )
+        self.assertEqual((own["face"], own["shots"]["a"]["look"]), ("cartoon", None))
+        self.assertEqual(own["shots"]["a"]["place"]["kind"], "park")
+        dressed = self.read("style: block\ncharacter: {top: suit}\n" + shot)
+        self.assertEqual(set(dressed["character"]["clothes"]), {"top"})
+        with self.assertRaises(SystemExit):
+            self.read("style: clay\n" + shot)
+
     def test_the_cartoon_face_is_usual_and_dots_keep_their_key(self):
         shot = "shots: {s: {seconds: 1, do: stand, gaze: up}}"
         spec, dots = self.read(shot), self.read("face: dots\n" + shot)
