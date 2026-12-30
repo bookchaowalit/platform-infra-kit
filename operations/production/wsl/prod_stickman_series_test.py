@@ -17,6 +17,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import prod_scene as ps  # noqa: E402
 import prod_stickman as sm  # noqa: E402
 import prod_stickman_check as checking  # noqa: E402
+import prod_stickman_colors as colors  # noqa: E402
+import prod_stickman_moves as moves  # noqa: E402
 import prod_stickman_series as library  # noqa: E402
 import prod_stickman_sheet as sheet  # noqa: E402
 
@@ -328,6 +330,95 @@ class DraftTest(Base):
         self.assertEqual(sorted(seen), ["b", "clips"])
         self.assertEqual(finish.call_args[0][3].name, "p_animatic.mp4")
         self.assertEqual(list(json.loads((out / "stickman.json").read_text())["parts"]), ["music"])  # fmt: skip
+
+
+TWO = """
+series: test
+cast: [ann, bob]
+fps: 30
+shots:
+  a: {seconds: 2, place: home, mood: sad}
+  b: {place: {kind: park, time: day}, talk: [{who: ann, text: hello there, mood: happy}, {who: bob, text: and to you, mood: angry}]}
+  c: {seconds: 2, place: {kind: park, time: day, weather: rain}}
+  d: {seconds: 2, split: [{who: ann, do: wave, place: {is: home, time: night}}, {who: bob, do: stand, place: {kind: studio, color: "#112233"}}]}
+"""
+
+
+class ColorsTest(Base):
+    def test_every_mood_and_place_has_a_name(self):
+        self.assertEqual(set(colors.FEEL), set(moves.MOODS))
+        self.assertEqual(set(colors.KIND), set(sm.PLACES))
+        self.assertEqual(set(colors.TIME), set(sm.TIMES))
+        self.assertEqual(set(colors.WEATHER) | {"none"}, set(sm.WEATHER))
+
+    def test_a_picture_of_each_shot_and_of_each_line(self):
+        spec, _d, _s = self.story(TWO)
+        self.assertEqual([n for n, _f in colors.moments(spec)], ["a", "b", "b", "c", "d"])  # fmt: skip
+        self.assertEqual(colors.moments(spec)[0], ("a", 31))
+        for n, f in colors.moments(spec):
+            self.assertTrue(1 <= f <= sm.frames_of(spec["shots"][n], 30))
+
+    def test_moods_along_the_clip(self):
+        spec, _d, _s = self.story(TWO)
+        felt = colors.feelings(spec, sm.starts(spec)[0])
+        self.assertEqual(felt["me"][0], (0, 2, "sad"))
+        self.assertIn("angry", [m for _a, _b, m in felt["friend"]])
+        self.assertAlmostEqual(colors.feeling(felt, 0, 2), colors.FEEL["sad"][1])
+        self.assertEqual(colors.feeling(felt, 90, 91), 0)
+
+    def test_places_once_each_with_the_light_they_are_used_in(self):
+        spec, data, series = self.story(TWO)
+        home, park, plain = colors.sets(spec, series)
+        self.assertEqual((home["name"], home["about"], home["shots"]), ("home", "small", ["a", "d"]))  # fmt: skip
+        self.assertEqual([p["time"] for p in home["used"] + home["more"]], ["day", "night", "dusk"])  # fmt: skip
+        self.assertEqual((park["name"], len(park["used"]), [p["time"] for p in park["more"]]), ("สวน", 2, ["dusk", "night"]))  # fmt: skip
+        self.assertFalse(any(p.get("weather") for p in park["more"]))
+        self.assertEqual(plain["more"], [])
+        for one in (home, park):  # a story that can be drawn
+            shots = sm.read_story(colors.set_story(data, one), pathlib.Path("."))["shots"]  # fmt: skip
+            self.assertEqual(len(shots), len(one["used"] + one["more"]))
+
+    def test_colours(self):
+        from PIL import Image
+
+        im = Image.new("RGB", (100, 100), (200, 30, 30))
+        im.paste((20, 40, 200), (0, 0, 100, 30))
+        shades = colors.palette(im)
+        self.assertAlmostEqual(sum(s for s, _c in shades), 1)
+        self.assertAlmostEqual(shades[0][0], 0.7, places=1)
+        self.assertEqual(colors.differ(shades, shades), 0)
+        self.assertGreater(colors.differ(shades, [(1, (240, 240, 240))]), 40)
+
+    def test_what_does_not_go_together_is_told(self):
+        day, dark, mid = [(1, (200, 210, 200))], [(1, (30, 30, 50))], [(1, (120, 120, 120))]  # fmt: skip
+        self.assertIn("a ไป b", colors.notes([("a", day, 1.4), ("b", day, -1.5)])[0])
+        self.assertEqual(colors.notes([("a", day, 1.4), ("b", dark, -1.5), ("c", mid, 0.3)]), [])  # fmt: skip
+        told = colors.notes([("a", day, -1.5), ("b", mid, 0), ("c", dark, 1.4)])
+        self.assertEqual([x[:2] for x in told], ["a:", "c:"])
+        self.assertIn("ทุกช็อตสว่าง", colors.notes([(n, day, 0) for n in "abc"])[0])
+
+    def test_how_it_is_laid_out(self):
+        self.assertEqual([colors.in_rows(n, True) for n in (2, 7, 8, 9, 14)], [4, 7, 5, 5, 7])  # fmt: skip
+        self.assertEqual(colors.free([(0, 100, 50)], 10, 100, 40), 123)
+        self.assertEqual(colors.free([(0, 100, 50)], 80, 100, 40), 100)
+
+    def test_the_sheets_are_made_from_the_story_alone(self):
+        from PIL import Image
+
+        out = pathlib.Path(self.tmp.name, "v001")
+        out.mkdir()
+
+        def drawn(spec, n, folder, _title, only):
+            for f in only:
+                Image.new("RGB", sm.render_size(spec), (90, 140, 90)).save(pathlib.Path(folder, f"{f:04d}.png"))  # fmt: skip
+
+        spec, data, series = self.story(TWO + "outro: {title: bye, seconds: 1}\n")
+        with mock.patch.object(sm, "drawn", drawn), contextlib.redirect_stdout(io.StringIO()):  # fmt: skip
+            colors.make(spec, data, series, out, out, "p")
+        self.assertEqual({p.name for p in out.iterdir()}, {"colors.jpg", "places.jpg", "colors.txt"})  # fmt: skip
+        text = (out / "colors.txt").read_text(encoding="utf-8")
+        self.assertIn("home: ช็อต a, d", text)
+        self.assertIn("outro", text)
 
 
 if __name__ == "__main__":

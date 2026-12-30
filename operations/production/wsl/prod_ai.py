@@ -164,7 +164,7 @@
   prod-ai scene   <input> <out>   a 3D scene from parts (scene.yaml), only what changed made again
                                   (prod_scene.py; PASSES, USD, UNREAL, SAMPLES, FORCE)
   prod-ai stickman <input> <out>  a story played by a 3D stickman, from stickman.yaml (prod_stickman.py;
-                                  PREVIEW, ANIMATIC, STEP, SHEET, SAMPLES, QUALITY, LUFS, FORCE)
+                                  COLORS, PREVIEW, ANIMATIC, STEP, SHEET, SAMPLES, QUALITY, LUFS, FORCE)
   prod-ai photostory <input> <out>  a documentary or mystery story from pictures that move, from
                                   photostory.yaml (prod_photostory.py; PREVIEW, LUFS, FORCE)
   prod-ai mocap   <input> <out>   how people in a video move, as BVH skeletons (prod_mocap.py;

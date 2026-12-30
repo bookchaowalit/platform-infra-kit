@@ -338,12 +338,13 @@
 #                                          explainer from scenes, a 2D character from its parts,
 #                                          an anime shot from cels, effects, looks and a camera
 #                                          (anime.yaml; only what changed is made again)
-#   prod ai stickman <project> [PREVIEW=1|ANIMATIC=1|SHEET=1]
+#   prod ai stickman <project> [COLORS=1|PREVIEW=1|ANIMATIC=1|SHEET=1]
 #                                          a story played by a 3D stickman, from one text file
 #                                          (stickman.yaml: moves, moods, places, captions,
 #                                          music, voice); only changed shots are made again;
 #                                          ANIMATIC=1 = all of it as a quick draft with the
-#                                          sound, to judge the pace; SHEET=1 = a picture of
+#                                          sound, to judge the pace; COLORS=1 = colours,
+#                                          moods and places of the story; SHEET=1 = a picture of
 #                                          who and what is in its series
 #   prod ai photostory <project> [PREVIEW=1]
 #                                          a documentary or a mystery story told with pictures
