@@ -1687,22 +1687,17 @@ class MoreTest(unittest.TestCase):
             aside, up = feel.eyes({**x, "aside": 0.9, "up": -0.9}, (1, 1), t / 7)
             self.assertTrue(abs(aside) <= 1 and abs(up) <= 1)
 
-    def test_a_drawing_is_held_and_lines_keep_their_width(self):
+    def test_a_story_has_thirty_pictures_a_second(self):
+        shot = "shots: {a: {seconds: 2, do: stand}}"
+        self.assertEqual(sm.read_story(shot, pathlib.Path("."))["fps"], 30)
+        self.assertEqual(
+            sm.read_story("fps: 24\n" + shot, pathlib.Path("."))["fps"], 24
+        )
+
+    def test_lines_keep_their_width(self):
         with mock.patch.dict(sys.modules, {"bpy": mock.MagicMock()}):
             flat = importlib.import_module("prod_stickman_flat")
 
-        def seen(look, fps, frames, *times):
-            new = flat.begins(times, fps)
-            return [flat.drawn(i, look, fps, new) for i in range(frames)]
-
-        self.assertEqual(seen("2d", 24, 6), [0, 0, 2, 2, 4, 4])
-        self.assertEqual(
-            seen("2d", 24, 6, 0, 0.2), [0, 0, 2, 2, 4, 5]
-        )  # something begins at 5
-        self.assertEqual(seen("2d", 13, 16, 1.01, 1.12)[13:], [13, 14, 15])
-        self.assertEqual(len(set(seen("2d", 30, 30))), 12)
-        self.assertEqual(seen("2d", 4, 3), [0, 1, 2])
-        self.assertEqual(seen("2.5d", 24, 4), seen(None, 24, 4))
         self.assertEqual(flat.straight((3, -4, 1.5), (0, 0, 1)), (0, -5, 1.5))
         same = [(1, 0.02), (2, 0.0201), (3, 0.0199)]
         self.assertEqual(flat.widths(same), [(1, 0.02)])

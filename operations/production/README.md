@@ -1393,7 +1393,7 @@ shots:
   sounds are the same in all three, so a finished story needs that one line changed:
   - `3d` (usual): soft light and shadows, a camera with depth.
   - `2.5d`: ink lines, each colour in two tones, in a set with depth that the camera goes through.
-  - `2d`: ink lines and flat colours, seen straight from the front, twelve drawings a second. A city keeps two tones,
+  - `2d`: ink lines and flat colours, seen straight from the front. A city keeps two tones,
     and `camera: above|crowd|fly` keeps looking down.
 
   A new drawing also comes where something begins. A saved `.blend` moves in every frame; the clip holds the drawings.

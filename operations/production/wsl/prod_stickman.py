@@ -1,6 +1,6 @@
 """prod-ai stickman: a story played by a 3D stickman, from one text file (stickman.yaml).
 
-  size: 1080x1920            # 1920x1080 for a wide clip; fps, samples and quality are optional too
+  size: 1080x1920            # 1920x1080 for a wide clip; fps (30; 60 is smoother and takes twice as long), samples and quality are optional too
   place: {kind: street, time: night}     # street, room, office, cafe, city, map or studio (color: "#f2b632"); night, dusk, day
   character: {skin: "#f3f3f0", scarf: "#f27c1e"}
   music: {make: "playful quirky ukulele, light percussion", bpm: 112}    # or music: song.mp3 (pushed)
@@ -112,7 +112,7 @@ intro    a picture before the first shot: intro: "words", or {title, sub, name, 
          seconds: 1.8, voice}; outro: the same at the end, with button: "กดติดตาม". channel: {name, logo,
          color} on the story is used by both; intro: true shows only the channel
 look     how it is drawn, on the story or on a shot: 3d (as usual), 2.5d (a drawing with ink lines and two
-         tones in a set with depth) or 2d (flat colours, seen straight from the front, 12 drawings a second)
+         tones in a set with depth) or 2d (flat colours, seen straight from the front)
 style    the body, for the whole story: round (as usual), line (thin black lines and a white head, on
          white, look: 2d and face: dots unless you say otherwise; of clothes only hair and what is on
          the head) or block (made of boxes, like a figure in a block game; clothes are its colours)
@@ -1221,7 +1221,7 @@ def read_story(text, src):
         fail("recorded: true or false")
     out = {
         "size": ps.read_size({"size": data.get("size", "1080x1920")}),
-        "fps": ps.read_fps(data),
+        "fps": ps.read_fps({"fps": 30, **data}),
         "face": one_of(data.get("face", FACES[0]), "face", FACES),
         "style": style,
         "samples": int(ps.number(data.get("samples", 40), "samples", 1, 1024)),
@@ -1372,7 +1372,9 @@ def hear(spec, src, out):
     from prod_lips import lip_sheet
 
     said, fps = words_in(spec, src, out), spec["fps"]
-    hold = max(1, round(fps / 12))  # twelve shapes a second, as drawn mouths have
+    hold = max(
+        1, math.ceil(fps / 12)
+    )  # at most twelve shapes a second, as drawn mouths have
 
     def shapes_of(voice, lips, frames):
         loud = loudness(src / voice, fps, frames)
@@ -1435,7 +1437,8 @@ def picture_of(spec, name):
             )
         out["friend"] = s["looks"].get("friend", spec["friend"])
     if s.get("look"):
-        out |= {"look": s["look"], "drawing": 1}  # raise it when a drawn look changes
+        # raise it when a drawn look changes
+        out |= {"look": s["look"], "drawing": 2 if s["look"] == "2d" else 1}
     if spec["style"] != "round":
         out["style"] = [spec["style"], 1]  # raise it when that body changes
     if spec["face"] == "cartoon":  # dots keep the key they had

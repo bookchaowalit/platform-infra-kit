@@ -8,7 +8,6 @@ import math
 import os
 import pathlib
 import random
-import shutil
 import sys
 
 import bpy
@@ -907,20 +906,12 @@ def main(job):
         else None
     )
     crowded = Crowd(crowd, shot["at"], frames, fps) if crowd else None
-    acts = [shot["do"], *(shot[k]["do"] for k in ("friend", "third") if shot.get(k))]
-    new = [a.get("at", 0) for row in acts for a in row] + [c[0] for c in cuts]
-    new += [shot["zoom"]] if shot.get("zoom") is not None else []
-    new.append((frames - 1) / fps)  # and the last picture: something may just have come
-    if sort == "storm":  # no picture of a flash is left out
-        rows = weather.flashes(frames / fps)
-        new += [k / fps for k in range(frames) if any(t <= k / fps <= t + 0.18 for t, _k in rows[1:])]  # fmt: skip
-    new = flat.begins(new, fps)
     # who drives cannot turn a sign to the camera: it stays where it is in 3d
     aslant = ride and any(one.reads for one in who.values())
     for name, one in who.items():
         one.said = shot.get("said", {}).get(name, ())
     for i in range(frames):
-        t = flat.drawn(i, drawn, fps, new) / fps
+        t = i / fps
         for one in who.values():
             one.move(t, middle)
         if row := bodies.now(shot.get("touch", []), t):
@@ -1025,16 +1016,10 @@ def main(job):
     if job.get("blend"):
         bpy.ops.wm.save_as_mainfile(filepath=job["blend"], compress=True)
     done = []
-    last = None
     for n in job.get("only") or range(1, frames + 1):
-        seen = flat.drawn(n - 1, drawn, fps, new) + 1
         sc.render.filepath = os.path.join(job["out"], f"{n:04d}.png")
-        if last and last[0] == seen:
-            shutil.copyfile(last[1], sc.render.filepath)  # the drawing stays
-        else:
-            sc.frame_set(seen)
-            bpy.ops.render.render(write_still=True)
-            last = (seen, sc.render.filepath)
+        sc.frame_set(n)
+        bpy.ops.render.render(write_still=True)
         done.append(n)
     print("RESULT " + json.dumps({"frames": len(done), "device": sc.cycles.device}), flush=True)  # fmt: skip
 
