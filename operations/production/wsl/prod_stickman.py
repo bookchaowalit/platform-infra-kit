@@ -543,6 +543,8 @@ def line_captions(lines, seconds):
 def read_part(part, who, lines, where, seconds):
     """The moves of one of the two: its own do:, or talking and listening as the lines go."""
     own = [x for x in lines if x["who"] == who]
+    if part.get("gaze") is not None:
+        one_of(part["gaze"], f"{where}.gaze", (*feel.GAZES, *talk.WHO))
     if "do" not in part and lines:
         rows = read_acts({**part, "do": talk.acts(lines, who)}, where, seconds)
         for x in own:

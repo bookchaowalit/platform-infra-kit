@@ -346,9 +346,9 @@ class Actor:
         )
 
     def says(self, t):
-        """(does it speak, when its last line began)."""
-        began = max((a for a, _b in self.said if a <= t), default=-1)
-        return any(a <= t < b for a, b in self.said), began
+        """(does it speak, when that line began or its last one ended)."""
+        now = [a for a, b in self.said if a <= t < b]
+        return bool(now), max(now or [b for _a, b in self.said if b <= t], default=-1)
 
     def looks(self, who, t, lens=None, high=False):
         """Where the pupils go: to who speaks or is spoken to, to the camera for who is alone, or as

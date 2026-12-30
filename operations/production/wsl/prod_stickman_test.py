@@ -1605,6 +1605,7 @@ class MoreTest(unittest.TestCase):
     def test_a_gaze_goes_to_one_who_is_there_and_ends_with_its_line(self):
         self.refused("cannot look at third", "do: stand, friend: stand, gaze: third")
         self.refused("cannot look at me", "do: stand, gaze: me")
+        self.refused("gaze", "gaze: {up: true}, talk: [{who: me, text: Hi, do: sit, gaze: up}]")  # fmt: skip
         rows = talk.acts(
             [
                 {"who": "me", "at": 0.3, "end": 1.0, "gaze": "up"},
