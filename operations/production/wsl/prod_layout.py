@@ -1067,14 +1067,18 @@ def design(page, ctx, size, pageno, pages):
             if cutout:
                 enlarged = 1 / place_cutout(canvas, img, pic_box)
             elif img is not None:
-                if os.environ.get("WHOLE", "0") == "1":
+                whole = os.environ.get("WHOLE", "0") == "1"
+                if whole:
                     pic_box = whole_box(pic_box, img.size)
                 pw, ph = pic_box[2] - pic_box[0], pic_box[3] - pic_box[1]
-                pic, enlarged = crop_to(img, pw, ph, page["focus"])
+                if whole:
+                    pic, enlarged = img.resize((pw, ph), Image.LANCZOS), pw / img.width
+                else:
+                    pic, enlarged = crop_to(img, pw, ph, page["focus"])
                 r = max(6, int(0.022 * unit))
                 mask = Image.new("L", (pw, ph), 0)
                 ImageDraw.Draw(mask).rounded_rectangle(
-                    [0, 0, pw - 1, ph - 1], radius=r, fill=255
+                    [0, 0, pw - 1, ph - 1], radius=0 if whole else r, fill=255
                 )
                 sh = Image.new("RGBA", (pw + 6 * r, ph + 6 * r), (0, 0, 0, 0))
                 sh.paste((0, 0, 0, 70), (3 * r, 3 * r), mask)
