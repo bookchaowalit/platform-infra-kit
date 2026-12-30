@@ -56,7 +56,12 @@ pitch    how much higher (or lower: -) the voice of character or friend is made,
          friend: {pitch: 5} one person can speak both
 do       stand walk run wave cheer shock sit point think talk listen type drink eat give take sleep fall laugh
          cry dance (type brings a desk with a laptop, sleep a bed)
-mood     calm happy sad angry worried shocked sleepy (left out: what fits the move)
+mood     calm happy sad angry worried shocked sleepy excited scared confused annoyed smug shy bored love
+         (left out: what fits the move)
+gaze     where the eyes look, beside mood on a shot, a move, a line or friend: ahead camera up down left
+         right me friend third (left out: at who speaks, at the camera for one alone, as the mood goes)
+face     on the story: cartoon (as usual: eyes with whites, pupils and lids, a mouth with teeth) or dots
+         (the plain one: two dots and a mouth)
 hold     phone money cup burger bag box sign (sign: "..." on the shot has its words) book key flower
          umbrella cane gift balloon microphone trophy. drink, eat, give and
          take hold a cup, a burger or money by themselves; hold: none leaves the hand empty
@@ -142,6 +147,7 @@ import prod_stickman_body as bodies
 import prod_stickman_cards as cards
 import prod_stickman_chart as charts
 import prod_stickman_ride as rides
+import prod_stickman_feel as feel
 import prod_stickman_crowd as people
 import prod_stickman_looks as wardrobe
 import prod_stickman_map as atlas
@@ -198,20 +204,21 @@ REACH = {
 FITS = {"walk": "happy", "run": "worried", "wave": "happy", "cheer": "happy", "shock": "shocked", "sit": "sad", "drink": "happy", "eat": "happy",
         "give": "happy", "take": "happy", "sleep": "sleepy", "fall": "shocked", "laugh": "happy", "cry": "sad", "dance": "happy"}  # fmt: skip
 LOOKS = ("3d", "2.5d", "2d")
+FACES = ("cartoon", "dots")
 KEYS = {
     "top": {"size", "fps", "samples", "quality", "place", "character", "friend", "third", "music", "language", "sounds", "shots",
-            "channel", "intro", "outro", "transition", "recorded", "look"},
+            "channel", "intro", "outro", "transition", "recorded", "look", "face"},
     "place": {"kind", "time", "color", "seed", "of", "weather"},
     "character": {"skin", "scarf", "pitch", "body"} | CLOTHES,
     "channel": {"name", "logo", "color"},
     "card": {"title", "sub", "button", "name", "logo", "color", "seconds", "voice"},
     "touch": {"do", "at", "seconds", "who", "by"},
     "pet": {"kind", "do", "at", "color"},
-    "friend": {"do", "mood", "hold", "fx", "outfit"},
-    "line": {"who", "text", "voice", "at", "seconds", "do", "mood", "hold", "fx", "color", "camera"},
+    "friend": {"do", "mood", "hold", "fx", "outfit", "gaze"},
+    "line": {"who", "text", "voice", "at", "seconds", "do", "mood", "hold", "fx", "color", "camera", "gaze"},
     "music": {"make", "bpm", "seed", "file", "level"},
     "shot": {"seconds", "do", "mood", "hold", "camera", "say", "voice", "lips", "at", "place", "fx", "sign", "zoom", "sound", "friend", "talk", "outfit", "crowd", "city", "map", "chart", "number", "ride", "traffic",
-             "third", "touch", "pet", "transition", "look"},
+             "third", "touch", "pet", "transition", "look", "gaze"},
     "map": {"stand", "areas", "rest", "show"},
     "area": {"name", "at", "color", "up", "label", "people", "do", "mood"},
     "city": {"groups", "rest"},
@@ -223,7 +230,7 @@ KEYS = {
     "number": {"from", "to", "at", "seconds", "before", "after", "decimals", "color"},
     "ride": {"kind", "color", "speed", "start", "stop", "driver", "helmet"},
     "vehicle": {"kind", "at", "speed", "color"},
-    "act": {"at", "move", "mood", "hold", "fx"},
+    "act": {"at", "move", "mood", "hold", "fx", "gaze"},
     "sound": {"at", "play", "level"},
     "say": {"at", "to", "text", "color"},
 }  # fmt: skip
@@ -424,6 +431,8 @@ def read_acts(shot, where, seconds):
             fail(f"{w}: {move} needs the hands: it cannot hold a {hold}")
         out.append({"at": at, "move": move, "mood": one_of(mood, f"{w}.mood", tuple(moves.MOODS)),
                     "hold": hold, "fx": one_of(fx, f"{w}.fx", moves.FX)})  # fmt: skip
+        if (gaze := r.get("gaze", shot.get("gaze"))) is not None:
+            out[-1]["gaze"] = one_of(gaze, f"{w}.gaze", (*feel.GAZES, *talk.WHO))
     return out
 
 
@@ -517,7 +526,7 @@ def read_lines(rows, where, src):
             fail(f"{w}.at: at least 0.3 s after the line before it")
         if any(o["who"] == x["who"] and o["end"] > x["at"] for o in out):
             fail(f"{w}.at: {x['who']} is still saying the line before")
-        x |= {k: r[k] for k in ("do", "mood", "hold", "fx") if k in r}
+        x |= {k: r[k] for k in ("do", "mood", "hold", "fx", "gaze") if k in r}
         x["color"] = ps.colour(r.get("color", LINE_COLOR[x["who"]]), f"{w}.color")
         if "camera" in r:
             x["camera"] = one_of(r["camera"], f"{w}.camera", ("both", *talk.WHO))
@@ -536,9 +545,9 @@ def read_part(part, who, lines, where, seconds):
     own = [x for x in lines if x["who"] == who]
     if "do" not in part and lines:
         part = {**part, "do": talk.acts(lines, who)}
-    elif any(k in x for x in own for k in ("do", "mood", "hold", "fx")):
+    elif any(k in x for x in own for k in ("do", "mood", "hold", "fx", "gaze")):
         fail(
-            f"{where}: do: is given, so the lines of {who} cannot have do, mood, hold or fx too"
+            f"{where}: do: is given, so the lines of {who} cannot have do, mood, hold, fx or gaze too"
         )
     return read_acts(part, where, seconds)
 
@@ -1163,6 +1172,7 @@ def read_story(text, src):
     out = {
         "size": ps.read_size({"size": data.get("size", "1080x1920")}),
         "fps": ps.read_fps(data),
+        "face": one_of(data.get("face", FACES[0]), "face", FACES),
         "samples": int(ps.number(data.get("samples", 40), "samples", 1, 1024)),
         "quality": ps.number(data.get("quality", 0.67), "quality", 0.1, 1),
         "character": read_look(data.get("character"), "character", *USUAL["character"]),
@@ -1372,6 +1382,8 @@ def picture_of(spec, name):
         out["friend"] = s["looks"].get("friend", spec["friend"])
     if s.get("look"):
         out |= {"look": s["look"], "drawing": 1}  # raise it when a drawn look changes
+    if spec["face"] == "cartoon":  # dots keep the key they had
+        out["face"] = 1  # raise it when the cartoon face changes
     if s["third"]:
         shot["third"] = {"do": s["third"]}
         if s.get("third_mouth"):
