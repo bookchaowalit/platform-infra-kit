@@ -12,6 +12,7 @@ import shutil
 import sys
 
 import bpy
+from mathutils import Quaternion
 from mathutils import Vector as V
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -38,6 +39,8 @@ from prod_stickman_stage import (  # noqa: E402
     TIMES, UP, aim, ball, between, cube, empty, lamp, linear, material, rod,
 )  # fmt: skip
 
+SWING = 0.35  # the most an elbow turns around its arm in a picture, radians
+CLOSE = 0.22  # the least from a shoulder to its hand, metres
 BUILT = {**places.PLACES, **rooms.PLACES}
 THINGS = {**stage.THINGS, **things.THINGS}
 HIGH = ("above", "fly")  # cameras over a city or a map
@@ -128,7 +131,7 @@ class Stickman:
                        *(self.drawn.moving if self.drawn else dots), self.scarf, self.tail, self.glow]  # fmt: skip
         if self.clothes:
             self.moving += self.clothes.moving
-        self.root = None
+        self.root, self.poles = None, [None, None]
         if (
             self.size != bodies.SIZES["adult"]
         ):  # all of it hangs on one empty of that size
@@ -142,6 +145,20 @@ class Stickman:
         """Where the head is in the world."""
         at = self.head.location
         return self.root.location + at * self.root.scale if self.root else at
+
+    def eased(self, i, pole, arm):
+        """The way an elbow points, turned a little at most since the picture before: where the arm
+        comes to lie along the pole the elbow would jump to the other side."""
+        u = arm.normalized()
+        new = (pole - u * pole.dot(u)).normalized()
+        if self.poles[i]:
+            old = self.poles[i] - u * self.poles[i].dot(u)
+            old.normalize()
+            way = math.atan2(old.cross(new).dot(u), old.dot(new))
+            if abs(way) > SWING:
+                new = Quaternion(u, math.copysign(SWING, way)) @ old
+        self.poles[i] = new
+        return new
 
     def put(self, p, x, y, yaw, flip=1, grip=None):
         """flip -1: the mirror image, so that the right hand is on the camera's side for who looks left.
@@ -197,7 +214,12 @@ class Stickman:
                 + 0.6 * max(0.0, min(1.0, (goal.z - shoulder.z) / 0.3))
                 + 1.4 * p["flare"]
             )
-            elbow, hand = ik(shoulder, goal, 0.31, 0.31, -f * 0.7 * (1 - e) - UP * (0.6 * down + 0.8 * e) + s * side * out)  # fmt: skip
+            pole = -f * 0.7 * (1 - e) - UP * (0.6 * down + 0.8 * e) + s * side * out  # fmt: skip
+            near = (goal - shoulder).length
+            if near < CLOSE:  # a hand goes around the shoulder, not through it
+                goal = goal + s * side * math.sqrt(CLOSE**2 - near**2)
+            pole = self.eased(i, pole, goal - shoulder)
+            elbow, hand = ik(shoulder, goal, 0.31, 0.31, pole)
             between(self.rods[f"upper_arm_{lr}"], shoulder, elbow)
             between(self.rods[f"forearm_{lr}"], elbow, hand)
             bones[f"upper_arm_{lr}"], bones[f"forearm_{lr}"] = (
