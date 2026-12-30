@@ -1,7 +1,7 @@
 """The drawn looks of prod ai stickman (a part of prod_stickman_blend.py, which runs inside Blender):
 the same story and the same movement as in 3D, with other materials and another camera.
 
-2d    flat colours, ink lines, seen straight from the front, and drawn twelve times a second
+2d    flat colours, ink lines, seen straight from the front
 2.5d  two tones of each colour, ink lines, and a set with depth that the camera goes through"""
 
 import math
@@ -12,7 +12,6 @@ INK = (0.012, 0.011, 0.018)
 # eyes, brows and mouths, light, and what is as thin as a line itself: no line around them
 BARE = ("ink", "limb", "glow", "glasses", "sunglasses", "mustache", "blush",
         "glint", "heart", "mouth", "tongue", "tooth")  # fmt: skip
-DRAWN = 12  # drawings a second in 2d
 SAMPLES = 16  # flat colours need few: only the edges are smoothed
 SUN = (-0.42, -0.62, 0.66)  # where the light of the two tones comes from
 # what the time of day does to every colour, and to its darker tone
@@ -22,20 +21,6 @@ LIGHT = {
     "night": (0.62, 0.68, 0.95),
 }
 SHADE = {"day": (0.62, 0.66, 0.86), "dusk": (0.6, 0.5, 0.7), "night": (0.45, 0.45, 0.72)}  # fmt: skip
-
-
-def begins(times, fps):
-    """The first pictures (from 0) at which what begins at these seconds is seen."""
-    return sorted({math.ceil(t * fps - 1e-6) for t in times})
-
-
-def drawn(i, look, fps, new=()):
-    """The picture (from 0) whose drawing is seen at picture i: in 2d a drawing stays until the next
-    twelfth of a second, or until something begins (new: the pictures where it does)."""
-    if look != "2d" or fps <= DRAWN:
-        return i
-    first = math.ceil(i * DRAWN // fps * fps / DRAWN - 1e-9)
-    return max([first, *(n for n in new if n <= i)])
 
 
 def straight(at, to):
