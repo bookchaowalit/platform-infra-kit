@@ -44,12 +44,19 @@ def set_text(text, wide, big, rows):
     """(face, size, lines) of a text as large as it fits, or None."""
     import prod_layout as pl
 
-    for size in range(big, 27, -4):
+    best = None
+    for size in range(big, max(5, round(big * 0.4)), -max(1, big // 32)):
         face = pl.Face(pl.kanit("Kanit-Bold.ttf"), size, None)
         lines = [x for row in text.splitlines() for x in pl.wrap(row, face, wide)]
-        if lines and len(lines) <= rows and max(face.width(x) for x in lines) <= wide:
+        if not lines or len(lines) > rows or max(face.width(x) for x in lines) > wide:
+            continue
+        if best is None:
+            best = (face, size, lines)
+        if size < 0.72 * best[1]:
+            break
+        if len(lines) < len(best[2]):  # a little smaller, and no word alone on a line
             return face, size, lines
-    return None
+    return best
 
 
 def text_picture(text, wide, big, rows, color):

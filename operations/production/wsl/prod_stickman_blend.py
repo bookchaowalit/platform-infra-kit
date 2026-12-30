@@ -548,9 +548,9 @@ def bad_weather(sort, place, shot, who, ride, middle, frames, fps):
             half = rides.KINDS[ride["kind"]]["size"][1] / 2 + 0.1
             dry = lambda _x, y: abs(y - rides.LANE) < half  # noqa: E731
     elif not goes:
-        spots = [(middle + o.at[0], 0.6 + o.at[1]) for o in who.values() if any(a["hold"] == "umbrella" for a in o.acts)]  # fmt: skip
+        spots = [(middle + o.at[0] + 0.2 * math.cos(o.ahead + o.opened), 0.6 + o.at[1] + 0.2 * math.sin(o.ahead + o.opened)) for o in who.values() if any(a["hold"] == "umbrella" for a in o.acts)]  # fmt: skip
         if spots:
-            dry = lambda x, y: any(math.hypot(x - a, y - b) < 0.6 for a, b in spots)  # noqa: E731
+            dry = lambda x, y: any(math.hypot(x - a, y - b) < 0.68 for a, b in spots)  # noqa: E731
     weather.fall(sort, place, shot["at"], far, frames, fps, dry)
     if sort == "storm":
         flash = lamp("lightning", "SUN", 0, 0.1, (0.75, 0.85, 1.0))
