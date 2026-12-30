@@ -1764,6 +1764,8 @@ def picture_of(spec, name):
             **s["map"],
             "borders": ps.key(atlas.FILE.read_text(encoding="utf-8")),
         }
+    if re.search("[\u3040-\u30ff\u3400-\u9fff]", json.dumps(out, ensure_ascii=False)):
+        out["letters"] = 2  # once these were empty boxes
     if '"kind": "coat"' in json.dumps(out):
         out["coat"] = 2  # raise it when that coat changes
     return out
@@ -2252,7 +2254,7 @@ def pick_frames(video, dest, spec):
     want.sort()
     pick = "+".join(f"eq(n\\,{f})" for f in want)
     cols = min(6, len(want))
-    ps.ffmpeg("-i", video, "-vf", f"select='{pick}',scale=-2:480,tile={cols}x{-(-len(want) // cols)}:padding=6", "-fps_mode", "vfr",
+    ps.ffmpeg("-i", video, "-vf", f"select='{pick}',scale=-2:480,tile={cols}x{-(-len(want) // cols)}:padding=6,{masters.JPEG}", "-fps_mode", "vfr",
               "-frames:v", 1, dest)  # fmt: skip
 
 

@@ -74,6 +74,11 @@ class Effects(unittest.TestCase):
             [round(blasts.near(x), 3) for x in (0.9, 1.45, 3.0)], [1.0, 0.5, 0.0]
         )
 
+    def test_full_hands_do_not_clap(self):
+        for hold, claps in (("none", True), ("box", False)):
+            s = story(f"do: clap, hold: {hold}")["shots"]["s1"]
+            self.assertEqual(any(c[1] == "clap" for c in sounds.cues(s)), claps)
+
     def test_a_fire_that_is_out_is_not_heard(self):
         rows = story("effect: {kind: fire, at: 0.5, seconds: 0.3}")["shots"]["s1"][
             "effects"
@@ -280,6 +285,18 @@ class Master(unittest.TestCase):
     def test_the_captions_as_a_file(self):
         spec = {"shots": {"a": {"say": [{"at": 0.5, "to": 2, "text": "*ดี* มาก"}]}}}
         self.assertEqual(masters.srt(spec, {"a": 61}, lambda t: t.replace("*", "")), "1\n00:01:01,500 --> 00:01:03,000\nดี มาก\n")  # fmt: skip
+
+    def test_the_lines_of_a_caption(self):
+        spec = {
+            "shots": {"a": {"say": [{"at": 0, "to": 1, "text": "First line|Second"}]}}
+        }
+        self.assertIn("\nFirst line\nSecond\n", masters.srt(spec, {"a": 0}, str))
+
+    def test_japanese_is_cut_between_its_letters(self):
+        import prod_layout as pl
+
+        said = list(pl.japanese(["ありがとう。", "OK"]))
+        self.assertEqual(said, ["あ", "り", "が", "と", "う。", "OK"])
 
     def test_who_is_in_it(self):
         spec = {"size": [1080, 1920], "fps": 30, "language": "th"}

@@ -53,7 +53,7 @@ def cues(shot):
             "eat": [(x, "bite", -4) for x in repeated(t + 0.6, 1.7, end)],
             "give": [(t + 0.05, "whoosh", -12)],
             "take": [(t + moves.TAKEN, "pop", -6)],
-            "clap": [(x, "clap", -7) for x in repeated(t + 0.37, 0.25, end)],
+            "clap": [(x, "clap", -7) for x in repeated(t + 0.37, 0.25, end) if a.get("hold") not in moves.BOTH],
             "jump": [(x, "whoosh", -14) for x in repeated(t + 0.24, 1.0, end)] + [(x, "thud", -11) for x in repeated(t + 0.6, 1.0, end)],
             "facepalm": [(t + 0.42, "clap", -8)],
             "punch": [(x, "whoosh", -9) for x in repeated(t + 0.24, 0.75, end)] + [(x, "whoosh", -9) for x in repeated(t + 0.59, 0.75, end)],

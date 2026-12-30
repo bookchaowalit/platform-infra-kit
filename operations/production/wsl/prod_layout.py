@@ -295,11 +295,17 @@ def tokens(line):
     return out
 
 
+def japanese(words):
+    """The same with Japanese, which has no spaces, cut between its letters: never before a closing sign or a small letter."""
+    for t in words:
+        yield from re.findall(r"[\u3040-\u30ff\u3400-\u9fff][、。！？）」』ーぁぃぅぇぉっゃゅょァィゥェォッャュョ・]*|[^\u3040-\u30ff\u3400-\u9fff]+", t)  # fmt: skip
+
+
 def wrap(text, face, maxw):
     lines = []
     for hard in text.split("|"):
         cur = ""
-        for t in tokens(hard.strip()):
+        for t in japanese(tokens(hard.strip())):
             if cur.strip() and t != " " and face.width((cur + t).rstrip()) > maxw:
                 lines.append(cur.rstrip())
                 cur = t

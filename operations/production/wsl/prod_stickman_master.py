@@ -34,7 +34,7 @@ STEM = ("-c:a", "pcm_f32le", "-ar", "48000")
 
 
 # a .jpg is read as Rec.601 in full range, whatever is written in it
-STILL = "scale=in_color_matrix=bt709:out_color_matrix=bt601:out_range=full,format=yuvj420p,setparams=colorspace=smpte170m"
+JPEG = "scale=out_color_matrix=bt601:out_range=full,format=yuvj420p,setparams=colorspace=smpte170m"
 
 
 def srt_time(t):
@@ -46,7 +46,8 @@ def srt(spec, begin, plain):
     out = []
     for n, s in spec["shots"].items():
         for c in s["say"]:
-            text = " ".join(plain(c["text"]).split())
+            rows = (" ".join(x.split()) for x in plain(c["text"]).split("|"))
+            text = "\n".join(x for x in rows if x)
             out.append(f"{len(out) + 1}\n{srt_time(begin[n] + c['at'])} --> {srt_time(begin[n] + c['to'])}\n{text}\n")  # fmt: skip
     return "\n".join(out)
 
@@ -132,7 +133,7 @@ def make(spec, data, src, out, name, lufs, speech, tools):
         at = (
             begin[n] + (tools["frames_of"](s, spec["fps"]) - 1) * 0.8 / spec["fps"]
         )  # what goes over into it is done
-        run("-ss", f"{at:.3f}", "-i", master / f"{name}_textless.mov", "-frames:v", 1, "-vf", STILL, "-q:v", 2, press / f"{n}.jpg")  # fmt: skip
+        run("-ss", f"{at:.3f}", "-i", master / f"{name}_textless.mov", "-frames:v", 1, "-vf", JPEG, "-q:v", 2, press / f"{n}.jpg")  # fmt: skip
     (press / "press.txt").write_text(
         press_text({**spec, "language": speech}, data, total, name), "utf-8"
     )
