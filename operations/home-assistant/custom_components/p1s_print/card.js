@@ -60,6 +60,10 @@ class P1sPrintCard extends HTMLElement {
       .join();
     if (now !== this.seen) {
       this.seen = now;
+      // A clear-bed confirmation is only good for the printer as it was when it was ticked.
+      this.pick.bed = false;
+      this.pick.near = false;
+      this.draw();
       this.load();
     }
   }

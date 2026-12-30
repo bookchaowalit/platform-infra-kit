@@ -5,6 +5,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace as Fake
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "custom_components" / "p1s_print"))
 import jobs
@@ -16,6 +17,7 @@ CONFIG = """<config><plate><metadata key="index" value="1"/>
 ONE = '<filament id="{0}" type="PETG" color="#000000"/>'
 PETG = ONE.format(1)
 READY = {
+    "model": "P1S",
     "online": "on",
     "status": "idle",
     "print_error": "off",
@@ -71,6 +73,8 @@ class Jobs(unittest.TestCase):
         for status in ("running", "pause", "prepare", "unknown", "unavailable", None):
             self.refused(status=status)
         self.refused(online="off")
+        self.refused(model="P1P")
+        self.refused(model=None)
         self.refused(print_error="on")
         self.refused(hms_errors="on")
         self.refused(print_error=None)
@@ -80,6 +84,15 @@ class Jobs(unittest.TestCase):
         self.refused(slot=4)
         self.refused(trays={1: {"type": "PLA", "empty": False}})
         self.refused(plate=self.plate(filaments=PETG + ONE.format(2)))
+
+    def test_trays_follow_hardware_position(self):
+        first = Fake(name="PETG black", type="PETG", color="#000000", empty=False)
+        second = Fake(name="Empty", type="Empty", color="#000000", empty=True)
+        model = Fake(ams=Fake(data={0: Fake(tray=[first, second])}))
+        found = jobs.trays(model)
+        self.assertEqual((found[1]["type"], found[2]["empty"]), ("PETG", True))
+        for broken in (None, Fake(ams=Fake(data={})), Fake(ams=Fake(data={1: None}))):
+            self.assertEqual(jobs.trays(broken), {})
 
     def test_mapping(self):
         self.assertEqual(jobs.mapping(self.plate(), 1), "0")

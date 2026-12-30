@@ -13,6 +13,7 @@ P1S_MODEL = "C12"
 MAX_UPLOAD = 200 * 1024 * 1024
 MAX_ENTRY = 10 * 1024 * 1024
 READY_STATES = ("idle", "finish", "failed")
+STARTED_STATES = ("prepare", "slicing", "running")
 JOB_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,60}")
 
 
@@ -97,8 +98,26 @@ def new_id(title: str, path: Path) -> str:
     return f"{slug or 'job'}-{digest.hexdigest()[:8]}"
 
 
+def trays(model) -> dict[int, dict]:
+    """Slots 1-4 of the first AMS, by their position in the hardware, not by entity names."""
+    try:
+        return {
+            slot: {
+                "name": tray.name,
+                "type": tray.type,
+                "color": tray.color,
+                "empty": tray.empty,
+            }
+            for slot, tray in enumerate(model.ams.data[0].tray[:4], start=1)
+        }
+    except (AttributeError, IndexError, KeyError, TypeError):
+        return {}
+
+
 def check(plate: dict, slot: int, state: dict) -> None:
     """Refuse a print that should not start. `state` is what the printer reports now."""
+    if state.get("model") != "P1S":
+        raise JobError("เครื่องที่เชื่อมต่ออยู่ไม่ใช่ P1S ห้ามใช้หน้านี้พิมพ์")
     if state.get("online") != "on":
         raise JobError("เครื่องพิมพ์ไม่ได้ออนไลน์")
     if state.get("status") not in READY_STATES:

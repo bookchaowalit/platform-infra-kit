@@ -28,7 +28,7 @@ _LOGGER = logging.getLogger(__name__)
 DOMAIN = "p1s_print"
 CONFIG_SCHEMA = cv.empty_config_schema(DOMAIN)
 CARD_URL = "/p1s_print/card.js"
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 ENDINGS = {
     "_print_status": "status",
     "_online": "online",
@@ -110,21 +110,17 @@ class Desk:
         return found[0], loaded[found[0]]
 
     def state(self) -> dict:
-        entry_id, _ = self.printer()
-        result: dict = {"trays": {}}
+        entry_id, coordinator = self.printer()
+        model = coordinator.get_model()
+        result: dict = {
+            "model": getattr(getattr(model, "info", None), "device_type", None),
+            "trays": jobs.trays(model),
+        }
         for entity in er.async_entries_for_config_entry(
             er.async_get(self.hass), entry_id
         ):
             state = self.hass.states.get(entity.entity_id)
             if state is None or entity.domain not in ("sensor", "binary_sensor"):
-                continue
-            if tray := re.search(r"_ams_1_tray_([1-4])$", entity.entity_id):
-                result["trays"][int(tray[1])] = {
-                    "name": state.state,
-                    "type": state.attributes.get("type"),
-                    "color": state.attributes.get("color"),
-                    "empty": state.attributes.get("empty"),
-                }
                 continue
             for ending, name in ENDINGS.items():
                 if entity.entity_id.endswith(ending):
@@ -137,6 +133,9 @@ class Desk:
             raise jobs.JobError("เลือกแผ่นและช่องเส้นก่อน")
         if body.get("bed_clear") is not True or body.get("nearby") is not True:
             raise jobs.JobError("ต้องยืนยันว่าฐานว่างและมีคนอยู่ใกล้เครื่องก่อน")
+        dry_run = body.get("dry_run", False)
+        if type(dry_run) is not bool:
+            raise jobs.JobError("คำสั่งไม่ถูกต้อง")
         if self.lock.locked():
             raise jobs.JobError("กำลังส่งงานอยู่")
         async with self.lock:
@@ -146,7 +145,7 @@ class Desk:
             if plate is None:
                 raise jobs.JobError("ไม่พบแผ่นนี้ในไฟล์")
             jobs.check(plate, slot, self.state())
-            if body.get("dry_run") is True:
+            if dry_run:
                 return {"ok": True, "started": False}
             return await self.send(path, plate, slot)
 
@@ -176,7 +175,7 @@ class Desk:
         )
         # Hold the lock until the printer reacts, so a second click cannot send it again.
         for _ in range(45):
-            if self.state().get("status") not in jobs.READY_STATES:
+            if self.state().get("status") in jobs.STARTED_STATES:
                 return {"ok": True, "started": True}
             await asyncio.sleep(1)
         raise jobs.JobError("ส่งคำสั่งแล้วแต่เครื่องยังไม่เริ่ม ดูที่หน้าจอเครื่องก่อนกดซ้ำ")
