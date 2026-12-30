@@ -1147,6 +1147,10 @@ def main(job):
             flat.lightning(weather.flashes(frames / fps), sc, fps)
     if job.get("blur"):  # the steps of a smear are seen with few samples
         sc.cycles.samples = max(sc.cycles.samples, 32)
+    if job.get("hdr"):
+        import prod_stickman_hdr_blend
+
+        prod_stickman_hdr_blend.apply(sc)
     if job.get("blend"):
         bpy.ops.wm.save_as_mainfile(filepath=job["blend"], compress=True)
     done, seen = [], []

@@ -192,10 +192,10 @@ def make(card, size, fps, frames, src, dest):
 WIDER = "pad=iw+8:ih+8:4:4,fillborders=4:4:4:4:smear"
 
 
-def joined(rows, fps):
+def joined(rows, fps, pixels="yuv420p"):
     """The ffmpeg graph that ends in [clip]. rows: [(second it begins, change into it)], one for each
     input video in turn; the first has nothing before it."""
-    same = f"settb=AVTB,fps={fps},format=yuv420p,setsar=1"
+    same = f"settb=AVTB,fps={fps},format={pixels},setsar=1"
     parts = [f"[{i}:v]{same}[p{i}]" for i in range(len(rows))]
     last = "p0"
     for i, (begin, name) in enumerate(rows[1:], 1):
