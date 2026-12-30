@@ -960,6 +960,8 @@ def read_shot(v, where, src, place):
     touch = read_touch(v.get("touch"), f"{where}.touch", seconds, {"me": acts, **({"friend": friend} if friend else {}), **({"third": third} if third else {})})  # fmt: skip
     goes = next((a["move"] for a in acts if a["move"] in moves.SPEED), None)
     animals = read_pets(v.get("pet"), f"{where}.pet", goes)
+    if where_at["kind"] == "studio" and any(abs(x["at"] or 0) > 2.5 for x in animals):
+        fail(f"{where}.pet: a studio is small: at from -2.5 to 2.5")
     for k, there in (("touch", touch), ("pet", animals)):
         if there and (v.get("ride") is not None or v.get("chart") is not None):
             fail(f"{where}.{k}: not in a shot with a ride or a chart")

@@ -373,14 +373,17 @@ class Pets:
                 )  # behind
             self.rows.append((body, r, x, y, yaw, pets.LATE * n))
 
-    def put(self, t, middle, come, speed):
+    def put(self, t, middle, come, k):
         """Moves them; returns the ends of what the camera has to see."""
         out = []
         for body, r, x, y, yaw, late in self.rows:
             x = middle + x + come
             if not self.goes and r["do"] in SPEED:  # past the one who stands
                 x += SPEED[r["do"]] * (t - self.seconds * 0.5) * math.cos(yaw)
-            p = pets.going(r["kind"], r["do"], t + late, speed) if self.goes else pets.pose(r["kind"], r["do"], t + late)  # fmt: skip
+            do = r["do"]
+            if do == "call" and late and t + late < 1.3:  # no half a call at the start
+                do = "stand"
+            p = pets.going(r["kind"], do, t + late, k) if self.goes else pets.pose(r["kind"], do, t + late)  # fmt: skip
             body.put(p, x, 0.6 + y, yaw)
             if self.goes or r["do"] not in SPEED:
                 far = 0.75 * pets.reach(r["kind"])
@@ -393,6 +396,16 @@ class Pets:
     def key(self, frame):
         for body, *_ in self.rows:
             body.key(frame)
+
+
+def pace(acts, t, seconds):
+    """How fast they go around t, 0 to 1 of the fastest in the shot: it eases in and out of a stop."""
+
+    def speed(a):
+        return (moves.travelled(acts, a + 0.15) - moves.travelled(acts, max(0, a - 0.15))) / (0.15 + min(a, 0.15))  # fmt: skip
+
+    top = max(speed(seconds * n / 40) for n in range(41))
+    return min(1.0, speed(t) / (0.95 * top)) if top > 0.01 else 0.0
 
 
 SPEED = {"walk": 1.0, "run": 2.2}  # of an animal, metres a second
@@ -702,8 +715,7 @@ def main(job):
             one.place()
             one.man.key(i + 1)
         gone = moves.travelled(shot["do"], t)
-        speed = (moves.travelled(shot["do"], t + 0.02) - gone) / 0.02
-        ends = herd.put(t, middle, gone, speed) if herd else []
+        ends = herd.put(t, middle, gone, pace(shot["do"], t, frames / fps)) if herd else []  # fmt: skip
         if herd:
             herd.key(i + 1)
         if ride:

@@ -28,9 +28,9 @@ def reach(kind):
     return b["body"][0] + b["neck"][0] + 2 * b["head"]
 
 
-def going(kind, do, t, speed):
-    """The pose of one that goes along with who walks: it stands still when they do."""
-    k = min(1.0, abs(speed) / 0.5)
+def going(kind, do, t, k):
+    """The pose of one that goes along with who walks: it stands still when they do.
+    k: their speed now, 1 at full speed."""
     if k >= 1:
         return pose(kind, do, t)
     a, b = pose(kind, "stand", t), pose(kind, do, t)

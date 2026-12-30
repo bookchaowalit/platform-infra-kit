@@ -77,7 +77,7 @@ def without(data, src):
         if "text" not in r and "title" not in r:
             said = r.get("say") if isinstance(r.get("say"), list) else []
             times = [x[k] for x in said if isinstance(x, dict) for k in ("at", "to") if isinstance(x.get(k), (int, float))]  # fmt: skip
-            r.setdefault("seconds", round(max([1.0, talk.reading_time(words_of(r)) + 0.3, *(x + 0.5 for x in times)]), 2))  # fmt: skip
+            r.setdefault("seconds", round(max([1.0, talk.reading_time(words_of(r)) + 0.3, *(x + 0.1 for x in times)]), 2))  # fmt: skip
     return data
 
 

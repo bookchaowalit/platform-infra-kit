@@ -90,7 +90,12 @@ def posed(p, row, t, side, spot, sizes, by):
     spot: metres from the middle of the two; sizes: heights of this one and of the other."""
     k, do = near(row, t), row["do"]
     p = step({**p}, row, t)
-    go = (-side * APART[do] * sizes[0] / 2 - spot) * k
+    more = max(0.0, sizes[0] - sizes[1]) if do in ("shake", "highfive") else 0.0
+    p["lean"] += (
+        0.5 * more * k
+    )  # the tall one bends to the small one, and they stand closer
+    near_by = 1 - 0.5 * abs(sizes[0] - sizes[1]) if do in ("shake", "highfive") else 1
+    go = (-side * APART[do] * sizes[0] / 2 * near_by - spot) * k
     hands, across = k, 0.0
     if do == "hug":
         across = -0.2 * side * k
@@ -125,7 +130,14 @@ def hold_of(row, t, side, me, other, sizes):
         return [(x, other[1] + 0.09, 1.14 * high), (x, other[1] - 0.11, 1.0 * high)]
     if row["do"] == "shake":
         pump = 0.05 * math.sin((t - row["at"]) * 13) * near(row, t)
-        return [None, (middle - 0.035 * side, y - 0.1, 1.02 * mean + pump)]
+        return [
+            None,
+            (
+                middle - 0.035 * side,
+                y - 0.1,
+                1.02 * mean + pump,
+            ),
+        ]
     if row["do"] == "highfive":
         return [None, (middle - 0.05 * side, y - 0.2, 1.52 * min(sizes))]
     x, high = other[0] - 0.14 * side, sizes[1]  # a push on the chest
