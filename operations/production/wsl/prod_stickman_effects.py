@@ -352,6 +352,11 @@ def pieces(row):
     return {"fire": fire, "explosion": explosion, "sparks": sparks, "dust": dust, "confetti": confetti, "magic": magic, "fireworks": fireworks}[kind](rnd)  # fmt: skip
 
 
+def near(far):
+    """How much the camera cares for an effect that is far (metres) from who walks: 1 to 0."""
+    return max(0.0, min(1.0, (1.9 - far) / 0.9))
+
+
 def seen_at(row):
     """How far left and right of the middle the camera has to see for it, or None: it is behind."""
     far = KINDS[row["kind"]][1] * row["size"]

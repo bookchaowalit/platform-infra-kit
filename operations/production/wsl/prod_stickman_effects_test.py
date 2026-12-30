@@ -69,6 +69,11 @@ class Effects(unittest.TestCase):
         for name in ("splash", "boom", "crackle", "shimmer", "crash", "zap"):
             self.assertGreater(abs(sounds.made(name)).max(), 0.05, name)
 
+    def test_the_camera_leaves_what_is_far(self):
+        self.assertEqual(
+            [round(blasts.near(x), 3) for x in (0.9, 1.45, 3.0)], [1.0, 0.5, 0.0]
+        )
+
     def test_a_fire_that_is_out_is_not_heard(self):
         rows = story("effect: {kind: fire, at: 0.5, seconds: 0.3}")["shots"]["s1"][
             "effects"
@@ -245,6 +250,11 @@ class Into(unittest.TestCase):
             got["shots"]["a"]["talk"][0]["seconds"], talk.reading_time("ไป")
         )
         self.assertTrue(got["intro"].startswith("Machen"))
+
+    def test_money_is_a_word(self):
+        self.assertEqual(
+            other.words({"number": {"to": 10, "before": "฿", "after": "%"}}), ["฿"]
+        )
 
     def test_none_is_a_word_in_a_caption_only(self):
         data = {"headline": "none", "shots": {"a": {"say": "none"}}}

@@ -995,8 +995,13 @@ def main(job):
         gone = moves.travelled(shot["do"], t)
         ends = herd.put(t, middle, gone, pace(shot["do"], t)) if herd else []  # fmt: skip
         for row in job.get("effects", []):  # what burns beside them is seen too
-            if (seen_at := effects.seen_at(row)) and not goes:
-                ends = [*ends, *(shot["at"] + x for x in (*seen_at, -0.68, 0.68))]  # fmt: skip
+            if seen_at := effects.seen_at(row):
+                sides = [shot["at"] + x for x in (*seen_at, -0.68, 0.68)]
+                if goes:  # who walks away from it leaves it behind, little by little
+                    here = who["me"].seen[0]
+                    far = min(abs(shot["at"] + x - here) for x in seen_at)
+                    sides = [here + (x - here) * effects.near(far) for x in sides]
+                ends = [*ends, *sides]
         if herd:
             herd.key(i + 1)
         if ride:
@@ -1057,7 +1062,9 @@ def main(job):
                     most = max(o.man.size[2] for o in who.values())
                     slim = job["full"][0] / job["full"][1] * 16 / 9
                     lens *= 0.9 * min(1.0, 1.3 / most) ** 2 * min(1.0, slim)
-                elif tall:
+                elif tall and not (
+                    goes and job.get("effects")
+                ):  # room to walk away from it
                     lens *= 1.12
             if (
                 tall
@@ -1068,9 +1075,8 @@ def main(job):
                 lens *= 0.72  # the hand is what it is about
             if shot.get("half"):  # half as wide a picture
                 lens *= (0.7 if kind == "close" and job["size"][0] < job["size"][1] / 2 else 0.9) if who["me"].man.big else 0.95  # fmt: skip
-                if (
-                    ends and kind == "two" and tall
-                ):  # what burns beside them is in it too
+                # what burns beside them is in it too
+                if job.get("effects") and ends and kind == "two" and tall:
                     slim = job["size"][0] / job["size"][1] * 16 / 9
                     lens *= min(1.0, slim * max(4.0, half * 4.1) / (half * 4.1))
             if ends and kind == "wide":  # an animal far away is seen too

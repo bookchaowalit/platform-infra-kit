@@ -7,6 +7,7 @@ them the voices stay as they are and only the words on the screen change."""
 
 import pathlib
 import re
+import unicodedata
 
 import prod_stickman_talk as talk
 import prod_stickman_words as writing
@@ -40,7 +41,9 @@ def words(data):
     out = {}
 
     def see(key, v):
-        if is_shown(key, v) and any(c.isalpha() for c in v):
+        if is_shown(key, v) and any(
+            c.isalpha() or unicodedata.category(c) == "Sc" for c in v
+        ):
             out[v] = None
         return v
 
