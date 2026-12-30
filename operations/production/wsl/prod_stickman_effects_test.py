@@ -303,6 +303,8 @@ class Master(unittest.TestCase):
 
         said = list(pl.japanese(["ありがとう。「ま", "OK"]))
         self.assertEqual(said, ["あ", "り", "が", "と", "う。", "「ま", "OK"])
+        self.assertEqual(list(pl.japanese(["「OpenAI」"])), ["「OpenAI」"])
+        self.assertEqual("".join(pl.japanese(["「（あ「"])), "「（あ「")
 
     def test_who_is_in_it(self):
         spec = {"size": [1080, 1920], "fps": 30, "language": "th"}
