@@ -1382,6 +1382,7 @@ def picture_of(spec, name):
         shot["lift"] = True  # the camera leaves room for it over the head
     out = {"shot": shot, "place": place, "character": s["looks"].get("character", spec["character"]), "fps": spec["fps"],
            "samples": spec["samples"], "size": render_size(spec), "full": spec["size"]}  # fmt: skip
+    out["motion"] = 2  # raise it when the body moves in another way
     if s["friend"]:  # one alone keeps the key it had before there were two
         shot |= {"cuts": s["cuts"], "friend": {"do": s["friend"]}}
         if s.get("friend_mouth"):

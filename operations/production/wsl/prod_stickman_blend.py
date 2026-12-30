@@ -12,6 +12,7 @@ import shutil
 import sys
 
 import bpy
+from mathutils import Quaternion
 from mathutils import Vector as V
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -38,6 +39,8 @@ from prod_stickman_stage import (  # noqa: E402
     TIMES, UP, aim, ball, between, cube, empty, lamp, linear, material, rod,
 )  # fmt: skip
 
+SWING = 8.4  # the most an elbow turns around its arm, radians a second
+CLOSE = 0.22  # the least from a shoulder to its hand, metres
 BUILT = {**places.PLACES, **rooms.PLACES}
 THINGS = {**stage.THINGS, **things.THINGS}
 HIGH = ("above", "fly")  # cameras over a city or a map
@@ -128,7 +131,7 @@ class Stickman:
                        *(self.drawn.moving if self.drawn else dots), self.scarf, self.tail, self.glow]  # fmt: skip
         if self.clothes:
             self.moving += self.clothes.moving
-        self.root = None
+        self.root, self.poles, self.seen = None, [None, None], None
         if (
             self.size != bodies.SIZES["adult"]
         ):  # all of it hangs on one empty of that size
@@ -143,6 +146,20 @@ class Stickman:
         at = self.head.location
         return self.root.location + at * self.root.scale if self.root else at
 
+    def eased(self, i, pole, arm, since):
+        """The way an elbow points, turned a little at most since seconds ago: where the arm comes to
+        lie along the pole the elbow would jump to the other side."""
+        u = arm.normalized()
+        new = (pole - u * pole.dot(u)).normalized()
+        if self.poles[i] and since is not None:
+            old = self.poles[i] - u * self.poles[i].dot(u)
+            old.normalize()
+            way = math.atan2(old.cross(new).dot(u), old.dot(new))
+            if abs(way) > SWING * since:
+                new = Quaternion(u, math.copysign(SWING * since, way)) @ old
+        self.poles[i] = new
+        return new
+
     def put(self, p, x, y, yaw, flip=1, grip=None):
         """flip -1: the mirror image, so that the right hand is on the camera's side for who looks left.
         grip: (where the left and the right hand hold somebody, how sure they are)."""
@@ -151,6 +168,9 @@ class Stickman:
         base = V((x, y, 0))
         wide, high, big = self.size
         held = [None, None]
+        # t: the second of this drawing
+        since = None if self.seen is None else max(0.0, p.get("t", 0.0) - self.seen)
+        self.seen = p.get("t", 0.0)
         if self.root:
             self.root.location, self.root.scale = bodies.sized((x, y), self.size, p)
         if grip:
@@ -161,15 +181,18 @@ class Stickman:
         def world(q):
             return base + f * q[0] + s * q[1] + UP * q[2]
 
-        spine = UP * math.cos(p["lean"]) + f * math.sin(p["lean"])
-        h = world((0, 0, p["hip"]))
+        # the hips go over one foot, the chest stays more in the middle
+        spine = UP * math.cos(p["lean"]) + f * math.sin(p["lean"]) - s * 0.9 * p["sway"]
+        spine.normalize()
+        h = world((0, p["sway"], p["hip"]))
         c = h + spine * 0.46 * p["stretch"]
         n = c + spine * 0.12 * p["stretch"]
         between(self.rods["torso"], h, c)
         between(self.rods["neck"], c, n)
         self.joints["hip"].location, self.joints["chest"].location = h, c
-        e, bones = p["elbow"], {"torso": (h, c)}
+        bones = {"torso": (h, c)}
         for i, (side, lr) in enumerate(((1, "l"), (-1, "r"))):
+            e = p["elbow"] + i * p["elbow_r"]
             hip = h + s * side * 0.05
             leg = world(p["feet"][i]) - hip
             # square to the leg: forward for who stands, up for who lies on the back
@@ -186,7 +209,20 @@ class Stickman:
             goal = world(p["hands"][i])
             if held[i]:
                 goal = goal.lerp(held[i], grip[1])
-            elbow, hand = ik(shoulder, goal, 0.31, 0.31, -f * (1 - e) - UP * (0.4 + e) + s * side * (0.5 - 0.2 * e))  # fmt: skip
+            # under a hand in front, behind the body for one that swings back
+            down = moves.ease((goal - shoulder).dot(f) / 0.3)
+            # the elbow hangs down and back; it goes out for a hand over the shoulder or on the hip
+            out = (
+                0.2
+                + 0.6 * max(0.0, min(1.0, (goal.z - shoulder.z) / 0.3))
+                + 1.4 * p["flare"]
+            )
+            pole = -f * 0.7 * (1 - e) - UP * (0.6 * down + 0.8 * e) + s * side * out  # fmt: skip
+            near = (goal - shoulder).length
+            if near < CLOSE:  # a hand goes around the shoulder, not through it
+                goal = goal + s * side * CLOSE * (1 - (near / CLOSE) ** 2)
+            pole = self.eased(i, pole, goal - shoulder, since)
+            elbow, hand = ik(shoulder, goal, 0.31, 0.31, pole)
             between(self.rods[f"upper_arm_{lr}"], shoulder, elbow)
             between(self.rods[f"forearm_{lr}"], elbow, hand)
             bones[f"upper_arm_{lr}"], bones[f"forearm_{lr}"] = (
@@ -316,6 +352,9 @@ class Actor:
         if self.lips:
             p["mouth"] = moves.spoken(p["mouth"], self.lips[round(t * self.fps)])
             p["face"] = feel.speaking(p["face"], self.lips[round(t * self.fps)])
+            i = round(t * self.fps)  # the head goes with the loud words
+            near = [x[0] * x[2] for x in self.lips[max(0, i - 3) : i + 4]]
+            p["nod"] += 0.07 * sum(near) / len(near) * (1 - p["side"])
         if self.ride:
             p = self.p = rides.seated(p, self.acts, *self.ride, t)
             p["seated"] = True
@@ -327,6 +366,7 @@ class Actor:
             ) + self.aside  # the face a little to the camera
         if self.blown:
             p["flap"] += 0.5 + 0.25 * math.sin(t * 9)
+        p["t"] = t
         self.x, self.y = middle + self.at[0] + p["go"], 0.6 + self.at[1]
         # who lies down is turned along the street
         # (not in 2d with a sign: it would be seen from its edge)
@@ -598,8 +638,8 @@ class Crowd:
 
     def key(self, i):
         for man, b in self.men:
-            p = moves.pose(b["do"], b["phase"] + i / self.fps)
-            man.put(bodies.bent(p, b["look"].get("body")), 0, 0, 0)
+            p = moves.pose([{**a, "close": True} for a in b["do"]], b["phase"] + i / self.fps)  # fmt: skip
+            man.put({**bodies.bent(p, b["look"].get("body")), "t": i / self.fps}, 0, 0, 0)  # fmt: skip
             man.key(i + 1)
 
 
