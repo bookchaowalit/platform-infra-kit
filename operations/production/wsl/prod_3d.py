@@ -403,6 +403,9 @@ def product3d(src, out):
     samples = int(env_num("SAMPLES", 64, 8, 2048, int))
     turn = os.environ.get("TURN", "1") != "0"
     colour = os.environ.get("COLOUR", "").strip().lower() or "soft"
+    colour = {"1": "true", "0": "soft", "false": "soft"}.get(
+        colour, colour
+    )  # a recipe's yes or no
     if colour not in ("soft", "true"):
         fail("COLOUR must be soft or true")
     views = [

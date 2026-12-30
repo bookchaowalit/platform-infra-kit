@@ -55,6 +55,7 @@ class Product3dTest(unittest.TestCase):
 
     def test_true_colours_reach_every_picture_and_the_turntable(self):
         self.assertEqual(self.shoot(COLOUR="true"), {"true"})
+        self.assertEqual(self.shoot(COLOUR="1"), {"true"})
         self.assertEqual(self.shoot(COLOUR=""), {"soft"})
         with self.assertRaises(SystemExit):
             self.shoot(COLOUR="loud")

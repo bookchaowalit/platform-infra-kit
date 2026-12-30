@@ -182,6 +182,15 @@ class ArtworkTest(unittest.TestCase):
                 ((40, 60), (255, 255, 255), False),
             )
 
+    def test_sixteen_bit_grey_keeps_its_black(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = pathlib.Path(tmp) / "g.png"
+            grey = np.zeros((20, 20), "uint16")
+            grey[:, 10:] = 30000
+            Image.fromarray(grey).save(f, transparency=30000)
+            img, _ = pl.load(f, whole=True)
+            self.assertEqual(img.getpixel((2, 2)), (0, 0, 0))
+
 
 if __name__ == "__main__":
     unittest.main()
