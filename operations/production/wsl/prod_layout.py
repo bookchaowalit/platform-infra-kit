@@ -570,22 +570,48 @@ def tones(accent, dominant):
 # ---------- pictures ----------
 
 
+def keyed_png(path, img):
+    """A PNG whose see-through part is one named colour, as RGBA. Pillow loses that colour when the
+    file has 2, 4 or 16 bits a colour, so the pixels are read as they are in the file."""
+    import cv2
+    import numpy as np
+    from PIL import Image
+
+    depth = pathlib.Path(path).read_bytes()[24]
+    a = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
+    if (
+        a.ndim == 2
+    ):  # grey: a small depth is stretched to 0-255 by the reader, its key is not
+        key = img.info["transparency"]
+        key = key * 255 // (2**depth - 1) if depth < 8 else key
+        seen = (a != key) * 255
+        a = np.dstack([a, a, a])
+    else:
+        seen = (a[..., 3] > 0) * 255
+        a = a[..., 2::-1]
+    if a.dtype == np.uint16:
+        a = a >> 8
+    out = Image.fromarray(np.dstack([a, seen]).astype("uint8"), "RGBA")
+    if img.info.get("exif"):
+        out.info["exif"] = img.info["exif"]  # its turn, if it has one
+    return out
+
+
 def load(path, whole=False):
     """The picture and whether it is a cut-out. whole: artwork as it is, white paper under see-through parts."""
     from PIL import Image, ImageOps
 
-    img = ImageOps.exif_transpose(Image.open(path))
+    img = Image.open(path)
+    if whole and img.format == "PNG" and img.mode != "P" and "transparency" in img.info:
+        img = keyed_png(path, img)
+    img = ImageOps.exif_transpose(img)
     if whole:
-        with open(path, "rb") as f:
-            head = f.read(25)
-        key = "transparency" in img.info and img.mode != "P"
-        plain = head[:8] == b"\x89PNG\r\n\x1a\n" and head[24] == 8
-        if img.mode in ("RGBA", "LA", "P") or (key and plain):
+        if img.mode in ("RGBA", "LA", "P"):
             img = img.convert("RGBA")
             sheet = Image.new("RGBA", img.size, "white")
             sheet.alpha_composite(img)
             img = sheet
-        return img.convert("RGB"), False  # other kinds open as they always did
+        return img.convert("RGB"), False
     if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
         img = img.convert("RGBA")
         alpha = img.getchannel("A")

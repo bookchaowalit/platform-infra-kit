@@ -4,9 +4,11 @@ Text files, colours, box geometry and the dieline need only the standard library
 pictures need Pillow, numpy and OpenCV."""
 
 import pathlib
+import struct
 import sys
 import tempfile
 import unittest
+import zlib
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import prod_assets as pa  # noqa: E402
@@ -181,6 +183,38 @@ class ArtworkTest(unittest.TestCase):
                 (img.size, img.getpixel((5, 5)), cut),
                 ((40, 60), (255, 255, 255), False),
             )
+
+    def test_the_see_through_colour_at_every_depth(self):
+        def part(name, body):
+            crc = zlib.crc32(name + body)
+            return struct.pack(">I", len(body)) + name + body + struct.pack(">I", crc)
+
+        def png(
+            depth, kind, key, row
+        ):  # two pixels: the see-through one, then a near one
+            head = struct.pack(">IIBBBBB", 2, 1, depth, kind, 0, 0, 0)
+            return (
+                b"\x89PNG\r\n\x1a\n"
+                + part(b"IHDR", head)
+                + part(b"tRNS", struct.pack(f">{len(key)}H", *key))
+                + part(b"IDAT", zlib.compress(b"\0" + row))
+                + part(b"IEND", b"")
+            )
+
+        deep = struct.pack(">6H", 60000, 0, 0, 60001, 0, 0)
+        cases = (
+            (png(4, 0, (7,), b"\x70"), (0, 0, 0)),
+            (png(16, 0, (30000,), struct.pack(">2H", 30000, 30001)), (117,) * 3),
+            (png(16, 2, (60000, 0, 0), deep), (234, 0, 0)),
+            (png(8, 2, (0, 0, 0), b"\0\0\0\0\1\0"), (0, 1, 0)),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            f = pathlib.Path(tmp) / "k.png"
+            for body, near in cases:
+                f.write_bytes(body)
+                img, _ = pl.load(f, whole=True)
+                self.assertEqual(img.getpixel((0, 0)), (255, 255, 255))
+                self.assertEqual(img.getpixel((1, 0)), near)
 
     def test_other_kinds_open_as_before(self):
         with tempfile.TemporaryDirectory() as tmp:
