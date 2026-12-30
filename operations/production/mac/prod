@@ -1745,10 +1745,10 @@ v=\$(printf 'v%03d' \$((10#\$n + 1))); cp -a \"\$HOME/art/renders/$src\" \"\$b/\
             --yes) yes=1 ;;
             --caption-file) capfile="${2:?--caption-file FILE}"; [ -f "$capfile" ] || { echo "not found: $capfile" >&2; exit 2; }; shift ;;
             --at) when=1; args+=" $1 $(printf '%q' "${2:?$1 needs a value}")"; shift ;;
-            --to|--file|--caption|--title|--thumb|--posttext|--carousel) args+=" $1 $(printf '%q' "${2:?$1 needs a value}")"; shift ;;
+            --to|--file|--caption|--title|--thumb|--posttext|--carousel|--campaign|--utm-content) args+=" $1 $(printf '%q' "${2:?$1 needs a value}")"; shift ;;
             --now) when=1; args+=" $1" ;;
-            --private|--ai|--story) args+=" $1" ;;
-            *) echo "unknown: $1 (--to --file --carousel --story --caption --caption-file --posttext --title --thumb --at --now --private --ai --yes)" >&2; exit 2 ;;
+            --private|--ai|--story|--no-utm) args+=" $1" ;;
+            *) echo "unknown: $1 (--to --file --carousel --story --caption --caption-file --posttext --title --thumb --at --now --private --ai --campaign --utm-content --no-utm --yes)" >&2; exit 2 ;;
           esac
           shift
         done

@@ -214,6 +214,28 @@ class Posting(Base):
         self.assertTrue(err)
         self.assertIn("no such plan", text)
 
+    def test_utm_options_reach_the_plan_and_the_send(self):
+        text, err = self.call(
+            "prod_post_plan",
+            job="etsy-launch",
+            to="ig",
+            caption="Shop open https://bookchaowalit.com/a",
+            campaign="spring-sale",
+            utm_content="reel1",
+            now=True,
+        )
+        self.assertFalse(err)
+        pid = text.split("plan_id: ")[1].split()[0]
+        self.call("prod_post_send", plan_id=pid)
+        sent = [l for l in self.logged().splitlines() if "--yes" in l]
+        self.assertEqual(
+            sent,
+            ["etsy-launch/social/v002 --to ig --campaign spring-sale --utm-content reel1 --now --caption-file - --yes"],
+        )
+        text, err = self.call("prod_post_plan", job="etsy-launch", caption="Hi", no_utm=True)
+        self.assertFalse(err)
+        self.assertIn("--no-utm", self.logged())
+
     def test_old_plan_is_refused(self):
         text, _ = self.call("prod_post_plan", job="etsy-launch", at="2026-12-12 19:00")
         pid = text.split("plan_id: ")[1].split()[0]

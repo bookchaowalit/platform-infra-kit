@@ -3712,6 +3712,21 @@ prod post stats                                         # views and likes, last 
   on Instagram a carousel (videos allowed), on the Facebook Page one post of
   the photos (pictures only). The caption and `--posttext` text are the first
   source's. `prod factory graphic` makes the sources: `--carousel all`.
+- Links to our sites get a source for each platform (utm). Our sites are
+  `bookchaowalit.com` and its subdomains; more go one per line in
+  `~/.config/prod/social/utm-domains.txt`. Each such link gets `utm_source`
+  (`instagram`, `facebook`, `youtube` or `tiktok`), `utm_medium=social`,
+  `utm_campaign` (default `<job name>_<yyyymm>` of the publish month, e.g.
+  `launch_social_202612`; `--campaign NAME` changes it) and `--utm-content NAME`
+  when given. A utm value already in the link is kept, and other links are not
+  touched. `--no-utm` leaves the links alone. The plan shows each platform's
+  final text with its links; the send sends exactly that text. The caption
+  length is checked after the links grow. YouTube titles are not changed.
+- Seeing the result by source: in the analytics of the site (PostHog, Google
+  Analytics or similar) group visits by `utm_source` and `utm_campaign`. The
+  CRM `source` field gets the value only when the contact or order form of the
+  site saves the utm values of the visit into the lead; that form change is
+  separate and is not part of `prod post`.
 - `--story` posts the 9:16 file (a picture, or a video up to 60 s) as an
   Instagram Story (a Business account only, through the API), which takes no
   caption; the feed shape check does not apply
