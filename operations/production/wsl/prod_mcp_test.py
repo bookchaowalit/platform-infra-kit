@@ -28,7 +28,7 @@ case "$1" in
   channels) echo "Instagram      shop (ig)";;
   list) echo "no posts";;
   bad/social/v001) echo "not possible: Instagram: no file" >&2; exit 1;;
-  *) if [[ " $* " == *" --yes "* ]]; then echo "post 12110900abcd: sent"; else echo "plan for $1"; echo "utm (links of our sites): utm_medium=social, utm_campaign=shown_202612"; fi;;
+  *) if [[ " $* " == *" --yes "* ]]; then echo "post 12110900abcd: sent"; else echo "plan for $1"; echo "utm (links of our sites): utm_campaign=in_a_title"; echo "utm (links of our sites): utm_medium=social, utm_campaign=shown_202612"; fi;;
 esac
 """
 FAKE_VERSIONS = """#!/usr/bin/env bash

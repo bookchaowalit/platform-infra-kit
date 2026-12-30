@@ -1581,7 +1581,8 @@ def link_in(word, before=""):
         or (core[-1] in ")]" and core.count(core[-1]) > core.count("(" if core[-1] == ")" else "["))
     ):
         core = core[:-1]
-    closed = before and word[len(core) :][:1] == {"(": ")", "[": "]"}.get(before)
+    end = {"(": ")", "[": "]"}.get(before, "")
+    closed = end and word[len(core) :][:1] == end and word[len(core) :].count(end) == 1
     if core != word and "?" in core and not closed:
         return ""  # coupon=VIP! may be the value itself
     for i, c in enumerate(core):
