@@ -1746,6 +1746,16 @@ class ScreenTest(unittest.TestCase):
         self.assertNotIn("face", sm.picture_of(full, "a"))
         self.refused("backdrop: blue\n" + shot, "face: big\n" + shot)
 
+    def test_a_tag_under_a_number_card_has_a_key_of_its_own(self):
+        text = (
+            "headline: x\ncharacter: {tag: a}\nshots: {a: {seconds: 1, do: wave%s}}\n"
+        )
+        self.assertNotIn("under", sm.picture_of(self.read(text % ""), "a")["shot"])
+        shot = sm.picture_of(self.read(text % ", number: {to: 4, title: b}"), "a")[
+            "shot"
+        ]
+        self.assertEqual(1, shot["under"])
+
     def test_a_big_head_has_hair_of_its_own_for_every_kind(self):
         self.assertEqual(sm.picture_of(self.read("style: chibi\nshots: {a: {seconds: 1, do: wave}}\n"), "a")["style"], ["chibi", 2])  # fmt: skip
         text = (sm.HERE / "prod_stickman_chibi.py").read_text(encoding="utf-8")

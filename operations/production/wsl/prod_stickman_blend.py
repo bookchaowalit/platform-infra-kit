@@ -1040,7 +1040,7 @@ def main(job):
             one, across = who[name], math.dist(at, to) * 36 / lens
             room = min(0.95 if len(who) > 1 else 1.4, 0.92 * across * job["size"][0] / max(job["size"]))  # fmt: skip
             # a headline and a number take the top of a tall picture
-            free = 0.42 if tall and shot.get("lift") == 2 else 0.96
+            free = 0.46 if tall and shot.get("lift") == 2 else 0.96
             tag.put(one.man.face(), one.man.size[2], cam, across, room, tops[name], 18 / lens * job["size"][1] / max(job["size"]), free)  # fmt: skip
             tag.key(i + 1)
         cam.data.lens, cam.data.dof.aperture_fstop = lens, stop

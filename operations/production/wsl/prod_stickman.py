@@ -1554,6 +1554,10 @@ def picture_of(spec, name):
         shot["half"] = 1  # raise it when a half is seen in another way
     if s.get("tags"):
         shot["tags"] = s["tags"]
+        if shot.get("lift") == 2:
+            shot["under"] = (
+                1  # raise it when a tag stands elsewhere under a number card
+            )
     out = {"shot": shot, "place": place, "character": s["looks"].get("character", spec["character"]), "fps": spec["fps"],
            "samples": spec["samples"], "size": render_size(spec), "full": spec["size"]}  # fmt: skip
     out["motion"] = 2  # raise it when the body moves in another way
