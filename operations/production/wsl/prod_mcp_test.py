@@ -230,9 +230,13 @@ class Posting(Base):
         sent = [l for l in self.logged().splitlines() if "--yes" in l]
         self.assertEqual(
             sent,
-            ["etsy-launch/social/v002 --to ig --campaign spring-sale --utm-content reel1 --now --caption-file - --yes"],
+            [
+                "etsy-launch/social/v002 --to ig --campaign spring-sale --utm-content reel1 --now --caption-file - --yes"
+            ],
         )
-        text, err = self.call("prod_post_plan", job="etsy-launch", caption="Hi", no_utm=True)
+        text, err = self.call(
+            "prod_post_plan", job="etsy-launch", caption="Hi", no_utm=True
+        )
         self.assertFalse(err)
         self.assertIn("--no-utm", self.logged())
 
