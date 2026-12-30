@@ -70,10 +70,10 @@ def to_read(data, src):
 def without(data, src):
     """The story without the recordings that are not there: a shot is as long as its words need."""
     data = copy.deepcopy(data)
-    for _where, r in missing(data, src):
+    for where, r in missing(data, src):
         r.pop("voice", None)  # two shots can be one table (a yaml anchor)
         r.pop("lips", None)
-        if "who" in r:  # a line without words still takes its turn
+        if "." in where:  # a line of talk: without words it still takes its turn
             r.setdefault("text", "...")
         if "text" not in r and "title" not in r:
             said = r.get("say") if isinstance(r.get("say"), list) else []

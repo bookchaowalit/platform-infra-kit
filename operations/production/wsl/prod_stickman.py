@@ -1326,8 +1326,11 @@ def styled(data, style):
         data = dict(data)
         for k, wears in IN_BOXES.items():
             v = data.get(k)
+            if data.get("series"):  # who is who, not the place in cast, makes the look
+                wears = IN_BOXES["character"]
             if v is None or (isinstance(v, dict) and not set(v) & CLOTHES):
-                pale = {"skin": PALE[k]} if style == "chibi" else {}
+                first = "character" if data.get("series") else k
+                pale = {"skin": PALE[first]} if style == "chibi" else {}
                 data[k] = {**wears, **pale, **(v or {})}
     if style == "chibi":
         return data, {k: (v, "none", "none") for k, v in PALE.items()}
@@ -1340,6 +1343,8 @@ def read_story(text, src):
     data = ps.table(data, "stickman.yaml", KEYS["top"])
     style = one_of(data.get("style", STYLES[0]), "style", STYLES)
     data, usual_looks = styled(data, style)
+    if data.get("series"):  # the same person, whether first or second in cast
+        usual_looks = dict.fromkeys(usual_looks, usual_looks["character"])
     place = ps.table(data.get("place"), "place", KEYS["place"])
     read_place(place, "place")
     shots = ps.table(data.get("shots"), "shots")
@@ -2193,9 +2198,9 @@ def animatic(spec, src, out, project, lufs, step):
         clips.mkdir()
 
         def shot(n):
-            made, held = pathlib.Path(tmp, n), pathlib.Path(tmp, f"{n}.held")
-            made.mkdir()
-            held.mkdir()
+            made, held = pathlib.Path(tmp, "drawn", n), pathlib.Path(tmp, "held", n)
+            made.mkdir(parents=True)
+            held.mkdir(parents=True)
             last = frames_of(spec["shots"][n], spec["fps"])
             only = list(range(1, last + 1, max(1, round(step * spec["fps"]))))
             got = drawn(small, n, made, f"the draft of {n}", only=only)
@@ -2219,31 +2224,49 @@ def animatic(spec, src, out, project, lufs, step):
     return seen
 
 
-def heard_in(spec, src):
-    """{voice: the words heard in it} of the voices whose words are shown; a corrected file goes first."""
+def heard_in(spec, src, everything=False):
+    """({voice: the words heard in it}, [what could not be read]) of the voices whose words are shown, or of
+    all of them; a corrected file goes first."""
     import prod_lips as lips
 
-    out, ask = {}, []
-    for f in dict.fromkeys(f for _n, f, _who, text in checking.said_by(spec) if text):
+    out, ask, wrong = {}, [], []
+    for f in dict.fromkeys(f for _n, f, _who, text in checking.said_by(spec) if text or everything):  # fmt: skip
         names = [src / x for x in lips.files_for(f, spec["language"])]
         fixed = next((x for x in names if x.is_file()), None)
         if fixed:
-            out[f] = "".join(w[2] for w in lips.subtitle_words(fixed))
+            try:
+                out[f] = "".join(w[2] for w in lips.subtitle_words(fixed))
+            except (
+                RuntimeError,
+                ValueError,
+                OSError,
+                SystemExit,
+            ) as e:  # the lips of this shot are off, so nobody read it before
+                wrong.append(f"{fixed.name}: {e}")
         else:
             ask.append(f)
     try:
         heard = lips.listen([src / f for f in ask], spec["language"]) if ask else {}
-    except RuntimeError as e:  # no room on the GPU
-        print(f"the voices were not compared with the captions: {e}", flush=True)
+    except (
+        RuntimeError,
+        ValueError,
+        OSError,
+        SystemExit,
+    ) as e:  # no room on the GPU, a sound that cannot be read
+        wrong.append(f"{', '.join(ask)}: {e}")
         heard = {}
-    return out | {f: "".join(w[2] for w in heard[src / f][0]) for f in ask if src / f in heard}  # fmt: skip
+    return out | {f: "".join(w[2] for w in heard[src / f][0]) for f in ask if src / f in heard}, wrong  # fmt: skip
 
 
 def check(spec, data, series, src, out, project, seen):
-    """continuity.txt, and what it says on the job's log."""
-    before = library.episodes(series["name"]) if series else {}
-    rows = checking.found(spec, data, series, before, project, heard_in(spec, src), seen, thai_wrap)  # fmt: skip
-    text = checking.report(rows, seen)
+    """continuity.txt, and what it says on the job's log. It never stops the job."""
+    try:
+        before = library.episodes(series["name"]) if series else {}
+        heard, wrong = heard_in(spec, src, bool(series and series["avoid"]))
+        rows = checking.found(spec, data, series, before, project, heard, seen, thai_wrap)  # fmt: skip
+        text = checking.report(rows, seen, wrong)
+    except Exception as e:  # noqa: BLE001 - a check must not cost a finished clip
+        text = f"the check did not work: {type(e).__name__}: {e}\n"
     (out / "continuity.txt").write_text(text, encoding="utf-8")
     print(text, flush=True)
 

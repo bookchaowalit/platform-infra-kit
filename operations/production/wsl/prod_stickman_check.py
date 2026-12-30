@@ -171,7 +171,18 @@ def reading(spec):
     return out
 
 
-def in_series(spec, data, series, before, project):
+def earlier(before, project, data):
+    """The episodes before this one, the last at the end: by their numbers, or as they were made."""
+    number = (data.get("episode") or {}).get("number")
+    if number is not None and any("number" in e for e in before.values()):
+        rows = [(p, e) for p, e in before.items() if p != project and e.get("number", number) < number]  # fmt: skip
+        return sorted(rows, key=lambda r: r[1]["number"])
+    rows = list(before.items())
+    at = list(before).index(project) if project in before else len(rows)
+    return rows[:at]
+
+
+def in_series(spec, data, series, before, project, heard):
     """before: what is known of the episodes; the one made now does not count."""
     import prod_stickman_series as library
 
@@ -180,13 +191,16 @@ def in_series(spec, data, series, before, project):
         given, own = data.get(KEYS[who]) or {}, library.person(series["cast"][n])
         if more := sorted(k for k in given if given[k] != own.get(k)):
             out.append((LOOK, "", f"{own.get('tag', {}).get('text', n)}: ตอนนี้ตั้ง {', '.join(more)} ไม่เหมือนในคลัง"))  # fmt: skip
-        past = [(p, e["looks"][n]) for p, e in before.items() if p != project and n in e.get("looks", {})]  # fmt: skip
+        past = [(p, e["looks"][n]) for p, e in earlier(before, project, data) if n in e.get("looks", {})]  # fmt: skip
         if past and json.dumps(past[-1][1], sort_keys=True) != json.dumps(spec[KEYS[who]], sort_keys=True):  # fmt: skip
             out.append((LOOK, "", f"{own.get('tag', {}).get('text', n)}: หน้าตาหรือชุดไม่เหมือนตอน {past[-1][0]}"))  # fmt: skip
     for n, s in spec["shots"].items():
         shown = [c["text"] for c in s["say"]] + [(s.get("headline") or {}).get("text", "")]  # fmt: skip
         text = writing.plain(" ".join(shown))
         out += [(FIX, n, f"มีคำที่ซีรีส์นี้ไม่ใช้: {w}") for w in series["avoid"] if w in text]  # fmt: skip
+    for n, f, _who, _text in said_by(spec):
+        got = sound(heard.get(f, ""))
+        out += [(FIX, n, f"ในเสียง {f} มีคำที่ซีรีส์นี้ไม่ใช้: {w}") for w in series["avoid"] if sound(w) and sound(w) in got]  # fmt: skip
     return out
 
 
@@ -225,9 +239,9 @@ def in_picture(spec, seen, tops, name):
             heads = {first if k == "me" else k: b for k, b in heads.items()}
             for who, (x0, y0, x1, y1) in heads.items():
                 wide, high = max(1e-6, x1 - x0), max(1e-6, y1 - y0)
-                if x1 < 0 or x0 > 1:
+                if x1 < 0 or x0 > 1 or y1 < 0 or y0 > 1:
                     continue  # not in this picture
-                cut = max(-x0 / wide, (x1 - 1) / wide, -y0 / high)
+                cut = max(-x0 / wide, (x1 - 1) / wide, -y0 / high, (y1 - 1) / high)
                 if cut > 0.06:
                     note(worst, ("edge", who), cut, t)
                 for a, b, top in tops.get(n, []):
@@ -238,8 +252,8 @@ def in_picture(spec, seen, tops, name):
             pairs = [(a, b) for i, a in enumerate(heads) for b in list(heads)[i + 1 :]]
             for a, b in [] if touching else pairs:
                 p, q = heads[a], heads[b]
-                over = min(p[2], q[2]) - max(p[0], q[0])
-                if min(p[3], q[3]) > max(p[1], q[1]) and over > 0.2 * min(p[2] - p[0], q[2] - q[0]):  # fmt: skip
+                over = min(p[2], q[2], 1) - max(p[0], q[0], 0)
+                if min(p[3], q[3], 1) > max(p[1], q[1], 0) and over > 0.2 * min(p[2] - p[0], q[2] - q[0]):  # fmt: skip
                     note(worst, ("heads", a, b), over, t)
         for (kind, *who), (_much, t) in worst.items():
             what = {"edge": "หัวเกินขอบภาพ", "words": "ซับทับหน้า", "heads": "หัวบังกัน"}[kind]
@@ -268,19 +282,20 @@ def found(spec, data, series=None, before=None, project="", heard=None, seen=Non
     name = names(spec, data)
     out = people(spec, name) + times(spec) + sides(spec, name) + voices(spec, heard or {}, name) + reading(spec)  # fmt: skip
     if series:
-        out += in_series(spec, data, series, before or {}, project)
+        out += in_series(spec, data, series, before or {}, project, heard or {})  # fmt: skip
     if seen:
         out += in_picture(spec, seen, captions_top(spec, wrap), name)
     order = {n: i for i, n in enumerate(spec["shots"])}
     return sorted(dict.fromkeys(out), key=lambda r: (r[0] != FIX, order.get(r[1], -1)))
 
 
-def report(rows, seen=None):
+def report(rows, seen=None, wrong=()):
     """continuity.txt"""
     fix = sum(r[0] == FIX for r in rows)
     out = [f"ตรวจความต่อเนื่อง: {FIX} {fix} จุด, {LOOK} {len(rows) - fix} จุด"]
     out += [f"[{bad}] {f'{n}: ' if n else ''}{what}" for bad, n, what in rows]
-    if not seen:
+    out += [f"(ไม่ได้เทียบเสียงกับซับ: {x})" for x in wrong]
+    if not seen or not any(seen.values()):
         out.append("(ยังไม่ได้ตรวจจากภาพ)")
     out += ["", "เครื่องตรวจได้เฉพาะที่วัดได้ เนื้อเรื่อง การแสดง และมุกยังต้องให้คนดู"]
     return "\n".join(out) + "\n"

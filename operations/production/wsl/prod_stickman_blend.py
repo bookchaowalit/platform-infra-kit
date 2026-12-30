@@ -1098,7 +1098,7 @@ def main(job):
         sc.render.filepath = os.path.join(job["out"], f"{n:04d}.png")
         sc.frame_set(n)
         if (
-            job.get("only") or n % max(1, fps // 3) == 1
+            job.get("only") or (n - 1) % max(1, fps // 3) == 0
         ):  # three times a second is enough to check
             seen.append([n, heads(who, sc)])
         bpy.ops.render.render(write_still=True)

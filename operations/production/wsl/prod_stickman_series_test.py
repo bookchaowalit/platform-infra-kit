@@ -105,6 +105,33 @@ class SeriesTest(Base):
         self.refused(f"series: test\ncast: ann\nplace: moon\n{shots}", "home")
         self.refused(f"cast: ann\n{shots}", "series")
 
+    def test_the_place_in_cast_does_not_change_a_look(self):
+        library.put("series: bare\ncast: {x: {name: X, about: }, y: {look: {hair: long}}}\nplaces: {home: {kind: room, about: }}\nusual: {place: home}\n")  # fmt: skip
+        for style in ("round", "chibi", "block", "line"):
+            looks = []
+            for cast in ("[x, y]", "[y, x]"):
+                spec, _d, _s = self.story(f"series: bare\nstyle: {style}\ncast: {cast}\nshots: {{a: {{seconds: 1, friend: {{do: wave, outfit: sport}}}}}}\n")  # fmt: skip
+                looks.append([spec["character"], spec["friend"]])
+                self.assertEqual(spec["shots"]["a"]["place"]["kind"], "room")
+            self.assertEqual(looks[0], looks[1][::-1], style)
+        self.assertEqual(sheet.stories(library.load("bare"))[0][1], "")
+
+    def test_a_usual_line_that_no_story_can_have_is_told(self):
+        bad = SERIES.replace("{style: chibi,", "{music: {bpm: 100}, style: chibi,")
+        with self.assertRaises(SystemExit) as e:
+            library.put(bad)
+        self.assertIn("music", str(e.exception))
+        library.put(bad.replace("{bpm: 100}", "song.mp3"))  # the project has that one
+
+    def test_a_voice_to_be_recorded_of_one_alone(self):
+        import prod_stickman_voice as recordings
+
+        data = {"shots": {"a": {"who": "friend", "voice": "x.wav", "say": "hello there"}, "b": {"talk": [{"who": "me", "voice": "y.wav"}]}}}  # fmt: skip
+        got = recordings.without(data, self.tmp.name)["shots"]
+        self.assertNotIn("text", got["a"])
+        self.assertGreaterEqual(got["a"]["seconds"], 1)
+        self.assertEqual(got["b"]["talk"][0]["text"], "...")
+
     def test_a_story_without_a_series_is_as_it_was(self):
         data = {"shots": {"a": {"seconds": 1}}}
         self.assertEqual(library.expand(data), (data, None))
@@ -189,6 +216,31 @@ class CheckTest(Base):
         self.assertIn("p1", " ".join(rows))
         self.assertEqual(len(self.found(text % "character: {hair: long}\n", before=before, project="p1")), 1)  # fmt: skip
 
+    def test_the_episode_before_goes_by_number(self):
+        made = {"p1": {"number": 1}, "p3": {"number": 3}, "p2": {"number": 2}}
+        now = {"episode": {"number": 2}}
+        self.assertEqual([p for p, _e in checking.earlier(made, "p2", now)], ["p1"])
+        self.assertEqual([p for p, _e in checking.earlier(made, "p9", {})], ["p1", "p3", "p2"])  # fmt: skip
+        self.assertEqual([p for p, _e in checking.earlier(made, "p3", {})], ["p1"])
+
+    def test_a_word_never_said_is_heard_too(self):
+        spec, data, series = self.story(self.HEAD + "  a: {seconds: 2}\n")
+        spec["shots"]["a"]["voice"] = "v.wav"
+        rows = checking.found(spec, data, series, heard={"v.wav": "this is a secret"})
+        self.assertIn("secret", rows[0][2])
+
+    def test_the_check_never_stops_a_job(self):
+        spec, data, series = self.story(self.HEAD + "  a: {seconds: 2, say: hello}\n")
+        spec["shots"]["a"]["voice"] = "v.wav"
+        here = pathlib.Path(self.tmp.name)
+        (here / "v.srt").write_text("not a subtitle")
+        with contextlib.redirect_stdout(io.StringIO()):
+            sm.check(spec, data, series, here, here, "p", {})
+            self.assertIn("v.srt", (here / "continuity.txt").read_text())
+            with mock.patch.object(checking, "found", side_effect=KeyError("x")):
+                sm.check(spec, data, series, here, here, "p", {})
+        self.assertIn("did not work", (here / "continuity.txt").read_text())
+
     def test_heads_in_the_picture(self):
         text = self.HEAD + "  a: {seconds: 2, friend: wave, say: hello}\n  b: {seconds: 2, split: [stand, stand]}\n"  # fmt: skip
         ok = {"me": [0.1, 0.2, 0.4, 0.4], "friend": [0.6, 0.2, 0.9, 0.4]}
@@ -204,6 +256,9 @@ class CheckTest(Base):
         half = rows(ok, [0.5, 0.2, 1.2, 0.5])[0]
         self.assertTrue("Ann" in half and "จอขวา" in half, half)
         self.assertEqual(rows({**ok, "me": [-0.5, 0.2, -0.1, 0.4]}), [])  # not there
+        out = [1.1, 0.2, 1.4, 0.4]
+        self.assertEqual(rows({"me": out, "friend": out}), [])
+        self.assertIn("ขอบภาพ", " ".join(rows({**ok, "me": [0.1, 0.9, 0.4, 1.1]})))
 
     def test_the_worst_comes_first_and_a_report_says_what_was_not_looked_at(self):
         text = checking.report([(checking.LOOK, "a", "x")])
@@ -223,7 +278,7 @@ class DraftTest(Base):
         self.assertTrue(lines[1].startswith("Dialogue: 9,0:00:01.00,0:00:03.00,Big,{\\an2"), lines[1])  # fmt: skip
 
     def test_a_draft_holds_few_pictures_and_keeps_only_the_music_for_later(self):
-        spec, _d, _s = self.story("series: test\ncast: ann\nfps: 30\nmusic: {make: calm}\nshots: {a: {seconds: 1}, b: {seconds: 1, split: [wave, stand]}}\n")  # fmt: skip
+        spec, _d, _s = self.story("series: test\ncast: ann\nfps: 30\nmusic: {make: calm}\nshots: {clips: {seconds: 1}, b: {seconds: 1, split: [wave, stand]}}\n")  # fmt: skip
         asked, out = {}, pathlib.Path(self.tmp.name, "v001")
         out.mkdir()
 
@@ -241,8 +296,8 @@ class DraftTest(Base):
         with mock.patch.object(sm, "drawn", drawn), mock.patch.object(sm, "make_music", music), mock.patch.object(ps, "ffmpeg"), \
                 mock.patch.object(sm, "finish") as finish, mock.patch.object(sm, "captions", lambda *a: ""), quiet:  # fmt: skip
             seen = sm.animatic(spec, out, out, "p", -14, 0.5)
-        self.assertEqual(asked, {"a": (10, [1, 16]), "b": (10, [1, 16])})
-        self.assertEqual(sorted(seen), ["a", "b"])
+        self.assertEqual(asked, {"clips": (10, [1, 16]), "b": (10, [1, 16])})
+        self.assertEqual(sorted(seen), ["b", "clips"])
         self.assertEqual(finish.call_args[0][3].name, "p_animatic.mp4")
         self.assertEqual(list(json.loads((out / "stickman.json").read_text())["parts"]), ["music"])  # fmt: skip
 

@@ -25,8 +25,10 @@ episode: {number: 3, title: "..", happened: "what the next episodes must know"} 
   prod series get <name>         prints the file, to change it
 """
 
+import contextlib
 import copy
 import datetime
+import fcntl
 import json
 import os
 import pathlib
@@ -57,6 +59,15 @@ def named(name):
     return name
 
 
+def told(p, where, keys):
+    """A table without the lines left blank; the others are words."""
+    p = {k: v for k, v in p.items() if k not in keys or v is not None}
+    for k in keys:
+        if not isinstance(p.get(k, ""), str):
+            fail(f"{where}.{k}: words")
+    return p
+
+
 def words(v, where):
     """A list of short texts; one text is a list of one."""
     v = [v] if isinstance(v, str) else v or []
@@ -79,7 +90,7 @@ def check(data, where=FILE):
     for n, p in ps.table(data.get("cast"), f"{where}: cast").items():
         if n in ("me", "friend", "third", "both", "ahead", "camera", "up", "down", "left", "right"):  # fmt: skip
             fail(f"{where}: cast.{n}: that name has a meaning of its own: take another")
-        p = ps.table(p, f"{where}: cast.{n}", KEYS["person"])
+        p = told(ps.table(p, f"{where}: cast.{n}", KEYS["person"]), f"{where}: cast.{n}", ("name", "about", "speaks"))  # fmt: skip
         look = ps.table(p.get("look"), f"{where}: cast.{n}.look")
         if "tag" in look:
             fail(f"{where}: cast.{n}: name: and tag_color: make the tag")
@@ -87,7 +98,7 @@ def check(data, where=FILE):
     if not out["cast"]:
         fail(f"{where}: cast: at least one person")
     for n, p in ps.table(data.get("places"), f"{where}: places").items():
-        p = ps.table(p, f"{where}: places.{n}")
+        p = told(ps.table(p, f"{where}: places.{n}"), f"{where}: places.{n}", ("about",))  # fmt: skip
         if "kind" not in p:
             fail(f"{where}: places.{n}: kind: what kind of place it is")
         out["places"][n] = p
@@ -212,6 +223,16 @@ def episodes(name):
         return {}
 
 
+@contextlib.contextmanager
+def alone(name):
+    """One at a time changes the files of a series: two clips can be ready together."""
+    folder = root() / named(name)
+    folder.mkdir(parents=True, exist_ok=True)
+    with (folder / ".lock").open("w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield folder
+
+
 def save(path, text):
     part = path.with_name(f".{path.name}.part")
     part.write_text(text, encoding="utf-8")
@@ -220,10 +241,9 @@ def save(path, text):
 
 def remember(series, data, spec, project, version, seconds):
     """Writes down what this episode was, after its clip is made; made again, it takes its own place."""
-    rows = episodes(series["name"])
     e = data.get("episode") or {}
-    rows[project] = {
-        "first": rows.get(project, {}).get("first", datetime.date.today().isoformat()),
+    row = {
+        "first": datetime.date.today().isoformat(),
         "version": version,
         "seconds": round(seconds, 1),
         **{k: e[k] for k in ("number", "title", "happened") if k in e},
@@ -232,7 +252,10 @@ def remember(series, data, spec, project, version, seconds):
             series["roles"][w]: spec[ROLES[w]] for w in talk.WHO if w in series["roles"]
         },
     }
-    save(root() / series["name"] / "episodes.json", json.dumps(rows, ensure_ascii=False, indent=1) + "\n")  # fmt: skip
+    with alone(series["name"]) as folder:
+        rows = episodes(series["name"])
+        rows[project] = {**row, "first": rows.get(project, {}).get("first", row["first"])}  # fmt: skip
+        save(folder / "episodes.json", json.dumps(rows, ensure_ascii=False, indent=1) + "\n")  # fmt: skip
 
 
 # ---------- prod series ----------
@@ -266,9 +289,22 @@ def try_out(data):
     import prod_stickman as sm
 
     with tempfile.TemporaryDirectory() as tmp:
+        files = (
+            "music",
+            "intro",
+            "outro",
+        )  # these can name files that only a project has
+        usual = {k: v for k, v in data["usual"].items() if k not in files}
+        if "place" in usual:
+            usual["place"] = place(usual["place"], data, "usual.place")
+        for k in files:
+            try:
+                sm.read_story({**usual, k: data["usual"].get(k), "shots": {"a": {"seconds": 1}}}, pathlib.Path(tmp))  # fmt: skip
+            except SystemExit as e:
+                if "not in the project" not in str(e):
+                    fail(f"usual: {e}")
         for n, p in data["cast"].items():
             for name, look in [("look", None), *p["outfits"].items()]:
-                usual = {k: v for k, v in data["usual"].items() if k not in ("music", "channel", "intro", "outro")}  # fmt: skip
                 shot = {"seconds": 1, **({"outfit": look} if look is not None else {})}
                 try:
                     sm.read_story({**usual, "character": person(p), "shots": {"a": shot}}, pathlib.Path(tmp))  # fmt: skip
@@ -282,16 +318,16 @@ def put(text):
     data = check(ps.load_yaml(text, FILE))
     name = named(data.get("series"))
     try_out(data)
-    folder = root() / name
-    folder.mkdir(parents=True, exist_ok=True)
-    file = folder / FILE
-    if file.is_file():
-        if file.read_text(encoding="utf-8") == text:
-            return f"{name}: as it was"
-        (folder / "history").mkdir(exist_ok=True)
-        when = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-        file.replace(folder / "history" / f"{when}.yaml")
-    save(file, text)
+    with alone(name) as folder:
+        file = folder / FILE
+        if file.is_file():
+            old = file.read_text(encoding="utf-8")
+            if old == text:
+                return f"{name}: as it was"
+            (folder / "history").mkdir(exist_ok=True)
+            when = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+            save(folder / "history" / f"{when}.yaml", old)
+        save(file, text)
     return f"{name}: kept, {len(data['cast'])} people, {len(data['places'])} places"
 
 
