@@ -1524,6 +1524,12 @@ class MoreTest(unittest.TestCase):
         self.assertEqual(pets.going("dog", "walk", 2.0, 1.0), pets.pose("dog", "walk", 2.0))  # fmt: skip
         self.assertGreater(pets.pose("buffalo", "call", 0.7)["mouth"], 0.8)
 
+    def test_the_edge_of_a_slide_is_cut_off(self):
+        for name, wider in (("slide", 2), ("up", 2), ("fade", 0)):
+            graph = cards.joined([(0, "none"), (2, name)], 24)
+            self.assertEqual(graph.count(cards.WIDER), wider, name)
+            self.assertEqual(graph.count("crop=iw-8:ih-8:4:4"), wider // 2, name)
+
     def test_a_channel_is_on_both_cards(self):
         spec = self.shot("do: stand", "channel: {name: ก้าน}\nintro: true\noutro: {title: bye, button: go}")  # fmt: skip
         self.assertEqual((spec["intro"]["name"], spec["outro"]["name"]), ("ก้าน", "ก้าน"))

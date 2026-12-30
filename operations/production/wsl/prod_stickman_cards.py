@@ -177,6 +177,11 @@ def make(card, size, fps, frames, src, dest):
             raise RuntimeError(f"ffmpeg could not write {dest}")
 
 
+# xfade leaves a green line at the edge of a slide that has not moved yet: the picture gets a margin
+# of its own edge, and the line goes with the margin
+WIDER = "pad=iw+8:ih+8:4:4,fillborders=4:4:4:4:smear"
+
+
 def joined(rows, fps):
     """The ffmpeg graph that ends in [clip]. rows: [(second it begins, change into it)], one for each
     input video in turn; the first has nothing before it."""
@@ -188,8 +193,13 @@ def joined(rows, fps):
         if kind is None or fps * LONG < 2:  # no picture to change in: a cut
             parts.append(f"[{last}][p{i}]concat=n=2:v=1:a=0,{same}[j{i}]")
         else:  # the last picture stays, so that the next shot begins when it always did
-            parts.append(f"[{last}]tpad=stop_mode=clone:stop_duration={LONG + 0.1:g},{same}[h{i}]")  # fmt: skip
-            parts.append(f"[h{i}][p{i}]xfade=transition={kind}:duration={LONG}:offset={begin:.6f},{same}[j{i}]")  # fmt: skip
+            slides = kind.startswith("slide")
+            more, back = (f",{WIDER}", ",crop=iw-8:ih-8:4:4") if slides else ("", "")
+            parts.append(f"[{last}]tpad=stop_mode=clone:stop_duration={LONG + 0.1:g},{same}{more}[h{i}]")  # fmt: skip
+            if slides:
+                parts.append(f"[p{i}]{WIDER}[q{i}]")
+            new = f"q{i}" if slides else f"p{i}"
+            parts.append(f"[h{i}][{new}]xfade=transition={kind}:duration={LONG}:offset={begin:.6f}{back},{same}[j{i}]")  # fmt: skip
         last = f"j{i}"
     parts.append(f"[{last}]null[clip]")
     return ";".join(parts)
