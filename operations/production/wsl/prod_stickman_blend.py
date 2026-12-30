@@ -11,6 +11,7 @@ import random
 import sys
 
 import bpy
+from bpy_extras.object_utils import world_to_camera_view
 from mathutils import Quaternion
 from mathutils import Vector as V
 
@@ -410,6 +411,7 @@ class Actor:
         self.ride = ride  # (what it is in or on, who of the two this is)
         self.acts, self.lips = part["do"], part.get("lips")
         self.man = Stickman(look, self.acts, picture)
+        self.head = [o for o in self.man.head.children_recursive if o.type == "MESH"]
         self.fx = stage.Fx({a.get("fx", "none") for a in self.acts}, self.man.head, self.man.face, self.man.size[2] if self.man.big else 1.0)  # fmt: skip
         self.body, self.blown = look.get("body", "adult"), False
         self.at, self.ahead, self.opened, self.flip = at, ahead, opened, flip
@@ -802,6 +804,26 @@ def bad_weather(sort, place, shot, who, ride, middle, frames, fps):
         o.blown = sort in ("storm", "wind")
 
 
+def heads(who, sc):
+    """{who: [left, top, right, bottom]} of every head in the picture as it stands, 0 to 1 from the top left."""
+    graph, out = bpy.context.evaluated_depsgraph_get(), {}
+    for name, one in who.items():
+        spots = []
+        for o in one.head:
+            if o.hide_render:
+                continue
+            shape = o.evaluated_get(graph)
+            rows = shape.data.vertices
+            for i in range(0, len(rows), max(1, len(rows) // 150)):
+                q = world_to_camera_view(sc, sc.camera, shape.matrix_world @ rows[i].co)
+                if q.z > 0:  # not behind the camera
+                    spots.append((q.x, 1 - q.y))
+        if spots:
+            xs, ys = zip(*spots)
+            out[name] = [round(x, 3) for x in (min(xs), min(ys), max(xs), max(ys))]
+    return out
+
+
 def main(job):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene
@@ -1071,13 +1093,17 @@ def main(job):
             flat.lightning(weather.flashes(frames / fps), sc, fps)
     if job.get("blend"):
         bpy.ops.wm.save_as_mainfile(filepath=job["blend"], compress=True)
-    done = []
+    done, seen = [], []
     for n in job.get("only") or range(1, frames + 1):
         sc.render.filepath = os.path.join(job["out"], f"{n:04d}.png")
         sc.frame_set(n)
+        if (
+            job.get("only") or n % max(1, fps // 3) == 1
+        ):  # three times a second is enough to check
+            seen.append([n, heads(who, sc)])
         bpy.ops.render.render(write_still=True)
         done.append(n)
-    print("RESULT " + json.dumps({"frames": len(done), "device": sc.cycles.device}), flush=True)  # fmt: skip
+    print("RESULT " + json.dumps({"frames": len(done), "device": sc.cycles.device, "seen": seen}), flush=True)  # fmt: skip
 
 
 if __name__ == "__main__":

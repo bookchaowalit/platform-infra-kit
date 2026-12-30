@@ -31,6 +31,7 @@ on WSL.
 | `~/.local/share/prod/sd-scripts/` | kohya-ss sd-scripts and its own venv (`prod lora`) |
 | `~/.local/share/prod/unirig/` | UniRig and its own venv (`prod rig`) |
 | `~/art/loras/<name>/` | LoRAs: `lora.safetensors` and `info.json`, from `prod lora` (SDXL) or `prod ai lora` (FLUX) |
+| `~/art/series/<name>/` | a series for `prod ai stickman`: `series.yaml`, `history/`, `episodes.json` (`prod series`) |
 | `~/art/footage/` | footage/B-roll library: clips, `library.json`, `_index/` (fingerprints), `_thumbs/` (`prod footage`) |
 
 ## Commands
@@ -101,6 +102,7 @@ prod sfx <project> 'prompt' [KEY=VALUE...]
                                     # sound effects from words, free (see "Sound effects")
 prod lora <project> NAME=<name> [KEY=VALUE...]
                                     # teach SDXL a product or look, free (see "Teaching the picture model")
+prod series [show <name> | put <file.yaml> | get <name>]   # people, places and episodes for prod ai stickman
 prod footage [add <files>... [TAGS=..] [SOURCE=..] | find <words> [--show] | use <name@a-b>... <project> | tag | rm | reindex]
                                     # the footage/B-roll library (see "Footage library")
 prod lut [add <file.cube>...]       # the built-in colour looks and the LUT library (see "Colour grading")
@@ -1229,7 +1231,7 @@ Free, on the CPU. Each writes an MP4 on a background, a transparent ProRes 4444 
 
 #### A story played by a stickman (`prod ai stickman`)
 
-`prod ai stickman <project> [PREVIEW=1] [SAMPLES=40] [QUALITY=0.67] [LUFS=-14] [FORCE=1]` makes a finished
+`prod ai stickman <project> [PREVIEW=1|ANIMATIC=1|SHEET=1] [SAMPLES=40] [QUALITY=0.67] [LUFS=-14] [FORCE=1]` makes a finished
 clip from one text file, so a new episode needs words and moves, not new code:
 
 ```yaml
@@ -1458,6 +1460,34 @@ shots:
   A piece given beside an outfit takes the place of the outfit's own; `none` takes it away. Who has a top wears no
   scarf unless `scarf:` has a colour. The names and usual colours are in `wsl/prod_stickman_looks.py`, the shapes
   in `wsl/prod_stickman_clothes.py`.
+- One who is alone in a shot can be the other one: `who: friend` (its look, tag and voice).
+- A series keeps who is who, so that nobody looks different in the next episode. `prod series put series.yaml`:
+
+  ```yaml
+  series: kan
+  title: ก้านเล่าเรื่อง
+  avoid: [รวยเร็ว]                      # words no episode says; about, tone and rules are for who writes
+  usual: {style: chibi, look: 2.5d, channel: {name: ก้านเล่าเรื่อง}}    # any line of a stickman.yaml
+  cast:
+    ton: {name: ต้น, about: ใจร้อน, look: {outfit: casual, hair: short}, outfits: {gym: {outfit: sport}}}
+    fah: {name: ฟ้า, look: {outfit: casual, hair: bun, pitch: 4}}
+  places:
+    ton_room: {kind: room, seed: 5}
+  ```
+
+  A story then starts with `series: kan` and `cast: [ton, fah]` (first `character`, then `friend`, then `third`) and
+  uses the names: `who: fah`, `outfit: gym`, `place: ton_room` or `place: {is: ton_room, time: night}`. What the story
+  says itself goes first. `episode: {number: 3, title: .., happened: ..}` is kept after the full clip, for
+  `prod series show kan`. The job has a copy of the series file (`series.yaml`). `SHEET=1` draws it all: `sheet.jpg`.
+- `ANIMATIC=1` is the whole clip as a draft (`<project>_animatic.mp4`): a small picture every half second (`STEP=0.5`)
+  with the real voices, captions, sounds and music, and each shot's name and seconds at the foot; `timing.txt` has them
+  in a list. 20 s of clip took 37 s, the full one 8 minutes. The music it makes is used by the full clip.
+- `continuity.txt` comes with every run and never stops it. From the story: a body, hair or clothes that change
+  for no reason, a thing gone from a hand, time that runs back, weather, two who swap sides, one voice for two
+  people, captions that differ from what Whisper hears or are too fast to read, and who looks different from the
+  series or the episode before. From the pictures: a head cut off by the edge, heads over each other, a caption over a
+  face. Shots kept from a version before this check have no measures of their heads. The code is
+  `wsl/prod_stickman_check.py`, the series `wsl/prod_stickman_series.py`; tests: `prod_stickman_series_test.py`.
 - How the body moves is in `wsl/prod_stickman_moves.py` (plain
   numbers, tested without Blender): add a move there; places, furniture and things to hold are in
   `wsl/prod_stickman_stage.py`. Tests: `prod_stickman_test.py`.

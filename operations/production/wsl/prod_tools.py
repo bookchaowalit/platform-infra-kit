@@ -675,12 +675,16 @@ CAPS = {
         None,
     ),
     "stickman": (
-        "prod ai stickman <project> [PREVIEW=1] [SAMPLES=40] [QUALITY=0.67] [FORCE=1]",
-        "a short story played by up to three stickmen in 3D, 2.5D or flat 2D (look: 3d|2.5d|2d; child to elder) who talk and hug, from stickman.yaml: 21 moves, cartoon faces with 15 moods, four bodies (style: round|chibi|line|block), split screen, name tags, number cards, headline, props, 20 places, animals, weather, vehicles, crowds, maps, charts, intro and outro, transitions, camera, Thai captions, recorded voices the mouths follow, sounds, music; PREVIEW=1 first",
+        "prod ai stickman <project> [PREVIEW=1|ANIMATIC=1|SHEET=1] [SAMPLES=40] [QUALITY=0.67] [FORCE=1]",
+        "a short story played by up to three stickmen in 3D, 2.5D or flat 2D (look: 3d|2.5d|2d; child to elder) who talk and hug, from stickman.yaml: 21 moves, cartoon faces with 15 moods, four bodies (style: round|chibi|line|block), split screen, name tags, number cards, headline, props, 20 places, animals, weather, vehicles, crowds, maps, charts, intro and outro, transitions, camera, Thai captions, recorded voices the mouths follow, sounds, music; a series keeps the people and places for all episodes (prod series; SHEET=1 draws it); a check of the continuity; PREVIEW=1 first, then ANIMATIC=1: a draft with the sound",
         "video",
         ["text", "sound"],
         [
             "<project>_stickman.mp4",
+            "<project>_animatic.mp4",
+            "timing.txt",
+            "continuity.txt",
+            "sheet.jpg",
             "captions.ass",
             "check.jpg",
             "preview.jpg",
