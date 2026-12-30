@@ -79,6 +79,8 @@ def test_refused():
     refused({"split": [{"camera": "pov"}, {"do": "wave"}]}, "whole shot")
     refused({"pov": {"hands": {"do": "hold", "hold": False}}}, "hold")
     refused({"pov": {"hands": [{"do": "take", "hold": "money"}, {"at": 0.3, "do": "give"}]}}, "in the hand")  # fmt: skip
+    refused({"pov": {"hands": [{"do": "take", "hold": "money"}, {"at": 0.3, "do": "give", "hold": "money"}]}}, "in the hand")  # fmt: skip
+    story({"pov": {"hands": [{"at": 0.39, "do": "take", "hold": "money"}, {"at": 1.14, "do": "give"}]}})  # fmt: skip
     refused({"pov": {"look": [{"at": i / 20, "to": "left"} for i in range(50)]}}, "at most")  # fmt: skip
 
 
@@ -148,6 +150,10 @@ def test_interrupted():
     rows = story({"pov": {"hands": [{"hold": "money"}, {"at": 1, "do": "give"}, {"at": 1.2, "hold": "money"}]}})["shots"]["s01"]["pov"]["hands"]  # fmt: skip
     a, b = pov.pose(rows, 1.19), pov.pose(rows, 1.21)
     assert max(abs(i - j) for i, j in zip(a["at"], b["at"])) < 0.05
+
+    # another ticket comes from below, it does not take the place of the first one
+    rows = story({"pov": {"hands": [{"do": "give", "hold": "ticket", "words": "A"}, {"at": 0.5, "hold": "ticket", "words": "B"}]}})["shots"]["s01"]["pov"]["hands"]  # fmt: skip
+    assert pov.pose(rows, 0.5)["at"][2] < pov.pose(rows, 0.49)["at"][2] - 0.5
 
 
 def test_eyes():

@@ -139,7 +139,8 @@ def read(v, shot, where, seconds, fail):
                 if thing is not None
                 else same["hold"]
             )
-            if same and same["do"] == "take" and at < same["at"] + GIVEN:
+            last = hands[-1] if hands else {"do": "none"}
+            if last["do"] == "take" != do and last["hold"] == thing and at < last["at"] + GIVEN - 1e-6:  # fmt: skip
                 fail(
                     f"{w}.at: what is taken is in the hand {GIVEN} seconds after it began"
                 )
@@ -322,7 +323,11 @@ def thing_at(rows, n, t):
     if not n or k >= 1:
         return new
     before = rows[n - 1]
-    old = thing_at(rows, n - 1, r["at"]) if before["hold"] == r["hold"] else None
+    old = (
+        thing_at(rows, n - 1, r["at"])
+        if (before["hold"], before["words"]) == (r["hold"], r["words"])
+        else None
+    )
     return mix(old or ((x, new[0][1], z - 0.75), tip), new, k)  # or from below
 
 
