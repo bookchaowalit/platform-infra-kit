@@ -12,7 +12,7 @@ from mathutils import Matrix
 INK = (0.012, 0.011, 0.018)
 # eyes, brows and mouths, light, and what is as thin as a line itself: no line around them
 BARE = ("ink", "limb", "glow", "glasses", "sunglasses", "mustache", "blush",
-        "glint", "tag", "scope", "pens", "heart", "mouth", "tongue", "tooth", "fx_")  # fmt: skip
+        "glint", "tag", "pov_words", "scope", "pens", "heart", "mouth", "tongue", "tooth", "fx_")  # fmt: skip
 BOLD = 1.5  # how much thicker the line of the big-headed ones is
 SAMPLES = 16  # flat colours need few: only the edges are smoothed
 SUN = (-0.42, -0.62, 0.66)  # where the light of the two tones comes from
@@ -206,7 +206,9 @@ def outline(objects, keys, even=False):
     """keys: what widths() gives. even: one bold line around all of it."""
     line, done = ink(), {}
     for o in objects:
-        if o.type != "MESH" or not o.data.materials or max(o.dimensions) < (0.072 if even else 0.09):  # fmt: skip
+        # a finger that comes later is not there yet
+        small = max(o.dimensions) < (0.072 if even else 0.09) and not o.name.startswith("pov_finger")  # fmt: skip
+        if o.type != "MESH" or not o.data.materials or small:
             continue
         more = BOLD * evened(o) if even else 1.0
         me = o.data
@@ -232,9 +234,10 @@ def lightning(flashes, sc, fps):
         sc.keyframe_insert("view_settings.exposure", frame=1 + t * fps)
 
 
-def apply(look, place, cast, seen, sc, big=False, soft=False):
+def apply(look, place, cast, seen, sc, big=False, soft=False, near=()):
     """After all is built and moved: cast is what gets lines, seen the width of them in every frame.
-    big: the big-headed ones, with round shadows and a bold line; soft: a set that is paler than they are."""
+    big: the big-headed ones, with round shadows and a bold line; soft: a set that is paler than they are.
+    near: [(what is close to the camera, how thick its lines are)], or anything else with a line of its own."""
     time = place["time"]
     wall = bpy.data.materials.get("wall")
     if (
@@ -253,7 +256,12 @@ def apply(look, place, cast, seen, sc, big=False, soft=False):
     )  # without them its houses run into each other
     for m in list(bpy.data.materials):
         mine = m.name in own
-        redraw(m, tones, time, not mine, big and mine, soft and not mine)
+        # hands, and a stall in front of the eyes: as clear as who stands there
+        rest = not mine and not m.name.startswith("pov_")
+        redraw(m, tones, time, rest, big and mine, soft and rest)
+    for parts, metres in near:
+        outline(parts, [(1, metres)])
+        cast = cast - parts
     outline(cast, widths(seen), big)
     sc.cycles.samples = min(sc.cycles.samples, SAMPLES)
     sc.cycles.use_denoising = False

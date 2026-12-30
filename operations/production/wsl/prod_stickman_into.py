@@ -12,7 +12,7 @@ import unicodedata
 import prod_stickman_talk as talk
 import prod_stickman_words as writing
 
-SHOWN = ("say", "text", "title", "sub", "before", "after", "unit", "headline", "sign", "tag", "label", "button", "intro", "outro", "channel")  # fmt: skip
+SHOWN = ("say", "text", "title", "sub", "before", "after", "unit", "headline", "sign", "tag", "label", "button", "intro", "outro", "channel", "words", "big", "lines")  # fmt: skip
 SPOKEN = ("th", "en", "ja")  # the languages whose words the mouths can follow
 EMPTY = ("", "none")
 

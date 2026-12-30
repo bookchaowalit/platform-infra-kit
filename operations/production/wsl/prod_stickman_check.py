@@ -65,6 +65,8 @@ def scenes(spec):
             one = half or s
             who = one.get("who") or "me"
             there = {who: (one["looks"].get("character", spec[KEYS[who]]), one["do"])}
+            if one.get("pov"):  # nobody sees who looks
+                there = {}
             if half is None:
                 there |= {w: (s["looks"].get(w, spec[w]), s[w]) for w in ("friend", "third") if s.get(w)}  # fmt: skip
             out.append((n, half, there, one["place"]))
