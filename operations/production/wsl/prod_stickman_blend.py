@@ -153,7 +153,7 @@ class Stickman:
                 self.put_on(look["clothes"]),
                 self.head,
                 *(over or [None]),
-                chibi.shine if self.big and self.inked else None,
+                (lambda *a: chibi.hairdo(*a, self.inked)) if self.big else None,
             )
             if look.get("clothes") and not block
             else None
@@ -888,7 +888,7 @@ def main(job):
     if job.get("graph"):
         shot = {**shot, "at": charts.room(tall)[0]}
     drawn, built = job.get("look"), set(bpy.data.objects)
-    Actor.aside = 0.4 if drawn == "2d" else 0.0
+    Actor.aside = 0.4 if drawn == "2d" else (0.5 if shot.get("friend") else 0.26) if Stickman.style == "chibi" else 0.0  # fmt: skip
     Stickman.cartoon = job.get("face") and ("simple" if isinstance(job["face"], list) else "cartoon")  # fmt: skip
     Stickman.inked = bool(drawn)
     Stickman.style = (job.get("style") or ["round"])[0]
@@ -998,13 +998,13 @@ def main(job):
             since = 0 if drawn == "2d" else t - cut[0]  # a drawing does not come nearer
             at, to, lens, stop = view(kind, cx, cy, hip, since, tall, half)
             if who["me"].man.big and kind == "close":  # the head is higher and wider
-                at, to, lens = (*at[:2], at[2] + 0.2), (*to[:2], to[2] + 0.17), lens * 0.8  # fmt: skip
+                at, to, lens = (*at[:2], at[2] + 0.2), (*to[:2], to[2] + 0.17), lens * 0.9  # fmt: skip
             elif (
                 who["me"].man.big and kind in ("front", "two") and not shot.get("half")
             ):
-                lens *= 0.94 if "third" in who else 1.0
+                lens *= 1.0 if "third" in who else 1.12
             if shot.get("half"):  # half as wide a picture
-                lens *= (0.62 if kind == "close" and job["size"][0] < job["size"][1] / 2 else 0.83) if who["me"].man.big else 0.95  # fmt: skip
+                lens *= (0.7 if kind == "close" and job["size"][0] < job["size"][1] / 2 else 0.9) if who["me"].man.big else 0.95  # fmt: skip
             if ends and kind == "wide":  # an animal far away is seen too
                 lens *= min(1, (1.7 if tall else 4.0) / (half + 0.15))
         if not high and cut[1] == "friend" and who["friend"].flip < 0:

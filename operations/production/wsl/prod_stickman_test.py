@@ -1746,6 +1746,13 @@ class ScreenTest(unittest.TestCase):
         self.assertNotIn("face", sm.picture_of(full, "a"))
         self.refused("backdrop: blue\n" + shot, "face: big\n" + shot)
 
+    def test_a_big_head_has_hair_of_its_own_for_every_kind(self):
+        self.assertEqual(sm.picture_of(self.read("style: chibi\nshots: {a: {seconds: 1, do: wave}}\n"), "a")["style"], ["chibi", 2])  # fmt: skip
+        text = (sm.HERE / "prod_stickman_chibi.py").read_text(encoding="utf-8")
+        table = text[text.index("ENDS = {") : text.index("def along(")]
+        for kind in wardrobe.HAIR:
+            self.assertIn(f'"{kind}":', table)
+
     def test_two_halves_have_a_character_and_a_place_each(self):
         s = self.halves("{do: wave, number: 5}, {mood: sad, place: {kind: park}, number: {to: 7, card: false}}")  # fmt: skip
         left, right = sm.picture_of(s, "a")["split"]

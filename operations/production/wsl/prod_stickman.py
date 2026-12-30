@@ -127,7 +127,7 @@ headline big words at the top, on a shot or on the story for all of them; none o
 *word*   in say, text and headline: a key word in another colour
 backdrop on the story: full, or soft: a set in paler colours than the characters (as usual with chibi, in
          2.5d and 2d; not the studio, a map or the city from above)
-style    the body, for the whole story: round (as usual), chibi (a big head on a small body, a simple face
+style    the body, for the whole story: round (as usual), chibi (a head a little large, a simple face
          with pink cheeks and ears, a bold line and soft shading; look: 2.5d unless you say otherwise), line (thin black lines and a white head, on
          white, look: 2d and face: dots unless you say otherwise; of clothes only hair and what is on
          the head) or block (made of boxes, like a figure in a block game; clothes are its colours)
@@ -1571,7 +1571,10 @@ def picture_of(spec, name):
         # raise it when a drawn look changes
         out |= {"look": s["look"], "drawing": 2 if s["look"] == "2d" else 1}
     if spec["style"] != "round":
-        out["style"] = [spec["style"], 1]  # raise it when that body changes
+        out["style"] = [
+            spec["style"],
+            2 if spec["style"] == "chibi" else 1,
+        ]  # raise it when that body changes
     if spec["backdrop"] == "soft" and s.get("look") and place["kind"] not in ("studio", "city", "map"):  # fmt: skip
         out["soft"] = 1  # raise it when the paler sets change
     if spec["face"] != "dots":  # they keep the key they had
