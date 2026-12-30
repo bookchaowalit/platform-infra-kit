@@ -245,9 +245,11 @@ class CheckTest(Base):
         self.assertIn("secret", rows[0][2])
         spec, data, series = self.story("intro: 'a sec|ret'\n" + self.HEAD + "  a: {seconds: 2}\n")  # fmt: skip
         self.assertEqual([r[1] for r in checking.found(spec, data, series)], ["intro"])  # fmt: skip
-        self.assertFalse(checking.shows(["I am now here"], "nowhere"))
-        self.assertTrue(checking.shows(["buy", "now"], "buy now"))
-        self.assertTrue(checking.shows(["quick|money"], "quick money"))
+        yes = [("secret", "Secret plan"), ("buy now", "buy, now"), ("quick money", "quick|money"), ("secret files", "top sec|ret", "files"), ("รวยเร็ว", "วิธี*รวย*|เร็ว")]  # fmt: skip
+        for w, *texts in yes:
+            self.assertTrue(checking.shows(texts, w), w)
+        for texts in (["I am now here"], ["I am now", "here to help"]):
+            self.assertFalse(checking.shows(texts, "nowhere"))
 
     def test_the_check_never_stops_a_job(self):
         spec, data, series = self.story(self.HEAD + "  a: {seconds: 2, say: hello}\n")

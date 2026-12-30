@@ -184,10 +184,12 @@ def earlier(before, project, data):
 
 
 def shows(texts, w):
-    """Are the words in the texts, over two lines or two texts too? A line can end inside a word."""
-    text = writing.plain("\n".join(texts))
-    ways = (re.sub(r"\s*[\n|]\s*", between, text) for between in (" ", ""))
-    return any(" ".join(w.split()) in " ".join(x.split()) for x in ways)
+    """Are the words in the texts? Signs, capitals and spaces do not matter, only that words stay apart;
+    a break in a line can be inside a word or between two."""
+    text = " ".join(re.sub(r"\s*[\n|]\s*", "\0", writing.plain(x)) for x in texts)
+    letter = r"\w\u0e31-\u0e4e"
+    parts = [r"\0?".join(map(re.escape, x)) for x in re.findall(f"[{letter}]+", w)]
+    return bool(parts) and bool(re.search(f"[^{letter}]+".join(parts), text, re.IGNORECASE))  # fmt: skip
 
 
 def in_series(spec, data, series, before, project, heard):
