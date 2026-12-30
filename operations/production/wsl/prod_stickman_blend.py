@@ -1038,7 +1038,8 @@ def main(job):
             if name not in tops:  # now that the face has its shape
                 tops[name] = who[name].man.top()
             one, across = who[name], math.dist(at, to) * 36 / lens
-            tag.put(one.man.face(), one.man.size[2], cam, across, 0.95 if len(who) > 1 else 1.4, tops[name], 18 / lens * job["size"][1] / max(job["size"]))  # fmt: skip
+            room = min(0.95 if len(who) > 1 else 1.4, 0.92 * across * job["size"][0] / max(job["size"]))  # fmt: skip
+            tag.put(one.man.face(), one.man.size[2], cam, across, room, tops[name], 18 / lens * job["size"][1] / max(job["size"]))  # fmt: skip
             tag.key(i + 1)
         cam.data.lens, cam.data.dof.aperture_fstop = lens, stop
         aim(key, (cx + 1.5, cy - 2.7, 2.9), (cx, cy, 1.1))

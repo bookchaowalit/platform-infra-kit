@@ -126,7 +126,7 @@ tag      on character, friend and third: the name on a plate over the head: tag:
 headline big words at the top, on a shot or on the story for all of them; none on a shot leaves it out
 *word*   in say, text and headline: a key word in another colour
 backdrop on the story: full, or soft: a set in paler colours than the characters (as usual with chibi, in
-         2.5d and 2d)
+         2.5d and 2d; not the studio, a map or the city from above)
 style    the body, for the whole story: round (as usual), chibi (a big head on a small body, a simple face
          with pink cheeks and ears, a bold line and soft shading; look: 2.5d unless you say otherwise), line (thin black lines and a white head, on
          white, look: 2d and face: dots unless you say otherwise; of clothes only hair and what is on
@@ -1537,7 +1537,7 @@ def picture_of(spec, name):
     """What the picture of a shot is made from: not its words nor its sound."""
     s = spec["shots"][name]
     if s.get("split"):
-        return {"split": [picture_of(half_of(spec, name, i), name) for i in (0, 1)]}
+        return {"split": [picture_of(half_of(spec, name, i), name) for i in (0, 1)], "full": spec["size"]}  # fmt: skip
     place = dict(s["place"])
     if place["kind"] != "studio":
         place.pop("color")
@@ -1941,7 +1941,7 @@ def make_effects(spec, src, out):
                 own = [(0.0, "whoosh", -9), *own]
             # a motor ends with the ride, and what a place sounds like with the shot
             places = {(x["place"]["kind"], x["place"].get("weather")) for x in s.get("split") or [s]}  # fmt: skip
-            on = [(c, s["seconds"]) for kind, sort in sorted(places, key=str) for c in effects.around(kind, s["seconds"], sort)]  # fmt: skip
+            on = [(c, s["seconds"]) for c in sorted({c for kind, sort in places for c in effects.around(kind, s["seconds"], sort)})]  # fmt: skip
             if s["ride"]:
                 stop = s["ride"].get("stop", s["seconds"])
                 on += [(c, s["seconds"] if c[1] == "brake" else stop) for c in rides.cues(s["ride"], s["seconds"])]  # fmt: skip

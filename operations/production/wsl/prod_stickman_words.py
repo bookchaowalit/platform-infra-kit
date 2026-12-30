@@ -4,8 +4,10 @@ the top, and a card with a number (a part of prod_stickman.py; plain text for li
 import re
 import unicodedata
 
-# *word* in a caption or a headline; 2*3*4 is a sum
-KEY = re.compile(r"(?<![0-9A-Za-z)*])\*([^\s*](?:[^*\n]*[^\s*])?)\*(?![0-9A-Za-z(*])")
+# *word* in a caption or a headline; 2*3*4 and 2 *3 + 4* 5 are sums
+KEY = re.compile(
+    r"(?<![0-9A-Za-z)*])\*(?!(?<=[0-9] \*)[0-9])([^\s*](?:[^*\n]*[^\s*])?)\*(?![0-9A-Za-z(*])"
+)
 MARK, OTHER = (
     (255, 221, 64),
     (255, 128, 74),
@@ -77,9 +79,10 @@ def headline(head, begin, end, w, h, big, wrap, stamp, pops=True, measure=wide):
     """(its line, how far down it comes)"""
     size = round(big * 1.12)
     text = safe(head["text"])
-    while True:  # one long word makes all of it smaller
+    while True:  # one long word or many rows make all of it smaller
         rows = [x for row in plain(text).splitlines() for x in wrap(row, size, w * 0.88)]  # fmt: skip
-        if size <= 12 or max((measure(x, size) for x in rows), default=0) <= w * 0.92:
+        fits = max((measure(x, size) for x in rows), default=0) <= w * 0.92
+        if size <= 12 or (fits and len(rows) * size <= h * 0.24):
             break
         size = round(size * 0.94)
     said = r"\N".join(coloured(text, rows, head["color"], (255, 255, 255) if min(head["color"]) < 200 else None))  # fmt: skip
@@ -98,7 +101,7 @@ def words_on(n, steps):
 def card_size(longest, room, big, measure=wide):
     """How large that is on a card that is no wider than room."""
     size = big * 1.02
-    while size > 12 and measure(longest, size) > room - big * 0.8:
+    while size > 4 and measure(longest, size) > room - big * 0.8:
         size *= 0.95
     return round(size)
 
@@ -106,7 +109,7 @@ def card_size(longest, room, big, measure=wide):
 def pale(color):
     """Too light to be read on white, or to have white words on it."""
     r, g, b = color
-    return 0.299 * r + 0.587 * g + 0.114 * b > 170
+    return 0.299 * r + 0.587 * g + 0.114 * b > 140
 
 
 def card(n, steps, begin, end, middle, top, room, big, stamp, measure=wide, most=None):

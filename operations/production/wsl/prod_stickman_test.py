@@ -1799,8 +1799,9 @@ class ScreenTest(unittest.TestCase):
         self.assertEqual(voices.words_of({"say": "เงิน *หมด*"}), "เงิน หมด")
 
     def test_stars_in_a_sum_stay(self):
-        for text in ("2*3*4 = 24", "a*b*c", "**", "5 * 4 * 3"):
+        for text in ("2*3*4 = 24", "2 *3 + 4* 5 = 26", "a*b*c", "**", "5 * 4 * 3"):
             self.assertEqual(writing.plain(text), text)
+        self.assertEqual(writing.plain("ปี 2567 *เหลือ 12* บาท"), "ปี 2567 เหลือ 12 บาท")
         self.assertEqual(writing.plain("เหลือ*12*บาท"), "เหลือ12บาท")
 
     def test_what_is_said_over_a_split_keeps_its_pitch_and_both_places_are_heard(self):
@@ -1821,6 +1822,25 @@ class ScreenTest(unittest.TestCase):
         self.assertLessEqual(writing.wide("antidisestablishmentarianism", size), 1080)
         self.assertNotIn(r"\1c&HFFFFFF&}t", ass)
         self.assertIn(writing.ass(writing.INK) + "}4", ass)
+
+    def test_many_rows_at_the_top_leave_room_for_the_card(self):
+        rows = "|".join("abcdefghijklmno")
+        s = self.read(f"headline: '{rows}'\nshots: {{a: {{seconds: 2, do: wave, number: {{to: 4, title: t}}}}}}\n")  # fmt: skip
+        ass = sm.captions(s, lambda row, _size, _wide: [row])
+        top = [int(m) for m in re.findall(r"\\an7\\pos\(\d+,(\d+)\)", ass)]
+        self.assertLess(max(top), 1920 * 0.45)
+
+    def test_rain_in_both_halves_is_heard_once(self):
+        s = self.halves("{place: {kind: beach, weather: rain}}, {place: {kind: park, weather: rain}}")  # fmt: skip
+        with mock.patch.object(effects, "mix") as mix:
+            sm.make_effects(s, pathlib.Path("."), pathlib.Path("."))
+        rows = mix.call_args[0][0]
+        self.assertEqual(len(rows), len(set(rows)))
+
+    def test_a_split_in_another_size_is_made_again(self):
+        a = self.halves("wave, wave")
+        b = {**a, "size": [a["size"][0] + 2, a["size"][1]]}
+        self.assertNotEqual(sm.picture_of(a, "a"), sm.picture_of(b, "a"))
 
     def test_a_coat_is_made_again(self):
         with_, without = (self.read(f"character: {{top: {k}}}\nshots: {{a: {{seconds: 1, do: wave}}}}\n") for k in ("coat", "suit"))  # fmt: skip
