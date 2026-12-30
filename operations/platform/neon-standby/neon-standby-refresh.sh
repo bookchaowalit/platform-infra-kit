@@ -12,9 +12,10 @@
 set -uo pipefail
 CT=${CT:-150}
 MIRROR=${MIRROR:-/mnt/backup-vzdump/db-backups-mirror}
-EXPECTED=/etc/db-backups-mirror/expected
-RETIRED=/etc/db-backups-mirror/retired
-EXCLUDE=/etc/neon-standby/exclude
+EXPECTED=${EXPECTED:-/etc/db-backups-mirror/expected}
+RETIRED=${RETIRED:-/etc/db-backups-mirror/retired}
+EXCLUDE=${EXCLUDE:-/etc/neon-standby/exclude}
+STAGE_ROOT=${STAGE_ROOT:-/var/tmp}
 FORCE=${FORCE:-0}   # FORCE=1 restores every target again, even unchanged ones
 log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 
@@ -39,8 +40,30 @@ pushed=0
 skipped=0
 # What the standby already holds: "<target> <dump name>" per line, read in one call.
 have=$(pct exec "$CT" -- sh -c 'for f in /var/lib/neon-standby/state/*.json; do [ -e "$f" ] && jq -r "[.target, .dump] | join(\" \")" "$f"; done' || true)
-stage=$(mktemp -d /var/tmp/neon-standby-stage.XXXXXX)
+stage=$(mktemp -d "$STAGE_ROOT/neon-standby-stage.XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
+
+# queue <database> <manifest>: stage the manifest and its dump, unless the standby holds that dump.
+queue() {
+  local db="$1" manifest="$2" dump name
+  dump="${manifest%.manifest.tsv.age}.age"
+  if [ -z "$manifest" ] || [ ! -s "$dump" ]; then
+    log "FAIL $db: no daily dump with a manifest in the mirror"
+    failed+=("$db")
+    return
+  fi
+  name=$(basename "$dump")
+  if [ "$FORCE" != 1 ] && grep -qxF -- "$db $name" <<<"$have"; then
+    skipped=$((skipped + 1))
+    return
+  fi
+  mkdir -m 700 "$stage/$db"
+  ln -s "$dump" "$stage/$db/dump.age"
+  ln -s "$manifest" "$stage/$db/manifest.tsv.age"
+  printf '%s\n' "$name" >"$stage/$db/dump.name"
+  pushed=$((pushed + 1))
+}
+
 for t in $targets; do
   # Light dumps (<stamp>.light.*) leave big tables out, e.g. knowledge store_versions: restore the
   # newest full dump instead, as the restore drill does (audit NEW-cloud-data-01). Only when no full
@@ -57,22 +80,16 @@ for t in $targets; do
     manifest=$(find "$MIRROR/daily/$t" -name '*.manifest.tsv.age' 2>/dev/null | sort | tail -n 1)
     [ -n "$manifest" ] && log "WARN $t: only light dumps in the mirror, restoring $(basename "$manifest")"
   fi
-  dump="${manifest%.manifest.tsv.age}.age"
-  if [ -z "$manifest" ] || [ ! -s "$dump" ]; then
-    log "FAIL $t: no daily dump with a manifest in the mirror"
-    failed+=("$t")
-    continue
+  queue "$t" "$manifest"
+
+  # The full dump of such a target can be a month old, while its light dumps are at most a week old
+  # and hold every current row. Keep the newest light one beside it, as database <t>-light, so the
+  # standby also has today's data and not only the full history of last month.
+  light=$(find "$MIRROR/daily/$t" -name '*.light.*manifest.tsv.age' 2>/dev/null | sort | tail -n 1)
+  if [ -n "$light" ] && [[ "$(basename "$light")" > "$(basename "$manifest")" ]]; then
+    log "INFO $t: full copy is $(basename "$manifest" | cut -c1-10), newest rows are in $t-light ($(basename "$light" | cut -c1-10))"
+    queue "$t-light" "$light"
   fi
-  name=$(basename "$dump")
-  if [ "$FORCE" != 1 ] && grep -qxF -- "$t $name" <<<"$have"; then
-    skipped=$((skipped + 1))
-    continue
-  fi
-  mkdir -m 700 "$stage/$t"
-  ln -s "$dump" "$stage/$t/dump.age"
-  ln -s "$manifest" "$stage/$t/manifest.tsv.age"
-  printf '%s\n' "$name" >"$stage/$t/dump.name"
-  pushed=$((pushed + 1))
 done
 # One stream into the CT (still encrypted); -h follows the links to the mirror files.
 if [ "$pushed" -gt 0 ] && ! tar -C "$stage" -chf - . \

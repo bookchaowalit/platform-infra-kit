@@ -21,6 +21,13 @@ How fresh: the nightly backup (02:00) plus the 04:00 refresh, so at most about a
 platform-db-backup, to stay inside the Neon free-plan transfer quota), so their standby copy can
 be up to 8 days old (`/etc/db-backups-mirror/fresh-hours`).
 
+`knowledge` has two databases here. `knowledge` is the newest **full** dump, made once a month, so
+it can be five weeks old. `knowledge-light` is the newest **light** dump (at most 8 days old): every
+current document, but an empty `store_versions`. To put the store back in service use
+`knowledge-light` and follow "Restore a light dump" in the platform-db-backup runbook; take older
+versions from `knowledge`. (Found 2026-12-31: the standby held only the documents of 2026-12-08
+while every nightly run reported success.) Any other target with light dumps gets the same pair.
+
 First run, 2026-12-10: all 43 targets restored and matched their manifests in under a minute
 (largest: `empire` 41 tables / 224,724 rows, `income-pipeline` 44,429 rows, `knowledge` 8,795).
 
