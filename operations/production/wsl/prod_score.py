@@ -85,7 +85,7 @@ TOOL_HELPERS = {
 }
 HELPER_FILES = {
     "product": {"product.jpg"},
-    "stickman": {"check.jpg", "preview.jpg"},
+    "stickman": {"check.jpg", "preview.jpg", "sheet.jpg"},
     "photostory": {"check.jpg", "preview.jpg"},
 }  # prod ai product's compare sheet
 PART_FOLDERS = {

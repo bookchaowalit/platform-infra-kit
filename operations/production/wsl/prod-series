@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# The people, places and episodes of a series for prod ai stickman, in ~/art/series/
+# (see ~/.local/share/prod/prod_stickman_series.py).
+#   prod-series                   the series there are
+#   prod-series show <name>       its people, places and episodes
+#   prod-series put <file.yaml|-> checks a series file and keeps it (the one before stays in history/)
+#   prod-series get <name>        prints the file, to change it
+# From the Mac: prod series [show|put|get ...]
+set -euo pipefail
+exec "$HOME/.local/share/prod/ai-venv/bin/python" "$HOME/.local/share/prod/prod_stickman_series.py" "$@"

@@ -212,7 +212,7 @@ dieline with artwork (`SIZE=WxDxH` mm), app and web icons, seamless patterns, sh
 layers moved by `keyframes.txt` (also as Lottie JSON), logo intros in six styles, Lottie for web and apps, kinetic
 typography from `text.txt`, an explainer from `explainer.txt` scenes and a narration, a 2D character moved from
 its layer PNGs (idle, wave, nod, talk with a voice, dance).
-`prod ai stickman <project> [PREVIEW=1]` makes a finished clip of a stickman from one pushed `stickman.yaml` (GPU, free),
+`prod ai stickman <project> [PREVIEW=1|ANIMATIC=1|SHEET=1]` makes a finished clip of a stickman from one pushed `stickman.yaml` (GPU, free),
 with a cartoon face (`mood:` calm happy sad angry worried shocked sleepy excited scared confused annoyed smug shy bored love;
 `gaze:` camera up down left right me friend third; `face: dots` on the story is the plain one),
 drawn as `look: 3d|2.5d|2d` (the same story in any of them; on the story or on a shot):
@@ -228,6 +228,11 @@ weather (`place: {kind: street, weather: rain|storm|snow|wind}`), an opening and
 voices the owner records (`recorded: true` cleans them; before they exist `PREVIEW=1` writes `record.txt`: what to say into which file),
 places also classroom, hospital, market, shop, train, beach, park, road, temple, kitchen, gym, bank, airport, `music: {make: ..}` or a pushed song. Run `PREVIEW=1` and look at
 `preview.jpg` first; the full render takes about 7 s a frame. Only shots whose picture changed are made again. The format is in the README of `operations/production`.
+A channel's people, clothes and places are a series: `prod series` (list), `show <name>`, `get <name>`, `put <file.yaml>`;
+a story starts with `series: kan` and `cast: [ton, fah]` and uses the names (`who: fah`, `outfit: gym`, `place: ton_room`,
+`episode: {number, title, happened}`). The usual way: `PREVIEW=1` (looks), `ANIMATIC=1` (all of it as a draft with sound in
+about a minute, for the pace), then the full clip. Read `continuity.txt` each time: what does not fit from shot to shot.
+
 `prod ai photostory <project> [PREVIEW=1]` makes a finished documentary or mystery clip from one pushed `photostory.yaml`
 (GPU, free): `style: documentary|mystery`, and for each shot `picture:` (words, drawn by SDXL) or `file:` (a pushed photo), `move`,
 `say` (Thai captions), `voice`; music is made to fit. `PREVIEW=1` draws the pictures and stops: look at `preview.jpg`, set `pick:` or

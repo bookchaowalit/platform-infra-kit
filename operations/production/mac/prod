@@ -338,10 +338,13 @@
 #                                          explainer from scenes, a 2D character from its parts,
 #                                          an anime shot from cels, effects, looks and a camera
 #                                          (anime.yaml; only what changed is made again)
-#   prod ai stickman <project> [PREVIEW=1]
+#   prod ai stickman <project> [PREVIEW=1|ANIMATIC=1|SHEET=1]
 #                                          a story played by a 3D stickman, from one text file
 #                                          (stickman.yaml: moves, moods, places, captions,
-#                                          music, voice); only changed shots are made again
+#                                          music, voice); only changed shots are made again;
+#                                          ANIMATIC=1 = all of it as a quick draft with the
+#                                          sound, to judge the pace; SHEET=1 = a picture of
+#                                          who and what is in its series
 #   prod ai photostory <project> [PREVIEW=1]
 #                                          a documentary or a mystery story told with pictures
 #                                          that move, from one text file (photostory.yaml):
@@ -582,6 +585,11 @@
 #                                          finds what the picture shows or what is said;
 #                                          --show opens a contact sheet of the hits; use cuts
 #                                          the hits into ~/art/inbox/<project> for assemble
+#   prod series [show <name> | put <file.yaml> | get <name>]
+#                                          series for prod ai stickman on WSL (~/art/series):
+#                                          the people, their clothes, the places and what
+#                                          happened in each episode; put checks the file and
+#                                          keeps the one before
 #   prod brand [<name> [logo.png] [font.ttf|otf] [COLOR=#RRGGBB] [LOGO_POS=tr|tl|br|bl]]
 #                                          list or set up a brand kit ("default" is used
 #                                          when a job names none)
@@ -1233,6 +1241,15 @@ HOOK
         for a in "$@"; do args+=" $(printf %q "$a")"; done
         ssh "$HOST" "~/.local/bin/prod-footage $sub$args" ;;
       *) echo "usage: prod footage [add <files>... | find <words> [--show] | use <name@start-end>... <project> | tag <name> TAGS=.. | rm <name> | reindex [name]]" >&2; exit 2 ;;
+    esac ;;
+  series)
+    case "${1:-}:$#" in
+      :0) ssh "$HOST" "~/.local/bin/prod-series" ;;
+      show:2|get:2) ssh "$HOST" "~/.local/bin/prod-series $1 $(printf %q "$2")" ;;
+      put:2)
+        [ -f "$2" ] || { echo "not a file: $2" >&2; exit 2; }
+        ssh "$HOST" "~/.local/bin/prod-series put -" < "$2" ;;
+      *) echo "usage: prod series [show <name> | put <file.yaml> | get <name>]" >&2; exit 2 ;;
     esac ;;
   brand)
     [ $# -gt 0 ] || { ssh "$HOST" "~/.local/bin/prod-brand"; exit 0; }

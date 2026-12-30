@@ -137,8 +137,25 @@ recorded true: the voices are recordings of a person: silence at the ends, hum a
          all are equally loud (the clean ones are in voices/). A voice that is not there yet: PREVIEW=1
          works without it, and record.txt says what to read into which file
 
+series   the name of a series (prod series): cast: [ton, fah] puts its people in the place of character, friend
+         and third, and their names can stand for me, friend and third everywhere; place: ton_room and outfit:
+         gym are its places and clothes. What the story says itself goes before what the series says.
+         episode: {number, title, happened: "what the next ones must know"} is kept with the series
+who      on a shot with one alone: friend (or third): that one is in it instead of character
+
 PREVIEW=1 makes three small pictures of each shot in a minute or two (preview.jpg): look at them
 before the full render, which takes about 7 seconds a frame.
+
+ANIMATIC=1 makes the whole clip as a draft, <project>_animatic.mp4: a small picture every half second
+(STEP=0.5) with the real voices, captions, sounds and music, the name and the seconds of each shot below,
+and timing.txt. Judge the pace with it before the full render; the music is kept for that one.
+
+Every run looks whether the story holds together (continuity.txt): clothes, hair and things in the hand from
+shot to shot, the time of day, words that differ from the voice, captions too fast to read, heads cut off or
+over each other, captions over a face, and who looks different from the series. It never stops a job.
+
+SHEET=1 with a series draws who and what is in it (sheet.jpg): each person in four moods and all named
+clothes, and every place.
 
 Output: <project>_stickman.mp4 (captions and sound in it), captions.ass, shots/<shot>.mp4 without
 captions, shots/<shot>.blend to open in Blender, music.wav, check.jpg, stickman.json, stickman.txt.
@@ -164,6 +181,7 @@ import prod_scene as ps
 import prod_stickman_body as bodies
 import prod_stickman_cards as cards
 import prod_stickman_chart as charts
+import prod_stickman_check as checking
 import prod_stickman_ride as rides
 import prod_stickman_feel as feel
 import prod_stickman_crowd as people
@@ -171,6 +189,7 @@ import prod_stickman_looks as wardrobe
 import prod_stickman_map as atlas
 import prod_stickman_moves as moves
 import prod_stickman_pet as pets
+import prod_stickman_series as library
 import prod_stickman_sounds as effects
 import prod_stickman_talk as talk
 import prod_stickman_voice as recordings
@@ -230,7 +249,7 @@ BACKDROPS = ("full", "soft")
 IN_BOXES = {"character": {"skin": "#f2c08f", "outfit": "casual", "hair": "short"}, "friend": {"skin": "#f7cfa6", "outfit": "party", "hair": "long"}, "third": {"skin": "#c98d5e", "outfit": "hoodie", "hair": "spiky"}}  # fmt: skip
 KEYS = {
     "top": {"size", "fps", "samples", "quality", "place", "character", "friend", "third", "music", "language", "sounds", "shots",
-            "channel", "intro", "outro", "transition", "recorded", "look", "face", "style", "backdrop", "headline"},
+            "channel", "intro", "outro", "transition", "recorded", "look", "face", "style", "backdrop", "headline", "series", "cast", "episode"},
     "place": {"kind", "time", "color", "seed", "of", "weather"},
     "character": {"skin", "scarf", "pitch", "body", "tag"} | CLOTHES,
     "tag": {"text", "color"},
@@ -244,7 +263,7 @@ KEYS = {
     "line": {"who", "text", "voice", "at", "seconds", "do", "mood", "hold", "fx", "color", "camera", "gaze"},
     "music": {"make", "bpm", "seed", "file", "level"},
     "shot": {"seconds", "do", "mood", "hold", "camera", "say", "voice", "lips", "at", "place", "fx", "sign", "zoom", "sound", "friend", "talk", "outfit", "crowd", "city", "map", "chart", "number", "ride", "traffic",
-             "third", "touch", "pet", "transition", "look", "gaze", "split", "headline", "tags"},
+             "third", "touch", "pet", "transition", "look", "gaze", "split", "headline", "tags", "who"},
     "map": {"stand", "areas", "rest", "show"},
     "area": {"name", "at", "color", "up", "label", "people", "do", "mood"},
     "city": {"groups", "rest"},
@@ -1094,6 +1113,11 @@ def read_shot(v, where, src, place):
         if isinstance(v.get(k), dict):
             outfits[k] = v[k].get("outfit")
     touch = read_touch(v.get("touch"), f"{where}.touch", seconds, {"me": acts, **({"friend": friend} if friend else {}), **({"third": third} if third else {})})  # fmt: skip
+    alone = one_of(v.get("who", "me"), f"{where}.who", talk.WHO)
+    if alone != "me" and friend:
+        fail(
+            f"{where}.who: it says who is there alone: leave it out where two are, or write what each does"
+        )
     goes = next((a["move"] for a in acts if a["move"] in moves.SPEED), None)
     animals = read_pets(v.get("pet"), f"{where}.pet", goes)
     if where_at["kind"] == "studio" and any(abs(x["at"] or 0) > 2.5 for x in animals):
@@ -1173,6 +1197,7 @@ def read_shot(v, where, src, place):
         )
     return {
         "seconds": seconds,
+        "who": alone,
         "do": acts,
         "friend": friend,
         "third": third,
@@ -1255,7 +1280,8 @@ def voices_of(shot):
     if shot.get("lines"):
         return [(x["at"], x["voice"], x["who"]) for x in shot["lines"] if x["voice"]]
     # over a split nobody in the picture speaks: a voice as it is
-    return [(0, shot["voice"], "teller" if shot.get("split") else "me")] if shot["voice"] else []  # fmt: skip
+    who = "teller" if shot.get("split") else shot.get("who") or "me"
+    return [(0, shot["voice"], who)] if shot["voice"] else []
 
 
 def length_of(path):
@@ -1300,8 +1326,11 @@ def styled(data, style):
         data = dict(data)
         for k, wears in IN_BOXES.items():
             v = data.get(k)
+            if data.get("series"):  # who is who, not the place in cast, makes the look
+                wears = IN_BOXES["character"]
             if v is None or (isinstance(v, dict) and not set(v) & CLOTHES):
-                pale = {"skin": PALE[k]} if style == "chibi" else {}
+                first = "character" if data.get("series") else k
+                pale = {"skin": PALE[first]} if style == "chibi" else {}
                 data[k] = {**wears, **pale, **(v or {})}
     if style == "chibi":
         return data, {k: (v, "none", "none") for k, v in PALE.items()}
@@ -1314,6 +1343,8 @@ def read_story(text, src):
     data = ps.table(data, "stickman.yaml", KEYS["top"])
     style = one_of(data.get("style", STYLES[0]), "style", STYLES)
     data, usual_looks = styled(data, style)
+    if data.get("series"):  # the same person, whether first or second in cast
+        usual_looks = dict.fromkeys(usual_looks, usual_looks["character"])
     place = ps.table(data.get("place"), "place", KEYS["place"])
     read_place(place, "place")
     shots = ps.table(data.get("shots"), "shots")
@@ -1352,11 +1383,15 @@ def read_story(text, src):
         "shots": {n: read_shot(s, f"shots.{n}", src, place) for n, s in shots.items()},
     }
     for n, s in out["shots"].items():
-        s["looks"] = {k: change_clothes(data.get(k), name, f"shots.{n}: {k}", *usual_looks[k])
-                      for k, name in s.pop("outfits").items() if name is not None}  # fmt: skip
+        alone = LOOK_OF[s["who"]]  # who is seen in the place of character
+        s["looks"] = {k: change_clothes(data.get(own), name, f"shots.{n}: {own}", *usual_looks[own])
+                      for k, name in s.pop("outfits").items() if name is not None
+                      for own in [alone if k == "character" else k]}  # fmt: skip
+        if alone != "character":
+            s["looks"].setdefault("character", out[alone])
         ride = s["ride"]
         if ride and ride["speed"] and rides.KINDS[ride["kind"]]["seats"][0]["drives"]:
-            who = "friend" if ride.get("driver") == "friend" else "character"
+            who = "friend" if ride.get("driver") == "friend" else alone
             if out[who].get("body") in bodies.SMALL:
                 fail(f"shots.{n}.ride: {who} is a {out[who]['body']} and cannot drive: driver: the other one")  # fmt: skip
     names = {who: read_tag((data.get(k) or {}).get("tag"), f"{k}.tag", who) for who, k in LOOK_OF.items()}  # fmt: skip
@@ -1367,7 +1402,8 @@ def read_story(text, src):
         if not isinstance(on, bool):
             fail(f"shots.{n}.tags: true or false")
         there = [w for w in talk.WHO if w == "me" or s[w]]
-        s["tags"] = {w: names[w] for w in there if names[w]} if on and not s.get("split") else {}  # fmt: skip
+        tags = {w: names[s["who"] if w == "me" else w] for w in there}
+        s["tags"] = {w: x for w, x in tags.items() if x} if on and not s.get("split") else {}  # fmt: skip
         for i, half in enumerate(s.get("split") or []):
             who, w = half["who"], f"shots.{n}.split {i + 1}"
             k, name = LOOK_OF[who], half.pop("outfits")["character"]
@@ -1715,6 +1751,7 @@ def draw_label(text, color, dest, rim=(255, 255, 255)):
 
 
 def blender(job, name):
+    """Makes the pictures; returns where the heads are in some of them (prod_stickman_check.py)."""
     cmd = [str(BLENDER), "-b", "--factory-startup", "-P", str(HERE / "prod_stickman_blend.py")]  # fmt: skip
     with (
         tempfile.TemporaryDirectory() as tmp
@@ -1742,9 +1779,11 @@ def blender(job, name):
         file = pathlib.Path(tmp, "job.json")
         file.write_text(json.dumps(job), encoding="utf-8")
         r = subprocess.run([*cmd, "--", str(file)], capture_output=True, text=True, timeout=12 * 3600, check=False)  # fmt: skip
-    if r.returncode or not any(x.startswith("RESULT ") for x in r.stdout.splitlines()):
+    done = next((x for x in r.stdout.splitlines() if x.startswith("RESULT ")), None)
+    if r.returncode or done is None:
         tail = "\n".join((r.stdout + r.stderr).splitlines()[-25:])
         fail(f"Blender could not make {name}:\n{tail}")
+    return json.loads(done[7:]).get("seen", [])
 
 
 def graph_of(spec, name):
@@ -1769,12 +1808,12 @@ def order(spec, name, folder, **more):
 
 
 def drawn(spec, name, folder, title, blend=None, **more):
-    """The pictures of a shot in a folder; the two halves of one with split are made at the same time."""
+    """The pictures of a shot in a folder; the two halves of one with split are made at the same time.
+    Returns {the shot, or shot.left and shot.right: where the heads are}."""
     if not spec["shots"][name].get("split"):
         if blend:
             more["blend"] = str(blend.resolve())
-        blender(order(spec, name, folder, **more), title)
-        return
+        return {name: blender(order(spec, name, folder, **more), title)}
     from concurrent.futures import ThreadPoolExecutor
 
     from PIL import Image, ImageDraw
@@ -1784,10 +1823,10 @@ def drawn(spec, name, folder, title, blend=None, **more):
     def half(i):
         parts[i].mkdir()
         own = {"blend": str(blend.with_stem(f"{blend.stem}.{parts[i].name}").resolve())} if blend else {}  # fmt: skip
-        blender(order(half_of(spec, name, i), name, parts[i], **more, **own), f"{title}, {parts[i].name}")  # fmt: skip
+        return blender(order(half_of(spec, name, i), name, parts[i], **more, **own), f"{title}, {parts[i].name}")  # fmt: skip
 
     with ThreadPoolExecutor(2) as pool:
-        list(pool.map(half, (0, 1)))
+        seen = list(pool.map(half, (0, 1)))
     w, h = render_size(spec)
     line = max(2, round(w * 0.004))
     for f in sorted(parts[0].glob("*.png")):
@@ -1797,6 +1836,7 @@ def drawn(spec, name, folder, title, blend=None, **more):
                 whole.paste(im.convert("RGB").resize((w // 2, h)), (i * (w // 2), 0))
         ImageDraw.Draw(whole).rectangle((w // 2 - line, 0, w // 2 + line - 1, h), fill=(255, 255, 255))  # fmt: skip
         whole.save(pathlib.Path(folder, f.name))
+    return {f"{name}.{p.name}": x for p, x in zip(parts, seen)}
 
 
 def make_shot(spec, name, out):
@@ -1804,11 +1844,11 @@ def make_shot(spec, name, out):
     folder.mkdir(exist_ok=True)
     w, h = spec["size"]
     with tempfile.TemporaryDirectory(dir=out) as tmp:
-        drawn(spec, name, tmp, f"shots/{name}", folder / f"{name}.blend")
+        seen = drawn(spec, name, tmp, f"shots/{name}", folder / f"{name}.blend")
         ps.ffmpeg("-framerate", spec["fps"], "-i", f"{tmp}/%04d.png", "-vf", f"scale={w}:{h}:flags=lanczos,setsar=1,format=yuv420p",
                   "-c:v", "libx264", "-crf", 14, "-movflags", "+faststart", folder / f"{name}.mp4")  # fmt: skip
     files = [f"{name}.left", f"{name}.right"] if spec["shots"][name].get("split") else [name]  # fmt: skip
-    return [f"shots/{name}.mp4", *(f"shots/{x}.blend" for x in files)], {}
+    return [f"shots/{name}.mp4", *(f"shots/{x}.blend" for x in files)], {"seen": seen}
 
 
 def make_music(spec, src, out):
@@ -2017,7 +2057,8 @@ def sound_graph(spec, music, lufs, extra=None, videos=1):
     return inputs, ";".join(parts)
 
 
-def finish(spec, src, out, project, lufs):
+def finish(spec, src, out, dest, lufs, clips=None):
+    """The clip, dest, from the shots in clips (as usual those in shots/)."""
     import prod_layout as pl
 
     fonts = pl.kanit("Kanit-Bold.ttf").parent
@@ -2027,11 +2068,11 @@ def finish(spec, src, out, project, lufs):
     plain = all(change == "none" for _n, _at, change in parts) and len(parts) == len(spec["shots"])  # fmt: skip
     videos = 1 if plain else len(parts)
     inputs, sound = sound_graph(spec, music, lufs, make_effects(spec, src, out), videos)
-    dest = out / f"{project}_stickman.mp4"
+    clips = clips or out / "shots"
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         lst = pathlib.Path(tmp, "list.txt")
         for n in spec["shots"]:
-            os.symlink((out / "shots" / f"{n}.mp4").resolve(), pathlib.Path(tmp, f"{n}.mp4"))  # fmt: skip
+            os.symlink((clips / f"{n}.mp4").resolve(), pathlib.Path(tmp, f"{n}.mp4"))
         lst.write_text("".join(f"file '{n}.mp4'\n" for n in spec["shots"]), encoding="utf-8")  # fmt: skip
         os.symlink((out / "captions.ass").resolve(), pathlib.Path(tmp, "c.ass"))
         os.symlink(fonts.resolve(), pathlib.Path(tmp, "fonts"))
@@ -2079,6 +2120,8 @@ def pick_frames(video, dest, spec):
 
 
 def preview(spec, src, out):
+    """preview.jpg; returns where the heads are in its pictures."""
+    seen = {}
     small = {**spec, "samples": min(spec["samples"], 12), "quality": min(spec["quality"], 0.33)}  # fmt: skip
     count = 0
     with tempfile.TemporaryDirectory(dir=out) as tmp:
@@ -2097,7 +2140,7 @@ def preview(spec, src, out):
             folder.mkdir()
             last = frames_of(s, spec["fps"])
             only = [f + 1 for f in looks(last)]
-            drawn(small, n, folder, f"the preview of {n}", only=only)
+            seen |= drawn(small, n, folder, f"the preview of {n}", only=only)
             for f in sorted(folder.glob("*.png")):
                 count += 1
                 f.replace(pathlib.Path(tmp, f"{count:03d}.png"))
@@ -2108,6 +2151,127 @@ def preview(spec, src, out):
         cols = min(6, count)
         ps.ffmpeg("-i", f"{tmp}/%03d.png", "-vf", f"scale=-2:480,tile={cols}x{-(-count // cols)}:padding=6",
                   "-frames:v", 1, out / "preview.jpg")  # fmt: skip
+    return seen
+
+
+def timing(spec):
+    """timing.txt: when each shot comes, how long it is and what is said in it."""
+    begin, total = starts(spec)
+    out = [f"{total:.1f} s, {len(spec['shots'])} shots", ""]
+    for n, s in spec["shots"].items():
+        long = frames_of(s, spec["fps"]) / spec["fps"]
+        said = " / ".join(" ".join(writing.plain(c["text"]).split()) for c in s["say"])
+        out.append(f"{n:<10} {begin[n]:6.1f} - {begin[n] + long:5.1f}  {long:4.1f} s  {said}")  # fmt: skip
+    return "\n".join(out) + "\n"
+
+
+def slate(spec):
+    """The name and the seconds of each shot, small at the foot of a draft (lines of an .ass file)."""
+    w, h = spec["size"]
+    begin, _total = starts(spec)
+    out = []
+    for n, s in spec["shots"].items():
+        end = begin[n] + frames_of(s, spec["fps"]) / spec["fps"]
+        look = rf"{{\an2\pos({w // 2},{round(h * 0.985)})\fs{round(min(w, h) * 0.07)}\1c&HFFFFFF&}}"  # fmt: skip
+        out.append(f"Dialogue: 9,{stamp(begin[n])},{stamp(end)},Big,{look}{n}   {begin[n]:.1f} - {end:.1f}   ({end - begin[n]:.1f} s)")  # fmt: skip
+    return "\n".join(out) + "\n"
+
+
+def animatic(spec, src, out, project, lufs, step):
+    """The whole clip as a draft: few and small pictures, each held, with all of the sound and words.
+    Returns where the heads are in its pictures."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    t0, seen = time.time(), {}
+    small = {**spec, "samples": min(spec["samples"], 10), "quality": min(spec["quality"], 0.4)}  # fmt: skip
+    (out / "captions.ass").write_text(
+        captions(spec, thai_wrap, thai_wide) + slate(spec), encoding="utf-8"
+    )
+    (out / "timing.txt").write_text(timing(spec), encoding="utf-8")
+    # the music is a part of the job: the full clip takes it from here
+    job = ps.Register(out, "stickman", project, spec, keys_of(spec), lambda _s: ())
+    if "music" in job.keys:
+        job.part("music", lambda: make_music(spec, src, out))
+    w, h = spec["size"]
+    with tempfile.TemporaryDirectory(dir=out) as tmp:
+        clips = pathlib.Path(tmp, "clips")
+        clips.mkdir()
+
+        def shot(n):
+            made, held = pathlib.Path(tmp, "drawn", n), pathlib.Path(tmp, "held", n)
+            made.mkdir(parents=True)
+            held.mkdir(parents=True)
+            last = frames_of(spec["shots"][n], spec["fps"])
+            only = list(range(1, last + 1, max(1, round(step * spec["fps"]))))
+            got = drawn(small, n, made, f"the draft of {n}", only=only)
+            for f in range(1, last + 1):
+                on = max(x for x in only if x <= f)
+                os.symlink((made / f"{on:04d}.png").resolve(), held / f"{f:04d}.png")
+            ps.ffmpeg("-framerate", spec["fps"], "-i", held / "%04d.png", "-vf", f"scale={w}:{h}:flags=lanczos,setsar=1,format=yuv420p",
+                      "-c:v", "libx264", "-crf", 20, "-preset", "veryfast", clips / f"{n}.mp4")  # fmt: skip
+            print(f"{n}: drawn, {len(only)} pictures", flush=True)
+            return got
+
+        # two at a time: the halves of a split are two already
+        halves = [n for n, s in spec["shots"].items() if s.get("split")]
+        with ThreadPoolExecutor(2) as pool:
+            for got in pool.map(shot, [n for n in spec["shots"] if n not in halves]):
+                seen |= got
+        for n in halves:
+            seen |= shot(n)
+        finish(spec, src, out, out / f"{project}_animatic.mp4", lufs, clips)
+    print(f"{starts(spec)[1]:.1f} s of draft in {time.time() - t0:.0f} s", flush=True)
+    return seen
+
+
+def heard_in(spec, src, everything=False):
+    """({voice: the words heard in it}, [what could not be read]) of the voices whose words are shown, or of
+    all of them; a corrected file goes first."""
+    import prod_lips as lips
+
+    out, ask, wrong = {}, [], []
+    for f in dict.fromkeys(f for _n, f, _who, text in checking.said_by(spec) if text or everything):  # fmt: skip
+        names = [src / x for x in lips.files_for(f, spec["language"])]
+        fixed = next((x for x in names if x.is_file()), None)
+        if fixed:
+            try:
+                out[f] = "".join(w[2] for w in lips.subtitle_words(fixed))
+            except (
+                RuntimeError,
+                ValueError,
+                OSError,
+                SystemExit,
+            ) as e:  # the lips of this shot are off, so nobody read it before
+                wrong.append(f"{fixed.name}: {e}")
+        else:
+            ask.append(f)
+    try:
+        heard = lips.listen([src / f for f in ask], spec["language"]) if ask else {}
+    except (
+        RuntimeError,
+        ValueError,
+        OSError,
+        SystemExit,
+    ) as e:  # no room on the GPU, a sound that cannot be read
+        wrong.append(f"{', '.join(ask)}: {e}")
+        heard = {}
+    return out | {f: "".join(w[2] for w in heard[src / f][0]) for f in ask if src / f in heard}, wrong  # fmt: skip
+
+
+def check(spec, data, series, src, out, project, seen):
+    """continuity.txt, and what it says on the job's log. It never stops the job."""
+    try:
+        before = library.episodes(series["name"]) if series else {}
+        heard, wrong = heard_in(spec, src, bool(series and series["avoid"]))
+        rows = checking.found(spec, data, series, before, project, heard, seen, thai_wrap, thai_wide)  # fmt: skip
+        text = checking.report(rows, seen, wrong)
+    except (Exception, SystemExit) as e:  # noqa: BLE001 - a check must not cost a finished clip
+        text = f"the check did not work: {type(e).__name__}: {e}\n"
+    try:
+        (out / "continuity.txt").write_text(text, encoding="utf-8")
+    except OSError as e:
+        print(f"continuity.txt was not written: {e}", flush=True)
+    print(text, flush=True)
 
 
 def stickman(src, out):
@@ -2118,14 +2282,24 @@ def stickman(src, out):
     text = given[0].read_text(encoding="utf-8-sig")
     data = ps.table(ps.load_yaml(text, "stickman.yaml"), "stickman.yaml", KEYS["top"])
     out.mkdir(parents=True, exist_ok=True)
-    looking = os.environ.get("PREVIEW", "0") == "1"
+    looking, draft, sheet = (os.environ.get(k, "0") == "1" for k in ("PREVIEW", "ANIMATIC", "SHEET"))  # fmt: skip
+    if looking + draft + sheet > 1:
+        fail("one of PREVIEW=1, ANIMATIC=1 and SHEET=1 at a time")
+    if sheet:
+        import prod_stickman_sheet
+
+        prod_stickman_sheet.make(data.get("series"), out)
+        return
+    data, series = library.expand(data)
+    if series:  # with the job, so that it can be made again when the series has changed
+        (out / "series.yaml").write_text(series["text"], encoding="utf-8")
     project, gone = src.resolve().name, recordings.missing(data, src)
     if gone or data.get("recorded"):
         (out / "record.txt").write_text(recordings.to_read(data, src), encoding="utf-8")
     if gone:
         names = ", ".join(dict.fromkeys(r["voice"] for _w, r in gone))
-        if not looking:
-            fail(f"not in the project: {names}: record.txt says what to read into each; push them, or look at the pictures first with PREVIEW=1")  # fmt: skip
+        if not (looking or draft):
+            fail(f"not in the project: {names}: record.txt says what to read into each; push them, or look at it first with PREVIEW=1 or ANIMATIC=1")  # fmt: skip
         print(f"still to be recorded (record.txt): {names}", flush=True)
         data = recordings.without(data, src)
     with tempfile.TemporaryDirectory() as tmp:
@@ -2134,10 +2308,10 @@ def stickman(src, out):
                 src = recordings.tidy(data, src, tmp, out / "voices")
             except ValueError as e:
                 fail(str(e))
-        tell(data, text, src, out, project, looking)
+        tell(data, series, text, src, out, project, looking, draft)
 
 
-def tell(data, text, src, out, project, looking):
+def tell(data, series, text, src, out, project, looking, draft):
     from prod_ai import env_lufs
 
     spec = read_story(data, src)
@@ -2159,8 +2333,16 @@ def tell(data, text, src, out, project, looking):
             fail(f"{kind}.{wrong}: it does not fit: fewer or shorter words")
     hear(spec, src, out)
     if looking:
-        preview(spec, src, out)
+        check(spec, data, series, src, out, project, preview(spec, src, out))
         print("look at preview.jpg, then run it again without PREVIEW=1")
+        return
+    if draft:
+        step = env_num("STEP", 0.5, 0.1, 5)
+        seen = animatic(spec, src, out, project, lufs, step)
+        check(spec, data, series, src, out, project, seen)
+        print(
+            f"judge the pace with {project}_animatic.mp4, then run it again without ANIMATIC=1"
+        )
         return
     t0 = time.time()
     # the words first: a mistake in them must not cost a long render
@@ -2172,10 +2354,14 @@ def tell(data, text, src, out, project, looking):
         job.part("music", lambda: make_music(spec, src, out))
     for n in spec["shots"]:
         job.part(f"shots/{n}", lambda n=n: make_shot(spec, n, out))
-    finish(spec, src, out, project, lufs)
+    finish(spec, src, out, out / f"{project}_stickman.mp4", lufs)
     job.finish(f"{len(spec['shots'])} shots, {starts(spec)[1]:.1f} s", t0, [
         "To change it: edit stickman.yaml, push it and run prod ai stickman again; only the shots",
         "whose picture changed are rendered. shots/<shot>.blend opens in Blender, every frame keyed."])  # fmt: skip
+    seen = {k: x for p in job.parts.values() for k, x in (p.get("seen") or {}).items()}
+    check(spec, data, series, src, out, project, seen)
+    if series:
+        library.remember(series, data, spec, project, out.resolve().name, starts(spec)[1])  # fmt: skip
 
 
 if __name__ == "__main__":
