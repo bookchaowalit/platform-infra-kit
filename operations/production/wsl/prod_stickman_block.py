@@ -86,7 +86,7 @@ class Block:
     def top(self, kind, m, skin, worn):
         white = material("white", (0.85, 0.86, 0.88), 0.8)
         self.on(cube((0, 0, 0.255), (DEEP, WIDE, 0.57), m, 0.016, "chest"))
-        self.on(cube((0, 0, 0.555), (0.11, 0.13, 0.19), skin, 0.01, "neck"))
+        self.on(cube((0, 0, 0.57), (0.11, 0.13, 0.22), skin, 0.01, "neck"))
         sleeve = white if kind == "vest" else m
         short = BARE.get(kind, 1.02) if kind else 0
         long = kind and kind not in BARE
@@ -203,8 +203,10 @@ class Block:
             knees = [bones[f"thigh_{lr}"][1] for lr in "lr"]
             down = ((knees[0] + knees[1]) / 2 - hips).normalized()
             turned(o, hips + down * long, hips - down * 0.02, left)
-            apart = abs((knees[0] - knees[1]).dot(ahead)) * long / 0.43
-            o.scale.x = max(1.0, (apart + LEG) / 0.32)
+            # all as wide as the widest needs, so that a coat stays over its skirt
+            most = max(x for _o, x in self.hems)
+            apart = abs((knees[0] - knees[1]).dot(ahead)) * most / 0.43
+            o.scale.x = max(1.0, (apart + 1.5 * LEG) / 0.32)
 
 
 def pieces(head, rows):

@@ -95,7 +95,7 @@ class Stickman:
         self.rods = {n: rod(r, limb, n) for n in ("torso", "neck", "upper_arm_l", "upper_arm_r", "forearm_l", "forearm_r", "thigh_l", "thigh_r", "shin_l", "shin_r")}  # fmt: skip
         self.joints = {n: ball(r * 1.02, limb, name=n) for n in ("hip", "chest", "elbow_l", "elbow_r", "knee_l", "knee_r", "ankle_l", "ankle_r")}  # fmt: skip
         self.hands = [
-            ball(0.056 if line else 0.07, limb, name=f"hand_{s}") for s in "lr"
+            ball(0.066 if line else 0.07, limb, name=f"hand_{s}") for s in "lr"
         ]
         self.feet = [
             ball(0.04 if line else 0.085, limb, name=f"foot_{s}") for s in "lr"
@@ -220,7 +220,7 @@ class Stickman:
         # the hips go over one foot, the chest stays more in the middle
         spine = UP * math.cos(p["lean"]) + f * math.sin(p["lean"]) - s * 0.9 * p["sway"]
         spine.normalize()
-        h = world((0, p["sway"], p["hip"]))
+        h = world((0, p["sway"], p["hip"] - self.sole))
         c = h + spine * 0.46 * p["stretch"]
         n = c + spine * 0.12 * p["stretch"]
         between(self.rods["torso"], h, c)
@@ -246,7 +246,7 @@ class Stickman:
             if self.boxes:  # beside the box of the chest, not in it
                 near = 1 - moves.ease((goal[0] - 0.1) / 0.12)
                 over = (
-                    0.03 if p["seat"] == "desk" else 0.0
+                    0.012 if p["seat"] == "desk" else 0.0
                 )  # its hands are thicker than the keys are low
                 goal = [goal[0], side * moves.mix(side * goal[1], max(side * goal[1], 0.235), near), goal[2] + over]  # fmt: skip
             goal = world(goal)

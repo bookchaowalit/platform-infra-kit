@@ -613,6 +613,10 @@ shots:
         self.assertIsNone(line["character"]["scarf"])
         named = self.read("style: line\nplace: {kind: studio}\n" + shot)
         self.assertEqual(named["shots"]["a"]["place"], line["shots"]["a"]["place"])
+        own = "shots:\n  a: {seconds: 2, do: stand, place: {kind: studio}}"
+        own = self.read("style: line\nplace: {kind: park}\n" + own)
+        self.assertEqual(own["shots"]["a"]["place"]["color"], line["shots"]["a"]["place"]["color"])  # fmt: skip
+        self.assertEqual(own["shots"]["a"]["place"]["time"], "day")
         self.assertEqual(block["character"]["clothes"]["top"]["kind"], "tshirt")
         self.assertEqual(
             (block["face"], block["shots"]["a"]["look"]), ("cartoon", None)

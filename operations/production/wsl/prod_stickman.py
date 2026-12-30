@@ -1173,13 +1173,27 @@ def read_switch(v):
     return one_of({False: "off", True: "auto"}.get(v, v) if isinstance(v, bool) else v, "sounds", ("auto", "off"))  # fmt: skip
 
 
+WHITE = {"color": "#ffffff", "time": "day"}
+
+
+def on_white(shot):
+    """The shot with a white studio, if it names a studio of its own."""
+    place = shot.get("place") if isinstance(shot, dict) else None
+    if not isinstance(place, dict) or place.get("kind") != "studio":
+        return shot
+    return {**shot, "place": {**WHITE, **place}}
+
+
 def styled(data, style):
     """What is usual in a story of that style, where it does not say so: (data, {who: usual look})."""
     if style == "line":  # a black and white drawing on white
         data = {"face": "dots", "look": "2d", **data}
         place = data.get("place")
         if place is None or (isinstance(place, dict) and place.get("kind", "studio") == "studio"):  # fmt: skip
-            data["place"] = {"kind": "studio", "color": "#ffffff", "time": "day", **(place or {})}  # fmt: skip
+            data["place"] = {"kind": "studio", **WHITE, **(place or {})}
+        shots = data.get("shots")
+        if isinstance(shots, dict):  # a studio that only one shot has is white too
+            data["shots"] = {k: on_white(v) for k, v in shots.items()}
         return data, {k: (v[0], "none", "none" if k == "character" else v[2]) for k, v in USUAL.items()}  # fmt: skip
     if style == "block":
         data = dict(data)
