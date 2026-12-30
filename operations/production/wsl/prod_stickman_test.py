@@ -1761,6 +1761,22 @@ class ScreenTest(unittest.TestCase):
         self.assertNotEqual(a["character"], b["character"])
         self.assertEqual(a["character"], same["character"])
 
+    def test_a_split_is_put_together_as_a_picture_like_the_others(self):
+        from PIL import Image
+
+        s = self.halves("wave, wave")
+
+        def made(order, title):
+            col = (255, 0, 0, 255) if title.endswith("left") else (0, 0, 255, 255)
+            Image.new("RGBA", (180, 640), col).save(pathlib.Path(order["folder"], "0001.png"))  # fmt: skip
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(sm, "blender", made), mock.patch.object(sm, "order", lambda _s, _n, folder, **_k: {"folder": folder}):  # fmt: skip
+            sm.drawn(s, "a", pathlib.Path(tmp), "a")
+            with Image.open(pathlib.Path(tmp, "0001.png")) as im:
+                self.assertEqual((im.mode, im.size), ("RGBA", tuple(sm.render_size(s))))
+                w, h = im.size
+                self.assertEqual([im.getpixel((x, h // 2))[:3] for x in (5, w // 2, w - 5)], [(255, 0, 0), (255, 255, 255), (0, 0, 255)])  # fmt: skip
+
     def test_a_split_is_two_simple_halves(self):
         for halves in ("wave", "wave, wave, wave", "{friend: wave}, wave", "{seconds: 2}, wave", "{who: dog}, wave"):  # fmt: skip
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):  # fmt: skip

@@ -192,6 +192,13 @@ class Stickman:
             return worn
         return {**worn, "wear": [x for x in worn.get("wear", []) if x["kind"] != "tired"]}  # fmt: skip
 
+    def top(self):
+        """How far the hair or the hat goes over the middle of the head, for a head of the usual size."""
+        bpy.context.view_layer.update()
+        back = self.head.matrix_world.inverted()
+        worn = [o for o in self.head.children_recursive if o.type == "MESH"]
+        return max(((back @ o.matrix_world @ V(c)).z for o in worn for c in o.bound_box), default=0.27)  # fmt: skip
+
     def face(self):
         """Where the head is in the world."""
         at = self.head.location
@@ -910,6 +917,7 @@ def main(job):
         bad_weather(sort, place, shot, who, ride, middle, frames, fps)
     built |= set(bpy.data.objects) - dry  # rain has no lines
     tags = {k: stage.Tag(file) for k, file in job.get("tag_pictures", {}).items() if k in who}  # fmt: skip
+    tops = {}
     lines = []
     herd = Pets(shot["pets"], who, moves.travelled(shot["do"], frames / fps), frames / fps) if shot.get("pets") else None  # fmt: skip
     cuts = shot.get("cuts") or [[0, "me"]]
@@ -994,7 +1002,7 @@ def main(job):
             elif (
                 who["me"].man.big and kind in ("front", "two") and not shot.get("half")
             ):
-                lens *= 0.94 if "third" in who else 1.14
+                lens *= 0.94 if "third" in who else 1.0
             if shot.get("half"):  # half as wide a picture
                 lens *= 0.83 if who["me"].man.big else 0.95
             if ends and kind == "wide":  # an animal far away is seen too
@@ -1027,8 +1035,10 @@ def main(job):
             one.fx.put(one.p, t, cam)
             one.fx.key(i + 1)
         for name, tag in tags.items():
+            if name not in tops:  # now that the face has its shape
+                tops[name] = who[name].man.top()
             one, across = who[name], math.dist(at, to) * 36 / lens
-            tag.put(one.man.face(), one.man.size[2], cam, across, 0.95 if len(who) > 1 else 1.4)  # fmt: skip
+            tag.put(one.man.face(), one.man.size[2], cam, across, 0.95 if len(who) > 1 else 1.4, tops[name])  # fmt: skip
             tag.key(i + 1)
         cam.data.lens, cam.data.dof.aperture_fstop = lens, stop
         aim(key, (cx + 1.5, cy - 2.7, 2.9), (cx, cy, 1.1))

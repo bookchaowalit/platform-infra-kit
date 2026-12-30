@@ -123,7 +123,7 @@ def trophy():
 
 def clipboard():
     wood, paper = material("board", (0.42, 0.22, 0.09), 0.7), material("page", (0.93, 0.93, 0.9), 0.9)  # fmt: skip
-    ink, steel = material("print", (0.35, 0.38, 0.45), 0.9), material("clip", (0.55, 0.58, 0.62), 0.3)  # fmt: skip
+    ink, steel = material("pens", (0.35, 0.38, 0.45), 0.9), material("clip", (0.55, 0.58, 0.62), 0.3)  # fmt: skip
     out = [cube((0, 0, 0.02), (0.014, 0.24, 0.32), wood, 0.006), cube((0.009, 0, 0.005), (0.006, 0.2, 0.265), paper), cube((0.014, 0, 0.165), (0.018, 0.09, 0.035), steel, 0.004)]  # fmt: skip
     for k in range(5):
         out.append(cube((0.013, 0.02 * (k % 2), 0.095 - 0.042 * k), (0.003, 0.15 - 0.04 * (k % 2), 0.009), ink))  # fmt: skip

@@ -1781,7 +1781,7 @@ def drawn(spec, name, folder, title, blend=None, **more):
     w, h = render_size(spec)
     line = max(2, round(w * 0.004))
     for f in sorted(parts[0].glob("*.png")):
-        whole = Image.new("RGB", (w, h), (255, 255, 255))
+        whole = Image.new("RGBA", (w, h), (255, 255, 255, 255))
         for i, part in enumerate(parts):
             with Image.open(part / f.name) as im:
                 whole.paste(im.convert("RGB").resize((w // 2, h)), (i * (w // 2), 0))

@@ -867,10 +867,13 @@ class Tag:
         self.o.rotation_mode = "QUATERNION"
         self.o.visible_shadow = self.o.visible_diffuse = self.o.visible_glossy = False
 
-    def put(self, head, big, camera, seen, room):
-        """seen: how much of the world is in the picture, metres; room: the widest it may be."""
+    def put(self, head, big, camera, seen, room, top=0.0):
+        """seen: how much of the world is in the picture, metres; room: the widest it may be;
+        top: how far the hair or the hat goes over the middle of the head."""
         size = min(0.052 * seen, room / self.wide)
-        self.o.location = head + UP * (0.27 * big + 0.09 + 0.02 * seen)
+        self.o.location = head + UP * (
+            max(0.27 * big + 0.09, top * big + 0.03) + 0.02 * seen
+        )
         self.o.scale = (size,) * 3
         self.o.rotation_quaternion = camera.rotation_euler.to_quaternion()
 
