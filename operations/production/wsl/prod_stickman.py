@@ -1372,7 +1372,9 @@ def hear(spec, src, out):
     from prod_lips import lip_sheet
 
     said, fps = words_in(spec, src, out), spec["fps"]
-    hold = max(1, round(fps / 12))  # twelve shapes a second, as drawn mouths have
+    hold = max(
+        1, math.ceil(fps / 12)
+    )  # at most twelve shapes a second, as drawn mouths have
 
     def shapes_of(voice, lips, frames):
         loud = loudness(src / voice, fps, frames)
