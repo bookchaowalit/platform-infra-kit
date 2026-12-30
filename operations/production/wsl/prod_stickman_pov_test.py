@@ -155,6 +155,13 @@ def test_interrupted():
     rows = story({"pov": {"hands": [{"do": "give", "hold": "ticket", "words": "A"}, {"at": 0.5, "hold": "ticket", "words": "B"}]}})["shots"]["s01"]["pov"]["hands"]  # fmt: skip
     assert pov.pose(rows, 0.5)["at"][2] < pov.pose(rows, 0.49)["at"][2] - 0.5
 
+    # what changes on the screen of a phone changes in the hand
+    rows = story({"pov": {"hands": [{"hold": "phone", "words": "Pay"}, {"at": 1, "words": "Paid", "do": "hold"}]}})["shots"]["s01"]["pov"]["hands"]  # fmt: skip
+    assert abs(pov.pose(rows, 0.99)["at"][2] - pov.pose(rows, 1.01)["at"][2]) < 0.01
+    # taken and given on at once
+    rows = story({"pov": {"hands": [{"at": 0.39, "do": "take", "hold": "money"}, {"at": 1.14, "do": "give"}]}})["shots"]["s01"]["pov"]["hands"]  # fmt: skip
+    assert pov.pose(rows, 1.15)["at"][2] > -0.4
+
 
 def test_eyes():
     s = story({"pov": {"come": 1.5, "look": [{"to": "ahead"}, {"at": 2, "to": "down"}]}})  # fmt: skip

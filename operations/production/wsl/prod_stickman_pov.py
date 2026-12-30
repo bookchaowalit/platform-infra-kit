@@ -257,7 +257,7 @@ def of(row, t):
                 out = moves.ease(k)
                 gone = moves.ease((k - 1.25) / 0.8)  # the empty hand goes down
             else:
-                there = k >= 1
+                there = k >= 1 - 1e-6
                 out = moves.ease(k) if k < 1 else 1 - moves.ease((k - 1) / 0.8)
             at = mix(at, (0.95, at[1] * 0.6, -0.2), out)
         tip = 0.0
@@ -323,11 +323,9 @@ def thing_at(rows, n, t):
     if not n or k >= 1:
         return new
     before = rows[n - 1]
-    old = (
-        thing_at(rows, n - 1, r["at"])
-        if (before["hold"], before["words"]) == (r["hold"], r["words"])
-        else None
-    )
+    # new words on a phone in the hand: the same phone; a ticket after one that was given: another one
+    same = before["hold"] == r["hold"] and (before["words"] == r["words"] or before["do"] != "give")  # fmt: skip
+    old = thing_at(rows, n - 1, r["at"]) if same else None
     return mix(old or ((x, new[0][1], z - 0.75), tip), new, k)  # or from below
 
 
