@@ -187,6 +187,12 @@ class Effect:
                 continue
             p, wide, turn = got
             o.location = [a + b * row["size"] for a, b in zip(self.spot, p)]
+            if (
+                not there and not first
+            ):  # else it would grow all the time since it was last seen
+                o.scale = (GONE,) * 3
+                o.keyframe_insert("scale", frame=frame - 1)
+                o.keyframe_insert("location", frame=frame - 1)
             o.scale = [max(GONE, w * size) for w in wide]
             o.rotation_euler = turn
             for k in ("location", "scale", "rotation_euler"):
