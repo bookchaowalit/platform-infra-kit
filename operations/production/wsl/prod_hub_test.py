@@ -247,6 +247,10 @@ class Hub(unittest.TestCase):
         self.assertIn("blind", level(good, False)[1][1])
         self.assertEqual(level(good, True)[0][0], "L0")
         self.assertEqual(level(None, False)[0][0], "L1")
+        self.assertEqual(level(good, False, {"a.jpg": False})[0][0], "L2")
+        for now in ({"a.jpg": True}, {"a.jpg": False, "new.jpg": False}):
+            self.assertEqual(level(good, False, now)[0][0], "L1", now)
+        self.assertEqual(level(None, False, {})[0][0], "L0")  # nothing was checked
         for worse in (
             {**good, "score": 55},
             {**good, "score": None},

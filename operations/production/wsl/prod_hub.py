@@ -479,14 +479,18 @@ AI_PARTS = {"quality", "framing", "brief", "speech", "script", "follows"}
 L2_SCORE = 60  # 3.0 of 5, the L2 line of the taste standard (knowledge store, knowledge/taste/levels.yaml)
 
 
-def quality_level(score, failed):
+def quality_level(score, failed, now=None):
     """The level a job can show with what prod knows, as [(level, text)] lines, never higher.
 
     L1 = the files pass the checks. L2 = also scored L2_SCORE or more with the AI look on every picture
     and video, and no part under 2.5. L3 and up need a judge who did not make the work and a blind
-    comparison with two named competitors, which no job score can stand in for."""
+    comparison with two named competitors, which no job score can stand in for.
+
+    now: {file: written after the score?} for the files the job has now."""
     if failed:
         return [("L0", "a check failed: not ready for anything")]
+    if now is not None and not now:
+        return [("L0", "no finished file to check")]
     missing = []
     files = (score or {}).get("files") or []
     if not files or score.get("score") is None:
@@ -509,6 +513,12 @@ def quality_level(score, failed):
             for v in (r.get("parts") or {}).values()
         ):
             missing.append("no part under 2.5/5")
+        scored = {r.get("file") for r in files}
+        late = sorted(f for f, newer in (now or {}).items() if newer or f not in scored)
+        if late:
+            missing.append(
+                f"a new prod score (not in the last one: {', '.join(late[:3])})"
+            )
     if missing:
         return [
             ("L1", "the files work"),
@@ -575,6 +585,8 @@ def qa_job(folder, renders=None):
         auto.append(("OK", "no model with a licence to check"))
     score_file = folder / "_score.json"
     s = None
+    scored_at = score_file.stat().st_mtime if score_file.is_file() else 0
+    written = {str(f.relative_to(folder)): f.stat().st_mtime > scored_at for f in files}
     if score_file.is_file():
         s = json.loads(score_file.read_text(encoding="utf-8"))
         measured, judged = [], []
@@ -691,7 +703,7 @@ def qa_job(folder, renders=None):
         "automated": auto,
         "ai_assisted": ai,
         "human": human,
-        "quality": quality_level(s, "FAIL" in [lv for lv, _t in auto]),
+        "quality": quality_level(s, "FAIL" in [lv for lv, _t in auto], written),
         "confirm": rights["confirm"],
     }
 
