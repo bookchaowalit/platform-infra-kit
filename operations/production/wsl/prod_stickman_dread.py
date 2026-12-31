@@ -392,7 +392,7 @@ def closed(x, under, wood, brass):
     if low < 0.05:
         return
     lit = material("under_door", (1.0, 0.8, 0.5), 0.5, 2.2)
-    spill = seen_through("under_door_floor", (1.0, 0.8, 0.5), 0.5, 1.2)
+    spill = seen_through("under_door_floor", (1.0, 0.72, 0.4), 0.34, 0.5)
     parts = ((-0.52, 0.52),) if under == "light" else ((-0.52, -0.25), (-0.09, 0.09), (0.25, 0.52))  # fmt: skip
     for k, (a, b) in enumerate(parts):
         cube((x + (a + b) / 2, 3.352, low / 2), (b - a, 0.02, low), lit)

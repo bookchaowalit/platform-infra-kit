@@ -312,7 +312,7 @@ def do_scene(a, name, value, t, i):
         hole = (np.hypot(xs - cx, ys - cy) < r) | ((np.abs(xs - cx) < r * (0.42 + 0.5 * ((ys - cy) / (r * 2.6)).clip(0, 1))) & (ys > cy) & (ys < cy + r * 2.6))  # fmt: skip
         k = blur(hole.astype(np.float32), max(0.8, w * 0.004))[..., None]
         return a * k + np.array([0.02, 0.014, 0.012]) * (1 - k)
-    if name == "peephole":  # the lens in a door: it stays, bends the world and is dark at its edge
+    if name == "peephole":  # the lens in a door: it bends what is outside
         r, cx, cy = w * 0.46, w * 0.5, h * 0.42
         far = np.hypot(xs - cx, ys - cy) / r
         push = 1 + 0.55 * np.clip(far, 0, 1.2) ** 2
@@ -450,7 +450,16 @@ def one(args):
             a = do_time(a, folder, i, name, fps)
         elif name == "keyhole":
             a = do_scene(a, name, film.ease(t / max(0.1, long * 0.85)), t, i)
-        elif name in ("wash", "grade", "underwater", "glow", "pane", "peephole", "cctv", "found"):
+        elif name in (
+            "wash",
+            "grade",
+            "underwater",
+            "glow",
+            "pane",
+            "peephole",
+            "cctv",
+            "found",
+        ):
             a = do_scene(a, name, v, t, i)
         else:
             a = do_glass(a, name, v, t, i)

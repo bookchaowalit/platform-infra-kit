@@ -412,6 +412,8 @@ def read_door(v, kind, where):
     door = one_of(v.get("door", "ajar" if under == "none" else "shut"), f"{where}.door", DOORS)  # fmt: skip
     if under != "none" and door != "shut":
         fail(f"{where}.under: only under a door that is shut: door: shut")
+    if kind != "ruin":
+        return {}
     keys = ps.number(v.get("keys", 0), f"{where}.keys", 0, 3)
     if keys != int(keys):
         fail(f"{where}.keys: a whole number, 0 to 3")
@@ -428,7 +430,7 @@ def read_place(v, where):
     return {
         **({"weather": sort} if sort != "none" else {}),
         **({"of": of} if kind == "map" else {}),
-        **(read_door(v, kind, where) if kind == "ruin" or any(k in v for k in DOOR) else {}),  # fmt: skip
+        **read_door(v, kind, where),
         "kind": kind,
         "time": one_of(v.get("time", "night"), f"{where}.time", TIMES),
         "color": ps.colour(v.get("color", "#f2b632"), f"{where}.color"),
