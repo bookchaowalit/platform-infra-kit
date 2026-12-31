@@ -1418,11 +1418,14 @@ def read_shot(v, where, src, place):
     if at and where_at["kind"] == "map":
         fail(f"{where}.at: on a map the character stands where map: {{stand: ..}} says")
     there = [k for k, x in (("me", not mine), ("friend", friend), ("third", third)) if x]  # fmt: skip
-    turns = morph.read(v.get("morph"), f"{where}.morph", acting, there, ps.number, lambda r, w: ps.table(r, w, KEYS["morph"]), fail)  # fmt: skip
+    played = film.lasts(filmed, seconds) if filmed else seconds
+    turns = morph.read(v.get("morph"), f"{where}.morph", played, there, ps.number, lambda r, w: ps.table(r, w, KEYS["morph"]), fail, (filmed or {}).get("time"))  # fmt: skip
     if turns and ride:
         fail(f"{where}.morph: not in a shot with ride")
     way = rides.moved(ride, acting) if ride else moves.travelled(acts, acting)
     far, reach = abs(at) + way / 2, REACH[where_at["kind"]]
+    if filmed and far > 7 and any(x.get("frame") == "s_curve" for x in filmed["views"]):
+        fail(f"{where}.film: the bends are behind the middle of the place, and it goes {far:.0f} m from there: a shorter shot, or at: nearer to 0")  # fmt: skip
     if far > reach:
         fail(
             f"{where}: it goes {far:.0f} m from the middle and the {where_at['kind']} ends at {reach}: make the shot shorter, or at nearer to 0"
@@ -1559,34 +1562,39 @@ def change_clothes(given, name, where, *usual):
 def looks_after(s, data, out, usual, alone, written, where, kept):
     """[{character, friend, third: look}] after each change of morph:, only of those who changed.
     kept: who changed for good, in this shot or before it."""
-    raw, rows, now = {}, [], {}
+    raw, rows, now, base, grey = {}, [], {}, {}, {}
     for i, x in enumerate(s["morph"]):
         w = f"{where} {i + 1}" if len(s["morph"]) > 1 else where
         k = LOOK_OF[x["who"]]
         own = alone if k == "character" else k
         if k not in raw:
-            raw[k] = dict((kept[own][0] if own in kept else data.get(own)) or {})
+            written_, _l, base[k], grey[k] = kept.get(own, (data.get(own), None, usual[own], False))  # fmt: skip
+            raw[k] = dict(written_ or {})
             part = written if k == "character" else written.get(k)
             dress = part.get("outfit") if isinstance(part, dict) else None
             if dress is not None:
                 raw[k] = morph.turned(raw[k], {"outfit": dress} if isinstance(dress, str) else {"outfit": None, **dress}, CLOTHES, fail, w)  # fmt: skip
             now[k] = s["looks"].get(k, out[k])
-        into, base = x["into"], usual[own]
+        into = x["into"]
         if (
             isinstance(into, str) and into in LOOK_OF
         ):  # that person, as the story knows them
             one = LOOK_OF[into]
-            raw[k], look = kept.get(one, (data.get(one) or {}, out[one]))
+            raw[k], look, base[k], grey[k] = kept.get(one, (data.get(one) or {}, out[one], usual[one], False))  # fmt: skip
         else:
             raw[k] = morph.turned(raw[k], into, CLOTHES, fail, w)
-            worn = {a: b for a, b in morph.aged(raw[k], into).items() if a not in ("pitch", "tag")}  # fmt: skip
-            look = read_look(worn, f"{w}.into", *base)
+            grey[k] = morph.is_grey(grey[k], into)
+            worn = morph.aged(raw[k]) if grey[k] else raw[k]
+            worn = {a: b for a, b in worn.items() if a not in ("pitch", "tag")}  # fmt: skip
+            look = read_look(worn, f"{w}.into", *base[k])
         if look == now[k]:
             fail(f"{w}.into: that is what they look like already")
+        if x["by"] == "sweep" and {**look, "body": 0} == {**now[k], "body": 0}:
+            fail(f"{w}.by: sweep: the light goes over new clothes, hair or skin; here only the body changes: by: melt")  # fmt: skip
         now[k] = look
         rows.append(dict(now))
         if x["stays"]:
-            kept[own] = (dict(raw[k]), look)
+            kept[own] = (dict(raw[k]), look, base[k], grey[k])
     return rows
 
 
@@ -1703,11 +1711,17 @@ def read_story(text, src):
         "sounds": read_switch(data.get("sounds", "auto")),
         "shots": {n: read_shot(s, f"shots.{n}", src, place) for n, s in shots.items()},
     }
-    kept = {}  # {character, friend or third: (what is written, the look)} after a morph that stays
+    kept = {}  # {character, friend or third: (what is written, the look, what is usual, is it grey)} after a morph that stays  # fmt: skip
 
     def given(own):
         """What is written about somebody, as they are by now."""
-        return morph.aged(kept[own][0], {}) if own in kept else data.get(own)
+        if own not in kept:
+            return data.get(own)
+        raw, _look, _usual, grey = kept[own]
+        return morph.aged(raw) if grey else raw
+
+    def usual_of(own):
+        return kept[own][2] if own in kept else usual_looks[own]
 
     for n, s in out["shots"].items():
         for one in s.get("split") or [s]:
@@ -1719,19 +1733,19 @@ def read_story(text, src):
                     if (shape := poses.OF_MOVE.get(a["move"])) and "hand" not in a:
                         a["hand"] = shape
         alone = LOOK_OF[s["who"]]  # who is seen in the place of character
-        s["looks"] = {k: change_clothes(given(own), name, f"shots.{n}: {own}", *usual_looks[own])
+        s["looks"] = {k: change_clothes(given(own), name, f"shots.{n}: {own}", *usual_of(own))
                       for k, name in s.pop("outfits").items() if name is not None
                       for own in [alone if k == "character" else k]}  # fmt: skip
         if alone != "character":
             s["looks"].setdefault("character", out[alone])
             if alone in kept and "outfit" not in shots[n]:
                 s["looks"]["character"] = kept[alone][1]
-        for own, (_raw, look) in kept.items():
+        for own, (_raw, look, *_) in kept.items():
             if own != "character" or alone == "character":
                 s["looks"].setdefault(own, look)
         # each half as they are before a later shot changes them
         for half in s.get("split") or []:
-            half["given"] = {k: (given(k), kept[k][1] if k in kept else out[k]) for k in LOOK_OF.values()}  # fmt: skip
+            half["given"] = {k: (given(k), kept[k][1] if k in kept else out[k], usual_of(k)) for k in LOOK_OF.values()}  # fmt: skip
         if s["morph"]:
             s["turns"] = looks_after(s, data, out, usual_looks, alone, shots[n], f"shots.{n}.morph", kept)  # fmt: skip
         ride = s["ride"]
@@ -1753,8 +1767,8 @@ def read_story(text, src):
         for i, half in enumerate(s.get("split") or []):
             who, w = half["who"], f"shots.{n}.split {i + 1}"
             k, name = LOOK_OF[who], half.pop("outfits")["character"]
-            written, look = half.pop("given")[k]
-            half["looks"] = {"character": look if name is None else change_clothes(written, name, w, *usual_looks[k])}  # fmt: skip
+            written, look, usual = half.pop("given")[k]
+            half["looks"] = {"character": look if name is None else change_clothes(written, name, w, *usual)}  # fmt: skip
             tag = names[who] if half["tag"] is None else read_tag(half["tag"], f"{w}.tag", who)  # fmt: skip
             half["tags"] = {"me": tag} if tag and on else {}
             half["headline"] = s["headline"]
@@ -2262,8 +2276,9 @@ def changing(spec, name, folder, title, blend=None, **more):
     s, folder = spec["shots"][name], pathlib.Path(folder)
     job = order(spec, name, folder, **more)
     steps, looks = job["morph"]["steps"], [{}, *job["morph"]["looks"]]
-    rows = morph.plan(steps, s.get("film"), s["seconds"], spec["fps"], frames_of(s, spec["fps"]))  # fmt: skip
-    pictures = morph.wanted(rows, more.get("only"), s.get("film"))
+    frames = frames_of(s, spec["fps"])  # Blender goes by whole pictures too
+    rows = morph.plan(steps, s.get("film"), frames / spec["fps"], spec["fps"], frames)
+    pictures = morph.wanted(rows, more.get("only"))
     grows, now = {}, {}
     for x, after in zip(steps, looks[1:]):
         k = LOOK_OF[x["who"]]
@@ -2297,18 +2312,19 @@ def make_shot(spec, name, out):
     folder = out / "shots"
     folder.mkdir(exist_ok=True)
     w, h = spec["size"]
+    looks = [f"{name}.look{i + 2}" for i in range(morph.MOST)]
+    for x in looks:  # of an earlier picture of it
+        (folder / f"{x}.blend").unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         seen = drawn(spec, name, tmp, f"shots/{name}", folder / f"{name}.blend")
         ps.ffmpeg("-framerate", spec["fps"], "-i", f"{tmp}/%04d.png", "-vf", f"scale={w}:{h}:flags=lanczos,setsar=1,format=yuv420p",
                   "-c:v", "libx264", "-crf", 14, "-movflags", "+faststart", folder / f"{name}.mp4")  # fmt: skip
     hand = spec["shots"][name].get("drawn")
-    made = {f"{name}.look{i + 1}" for i in range(1, 1 + len(spec["shots"][name].get("turns") or []))}  # fmt: skip
     files = [f"{name}.left", f"{name}.right"] if spec["shots"][name].get("split") else [name]  # fmt: skip
-    more = [f"{name}.look{i + 2}" for i in range(morph.MOST)]
-    files += [x for x in more if x in made]
+    files += [x for x in looks if (folder / f"{x}.blend").is_file()]
     if hand and hand["found"] and not hand["over"]:
         files = []
-    for end in {name, f"{name}.left", f"{name}.right", *more} - set(files):
+    for end in {name, f"{name}.left", f"{name}.right", *looks} - set(files):
         (folder / f"{end}.blend").unlink(missing_ok=True)  # of an earlier picture of it
     return [f"shots/{name}.mp4", *(f"shots/{x}.blend" for x in files)], {"seen": seen}
 

@@ -17,30 +17,32 @@ import prod_stickman_film as film
 BY = ("melt", "sweep")
 MOST = 5  # changes in one shot
 SHAPE = {"skin", "scarf", "body"}
-NEXT_TO = ("trail", "exposure", "step")  # these pictures are made from the ones before
+NEXT_TO = ("trail", "exposure", "step")  # a picture made from the ones before
 
 
-def read(v, where, seconds, there, number, table, fail):
-    """[{who, into, at, seconds, by}], one after another. there: who can change."""
+def read(v, where, seconds, there, number, table, fail, time=None):
+    """[{who, into, at, seconds, by}], one after another. seconds: of the scene, as much as is played; there: who can
+    change; time: of film:."""
     if v is None:
         return []
     rows = v if isinstance(v, list) else [v]
     if not 1 <= len(rows) <= MOST:
         fail(f"{where}: 1 to {MOST} changes in one shot")
+    if time in NEXT_TO:
+        fail(f"{where}: not with time: {time}, which lays moments over each other")
     out, free = [], seconds / (len(rows) + 1)
     for i, r in enumerate(rows):
         w = f"{where} {i + 1}" if len(rows) > 1 else where
-        if isinstance(r, str) or (isinstance(r, dict) and "into" not in r):
-            fail(f"{w}: into: what it turns into") if isinstance(r, dict) else None
-            r = {"into": r}
-        r = table(r, w)
+        r = table({"into": r} if isinstance(r, str) else r, w)
+        if r.get("into") is None:
+            fail(f"{w}: into: what it turns into")
         who = r.get("who", "me")
         if who not in there:
             fail(f"{w}.who: {', '.join(there)}, not {who!r}")
         by = r.get("by", BY[0])
         if by not in BY:
             fail(f"{w}.by: {', '.join(BY)}, not {by!r}")
-        long = number(r.get("seconds", round(min(0.9, free * 0.8), 2)), f"{w}.seconds", 0.1, 10)  # fmt: skip
+        long = number(r.get("seconds", max(0.1, round(min(0.9, free * 0.8), 2))), f"{w}.seconds", 0.1, 10)  # fmt: skip
         at = number(r.get("at", round(max(0.0, free * (i + 1) - long / 2), 2)), f"{w}.at", 0, 180)  # fmt: skip
         if at + long > seconds + 1e-6:
             fail(f"{w}: it ends after the shot ({seconds:g} s)")
@@ -64,11 +66,16 @@ def turned(given, into, clothes, fail, where):
     return {**out, **into}
 
 
-def aged(given, into):
-    """Who grows old gets grey hair, whatever colour it had."""
+def is_grey(before, into):
+    """Did somebody grow old, without a word about the hair?"""
+    if not isinstance(into, dict) or not {"hair", "body"} & set(into):
+        return before
+    return "hair" not in into and into["body"] == "elder"
+
+
+def aged(given):
+    """Who grew old has grey hair, whatever colour it had."""
     hair = given.get("hair")
-    if given.get("body") != "elder" or not isinstance(into, dict) or "hair" in into:
-        return given
     return {**given, "hair": hair["kind"]} if isinstance(hair, dict) and "kind" in hair else given  # fmt: skip
 
 
@@ -91,7 +98,7 @@ def plan(steps, plays, seconds, fps, frames):
     return [seen(steps, t) for t in at or [i / fps for i in range(frames)]]
 
 
-def wanted(rows, only, plays):
+def wanted(rows, only):
     """{look: the pictures to make with it}, numbered from 1."""
     some = sorted(only) if only else range(1, len(rows) + 1)
     out = {}
@@ -99,8 +106,6 @@ def wanted(rows, only, plays):
         look, k = rows[n - 1]
         for x in (look, look + 1) if k > 0 else (look,):
             out.setdefault(x, []).append(n)
-    if plays and plays.get("time") in NEXT_TO:
-        out = {x: list(some) for x in out}
     return out
 
 

@@ -323,6 +323,7 @@ def test_changes():
 
 def test_s_curve():
     refused({"do": "wave", "film": "S-curve Composition"}, "place: {kind: curve}")
+    refused({"seconds": 12, "do": "walk", "at": 12, "film": "S-curve Composition", "place": {"kind": "curve"}}, "nearer to 0")  # fmt: skip
     s = story({"do": "walk", "film": "S-curve Composition", "place": {"kind": "curve", "weather": "rain"}})  # fmt: skip
     f = s["shots"]["s01"]["film"]
     for walks in (False, True):  # the road is behind them, whatever they do
@@ -384,6 +385,20 @@ def test_morph():
         (["suit", "chef"] * 3, "5 changes"),
     ):  # fmt: skip
         refused({**base, "morph": bad}, "morph", *words, **who)
+    refused({**base, "morph": [None]}, "morph", **who)
+    refused({**base, "morph": "suit", "film": "Motion Trail"}, "time: trail", **who)
+    refused({**base, "morph": {"into": {"body": "adult"}, "by": "sweep"}}, "by: melt", **who)  # fmt: skip
+    assert len(story({**base, "seconds": 0.5, "morph": ["suit", "chef", "sport", "pajamas"]})["shots"]["s01"]["morph"]) == 4  # fmt: skip
+    # the time of the scene: slow motion plays less of it than the shot is long
+    x = story({"do": "stand", "seconds": 5, "film": {"time": "slow"}, "morph": "suit"})["shots"]["s01"]["morph"][0]  # fmt: skip
+    assert x["at"] + x["seconds"] < 2
+    # who became another one stays that one, and a dyed elder stays dyed
+    s = story({**base, "morph": ["friend", {"into": {"body": "teen"}}]})
+    a, b = (y["character"] for y in s["shots"]["s01"]["turns"])
+    assert {**b, "body": 0} == {**a, "body": 0} and b["body"] == "teen"
+    dyed = {"character": {"body": "elder", "hair": {"kind": "long", "color": "#aa3300"}}}  # fmt: skip
+    s = story({**base, "morph": {"into": {"shoes": "sneakers"}}}, **dyed)
+    assert s["shots"]["s01"]["turns"][0]["character"]["clothes"]["hair"] == s["character"]["clothes"]["hair"]  # fmt: skip
     refused({**base, "morph": "suit", "ride": "car", "place": {"kind": "road"}}, "ride", **who)  # fmt: skip
 
 
@@ -391,16 +406,14 @@ def test_which_picture_shows_which_look():
     steps = [{"at": 1.0, "seconds": 1.0, "by": "melt"}, {"at": 2.0, "seconds": 0.5, "by": "sweep"}]  # fmt: skip
     rows = morph.plan(steps, None, 3, 10, 30)
     assert rows[0] == (0, 0.0) and rows[-1] == (2, 0.0) and 0 < rows[15][1] < 1
-    made = morph.wanted(rows, None, None)
+    made = morph.wanted(rows, None)
     assert set(made) == {0, 1, 2}
     for n, (look, k) in enumerate(rows, 1):  # all that a picture is made of is there
         assert n in made[look] and (not k or n in made[look + 1])
     assert sum(map(len, made.values())) < 50
-    assert morph.wanted(rows, [3], None) == {0: [3]}
+    assert morph.wanted(rows, [3]) == {0: [3]}
     back = morph.plan(steps, {"time": "reverse"}, 3, 10, 30)
     assert back[0] == (2, 0.0) and back[-1] == (0, 0.0)
-    trail = morph.wanted(rows, None, {"time": "trail"})
-    assert all(x == list(range(1, 31)) for x in trail.values())
 
 
 def test_two_pictures_become_one():

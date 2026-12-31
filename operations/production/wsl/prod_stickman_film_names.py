@@ -339,7 +339,7 @@ Dissolve | ละลาย | เวลาผ่านไป | @ transition: grai
 Cross Dissolve; crossfade; cross fade | ภาพซ้อนละลาย | นุ่ม คิดถึง | @ transition: fade
 Iris; iris in; iris out | วงกลมเปิดปิด | การ์ตูนเก่า ชี้จุดสุดท้าย | @ transition: iris
 Match Move Transition; match move | กล้องเคลื่อนต่อกัน | ผ่านจากที่หนึ่งไปอีกที่ | = ช็อตแรกจบด้วย move ใด ช็อตต่อไปเริ่มด้วย move เดียวกัน แล้วใช้ transition: whip
-Morph; morph cut | เปลี่ยนรูป | กลายร่าง โตขึ้น | @ morph: {into: {body: elder}, by: sweep}
+Morph; morph cut | เปลี่ยนรูป | กลายร่าง โตขึ้น | @ morph: {into: {body: elder, outfit: pajamas}, by: sweep}
 Masking Transition; masking; mask transition | เปิดผ่านรูปทรง | น่ารัก มีธีม | @ transition: heart
 Object Wipe | ของผ่านหน้ากล้อง | ซ่อนรอยตัด | @ transition: object
 Flash Frame | เฟรมขาววาบ | ถ่ายรูป ความจำแวบ | @ transition: flash

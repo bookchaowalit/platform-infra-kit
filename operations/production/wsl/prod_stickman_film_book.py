@@ -203,7 +203,7 @@ def written(row, shots):
         return how[1:].strip()
     if how[0] in ">=-":
         return ""
-    place = " · place: {kind: curve}" if "s_curve" in how else ""
+    place = "\nplace: {kind: curve}" if "s_curve" in how else ""
     return f'film: "{row["name"]}"{place}'
 
 
@@ -300,7 +300,7 @@ input,select{font:inherit;padding:9px 10px;border:1px solid #aab2bf;border-radiu
 .g{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}
 article{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;overflow:hidden}article img{display:block;width:100%;aspect-ratio:9/16;object-fit:cover;border-radius:8px;margin-bottom:10px;background:#e8ebf0}
 h3{margin:0;font-size:17px;line-height:1.4}h4{margin:0;font-weight:500;font-size:14px;color:var(--soft)}article i{display:block;font-size:13px;color:var(--soft)}article p{margin:6px 0;font-size:15px}
-code{display:block;background:#eef3fb;color:#173f7d;border-radius:6px;padding:6px 8px;font:13px/1.5 ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
+code{display:block;background:#eef3fb;color:#173f7d;border-radius:6px;padding:6px 8px;white-space:pre-wrap;font:13px/1.5 ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
 .n{border-top:1px solid var(--line);padding-top:6px;font-size:14px!important;color:var(--soft)}.n b{color:var(--ink)}li{margin:4px 0}[hidden]{display:none!important}
 :focus-visible{outline:3px solid var(--mark);outline-offset:2px}
 @media(max-width:520px){.g{grid-template-columns:1fr 1fr;gap:10px}article{padding:8px}h3{font-size:15px}article p{font-size:14px}}
