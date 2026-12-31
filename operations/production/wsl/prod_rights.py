@@ -48,6 +48,13 @@ TTS = (
         "CC-BY-NC-4.0 (non-commercial): not confirmed by its maker, check before paid work"
     ),
 )
+GEMINI = (
+    "Gemini 3.8 Flash TTS (Thai voice, Google)",
+    (
+        "Google's Gemini API terms; on the free quota Google may read and use the words: "
+        "not for a client's or a private text"
+    ),
+)
 YUNET = ("YuNet (faces)", "MIT")
 SIDON = ("Sidon (speech made clean)", "MIT")
 FLUX = ("FLUX with your LoRA on fal.ai (paid)", "the FLUX model's terms on fal.ai")
@@ -142,11 +149,21 @@ def shape_engines(folder):
     return out
 
 
+def read_by(folder):
+    """Which voice read a job's scripts, as prod tts noted it; jobs from before that note are F5."""
+    try:
+        return json.loads((folder / "_voice.json").read_text(encoding="utf-8"))["engine"]  # fmt: skip
+    except (OSError, ValueError, KeyError, TypeError):
+        return "f5"
+
+
 def parts_for(tool, s, folder=None):
     """The models a tool ran, by the job's settings (cloud or here, which engine) and, for
     3D shapes, by what the job's files say."""
     parts = list(MODELS.get(tool, []))
     cloud = setting(s, tool, "CLOUD") == "1"
+    if TTS in parts and tool != "voice" and folder and read_by(folder) == "gemini":
+        parts = [GEMINI if x is TTS else x for x in parts]
     if tool == "model3d":
         engines = shape_engines(folder) if folder else set()
         if "hunyuan" in engines or setting(s, tool, "ENGINE") == "hunyuan":

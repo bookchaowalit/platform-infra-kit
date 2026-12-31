@@ -241,9 +241,11 @@
 #                                          (name the file after the video: talk.srt ->
 #                                          talk.mp4); checks the file first; job
 #                                          <project>/burn gives talk_subs.mp4
-#   prod tts <project> <script.txt>... [VOICE=name] [SPEED=0.85] [KEY=VALUE...]
+#   prod tts <project> <script.txt>... [VOICE=name] [MOOD='warm'] [KEY=VALUE...]
 #                                          Thai voice-over from UTF-8 text: job
-#                                          <project>/tts gives script.wav, .mp3 and .srt
+#                                          <project>/tts gives script.wav, .mp3 and .srt.
+#                                          Read by Gemini on Google's free quota (not for
+#                                          a client's text); ENGINE=f5 reads on WSL
 #   prod gen <project> 'prompt' [KEY=VALUE...] [--first|--night|--at HH:MM]
 #                                          new pictures from a text prompt (Stable
 #                                          Diffusion XL on the GPU; Thai is put into
@@ -1110,7 +1112,7 @@ HOOK
     ssh "$HOST" "mkdir -p ~/art/inbox/$project && ~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh $name TOOL=video PROJECT=$project$args --detach" ;;
   tts)
     project="${1:-}"
-    [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "usage: prod tts <project> <script.txt>... [VOICE=name] [SPEED=0.85] [KEY=VALUE...]" >&2; exit 2; }
+    [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "usage: prod tts <project> <script.txt>... [VOICE=name] [MOOD='warm'] [KEY=VALUE...]" >&2; exit 2; }
     shift
     files=() args="" names=""
     at=""

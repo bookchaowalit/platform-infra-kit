@@ -90,6 +90,9 @@ def talk(src, out):
     log = [f"lipsync: {MODELS[model]}", f"voice: {os.environ.get('VOICE', 'default')}"]
     with tempfile.TemporaryDirectory() as tmp:
         said = voices(jobs, tmp)
+        note = said / "_voice.json"  # which model read it, for prod rights
+        if note.is_file():
+            shutil.copy(note, out / note.name)
         with Cloud() as cloud:
             for script, face in jobs:
                 wav = said / f"{script.stem}.wav"

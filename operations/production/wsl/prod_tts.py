@@ -1,16 +1,18 @@
-"""Thai voice-over from text (F5-TTS with the F5-TTS-THAI model), run on the WSL GPU.
+"""Thai voice-over from text: by Google's Gemini on its free quota, or by F5-TTS-THAI on the WSL GPU.
 
   prod-ai tts <input> <out>   each <name>.txt in <input> becomes <name>.wav,
                               <name>.mp3 and <name>.srt (one cue per read chunk)
 
 Settings come from the environment (prod tts passes KEY=VALUE):
-  VOICE=<name>     a voice made with prod voice (~/art/voices/<name>); default:
-                   the voice named "default", else the model's sample voice
-  SPEED=0.85       0.5-1.5; 1.0 reads faster but drops and blurs more words
-  STEPS=32         16-64 steps per chunk (more: slower, a little cleaner)
-  CFG=2.0          how closely it follows the text (1.0-4.0)
-  SEED=<number>    same seed + same text = same reading (default: random, printed)
-  MAXCHARS=100     longest piece read at once (the model reads long text badly)
+  ENGINE=gemini    the main voice: prod_gemini_voice.py has its voices and its other settings (MOOD, GEMINI_DAY);
+                   f5: here, in a copied voice; also taken when VOICE is a voice made with prod voice
+  VOICE=<name>     gemini: Sulafat, Achird, Leda, ...; f5: a voice made with prod voice
+                   (~/art/voices/<name>), default: the voice named "default", else the model's sample voice
+  SPEED            0.5-1.5; gemini 1.0, f5 0.85 (its 1.0 drops and blurs more words)
+  STEPS=32         f5: 16-64 steps per chunk (more: slower, a little cleaner)
+  CFG=2.0          f5: how closely it follows the text (1.0-4.0)
+  SEED=<number>    f5: same seed + same text = same reading (default: random, printed)
+  MAXCHARS=100     longest subtitle, and for f5 the longest piece read at once
   LUFS=-14         loudness of the result (off: leave it as generated)
   TXTFILES=a.txt/b.txt   only these scripts (prod tts sets it)
 
@@ -28,6 +30,8 @@ import sys
 import tempfile
 import time
 import urllib.request
+
+import prod_gemini_voice as gemini
 
 MODELS = pathlib.Path.home() / ".cache/prod/models"
 VOICES = pathlib.Path.home() / "art/voices"
@@ -261,6 +265,61 @@ def loudnorm(src, dest, lufs):
     return level
 
 
+def finish(raw, base, cues, lufs, tempo=1.0):
+    """raw as <base>.wav (48 kHz, at lufs), .mp3 and .srt; what was done to its level."""
+    quiet = ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y"]
+    with tempfile.TemporaryDirectory() as tmp:
+        if tempo != 1:
+            slow = pathlib.Path(tmp, "tempo.wav")
+            subprocess.run([*quiet, "-i", str(raw), "-af", f"atempo={tempo}", str(slow)], check=True)  # fmt: skip
+            raw = slow
+        if lufs == "off":
+            subprocess.run([*quiet, "-i", str(raw), "-ar", "48000", str(base.with_suffix(".wav"))], check=True)  # fmt: skip
+            level = ""
+        else:
+            was = loudnorm(raw, base.with_suffix(".wav"), lufs)
+            level = f", {was:.0f} -> {lufs:.0f} LUFS"
+    subprocess.run([*quiet, "-i", str(base.with_suffix(".wav")), "-b:a", "192k", str(base.with_suffix(".mp3"))], check=True)  # fmt: skip
+    with open(base.with_suffix(".srt"), "w", encoding="utf-8") as srt:
+        srt.writelines(
+            f"{i}\n{stamp(a)} --> {stamp(b)}\n{line}\n\n"
+            for i, (a, b, line) in enumerate(cues, 1)
+        )
+    return level
+
+
+def engine():
+    """gemini or f5: what ENGINE says, else f5 for a voice made with prod voice, else gemini."""
+    asked = os.environ.get("ENGINE", "").strip().lower()
+    if asked not in ("", "gemini", "f5"):
+        sys.exit(f"ENGINE must be gemini or f5: {asked}")
+    name = os.environ.get("VOICE", "")
+    copied = bool(name) and (VOICES / name / "voice.wav").is_file()
+    if asked == "gemini" and copied and not gemini.known(name):
+        sys.exit(f"{name} is a voice made with prod voice: ENGINE=f5 speaks in it, Gemini cannot")  # fmt: skip
+    if not asked and not copied and name and not gemini.known(name):
+        have = sorted(p.name for p in VOICES.glob("*") if (p / "voice.wav").is_file())
+        sys.exit(f"no voice {name}. Made with prod voice: {', '.join(have) or 'none yet'}. Gemini: {', '.join(gemini.VOICES)}")  # fmt: skip
+    return asked or ("f5" if copied and not gemini.known(name) else "gemini")
+
+
+def by_gemini(texts, out, maxchars, lufs):
+    speed = env_float("SPEED", 1.0, 0.5, 1.5)
+
+    def save(stem, wav, cues, how):
+        base = pathlib.Path(out, stem)
+        with tempfile.TemporaryDirectory() as tmp:
+            raw = pathlib.Path(tmp, "raw.wav")
+            raw.write_bytes(wav)
+            level = finish(raw, base, cues, lufs, speed)
+        print(f"{stem}.txt: {how}, {cues[-1][1]:.1f}s of speech{level} -> {stem}.wav .mp3 .srt", flush=True)  # fmt: skip
+
+    try:
+        gemini.tts(texts, out, speed, maxchars, save)
+    except gemini.Stop as e:
+        sys.exit(f"prod tts: {e}")
+
+
 # ---------------------------------------------------------------- main
 
 
@@ -297,6 +356,12 @@ def tts(src, out):
             sys.exit(f"{f.name}: save it as UTF-8 text")
         if not texts[f].strip():
             sys.exit(f"{f.name}: empty")
+    if engine() == "gemini":
+        by_gemini(texts, out, maxchars, lufs)
+        return
+    texts = {
+        f: gemini.head(t)[1] for f, t in texts.items()
+    }  # voice: and mood: are not read aloud
 
     files = models()
     vname, vwav, vtext = voice()
@@ -386,48 +451,7 @@ def tts(src, out):
         with tempfile.TemporaryDirectory() as tmp:
             raw = pathlib.Path(tmp, "raw.wav")
             sf.write(raw, wave, SR)
-            if lufs == "off":
-                subprocess.run(
-                    [
-                        "ffmpeg",
-                        "-hide_banner",
-                        "-nostdin",
-                        "-loglevel",
-                        "error",
-                        "-y",
-                        "-i",
-                        str(raw),
-                        "-ar",
-                        "48000",
-                        str(base.with_suffix(".wav")),
-                    ],
-                    check=True,
-                )
-                level = ""
-            else:
-                was = loudnorm(raw, base.with_suffix(".wav"), lufs)
-                level = f", {was:.0f} -> {lufs:.0f} LUFS"
-        subprocess.run(
-            [
-                "ffmpeg",
-                "-hide_banner",
-                "-nostdin",
-                "-loglevel",
-                "error",
-                "-y",
-                "-i",
-                str(base.with_suffix(".wav")),
-                "-b:a",
-                "192k",
-                str(base.with_suffix(".mp3")),
-            ],
-            check=True,
-        )
-        with open(base.with_suffix(".srt"), "w", encoding="utf-8") as srt:
-            srt.writelines(
-                f"{i}\n{stamp(a)} --> {stamp(b)}\n{line}\n\n"
-                for i, (a, b, line) in enumerate(cues, 1)
-            )
+            level = finish(raw, base, cues, lufs)
         print(
             f"{f.name}: {len(cues)} pieces, {len(wave) / SR:.1f}s of speech in {time.time() - t0:.0f}s{level} "
             f"-> {f.stem}.wav .mp3 .srt",

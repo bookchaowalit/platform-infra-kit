@@ -1,5 +1,5 @@
 """prod-ai voiceover: a Thai voice-over read from a script and laid over each video
-(prod tts on the GPU, then ffmpeg).
+(prod tts, then ffmpeg).
 
   prod-ai voiceover <input> <out>
 
@@ -15,7 +15,7 @@ Settings (prod ai voiceover <project> KEY=VALUE):
                  over: the voice over the video's own sound, lowered to ORIGINAL
   ORIGINAL=-18   dB of the video's own sound under the voice (MIX=over)
   TAIL=0.5       seconds after the voice when the video has to be made longer
-  VOICE, SPEED, STEPS, CFG, SEED, LUFS   as prod tts
+  ENGINE, VOICE, MOOD, SPEED, STEPS, CFG, SEED, LUFS   as prod tts
 
 Output per video: <name>_vo.mp4 (H.264, AAC), <name>_vo.srt (what is said,
 timed to the video: prod ai captions uses it instead of Whisper), <name>_vo.wav
@@ -190,6 +190,9 @@ def voiceover(src, out):
     ]
     with tempfile.TemporaryDirectory() as tmp:
         said = read_all(jobs, pathlib.Path(tmp))
+        note = said / "_voice.json"  # which model read it, for prod rights
+        if note.is_file():
+            shutil.copy(note, out / note.name)
         for n, (video, script) in enumerate(jobs, 1):
             wav = said / f"vo{n:03d}.wav"
             if not wav.is_file():

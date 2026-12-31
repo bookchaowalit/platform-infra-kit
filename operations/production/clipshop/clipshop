@@ -103,7 +103,7 @@ sys.exit(0 if small else 1)' ~/art/inbox/$p/shot*"; then
     local takes=() take
     for take in 2.0:32 3.0:48 2.5:48 2.0:48 3.5:32; do
       [ ${#takes[@]} -lt "${TAKES:-3}" ] || break
-      "$PROD" tts "$p" "$tmp/$name.txt" SPEED="${SPEED:-0.9}" CFG="${take%:*}" STEPS="${take#*:}" ${vname:+VOICE=$vname} >/dev/null
+      "$PROD" tts "$p" "$tmp/$name.txt" SPEED="${SPEED:-0.9}" ENGINE=f5 CFG="${take%:*}" STEPS="${take#*:}" ${vname:+VOICE=$vname} >/dev/null
       wait_project "$p"
       takes+=("$(latest_out "$p" tts)/$name.wav")
     done
