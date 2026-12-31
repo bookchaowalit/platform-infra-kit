@@ -391,7 +391,7 @@ def plan(scenes, pal, logo_light=None):
             prev = "accent"
             continue
         free = [k for k in likes[kind] if k != prev]
-        if kind == "logo" and logo_light is not None and prev == free[0]:
+        if kind == "logo" and logo_light is not None and prev == likes[kind][0]:
             free = free[1:]
         pick = free[0]
         if own.get(kind) == pick and len(free) > 1 and kind in ("title", "words"):
@@ -1506,7 +1506,7 @@ def still_grey(f, W, H):
         got = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{at:.2f}", "-i", str(f), "-frames:v", "1",
                               "-f", "image2pipe", "-c:v", "png", "-"], check=False, capture_output=True)  # fmt: skip
         if not got.stdout:
-            return [[0, 0], [0, 0]]
+            return [[0] * 10 for _ in range(10)]
         img = Image.open(io.BytesIO(got.stdout))
     else:
         try:

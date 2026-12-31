@@ -117,6 +117,15 @@ class ColourTest(unittest.TestCase):
             ink = m.ink_on(stops, pal["dark"], pal["light"])
             self.assertGreaterEqual(m.worst(ink, stops), m.READABLE, accent)
 
+    def test_a_logo_never_stands_on_the_field_it_cannot_be_seen_on(self):
+        for accent in self.ACCENTS:
+            for light in (True, False):
+                hidden = "light" if light else "dark"
+                for before in ("title", "words", "number", "price", "lower", "cta"):
+                    scenes = [{"kind": before, "parts": ["390"]}, {"kind": "logo", "parts": []}]
+                    got = m.plan(scenes, m.palette(accent), logo_light=light)[-1][0]
+                    self.assertNotEqual(got, hidden, (accent, light, before))
+
     def test_the_field_changes_with_every_scene(self):
         kinds = ["title", "title", "words", "number", "number", "price", "lower", "cta", "logo"]  # fmt: skip
         scenes = [{"kind": k, "parts": ["390", "590"]} for k in kinds]
