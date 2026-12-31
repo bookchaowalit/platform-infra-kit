@@ -480,7 +480,7 @@ class Maker:
         foot = float((ys[-1] + 1) / first.shape[0]) if len(ys) else 1.0
         a, b = self.out / "sprites.png", self.out / "sprites.json"
         sheet.save(a, optimize=True)
-        b.write_text(json.dumps({"frames": frames, "meta": {"app": TOOL, "image": f"{self.c['slug']}_sprites_sheet.png", "format": "RGBA8888", "size": {"w": sheet.width, "h": sheet.height}, "scale": "1", "frameTags": tags, "pivot": {"x": 0.5, "y": round(foot, 4)}, "faces": "right"}}, ensure_ascii=False, indent=1), "utf-8")  # fmt: skip
+        b.write_text(json.dumps({"frames": frames, "meta": {"app": TOOL, "image": a.name, "format": "RGBA8888", "size": {"w": sheet.width, "h": sheet.height}, "scale": "1", "frameTags": tags, "pivot": {"x": 0.5, "y": round(foot, 4)}, "faces": "right"}}, ensure_ascii=False, indent=1), "utf-8")  # fmt: skip
         return [("sheet", a), ("atlas", b)]
 
     def parts2d(self):
@@ -564,13 +564,23 @@ def build(store, ref, kinds=None, variant="", project="", work=None, finish=None
         job = {**{k: recipe[k] for k in ("look", "style", "drawn", "finish")}, "slug": c["slug"], "pictures": looks.pictures(c, want), **looks.wants(ask), "clips": looks.clips(c, [k for k in looks.ANIMS if k in rules.needed(c, project or None, work)] or ["anim_idle"]), "faces": looks.shapes()}  # fmt: skip
         told = drawn(job, out) if job["pictures"] or job["model"] or job["parts"] else {"pictures": []}  # fmt: skip
         maker = Maker(store, c, recipe, out, told)
-        source = {"tool": TOOL, "version": looks.VERSION, "ai": False, "made_by": "program", "licence": "own work", "commercial": True, "style": recipe["style"], "drawn": recipe["drawn"] or "3d", "finish": recipe["finish"]}  # fmt: skip
+        still = not any((told.get("model") or {}).get("blend_shapes", {"": 1}).values())
+        if still and "blend_shapes" in kinds:
+            kinds.remove("blend_shapes")
+            skipped.append(("blend_shapes", "nothing in its face moves"))
+        source = {"tool": TOOL, "version": looks.VERSION, "ai": False, "made_by": "program", "licence": "own work", "commercial": True, "style": recipe["style"], "drawn": recipe["drawn"] or "3d", "finish": recipe["finish"], **({"restyled": finish} if finish else {})}  # fmt: skip
         if any(p["name"] == "view_front" for p in told["pictures"]):
             source["height_cm"] = maker.height_cm()
         for k in kinds:
             for label, file in maker.make(k):
-                label = "_".join(x for x in (finish, label) if x)
-                a = store.add(ref, k, file, variant=variant, project=project, label=label, source=source, note=note, kinds=rules.endings(), if_new=True)  # fmt: skip
+                label = "-".join(x for x in (finish, label) if x)
+                if (
+                    k == "sprites" and file.suffix == ".json"
+                ):  # the sheet by the name that it has now
+                    plan = json.loads(file.read_text("utf-8"))
+                    plan["meta"]["image"] = made[-1]["name"]
+                    file.write_text(json.dumps(plan, ensure_ascii=False, indent=1), "utf-8")  # fmt: skip
+                a = store.add(ref, k, file, variant=variant, project=project, label=label, source=source, note=note, kinds=rules.endings(), if_new=True, made_from=c["version"])  # fmt: skip
                 made.append(a)
         if keep:
             shutil.copytree(out, keep, dirs_exist_ok=True)

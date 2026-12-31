@@ -1276,14 +1276,16 @@ HOOK
           ~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh character-$who/character TOOL=character PROJECT=character-$who$(q "CHARACTER=$who" "$@") --detach" ;;
       draft:*)
         who="$1"; brief="$2"; shift 2; slug_ok "$who"
-        printf '%s\n' "$brief" | ssh "$HOST" "mkdir -p ~/art/inbox/character-$who && cat > ~/art/inbox/character-$who/brief.txt"
-        ssh "$HOST" "~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh character-$who/character TOOL=character PROJECT=character-$who$(q "SLUG=$who" "$@") --detach" ;;
+        # a file of its own: a second brief never changes one that is waiting for its turn
+        paper="brief-$(date +%Y%m%d-%H%M%S)-$$.txt"
+        printf '%s\n' "$brief" | ssh "$HOST" "mkdir -p ~/art/inbox/character-$who && cat > ~/art/inbox/character-$who/$paper"
+        ssh "$HOST" "~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh character-$who/character TOOL=character PROJECT=character-$who$(q "SLUG=$who" "BRIEF_FILE=$paper" "$@") --detach" ;;
       new:[1-9]*|edit:[2-9]*)
         first=(); [ "$sub" = new ] || { first=("$1"); shift; }
         [ -f "$1" ] || { echo "not a file: $1" >&2; exit 2; }
         file="$1"; shift
         ssh "$HOST" "~/.local/bin/prod-character $sub$(q ${first[@]+"${first[@]}"} - "$@")" < "$file" ;;
-      add:[3-9]*|add:1[0-9]*|unpack:1)
+      add:[3-9]*|add:1[0-9]*|unpack:[1-9]*)
         first=(); [ "$sub" = unpack ] || { first=("$1" "$2"); shift 2; }
         [ -f "$1" ] || { echo "not a file: $1" >&2; exit 2; }
         base="$(basename "$1" | tr -c 'A-Za-z0-9._\n-' '_')"
@@ -1294,17 +1296,26 @@ HOOK
         ssh "$HOST" "rm -r $(printf %q "$tmp")"
         exit "$code" ;;
       page:0)
-        ssh "$HOST" "~/.local/bin/prod-character page"
+        said="$(ssh "$HOST" "~/.local/bin/prod-character page --json")"
+        made="$(printf '%s\n' "$said" | sed -n 's/^ "file": "\(.*\)".*/\1/p')"
+        [ -n "$made" ] || { echo "no page came back" >&2; exit 1; }
         mkdir -p "$HOME/Production/characters"
-        rsync -a --delete "$HOST:art/characters/page/" "$HOME/Production/characters/page/"
+        rsync -a --delete "$HOST:${made%/*}/" "$HOME/Production/characters/page/"
         echo "$HOME/Production/characters/page/index.html"
         [ ! -t 1 ] || open "$HOME/Production/characters/page/index.html" ;;
       export:*|pack:*)
-        ssh "$HOST" "~/.local/bin/prod-character $sub$(q "$@")"
-        mkdir -p "$HOME/Production/characters"
-        rsync -a "$HOST:art/characters/export/" "$HOME/Production/characters/export/"
-        echo "$HOME/Production/characters/export/" ;;
-      *) ssh "$HOST" "~/.local/bin/prod-character $sub$(q "$@")" ;;
+        said="$(ssh "$HOST" "~/.local/bin/prod-character $sub$(q "$@")")"
+        printf '%s\n' "$said"
+        # where it is there: "folder": or "file": of the JSON, or the end of the line for people
+        made="$(printf '%s\n' "$said" | sed -n -e 's/^ "folder": "\(.*\)".*/\1/p' -e 's/^ "file": "\(.*\)".*/\1/p' -e 's/^[0-9][^\/]* in \(\/.*\)$/\1/p' | head -1)"
+        [ -n "$made" ] || { echo "nothing came back" >&2; exit 1; }
+        mkdir -p "$HOME/Production/characters/export"
+        [ "$sub" = pack ] || made="$made/"
+        here="$HOME/Production/characters/export/$(basename "$made")"
+        if [ "$sub" = pack ]; then rsync -a "$HOST:$(printf %q "$made")" "$here"
+        else rsync -a --delete "$HOST:$(printf %q "$made")" "$here/"; fi
+        echo "$here" >&2 ;;
+      *) ssh "$HOST" "~/.local/bin/prod-character$(q "$sub" "$@")" ;;
     esac ;;
   series)
     case "${1:-}:$#" in

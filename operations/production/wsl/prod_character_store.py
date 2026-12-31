@@ -3,7 +3,7 @@
 ~/art/characters/library.db    SQLite: every record with every version of it, files, reviews, events
                  files/ab/..   the files, each kept once under its sha256, never changed
                  records/      each record as YAML, to read or to bring back
-                 backup/       a copy of the database from the first change of each day, 14 of them
+                 backup/       a copy of the database from the first change of each day, 30 of them
                  terms/        your own dimensions, terms and fields
 
 A write names the version that it changes (if_version); an older one is refused, so nobody's work is lost.
@@ -35,7 +35,7 @@ STATUS = ("draft", "in-review", "approved", "retired")
 ASSET_STATUS = ("draft", "in-review", "approved", "rejected", "retired")
 VARIANTS = ("costume", "age", "style", "form", "season", "other")
 FILE_MOST = 2 * 1024**3
-KEEP_DAYS = 14
+KEEP_DAYS = 30
 TABLES = """
 create table if not exists meta(key text primary key, value text not null);
 create table if not exists character(id text primary key, slug text unique not null, name text not null,
@@ -310,8 +310,8 @@ class Store:
 
     def _index(self, cid, data):
         db = self.db
-        for t in ("tag", "link"):
-            db.execute(f"delete from {t} where character=?", (cid,))
+        db.execute("delete from tag where character=?", (cid,))
+        db.execute("delete from link where character=?", (cid,))
         db.execute("delete from relation where a=?", (cid,))
         db.execute("delete from words where character=?", (cid,))
         sets = [("", data["tags"])] + [(p["project"], p.get("tags", {})) for p in data.get("projects", [])]  # fmt: skip
@@ -343,6 +343,10 @@ class Store:
         part.replace(folder / f"{got['slug']}.yaml")
         return got
 
+    def _next(self):
+        n = self.one("select coalesce(max(cast(substr(id,4) as integer)),0) from character")[0]  # fmt: skip
+        return f"CH-{int(n) + 1:04d}"
+
     def create(self, data, slug_=None, note="created", twin=False):
         data = tidy(data)
         s = named(slug_ or slug(data.get("name_en") or data["name"]), "slug: give --slug, the name has no Latin letters") if (slug_ or slug(data.get("name_en") or data["name"])) else None  # fmt: skip
@@ -356,8 +360,7 @@ class Store:
                 raise Wrong(f"looks like {near[0]['slug']} ({near[0]['score']:.0%}: {near[0]['why']}): make a variant of it, or say --twin")  # fmt: skip
         with self.change():
             self._check_links(s, data)
-            n = 1 + int(self.one("select coalesce(max(cast(substr(id,4) as integer)),0) from character")[0])  # fmt: skip
-            cid, at, j = f"CH-{n:04d}", now(), json.dumps(data, ensure_ascii=False)
+            cid, at, j = self._next(), now(), json.dumps(data, ensure_ascii=False)
             self.db.execute("insert into character values(?,?,?,?,1,?,0,?,?)", (cid, s, data["name"], "draft", j, at, at))  # fmt: skip
             self.db.execute("insert into revision values(?,1,?,?,?,?,'draft')", (cid, at, who(), note, j))  # fmt: skip
             self._index(cid, data)
@@ -426,8 +429,11 @@ class Store:
                 sql.append("and c.id in (select character from words where instr(text, ?))")  # fmt: skip
                 a.append(w)
         for d, ids in words.tags(tags).items():
-            sql.append(f"and c.id in (select character from tag where dimension=? and term in ({','.join('?' * len(ids))}))")  # fmt: skip
-            a += [d, *ids]
+            marks = ",".join("?" * len(ids))
+            # in a project its own words count, and the others where it has none
+            there = "(project='' and not exists (select 1 from tag o where o.character=t.character and o.dimension=t.dimension and o.project=?) or project=?)" if project else "? is ?"  # fmt: skip
+            sql.append(f"and c.id in (select character from tag t where dimension=? and term in ({marks}) and {there})")  # fmt: skip
+            a += [d, *ids, project, project]
         for value, part in ((project, "select character from link where project=?"), (collection, "select character from collection where name=?"), (relation, "select a from relation join character x on x.id=b where x.slug=?")):  # fmt: skip
             if value:
                 sql.append(f"and c.id in ({part})")
@@ -561,8 +567,9 @@ class Store:
             os.replace(t.name, to)
         return sha, to.stat().st_size
 
-    def add(self, ref, kind, file, variant="", project="", label="", source=None, note="", kinds=None, shared=False, if_new=False):  # fmt: skip
+    def add(self, ref, kind, file, variant="", project="", label="", source=None, note="", kinds=None, shared=False, if_new=False, made_from=None):  # fmt: skip
         """A new file, or a new version of the one that is there. source: {tool, ai, model, licence, prompt, made_by}.
+        made_from: the version of the record that it shows, else the newest one.
         kinds: {kind: [endings]} that are allowed. if_new: the very same file again makes no version."""
         file = pathlib.Path(file)
         if kinds is not None:
@@ -580,6 +587,9 @@ class Store:
         with self.change():
             r = self.row(ref)
             data = json.loads(r["data"])
+            made_from = r["version"] if made_from is None else int(made_from)
+            if not 1 <= made_from <= r["version"]:
+                raise Wrong(f"{r['slug']}: no version {made_from}")
             if variant and variant not in data.get("variants", {}):
                 raise Wrong(f"{r['slug']}: no variant {variant!r}")
             if project and not self.one("select 1 from link where character=? and project=?", r["id"], project):  # fmt: skip
@@ -587,7 +597,8 @@ class Store:
             old = self.one("select * from asset where character=? and kind=? and variant=? and project=? and label=?", r["id"], kind, variant, project, label)  # fmt: skip
             if old and if_new:
                 last = self.one("select * from asset_version where asset=? and version=?", old["id"], old["version"])  # fmt: skip
-                if last["sha256"] == sha:
+                if last["sha256"] == sha:  # it fits the newer record too
+                    self.db.execute("update asset_version set made_from=max(made_from,?) where asset=? and version=?", (made_from, old["id"], old["version"]))  # fmt: skip
                     return self.asset(old["id"])
             v = old["version"] + 1 if old else 1
             if old:
@@ -595,9 +606,13 @@ class Store:
                 self.db.execute("update asset set version=?, status='draft', shared=max(shared,?) where id=?", (v, int(shared), aid))  # fmt: skip
             else:
                 aid = self.db.execute("insert into asset(character,kind,variant,project,label,shared,status,version,created) values(?,?,?,?,?,?,'draft',1,?)", (r["id"], kind, variant, project, label, int(shared), now())).lastrowid  # fmt: skip
-            mid = "_".join(x for x in (r["slug"], variant, project, kind, label) if x)
+            mid = "_".join(
+                x
+                for x in (r["slug"], variant, project and f"@{project}", kind, label)
+                if x
+            )
             name = f"{mid}_v{v:03d}{file.suffix.lower()}"
-            self.db.execute("insert into asset_version values(?,?,?,?,?,?,?,?,?,?,?,?)", (aid, v, sha, name, size, mimetypes.guess_type(name)[0] or "application/octet-stream", json.dumps(source, ensure_ascii=False), r["version"], now(), who(), note, mark))  # fmt: skip
+            self.db.execute("insert into asset_version values(?,?,?,?,?,?,?,?,?,?,?,?)", (aid, v, sha, name, size, mimetypes.guess_type(name)[0] or "application/octet-stream", json.dumps(source, ensure_ascii=False), made_from, now(), who(), note, mark))  # fmt: skip
             self.event("file kept", r["id"], asset=aid, kind=kind, version=v)
         return self.asset(aid)
 
@@ -677,6 +692,14 @@ class Store:
     def reviews(self, ref):
         return [dict(x) for x in self.all("select * from review where character=? order by id desc", self.row(ref)["id"])]  # fmt: skip
 
+    def last(self, ref, what, **detail):
+        """What was written down about the newest event of a kind, None when there is none."""
+        for x in self.all("select detail from event where character=? and what=? order by id desc", self.row(ref)["id"], what):  # fmt: skip
+            d = json.loads(x[0])
+            if all(d.get(k, "") == v for k, v in detail.items()):
+                return d
+        return None
+
     def events(self, ref=None, most=50):
         cid = self.row(ref)["id"] if ref else None
         got = self.all("select * from event where ? is null or character=? order by id desc limit ?", cid, cid, int(most))  # fmt: skip
@@ -732,44 +755,53 @@ def fingerprint(file):
 
 
 def pack(store, refs, out):
-    """A zip with whole records, every version of their files and a list of sha256: another library reads it."""
+    """A zip with whole characters: every version of the record and of the files, who said what about them, and a
+    list of sha256: another library reads it."""
     import zipfile
 
     out = pathlib.Path(out)
-    book = {"format": "prod-character-pack.v1", "made": now(), "characters": [], "places": []}  # fmt: skip
-    need, places = {}, set()
+    book = {"format": "prod-character-pack.v1", "made": now(), "characters": [], "places": [], "uses": [], "collections": {}}  # fmt: skip
+    need, places, ids = {}, set(), {}
     for ref in refs:
-        c = store.get(ref)
+        c = store.row(ref)
+        if c["id"] in ids:
+            continue
+        ids[c["id"]] = c["slug"]
         files = []
-        for r in store.all("select id, version from asset where character=? order by id", c["id"]):  # fmt: skip
-            row = []
-            for v in range(1, r["version"] + 1):
-                a = store.asset(r["id"], v)
-                need[a["sha256"]] = a["path"]
-                row.append({k: x for k, x in a.items() if k not in ("path", "asset", "character")})  # fmt: skip
-            files.append(row)
-        places |= {p["project"] for p in c.get("projects", [])} | ({c["universe"]} if c.get("universe") else set())  # fmt: skip
-        book["characters"].append({"record": c, "files": files})
-    for p in sorted(places):
-        row = dict(store.one("select * from place where id=?", p))
-        book["places"].append(row)
-        if row["universe"] and row["universe"] not in places:
-            book["places"].insert(0, dict(store.one("select * from place where id=?", row["universe"])))  # fmt: skip
-    book["places"].sort(key=lambda p: p["kind"] != "universe")
+        for a in store.all("select * from asset where character=? order by id", c["id"]):  # fmt: skip
+            old = [dict(v) for v in store.all("select * from asset_version where asset=? order by version", a["id"])]  # fmt: skip
+            need.update({v["sha256"]: store.path(v["sha256"]) for v in old})
+            files.append({**dict(a), "versions": old})
+            places.add(a["project"])
+        data = json.loads(c["data"])
+        places |= {p["project"] for p in data.get("projects", [])} | {data.get("universe") or ""}  # fmt: skip
+        book["characters"].append({
+            "slug": c["slug"], "status": c["status"], "archived": c["archived"], "created": c["created"], "updated": c["updated"], "files": files,
+            "revisions": [dict(r) for r in store.all("select * from revision where character=? order by version", c["id"])],
+            "reviews": [dict(r) for r in store.all("select * from review where character=? order by id", c["id"])],
+        })  # fmt: skip
+    for use in store.all("select u.*, a.character owner from asset_use u join asset a on a.id=u.asset order by 1, 2"):  # fmt: skip
+        if use["owner"] in ids and use["character"] in ids:
+            book["uses"].append({"asset": use["asset"], "slug": ids[use["character"]]})
+    for name, there in store.collections().items():
+        if mine := [x for x in there if x in ids.values()]:
+            book["collections"][name] = mine
+    rows_ = {r["id"]: dict(r) for r in store.all("select * from place")}
+    places |= {rows_[p]["universe"] for p in places if p in rows_}
+    book["places"] = sorted((rows_[p] for p in places if p in rows_), key=lambda p: (p["kind"] != "universe", p["id"]))  # fmt: skip
     part = out.with_suffix(".part")
     with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("pack.json", json.dumps(book, ensure_ascii=False, indent=1))
         for sha, p in need.items():
             z.write(p, f"files/{sha}")
     part.replace(out)
-    return {"file": str(out), "characters": len(refs), "files": len(need)}
+    return {"file": str(out), "characters": len(ids), "files": len(need)}
 
 
 def unpack(store, file):
-    """The characters of a pack; one whose slug is taken is left alone and named."""
+    """The characters of a pack, all of them or none; one whose slug is taken is left alone and named."""
     import zipfile
 
-    done, left = [], []
     try:
         z = zipfile.ZipFile(file)
     except (OSError, zipfile.BadZipFile) as e:
@@ -779,38 +811,100 @@ def unpack(store, file):
             book = json.loads(z.read("pack.json"))
         except (KeyError, ValueError):
             raise Wrong(f"{file}: no pack.json in it") from None
-        if book.get("format") != "prod-character-pack.v1":
+        if not isinstance(book, dict) or book.get("format") != "prod-character-pack.v1":
             raise Wrong(f"{file}: not a pack of this kind")
-        kept = {}
-        for sha in {v["sha256"] for c in book["characters"] for f in c["files"] for v in f}:  # fmt: skip
-            if not re.fullmatch(r"[0-9a-f]{64}", sha):
-                raise Wrong(f"{file}: {sha!r} is not a sha256")
-            p = pathlib.Path(tmp, sha)
-            with z.open(f"files/{sha}") as src, p.open("wb") as to:
-                shutil.copyfileobj(src, to)
-            if hashlib.sha256(p.read_bytes()).hexdigest() != sha:
-                raise Wrong(f"{file}: files/{sha[:12]}.. is damaged")
-            kept[sha] = p
-        for p in book["places"]:
-            if not store.one("select 1 from place where id=?", p["id"]):
-                store.place(p["kind"], p["id"], p["name"], p["universe"], p["work"], p["about"])  # fmt: skip
-        waiting = {}
-        for c in book["characters"]:
-            r = c["record"]
-            if store.one("select 1 from character where slug=?", r["slug"]):
-                left.append(r["slug"])
-                continue
-            relations = r.pop("relations", [])
-            store.create(r, r["slug"], f"from a pack of {book['made']}", twin=True)
-            waiting[r["slug"]] = relations
-            for f in c["files"]:
-                for v in f:
-                    named_ = pathlib.Path(tmp, pathlib.Path(v["name"]).name)
-                    shutil.copy(kept[v["sha256"]], named_)
-                    store.add(r["slug"], v["kind"], named_, v["variant"], v["project"], v["label"], v["source"], v["note"], shared=v["shared"])  # fmt: skip
-            done.append(r["slug"])
-        for s, relations in waiting.items():
-            there = [x for x in relations if store.one("select 1 from character where slug=?", x["to"])]  # fmt: skip
-            if there:
-                store.edit(s, {"relations": there}, note="relations of the pack")
-    return {"added": done, "there_already": left}
+        try:
+            taken = [c["slug"] for c in book["characters"] if store.one("select 1 from character where slug=?", c["slug"])]  # fmt: skip
+            new = [c for c in book["characters"] if c["slug"] not in taken]
+            for c in new:
+                _sound(c)
+            for sha in {v["sha256"] for c in new for f in c["files"] for v in f["versions"]}:  # fmt: skip
+                p = pathlib.Path(tmp, sha)
+                with z.open(f"files/{sha}") as src, p.open("wb") as to:
+                    shutil.copyfileobj(src, to)
+                if store.keep(p)[0] != sha:
+                    raise Wrong(f"{file}: files/{sha[:12]}.. is damaged")
+            with store.change():
+                _take_in(store, book, new)
+        except (KeyError, TypeError, IndexError, AttributeError, ValueError, sqlite3.Error, zipfile.BadZipFile) as e:  # fmt: skip
+            if isinstance(e, Wrong):
+                raise
+            raise Wrong(f"{file}: a part of it is missing or damaged: {e!r}") from None
+    for c in new:
+        store._mirror(store.row(c["slug"])["id"])
+    return {"added": [c["slug"] for c in new], "there_already": taken}
+
+
+def _sound(c):
+    """A character of a pack is what this library would have written itself."""
+    named(c["slug"], "slug")
+    n = len(c["revisions"])
+    if not n or [r["version"] for r in c["revisions"]] != list(range(1, n + 1)):
+        raise Wrong(f"{c['slug']}: versions are missing")
+    if not all(isinstance(json.loads(r["data"]), dict) for r in c["revisions"]):
+        raise Wrong(f"{c['slug']}: a version is no record")
+    if c["status"] not in STATUS or any(r["status"] not in STATUS for r in c["revisions"]):  # fmt: skip
+        raise Wrong(f"{c['slug']}: status {c['status']!r}")
+    for f in c["files"]:
+        if not re.fullmatch(r"[a-z0-9_]{1,40}", f["kind"]) or f["status"] not in ASSET_STATUS:  # fmt: skip
+            raise Wrong(f"{c['slug']}: a file of kind {f['kind']!r}, {f['status']!r}")
+        for k in ("variant", "project", "label"):
+            if f[k]:
+                named(f[k], k)
+        if not f["versions"] or [v["version"] for v in f["versions"]] != list(range(1, len(f["versions"]) + 1)):  # fmt: skip
+            raise Wrong(f"{c['slug']}: versions of a file are missing")
+        for v in f["versions"]:
+            if not re.fullmatch(r"[0-9a-f]{64}", v["sha256"]):
+                raise Wrong(f"{v['sha256']!r} is not a sha256")
+            if not re.fullmatch(r"[\w@-][\w@.-]{0,250}", v["name"]) or not 1 <= v["made_from"] <= n or not isinstance(json.loads(v["source"]), dict):  # fmt: skip
+                raise Wrong(f"{c['slug']}: file {v['name']!r}")
+
+
+def _take_in(store, book, new):
+    """Writes characters of a pack with their whole history. Inside of one change()."""
+    db = store.db
+    for p in book["places"]:
+        named(p["id"], p["kind"])
+        old = store.one("select kind from place where id=?", p["id"])
+        if old and old[0] != p["kind"]:
+            raise Wrong(f"{p['id']} is a {old[0]} here, a {p['kind']} in the pack")
+        if not old:
+            db.execute("insert into place values(?,?,?,?,?,?,?,?)", [p[k] for k in ("id", "kind", "name", "universe", "work", "about", "task", "created")])  # fmt: skip
+    ids, assets = {}, {}
+    for c in new:
+        ids[c["slug"]] = cid = store._next()
+        last = c["revisions"][-1]
+        db.execute("insert into character values(?,?,?,?,?,?,?,?,?)", (cid, c["slug"], json.loads(last["data"])["name"], c["status"], last["version"], last["data"], int(c["archived"]), c["created"], c["updated"]))  # fmt: skip
+        for r in c["revisions"]:
+            db.execute("insert into revision values(?,?,?,?,?,?,?)", (cid, *(r[k] for k in ("version", "at", "by", "note", "data", "status"))))  # fmt: skip
+        for f in c["files"]:
+            aid = db.execute("insert into asset(character,kind,variant,project,label,shared,status,version,created) values(?,?,?,?,?,?,?,?,?)", (cid, f["kind"], f["variant"], f["project"], f["label"], int(f["shared"]), f["status"], len(f["versions"]), f["created"])).lastrowid  # fmt: skip
+            assets[f["id"]] = aid
+            for v in f["versions"]:
+                db.execute("insert into asset_version values(?,?,?,?,?,?,?,?,?,?,?,?)", (aid, v["version"], v["sha256"], v["name"], store.path(v["sha256"]).stat().st_size, *(v[k] for k in ("mime", "source", "made_from", "at", "by", "note", "print"))))  # fmt: skip
+        for r in c["reviews"]:
+            db.execute("insert into review(character,asset,stage,verdict,by,at,note,version) values(?,?,?,?,?,?,?,?)", (cid, assets.get(r["asset"]), *(r[k] for k in ("stage", "verdict", "by", "at", "note", "version"))))  # fmt: skip
+    for c in new:  # now that everybody is there
+        cid, last = ids[c["slug"]], c["revisions"][-1]
+        data = json.loads(last["data"])
+        if tidy(data) != data:
+            raise Wrong(f"{c['slug']}: the record is not in its tidy form")
+        there = [x for x in data.get("relations", []) if store.one("select 1 from character where slug=?", x["to"])]  # fmt: skip
+        if there != data.get(
+            "relations", []
+        ):  # somebody whom this library does not have
+            data = tidy({**data, "relations": there})
+            v, at, j = last["version"] + 1, now(), json.dumps(data, ensure_ascii=False)
+            db.execute("update character set version=?, data=?, updated=? where id=?", (v, j, at, cid))  # fmt: skip
+            db.execute("insert into revision values(?,?,?,?,?,?,?)", (cid, v, at, who(), "without those who are not in this library", j, c["status"]))  # fmt: skip
+        store._check_links(c["slug"], data)
+        store._index(cid, data)
+        store.event("from a pack", cid, made=book["made"])
+    for u in book["uses"]:
+        if u["asset"] in assets and u["slug"] in ids:
+            db.execute("insert or ignore into asset_use values(?,?)", (assets[u["asset"]], ids[u["slug"]]))  # fmt: skip
+    for name, there in book["collections"].items():
+        named(name, "collection")
+        for s in there:
+            if s in ids:
+                db.execute("insert or ignore into collection values(?,?)", (name, ids[s]))  # fmt: skip

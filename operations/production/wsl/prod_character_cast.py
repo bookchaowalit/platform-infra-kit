@@ -34,7 +34,13 @@ def look(v, where):
     row = (c["slug"], c["version"], v.get("variant") or "")
     if row not in USED:
         USED.append(row)
-    return {**copy.deepcopy(base), **{k: x for k, x in v.items() if k not in OWN}}
+    out = {**copy.deepcopy(base), **{k: x for k, x in v.items() if k not in OWN}}
+    if (
+        v.get("skin") and base.get("being") and "being" not in v
+    ):  # the skin of a being is its colour
+        b = out["being"]
+        out["being"] = {**(b if isinstance(b, dict) else {"kind": b}), "color": v["skin"]}  # fmt: skip
+    return out
 
 
 def bring(data):

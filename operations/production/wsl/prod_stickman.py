@@ -3071,7 +3071,7 @@ def tell(data, series, text, src, out, project, looking, draft, colors=False, in
     seen = {k: x for p in job.parts.values() for k, x in (p.get("seen") or {}).items()}
     check(spec, data, series, src, out, project, seen, read)
     if not into:
-        roster.remember(pathlib.Path(src).resolve().name, out.resolve().name)
+        roster.remember(project or pathlib.Path(src).resolve().name, out.resolve().name)
     if series and not into:  # the same episode in another language is no new one
         library.remember(series, data, spec, project, out.resolve().name, starts(spec)[1])  # fmt: skip
 

@@ -19,7 +19,7 @@ SAID = {
     "is empty": "ยังไม่ได้กรอก", "no file": "ยังไม่มี", "of an older look": "ต้องวาดใหม่ตามหน้าตาล่าสุด: ",
     "nobody has looked at it": "รอคนตรวจ", "the look has changed since the review": "หน้าตาเปลี่ยนหลังตรวจ ต้องตรวจใหม่",
     "not checked: prod character check": "ยังไม่ได้ตรวจไฟล์", "changed since the check": "ข้อมูลเปลี่ยนหลังตรวจ ต้องตรวจใหม่",
-    "not exported": "ยังไม่ได้ส่งออก", "status is draft": "ยังเป็นร่าง", "rights.commercial is ask": "ยังไม่ได้ตัดสินเรื่องใช้ขาย",
+    "not exported": "ยังไม่ได้ส่งออก", "changed since the export": "ไฟล์เปลี่ยนหลังส่งออก ต้องส่งออกใหม่", "status is draft": "ยังเป็นร่าง", "rights.commercial is ask": "ยังไม่ได้ตัดสินเรื่องใช้ขาย",
 }  # fmt: skip
 
 
@@ -89,9 +89,13 @@ def make(store, folder):
             "steps": [{"for": x["project"] or "", "work": book["works"].get(x["work"], {}).get("th", ""), "done": x["done"], "of": x["of"], "rows": [[s["th"], s["state"], [thai(o, kinds) for o in s["open"][:4]]] for s in x["steps"]]} for x in steps],
             "facts": [[words.fields()[k]["th"], ", ".join(c[k]) if isinstance(c[k], list) else c[k]] for k in ("motivation", "goals", "conflict", "strengths", "weaknesses", "silhouette", "clothing", "speech") if c.get(k)],
         })  # fmt: skip
-    for old in (folder / "f").glob("*"):  # what no character has any more
-        if f"f/{old.name}" not in used:
-            old.unlink()
+    mine = (
+        folder / "made.json"
+    )  # only what was made here goes when no character has it any more
+    before = json.loads(mine.read_text("utf-8")) if mine.is_file() else []
+    for old in {pathlib.PurePath(x).name for x in before} - {pathlib.PurePath(x).name for x in used}:  # fmt: skip
+        (folder / "f" / old).unlink(missing_ok=True)
+    mine.write_text(json.dumps(sorted(used)), "utf-8")
     said = {d: {"th": dims[d]["th"], "terms": {t: x["th"] for t, x in dims[d]["terms"].items()}} for d in dims}  # fmt: skip
     data = {"rows": rows, "dims": said, "shown": SHOWN, "collections": store.collections(), "viewer": VIEWER}  # fmt: skip
     text = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")

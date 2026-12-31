@@ -107,6 +107,34 @@ def _value(c, field):
     return v
 
 
+# the words that change what is drawn
+SEEN = ("species", "structure", "body", "scale", "age", "style", "method")
+
+
+def drawn(c):
+    """All of a record that its pictures are made of."""
+    tags = c.get("tags", {})
+    return {**{k: c.get(k) or {} for k in ("look", "palette", "anatomy")}, **{d: tags[d] for d in SEEN if tags.get(d)}}  # fmt: skip
+
+
+def shown_by(store, c, a):
+    """What a file shows: the record as it was when it was made, with the look of its variant and its project."""
+    old = json.loads(store.one("select data from revision where character=? and version=?", c["id"], a["made_from"])[0])  # fmt: skip
+    try:
+        if a["variant"]:
+            old = store.varied(old, a["variant"])
+        if a["project"]:
+            old = store.placed(old, a["project"])
+    except Wrong:  # it was not there yet
+        pass
+    return drawn(old)
+
+
+def seen(files):
+    """Files with their versions, to know later whether they are still the same."""
+    return sorted(f"{a['asset']}:{a['version']}" for a in files)
+
+
 def rights_gaps(c, assets):
     """Why this may not go out yet, [] when nothing is open."""
     r, bad = c.get("rights", {}), []
@@ -133,27 +161,21 @@ def rights_gaps(c, assets):
 def progress(store, ref, project=None, work=None):
     """Every step with what is done and what is open, the missing files, and one word for it all."""
     c = store.get(ref)
-    seen = store.get(ref, project=project) if project else c
+    now = store.get(ref, project=project) if project else c
     work, _extra = work_of(c, project, work_there(store, c, project, work))
-    need = needed(seen, project, work)
+    need = needed(now, project, work)
     # of another project does not count here
-    files = [a for a in store.assets(ref) if a["project"] in ("", project or "") and a["status"] != "rejected"]  # fmt: skip
+    whole = [a for a in store.assets(ref) if a["status"] != "rejected"]
+    files = [a for a in whole if a["project"] in ("", project or "")]
     have = {}
-    for a in files:
-        have.setdefault(a["kind"], []).append(a)
-    # a file of an older look does not count
-    looks = ("look", "palette", "anatomy")
-    old = {}
-    for a in files:
-        if a["source"].get("fixed"):  # brought in by hand and said to hold
-            continue
-        if a["character"] != c["slug"]:
-            continue
-        v = a["made_from"]
-        if v not in old:
-            was = json.loads(store.one("select data from revision where character=? and version=?", c["id"], v)[0])  # fmt: skip
-            old[v] = any(was.get(k) != c.get(k) for k in looks)
-        a["old_look"] = old[v]
+    for a in (
+        files
+    ):  # another costume or another art style is no file of the character as it is
+        mine = a["character"] == c["slug"]
+        if not mine or not (a["variant"] or a["source"].get("restyled")):
+            have.setdefault(a["kind"], []).append(a)
+        # a file of an older look does not count, unless it was brought in by hand and said to hold
+        a["old_look"] = mine and not a["source"].get("fixed") and shown_by(store, c, a) != drawn(now)  # fmt: skip
     good = {k: v for k, v in have.items() if any(not a.get("old_look") for a in v)}
     missing = [k for k in need if k not in have]
     stale = [k for k in need if k in have and k not in good]
@@ -162,7 +184,7 @@ def progress(store, ref, project=None, work=None):
     rights = rights_gaps(c, files)
     steps = []
     for s in book()["steps"]:
-        open_ = [f"{f}: is empty" for f in s.get("fields", []) if not _value(seen, f)]
+        open_ = [f"{f}: is empty" for f in s.get("fields", []) if not _value(now, f)]
         kinds = s.get("kinds", [])
         if s.get("group"):
             kinds = [k for k in book()["groups"][s["group"]] if k in need]
@@ -178,25 +200,29 @@ def progress(store, ref, project=None, work=None):
                 open_.append("nobody has looked at it")
             elif last["verdict"] != "approved":
                 open_.append(f"{last['verdict']}: {last['note']}")
-            elif _changed_since(store, c, last["version"], looks):
+            elif _changed_since(store, c, last["version"]):
                 open_.append("the look has changed since the review")
         if s.get("check") == "quality":
-            last = next((e for e in store.events(ref, 500) if e["what"] == "checked"), None)  # fmt: skip
+            last = store.last(ref, "checked")
             if not last:
                 open_.append("not checked: prod character check")
-            elif last["detail"].get("version") != c["version"]:
+            elif last.get("version") != c["version"] or last.get("seen") != seen(whole):
                 open_.append("changed since the check")
             else:
-                open_ += last["detail"].get("bad", [])
-        if s.get("check") == "exported" and not any(e["what"] == "exported" and e["detail"].get("project", "") == (project or "") for e in store.events(ref, 500)):  # fmt: skip
-            open_.append("not exported")
+                open_ += last.get("bad", [])
+        if s.get("check") == "exported":
+            last = store.last(ref, "exported", project=project or "")
+            if not last:
+                open_.append("not exported")
+            elif last.get("version") != c["version"] or last.get("seen") != seen(files):
+                open_.append("changed since the export")
         if s.get("check") == "registered":
             open_ += [*rights, *([] if c["status"] == "approved" else [f"status is {c['status']}"])]  # fmt: skip
         steps.append({"id": s["id"], "name": s["name"], "th": s["th"], "state": "open" if open_ else "done", "open": open_})  # fmt: skip
     count = [s for s in steps if s["state"] != "not needed"]
     done = [s for s in count if s["state"] == "done"]
     by = {s["id"]: s["state"] for s in steps}
-    if len(done) == len(count):
+    if len(done) == len(count) and not missing and not stale:
         word = "ready"
     elif not missing and not stale and by["design_review"] == "done":
         word = "needs review"
@@ -207,9 +233,9 @@ def progress(store, ref, project=None, work=None):
     return {"character": c["slug"], "version": c["version"], "project": project, "work": work, "readiness": word, "done": len(done), "of": len(count), "next": next((s for s in steps if s["state"] == "open"), None), "steps": steps, "needed": need, "missing": missing, "old_look": stale, "rights": rights}  # fmt: skip
 
 
-def _changed_since(store, c, version, keys):
+def _changed_since(store, c, version):
     r = store.one("select data from revision where character=? and version=?", c["id"], version)  # fmt: skip
-    return any(json.loads(r[0]).get(k) != c.get(k) for k in keys)
+    return drawn(json.loads(r[0])) != drawn(c)
 
 
 def how_made(c, work=None):
@@ -250,6 +276,9 @@ def lint():
         bad.extend(k for k in g if k not in kinds)
     for w in b["works"].values():
         when({"medium": [w["medium"]], "method": [w["method"]]})
+    # a kind that no step asks for would stay open for ever
+    asked = {k for s in b["steps"] for k in [*s.get("kinds", []), *b["groups"].get(s.get("group"), [])]}  # fmt: skip
+    bad.extend(f"{k}: of no step" for k in kinds - asked - {"other"})
     m = b["made"]
     when({"style": [*m["style"]["now"], *m["style"]["painted"]], "method": [*m["method"]["now"], *m["method"]["tools"], *m["method"]["brought"]]})  # fmt: skip
     for d, got in (("style", {*m["style"]["now"], *m["style"]["painted"]}), ("method", {*m["method"]["now"], *m["method"]["tools"], *m["method"]["brought"]})):  # fmt: skip

@@ -31,6 +31,7 @@ import os
 import pathlib
 import shutil
 import sys
+import tempfile
 
 import yaml
 
@@ -138,7 +139,18 @@ def export(store, ref, to, project=""):
     files = [a for a in store.assets(ref) if a["status"] != "rejected" and a["project"] in ("", project)]  # fmt: skip
     if not files:
         raise Wrong(f"{c['slug']}: no files yet: prod character make {c['slug']}")
-    to.mkdir(parents=True, exist_ok=True)
+    if to.exists() and not (to / "files.json").is_file() and any(to.iterdir()):
+        raise Wrong(f"{to}: there is something else in it: take another folder")
+    end = to
+    end.parent.mkdir(parents=True, exist_ok=True)
+    to = pathlib.Path(tempfile.mkdtemp(prefix=f".{end.name}.", dir=end.parent))
+    to.chmod(0o755)
+    names = {}
+    for (
+        a
+    ) in files:  # two of the same name (made by hand, or by an older program) stay two
+        if names.setdefault(a["name"], a["asset"]) != a["asset"]:
+            a["name"] = f"{a['asset']}_{a['name']}"
     rights = [f"# {c['name']} ({c['slug']} v{c['version']})", "", *(f"- {k}: {v}" for k, v in c.get("rights", {}).items()), "", "| file | from | licence | AI | commercial |", "|---|---|---|---|---|"]  # fmt: skip
     for a in files:
         shutil.copyfile(a["path"], to / a["name"])
@@ -149,8 +161,13 @@ def export(store, ref, to, project=""):
     (to / "RIGHTS.md").write_text("\n".join(rights) + "\n", "utf-8")
     (to / "character.yaml").write_text(yaml.safe_dump(c, allow_unicode=True, sort_keys=False), "utf-8")  # fmt: skip
     (to / "files.json").write_text(json.dumps([{k: v for k, v in a.items() if k != "path"} for a in files], ensure_ascii=False, indent=1), "utf-8")  # fmt: skip
-    store.note(ref, "exported", project=project, files=len(files), version=c["version"])
-    return {"folder": str(to), "files": len(files), "open_rights": gaps}
+    old = to.with_name(to.name + ".old")
+    if end.exists():
+        end.rename(old)
+    to.rename(end)
+    shutil.rmtree(old, ignore_errors=True)
+    store.note(ref, "exported", project=project, files=len(files), seen=rules.seen(files), version=c["version"])  # fmt: skip
+    return {"folder": str(end), "files": len(files), "open_rights": gaps}
 
 
 def dictionary():
@@ -168,6 +185,22 @@ def dictionary():
         out += ["", f"## `{d}` {s['th']}{': only one' if s['one'] else ''}", "", "| term | Thai | group | meaning |", "|---|---|---|---|"]  # fmt: skip
         out += [f"| `{t}` | {x['th']} | {x['group']} | {x['about']} |" for t, x in s["terms"].items()]  # fmt: skip
     return "\n".join(out)
+
+
+def known_work(work):
+    if work and work not in rules.book()["works"]:
+        raise Wrong(f"--work: {', '.join(rules.book()['works'])}")
+
+
+def by_ai(changes, new):
+    """What an AI may not write by itself: whose it is and whether it may be sold is a person's word."""
+    r = changes.get("rights")
+    if not cs.who().startswith("ai") or not r:
+        return
+    if not new:
+        raise Wrong("rights: a person writes these down: prod character edit <who> <changes.yaml>")  # fmt: skip
+    if isinstance(r, dict) and r.get("commercial", "ask") not in ("ask", "no", False):
+        raise Wrong("rights.commercial: a person says yes: leave it at ask")
 
 
 def seed(store):
@@ -218,11 +251,18 @@ def answer(store, argv):
             data = table(file)
             if t := o.get("template"):
                 data = cs._over(from_template(t), data)
+            by_ai(data, True)
+            for p in data.get("projects") or []:
+                known_work(p.get("work") if isinstance(p, dict) else None)
             c = store.create(data, o.get("slug"), o.get("note", "created"), o.get("twin", False))  # fmt: skip
             return c, f"made: {row(c)}"
         case "edit", [who, file]:
             o = only(opt, "if_version", "note")
-            c = store.edit(who, table(file), o.get("if_version"), o.get("note", ""))
+            data = table(file)
+            by_ai({"rights": data["rights"] or {"": ""}} if "rights" in data else {}, False)  # fmt: skip
+            for p in data.get("projects") or []:
+                known_work(p.get("work") if isinstance(p, dict) else None)
+            c = store.edit(who, data, o.get("if_version"), o.get("note", ""))
             return c, f"kept: {row(c)}"
         case "history", [who]:
             only(opt)
@@ -279,15 +319,16 @@ def answer(store, argv):
             r = store.review(who, stage, verdict, " ".join(note))
             return r, f"written down: {stage} {verdict} (version {r['version']})"
         case (("project" | "universe"), [pid]):
-            p = store.place(cmd, pid, **only(opt, "name", "work", "universe", "about", "task"))  # fmt: skip
-            if p["work"] and p["work"] not in rules.book()["works"]:
-                raise Wrong(f"--work: {', '.join(rules.book()['works'])}")
+            o = only(opt, "name", "work", "universe", "about", "task")
+            known_work(o.get("work"))
+            p = store.place(cmd, pid, **o)
             return p, f"kept: {cmd} {pid}"
         case "projects", []:
             only(opt)
             return lines([*store.places("universe"), *store.places("project")], lambda p: f"{p['kind']:<9} {p['id']}  {p['name']}  {p['work'] or ''}  {p['universe'] or ''}")  # fmt: skip
         case "join", [who, project]:
             o = only(opt, "work", "role")
+            known_work(o.get("work"))
             c = store.join(who, project, o.get("work"), {"role": o["role"].split(",")} if "role" in o else None)  # fmt: skip
             return c, f"{c['slug']} is in {project}"
         case "leave", [who, project]:
@@ -389,10 +430,11 @@ def _job(store, src, out, env):
     kinds = [k for k in env.get("KINDS", "").replace(" ", "").split(",") if k] or None
     if not ref:
         folder = src if src.is_dir() else src.parent
-        if not (folder / "brief.txt").is_file():
+        brief = folder / pathlib.PurePath(env.get("BRIEF_FILE") or "brief.txt").name
+        if not brief.is_file():
             raise Wrong("CHARACTER=<who>, or push a brief.txt for a new one")
         lang = {"th": "Thai", "en": "English"}.get(env.get("TEXT_LANG", "th"), "Thai")
-        data, odd = ai.draft((folder / "brief.txt").read_text("utf-8-sig"), ai.model(), lang)  # fmt: skip
+        data, odd = ai.draft(brief.read_text("utf-8-sig"), ai.model(), lang)  # fmt: skip
         _let_go()
         slug = env.get("SLUG", "").strip() or None
         c = store.create(data, slug, "drafted from a brief")

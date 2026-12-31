@@ -67,7 +67,7 @@ steps:
 - {id: exploration, name: Visual Exploration | ลองหลายหน้าตา, fields: [tags.shape, tags.structure], kinds: [silhouette]}
 - {id: concept, name: Concept Design | แบบแนวคิด, fields: [look, palette], kinds: [concept]}
 - {id: design_review, name: Design Review | ตรวจแบบ, review: concept}
-- {id: model_sheet, name: Model Sheet and Asset Preparation | แผ่นแบบและเตรียมของ, kinds: [model_sheet, turnaround, palette]}
+- {id: model_sheet, name: Model Sheet and Asset Preparation | แผ่นแบบและเตรียมของ, kinds: [model_sheet, turnaround, palette, style_guide]}
 - {id: build, name: Modeling or Illustration | ปั้นหรือวาด, group: build}
 - {id: texture, name: Texturing and Materials | พื้นผิวและวัสดุ, group: texture}
 - {id: rig, name: Rigging | ใส่โครงกระดูก, group: rig}

@@ -96,14 +96,14 @@ project may have a kind of work, a universe and a task), `collection`; `asset` (
 with `asset_version` (sha256, name, size, source, the record version it was made from, fingerprint) and `asset_use` for shared
 files; `review`; `event` (who did what, when). A change needs the version that was read, so two at once lose nothing.
 
-File names: `<slug>[_<variant>][_<project>]_<kind>[_<label>]_v001.<ending>`.
+File names: `<slug>[_<variant>][_@<project>]_<kind>[_<label>]_v001.<ending>`.
 
 ## API
 
 - **CLI**: every command takes `--json`; exit 0 done, 2 with a reason on stderr.
 - **MCP** (`prod-mcp`): `prod_characters` (search, one character with files and progress, check), `prod_character_terms`,
   `prod_character_save` (new, or a change with `if_version`), and `prod_run` with `tool: character`. There is no tool to
-  approve, archive or sell: those are a person's.
+  approve, archive or sell, and an AI cannot change the rights of a character: those are a person's.
 - **Python**: `Store().search("ใจร้อน", {"species": ["robot"]})`, `.get(who, variant=, project=)`, `.add(who, kind, file, source=)`;
   `prod_character_rules.progress(store, who, project)`; `prod_character_build.build(store, who, kinds)`.
 - **Games**: `sprites` is a PNG with a JSON atlas (frames, tags with fps and loop, pivot at the feet); `model3d` is a `.glb` with
@@ -122,6 +122,12 @@ All pictures come from Blender on our own GPU, no picture model is used, so ther
 they are. Drafts of records use the language model that is here already (Qwen3-4B-Instruct, Apache-2.0, offline). A draft says so in its
 rights and stays `ask` for commercial use until a person decides. Pictures of other tools come in with `add`, which asks for tool,
 model and licence; `export` lists what is still open.
+
+A file counts for a step only when it shows the character as it is now: a new colour, species or style, or a look of its
+own in the project, makes the older pictures `of an older look`; a costume or `STYLE=` never stands for the character
+itself. A file that is replaced has to be checked and exported again. `pack` carries every version of the record and the
+files, the reviews, shared parts and collections; `unpack` takes all of it in or nothing. The log of events stays behind,
+so a character that came in is checked and exported anew.
 
 ## Making it larger without code
 

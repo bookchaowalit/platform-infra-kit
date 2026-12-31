@@ -1061,7 +1061,15 @@ def tool_character(name, a):
         argv = ["list", *words, *(f"--tag={t}" for t in tags), *([f"--project={text('project')}"] if text("project") else [])]
     r = subprocess.run([CHARACTER_BIN, *argv, "--json"], input=given or "", capture_output=True, text=True, timeout=300,
                        env={**os.environ, "CHARACTER_BY": "ai-mcp"})
-    return (r.stdout or r.stderr).strip()[:200000], r.returncode != 0
+    said = (r.stdout or r.stderr).strip()
+    if r.returncode == 0 and argv[0] == "list":  # who there is; everything about one of them: who=
+        keep = ("id", "slug", "name", "about", "status", "version", "tags", "universe", "updated")
+        rows = [{k: c[k] for k in keep if k in c} | {"projects": [p["project"] for p in c.get("projects", [])],
+                                                     "variants": list(c.get("variants", {}))} for c in json.loads(said)]
+        said = json.dumps(rows, ensure_ascii=False, indent=1)
+    if len(said) > 200000:  # half an answer is none
+        raise Refused("the answer is too long: ask for less (words, tags, project, or who)")
+    return said, r.returncode != 0
 
 
 def call_tool(name, a):

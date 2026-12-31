@@ -131,7 +131,10 @@ class Built(unittest.TestCase):
         plan = json.loads(pathlib.Path(a["atlas"]["path"]).read_text("utf-8"))
         with Image.open(a["sheet"]["path"]) as im:
             self.assertEqual((im.width, im.height), (plan["meta"]["size"]["w"], plan["meta"]["size"]["h"]))  # fmt: skip
-        self.assertEqual(plan["meta"]["image"], a["sheet"]["name"].replace("_v001", ""))
+        self.assertEqual(plan["meta"]["image"], a["sheet"]["name"])
+        clay = {x["label"]: x for x in build.build(s, "gaew-kla", ["sprites"], finish="clay", drawn=drawn)["made"]}  # fmt: skip
+        plan2 = json.loads(pathlib.Path(clay["clay-atlas"]["path"]).read_text("utf-8"))  # fmt: skip
+        self.assertEqual(plan2["meta"]["image"], clay["clay-sheet"]["name"])
         self.assertEqual([t["name"] for t in plan["meta"]["frameTags"]], ["idle", "walk", "run", "jump", "action"])  # fmt: skip
         self.assertEqual(plan["meta"]["frameTags"][-1]["to"], len(plan["frames"]) - 1)
 
@@ -147,6 +150,27 @@ class Built(unittest.TestCase):
         self.assertEqual((again["asset"], again["version"]), (first["asset"], 2))
         self.assertNotIn("concept", rules.progress(s, "somjeed")["old_look"])
         self.assertTrue(pathlib.Path(s.asset(first["asset"], 1)["path"]).is_file())
+
+    def test_what_changes_while_it_is_drawn_makes_the_picture_old(self):
+        s = fresh()
+
+        def slow(job, out):
+            s.edit("somjeed", {"palette": {"fur": "#2255aa"}})
+            return drawn(job, out)
+
+        build.build(s, "somjeed", ["concept"], drawn=slow)
+        self.assertIn("concept", rules.progress(s, "somjeed")["old_look"])
+
+    def test_a_face_that_does_not_move_has_no_blend_shapes(self):
+        s = fresh()
+
+        def stiff(job, out):
+            told = drawn(job, out)
+            told["model"]["blend_shapes"] = {"happy": 0.0}
+            return told
+
+        got = build.build(s, "somjeed", ["blend_shapes"], drawn=stiff)
+        self.assertEqual((got["made"], got["skipped"]), ([], [("blend_shapes", "nothing in its face moves")]))  # fmt: skip
 
     def test_wrong_words_are_said(self):
         s = fresh()
@@ -202,6 +226,17 @@ class InStories(unittest.TestCase):
     def test_a_story_without_them_is_left_as_it_is(self):
         data = {"character": {"skin": "#ffffff"}, "shots": {"a": {"seconds": 1}}}
         self.assertEqual((cast.bring(data), cast.USED), (data, []))
+
+    def test_the_skin_of_a_being_can_be_another_one(self):
+        os.environ["CHARACTER_ROOT"] = str(fresh().root)
+        try:
+            plain = cast.look({"from": "somjeed"}, "character")
+            white = cast.look({"from": "somjeed", "skin": "#ffffff"}, "character")
+        finally:
+            os.environ["CHARACTER_ROOT"] = os.path.join(TMP.name, "lib")
+        read = [story.read_look(x, "character", "#ffdcb8", "none", "none") for x in (plain, white)]  # fmt: skip
+        self.assertEqual(read[1]["being"]["color"], [255, 255, 255])
+        self.assertNotEqual(read[0]["being"]["color"], [255, 255, 255])
 
 
 ANSWER = {
@@ -292,6 +327,16 @@ class Helper(unittest.TestCase):
         step = next(x for x in rules.progress(s, "mek-din")["steps"] if x["id"] == "validate")  # fmt: skip
         self.assertEqual((step["state"], len(step["open"])), ("open", 2))
 
+    def test_an_imported_side_is_held_against_the_drawn_one(self):
+        s = fresh()
+        p = pathlib.Path(TMP.name, "flat.png")
+        im = Image.new("RGB", (400, 500), "white")
+        ImageDraw.Draw(im).ellipse((10, 200, 390, 300), fill="#79c2d0")
+        im.save(p)
+        build.build(s, "mek-din", ["turnaround"], drawn=drawn)
+        s.add("mek-din", "turnaround", p, label="side", source={"tool": "gen"})
+        self.assertIn("proportions differ", " ".join(ai.check(s, "mek-din")["bad"]))
+
     def test_broken_files_are_named(self):
         s = fresh()
         d = pathlib.Path(tempfile.mkdtemp(dir=TMP.name))
@@ -325,13 +370,19 @@ class Helper(unittest.TestCase):
         self.assertEqual((t.rows, {r["do"] for r in plan}), ({}, {"make", "nothing"}))
         ai.tasks(s, "khao-pan", work="comics", goal="22", send=True, service=t)
         n = len(t.rows)
-        self.assertIn("goal:22", t.rows["khao-pan.concept"]["tags"])
+        self.assertIn("goal:22", t.rows["khao-pan.+comics.concept"]["tags"])
         build.build(s, "khao-pan", work="comics", drawn=drawn)
         ai.tasks(s, "khao-pan", work="comics", send=True, service=t)
-        self.assertEqual((len(t.rows), t.rows["khao-pan.concept"]["status"], t.rows["khao-pan.design_review"]["status"]), (n, "done", "todo"))  # fmt: skip
+        self.assertEqual((len(t.rows), t.rows["khao-pan.+comics.concept"]["status"], t.rows["khao-pan.+comics.design_review"]["status"]), (n, "done", "todo"))  # fmt: skip
         s.edit("khao-pan", {"palette": {"main": "#123456"}})
         ai.tasks(s, "khao-pan", work="comics", send=True, service=t)
-        self.assertEqual(t.rows["khao-pan.concept"]["status"], "todo")
+        self.assertEqual(t.rows["khao-pan.+comics.concept"]["status"], "todo")
+        # another kind of work has tasks of its own and leaves these alone
+        ai.tasks(s, "khao-pan", work="game-3d", send=True, service=t)
+        rig = t.rows["khao-pan.+game-3d.rig"]
+        before = {k: r["status"] for k, r in t.rows.items()}
+        ai.tasks(s, "khao-pan", work="comics", send=True, service=t)
+        self.assertEqual((rig["status"], {k: r["status"] for k, r in t.rows.items()}), ("todo", before))  # fmt: skip
 
 
 class Commands(unittest.TestCase):
@@ -366,12 +417,51 @@ class Commands(unittest.TestCase):
         self.assertIn("rights.owner", self.run_("export", "thuay-fu", "--project", "shop"))  # fmt: skip
         there = pathlib.Path(self.root, "export/thuay-fu_shop")
         self.assertTrue({"RIGHTS.md", "character.yaml", "files.json"} < {p.name for p in there.iterdir()})  # fmt: skip
+        # what was rejected is not in the folder any more, and nobody else's folder is touched
+        Image.new("RGB", (300, 300), "#224466").save(pic)
+        self.run_("add", "thuay-fu", "poses", str(pic))
+        s = cs.Store()
+        gone = next(a for a in s.assets("thuay-fu") if a["kind"] == "concept")
+        self.run_("export", "thuay-fu", "--project", "shop")
+        self.assertTrue((there / gone["name"]).is_file())
+        self.run_("review", "thuay-fu", "file", str(gone["asset"]), "rejected", "no")
+        self.run_("export", "thuay-fu", "--project", "shop")
+        self.assertFalse((there / gone["name"]).exists())
+        self.assertEqual([p.name for p in there.parent.iterdir()], ["thuay-fu_shop"])
+        mine = pathlib.Path(self.root, "mine/thuay-fu")
+        mine.mkdir(parents=True)
+        (mine / "note.txt").write_text("x")
+        self.assertIn("something else", self.run_("export", "thuay-fu", "--to", str(mine.parent), code=2))  # fmt: skip
+        self.assertTrue((mine / "note.txt").is_file())
+        # a kind of work that there is not is not written down
+        self.assertIn("--work", self.run_("project", "shop", "--work", "typo", code=2))
+        self.assertIn("--work", self.run_("join", "thuay-fu", "shop", "--work", "typo", code=2))  # fmt: skip
+        self.assertEqual(s.places("project")[0]["work"], "short")
         self.run_("pack", "thuay-fu")
         with zipfile.ZipFile(pathlib.Path(self.root, "export/thuay-fu.zip")) as z:
             self.assertIn("pack.json", z.namelist())
         self.assertIn("whole", self.run_("health"))
         for wrong in (["show"], ["list", "--nose", "x"], ["nothing"], ["show", "nobody"], ["new", "/none"]):  # fmt: skip
             self.assertIn("character:", self.run_(*wrong, code=2))
+
+    def test_an_ai_does_not_say_what_may_be_sold(self):
+        f = pathlib.Path(self.root, "in.yaml")
+        os.environ["CHARACTER_BY"] = "ai-mcp"
+        try:
+            f.write_text("name: Dot\nrights: {commercial: yes}\n", "utf-8")
+            self.assertIn("a person", self.run_("new", str(f), code=2))
+            f.write_text("name: Dot\nrights: {commercial: ask, owner: x}\n", "utf-8")
+            self.run_("new", str(f))
+            for r in ("{commercial: yes}", "{third_party: null}", "null"):
+                f.write_text(f"rights: {r}\n", "utf-8")
+                self.assertIn("a person", self.run_("edit", "dot", str(f), code=2))
+            f.write_text("about: x\n", "utf-8")
+            self.run_("edit", "dot", str(f))
+        finally:
+            os.environ["CHARACTER_BY"] = "tester"
+        f.write_text("rights: {commercial: yes}\n", "utf-8")
+        self.run_("edit", "dot", str(f))
+        self.assertEqual(cs.Store().get("dot")["rights"]["commercial"], "yes")
 
     def test_samples_words_and_page(self):
         self.assertIn("--yes", self.run_("samples"))
@@ -386,7 +476,12 @@ class Commands(unittest.TestCase):
         self.assertEqual(got["characters"], len(SEEDS["characters"]))
         self.assertIn("ส้มจี๊ด", text)
         self.assertNotIn("__DATA__", text)
-        self.assertEqual(len(list(pathlib.Path(self.root, "page/f").iterdir())), 4)
+        f = pathlib.Path(self.root, "page/f")
+        self.assertEqual(len(list(f.iterdir())), 4)
+        (f / "holiday.jpg").write_text("not ours")
+        s.review("somjeed", "file", "rejected", "x", next(a["asset"] for a in s.assets("somjeed") if a["kind"] == "model3d"))  # fmt: skip
+        page.make(s, pathlib.Path(self.root, "page"))
+        self.assertTrue((f / "holiday.jpg").is_file())
         # every reason that a step waits is said in Thai
         for c in s.search():
             for w in [x["project"] for x in c.get("projects", [])] or [None]:

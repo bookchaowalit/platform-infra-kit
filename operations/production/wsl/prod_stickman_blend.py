@@ -203,7 +203,7 @@ class Stickman:
         if self.boxes:
             self.moving += self.boxes.moving
         self.fingers = None
-        if any(a.get("hand", "mitten") != "mitten" for a in acts) and not block:
+        if any(a.get("hand", "mitten") != "mitten" for a in acts) and not block and not (b and not b["arms"]):  # fmt: skip
             self.fingers = fingers.Fingers(limb, 0.7 if line else 1.0)
             self.moving += self.fingers.moving
         if b:
@@ -492,6 +492,8 @@ class Actor:
             self.man.size, old = bodies.grown(sizes, self.grows, t)
             if self.steady:
                 self.man.size = bodies.largest(sizes, self.grows)
+            if self.man.kind:  # a being has a size of its own
+                self.man.size = tuple(x * self.man.kind["size"] for x in self.man.size)
             p = self.p = bodies.bent(moves.pose(self.acts, t), "elder", old)
         else:
             p = self.p = bodies.bent(moves.pose(self.acts, t), self.body)

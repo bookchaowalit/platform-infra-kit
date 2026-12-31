@@ -199,6 +199,15 @@ class Protocol(Base):
             )
             self.assertEqual(got["version"], 2)
             self.assertIn(
+                "a person",
+                call(
+                    "prod_character_save",
+                    who="dot",
+                    data={"rights": {"commercial": "yes"}},
+                    if_version=2,
+                ),
+            )
+            self.assertIn(
                 "read it again",
                 call(
                     "prod_character_save",

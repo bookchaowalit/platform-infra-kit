@@ -5,6 +5,7 @@ record, new looks, pictures that do not fit, files that are missing and the task
 import colorsys
 import copy
 import json
+import os
 import pathlib
 import re
 import sys
@@ -293,9 +294,17 @@ def shares(pixels, colours):
     return [float(((near == i) & (best < 22)).mean()) for i in range(len(colours))], float((best >= 30).mean())  # fmt: skip
 
 
-def fit(c, assets):
+def fit(store, c, assets):
     """[(name, what is wrong)] of pictures against the colours of the record and against its own front view."""
     import prod_character_build as build
+
+    def before(a):
+        """How wide the same view was when it was drawn from the record: an earlier version of this file."""
+        for v in range(a["version"] - 1, 0, -1):
+            old = store.asset(a["asset"], v)
+            if old["source"].get("tool") == build.TOOL and rules.shown_by(store, c, old) == rules.drawn(c):  # fmt: skip
+                return figure(old["path"])[1]
+        return None
 
     bad, colours = [], build.colours_of(c, looks.recipe(c))
     rgb = [[int(v[i : i + 2], 16) for i in (1, 3, 5)] for v in colours.values()]
@@ -321,7 +330,10 @@ def fit(c, assets):
             bad.append((a["name"], f"{strange:.0%} of it has colours that are not in the palette"))  # fmt: skip
         elif have and have[0] < 0.02 and max(have) < 0.5:
             bad.append((a["name"], f"the main colour {next(iter(colours.values()))} is missing"))  # fmt: skip
-        ref = shape.get(a["label"]) or (shape.get("front") if a["kind"] == "turnaround" else None)  # fmt: skip
+        ref = before(a) if a["kind"] == "turnaround" else None
+        # from the back it is as wide as from the front, from the side it is not
+        if not ref and (a["label"] == "back" or a["label"] not in looks.VIEWS):
+            ref = shape.get("front")
         if ref and a["kind"] == "turnaround" and abs(wide / ref - 1) > 0.25:
             bad.append((a["name"], f"proportions differ: {wide:.2f} wide for its height, the sheet says {ref:.2f}"))  # fmt: skip
     return bad
@@ -383,10 +395,17 @@ def check(store, ref):
     for v in ["", *c.get("variants", {})]:
         mine = [a for a in whole if a["variant"] == v and a["character"] == c["slug"]]
         if mine:
-            bad += [f"{n}: {w}" for n, w in fit(store.get(ref, variant=v or None), mine)]  # fmt: skip
+            bad += [f"{n}: {w}" for n, w in fit(store, store.get(ref, variant=v or None), mine)]  # fmt: skip
     if not files:
         bad.append("no files yet")
-    store.note(ref, "checked", version=c["version"], files=len(files), bad=bad)
+    store.note(
+        ref,
+        "checked",
+        version=c["version"],
+        files=len(files),
+        seen=rules.seen(files),
+        bad=bad,
+    )
     return {"character": c["slug"], "version": c["version"], "files": len(files), "bad": bad}  # fmt: skip
 
 
@@ -397,13 +416,21 @@ HUB = ".local/share/bookchaowalit/hub/infra/scripts/agent"
 
 
 def task_store():
-    """The task service, the way the other jobs on WSL reach it."""
+    """The task service, the way the other jobs on WSL reach it: the key is there for this one run only."""
     folder = pathlib.Path.home() / HUB
     if not (folder / "agent_task_queue.py").is_file():
         raise Wrong("tasks: only on WSL, where the hub is")
     sys.path.insert(0, str(folder))
     import agent_task_queue
 
+    name = agent_task_queue.TOKEN  # what the key is called, never the key
+    if not os.environ.get(name):
+        if os.environ.get("CHARACTER_ASKED"):
+            raise Wrong("tasks: the key of the task service did not come")
+        secret = str(pathlib.Path.home() / ".local/bin/secret")
+        os.environ["CHARACTER_ASKED"] = "1"
+        sys.stdout.flush()
+        os.execv(secret, [secret, "run", "--from", f"/empire-platform:{name}", "--", sys.executable, str(pathlib.Path(__file__).with_name("prod_character.py")), *sys.argv[1:]])  # fmt: skip
     return agent_task_queue._store()
 
 
@@ -413,8 +440,17 @@ def tasks(store, ref, project=None, work=None, goal="", send=False, service=None
     c = store.get(ref)
     out, service = [], (service or task_store()) if send else None
     for i, s in enumerate(p["steps"], 1):
-        key = ".".join(x for x in (c["slug"], project or "", s["id"]) if x)
-        title = f"ตัวละคร {c['name']}: {i}. {s['th']}" + (f" ({project})" if project else "")  # fmt: skip
+        key = ".".join(
+            x
+            for x in (
+                c["slug"],
+                project and f"@{project}",
+                p["work"] and f"+{p['work']}",
+                s["id"],
+            )
+            if x
+        )
+        title = f"ตัวละคร {c['name']}: {i}. {s['th']}" + (f" ({' / '.join(x for x in (project, p['work']) if x)})" if project or p["work"] else "")  # fmt: skip
         row = {"step": s["id"], "title": title, "state": s["state"], "do": "nothing", "task": None}  # fmt: skip
         old = service.find_external(SOURCE, key) if service else None
         if s["state"] == "open":

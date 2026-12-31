@@ -17,10 +17,13 @@ LEAST = 0.02  # a part that is smaller than this is not there
 
 def face_objects(man):
     """What the mood changes: it becomes one mesh with blend shapes."""
-    if not man.drawn:
-        return []
-    out = [o for o in man.drawn.moving if o.type == "MESH"]
-    out += [layer.o for layer in getattr(man.drawn, "mouth", {}).values() if hasattr(layer, "o")]  # fmt: skip
+    if man.drawn:
+        out = [o for o in man.drawn.moving if o.type == "MESH"]
+        out += [layer.o for layer in getattr(man.drawn, "mouth", {}).values() if hasattr(layer, "o")]  # fmt: skip
+    else:  # dots
+        out = [*getattr(man, "eyes", []), *getattr(man, "brows", []), *([man.mouth] if hasattr(man, "mouth") else [])]  # fmt: skip
+    if man.being and man.being.jaw:  # it talks with a beak
+        out += [o for o in man.being.jaw.children_recursive if o.type == "MESH"]
     return [o for o in dict.fromkeys(out) if not o.hide_render]
 
 
