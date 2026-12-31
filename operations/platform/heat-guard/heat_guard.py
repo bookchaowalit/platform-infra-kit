@@ -3,6 +3,7 @@
 
 See README.md. Standard library only; needs the docker group and journal access.
 """
+
 import json
 import os
 import queue
@@ -15,7 +16,9 @@ from pathlib import Path
 
 CONTAINER = os.environ.get("HEAT_GUARD_CONTAINER", "ci-runner-local")
 DOCKER = os.environ.get("HEAT_GUARD_DOCKER", "docker")
-STATE = Path(os.environ.get("HEAT_GUARD_STATE", str(Path.home() / ".local/state/heat-guard")))
+STATE = Path(
+    os.environ.get("HEAT_GUARD_STATE", str(Path.home() / ".local/state/heat-guard"))
+)
 WARNING = "Unknown key code 0x6d"
 HOLD = 240  # the resets came 102-180 s after the warning
 COOL_C = 60
@@ -36,8 +39,13 @@ def temps():
 
 
 def log(event, **extra):
-    row = {"at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "event": event,
-           "load": round(os.getloadavg()[0], 1), **temps(), **extra}
+    row = {
+        "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "event": event,
+        "load": round(os.getloadavg()[0], 1),
+        **temps(),
+        **extra,
+    }
     f = STATE / "log.jsonl"
     if f.exists() and f.stat().st_size > LOG_MAX:
         f.replace(STATE / "log.1.jsonl")
@@ -51,7 +59,13 @@ def log(event, **extra):
 
 def docker(verb):
     try:
-        r = subprocess.run([DOCKER, verb, CONTAINER], capture_output=True, text=True, timeout=30, check=False)
+        r = subprocess.run(
+            [DOCKER, verb, CONTAINER],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
         return r.returncode == 0, r.stderr.strip()
     except (OSError, subprocess.TimeoutExpired) as e:
         return False, str(e)
@@ -77,7 +91,9 @@ def should_release(now, paused_at, last_warning, temp):
 
 def watch(q):
     while True:
-        p = subprocess.Popen(["journalctl", "-kf", "-n0", "-o", "cat"], stdout=subprocess.PIPE, text=True)
+        p = subprocess.Popen(
+            ["journalctl", "-kf", "-n0", "-o", "cat"], stdout=subprocess.PIPE, text=True
+        )
         for line in p.stdout:
             if WARNING in line:
                 q.put(time.monotonic())

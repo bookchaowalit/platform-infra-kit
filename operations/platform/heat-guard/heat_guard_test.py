@@ -10,7 +10,9 @@ class Release(unittest.TestCase):
         self.assertFalse(g.should_release(200, 0, 0, 40))
         self.assertFalse(g.should_release(300, 0, 0, 75))
         self.assertTrue(g.should_release(300, 0, 0, 55))
-        self.assertFalse(g.should_release(300, 0, 200, 55))  # a second warning extends it
+        self.assertFalse(
+            g.should_release(300, 0, 200, 55)
+        )  # a second warning extends it
         self.assertTrue(g.should_release(480, 0, 470, 90))  # never past the limit
 
     def test_only_undoes_its_own_pause(self):
