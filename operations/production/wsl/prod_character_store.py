@@ -27,6 +27,7 @@ import unicodedata
 
 import yaml
 
+import prod_character_rules as rules
 import prod_character_terms as words
 from prod_character_terms import Wrong, slug
 
@@ -382,8 +383,10 @@ class Store:
             else:
                 same = False
                 # what is changed has not been looked at yet
-                looks = any(data.get(k) != old.get(k) for k in ("look", "palette", "anatomy", "variants", "must_keep"))  # fmt: skip
-                state = status or ("draft" if r["status"] == "approved" and looks else r["status"])  # fmt: skip
+                there = lambda d: {p["project"]: p["look"] for p in d.get("projects", []) if p.get("look")}  # noqa: E731  # fmt: skip
+                looks = rules.drawn(data) != rules.drawn(old) or there(data) != there(old) or any(data.get(k) != old.get(k) for k in ("name", "variants", "must_keep"))  # fmt: skip
+                # what a person said yes to is not what an AI has made of it since
+                state = status or ("draft" if r["status"] == "approved" and (looks or who().startswith("ai")) else r["status"])  # fmt: skip
                 v, at, j = r["version"] + 1, now(), json.dumps(data, ensure_ascii=False)
                 self.db.execute("update character set name=?, status=?, version=?, data=?, updated=? where id=?", (data["name"], state, v, j, at, r["id"]))  # fmt: skip
                 self.db.execute("insert into revision values(?,?,?,?,?,?,?)", (r["id"], v, at, who(), note, j, state))  # fmt: skip
@@ -911,6 +914,17 @@ def _take_in(store, book, new):
         store._check_links(c["slug"], data)
         store._index(cid, data)
         store.event("from a pack", cid, made=book["made"])
+    for c in book["characters"]:  # a shared part of somebody who is here already
+        for f in c["files"] if c["slug"] not in ids else []:
+            if not any(
+                u["asset"] == f["id"] and u["slug"] in ids for u in book["uses"]
+            ):
+                continue
+            here = store.one("select a.id, a.version from asset a join character c on c.id=a.character where c.slug=? and kind=? and variant=? and project=? and label=?", c["slug"], f["kind"], f["variant"], f["project"], f["label"])  # fmt: skip
+            if not here or store.asset(here["id"])["sha256"] != f["versions"][-1]["sha256"]:  # fmt: skip
+                raise Wrong(f"{c['slug']} is here already and has not the {f['kind']} that others of the pack use")  # fmt: skip
+            assets[f["id"]] = here["id"]
+            db.execute("update asset set shared=1 where id=?", (here["id"],))
     for u in book["uses"]:
         if u["asset"] in assets and u["slug"] in ids:
             db.execute("insert or ignore into asset_use values(?,?)", (assets[u["asset"]], ids[u["slug"]]))  # fmt: skip

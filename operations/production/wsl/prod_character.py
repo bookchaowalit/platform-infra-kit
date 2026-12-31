@@ -494,7 +494,7 @@ def main(argv):
         got, said = answer(store, argv)
         print(json.dumps(got, ensure_ascii=False, indent=1) if "--json" in argv else said)  # fmt: skip
         return 0
-    except (Wrong, OSError) as e:
+    except (Wrong, OSError, ValueError) as e:  # a number that is none
         print(f"character: {e}", file=sys.stderr)
         return 2
     finally:

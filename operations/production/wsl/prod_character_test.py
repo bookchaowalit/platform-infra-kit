@@ -298,6 +298,45 @@ class Files(unittest.TestCase):
         self.assertEqual([x["character"] for x in t.assets("iron")], ["iron", "dot"])
         self.assertEqual(t.collections(), {"pair": ["dot", "iron"]})
 
+    def test_a_shared_part_of_somebody_who_is_here_already(self):
+        s = fresh()
+        for n in ("Dot", "Iron"):
+            s.create({"name": n})
+        a = s.add("dot", "props", png("a.png"))
+        s.share(a["asset"], ["iron"])
+        out, only = s.root / "x.zip", s.root / "y.zip"
+        cs.pack(s, ["dot", "iron"], out)
+        cs.pack(s, ["dot"], only)
+        t = fresh()
+        cs.unpack(t, only)
+        self.assertEqual(cs.unpack(t, out), {"added": ["iron"], "there_already": ["dot"]})  # fmt: skip
+        self.assertEqual([x["character"] for x in t.assets("iron")], ["dot"])
+        u = fresh()
+        u.create({"name": "Dot"})
+        with self.assertRaisesRegex(Wrong, "here already"):
+            cs.unpack(u, out)
+        self.assertEqual((len(u.search()), u.check()), (1, []))
+
+    def test_a_yes_is_for_what_was_seen(self):
+        s = fresh()
+        s.place("project", "film")
+
+        def after(change, by="tester"):
+            s.review("dot", "final", "approved")
+            os.environ["CHARACTER_BY"] = by
+            try:
+                change()
+            finally:
+                os.environ["CHARACTER_BY"] = "tester"
+            return s.get("dot")["status"]
+
+        s.create({"name": "Dot", "tags": {"species": ["human"]}})
+        self.assertEqual(after(lambda: s.edit("dot", {"about": "x"})), "approved")
+        self.assertEqual(after(lambda: s.join("dot", "film")), "approved")
+        self.assertEqual(after(lambda: s.edit("dot", {"tags": {"species": ["robot"]}})), "draft")  # fmt: skip
+        self.assertEqual(after(lambda: s.join("dot", "film", look={"outfit": "suit"})), "draft")  # fmt: skip
+        self.assertEqual(after(lambda: s.edit("dot", {"about": "y"}), "ai-mcp"), "draft")  # fmt: skip
+
     def test_a_damaged_pack_leaves_nothing_behind(self):
         import zipfile
 

@@ -362,7 +362,8 @@ def opens(a):
             got = json.loads(p.read_text("utf-8"))
             if a["kind"] == "sprites":
                 s = got["meta"]["size"]
-                for n, f in got["frames"].items():
+                rows = got["frames"]  # a table, or a list as some programs write it
+                for n, f in rows.items() if isinstance(rows, dict) else enumerate(rows):
                     r = f["frame"]
                     if r["x"] + r["w"] > s["w"] or r["y"] + r["h"] > s["h"]:
                         return f"frame {n} is outside of the picture"
@@ -378,7 +379,7 @@ def opens(a):
                 return "no bones in it"
             if a["kind"] == "blend_shapes" and not any(q.get("targets") for m in g["meshes"] for q in m["primitives"]):  # fmt: skip
                 return "no blend shapes in it"
-    except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile, SyntaxError) as e:  # fmt: skip
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, zipfile.BadZipFile, SyntaxError) as e:  # fmt: skip
         return f"does not open: {e}"
     return ""
 
@@ -402,9 +403,9 @@ def check(store, ref):
     own = [a for a in whole if a["character"] == c["slug"]]
     there = {p["project"] for p in c.get("projects", [])}
     for v, p in sorted({(a["variant"], a["project"]) for a in own}):
-        if v and v not in c.get("variants", {}):
+        if v and v not in c.get("variants", {}) or p and p not in there:
             continue
-        as_it_is = store.get(ref, variant=v or None, project=p if p in there else None)
+        as_it_is = store.get(ref, variant=v or None, project=p or None)
         bad += [f"{n}: {w}" for n, w in fit(store, as_it_is, [a for a in own if (a["variant"], a["project"]) == (v, p)])]  # fmt: skip
     names = {a["name"] for a in files}
     for a in own:

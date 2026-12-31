@@ -1313,7 +1313,13 @@ HOOK
         [ "$sub" = pack ] || made="$made/"
         here="$HOME/Production/characters/export/$(basename "$made")"
         if [ "$sub" = pack ]; then rsync -a "$HOST:$(printf %q "$made")" "$here"
-        else rsync -a --delete "$HOST:$(printf %q "$made")" "$here/"; fi
+        else
+          names() { [ ! -f "$here/files.json" ] || sed -n 's/^  "name": "\([A-Za-z0-9_@][A-Za-z0-9_@.-]*\)".*/\1/p' "$here/files.json" | sort -u; }
+          before="$(names)"
+          rsync -a "$HOST:$(printf %q "$made")" "$here/"
+          # what is not sent any more goes; what you put there yourself stays
+          comm -23 <(printf '%s\n' "$before") <(names) | while read -r x; do [ -z "$x" ] || rm -f "$here/$x"; done
+        fi
         echo "$here" >&2 ;;
       *) ssh "$HOST" "~/.local/bin/prod-character$(q "$sub" "$@")" ;;
     esac ;;

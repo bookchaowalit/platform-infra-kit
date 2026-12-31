@@ -342,6 +342,8 @@ class Helper(unittest.TestCase):
         im.save(p)
         s.add("somjeed", "concept", p, project="blue-one", source={"tool": "gen"})
         self.assertEqual(ai.check(s, "somjeed")["bad"], [])
+        s.leave("somjeed", "blue-one")
+        self.assertEqual(ai.check(s, "somjeed")["bad"], [])
 
     def test_an_imported_side_is_held_against_the_drawn_one(self):
         s = fresh()
@@ -363,6 +365,10 @@ class Helper(unittest.TestCase):
             s.add("tor-49", k, d / f)
         bad = ai.check(s, "tor-49")["bad"]
         self.assertEqual(len(bad), 3, bad)
+        for frames, wrong in (([{"frame": {"x": 0, "y": 0, "w": 9, "h": 9}}], 0), ([{"frame": {"x": 0, "y": 0, "w": 99, "h": 9}}], 1), ([7], 1)):  # fmt: skip
+            (d / "a.json").write_text(json.dumps({"frames": frames, "meta": {"size": {"w": 9, "h": 9}}}))  # fmt: skip
+            s.add("tor-49", "sprites", d / "a.json")
+            self.assertEqual(len(ai.check(s, "tor-49")["bad"]), 3 + wrong, frames)
         self.assertIn("no blend shapes", " ".join(bad))
 
     def test_tasks_follow_the_steps(self):
@@ -460,7 +466,7 @@ class Commands(unittest.TestCase):
         with zipfile.ZipFile(pathlib.Path(self.root, "export/thuay-fu.zip")) as z:
             self.assertIn("pack.json", z.namelist())
         self.assertIn("whole", self.run_("health"))
-        for wrong in (["show"], ["list", "--nose", "x"], ["nothing"], ["show", "nobody"], ["new", "/none"]):  # fmt: skip
+        for wrong in (["restore", "thuay-fu", "v2"], ["share", "x", "thuay-fu"], ["review", "thuay-fu", "file", "x.png", "approved"], ["show"], ["list", "--nose", "x"], ["nothing"], ["show", "nobody"], ["new", "/none"]):  # fmt: skip
             self.assertIn("character:", self.run_(*wrong, code=2))
 
     def test_an_ai_does_not_say_what_may_be_sold(self):
