@@ -55,7 +55,17 @@ FRAMES = {  # where the one it is about is: from the middle (width, height), + i
     "one_point": (0, 0), "two_point": (0.1, 0), "beside": (-0.22, -0.02), "s_curve": (1 / 6, -0.06),
 }  # fmt: skip
 ALONG = {"lines": 172, "one_point": 180, "two_point": -135}  # the way the street goes
-THROUGH = ("window", "door", "leaves", "shelf", "pillar", "glass", "keyhole", "fence")
+THROUGH = (
+    "window",
+    "door",
+    "leaves",
+    "shelf",
+    "pillar",
+    "glass",
+    "keyhole",
+    "peephole",
+    "fence",
+)
 GLASS = ("anamorphic", "tilt_shift", "digital_zoom", "flare", "whacking", "prism", "diffusion")  # fmt: skip
 SPECIAL = ("mirror", "puddle", "shadow", "isolate", "forced", "cctv", "found", "double", "multiple", "superimpose", "underwater", "grid")  # fmt: skip
 TIMES = ("slow", "fast", "lapse", "ramp", "freeze", "reverse", "bullet", "stop", "blur", "staccato", "exposure", "step", "trail", "loop", "jump")  # fmt: skip
@@ -981,8 +991,8 @@ def finishing(film, t, long):
         out[k] = 1.0
     if film.get("through") == "glass":
         out["pane"] = 1.0
-    if film.get("through") == "keyhole":
-        out["keyhole"] = 1.0
+    if film.get("through") in ("keyhole", "peephole"):
+        out[film["through"]] = 1.0
     return out
 
 

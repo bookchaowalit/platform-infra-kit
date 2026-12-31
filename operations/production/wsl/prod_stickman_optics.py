@@ -312,6 +312,14 @@ def do_scene(a, name, value, t, i):
         hole = (np.hypot(xs - cx, ys - cy) < r) | ((np.abs(xs - cx) < r * (0.42 + 0.5 * ((ys - cy) / (r * 2.6)).clip(0, 1))) & (ys > cy) & (ys < cy + r * 2.6))  # fmt: skip
         k = blur(hole.astype(np.float32), max(0.8, w * 0.004))[..., None]
         return a * k + np.array([0.02, 0.014, 0.012]) * (1 - k)
+    if name == "peephole":  # the lens in a door: it bends what is outside
+        r, cx, cy = w * 0.46, w * 0.5, h * 0.42
+        far = np.hypot(xs - cx, ys - cy) / r
+        push = 1 + 0.55 * np.clip(far, 0, 1.2) ** 2
+        out = bent(a, cx + (xs - cx) * push * 0.8, cy + (ys - cy) * push * 0.8)
+        k = (1 / (1 + np.exp((far - 0.97) * 60)))[..., None]
+        edge = np.clip(1.15 - far**3, 0.12, 1)[..., None]
+        return out * edge * k + np.array([0.012, 0.01, 0.01]) * (1 - k)
     if name == "underwater":
         dx = w * 0.009 * np.sin(ys / h * 21 + t * 2.3) + w * 0.004 * np.sin(ys / h * 47 - t * 3.1)  # fmt: skip
         out = bent(a, xs + dx, ys + h * 0.003 * np.sin(xs / w * 14 + t * 2))
@@ -398,7 +406,7 @@ def do_time(a, folder, i, name, fps):
 
 ORDER = ("wash", "grade", "puddle", "shadow", "isolate", "dark", "mirror", "double", "multiple", "superimpose", "trail", "exposure", "step",
          "underwater", "glow", "pane", "soft", "diffusion", "prism", "whacking", "tilt_shift", "flare", "digital_zoom", "anamorphic",
-         "keyhole", "cctv", "found")  # fmt: skip
+         "keyhole", "peephole", "cctv", "found")  # fmt: skip
 
 
 def one(args):
@@ -442,7 +450,16 @@ def one(args):
             a = do_time(a, folder, i, name, fps)
         elif name == "keyhole":
             a = do_scene(a, name, film.ease(t / max(0.1, long * 0.85)), t, i)
-        elif name in ("wash", "grade", "underwater", "glow", "pane", "cctv", "found"):
+        elif name in (
+            "wash",
+            "grade",
+            "underwater",
+            "glow",
+            "pane",
+            "peephole",
+            "cctv",
+            "found",
+        ):
             a = do_scene(a, name, v, t, i)
         else:
             a = do_glass(a, name, v, t, i)

@@ -159,7 +159,7 @@ class Shoot:
         moving = {m["kind"] for v in self.film["views"] for m in v.get("move", [])}
         if not kind and "reveal" in moving:
             kind = "pillar"
-        if kind in (None, "glass", "keyhole"):
+        if kind in (None, "glass", "keyhole", "peephole"):
             return set()
         before = set(bpy.data.objects)
         cams = self.cams[0]

@@ -1314,6 +1314,19 @@ class RideTest(unittest.TestCase):
         for kind in set(sm.PLACES) - old:
             self.assertIn(f"def {kind}(place, rnd):", stage)
 
+    def test_the_door_of_the_ruin(self):
+        def place(more):
+            return self.shot(f"place: {{kind: {more}}}")["shots"]["s01"]["place"]
+
+        usual, shut = place("ruin"), place("ruin, door: shut, keys: 2")
+        self.assertEqual((usual["door"], usual["under"], usual["keys"]), ("ajar", "none", 0))  # fmt: skip
+        self.assertEqual((shut["door"], shut["under"], shut["keys"]), ("shut", "none", 2))  # fmt: skip
+        self.assertEqual(place("ruin, under: feet")["door"], "shut")
+        self.assertNotIn("door", place("room"))
+        for wrong in ("ruin, door: open", "ruin, under: hands", "ruin, door: ajar, under: feet", "ruin, keys: 4", "ruin, keys: 1.5", "room, door: shut", "street, keys: 1"):  # fmt: skip
+            with self.subTest(wrong), self.assertRaises(SystemExit):
+                place(wrong)
+
     def test_the_places_to_be_afraid_in(self):
         for kind, open_ in (("forest", True), ("ruin_yard", True), ("ruin", False)):
             with self.subTest(kind):
@@ -1527,6 +1540,7 @@ class MoreTest(unittest.TestCase):
     def test_a_door_creaks_in_the_ruin(self):
         self.assertIn("creak", {c[1] for c in effects.around("ruin", 4)})
         self.assertNotIn("creak", {c[1] for c in effects.around("ruin", 2)})
+        self.assertNotIn("creak", {c[1] for c in effects.around("ruin", 9, None, True)})  # fmt: skip
         self.assertNotIn("creak", {c[1] for c in effects.around("ruin_yard", 9)})
 
     def test_every_new_sound_is_made(self):

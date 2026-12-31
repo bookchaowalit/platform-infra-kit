@@ -72,12 +72,12 @@ def cues(shot):
     return [(t, n, db) for t, n, db in out if t < shot["seconds"] - 0.02]
 
 
-def around(place, seconds, weather=None):
+def around(place, seconds, weather=None, shut=False):
     out = []
     for row in (AROUND.get(place), WEATHER.get(weather)):
         if row and not (row[0] == "birds" and weather):  # they hide
             out += [(t, row[0], row[1]) for t in repeated(0.0, row[2], seconds)]
-    if place == "ruin":  # a door that nobody opened
+    if place == "ruin" and not shut:  # a door that nobody opened
         out += [(t, "creak", -20) for t in repeated(1.2, 6.7, seconds - 1.0)]
     if weather == "storm":
         out += [(t, "wind", -19) for t in repeated(0.4, 2.6, seconds)]
