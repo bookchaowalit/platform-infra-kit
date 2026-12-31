@@ -26,7 +26,7 @@ CHANGES = {  # name: (what ffmpeg calls it, does it make a whoosh)
     "clock": ("radial", True),
     "doors": ("horzopen", True),
     "grain": ("dissolve", False),
-    "iris": ("circleclose", True),
+    "iris": ("iris", True),
     "heart": ("heart", True),
     "object": ("object", True),
     "whip": ("slideleft", True),
@@ -45,6 +45,14 @@ THROUGH = {
 def drawn_change(name, pixels):
     """Changes that ffmpeg has no name for, worked out for each point (P goes from 1 to 0)."""
     k = 4 if pixels.endswith("10le") else 1
+    dark = f"if(eq(PLANE,0),{16 * k},{128 * k})"
+    if (
+        name == "iris"
+    ):  # a hole in the black that closes on the face, and opens on the next shot
+        r = "(0.68*hypot(W,H)*abs(2*P-1))"
+        return (
+            f"custom:expr='if(lt(hypot(X-W/2,Y-H*0.42),{r}),if(gt(P,0.5),A,B),{dark})'"
+        )
     if (
         name == "object"
     ):  # something dark goes past close to the lens; the next shot is behind it
@@ -243,7 +251,7 @@ def joined(rows, fps, pixels="yuv420p"):
         kind = CHANGES[name][0]
         if kind == "fadewhite" and pixels.endswith("10le"):
             kind = CALM
-        if kind in ("heart", "object"):
+        if kind in ("heart", "object", "iris"):
             kind = drawn_change(kind, pixels)
         if kind is None or fps * LONG < 2:  # no picture to change in: a cut
             parts.append(f"[{last}][p{i}]concat=n=2:v=1:a=0,{same}[j{i}]")
