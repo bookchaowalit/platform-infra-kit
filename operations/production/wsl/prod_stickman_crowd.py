@@ -56,6 +56,9 @@ DEPTH = {
     "gym": 1.5,
     "bank": 1.5,
     "airport": 1.8,
+    "forest": 1.6,
+    "ruin_yard": 1.8,
+    "ruin": 1.6,
 }  # metres behind the middle that are free
 LEAD = 0.6  # where the character stands in the depth of a place
 LANE, SPACE = 0.6, 0.8  # between two rows of people, and between two in a row

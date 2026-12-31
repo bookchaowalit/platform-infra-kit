@@ -26,6 +26,7 @@ import prod_stickman_chibi as chibi  # noqa: E402
 import prod_stickman_city as city  # noqa: E402
 import prod_stickman_clothes as clothes  # noqa: E402
 import prod_stickman_crowd as people  # noqa: E402
+import prod_stickman_dread as dread  # noqa: E402
 import prod_stickman_effects as effects  # noqa: E402
 import prod_stickman_effects_blend as drawn_effects  # noqa: E402
 import prod_stickman_face as faces  # noqa: E402
@@ -62,7 +63,7 @@ from prod_stickman_stage import (  # noqa: E402
 
 SWING = 8.4  # the most an elbow turns around its arm, radians a second
 CLOSE = 0.22  # the least from a shoulder to its hand, metres
-BUILT = {**places.PLACES, **rooms.PLACES}
+BUILT = {**places.PLACES, **rooms.PLACES, **dread.PLACES}
 THINGS = {**stage.THINGS, **things.THINGS}
 HIGH = ("above", "fly")  # cameras over a city or a map
 TILT = {"city": 0.8, "map": 0.95}  # how far they look down

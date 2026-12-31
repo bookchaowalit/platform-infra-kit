@@ -1,0 +1,441 @@
+"""Places to be afraid in, for prod ai stickman: a wood at night, the yard of a house that nobody lives in, and a
+room inside it (a part of prod_stickman_blend.py, which runs inside Blender). No blood and nothing written.
+
+What stands far away is paler and bluer: that is the mist. All trees of one row are one mesh."""
+
+import itertools
+import math
+
+from mathutils import Vector as V
+from prod_stickman_places import hall, hills, is_dark, sheet
+from prod_stickman_stage import ball, between, cone, cube, material, put, rod, shape
+
+PALE = {"night": (0.2, 0.27, 0.42), "dusk": (0.5, 0.3, 0.34), "day": (0.6, 0.66, 0.7)}  # what the mist looks like  # fmt: skip
+
+
+def misty(col, place, k):
+    """A colour k (0 to 1) of the way into the mist."""
+    return tuple(a + (b - a) * k for a, b in zip(col, PALE[place["time"]]))
+
+
+class Limbs:
+    """Bent, tapering branches, all in one mesh."""
+
+    def __init__(self):
+        self.points, self.faces = [], []
+
+    def add(self, spots, thick, sides=6):
+        """spots: the way of a branch; thick: how thick it is at each of them."""
+        last = None
+        for k, (p, r) in enumerate(zip(spots, thick)):
+            way = (spots[min(k + 1, len(spots) - 1)] - spots[max(k - 1, 0)]).normalized()  # fmt: skip
+            a = way.cross(V((0, 1, 0)))
+            a = a.normalized() if a.length > 0.05 else V((1, 0, 0))
+            b = way.cross(a)
+            n = len(self.points)
+            for j in range(sides):
+                t = j * math.tau / sides
+                self.points.append(tuple(p + (a * math.cos(t) + b * math.sin(t)) * r))
+            if last is not None:
+                for j in range(sides):
+                    i = (j + 1) % sides
+                    self.faces.append((last + j, last + i, n + i, n + j))
+            last = n
+
+    def branch(self, at, way, long, r, rnd, more):
+        """One that bends on its way and has others of its kind."""
+        spots, thick = [at], [r]
+        steps = 5
+        for k in range(steps):
+            way = (way + V((rnd.uniform(-0.42, 0.42), rnd.uniform(-0.25, 0.25), rnd.uniform(-0.2, 0.26)))).normalized()  # fmt: skip
+            at = at + way * long / steps
+            spots.append(at)
+            thick.append(r * (1 - 0.86 * (k + 1) / steps))
+            if more and k:
+                side = rnd.choice((-1, 1))
+                out = (way * 0.55 + V((side * rnd.uniform(0.6, 1.0), rnd.uniform(-0.4, 0.4), rnd.uniform(0.0, 0.5)))).normalized()  # fmt: skip
+                self.branch(at, out, long * rnd.uniform(0.42, 0.62), thick[-1] * 0.72, rnd, more - 1)  # fmt: skip
+        self.add(spots, thick)
+
+    def tree(self, x, y, tall, rnd, more=2):
+        """A bare one: roots, a bent trunk, branches like fingers."""
+        r = 0.055 * tall
+        at, way = V((x, y, -0.1)), V((rnd.uniform(-0.12, 0.12), 0, 1))
+        for k in range(5):  # roots
+            t = k * math.tau / 5 + rnd.uniform(-0.3, 0.3)
+            d = V((math.cos(t), math.sin(t), 0))
+            self.add([at + V((0, 0, 0.45 * r / 0.2)), at + d * r * 1.7 + V((0, 0, 0.16)), at + d * r * 3.4], [r * 0.7, r * 0.42, 0.01])  # fmt: skip
+        spots, thick = [at], [r * 1.25]
+        steps = 7
+        for k in range(steps):
+            way = (way + V((rnd.uniform(-0.24, 0.24), rnd.uniform(-0.1, 0.1), 0.25))).normalized()  # fmt: skip
+            at = at + way * tall * 0.62 / steps
+            spots.append(at)
+            thick.append(r * (1 - 0.62 * (k + 1) / steps))
+            if k >= 3:
+                side = 1 if k % 2 else -1
+                out = V((side * rnd.uniform(0.7, 1.0), rnd.uniform(-0.3, 0.3), rnd.uniform(0.15, 0.7))).normalized()  # fmt: skip
+                self.branch(at, out, tall * rnd.uniform(0.28, 0.42), thick[-1] * 0.62, rnd, more)  # fmt: skip
+        self.add(spots, thick, 8)
+        for side in (-1, 1):
+            self.branch(at, V((side * 0.5, 0, 0.9)).normalized(), tall * 0.34, thick[-1] * 0.8, rnd, more)  # fmt: skip
+
+    def made(self, name, m):
+        return sheet(name, self.points, self.faces, [m], [0] * len(self.faces))
+
+
+def moon(place, x, y, z, r):
+    """A full one, with a ring of light round it."""
+    if place["time"] == "day":
+        return
+    col = (0.95, 0.93, 0.8) if place["time"] == "night" else (1.0, 0.74, 0.5)
+    for k, (size, clear) in enumerate(((1.75, 0.07), (1.4, 0.1), (1.16, 0.16))):
+        o = ball(1, seen_through(f"moon_ring{k}", col, clear, 1.0), (x, y + 1 + k, z))
+        o.scale = (r * size, 0.05, r * size)
+    ball(1, material("moon", col, 0.9, 1.0), (x, y, z)).scale = (r, 0.05, r)
+    spot = material("moon_spot", tuple(0.86 * v for v in col), 0.9, 1.0)
+    for dx, dz, s in ((-0.32, 0.25, 0.22), (0.24, -0.1, 0.3), (-0.12, -0.45, 0.16), (0.42, 0.42, 0.12)):  # fmt: skip
+        ball(1, spot, (x + dx * r, y - 0.3, z + dz * r)).scale = (s * r, 0.05, s * r)
+
+
+def seen_through(name, col, clear, glow=0.0):
+    m = material(name, col, 0.9, glow)
+    m.node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = clear
+    return m
+
+
+def mist(place, rnd, rows):
+    """Flat banks of it. rows: [(how far back, how high, how clear)]."""
+    for k, (y, high, clear) in enumerate(rows):
+        m = seen_through(f"mist{k}", PALE[place["time"]], clear, 0.55)
+        for i in range(-7, 8):
+            x = i * (3.4 + 0.28 * y) + rnd.uniform(-1, 1)
+            o = ball(1, m, (x, y, high * 0.25))
+            o.scale = ((3.2 + 0.3 * y) * rnd.uniform(0.8, 1.2), 0.04, high * rnd.uniform(0.7, 1.15))  # fmt: skip
+            o.visible_shadow = False
+
+
+def eyes(place, spots):
+    """Two and two, between the trees; only when it is dark."""
+    if not is_dark(place):
+        return
+    lit = material("glow_watching", (1.0, 0.82, 0.3), 0.4, 1.4)
+    for x, y, z, s in spots:
+        for side in (-1, 1):
+            o = ball(1, lit, (x + side * 0.1 * s, y, z))
+            o.scale = (0.045 * s, 0.02, 0.03 * s)
+            o.rotation_euler = (0, side * 0.35, 0)
+
+
+def tufts(rnd, m, y0, y1, n, wide=40, tall=0.4):
+    """Dry grass, blade by blade, in one mesh."""
+    points, faces = [], []
+    for _ in range(n):
+        x, y = rnd.uniform(-wide, wide), rnd.uniform(y0, y1)
+        for _k in range(6):
+            a, h = rnd.uniform(-0.35, 0.35), tall * rnd.uniform(0.5, 1.1)
+            x1 = x + rnd.uniform(-0.12, 0.12)
+            i = len(points)
+            points += [(x1 - 0.018, y, 0), (x1 + 0.018, y, 0), (x1 + a * h, y - 0.02, h)]  # fmt: skip
+            faces.append((i, i + 1, i + 2))
+    sheet("tufts", points, faces, [m], [0] * len(faces))
+
+
+def forest(place, rnd):
+    """A path between bare trees that reach for it, mist, and the moon behind them."""
+    dark = is_dark(place)
+    soil, way = material("soil", (0.05, 0.06, 0.045), 0.95), material("path", (0.13, 0.11, 0.1), 0.95)  # fmt: skip
+    cube((0, 30, -0.06), (300, 190, 0.1), soil)
+    cube((0, 0.3, -0.05), (300, 3.0, 0.1), way)
+    stones = material("stones", (0.17, 0.18, 0.2), 0.9)
+    for _ in range(90):
+        o = ball(1, stones, (rnd.uniform(-38, 38), rnd.choice((-1.35, 2.0)) + rnd.uniform(-0.2, 0.2), 0.02))  # fmt: skip
+        o.scale = (rnd.uniform(0.06, 0.2), 0.12, rnd.uniform(0.04, 0.11))
+    bark = (0.022, 0.018, 0.024)
+    rows = (  # how far back, metres between two, how tall, how far in the mist, branches on branches
+        (3.5, 4.6, 5.6, 0.0, 2), (7.5, 3.9, 7.4, 0.2, 2), (13, 4.4, 10.0, 0.42, 1), (22, 5.2, 14.0, 0.62, 1), (36, 6.4, 19.0, 0.8, 1),
+    )  # fmt: skip
+    for k, (y, apart, tall, pale, more) in enumerate(rows):
+        limbs = Limbs()
+        n = int((26 + 0.8 * y) / apart)
+        for i in range(-n, n + 1):
+            x = (i + 0.5 * (k % 2)) * apart + rnd.uniform(-0.9, 0.9)
+            if k == 0 and abs(x) < 1.7:  # nobody stands in front of a trunk
+                x += math.copysign(1.5, x)
+            limbs.tree(x, y + rnd.uniform(-0.6, 0.9), tall * rnd.uniform(0.8, 1.15), rnd, more)  # fmt: skip
+            if (
+                k == 0
+            ):  # each by itself: a camera behind them takes away the one it looks through
+                limbs.made("tree", material("bark0", misty(bark, place, pale), 0.95))
+                limbs = Limbs()
+        if limbs.faces:
+            limbs.made(f"trees{k}", material(f"bark{k}", misty(bark, place, pale), 0.95))  # fmt: skip
+    tufts(rnd, material("straw", (0.09, 0.1, 0.07), 0.95), 2.3, 6.5, 260)
+    tufts(rnd, material("straw_near", (0.05, 0.055, 0.045), 0.95), -2.6, -1.7, 90)
+    mist(place, rnd, ((5.6, 0.8, 0.12), (10.5, 1.5, 0.16), (17, 2.6, 0.2), (29, 4.4, 0.24)))  # fmt: skip
+    moon(place, 3.4, 90, 27, 6.2)
+    eyes(place, ((-2.9, 6.6, 1.15, 1.0), (3.6, 8.9, 2.5, 1.2), (-11, 6.8, 0.7, 0.9), (12.4, 6.7, 1.5, 1.0), (-5.2, 12.2, 3.5, 1.4), (21, 7, 1, 1)))  # fmt: skip
+    hills(120, misty((0.03, 0.05, 0.08), place, 0.75) if dark else (0.4, 0.46, 0.46), rnd, 14)  # fmt: skip
+
+
+def boards(x, y, z, w, h, m, rnd, n=3):
+    """Nailed over an opening, none of them level."""
+    for k in range(n):
+        o = cube((x + rnd.uniform(-0.04, 0.04), y - 0.02 * k, z + h * ((k + 0.5) / n - 0.5) * 0.8), (w * 1.22, 0.05, 0.17), m, 0.01)  # fmt: skip
+        o.rotation_euler.y = rnd.uniform(-0.3, 0.3)
+
+
+def web(x, y, z, r, side, m):
+    """A cobweb in a corner: its threads go down and to the side (1: right, -1: left)."""
+    corner, ends = V((x, y, z)), []
+    for k in range(5):
+        a = math.pi / 2 * k / 4
+        ends.append(V((side * math.cos(a), 0, -math.sin(a))) * r * (1 - 0.14 * (k % 2)))
+        between(rod(0.006, m), corner, corner + ends[-1])
+    for share in (0.35, 0.6, 0.85):
+        for a, b in itertools.pairwise(ends):
+            mid = (a + b) * share * 0.46  # each thread hangs a little to the corner
+            between(rod(0.005, m), corner + a * share, corner + mid)
+            between(rod(0.005, m), corner + mid, corner + b * share)
+
+
+def ruin_yard(place, rnd):
+    """In front of a house that nobody lives in: boards over the windows, a light in one of them."""
+    dark = is_dark(place)
+    cube((0, 30, -0.06), (300, 190, 0.1), material("soil", (0.07, 0.075, 0.055), 0.95))  # fmt: skip
+    cube((0, 0.2, -0.05), (300, 3.0, 0.1), material("path", (0.15, 0.13, 0.12), 0.95))
+    slab = material("slab", (0.2, 0.2, 0.21), 0.9)
+    for k in range(5):  # to the door
+        cube((0.3 * math.sin(k * 2.0), 2.3 + k * 1.0, 0.0), (0.95, 0.62, 0.06), slab, 0.02).rotation_euler.z = 0.18 * math.sin(k * 3.1)  # fmt: skip
+    wood = [material(f"plank{k}", misty(c, place, 0.12), 0.9) for k, c in enumerate(((0.12, 0.105, 0.11), (0.095, 0.085, 0.095), (0.145, 0.125, 0.12)))]  # fmt: skip
+    trim, black = material("trim", (0.23, 0.21, 0.2), 0.9), material("black", (0.006, 0.006, 0.01), 0.9)  # fmt: skip
+    tile, lit = material("tiles", misty((0.05, 0.045, 0.06), place, 0.12), 0.9), material("lit", (1.0, 0.55, 0.16), 0.5, 1.5 if dark else 0.2)  # fmt: skip
+    y, wide, floor = 8.2, 7.6, 2.75
+    for step in range(2):  # the walls, plank by plank, some of them gone
+        w = wide - 0.5 * step
+        cube((0, y + 1.6, 0.4 + floor * (step + 0.5)), (w - 0.1, 3.0, floor), black)
+        n = 13
+        for k in range(n):
+            if step and k == 7:
+                continue
+            o = cube((rnd.uniform(-0.05, 0.05), y, 0.4 + floor * step + (k + 0.5) * floor / n), (w, 0.08, floor / n - 0.02), wood[rnd.randrange(3)], 0.008)  # fmt: skip
+            o.rotation_euler.y = rnd.uniform(-0.007, 0.007)
+        for side in (-1, 1):
+            cube((side * w / 2, y - 0.04, 0.4 + floor * (step + 0.5)), (0.2, 0.2, floor + 0.05), trim, 0.01)  # fmt: skip
+    top = 0.4 + 2 * floor
+    rise = 2.7
+    for k in range(9):  # the gable, narrower and narrower
+        z = top + (k + 0.5) * rise / 9
+        cube((0, y, z), ((wide - 0.5) * (1 - (k + 0.5) / 9) + 0.2, 0.08, rise / 9 - 0.02), wood[k % 3], 0.008)  # fmt: skip
+    slope = math.atan2(rise, wide / 2 - 0.25)
+    for side in (-1, 1):
+        for k in range(7):  # the edge of the roof, broken in places
+            a = (k + 0.5) / 7
+            if side == 1 and k == 4:
+                continue
+            o = cube((side * (wide / 2 + 0.25) * (1 - a), y + 0.7, top + (rise + 0.15) * a), (0.68, 2.2, 0.16), tile, 0.02)  # fmt: skip
+            o.rotation_euler.y = side * slope + rnd.uniform(-0.05, 0.05)
+    cube((1.75, y + 1.2, top + 2.1), (0.62, 0.6, 2.2), slab, 0.03).rotation_euler.y = 0.07  # fmt: skip
+    for x, z, sort in ((-2.35, 1.95, "boards"), (2.35, 1.95, "boards"), (-1.9, 4.75, "lit"), (1.9, 4.75, "broken"), (0, 6.75, "small")):  # fmt: skip
+        w, h = (0.62, 0.8) if sort == "small" else (1.0, 1.35)
+        cube((x, y - 0.05, z), (w + 0.2, 0.08, h + 0.2), trim, 0.01)
+        cube((x, y - 0.09, z), (w, 0.06, h), lit if sort == "lit" else black)
+        cube((x, y - 0.13, z), (0.06, 0.05, h), trim)
+        cube((x, y - 0.13, z), (w, 0.05, 0.06), trim)
+        if sort == "boards":
+            boards(x, y - 0.17, z, w, h, wood[2], rnd)
+        if sort == "lit":  # somebody stands there
+            ball(1, black, (x + 0.2, y - 0.125, z - 0.02)).scale = (0.15, 0.012, 0.18)
+            ball(1, black, (x + 0.2, y - 0.125, z - 0.52)).scale = (0.26, 0.012, 0.4)
+        if sort == "broken":
+            o = cube((x + 0.72, y - 0.13, z - 0.1), (0.42, 0.05, 1.3), wood[0], 0.01)
+            o.rotation_euler.y = 0.2  # a shutter on its last hinge
+    cube((0, y - 0.05, 1.45), (1.25, 0.1, 2.15), trim, 0.01)
+    cube((0, y - 0.09, 1.42), (1.0, 0.08, 2.0), black)
+    leaf = cube((-0.62, y - 0.42, 1.4), (0.07, 0.75, 1.95), wood[2], 0.01)
+    leaf.rotation_euler.z = -0.25  # the door stands open
+    cube((0, y - 0.9, 0.2), (4.6, 1.7, 0.36), wood[1], 0.02)  # the porch
+    cube((0, y - 1.9, 0.09), (1.7, 0.4, 0.18), wood[2], 0.02)
+    for x in (-2.15, 2.15):
+        between(rod(0.075, trim), V((x, y - 1.6, 0.3)), V((x + 0.06, y - 1.6, 2.85)))
+    cube((0, y - 0.95, 2.95), (5.0, 1.8, 0.12), tile, 0.02).rotation_euler = (0.16, 0.035, 0)  # fmt: skip
+    web(-2.1, y - 1.6, 2.8, 0.75, 1, material("web", (0.42, 0.45, 0.5), 0.8))
+    picket = material("picket", (0.16, 0.15, 0.155), 0.9)
+    for k in range(-90, 91):  # a fence with gaps, and open before the door
+        x = k * 0.42
+        if abs(x) < 0.95 or rnd.random() < 0.13:
+            continue
+        h = rnd.uniform(0.75, 1.0)
+        o = cube((x, 3.0, h / 2), (0.13, 0.04, h), picket, 0.01)
+        o.rotation_euler.y = rnd.uniform(-0.16, 0.16)
+        tip = put(shape("cone", picket, (0.092, 0.0, 0.14)), (x + h / 2 * math.sin(o.rotation_euler.y), 3.0, h + 0.05))  # fmt: skip
+        tip.scale.y = 0.3
+    for side in (-1, 1):
+        cube((side * 20, 3.05, 0.55), (38, 0.05, 0.08), picket)
+        between(rod(0.09, picket), V((side * 0.98, 3.0, 0)), V((side * 1.05, 3.0, 1.5)))
+    bark = (0.022, 0.018, 0.024)
+    for k, (y1, tall, pale, spots) in enumerate(((5.0, 6.6, 0.03, (-5.4, 5.6, -13, 12, -21, 20, 29, -30)), (13.5, 11.0, 0.35, (-7.5, 8.5, -13, 14, -19, 20, -26, 27, 34, -35)), (24, 15.0, 0.62, range(-48, 49, 6)))):  # fmt: skip
+        limbs = Limbs()
+        for x in spots:
+            limbs.tree(x + rnd.uniform(-0.4, 0.4), y1 + rnd.uniform(-0.4, 0.4), tall * rnd.uniform(0.85, 1.1), rnd, 2 if k < 2 else 1)  # fmt: skip
+            if k == 0:
+                limbs.made("tree", material("bark0", misty(bark, place, pale), 0.95))
+                limbs = Limbs()
+        if limbs.faces:
+            limbs.made(f"trees{k}", material(f"bark{k}", misty(bark, place, pale), 0.95))  # fmt: skip
+    tufts(rnd, material("straw", (0.11, 0.115, 0.08), 0.95), 3.2, 7.0, 330, 34, 0.5)
+    tufts(rnd, material("straw_near", (0.06, 0.065, 0.05), 0.95), -2.6, -1.6, 90)
+    grave = material("grave", (0.2, 0.21, 0.23), 0.9)
+    for x in (
+        -3.4,
+        -4.7,
+        3.7,
+        10.5,
+        15,
+        -16,
+        -10,
+    ):  # stones in the grass, nothing on them
+        o = cube((x, 4.3, 0.34), (0.5, 0.14, 0.72), grave, 0.06)
+        o.rotation_euler.y = rnd.uniform(-0.16, 0.16)
+    mist(place, rnd, ((4.7, 0.5, 0.12), (6.4, 0.75, 0.12), (12, 2.0, 0.18), (21, 3.6, 0.22)))  # fmt: skip
+    moon(place, -9.5, 90, 33, 6.0)
+
+
+def ruin(place, rnd):
+    """A room of that house: paper comes off the wall, moonlight falls through a window with boards on it."""
+    dark = is_dark(place)
+    hall((0.17, 0.19, 0.17), (0.09, 0.07, 0.06), 16.0)
+    cube(
+        (0, -24, -0.05), (60, 39, 0.1), material("floor_near", (0.09, 0.07, 0.06), 0.5)
+    )  # seen from far away
+    stripe = material("stripe", (0.135, 0.155, 0.145), 0.95)
+    lath, under = material("lath", (0.16, 0.115, 0.08), 0.95), material("under", (0.055, 0.045, 0.045), 0.95)  # fmt: skip
+    wood, pale = [material(f"wood{k}", c, 0.85) for k, c in enumerate(((0.085, 0.05, 0.035), (0.115, 0.07, 0.045), (0.06, 0.038, 0.03)))], material("dust_sheet", (0.4, 0.41, 0.43), 0.95)  # fmt: skip
+    black = material("black", (0.005, 0.005, 0.008), 0.95)
+    sky = material("moonlit", (0.5, 0.64, 0.95) if place["time"] != "dusk" else (1.0, 0.55, 0.32), 0.5, 1.1)  # fmt: skip
+    thread, brass = material("web", (0.36, 0.39, 0.43), 0.9), material("brass", (0.35, 0.24, 0.09), 0.5)  # fmt: skip
+    for k in range(-40, 41):
+        cube((k * 0.62, 3.488, 8.5), (0.24, 0.02, 14.8), stripe)
+    cube((0, 3.45, 1.12), (60, 0.06, 0.09), wood[1], 0.01)
+    for k in range(-52, 53):  # panels below, some of them gone
+        if rnd.random() < 0.88:
+            cube((k * 0.5, 3.46, 0.6), (0.46, 0.05, 0.98), wood[k % 2], 0.01).rotation_euler.y = rnd.uniform(-0.012, 0.012)  # fmt: skip
+    for k in range(-14, 15):  # the floor: boards, and black where one is missing
+        for j in range(6):
+            gone = rnd.random() < 0.06 and abs(j - 2) > 1
+            cube((k * 2.05 + 0.9 * (j % 2), -1.9 + j * 0.9, 0.003), (2.0, 0.86, 0.012), black if gone else wood[rnd.choice((0, 2, 2))])  # fmt: skip
+    ray = seen_through("moon_ray", (0.62, 0.74, 1.0), 0.11 if dark else 0.06, 0.8)
+    patch = seen_through("moon_patch", (0.62, 0.74, 1.0), 0.3 if dark else 0.15, 0.8)
+    for i, x0 in enumerate((0, -9.4, 9.4, -18.8, 18.8)):
+        x = x0 + 1.55  # the window, with the sky in it
+        cube((x, 3.44, 3.0), (1.75, 0.1, 2.5), wood[1], 0.02)
+        cube((x, 3.4, 3.0), (1.5, 0.08, 2.25), sky)
+        for dx, dz, w, h in ((0, 0, 0.07, 2.25), (0, 0.35, 1.5, 0.07), (0, -0.5, 1.5, 0.07)):  # fmt: skip
+            cube((x + dx, 3.35, 3.0 + dz), (w, 0.06, h), wood[0])
+        boards(x, 3.3, 3.0, 1.5, 2.3, wood[1], rnd, 3)
+        limbs = Limbs()  # a branch outside
+        limbs.branch(V((x + 0.8, 3.355, 2.2)), V((-0.7, 0, 0.8)), 1.5, 0.045, rnd, 1)
+        o = limbs.made(f"branch{i}", black)
+        o.scale.y, o.location.y = 0.01, 3.32
+        for dx in (-1.05, 1.02):  # curtains in rags
+            points, faces = [], []
+            n = 7
+            for k in range(n + 1):
+                a = dx + (k / n - 0.5) * 0.62
+                y = 3.22 + 0.05 * math.sin(k * 2.2)
+                points += [(x + a, y, 4.45), (x + a * 1.04, y - 0.02, 1.5 + 0.75 * rnd.random())]  # fmt: skip
+            faces = [(2 * k, 2 * k + 1, 2 * k + 3, 2 * k + 2) for k in range(n)]
+            sheet(f"rag{i}", points, faces, [material("rag", (0.16, 0.06, 0.07), 0.95)], [0] * n)  # fmt: skip
+        between(rod(0.03, brass), V((x - 1.45, 3.2, 4.46)), V((x + 1.42, 3.2, 4.38)))
+        low = [(x - 2.9, 0.4, 0.02), (x - 1.0, 0.4, 0.02), (x - 0.7, 1.9, 0.02), (x - 2.4, 1.9, 0.02)]  # fmt: skip
+        high = [(x - 0.7, 3.25, 1.9), (x + 0.7, 3.25, 1.9), (x + 0.7, 3.25, 4.1), (x - 0.7, 3.25, 4.1)]  # fmt: skip
+        sheet(f"patch{i}", low, [(0, 1, 2, 3)], [patch], [0])
+        sheet(f"ray{i}", low + high, [(0, 1, 5, 4), (3, 2, 6, 7)], [ray], [0, 0])
+        for dx, dz, w, h in ((-1.45, 3.6, 0.85, 1.1), (-3.0, 2.2, 0.55, 0.8), (3.3, 4.6, 0.9, 0.7), (-4.1, 4.9, 1.1, 0.8)):  # fmt: skip
+            hole(x + dx, dz, w, h, lath, under, material("paper", (0.24, 0.26, 0.23), 0.95), rnd)  # fmt: skip
+        door = x0 - 2.35  # it stands ajar, and behind it is nothing
+        cube((door, 3.44, 1.3), (1.3, 0.1, 2.6), wood[1], 0.02)
+        cube((door, 3.4, 1.25), (1.05, 0.08, 2.4), black)
+        o = cube((door - 0.38, 3.12, 1.24), (0.07, 0.72, 2.36), wood[0], 0.02)
+        o.rotation_euler.z = -0.42
+        ball(0.045, brass, (door - 0.18, 2.84, 1.2))
+        if dark:
+            eyes(place, ((door + 0.12, 3.34, 1.62, 0.8),))
+        face(x0 - 0.35, 2.55, 0.1 * (-1) ** i, wood[1], brass, black)
+        clock(x0 + 3.55, wood, brass, black)
+        chair(x0 - 4.35, 2.2, pale)
+        web(x0 - 4.68, 3.38, 6.3, 1.2, 1, thread)
+        web(x + 0.95, 3.18, 4.5, 0.6, 1, thread)
+        web(door - 0.65, 3.36, 2.6, 0.5, -1, thread)
+        lamp_on_a_wire(x0 + 0.4, 1.6, thread, black, dark)
+    for _ in range(40):  # plaster and splinters
+        o = cube((rnd.uniform(-26, 26), rnd.uniform(2.3, 3.1), 0.04), (rnd.uniform(0.08, 0.3), rnd.uniform(0.05, 0.16), 0.05), rnd.choice((*wood, pale)), 0.01)  # fmt: skip
+        o.rotation_euler.z = rnd.uniform(0, 3)
+
+
+def hole(x, z, w, h, lath, under, paper, rnd):
+    """Where the plaster fell off: laths behind it, and the paper hangs down over its edge."""
+    n = 9
+    edge = [(x + w / 2 * math.cos(k * math.tau / n) * rnd.uniform(0.7, 1.1), 3.462, z + h / 2 * math.sin(k * math.tau / n) * rnd.uniform(0.7, 1.1)) for k in range(n)]  # fmt: skip
+    sheet("hole", edge, [tuple(range(n))[::-1]], [under], [0])
+    for k in range(4):
+        dz = (k + 0.5) / 4 - 0.5
+        long = w * 0.72 * math.sqrt(max(0.1, 1 - (2 * dz) ** 2))
+        cube((x, 3.45, z + dz * h * 0.85), (long, 0.02, h * 0.1), lath)
+    a, b = x - w * 0.42, x + w * 0.1
+    points = [(a, 3.44, z + h * 0.42), (b, 3.44, z + h * 0.5), (b + 0.05, 3.36, z + h * 0.1), (a + 0.12, 3.3, z - h * 0.02), (a + 0.02, 3.34, z + h * 0.08)]  # fmt: skip
+    sheet("paper", points, [(0, 4, 3, 2, 1)], [paper], [0])
+
+
+def face(x, z, lean, wood, brass, black):
+    """A portrait that hangs askew. Nobody can be made out on it, only that they look at you."""
+    parts = [cube((0, 3.44, 0), (0.86, 0.07, 1.1), brass, 0.02), cube((0, 3.41, 0), (0.7, 0.05, 0.94), wood, 0.01)]  # fmt: skip
+    for size, dz in (((0.17, 0.012, 0.22), 0.1), ((0.29, 0.012, 0.22), -0.3)):
+        o = ball(1, black, (0, 3.383, dz))
+        o.scale = size
+        parts.append(o)
+    pale = material("portrait_eyes", (0.5, 0.5, 0.45), 0.8)
+    for side in (-1, 1):
+        o = ball(1, pale, (side * 0.065, 3.37, 0.13))
+        o.scale = (0.026, 0.008, 0.018)
+        parts.append(o)
+    for o in parts:
+        dx, dz = o.location.x, o.location.z
+        o.location.x = x + dx * math.cos(lean) + dz * math.sin(lean)
+        o.location.z = z + dz * math.cos(lean) - dx * math.sin(lean)
+        o.rotation_euler.y = lean
+
+
+def clock(x, wood, brass, black):
+    """A tall one that stopped."""
+    cube((x, 3.2, 0.2), (0.66, 0.42, 0.4), wood[1], 0.02)
+    cube((x, 3.22, 1.15), (0.48, 0.34, 1.6), wood[0], 0.02)
+    cube((x, 3.04, 1.15), (0.28, 0.03, 1.2), black)
+    cube((x, 3.2, 2.25), (0.64, 0.42, 0.66), wood[1], 0.02)
+    cone(0.42, 0.05, 0.3, (x, 3.2, 2.72), wood[0]).scale.y = 0.5
+    o = ball(1, material("dial", (0.45, 0.43, 0.36), 0.8), (x, 2.985, 2.25))
+    o.scale = (0.24, 0.012, 0.24)
+    for a, long in ((0.05, 0.19), (-1.5, 0.12)):  # three in the morning
+        tip = V((x - long * math.sin(a), 2.965, 2.25 + long * math.cos(a)))
+        between(rod(0.012, black), V((x, 2.965, 2.25)), tip)
+    between(rod(0.012, brass), V((x, 3.02, 1.7)), V((x + 0.05, 3.02, 0.95)))
+    ball(1, brass, (x + 0.05, 3.015, 0.9)).scale = (0.09, 0.02, 0.09)
+
+
+def chair(x, y, pale):
+    """An armchair under a sheet: it looks as if somebody sat in it."""
+    for at, size in (((0, 0, 0.42), (0.62, 0.55, 0.42)), ((0, 0.32, 0.95), (0.5, 0.24, 0.72)), ((-0.48, 0, 0.5), (0.2, 0.5, 0.46)), ((0.48, 0, 0.5), (0.2, 0.5, 0.46)), ((0, 0.18, 1.5), (0.23, 0.22, 0.25))):  # fmt: skip
+        o = ball(1, pale, (x + at[0], y + at[1], at[2]))
+        o.scale = size
+    for k in range(11):  # its hem
+        cone(0.12, 0.05, 0.36, (x + (k / 10 - 0.5) * 1.3, y - 0.42 + 0.35 * abs(k / 5 - 1) ** 2, 0.18), pale)  # fmt: skip
+
+
+def lamp_on_a_wire(x, y, wire, black, dark):
+    between(rod(0.012, black), V((x, y, 16.0)), V((x + 0.1, y, 4.15)))
+    cone(0.34, 0.06, 0.26, (x + 0.1, y, 4.05), black)
+    bulb = material("dying_bulb", (0.95, 0.6, 0.22), 0.4, 1.0 if dark else 0.1)
+    ball(0.075, bulb, (x + 0.1, y, 3.88))
+
+
+PLACES = {f.__name__: f for f in (forest, ruin_yard, ruin)}

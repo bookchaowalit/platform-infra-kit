@@ -11,6 +11,7 @@ import prod_stickman_film as film
 import prod_stickman_stage as stage
 from mathutils import Matrix
 from mathutils import Vector as V
+from prod_stickman_flat import SHINING
 
 SAMPLES = 48  # a drawing with a blurred background needs more of them
 
@@ -270,7 +271,29 @@ class Shoot:
             for o in bpy.data.objects:
                 if o.type == "LIGHT" and o not in (key, rim, soft):
                     o.data.energy *= row["set"]
+            if row.get("held"):  # from further away the floor would be in between
+                self.torches(key, way)
+            for m in bpy.data.materials if row.get("eyes") else ():
+                if m.name.split(".")[0] in SHINING:  # all else is black
+                    skin = m.node_tree.nodes["Principled BSDF"]
+                    skin.inputs["Emission Color"].default_value = skin.inputs[
+                        "Base Color"
+                    ].default_value
+                    skin.inputs["Emission Strength"].default_value = 1.0
         return {**row, "way": tuple(way), "behind": tuple(behind)}
+
+    def torches(self, key, way):
+        """A small lamp under the chin of each of them, that goes where they go."""
+        flat = V((way.x, way.y, 0)).normalized()
+        for name in self.track[0]:
+            lamp = stage.lamp(f"torch_{name}", "AREA", key.data.energy * 0.07, 0.16, key.data.color)  # fmt: skip
+            for i in self.order:
+                b, frame = self.track[i][name], (self.time[i] if self.time else i / self.fps) * self.fps + 1  # fmt: skip
+                at = V((b["x"], b["y"], 0)) + flat * 0.6
+                stage.aim(lamp, (at.x, at.y, max(0.12, b["eye"] * 0.54)), (b["x"], b["y"], b["eye"] + 0.1))  # fmt: skip
+                lamp.keyframe_insert("location", frame=frame)
+                lamp.keyframe_insert("rotation_euler", frame=frame)
+        key.data.energy = 0.0
 
     # ---------- the pictures ----------
 

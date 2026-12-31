@@ -1356,8 +1356,10 @@ shots:
   changing it renders nothing again. Say where the figures come from, for example on a `sign`.
   What is where is in `wsl/prod_stickman_chart.py`.
 - More places: `classroom`, `hospital`, `market`, `shop`, `train` (a skytrain, the town goes past), `beach`, `park`, `road`
-  (a country road, long enough to drive on) and `temple`. None has words or a real brand's mark in it. Beach, park, road and
-  train have a quiet sound of their own (`sounds: off` leaves it out).
+  (a country road, long enough to drive on) and `temple`. To be afraid in: `forest` (bare trees, mist, a moon and eyes
+  between the trunks), `ruin_yard` (in front of a house that nobody lives in) and `ruin` (a room of it).
+  None has words or a real brand's mark in it. Beach, park, road, train
+  and the three to be afraid in have a quiet sound of their own (`sounds: off` leaves it out).
 - Vehicles:
 
   ```yaml
@@ -1445,6 +1447,11 @@ shots:
   pets. The hands and words are in `wsl/prod_stickman_pov.py`, the shapes in `wsl/prod_stickman_pov_blend.py`; tests:
   `prod_stickman_pov_test.py`.
 
+- Light to be afraid of: `film: {light: chin}` (a torch under the chin, all else dark), `film: {light: moon}` (from behind, cold,
+  with a bright edge) and `film: {light: eyes}` (black, only the eyes are left; `face: dots` has none
+  to show and is refused, and the holes of a mask stay black). They go with any place and with the villains of the
+  character library; the places `forest`, `ruin_yard` and `ruin` are drawn darker than the others at night and at dusk
+  (`look: 2d` and `2.5d`).
 - `film:` on a shot is the camera of a film: over 300 angles, sizes, moves, lenses, lights and techniques by name, a few of
   them together, in place of `camera:` and `zoom:`
 
@@ -1493,14 +1500,14 @@ shots:
 - Animals: `pet: dog`, or a list like `[{kind: cat, do: sleep, at: 0.9}]`; `kind`: `dog`, `cat`, `rabbit`, `chicken`, `buffalo`,
   `elephant`; `do`: `stand`, `sit`, `sleep`, `walk`, `run`, `jump`, `call` (with its voice). They go along with who walks.
 - Weather: `place: {kind: street, weather: rain}`; `rain`, `storm` (lightning and thunder), `snow` or `wind`, in the places
-  `street`, `market`, `beach`, `park`, `road`, `temple` and `curve`. It has its own sound, and it stays dry under an umbrella.
+  `street`, `market`, `beach`, `park`, `road`, `temple`, `curve`, `forest` and `ruin_yard`. It has its own sound, and it stays dry under an umbrella.
 - Voices that a person records: write the story first and name files that do not exist yet. `PREVIEW=1` shows the pictures and
   writes `record.txt`: which file, what to say, in what mood, in how long. Push the recordings (a phone is enough) and put
   `recorded: true` in the story: silence at the ends, hum and hiss go, all voices are equally loud (`voices/` has the clean ones).
 - Sizes and touches are in `wsl/prod_stickman_body.py`, animals in `prod_stickman_pet.py` (how they move) and
   `prod_stickman_animals.py` (their shapes), weather in `prod_stickman_weather.py`, cards and changes in
   `prod_stickman_cards.py`, recordings in `prod_stickman_voice.py`, the kitchen, gym, bank and airport in
-  `prod_stickman_rooms.py`, and the newer things to hold in `prod_stickman_things.py`.
+  `prod_stickman_rooms.py`, those to be afraid in in `prod_stickman_dread.py`, and the newer things to hold in `prod_stickman_things.py`.
 - Clothes, for `character`, `friend` and `third`; on a shot, `outfit:` changes them for that shot:
 
   ```yaml

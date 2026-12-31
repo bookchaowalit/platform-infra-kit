@@ -279,6 +279,9 @@ High Key Lighting; high key; high-key lighting | สว่างทั้งภ�
 Low Key Lighting; low key; low-key lighting | มืดเป็นหลัก | ลุ้น ดราม่า | light=low_key
 Hard Light | แสงแข็ง | เงาคม เข้ม แดดเที่ยง | light=hard
 Soft Light | แสงนุ่ม | อบอุ่น อ่อนโยน | light=soft
+Under-chin Light; torch under the chin; horror light | ไฟฉายใต้คาง | หน้าหลอน เล่าเรื่องผี รอบตัวมืด | light=chin
+Moonlight; moon light | แสงจันทร์จากด้านหลัง | กลางคืน เหงา เย็น ขอบตัวเรือง | light=moon
+Eyes in the Dark; only the eyes | มืดจนเห็นแต่ตา | ตัวร้ายซ่อนในเงา ก่อนเปิดตัว | light=eyes
 Rembrandt Lighting; rembrandt | เรมบรันต์ | สามเหลี่ยมแสงบนแก้ม ขรึม | light=rembrandt
 Butterfly Lighting; butterfly; paramount lighting | ผีเสื้อ | ดารา สวยงาม | light=butterfly
 Loop Lighting | ลูป | พอร์ตเทรตทั่วไป เป็นมิตร | light=loop

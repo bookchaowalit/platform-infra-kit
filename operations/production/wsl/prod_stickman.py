@@ -143,7 +143,7 @@ lips     words (what is said, heard by Whisper), loud (only how loud it is: quic
          words/<voice>.srt: correct it and push it when the mouth is wrong
 at       metres along the place (0): another spot of the same street or room
 place    on a shot: another place for that shot alone. Also: classroom hospital market shop train beach park
-         road temple curve (a road that winds up a hill) kitchen gym bank airport. Outdoors: weather: rain storm (with lightning) snow wind
+         road temple curve (a road that winds up a hill) kitchen gym bank airport, and to be afraid in: forest ruin_yard ruin. Outdoors: weather: rain storm (with lightning) snow wind
 intro    a picture before the first shot: intro: "words", or {title, sub, name, logo: logo.png, color,
          seconds: 1.8, voice}; outro: the same at the end, with button: "กดติดตาม". channel: {name, logo,
          color} on the story is used by both; intro: true shows only the channel
@@ -271,7 +271,7 @@ SOUNDS = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg"}
 LIPS, LANGUAGES = ("words", "loud", "off"), ("th", "en", "ja")
 PLACES = ("street", "room", "office", "cafe", "studio", "city", "map",
           "classroom", "hospital", "market", "shop", "train", "beach", "park", "road", "temple", "curve",
-          "kitchen", "gym", "bank", "airport")  # fmt: skip
+          "kitchen", "gym", "bank", "airport", "forest", "ruin_yard", "ruin")  # fmt: skip
 WEATHER = ("none", "rain", "storm", "snow", "wind")
 OPEN = (
     "street",
@@ -281,6 +281,8 @@ OPEN = (
     "road",
     "temple",
     "curve",
+    "forest",
+    "ruin_yard",
 )  # where there is weather
 TIMES = ("night", "dusk", "day")
 SIGN = (1080, 660)  # the picture on a sign
@@ -326,6 +328,9 @@ REACH = {
     "gym": 18,
     "bank": 18,
     "airport": 18,
+    "forest": 32,
+    "ruin_yard": 30,
+    "ruin": 22,
 }  # metres from the middle that are built
 FITS = {"walk": "happy", "run": "worried", "wave": "happy", "cheer": "happy", "shock": "shocked", "sit": "sad", "drink": "happy", "eat": "happy",
         "give": "happy", "take": "happy", "sleep": "sleepy", "fall": "shocked", "laugh": "happy", "cry": "sad", "dance": "happy", **poses.FITS}  # fmt: skip
@@ -1728,6 +1733,10 @@ def read_story(text, src):
         "sounds": read_switch(data.get("sounds", "auto")),
         "shots": {n: read_shot(s, f"shots.{n}", src, place) for n, s in shots.items()},
     }
+
+    halves = [h for x in out["shots"].values() for h in x.get("split") or [x]]
+    if out["face"] == "dots" and any((h.get("film") or {}).get("light") == "eyes" for h in halves):  # fmt: skip
+        fail("film: light: eyes: a face of dots has no white in its eyes: face: simple or cartoon")  # fmt: skip
 
     def can_be_drawn(look, where):
         """What frightens is only on the simple face of the big head."""

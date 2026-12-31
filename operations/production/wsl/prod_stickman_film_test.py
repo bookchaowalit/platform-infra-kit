@@ -85,6 +85,19 @@ def seen(cam, spot, size):
     return (u - cam["shift"][0]) * 2 * big / size[0], (v - cam["shift"][1]) * 2 * big / size[1], deep > 0  # fmt: skip
 
 
+def test_the_lights_to_be_afraid_of():
+    for text, light in (("Under-chin Light", "chin"), ("ไฟฉายใต้คาง", "chin"), ("Moonlight", "moon"), ("Eyes in the Dark", "eyes")):  # fmt: skip
+        assert story({"film": text})["shots"]["s01"]["film"]["light"] == light, text
+    way = film.direction(-90 + film.LIGHTS["chin"]["key"][0], film.LIGHTS["chin"]["key"][1])  # fmt: skip
+    assert way[2] < -0.9 and way[1] < 0  # from below, on the side of the camera
+    assert film.LIGHTS["chin"]["set"] < film.LIGHTS["under"]["set"]
+    assert [k for k, row in film.LIGHTS.items() if row.get("eyes")] == ["eyes"]
+    refused({"film": {"light": "eyes"}}, "no white", style="line")
+    refused({"s01": {"seconds": 3, "split": [{"do": "wave", "film": {"light": "eyes"}}, {"do": "wave"}]}}, "no white", style="line")  # fmt: skip
+    refused({"film": {"light": "eyes"}}, "no white", face="dots", style="round")
+    story({"film": {"light": "chin"}}, face="dots", style="round")
+
+
 def test_every_name_can_be_used():
     rows = names.rows()
     assert len(rows) > 300 and {r["group"] for r in rows} == set(names.GROUPS)
