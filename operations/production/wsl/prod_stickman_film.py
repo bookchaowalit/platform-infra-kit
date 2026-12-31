@@ -309,6 +309,10 @@ def read(v, where, seconds, there, lines, fail):
         rows = [
             {"side": 150.0, "frame": "beside", "size": "medium_wide", **x} for x in rows
         ]
+    if out.get("special") == "grid":
+        dark = LIGHTS.get(out.get("light"), {}).get("dark")
+        if dark or out.get("time") in ("trail", "exposure", "step") or any(x.get("focus") == "diopter" for x in rows):  # fmt: skip
+            fail(f"{where}: four cameras at once go without a silhouette, a split diopter and time: trail, exposure or step")  # fmt: skip
     if out.get("special") == "forced" and "friend" not in there:
         fail(f"{where}: forced perspective needs two: friend:")
     if (
@@ -352,7 +356,7 @@ def covered(kind, lines, seconds, base):
     for n, (at, who) in enumerate(turns, 1):
         if out and (at - out[-1]["at"] < 0.8 or out[-1].get("on") == who):
             continue
-        if seconds - at < 0.6:
+        if out and seconds - at < 0.6:
             break
         out.append({**keep, **one(who, n), "at": round(at, 3) if out else 0.0, "blend": 0.0})  # fmt: skip
     return out
@@ -411,9 +415,9 @@ def lasts(film, seconds, fps=30):
     return max(u) + 1 / fps if u else seconds
 
 
-def heard(cues, film, seconds):
+def heard(cues, film, seconds, ends=False):
     """[(second, sound, dB)] of the scene, at the second at which the clip shows them; what is not seen
-    going forward is not heard."""
+    going forward is not heard. ends: the last thing of a cue is the second at which it ends, or None."""
     fps = 30
     u = warped(film, seconds, fps, max(2, math.ceil(seconds * fps))) if film else None
     if not u:
@@ -424,6 +428,9 @@ def heard(cues, film, seconds):
     for at, *rest in cues:
         i = bisect.bisect_left(u, at)
         if i < len(u) and u[i] - at < 0.12:
+            if ends and rest[-1] is not None:
+                k = bisect.bisect_left(u, rest[-1])
+                rest = [*rest[:-1], round(min(seconds, k / fps), 3)]
             out.append((round(i / fps, 3), *rest))
     return out
 
@@ -518,7 +525,9 @@ def framed(view, bodies, size, lift=0):
         if need > high:
             middle += (need - high) * 0.12
             high = need
-    if lift:
+    if lift:  # words are over them
+        if low == "feet":
+            high *= 1 + 0.07 * lift
         middle += 0.08 * lift * high
     return high, middle, x, y
 

@@ -57,6 +57,7 @@ class Shoot:
         self.job, self.shown = job, job["shown"]
         self.long = self.shown / fps
         self.time = film.warped(self.film, self.long, fps, self.shown)
+        self.clock = self.time  # until baked()
         at = self.time or [i / fps for i in range(self.shown)]
         self.track = [bodies_at(who, shot, t, middle, touch) for t in at]
         args = (self.track, job["size"], fps, self.long, self.shown, walks, shot.get("lift", 0))  # fmt: skip
@@ -282,8 +283,8 @@ class Shoot:
             where.panorama_type = "FISHEYE_EQUISOLID"
             where.fisheye_lens, where.fisheye_fov = 14.5, math.radians(210)
         d.clip_start = 0.02
+        d.dof.use_dof = bool(focus) and c["kind"] == "usual"
         if focus:
-            d.dof.use_dof = c["kind"] == "usual"
             d.dof.focus_object = None
             d.dof.focus_distance, d.dof.aperture_fstop = focus
             if self.film.get("glass") == "anamorphic":
@@ -334,8 +335,10 @@ class Shoot:
             if blurred:
                 sc.render.use_motion_blur, sc.render.motion_blur_shutter = True, 0.5
                 sc.render.motion_blur_position = "START"
-                for i in range(self.shown):
-                    f = self.focus(cams, i, n)
+                rows = [self.focus(cams, i, n) for i in range(self.shown)]
+                sharp = [(10.0, 1000.0)] if any(rows) else None  # keyed, so not off
+                for i, f in enumerate(rows):
+                    f = f or sharp
                     self.put(cam, cams[i], f[min(which, len(f) - 1)] if f else None)
                     self.key(cam, i + 1)
                 cuts = [math.ceil(v["at"] * self.fps - 1e-6) for v in self.film["views"] if v["at"] and not v["blend"]]  # fmt: skip
@@ -344,6 +347,8 @@ class Shoot:
             sc.render.resolution_percentage = 50 if self.grid else 100
             for i in wanted:
                 self.frame(sc, i - 1)
+                if blurred:  # after the last picture there is no way to go
+                    sc.render.use_motion_blur = i < self.shown
                 if not blurred:
                     f = self.focus(cams, i - 1, n)
                     self.put(cam, cams[i - 1], f[min(which, len(f) - 1)] if f else None)  # fmt: skip
@@ -358,7 +363,7 @@ class Shoot:
         return seen, done
 
     def frame(self, sc, i):
-        at = (self.time[i] if self.time else i / self.fps) * self.fps + 1
+        at = (self.clock[i] if self.clock else i / self.fps) * self.fps + 1
         whole = math.floor(at + 1e-6)
         sc.frame_set(whole, subframe=max(0.0, min(0.999, at - whole)))
 
@@ -379,6 +384,28 @@ class Shoot:
             cam.data.dof.use_dof = False
             sc.render.filepath = os.path.join(folder, f"{i:04d}.png")
             bpy.ops.render.render(write_still=True)
+
+    def baked(self, sc):
+        """All that moves is keyed again as the clip shows it (time:): the camera and the scene have one clock,
+        here and in the saved file."""
+        if not self.time:
+            return
+        at = [x * self.fps + 1 for x in self.time]
+        for action in bpy.data.actions:
+            for layer in action.layers:
+                for strip in layer.strips:
+                    for bag in strip.channelbags:
+                        for c in bag.fcurves:
+                            values = [c.evaluate(f) for f in at]
+                            switch = all(k.interpolation == "CONSTANT" for k in c.keyframe_points)  # fmt: skip
+                            c.keyframe_points.clear()
+                            c.keyframe_points.add(len(values))
+                            c.keyframe_points.foreach_set("co", [x for i, v in enumerate(values, 1) for x in (i, v)])  # fmt: skip
+                            for k in c.keyframe_points:
+                                k.interpolation = "CONSTANT" if switch else "LINEAR"
+                            c.update()
+        sc.frame_end = self.shown
+        self.clock = None
 
     def for_hand(self, cam):
         """The saved file gets the moves of the camera, to change them by hand."""

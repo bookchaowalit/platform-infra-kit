@@ -381,10 +381,11 @@ def do_time(a, folder, i, name, fps):
     steps = [round(fps * x) for x in ((0.36, 0.27, 0.18, 0.09) if name == "trail" else [0.05 * k for k in range(14, 0, -1)])]  # fmt: skip
     ghosts = a.copy()
     if name == "exposure":  # light stays, what moves runs into lines
-        rows = [b for k in steps if (b := before(k)) is not None]
-        if rows:
-            stack = np.stack([*rows, a])
-            ghosts = mixed(stack.mean(0), stack.max(0), 0.45)
+        total, most, n = a.copy(), a.copy(), 1
+        for k in steps:
+            if (b := before(k)) is not None:
+                total, most, n = total + b, np.maximum(most, b), n + 1
+        ghosts = mixed(total / n, most, 0.45)
         return ghosts * (1 - own) + a * own
     for n, k in enumerate(steps):
         m = before(k, "matte")
@@ -446,7 +447,7 @@ def one(args):
         else:
             a = do_glass(a, name, v, t, i)
     # not over the file itself: the pictures after this one may still look at it
-    Image.fromarray((np.clip(a, 0, 1) * 255 + 0.5).astype("uint8")).save(extra / f"done_{file.name}")  # fmt: skip
+    Image.fromarray((np.clip(a, 0, 1) * 255 + 0.5).astype("uint8")).convert("RGBA").save(extra / f"done_{file.name}")  # fmt: skip
 
 
 def finish(folder, plan, long, fps, frames):
@@ -462,7 +463,13 @@ def finish(folder, plan, long, fps, frames):
         (extra / "plain").mkdir(exist_ok=True)
         for n in frames:
             shutil.copy(folder / f"{n:04d}.png", extra / "plain")
-    with ProcessPoolExecutor(4) as pool:
+    from PIL import Image
+
+    with Image.open(next(folder.rglob("[0-9]*.png"))) as im:
+        workers = max(
+            1, min(4, 9_000_000 // (im.width * im.height))
+        )  # big ones need room
+    with ProcessPoolExecutor(workers) as pool:
         list(pool.map(one, [(str(folder), n, plan, long, fps) for n in frames], chunksize=4))  # fmt: skip
     for n in frames:
         (extra / f"done_{n:04d}.png").replace(folder / f"{n:04d}.png")

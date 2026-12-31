@@ -106,6 +106,9 @@ def test_what_does_not_go_together():
     refused({"film": "Low Angle", "zoom": 1}, "crash_zoom")
     refused({"film": "Low Angle", "place": {"kind": "map", "of": "thailand"}}, "map")
     refused({"cut": "j"}, "voice")
+    refused({"film": "Multi-camera · Motion Trail"}, "four cameras")
+    refused({"film": "Multi-camera · Silhouette Lighting"}, "four cameras")
+    assert story({"seconds": 0.5, "do": "talk", "friend": "listen", "film": "Cross Shooting"})  # fmt: skip
     refused({"lap": 0.5}, "cut")
 
 
@@ -188,6 +191,9 @@ def test_sounds_go_with_time():
     slow = film.heard(cues, film.read("Slow Motion", "x", 4, ALL, None, fail), 4)
     assert slow and slow[0][0] > 2
     assert film.heard(cues, None, 4) == cues
+    slow = film.read("Slow Motion", "x", 4, ALL, None, fail)
+    a, _play, _db, end = film.heard([(0.4, "fire", -6, 0.8)], slow, 4, True)[0]
+    assert abs(a - 1) < 0.1 and abs(end - 2) < 0.1
 
 
 def test_blend_between_views():
@@ -219,6 +225,11 @@ def test_the_voice_over_the_cut():
         assert abs(b["seconds"] - 1.8) < 0.02 and st.voices_of(b)[0][0] == -0.5
         s = story({"a": {"voice": "a.wav", "cut": "l", "lap": 0.5}, "b": {"seconds": 2}}, src=tmp)  # fmt: skip
         assert abs(s["shots"]["a"]["seconds"] - 1.5) < 0.02
+        s = story({"a": {"seconds": 4, "voice": "a.wav", "cut": "l"}, "b": {"seconds": 2}}, src=tmp)  # fmt: skip
+        assert (
+            st.voices_of(s["shots"]["a"])[0][0] == 2.5
+        )  # it ends half a second after the cut
+        refused({"a": {"seconds": 0.5}, "b": {"voice": "a.wav", "cut": "j", "lap": 1}}, "longer than a", src=tmp)  # fmt: skip
         refused({"a": {"voice": "b.wav"}, "b": {"voice": "a.wav", "cut": "j", "lap": 0.8}}, "same time", src=tmp)  # fmt: skip
         refused({"b": {"voice": "a.wav", "cut": "j"}}, "before", src=tmp)
 
@@ -267,9 +278,5 @@ def test_the_book():
 if __name__ == "__main__":
     for name, run in list(globals().items()):
         if name.startswith("test_"):
-            try:
-                run()
-            except AssertionError as e:
-                print("FAILED", name, e.__traceback__.tb_next.tb_lineno, str(e)[:300])
-                continue
-            print("ok", name)
+            run()
+    print("prod_stickman_film: OK")

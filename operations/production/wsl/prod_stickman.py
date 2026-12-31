@@ -1234,6 +1234,11 @@ def read_shot(v, where, src, place):
         fail(f"{where}: seconds: how long it is")
     if lines and max(x["end"] for x in lines) > seconds + 0.001:
         fail(f"{where}: the lines of talk end after {seconds:g} s: leave seconds out")
+    if (
+        lap
+    ):  # when its voice begins: before the shot, or so late that it goes on after it
+        late = max(0.0, seconds + over - length_of(src / voice))
+        lap = (*lap, -over if lap[0] == "j" else round(late, 3))
     own = ps.table(v.get("place"), f"{where}.place", KEYS["place"])
     if (
         "weather" not in own
@@ -1456,12 +1461,14 @@ def check_laps(shots, src):
     for i, (n, s) in enumerate(rows):
         if not s["lap"]:
             continue
-        kind, lap = s["lap"]
+        kind, lap, _begin = s["lap"]
         if kind == "j" and not i:
             fail(f"shots.{n}.cut: j: there is no shot before it")
         if kind == "l" and i + 1 == len(rows):
             fail(f"shots.{n}.cut: l: there is no shot after it")
         m, other = rows[i - 1 if kind == "j" else i + 1]
+        if other["seconds"] < lap + 0.1:
+            fail(f"shots.{n}.lap: {lap:g} s is longer than {m}")
         for at, f, _who in voices_of(other):
             end = at + length_of(src / f)
             if kind == "j" and end > other["seconds"] - lap + 0.05 or kind == "l" and at < lap - 0.05:  # fmt: skip
@@ -1523,8 +1530,8 @@ def voices_of(shot):
         return [(x["at"], x["voice"], x["who"]) for x in shot["lines"] if x["voice"]]
     # over a split nobody in the picture speaks: a voice as it is
     who = "teller" if shot.get("split") else shot.get("who") or "me"
-    early = shot["lap"][1] if shot.get("lap") and shot["lap"][0] == "j" else 0
-    return [(-early, shot["voice"], who)] if shot["voice"] else []
+    begin = shot["lap"][2] if shot.get("lap") else 0
+    return [(begin, shot["voice"], who)] if shot["voice"] else []
 
 
 def length_of(path):
@@ -1806,8 +1813,9 @@ def hear(spec, src, out):
             continue
         frames = frames_of(s, fps)
         if not s["lines"]:
-            early = round(s["lap"][1] * fps) if s["lap"] and s["lap"][0] == "j" else 0
-            s["mouth"] = moves.lip_track(shapes_of(s["voice"], s["lips"], frames + early)[early:], fps)  # fmt: skip
+            late = round(s["lap"][2] * fps) if s["lap"] else 0
+            shapes = shapes_of(s["voice"], s["lips"], max(1, frames - late))
+            s["mouth"] = moves.lip_track([(0, 0)] * late + shapes if late > 0 else shapes[-late:], fps)  # fmt: skip
             continue
         for who, key in (("me", "mouth"), ("friend", "friend_mouth"), ("third", "third_mouth")):  # fmt: skip
             track = [(0, 0)] * frames
@@ -2315,12 +2323,15 @@ def make_effects(spec, src, out):
         own = film.heard(own, s["film"], s["seconds"])
         if spec["sounds"] == "auto":
             for half in s.get("split") or []:
-                own = own + effects.cues(half) + pets.cues(half["pets"], s["seconds"])
+                long = half["acting"]
+                scene = effects.cues({**half, "seconds": long}) + pets.cues(half["pets"], long)  # fmt: skip
+                own = own + film.heard(scene, half["film"], half["seconds"])
                 own += charts.number_cues(half["number"]) if half["number"] else []
             own = own + (charts.cues(s["chart"], s["seconds"]) if s["chart"] else [])
             own = own + (charts.number_cues(s["number"]) if s["number"] else [])
-            own = own + [c for c in bodies.cues(s["touch"]) if 0 <= c[0] < s["seconds"]]
-            own = own + pets.cues(s["pets"], s["seconds"])
+            scene = [c for c in bodies.cues(s["touch"]) if 0 <= c[0] < s["acting"]]
+            scene += pets.cues(s["pets"], s["acting"])
+            own = own + film.heard(scene, s["film"], s["seconds"])
             own = own + (pov.cues(s["pov"], s["seconds"]) if s.get("pov") else [])
             seen = spec["fps"] * cards.LONG >= 2  # else it is a cut
             noise = cards.CHANGES[s.get("transition") or "none"][1]
@@ -2332,14 +2343,16 @@ def make_effects(spec, src, out):
             for one in s.get("split") or [
                 s
             ]:  # a fire that is out is not heard any more
-                for *cue, end in blasts.cues(one["effects"], s["seconds"]):
+                for *cue, end in film.heard(blasts.cues(one["effects"], one["acting"]), one["film"], one["seconds"], True):  # fmt: skip
                     if end is None:
                         own = [*own, tuple(cue)]
                     else:
                         on.append((tuple(cue), end))
             if s["ride"]:
-                stop = s["ride"].get("stop", s["seconds"])
-                on += [(c, s["seconds"] if c[1] == "brake" else stop) for c in rides.cues(s["ride"], s["seconds"])]  # fmt: skip
+                long = s["acting"]
+                stop = s["ride"].get("stop", long)
+                scene = [(*c, long if c[1] == "brake" else stop) for c in rides.cues(s["ride"], long)]  # fmt: skip
+                on += [((a, b, c), end) for a, b, c, end in film.heard(scene, s["film"], s["seconds"], True)]  # fmt: skip
             rows += [(begin[n] + at, play, db, begin[n] + end) for (at, play, db), end in on]  # fmt: skip
         rows += [(begin[n] + at, play, db) for at, play, db in [*own, *s["sound"]]]
     if spec["sounds"] == "auto":

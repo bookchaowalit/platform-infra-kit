@@ -1216,6 +1216,7 @@ def main(job):
         prod_stickman_hdr_blend.apply(sc)
     if job.get("blend"):
         if shooting:
+            shooting.baked(sc)
             shooting.for_hand(cam)
         bpy.ops.wm.save_as_mainfile(filepath=job["blend"], compress=True)
     if shooting:
