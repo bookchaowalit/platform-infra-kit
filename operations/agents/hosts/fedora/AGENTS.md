@@ -28,6 +28,8 @@ Heat guard: user service `heat-guard.service` (since 2026-12-31) pauses `ci-runn
 the kernel logs `asus_wmi: Unknown key code 0x6d`; the machine reset itself 2 to 3 minutes after that line, 14 times
 in one day. A paused runner container is this guard at work: leave it. Temperatures and pauses:
 `~/.local/state/heat-guard/log.jsonl`. Source and off switch: `platform-infra-kit` `operations/platform/heat-guard/`.
+The image builds of `ci-docker` are held to 1.5 processor threads for the same reason (`CPUQuota` on
+`user-1001.slice`), so they are slow on purpose.
 
 There are no other containers or volumes on purpose (old projects were removed
 on 2026-12-06; their source is under `~/book_dev`).

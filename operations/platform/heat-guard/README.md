@@ -12,6 +12,9 @@ document it, so "heat protection" is the best explanation, not a proven one. Man
 after about 10). Jobs go on where they were. It writes temperature and load every 10 seconds to
 `~/.local/state/heat-guard/log.jsonl`. It cannot pause the image builds of the user `ci-docker`.
 
+Those builds are held to 1.5 of the 8 processor threads instead (owner, 2026-12-31; it stays after a restart):
+`sudo systemctl set-property user-1001.slice CPUQuota=150%`. Undo: the same command with `CPUQuota=`.
+
 ## Install (Fedora, as the user that runs Docker)
 
 ```bash
