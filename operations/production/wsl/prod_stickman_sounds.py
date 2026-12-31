@@ -11,7 +11,7 @@ NAMES = ("step", "thud", "whoosh", "pop", "ding", "keys", "sip", "bite", "boing"
          "engine", "motor", "brake", "horn", "bell", "waves", "birds", "rails",
          "clap", "rain", "wind", "thunder", "bark", "meow", "cluck", "moo", "trumpet",
          "splash", "boom", "crackle", "shimmer", "crash", "zap",
-         "creak", "whisper", "heart")  # fmt: skip
+         "creak", "whisper", "heart", "laugh", "knock", "breath")  # fmt: skip
 FLASH, EVERY = 0.7, 3.9  # the first lightning of a storm, and one after so many seconds
 AROUND = {  # what a place sounds like: name, dB, one every so many seconds
     "beach": ("waves", -16, 3.0),
@@ -303,6 +303,43 @@ def made(name, turn=0):
             on = (t >= at) * np.minimum(1, k * 130)
             low = np.sin(2 * np.pi * (hz * k + 1.5 * (1 - np.exp(-k * 30))))
             x += a * on * (np.tanh(2.6 * low) * np.exp(-k * 17) + 0.8 * np.sin(2 * np.pi * 4.6 * hz * k) * np.exp(-k * 30) + 0.12 * noise(t, 140, 700) * np.exp(-k * 45))  # fmt: skip
+    elif (
+        name == "laugh"
+    ):  # low and slow, lower and slower to its end; nobody's voice, only sums
+        t = time(2.7)
+        x, at, count = np.zeros(len(t)), 0.03, int(rng.integers(6, 8))
+        high = rng.uniform(165, 200)
+        for n in range(count):
+            u, long = n / (count - 1), 0.17 + 0.05 * n / count
+            k = t - at - 0.05  # the voice comes a little after the breath of the h
+            on = np.clip(k / 0.025, 0, 1) * np.clip((long - k) / 0.09, 0, 1)
+            hz = high * (1.12 - 0.42 * u) * (1 - 0.22 * np.clip(k / long, 0, 1)) * (1 + 0.012 * np.sin(2 * np.pi * 31 * t))  # fmt: skip
+            turn_, voice = 2 * np.pi * np.cumsum(hz) / RATE, np.zeros(len(t))
+            for h in range(1, 24):
+                mouth = sum(a * np.exp(-(((h * hz - f) / w) ** 2)) for f, a, w in ((690, 1.0, 190), (1130, 0.7, 210), (2500, 0.3, 380)))  # fmt: skip
+                voice += (0.05 + mouth) / h**0.55 * np.sin(h * turn_)
+            loud = (1 - 0.45 * u) * (0.8 if n % 3 == 1 else 1.0)
+            x += (
+                loud * on * voice * (0.85 + 0.15 * np.sin(turn_ / 2))
+            )  # every other wave is weaker: hoarse
+            x += loud * 0.55 * np.exp(-(((t - at - 0.03) / 0.032) ** 2)) * noise(t, 700, 2600)  # fmt: skip
+            at += 0.25 + 0.11 * u + rng.uniform(-0.015, 0.015)
+    elif name == "knock":  # three times, on wood with an empty room behind it
+        t = time(1.7)
+        x = np.zeros(len(t))
+        for n, at in enumerate((0.01, 0.37 + rng.uniform(-0.03, 0.03), 0.76 + rng.uniform(-0.03, 0.05))):  # fmt: skip
+            k, a = np.maximum(t - at, 0), (0.85, 0.8, 1.0)[n] * rng.uniform(0.9, 1.0)
+            wood = sum(b * np.sin(2 * np.pi * hz * k) * np.exp(-k * d) for hz, b, d in ((118, 1.0, 26), (235, 0.9, 34), (430, 0.6, 48), (910, 0.3, 80)))  # fmt: skip
+            x += (t >= at) * a * (wood + 0.5 * noise(t, 900, 3600) * np.exp(-k * 190))
+            back = np.maximum(t - at - 0.03, 0)
+            x += (t >= at + 0.03) * a * 0.1 * noise(t, 150, 900) * np.exp(-back * 9)
+    elif name == "breath":  # in, held, and out: close to the ear, and not calm
+        t = time(3.0)
+        a, b = np.clip(t / 1.05, 0, 1), np.clip((t - 1.3) / 1.55, 0, 1)
+        shake = 0.82 + 0.18 * np.sin(2 * np.pi * rng.uniform(6.5, 8.5) * t + 2 * np.sin(2 * np.pi * 1.1 * t))  # fmt: skip
+        x = 0.75 * np.sin(np.pi * a**1.5) * (noise(t, 1300, 4200) + 0.4 * noise(t, 500, 1100))  # fmt: skip
+        x += np.sin(np.pi * b**0.6) ** 1.2 * (noise(t, 450, 1700) + 0.35 * noise(t, 1900, 3600))  # fmt: skip
+        x *= shake
     else:  # tada
         parts = []
         for chord, long in (((523, 659, 784), 0.16), ((659, 784, 1047), 0.8)):
