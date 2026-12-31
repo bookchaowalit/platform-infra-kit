@@ -23,7 +23,7 @@ RATE, STEP = 16000, 320  # 20 ms
 BREATH = 0.7  # a silence this long ends a piece
 SURE, MAYBE = 0.8, 0.55  # how alike what was heard and the line must be
 MOOD = {"calm": "สงบ", "happy": "ดีใจ", "sad": "เศร้า", "angry": "โกรธ", "worried": "กังวล", "shocked": "ตกใจ", "sleepy": "ง่วง", "excited": "ตื่นเต้น", "scared": "กลัว",
-        "confused": "งง", "annoyed": "รำคาญ", "smug": "ยิ้มเยาะ", "shy": "เขิน", "bored": "เบื่อ", "love": "รัก"}  # fmt: skip
+        "confused": "งง", "annoyed": "รำคาญ", "smug": "ยิ้มเยาะ", "shy": "เขิน", "bored": "เบื่อ", "love": "รัก", "evil": "ร้าย"}  # fmt: skip
 
 
 def files(src):

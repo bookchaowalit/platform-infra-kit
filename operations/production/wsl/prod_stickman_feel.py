@@ -40,6 +40,7 @@ FEELS = {
     "shy": {"open": 0.74, "low": 0.14, "slant": -0.18, "pupil": 1.25, "brow": -0.35, "wide": 0.5, "curve": 0.6, "blush": 1.0, "aside": -0.5, "up": -0.5},
     "bored": {"open": 0.4, "low": 0.08, "pupil": 0.9, "wide": 0.75, "curve": -0.08, "aside": 0.5, "up": 0.15},
     "love": {"open": 0.95, "low": 0.16, "pupil": 1.35, "brow": -0.12, "lift": 0.025, "curve": 0.95, "wide": 1.0, "gape": 0.3, "blush": 0.8, "heart": 1.0},
+    "evil": {"open": 0.6, "low": 0.2, "slant": 0.4, "pupil": 0.72, "brow": 0.6, "lift": -0.026, "wide": 1.25, "curve": 1.15, "gape": 0.22, "teeth": 1.0},
 }  # fmt: skip
 JOY = ("laugh", "cheer", "dance")  # moves that shut the eyes for joy
 GAZES = ("ahead", "camera", "up", "down", "left", "right")  # and me, friend, third

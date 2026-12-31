@@ -170,13 +170,13 @@ def watercolor(im):
 def horror(im):
     rgb, alpha = _solid(im)
     g = _gray(rgb)[..., None]
-    c = g + (rgb - g) * 0.35
-    c = 255 * np.clip(c / 255, 0, 1) ** 1.7 * np.array([0.86, 1.0, 0.9])
+    c = g + (rgb - g) * 0.6  # paler and darker, but a white ghost stays white
+    c = 255 * np.clip(c / 255, 0, 1) ** 1.4 * np.array([0.94, 1.0, 0.97])
     # stains, soft and wide
     spots = Image.fromarray((255 * _noise(im.size, 40, 22)).clip(0, 255).astype("uint8")).filter(ImageFilter.GaussianBlur(14))  # fmt: skip
-    c *= (0.72 + 0.5 * np.asarray(spots, float) / 255)[..., None]
+    c *= (0.84 + 0.32 * np.asarray(spots, float) / 255)[..., None]
     h = im.size[1]
-    y = np.linspace(1.1, 0.5, h)[:, None, None]
+    y = np.linspace(1.08, 0.66, h)[:, None, None]
     k = _edges(im, 20)[..., None]
     return _join(c * y * (1 - k) + 6 * k, np.maximum(alpha, k[..., 0]))
 

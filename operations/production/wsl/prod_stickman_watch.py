@@ -25,7 +25,7 @@ import prod_stickman_words as writing
 STILL, HOOK, PAUSE, AFTER = 4.0, 2.0, 0.35, 0.8  # seconds
 MOST = 36  # moves that are looked at
 # how readily the model says yes to a mood, whatever the picture (the mean over all of our moods)
-USUAL = {'calm': -1.7, 'happy': -2.3, 'sad': -2.0, 'angry': -6.7, 'worried': -3.5, 'shocked': -6.9, 'sleepy': -2.3, 'excited': -5.1, 'scared': -5.2, 'confused': -3.1, 'annoyed': -3.1, 'smug': -4.6, 'shy': -0.2, 'bored': -3.9, 'love': -5.1}  # fmt: skip
+USUAL = {'calm': -1.7, 'happy': -2.3, 'sad': -2.0, 'angry': -6.7, 'worried': -3.5, 'shocked': -6.9, 'sleepy': -2.3, 'excited': -5.1, 'scared': -5.2, 'confused': -3.1, 'annoyed': -3.1, 'smug': -4.6, 'shy': -0.2, 'bored': -3.9, 'love': -5.1, 'evil': -5.6}  # fmt: skip
 ALWAYS = ("happy", "sad", "angry", "shocked", "worried", "calm")  # asked of every face
 ASK = "Does the face of this cartoon character look {}?"
 WORDS = {"love": "in love"}

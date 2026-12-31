@@ -10,6 +10,7 @@ import prod_stickman_being as beings
 import prod_stickman_face as faces
 import prod_stickman_feel as feel
 import prod_stickman_looks as looks
+import prod_stickman_scary as scary
 from mathutils import Vector as V
 from prod_stickman_stage import ball, empty, linear, material, put
 
@@ -145,11 +146,19 @@ class Face:
         skull.parent, skull.hide_render = head, True
         colours = {"line": ink, "hole": material("mouth", (0.2, 0.015, 0.025), 0.7),
                    "tongue": material("tongue", (0.8, 0.16, 0.17), 0.6), "teeth": material("tooth", (0.96, 0.96, 0.94), 0.3)}  # fmt: skip
+        odd = being or {}
+        self.odd = scary.Eyes(self, being) if "eyes" in odd else None
+        self.maw = scary.Maw(being, skull, head) if "maw" in odd else None
+        self.pale = bool(self.odd or self.maw)  # no pink cheeks
         self.mouth = {}
         for i, (k, m) in enumerate(colours.items()):
             layer = faces.Layer(f"mouth_{k}", m, skull, 0.0025 + 0.0016 * i)
             layer.o.parent, layer.o.location.z = head, -0.122
             self.mouth[k] = layer
+            if self.maw and self.maw.kind == "none":
+                layer.o.hide_render = True
+        if self.maw and self.maw.over:
+            self.mouth["maw"] = self.maw.over
 
     def put(self, face, shut, gaze):
         """face: the numbers of prod_stickman_feel; gaze: (aside, up) of the eyes, -1 to 1."""
@@ -185,17 +194,23 @@ class Face:
             on_skull(brow, side * (EYES[0] + 0.004), up, 0.004, shape=self.shape)
             brow.rotation_euler.x = side * x["brow"] + 0.12 * x["odd"]
             k = 0.85 + 0.35 * x["blush"]
-            cheek.scale = (0.004, 0.034 * k, 0.019 * k)
+            cheek.scale = (0.004, 0.034 * k, 0.019 * k) if not self.pale else NONE
+        if self.odd:
+            self.odd.put(self, x, shut)
         weary = self.tired or x["open"] < 0.36
         for o in self.bags:
-            o.scale = (0.004, 0.038, 0.02) if weary and not closed else NONE
+            o.scale = (
+                (0.004, 0.038, 0.02) if weary and not closed and not self.pale else NONE
+            )
         x |= {"wide": 0.68 * x["wide"], "teeth": 0.38 if x["teeth"] > 0.8 else 0.0}
-        shapes = feel.mouth(x)
+        shapes = feel.mouth(self.maw.feel(x) if self.maw else x)
         w, c, s, top, low = shapes["hole"]
         shapes["line"] = (w + 0.009, c, s, top + 0.0082, low - 0.0082)
         for name, layer in self.mouth.items():
-            for key, v in zip(layer.keys, shapes[name]):
+            for key, v in zip(layer.keys, shapes.get(name, ())):
                 key.value = v
+        if self.maw:
+            self.maw.put(shapes)
 
     def key(self, frame):
         for layer in self.mouth.values():

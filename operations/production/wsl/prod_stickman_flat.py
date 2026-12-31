@@ -243,10 +243,10 @@ def outline(objects, keys, even=False):
         small = max(o.dimensions) < (0.072 if even else 0.09) and not o.name.startswith("pov_finger")  # fmt: skip
         if o.type != "MESH" or not o.data.materials or small:
             continue
+        if o.data.materials[0] and o.data.materials[0].name.startswith(BARE):
+            continue  # before evened(): an eye that is given its size again must not get it twice
         more = BOLD * evened(o) if even else 1.0
         me = o.data
-        if me.materials[0] and me.materials[0].name.startswith(BARE):
-            continue
         if me.name not in done:
             me.materials.append(line)
             done[me.name] = len(me.materials) - 1

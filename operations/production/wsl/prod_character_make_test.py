@@ -27,7 +27,7 @@ import prod_character_style as styles  # noqa: E402
 import prod_character_terms as words  # noqa: E402
 import prod_stickman as story  # noqa: E402
 import prod_stickman_series as series  # noqa: E402
-from PIL import Image, ImageDraw  # noqa: E402
+from PIL import Image, ImageDraw, ImageStat  # noqa: E402
 from prod_character_terms import Wrong  # noqa: E402
 
 SEEDS = cli.samples()
@@ -232,6 +232,56 @@ class InStories(unittest.TestCase):
         data = {"character": {"skin": "#ffffff"}, "shots": {"a": {"seconds": 1}}}
         self.assertEqual((cast.bring(data), cast.USED), (data, []))
 
+    def test_what_frightens_is_only_there_when_asked_for(self):
+        import prod_stickman_being as beings
+
+        def read(v):
+            return beings.read(v, "x", story.fail, story.ps.colour)
+
+        new = {"eyes", "maw", "eye_color", *beings.SPANS}
+        for kind in beings.KINDS:  # else the key of every old shot would change
+            self.assertFalse(new & set(read({"kind": kind})), kind)
+        got = read({"kind": "ghost", "eyes": "glow", "eye_color": "#ff0000", "maw": "ripped", "limbs": 1.4})  # fmt: skip
+        self.assertEqual((got["eye_color"], got["limbs"]), ([255, 0, 0], 1.4))
+        self.assertEqual(beings.scary(got), ["eyes", "limbs", "maw"])
+        masked = read({"kind": "human", "extra": ["mask"], "eyes": "glow"})
+        self.assertEqual((masked["eyes"], masked["maw"]), ("none", "none"))
+        for wrong in ({"eyes": "red"}, {"maw": 3}, {"limbs": 9}, {"thin": True}, {"eye_color": "#ff0000"}):  # fmt: skip
+            with self.assertRaises(SystemExit):
+                read({"kind": "ghost", **wrong})
+
+    def test_the_villains_frighten(self):
+        s = self.s
+        self.assertEqual(len(s.collections()["villains"]), 6)
+        for who in s.collections()["villains"]:
+            c = s.get(who)
+            self.assertTrue(looks.dark(c), who)
+            self.assertTrue(looks.given(c)["being"], who)
+            self.assertEqual(looks.mood_of(c), "evil")
+        self.assertFalse(looks.dark(s.get("somjeed")))
+        self.assertEqual(looks.mood_of(s.get("somjeed")), "happy")
+
+    def test_what_frightens_needs_the_big_head(self):
+        shots = {"s01": {"seconds": 1, "do": "lurk"}}
+        him = {"being": {"kind": "ghost", "maw": "ripped"}}
+        with self.assertRaises(SystemExit):
+            story.read_story({"character": him, "shots": shots}, pathlib.Path(TMP.name))
+        got = story.read_story({"style": "chibi", "character": him, "shots": shots}, pathlib.Path(TMP.name))  # fmt: skip
+        self.assertEqual(got["character"]["being"]["maw"], "ripped")
+        later = {"s01": {"seconds": 3, "do": "stand", "morph": {"into": him}}}
+        with self.assertRaises(SystemExit):
+            story.read_story({"style": "round", "character": {"being": "ghost"}, "shots": later}, pathlib.Path(TMP.name))  # fmt: skip
+        story.read_story({"style": "chibi", "character": {"being": "ghost"}, "shots": later}, pathlib.Path(TMP.name))  # fmt: skip
+        c = self.s.get("nang-ro")
+        for wrong in ({"mood": ["evil"]}, {"style": "round"}, {"style": "round", "being": {"kind": "ghost", "extra": 5}}):  # fmt: skip
+            with self.assertRaises(Wrong):
+                bad = {**c, "look": {**c["look"], **wrong}}
+                looks.recipe(bad)
+                looks.mood_of(bad)
+        self.assertFalse(rules.traits(self.s.get("nai-yim"))["face"])
+        self.assertTrue(rules.traits(c)["face"])
+        self.assertEqual(got["shots"]["s01"]["do"][0]["mood"], "evil")
+
     def test_the_skin_of_a_being_can_be_another_one(self):
         os.environ["CHARACTER_ROOT"] = str(fresh().root)
         try:
@@ -344,6 +394,15 @@ class Helper(unittest.TestCase):
         self.assertEqual(ai.check(s, "somjeed")["bad"], [])
         s.leave("somjeed", "blue-one")
         self.assertEqual(ai.check(s, "somjeed")["bad"], [])
+
+    def test_a_white_ghost_stays_white(self):
+        im = Image.new("RGBA", (240, 400), (0, 0, 0, 0))
+        im.paste((230, 236, 245, 255), (40, 40, 200, 360))
+        got = ImageStat.Stat(
+            styles.horror(im).convert("RGB").crop((80, 80, 160, 320))
+        ).mean
+        self.assertGreater(min(got), 140)  # it was 90, and green
+        self.assertLess(max(got) - min(got), 25)
 
     def test_an_imported_side_is_held_against_the_drawn_one(self):
         s = fresh()

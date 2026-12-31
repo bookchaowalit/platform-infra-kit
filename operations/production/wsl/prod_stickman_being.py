@@ -12,6 +12,14 @@ and food with a face. Plain numbers, no Blender (prod_stickman_being_blend.py ha
   extra   a list: EXTRAS
   size    0.4 to 1.8: beside the others. body: adult, child .. still says how it is built
 
+What makes one frightening, all of it only with the big head (style: chibi):
+
+  eyes    EYES: blank pinprick glow hollow slit button none; eye_color: what glows, or the colour of the eyeball
+  maw     the mouth, MAWS: ripped jagged grin stitched sewn_smile none
+  extra   veil (hair over the face), hood, mask, scars, black_tears, claws
+  limbs   0.7 to 1.5: how long the arms are; thin: 0.4 to 1.3: how thick arms, legs and body are
+  head_size   0.6 to 1.2: a small head looks less like a toy
+
 Everything a person does works for them too: moves, moods, words with lips, looks, the camera. frame() turns the pose
 of a person into the pose of such a body, in metres before the size of the body: forward, to its left, up.
 """
@@ -29,7 +37,21 @@ TAILS = ("none", "cat", "fox", "dog", "rabbit", "lizard", "dragon", "devil", "ho
 WINGS = ("none", "feather", "bat", "insect", "energy")
 MARKS = ("none", "stripes", "spots", "scales", "seams", "stitches", "cracks", "bones", "circuit", "patch")  # fmt: skip
 STUFFS = ("skin", "fur", "scales", "metal", "jelly", "glow", "stone", "wood", "cloth", "leaf", "glass")  # fmt: skip
-EXTRAS = ("halo", "fangs", "third_eye", "bolts", "visor", "gills", "whiskers", "beard", "mane", "petals", "crystal", "orbit", "tusks", "aura", "cap", "strings", "pale_face")  # fmt: skip
+EXTRAS = ("halo", "fangs", "third_eye", "bolts", "visor", "gills", "whiskers", "beard", "mane", "petals", "crystal", "orbit", "tusks", "aura", "cap", "strings", "pale_face",
+          "veil", "hood", "mask", "scars", "black_tears", "claws")  # fmt: skip
+# Eyes in the place of the two dark dots: half their size in metres, their ground, the dot in them; tints: what
+# eye_color colours; shuts: they blink; brow: there are brows over them.
+EYES = {
+    "blank": {"size": (0.047, 0.056), "ground": [243, 243, 236], "tints": "ground"},
+    "pinprick": {"size": (0.053, 0.064), "ground": [248, 248, 242], "dot": (0.0085, 0.0105), "tints": "ground"},
+    "glow": {"size": (0.05, 0.057), "ground": [12, 9, 13], "dot": (0.019, 0.023), "dot_color": [255, 62, 44]},
+    "hollow": {"size": (0.057, 0.074), "ground": [7, 5, 8], "dot": (0.0065, 0.0075), "dot_color": [240, 240, 255], "shuts": False, "brow": False},
+    "slit": {"size": (0.05, 0.055), "ground": [255, 206, 58], "dot": (0.0085, 0.046), "tints": "ground", "shines": 0.7},
+    "button": {"size": (0.05, 0.05), "ground": [24, 22, 27], "tints": "ground", "shuts": False, "brow": False},
+    "none": {"shuts": False, "brow": False},
+}  # fmt: skip
+MAWS = ("ripped", "jagged", "grin", "stitched", "sewn_smile", "none")
+SPANS = {"limbs": (0.7, 1.5), "thin": (0.4, 1.3), "head_size": (0.6, 1.2)}
 UNDERS = ("two", "quad", "hexa", "octo", "many", "snake", "fish", "octopus", "bird", "ghost", "slime", "wheels", "plant", "float", "blocks")  # fmt: skip
 PARTS = {"head": HEADS, "ears": EARS, "horns": HORNS, "muzzle": MUZZLES, "tail": TAILS, "wings": WINGS, "marks": MARKS, "stuff": STUFFS, "under": UNDERS}  # fmt: skip
 NO_HAIR = ("box", "drop", "flame", "triangle", "square", "star", "heart", "cloud", "leaf", "gear", "can", "gem")  # fmt: skip
@@ -168,7 +190,20 @@ STRUCTURE = {"bipedal": "two", "quadrupedal": "quad", "hexapedal": "hexa", "mult
 def read(v, where, fail, color):
     """being: as it is drawn, everything said. color: reads one colour."""
     v = {"kind": v} if isinstance(v, str) else v
-    keys = {"kind", "color", "second", "dark", "arms", "extra", "size", *PARTS}
+    keys = {
+        "kind",
+        "color",
+        "second",
+        "dark",
+        "arms",
+        "extra",
+        "size",
+        "eyes",
+        "eye_color",
+        "maw",
+        *SPANS,
+        *PARTS,
+    }
     if not isinstance(v, dict) or set(v) - keys:
         fail(f"{where}: one of {', '.join(KINDS)}, or a table of {', '.join(sorted(keys))}, not {v!r}")  # fmt: skip
     kind = v.get("kind", "human")
@@ -188,11 +223,42 @@ def read(v, where, fail, color):
     if isinstance(size, bool) or not isinstance(size, int | float) or not 0.4 <= size <= 1.8:  # fmt: skip
         fail(f"{where}.size: 0.4 to 1.8, not {size!r}")
     out["size"] = float(size)
+    if "mask" in out["extra"]:  # it has a face of its own
+        out |= {"eyes": "none", "maw": "none"}
+    for k, names in (("eyes", tuple(EYES)), ("maw", MAWS)):
+        if out.get(k) in (None, "usual"):
+            out.pop(k, None)
+        elif not isinstance(out[k], str) or out[k] not in names:
+            fail(f"{where}.{k}: usual, {', '.join(names)}, not {out[k]!r}")
+    if out.get("eye_color") is not None:
+        if "eyes" not in out:
+            fail(f"{where}.eye_color: it goes with eyes: {', '.join(EYES)}")
+        out["eye_color"] = color(out["eye_color"], f"{where}.eye_color")
+    for k, (least, most) in SPANS.items():
+        n = out.get(k)
+        if n is None:
+            out.pop(k, None)
+        elif isinstance(n, bool) or not isinstance(n, int | float) or not least <= n <= most:  # fmt: skip
+            fail(f"{where}.{k}: {least} to {most}, not {n!r}")
+        else:
+            out[k] = float(n)
     out["color"] = color(out["color"], f"{where}.color")
     for k, much in (("second", 0.55), ("dark", -0.5)):
         c = out["color"]
         out[k] = color(out[k], f"{where}.{k}") if out.get(k) else [round(x + (255 - x) * much if much > 0 else x * (1 + much)) for x in c]  # fmt: skip
     return out
+
+
+def scary(b):
+    """What a being has that only the simple face of the big head can show."""
+    new = {"veil", "hood", "mask", "scars", "black_tears", "claws"}
+    return sorted({k for k in ("eyes", "maw", *SPANS) if k in (b or {})} | new & set((b or {}).get("extra", [])))  # fmt: skip
+
+
+def sized(size, b):
+    """(along and across, up, the head) of a body, for a being."""
+    wide, high, head = (x * b["size"] for x in size)
+    return wide, high, head * b.get("head_size", 1.0)
 
 
 # ---------- how it stands and goes ----------

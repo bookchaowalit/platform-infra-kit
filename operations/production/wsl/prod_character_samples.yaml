@@ -20,6 +20,9 @@ templates:
   ghost-story:
     about: ผีหรือวิญญาณ ใช้กับเรื่องลึกลับ
     record: {tags: {role: catalyst, species: ghost, structure: floating, style: horror-stylized, genre: horror}, look: {being: {kind: ghost}}, palette: {main: "#dfe7f2", second: "#9fb0c8"}, anatomy: {height_cm: 150}}
+  horror-villain:
+    about: ตัวร้ายของเรื่องสยองขวัญ เปลี่ยน eyes, maw และ extra ได้ตามต้องการ
+    record: {tags: {role: [antagonist, villain], species: ghost, style: horror-stylized, genre: horror, alignment: chaotic-evil}, look: {drawn: "2.5d", mood: evil, action: lurk, being: {kind: ghost, eyes: pinprick, maw: ripped, extra: [veil, claws], limbs: 1.3, thin: 0.6, head_size: 0.85}}, palette: {main: "#c9ced6", second: "#eef0f3", dark: "#15131a"}, anatomy: {height_cm: 175}}
   machine:
     about: หุ่นยนต์ ใช้กับเรื่องอนาคตและเทคโนโลยี
     record: {tags: {species: robot, structure: bipedal, shape: square, style: stylized-3d, voice: robotic, genre: science-fiction-story}, look: {being: {kind: robot}}, palette: {main: "#9fb4c7", second: "#e8eef3", accent: "#ffb020"}, anatomy: {height_cm: 140}}
@@ -34,7 +37,9 @@ templates:
     record: {tags: {species: monster, style: clay, method: clay-animation, medium: animation}, look: {being: {kind: slime}}, palette: {main: "#7ccf6b", second: "#d6f5cd"}, anatomy: {height_cm: 25}}
 universes:
   soi-lom: {name: ซอยลมโชย, about: ซอยเล็กในเมืองที่คน สัตว์พูดได้ ผี และหุ่นยนต์อยู่ด้วยกันเป็นเรื่องปกติ}
+  tee-sam: {name: ซอยตีสาม, about: ซอยเดียวกันตอนตีสาม เมื่อสิ่งที่ถูกลืมออกมาทวงของ}
 projects:
+  tee-sam-clips: {name: เรื่องเล่าซอยตีสาม, universe: tee-sam, work: short}
   soi-lom-clips: {name: คลิปซอยลมโชย, universe: soi-lom, work: short}
   soi-lom-toon: {name: เว็บตูนซอยลมโชย, universe: soi-lom, work: webtoon}
   soi-lom-game: {name: เกมส่งของในซอย, universe: soi-lom, work: game-2d}
@@ -258,7 +263,139 @@ characters:
     palette: {main: "#8a6242", second: "#5aa84f", dark: "#4c3524"}
     look: {being: {kind: tree}}
     tags: {role: narrator, species: living-plant, structure: rooted, style: paper-cutout, shape: organic, age: ancient, archetype: sage, personality: [calm, melancholic], alignment: true-neutral, development: static, method: paper-cutout-animation, genre: fable, scale: large, voice: slow-talker}
+  # those to be afraid of: no blood, and nobody from a film
+  nang-ro:
+    name: นางรอ
+    name_en: Nang Ro
+    about: ผีผมยาวที่ยืนรอรถเมล์สายที่เลิกวิ่งไปแล้ว ใครมายืนรอด้วยจะไม่ได้กลับบ้าน
+    motivation: อยากให้มีคนรอเป็นเพื่อนไปตลอด
+    goals: [ชวนคนที่กลับบ้านดึกให้รอด้วยกัน]
+    conflict: จำไม่ได้แล้วว่ารอใคร
+    strengths: [โผล่ได้ทุกป้ายรถเมล์, แขนยาวถึงคนที่คิดว่าหนีพ้น]
+    weaknesses: [แสงไฟหน้ารถ, เสียงเรียกชื่อจริงของตัวเอง]
+    silhouette: ผมยาวปิดหน้า แขนยาวเลยเข่า ชายผ้าไม่มีเท้า
+    face: เห็นตาข้างเดียวลอดผม ปากฉีกถึงแก้ม น้ำตาสีดำ
+    speech: ถามซ้ำๆ ว่า "รถมาหรือยังคะ"
+    manner: ยืนนิ่งมาก แล้วขยับเร็วผิดปกติ
+    must_keep: [เห็นตาข้างเดียวเสมอ, แขนยาวผิดคน]
+    avoid: [เลือด, ชุดขาวล้วน]
+    anatomy: {height_cm: 172}
+    palette: {main: "#b9c2c4", second: "#e4e9ea", dark: "#121017"}
+    look: {drawn: "2.5d", mood: evil, action: reach, being: {kind: ghost, color: "#b9c2c4", second: "#e4e9ea", dark: "#121017", stuff: skin, eyes: pinprick, maw: ripped, extra: [veil, black_tears, claws], limbs: 1.4, thin: 0.6, head_size: 0.84}}
+    tags: {role: [antagonist, villain], species: ghost, structure: floating, style: horror-stylized, shape: organic, body: slim, age: ageless, gender: female, personality: [enigmatic, obsessive], alignment: chaotic-evil, method: 3d, genre: horror, voice: whispering}
+    voice: {about: เบามาก เหมือนพูดข้างหู, pitch: 2, speed: 0.75}
+    universe: tee-sam
+    projects: [{project: tee-sam-clips}]
+  thao-khem:
+    name: เถ้าเข้ม
+    name_en: Thao Khem
+    about: ปีศาจใต้เตาเผาเก่า รับซื้อความลับแล้วเก็บดอกเบี้ยเป็นความทรงจำ
+    motivation: อยากมีความทรงจำมากพอจะกลายเป็นคน
+    goals: [หลอกให้คนเซ็นสัญญาเพิ่ม]
+    conflict: ยิ่งกินความทรงจำยิ่งจำตัวเองไม่ได้
+    strengths: [แรงมหาศาล, รู้ความลับของทุกคนในซอย]
+    weaknesses: [ผิดสัญญาเองไม่ได้]
+    silhouette: เขาโค้งใหญ่ ปีกค้างคาว ไหล่กว้าง กรงเล็บยาว
+    face: ตาเรืองแสงในเบ้าดำ ฟันแหลมเต็มปาก
+    speech: สุภาพเกินเหตุ เรียกเหยื่อว่า "ลูกค้า"
+    must_keep: [ตาเรืองแสงสีส้ม, เขาโค้งสองข้าง]
+    avoid: [เลือด, สัญลักษณ์ทางศาสนา]
+    anatomy: {height_cm: 235}
+    palette: {main: "#8e3a44", second: "#c0705f", dark: "#3a2030", glow: "#ff8a1f"}
+    look: {drawn: "2.5d", mood: evil, action: reach, body: big, being: {kind: demon, color: "#8e3a44", second: "#c0705f", dark: "#3a2030", horns: bull, eyes: glow, eye_color: "#ff8a1f", maw: jagged, extra: [claws], limbs: 1.25, thin: 1.15, head_size: 0.8, size: 1.3}}
+    tags: {role: [antagonist, villain], species: demon, structure: winged, style: horror-stylized, shape: angular, body: muscular, age: ancient, personality: [manipulative, dominant], alignment: lawful-evil, method: 3d, genre: horror, power: physical-power}
+    voice: {about: ทุ้มลึก ก้องเหมือนพูดในเตา, pitch: -6, speed: 0.85}
+    universe: tee-sam
+    projects: [{project: tee-sam-clips}]
+  nai-yim:
+    name: นายยิ้ม
+    name_en: Nai Yim
+    about: คนใส่หน้ากากยิ้มที่เดินตามคนกลับบ้านคนเดียว ไม่เคยวิ่ง แต่ไม่เคยตามไม่ทัน
+    motivation: อยากให้ทุกคนยิ้มเหมือนหน้ากากของเขา
+    goals: [สะสมหน้ากากให้ครบทุกบ้านในซอย]
+    conflict: ไม่มีใครรู้ว่าใต้หน้ากากยังมีหน้าอยู่ไหม
+    strengths: [เงียบ, อดทน]
+    weaknesses: [กระจกเงา]
+    silhouette: ฮู้ดแหลมกับเสื้อโค้ตยาว ไหล่ตรง
+    face: หน้ากากขาวตาพริ้ม มีรอยแตกและเส้นสีแดงพาดตาซ้าย
+    speech: ไม่พูดเลย
+    manner: เดินช้า หยุดเมื่อถูกมอง เอียงคอ
+    must_keep: [หน้ากากยิ้มมีเส้นแดงข้างเดียว, ไม่เคยถอดหน้ากาก]
+    avoid: [เลือด, อาวุธในมือ]
+    anatomy: {height_cm: 188}
+    palette: {skin: "#8f8378", second: "#ece6d8", dark: "#3a3a48", accent: "#9e1a20"}
+    look: {drawn: "2.5d", mood: evil, action: lurk, body: tall, being: {kind: human, color: "#8f8378", second: "#ece6d8", dark: "#3a3a48", extra: [mask, hood], limbs: 1.12, head_size: 0.84}, top: {kind: coat, color: "#50505f"}, bottom: {kind: trousers, color: "#3a3a46"}, shoes: {kind: boots, color: "#2b2830"}}
+    tags: {role: [antagonist, villain], species: human, structure: bipedal, style: horror-stylized, shape: triangle, body: tall, age: adult, personality: [enigmatic, ruthless], alignment: neutral-evil, method: 3d, genre: [horror, thriller]}
+    voice: {about: ไม่มีเสียง มีแค่เสียงรองเท้า}
+    universe: tee-sam
+    projects: [{project: tee-sam-clips}]
+  ngao-thi-si:
+    name: เงาที่สี่
+    name_en: Ngao Thi Si
+    about: เงาที่เกินมาหนึ่งเงาในรูปถ่ายของคนสามคน ขยับเข้าใกล้ทุกครั้งที่เปิดดูรูป
+    motivation: อยากมีเจ้าของเหมือนเงาอื่น
+    goals: [แทนที่คนใดคนหนึ่งในรูป]
+    conflict: ไม่มีแสงก็ไม่มีตัวตน แต่แสงก็ทำให้หายไป
+    strengths: [อยู่ได้ในทุกที่ที่มืด]
+    weaknesses: [แสงจากทุกทิศพร้อมกัน]
+    silhouette: คนผอมสูงผิดสัดส่วน แขนยาวถึงพื้น นิ้วแหลม
+    face: ไม่มีหน้า มีแค่จุดตาสีขาวสองจุด
+    speech: ไม่พูด แต่ขยับปากตามคนที่กำลังพูด
+    must_keep: [ดำสนิททั้งตัว, ตาสีขาวสองจุด]
+    avoid: [รายละเอียดบนตัว]
+    anatomy: {height_cm: 230}
+    palette: {main: "#0d0c12", second: "#1a1822", dark: "#050507", glow: "#f4f4ff"}
+    look: {drawn: "2.5d", mood: evil, action: lurk, body: tall, being: {kind: human, ears: none, color: "#0d0c12", second: "#1a1822", dark: "#050507", eyes: glow, eye_color: "#f4f4ff", maw: none, extra: [claws], limbs: 1.5, thin: 0.5, head_size: 0.72, size: 1.2}}
+    tags: {role: [antagonist, villain], species: spirit, structure: bipedal, style: horror-stylized, shape: organic, body: elongated, age: ageless, personality: enigmatic, alignment: true-neutral, method: 3d, genre: horror, power: shapeshifting}
+    universe: tee-sam
+    projects: [{project: tee-sam-clips}]
+  nu-paeng:
+    name: หนูแป้ง
+    name_en: Nu Paeng
+    about: ตุ๊กตากระเบื้องที่เปลี่ยนที่นั่งเองทุกคืน และทุกเช้าจะมีรอยเย็บเพิ่มหนึ่งรอย
+    motivation: อยากให้มีคนเล่นด้วยตลอดไป
+    goals: [ทำให้เด็กในบ้านเป็นตุ๊กตาเหมือนกัน]
+    conflict: คิดว่าตัวเองกำลังทำดี
+    strengths: [ไม่มีใครสงสัยตุ๊กตา]
+    weaknesses: [แตกง่าย, ถูกขังได้ด้วยกล่องของตัวเอง]
+    silhouette: ตัวเล็ก กระโปรงบาน โบใหญ่บนหัว
+    face: ตากระดุมสองเม็ด ปากถูกเย็บเป็นรอยยิ้ม หน้าร้าว
+    speech: เสียงใสแบบเด็ก พูดว่า "เล่นกันนะ"
+    manner: คอเอียงกระตุก ข้อต่อฝืด
+    must_keep: [ตากระดุม, ปากเย็บ, โบสีแดงคล้ำ]
+    avoid: [เลือด, เด็กถูกทำร้าย]
+    anatomy: {height_cm: 60}
+    palette: {main: "#e9e1d6", second: "#f6f1e8", dark: "#3b2a2c", accent: "#7d2433"}
+    look: {drawn: "2.5d", mood: evil, action: twitch, body: child, being: {kind: puppet, muzzle: none, color: "#e9e1d6", second: "#f6f1e8", dark: "#3b2a2c", stuff: skin, marks: cracks, eyes: button, maw: sewn_smile, extra: [], thin: 0.75, size: 0.8}, top: {kind: dress, color: "#7a7488"}, shoes: {kind: leather, color: "#241a1c"}, hair: {kind: bob, color: "#33222a"}, wear: {kind: bow, color: "#7d2433"}}
+    tags: {role: [antagonist, villain], species: living-object, structure: bipedal, style: horror-stylized, shape: circle, body: petite, age: ageless, gender: female, personality: [obsessive, playful], alignment: chaotic-evil, method: 3d, genre: horror}
+    voice: {about: เสียงเด็กใสแต่ราบเรียบ, pitch: 6, speed: 0.9}
+    universe: tee-sam
+    projects: [{project: tee-sam-clips}]
+  khun-akkhara:
+    name: คุณอัครา
+    name_en: Khun Akkhara
+    about: เจ้าของโครงการที่กว้านซื้อทั้งซอย ยิ้มเสมอ และรู้ชื่อลูกหลานของทุกบ้าน
+    motivation: เชื่อว่าทุกอย่างมีราคา และเขาจ่ายไหว
+    goals: [ให้ซอยว่างก่อนสิ้นปี]
+    conflict: เป็นคนเดียวที่จ้างสิ่งที่ออกมาตอนตีสามได้ และเริ่มเป็นหนี้พวกมัน
+    strengths: [ใจเย็น, อ่านคนออก, มีเงิน]
+    weaknesses: [ทนไม่ได้ที่ใครไม่กลัว]
+    silhouette: สูทเข้ารูป ผมเรียบ แขนขายาว
+    clothing: สูทดำ เนกไทแดงเลือดหมู
+    face: ยิ้มกว้างนิ่งๆ ตาดำเล็กผิดปกติ มีแผลเป็นที่ตาขวา
+    speech: สุภาพ พูดช้า ไม่เคยขึ้นเสียง
+    manner: ประสานปลายนิ้ว ไม่กะพริบตา
+    must_keep: [รอยยิ้มไม่เปลี่ยน, แผลเป็นที่ตาขวา]
+    avoid: [เหมือนบุคคลจริง]
+    anatomy: {height_cm: 186}
+    palette: {skin: "#e6d3c4", accent: "#7a1622", dark: "#17171d"}
+    look: {drawn: "2.5d", mood: evil, action: stand, body: tall, being: {kind: human, color: "#e6d3c4", eyes: pinprick, maw: grin, extra: [scars], limbs: 1.1, thin: 0.9, head_size: 0.84}, top: {kind: suit, color: "#3f3f50"}, bottom: {kind: trousers, color: "#3f3f50"}, shoes: {kind: leather, color: "#0e0d11"}, extra: {kind: tie, color: "#7a1622"}, hair: {kind: short, color: "#33303a"}}
+    tags: {role: [antagonist, villain], species: human, structure: bipedal, style: horror-stylized, shape: triangle, body: slim, age: middle-aged, gender: male, occupation: business, archetype: ruler, personality: [manipulative, calm], alignment: lawful-evil, method: 3d, genre: [thriller, drama]}
+    voice: {about: นุ่ม ช้า ชัดทุกคำ, pitch: -2, speed: 0.88}
+    universe: tee-sam
+    projects: [{project: tee-sam-clips}]
 collections:
+  villains: [nang-ro, thao-khem, nai-yim, ngao-thi-si, nu-paeng, khun-akkhara]
   soi-lom-cast: [somjeed, lung-tham, yai-khao, tor-49, namlai, thao-fun]
   not-human: [somjeed, yai-khao, tor-49, namlai, thao-fun, mek-din, khao-pan, miss-poulpe, root-old]
 relations:
