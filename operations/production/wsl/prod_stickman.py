@@ -68,7 +68,7 @@ effect   on a shot: effect: fire, or up to five {kind, at, seconds, x (metres to
          color}. kind: fire smoke steam fountain splash explosion sparks dust confetti magic fireworks, or
          break with thing: vase glass plate egg heart (it falls from up: metres and breaks at at:)
 blur     true, on the story or a shot: what moves fast is smeared, as in a film (it takes longer)
-mood     calm happy sad angry worried shocked sleepy excited scared confused annoyed smug shy bored love
+mood     calm happy sad angry worried shocked sleepy excited scared confused annoyed smug shy bored love evil
          (left out: what fits the move)
 gaze     where the eyes look, beside mood on a shot, a move, a line or friend: ahead camera up down left
          right me friend third (left out: at who speaks, at the camera for one alone, as the mood goes)
@@ -1728,6 +1728,10 @@ def read_story(text, src):
         "sounds": read_switch(data.get("sounds", "auto")),
         "shots": {n: read_shot(s, f"shots.{n}", src, place) for n, s in shots.items()},
     }
+    if style != "chibi" or out["face"] != "simple":
+        for k in ("character", "friend", "third"):
+            if odd := beings.scary(out[k].get("being")):
+                fail(f"{k}.being: {', '.join(odd)}: only with style: chibi and its own face")  # fmt: skip
     kept = {}  # {character, friend or third: (what is written, the look, what is usual, is it grey)} after a morph that stays  # fmt: skip
 
     def given(own):

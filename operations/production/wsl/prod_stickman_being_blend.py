@@ -9,6 +9,7 @@ import bmesh
 import prod_stickman_being as being
 import prod_stickman_face as faces
 import prod_stickman_feel as feel
+import prod_stickman_scary as scary
 from mathutils import Quaternion
 from mathutils import Vector as V
 from prod_stickman_stage import UP, ball, between, cone, cube, empty, linear, material, put, rod, shape  # fmt: skip
@@ -94,7 +95,7 @@ def flat_shape(name, m, points, thick):
     return o
 
 
-class Being:
+class Being(scary.Scary):
     """The parts of one body beside those of a person. man: the Stickman; it has its head and its skin."""
 
     def __init__(self, man, b, skin, inked):
@@ -116,7 +117,7 @@ class Being:
                 getattr(self, f"{part}_{b[part]}")()
         for x in b["extra"]:
             getattr(self, f"with_{x}")()
-        if sum(k * c for k, c in zip((0.21, 0.72, 0.07), linear(b["color"]))) < 0.13 and "pale_face" not in b["extra"]:  # fmt: skip
+        if sum(k * c for k, c in zip((0.21, 0.72, 0.07), linear(b["color"]))) < 0.13 and "pale_face" not in b["extra"] and "eyes" not in b:  # fmt: skip
             self.with_pale_face()  # dark eyes on a dark face would not be seen
         self.under()
         self.tail, self.tail_end = [], None

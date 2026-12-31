@@ -27,9 +27,9 @@ TOOL = "prod ai character"
 PAPER, INK, SOFT, LINE = (250, 249, 246), (34, 36, 42), (112, 116, 126), (214, 214, 210)
 VIEW_TH = {"front": "หน้า", "three-quarter": "3/4", "side": "ข้าง", "back-quarter": "3/4 หลัง", "back": "หลัง"}  # fmt: skip
 MOOD_TH = {"calm": "ปกติ", "happy": "ดีใจ", "sad": "เศร้า", "angry": "โกรธ", "worried": "กังวล", "shocked": "ตกใจ", "sleepy": "ง่วง", "excited": "ตื่นเต้น",
-           "scared": "กลัว", "confused": "งง", "annoyed": "รำคาญ", "smug": "ยิ้มเยาะ", "shy": "เขิน", "bored": "เบื่อ", "love": "ตกหลุมรัก"}  # fmt: skip
+           "scared": "กลัว", "confused": "งง", "annoyed": "รำคาญ", "smug": "ยิ้มเยาะ", "shy": "เขิน", "bored": "เบื่อ", "love": "ตกหลุมรัก", "evil": "ร้าย"}  # fmt: skip
 HAND_TH = {"mitten": "มือพัก", "fist": "กำมือ", "open": "แบมือ", "together": "นิ้วชิด", "point": "ชี้", "peace": "สองนิ้ว", "three": "สามนิ้ว", "four": "สี่นิ้ว", "thumb": "ยกนิ้วโป้ง"}  # fmt: skip
-MOVE_TH = {"stand": "ยืน", "wave": "โบกมือ", "point": "ชี้", "think": "คิด", "cheer": "ดีใจ", "shock": "ตกใจ", "sit": "นั่ง", "cry": "ร้องไห้", "laugh": "หัวเราะ",
+MOVE_TH = {"lurk": "ย่องเอียงคอ", "reach": "เอื้อมมาหา", "twitch": "กระตุก", "crawl": "คลาน", "stand": "ยืน", "wave": "โบกมือ", "point": "ชี้", "think": "คิด", "cheer": "ดีใจ", "shock": "ตกใจ", "sit": "นั่ง", "cry": "ร้องไห้", "laugh": "หัวเราะ",
            "wai": "ไหว้", "hips": "เท้าเอว", "punch": "ชก", "kick": "เตะ", "bow": "โค้ง", "show": "ผายมือ", "shrug": "ยักไหล่", "walk0": "เดิน 1", "walk25": "เดิน 2", "run8": "วิ่ง", "jump42": "กระโดด"}  # fmt: skip
 
 
@@ -223,6 +223,13 @@ class Maker:
         h, w = 1000, 1600
         t = np.linspace(0, 1, h)[:, None, None]
         light, low = a * 0.25 + 255 * 0.75, a * 0.5 + 255 * 0.5
+        if looks.dark(
+            self.c
+        ):  # a frightening one stands in the dark, with a light behind it
+            light, low = (
+                a * 0.1 + np.array([20, 18, 30]),
+                a * 0.3 + np.array([66, 58, 82]),
+            )
         im = Image.fromarray(np.broadcast_to(light * (1 - t) + low * t, (h, w, 3)).astype("uint8").copy())  # fmt: skip
         for name, x, tall in (("concept_a", 0.29, 900), ("concept_b", 0.72, 760)):
             p = trimmed([self.pic(name)])[0]
@@ -250,7 +257,7 @@ class Maker:
     def model_sheet(self):
         c, s = self.c, self.sheet("model_sheet")
         s.grid([(im, VIEW_TH[v]) for v, im in self.views()], 5, 520)
-        some = [m for m in ("calm", "happy", "sad", "angry", "shocked", "love", "smug", "sleepy") if f"mood_{m}" in self.by]  # fmt: skip
+        some = [m for m in (("calm", "evil", "angry", "smug", "sad", "shocked", "scared", "happy") if looks.dark(c) else ("calm", "happy", "sad", "angry", "shocked", "love", "smug", "sleepy")) if f"mood_{m}" in self.by]  # fmt: skip
         if some and rules.traits(c)["face"]:
             s.grid([(self.pic(f"mood_{m}"), MOOD_TH[m]) for m in some], 8, 196)
         s.swatches(self.colours)

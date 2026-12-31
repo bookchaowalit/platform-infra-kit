@@ -65,6 +65,7 @@ MOODS = {  # eye size, brow tilt (+ angry, - sad), brow height, mouth [wide, hig
     "shy": (0.9, -0.3, 0.01, [0.6, 0.2]),
     "bored": (0.95, 0.0, 0.0, [1.0, 0.16]),
     "love": (1.2, -0.1, 0.03, [1.3, 0.5]),
+    "evil": (0.9, 0.5, -0.02, [1.5, 0.4]),
 }
 LIDS = {
     "sleepy": 0.55,

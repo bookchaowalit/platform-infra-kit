@@ -28,7 +28,7 @@ METHOD = {"clay-animation": "clay", "puppet-animation": "wood", "paper-cutout-an
 BODY = {"infant": "child", "toddler": "child", "child": "child", "preteen": "child", "teenager": "teen", "elderly": "elder"}  # fmt: skip
 BUILD = {"heavyset": "big", "stocky": "big", "muscular": "big", "tall": "tall", "elongated": "tall"}  # fmt: skip
 SIZE = {"giant": 1.45, "petite": 0.75, "short": 0.82}
-OWN = {"build", "style", "drawn", "finish", "face", "hands", "action", "note"}  # what is not for the body  # fmt: skip
+OWN = {"build", "style", "drawn", "finish", "face", "hands", "action", "mood", "note"}  # what is not for the body  # fmt: skip
 PERSON = {"skin", "scarf", "pitch", "body", "being", "outfit", "top", "bottom", "shoes", "hair", "wear", "extra"}  # fmt: skip
 FPS = 12
 VIEWS = ("front", "three-quarter", "side", "back-quarter", "back")
@@ -37,7 +37,8 @@ GESTURES = {"open": "hand open", "fist": "fist", "point": "point", "peace": "two
 VISEMES = {"rest": (0.0, 0.0, 0.0), "A": (1.0, 0.3, 1.0), "E": (0.5, 1.0, 1.0), "I": (0.28, 1.0, 1.0), "O": (0.75, -0.75, 1.0), "U": (0.35, -1.0, 1.0),
            "MBP": (-0.06, 0.0, 1.0), "FV": (0.12, 0.4, 1.0), "L": (0.42, 0.2, 1.0), "S": (0.16, 0.8, 1.0)}  # fmt: skip
 POSES = ("stand", "wave", "point", "think", "cheer", "shock", "sit", "cry", "laugh", "wai", "hips", "punch", "kick", "bow", "show", "shrug")  # fmt: skip
-MID = {"stand": 0.2, "punch": 0.35, "kick": 0.4, "jump": 0.42, "sit": 0.9, "bow": 0.6, "wai": 0.6, "shock": 0.4}  # when a pose is at its clearest  # fmt: skip
+SCARES = ("lurk", "reach", "twitch", "crawl")  # only for who frightens
+MID = {"stand": 0.2, "punch": 0.35, "kick": 0.4, "jump": 0.42, "sit": 0.9, "bow": 0.6, "wai": 0.6, "shock": 0.4, "lurk": 1.6, "reach": 1.1, "twitch": 0.97, "crawl": 0.7}  # when a pose is at its clearest  # fmt: skip
 
 
 def fail(msg):
@@ -119,6 +120,8 @@ def recipe(c, finish=None):
     g = given(c)
     if "being" in g and style in ("line", "block"):
         raise Wrong(f"look.style: a being is drawn as chibi or round, not {style}")
+    if style != "chibi" and isinstance(g.get("being"), dict) and (odd := beings.scary({**g["being"], "extra": g["being"].get("extra") or []})):  # fmt: skip
+        raise Wrong(f"look.being: {', '.join(odd)} needs style: chibi")
     try:
         read = story.read_look(g, "look", "#ffdcb8", "none", "none")
     except SystemExit as e:
@@ -166,20 +169,35 @@ def action_of(c):
     return "cheer"
 
 
+def mood_of(c, usual="happy"):
+    """How it looks when nothing else is asked for: look: {mood: evil}; one that is to be feared does not smile."""
+    own = c.get("look", {}).get("mood")
+    if own is None:
+        return usual
+    if own not in feel.FEELS:
+        raise Wrong(f"look.mood: one of {', '.join(feel.FEELS)}, not {own!r}")
+    return own
+
+
+def dark(c):
+    """Whether it is shown in the dark: it is made to frighten."""
+    return mood_of(c) in ("evil", "angry") or "horror-stylized" in c.get("tags", {}).get("style", []) and "villain" in c.get("tags", {}).get("role", [])  # fmt: skip
+
+
 def cycle(kind, c):
     """(acts, seconds, does it go round) of an animation."""
     if kind == "anim_idle":
-        return [act("stand", "happy")], 2.0, True
+        return [act("stand", mood_of(c))], 2.0, True
     if kind == "anim_walk":
-        return [act("walk", "happy")], 1.0, True
+        return [act("walk", mood_of(c))], 1.0, True
     if kind == "anim_run":
-        return [act("run", "excited")], 1 / 1.7, True
+        return [act("run", mood_of(c, "excited"))], 1 / 1.7, True
     if kind == "anim_jump":
-        return [act("jump", "excited")], 1.0, False
+        return [act("jump", mood_of(c, "excited"))], 1.0, False
     if kind == "anim_action":
-        return [act(action_of(c), "excited")], 1.5, False  # fmt: skip
+        return [act(action_of(c), mood_of(c, "excited"))], 1.5, False  # fmt: skip
     if kind == "anim_face":
-        row = ("calm", "happy", "shocked", "sad", "angry", "love")
+        row = ("calm", "evil", "angry", "shocked", "smug", "evil") if dark(c) else ("calm", "happy", "shocked", "sad", "angry", "love")  # fmt: skip
         return [act("stand", m, at=round(i * 0.7, 2)) for i, m in enumerate(row)], 4.2, False  # fmt: skip
     raise Wrong(f"{kind}: no animation")
 
@@ -213,8 +231,8 @@ def pictures(c, kinds, big=640):
         hold = next(iter(holds(c)), "none")
         if a in moves.BUSY and hold in moves.BOTH:
             hold = "none"
-        add("concept_a", "concept_a", [act("hips" if hands else "stand", "smug" if "villain" in c.get("tags", {}).get("role", []) else "happy", hold if hands and hold not in moves.BOTH else "none")], 0.9, "three-quarter", (big, big))  # fmt: skip
-        add("concept_b", "concept_b", [act(a, "excited")], MID.get(a, 0.7), "three-quarter", (big, big))  # fmt: skip
+        add("concept_a", "concept_a", [act("hips" if hands and not dark(c) else "stand", mood_of(c, "smug" if "villain" in c.get("tags", {}).get("role", []) else "happy"), hold if hands and hold not in moves.BOTH else "none")], 0.9, "front" if dark(c) else "three-quarter", (big, big))  # fmt: skip
+        add("concept_b", "concept_b", [act(a, mood_of(c, "excited"))], MID.get(a, 0.7), "three-quarter", (big, big))  # fmt: skip
     if kinds & {"expressions", "model_sheet"}:
         for m in feel.FEELS:
             add(f"mood_{m}", "face", [act("stand", m)], 0.9, size=(360, 360), part="head", still=True, shut=0.0)  # fmt: skip
@@ -225,10 +243,11 @@ def pictures(c, kinds, big=640):
         for h in library.SHAPES:
             add(f"hand_{h}", f"hand_{h}", [act("wave", "happy", hand=h)], 0.9, size=(360, 360), part="hand")  # fmt: skip
     if "poses" in kinds:
-        for m in POSES:
-            add(f"pose_{m}", "poses", [act(m, "angry" if m in ("punch", "kick") else {"cry": "sad", "shock": "shocked", "laugh": "happy"}.get(m, "happy"))], MID.get(m, 0.7), "three-quarter", (400, 480))  # fmt: skip
+        usual = mood_of(c)
+        for m in (*POSES, *SCARES) if dark(c) else POSES:
+            add(f"pose_{m}", "poses", [act(m, "angry" if m in ("punch", "kick") else {"cry": "sad", "shock": "shocked", "laugh": "happy"}.get(m, usual))], MID.get(m, 0.7), "three-quarter", (400, 480))  # fmt: skip
         for m, t in (("walk", 0.0), ("walk", 0.25), ("run", 0.08), ("jump", 0.42)):
-            add(f"pose_{m}{round(t * 100)}", "poses", [act(m, "happy")], t, "three-quarter", (400, 480))  # fmt: skip
+            add(f"pose_{m}{round(t * 100)}", "poses", [act(m, usual)], t, "three-quarter", (400, 480))  # fmt: skip
     if "props" in kinds and hands:
         for h in holds(c) or ["phone"]:
             add(f"prop_{h}", f"prop_{h}", [act("stand", "happy", h)], 0.9, "three-quarter", (400, 480))  # fmt: skip

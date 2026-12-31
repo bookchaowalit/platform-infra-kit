@@ -117,7 +117,8 @@ class Layer:
     """One layer of the mouth: a strip whose width, curve and edges are shape keys, laid on the skull."""
 
     def __init__(self, name, m, skull, over, gaps=False):
-        self.o = put(mesh_of(name, m, self.gaps if gaps else self.strip), name=name)
+        build = gaps if callable(gaps) else self.gaps if gaps else self.strip
+        self.o = put(mesh_of(name, m, build), name=name)
         # a point was made as (across, the way down, a bit of width)
         rest = [tuple(v.co) for v in self.o.data.vertices]
         base = self.o.shape_key_add(name="Basis")

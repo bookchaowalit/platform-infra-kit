@@ -56,6 +56,9 @@ HAND_ON_HIP = g(
 FOLDED = g([0.23, 0.05, 0.96], [0.23, -0.05, 0.94], 0.02, 0.06, 0.08, -0.06, 0.03)
 FIDGET = g([0.2, 0.04, 1.04], [0.25, -0.07, 1.0], 0.03, 0.04, -0.06, 0.06, -0.03)
 CLASPED = g([0.21, 0.05, 1.22], [0.21, -0.05, 1.2], -0.03, -0.03, 0.1, 0.0, 0.03)
+STEEPLE = g(
+    [0.27, 0.035, 1.16], [0.27, -0.035, 1.16], 0.03, 0.05, 0.05
+)  # finger on finger
 LIMP = g([0.16, 0.18, 0.88], [0.24, -0.18, 0.96], 0.04, 0.05, 0.05)
 
 MANNERS = {  # how the body is held, how lively it is, where the hands rest, the gestures in turn
@@ -74,6 +77,7 @@ MANNERS = {  # how the body is held, how lively it is, where the hands rest, the
     "shy": (g(*REST, lean=0.05, nod=0.1), 0.6, FOLDED, (FOLDED, SCRATCH, FIDGET)),
     "bored": (g(*REST, lean=0.15, nod=0.08, tilt=0.08), 0.35, DOWN, (LIMP, DOWN, mirrored(LIMP))),
     "love": (g(*REST, lean=-0.02, nod=-0.03), 1.0, CLASPED, (CLASPED, HEART, OPEN, CLASPED)),
+    "evil": (g(*REST, lean=0.07, nod=0.13, tilt=0.06), 0.6, STEEPLE, (STEEPLE, HAND_ON_HIP, WIDE, STEEPLE)),
 }  # fmt: skip
 
 

@@ -50,10 +50,17 @@ LIBRARY = {
     "agree": {"again": 0.0, "keys": [{"at": 0}, {"at": 0.16, "nod": 0.36}, {"at": 0.34, "nod": -0.04}, {"at": 0.5, "nod": 0.32}, {"at": 0.7}, {"at": 1.3}]},
     "refuse": {"again": 0.0, "keys": [{"at": 0}, {"at": 0.16, "turn": 0.5}, {"at": 0.42, "turn": -0.5}, {"at": 0.68, "turn": 0.42}, {"at": 0.9}, {"at": 1.5}]},
     "look": {"again": 0.0, "keys": [{"at": 0}, {"at": 0.4, "turn": 0.85, "lean": 0.08}, {"at": 0.95, "turn": 0.85, "lean": 0.08}, {"at": 1.45, "turn": -0.85, "lean": 0.08}, {"at": 2.0, "turn": -0.85, "lean": 0.08}, {"at": 2.4}]},
+    # for who is to be afraid of
+    "lurk": {"again": 0.9, "keys": [{"at": 0}, {"at": 0.9, **both(0.07, 0.19, 0.78), "lean": 0.16, "nod": 0.16, "tilt": 0.42}, {"at": 2.6, **both(0.1, 0.18, 0.77), "lean": 0.2, "nod": 0.18, "tilt": 0.5, "sway": 0.03}, {"at": 4.3}]},
+    "reach": {"again": 0.7, "keys": [{"at": 0}, {"at": 0.7, "left": [0.56, 0.13, 1.22], "right": [0.62, -0.15, 1.34], "lean": 0.2, "nod": 0.06, "tilt": 0.22}, {"at": 1.5, "left": [0.62, 0.15, 1.34], "right": [0.55, -0.13, 1.2], "lean": 0.24, "nod": 0.08, "tilt": -0.12}, {"at": 2.3}]},
+    "twitch": {"again": 0.2, "keys": [{"at": 0}, {"at": 0.2, **both(0.05, 0.22, 0.8), "lean": 0.12, "nod": 0.14, "tilt": 0.2}, {"at": 0.9, **both(0.05, 0.22, 0.8), "lean": 0.12, "nod": 0.14, "tilt": 0.2}, {"at": 0.97, "left": [0.2, 0.3, 1.0], "right": [0.02, -0.24, 0.8], "lean": 0.1, "tilt": -0.5, "turn": 0.4},
+                                      {"at": 1.06, **both(0.05, 0.22, 0.8), "lean": 0.14, "nod": 0.12, "tilt": 0.36, "turn": -0.12}, {"at": 1.14, "left": [0.04, 0.22, 0.8], "right": [0.24, -0.3, 1.06], "tilt": -0.2, "turn": 0.2, "lean": 0.1}, {"at": 1.24}]},
+    "crawl": {"again": 0.6, "keys": [{"at": 0}, {"at": 0.6, "left": [0.8, 0.24, 0.07], "right": [0.5, -0.24, 0.07], "down": 0.46, "lean": 1.0, "nod": -0.62, "tilt": 0.18, "left_foot": [-0.5, 0.16, 0.05], "right_foot": [-0.3, -0.16, 0.05]},
+                                     {"at": 1.2, "left": [0.5, 0.24, 0.07], "right": [0.8, -0.24, 0.07], "down": 0.46, "lean": 1.0, "nod": -0.62, "tilt": -0.18, "left_foot": [-0.3, 0.16, 0.05], "right_foot": [-0.5, -0.16, 0.05]}, {"at": 1.8}]},
 }  # fmt: skip
 FITS = {"wai": "happy", "clap": "happy", "jump": "excited", "shrug": "confused", "facepalm": "annoyed", "crossed": "annoyed", "yawn": "sleepy", "punch": "angry",
-        "kick": "angry", "refuse": "annoyed", "agree": "happy", "look": "worried", "show": "happy"}  # fmt: skip
-OWN_HANDS = ("wai", "clap", "facepalm", "crossed", "yawn", "punch")
+        "kick": "angry", "refuse": "annoyed", "agree": "happy", "look": "worried", "show": "happy", "lurk": "evil", "reach": "evil", "twitch": "evil", "crawl": "evil"}  # fmt: skip
+OWN_HANDS = ("wai", "clap", "facepalm", "crossed", "yawn", "punch", "reach", "crawl")
 
 
 def ease(t):
@@ -167,7 +174,7 @@ SHAPES = {
 }
 COUNTED = {0: "fist", 1: "point", 2: "peace", 3: "three", 4: "four", 5: "open"}
 OF_MOVE = {"point": "point", "wave": "open", "cheer": "open", "shock": "open", "shrug": "open", "clap": "open", "wai": "together", "facepalm": "open",
-           "salute": "open", "show": "open", "punch": "fist", "talk": "open", "yawn": "fist", "dance": "open", "laugh": "open", "think": "fist"}  # fmt: skip
+           "salute": "open", "show": "open", "punch": "fist", "talk": "open", "yawn": "fist", "dance": "open", "laugh": "open", "think": "fist", "reach": "open", "crawl": "open"}  # fmt: skip
 
 
 def fingers(shape):

@@ -1385,8 +1385,8 @@ shots:
   `transition` is `none`, `fade`, `black`, `white`, `slide`, `up`, `wipe`, `circle`, `zoom`, `blur` or `pixel`. It takes
   0.36 s and does not change the length of the clip. Cards and changes are put in at the end, so no shot is rendered again.
 - Faces: eyes with whites, pupils and lids, brows, and a mouth with teeth and a tongue. `mood:` is one of `calm`,
-  `happy`, `sad`, `angry`, `worried`, `shocked`, `sleepy`, `excited`, `scared`, `confused`, `annoyed`, `smug`, `shy`, `bored`
-  and `love` (hearts), on a shot, a move, a line or `friend:`. Two who talk look at each other, one alone looks at the camera,
+  `happy`, `sad`, `angry`, `worried`, `shocked`, `sleepy`, `excited`, `scared`, `confused`, `annoyed`, `smug`, `shy`, `bored`,
+  `love` (hearts) and `evil`, on a shot, a move, a line or `friend:`. Two who talk look at each other, one alone looks at the camera,
   who holds a phone or a book and does not talk looks at it; `gaze: camera|up|down|left|right|ahead|me|friend|third` beside a mood says
   otherwise. `face: dots` on the story brings back the plain face of before. What each mood does is a row of numbers in
   `wsl/prod_stickman_feel.py`; the shapes are in `wsl/prod_stickman_face.py`. The mood is in the body too: who stands,
@@ -1411,6 +1411,14 @@ shots:
 
   Work clothes: `outfit: doctor|nurse|engineer|teacher|seller|chef|rider`, `extra: [badge, stethoscope]`,
   `hold: clipboard`, and `wear: tired` for dark rings under the eyes.
+- Frightening ones, only with `style: chibi` (`wsl/prod_stickman_scary.py`): under `being:` `eyes` is `blank`, `pinprick`, `glow`,
+  `hollow`, `slit`, `button` or `none` (`eye_color` colours them), `maw` (the mouth) `ripped`, `jagged`, `grin`, `stitched`,
+  `sewn_smile` or `none`, `extra` takes `veil` (hair over the face), `hood`, `mask`, `scars`, `black_tears` and `claws`, and
+  `limbs`, `thin` and `head_size` make arms long, bodies thin and heads small. Moves: `lurk`, `reach`, `twitch`, `crawl`.
+
+  ```yaml
+  character: {being: {kind: ghost, eyes: pinprick, maw: ripped, extra: [veil, claws], limbs: 1.4, thin: 0.6, head_size: 0.84}}
+  ```
 - `camera: pov` shows what `me` sees ("POV: your first ..."). Nobody sees `me`, only two hands and what they hold;
   `friend` (and `third`) stands in front and looks at the camera, `talk:` works as usual:
 

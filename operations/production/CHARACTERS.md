@@ -78,7 +78,8 @@ flowchart LR
 | characters in stories | `prod_character_cast.py`, `prod_stickman_being.py`, `prod_stickman_being_blend.py` |
 | gallery | `prod_character_page.py` |
 | commands and the job | `prod_character.py`, `prod-character`, `prod character` in `mac/prod` |
-| templates and original samples | `prod_character_samples.yaml` |
+| templates and original samples; six villains are the collection `villains` | `prod_character_samples.yaml` |
+| Blender: eyes, mouths, hair and masks that frighten | `prod_stickman_scary.py` |
 
 The library lives on WSL in `~/art/characters` (`CHARACTER_ROOT` moves it), inside the nightly backup of `~/art`:
 

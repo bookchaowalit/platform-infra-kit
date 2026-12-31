@@ -107,7 +107,9 @@ class Stickman:
         self.being = None
         if b:
             look = {**look, "skin": b["color"], "clothes": beings.fits(b, look.get("clothes") or {})}  # fmt: skip
-            self.size = tuple(x * b["size"] for x in self.size)
+            self.size = beings.sized(self.size, b)
+        self.limbs, self.thin = (b or {}).get("limbs", 1.0), (b or {}).get("thin", 1.0)
+        self.hair_color = ((look.get("clothes") or {}).get("hair") or {}).get("color")
         skin = being_blend.stuff("skin", linear(b["color"]), b["stuff"]) if b else material("skin", (1, 1, 1) if line else linear(look["skin"]), 0.45)  # fmt: skip
         ink = material("ink", (0.01, 0.01, 0.012), 0.3)
         limb = material("limb", (0.01, 0.01, 0.012), 0.3) if line else skin
@@ -119,14 +121,15 @@ class Stickman:
         self.sole = 0.026 if line else 0.0  # how much thinner its feet are
         scarf = look.get("scarf") or [0, 0, 0]
         cloth = material("scarf", linear(scarf), 0.8)
-        r = 0.025 if line else 0.052
+        r = 0.025 if line else 0.052 * self.thin
+        palm = 1 + 0.6 * (self.thin - 1)
         self.rods = {n: rod(r, limb, n) for n in ("torso", "neck", "upper_arm_l", "upper_arm_r", "forearm_l", "forearm_r", "thigh_l", "thigh_r", "shin_l", "shin_r")}  # fmt: skip
         self.joints = {n: ball(r * 1.02, limb, name=n) for n in ("hip", "chest", "elbow_l", "elbow_r", "knee_l", "knee_r", "ankle_l", "ankle_r")}  # fmt: skip
         self.hands = [
-            ball(0.066 if line else 0.07, limb, name=f"hand_{s}") for s in "lr"
+            ball(0.066 if line else 0.07 * palm, limb, name=f"hand_{s}") for s in "lr"
         ]
         self.feet = [
-            ball(0.04 if line else 0.085, limb, name=f"foot_{s}") for s in "lr"
+            ball(0.04 if line else 0.085 * palm, limb, name=f"foot_{s}") for s in "lr"
         ]
         self.head = empty("head")
         if block:
@@ -326,6 +329,9 @@ class Stickman:
                 )  # its hands are thicker than the keys are low
                 goal = [goal[0], side * moves.mix(side * goal[1], max(side * goal[1], 0.235), near), goal[2] + over]  # fmt: skip
             goal = world(goal)
+            if self.limbs != 1.0:  # long arms hang lower and reach further
+                goal = shoulder + (goal - shoulder) * self.limbs
+                goal.z = max(goal.z, 0.05 + 0.03 * self.limbs)
             if self.big:
                 goal, longer = chibi.reached(goal, n, spine, s * side, self.size)
             if held[i]:
@@ -343,7 +349,7 @@ class Stickman:
             if near < CLOSE:  # a hand goes around the shoulder, not through it
                 goal = goal + s * side * CLOSE * (1 - (near / CLOSE) ** 2)
             pole = self.eased(i, pole, goal - shoulder, since)
-            arm = chibi.ARM + longer if self.big else 0.31
+            arm = (chibi.ARM + longer if self.big else 0.31) * self.limbs
             elbow, hand = ik(shoulder, goal, arm, arm, pole)
             between(self.rods[f"upper_arm_{lr}"], shoulder, elbow)
             between(self.rods[f"forearm_{lr}"], elbow, hand)
@@ -365,6 +371,7 @@ class Stickman:
             self.drawn.put(p["face"], p["shut"], self.gaze)
         if self.being:
             self.being.feel(p["face"])
+            self.being.put_claws(f, self.thin)
         for i, side in enumerate(() if self.drawn else (1, -1)):
             self.eyes[i].location = (self.front, side * 0.085, 0.03)
             self.eyes[i].scale = (0.45, 0.85 * p["eye"] * (1 + 0.2 * p["lid"]), 1.35 * p["eye"] * (1 - 0.88 * p["lid"]))  # fmt: skip
@@ -493,7 +500,7 @@ class Actor:
             if self.steady:
                 self.man.size = bodies.largest(sizes, self.grows)
             if self.man.kind:  # a being has a size of its own
-                self.man.size = tuple(x * self.man.kind["size"] for x in self.man.size)
+                self.man.size = beings.sized(self.man.size, self.man.kind)
             p = self.p = bodies.bent(moves.pose(self.acts, t), "elder", old)
         else:
             p = self.p = bodies.bent(moves.pose(self.acts, t), self.body)

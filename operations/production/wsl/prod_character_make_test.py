@@ -232,6 +232,44 @@ class InStories(unittest.TestCase):
         data = {"character": {"skin": "#ffffff"}, "shots": {"a": {"seconds": 1}}}
         self.assertEqual((cast.bring(data), cast.USED), (data, []))
 
+    def test_what_frightens_is_only_there_when_asked_for(self):
+        import prod_stickman_being as beings
+
+        def read(v):
+            return beings.read(v, "x", story.fail, story.ps.colour)
+
+        new = {"eyes", "maw", "eye_color", *beings.SPANS}
+        for kind in beings.KINDS:  # else the key of every old shot would change
+            self.assertFalse(new & set(read({"kind": kind})), kind)
+        got = read({"kind": "ghost", "eyes": "glow", "eye_color": "#ff0000", "maw": "ripped", "limbs": 1.4})  # fmt: skip
+        self.assertEqual((got["eye_color"], got["limbs"]), ([255, 0, 0], 1.4))
+        self.assertEqual(beings.scary(got), ["eyes", "limbs", "maw"])
+        masked = read({"kind": "human", "extra": ["mask"], "eyes": "glow"})
+        self.assertEqual((masked["eyes"], masked["maw"]), ("none", "none"))
+        for wrong in ({"eyes": "red"}, {"maw": 3}, {"limbs": 9}, {"thin": True}, {"eye_color": "#ff0000"}):  # fmt: skip
+            with self.assertRaises(SystemExit):
+                read({"kind": "ghost", **wrong})
+
+    def test_the_villains_frighten(self):
+        s = self.s
+        self.assertEqual(len(s.collections()["villains"]), 6)
+        for who in s.collections()["villains"]:
+            c = s.get(who)
+            self.assertTrue(looks.dark(c), who)
+            self.assertTrue(looks.given(c)["being"], who)
+            self.assertEqual(looks.mood_of(c), "evil")
+        self.assertFalse(looks.dark(s.get("somjeed")))
+        self.assertEqual(looks.mood_of(s.get("somjeed")), "happy")
+
+    def test_what_frightens_needs_the_big_head(self):
+        shots = {"s01": {"seconds": 1, "do": "lurk"}}
+        him = {"being": {"kind": "ghost", "maw": "ripped"}}
+        with self.assertRaises(SystemExit):
+            story.read_story({"character": him, "shots": shots}, pathlib.Path(TMP.name))
+        got = story.read_story({"style": "chibi", "character": him, "shots": shots}, pathlib.Path(TMP.name))  # fmt: skip
+        self.assertEqual(got["character"]["being"]["maw"], "ripped")
+        self.assertEqual(got["shots"]["s01"]["do"][0]["mood"], "evil")
+
     def test_the_skin_of_a_being_can_be_another_one(self):
         os.environ["CHARACTER_ROOT"] = str(fresh().root)
         try:
