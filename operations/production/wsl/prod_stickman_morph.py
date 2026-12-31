@@ -4,6 +4,7 @@ grows up, work clothes become a suit, one person becomes the other (a part of pr
     morph: suit                                            # me, in the middle of the shot
     morph: {who: friend, into: {body: elder}, at: 1.5, seconds: 1.2}
     morph: {into: friend, by: sweep}                       # a line of light goes up the body
+    morph: {into: {body: adult}, stays: true}              # the shots after it have the new look too
     morph: [{into: {body: teen}}, {into: {body: adult, outfit: office}}, {into: {body: elder}}]
 
 The scene is made once with each look. In all of them the body grows from the old size to the new one, so
@@ -45,7 +46,9 @@ def read(v, where, seconds, there, number, table, fail):
             fail(f"{w}: it ends after the shot ({seconds:g} s)")
         if out and at < out[-1]["at"] + out[-1]["seconds"] - 1e-6:
             fail(f"{w}.at: one change after another, not two at once")
-        out.append({"who": who, "into": r["into"], "at": at, "seconds": long, "by": by})  # fmt: skip
+        if not isinstance(r.get("stays", False), bool):
+            fail(f"{w}.stays: true or false")
+        out.append({"who": who, "into": r["into"], "at": at, "seconds": long, "by": by, "stays": r.get("stays", False)})  # fmt: skip
     return out
 
 

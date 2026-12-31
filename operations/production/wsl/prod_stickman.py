@@ -105,7 +105,7 @@ morph    on a shot: somebody turns into another look while the camera runs. morp
          {body: elder, outfit: pajamas}, at: 1, seconds: 0.9, by: melt}. into: an outfit, the clothes and body as under
          character: (what is not named stays), or me, friend, third: it becomes that person. by: melt, or sweep (a line
          of light goes up the body). A list: up to 5 changes, child, teen, adult, elder. The body grows or shrinks
-         with it. The next shot has the usual look again: give it outfit: or change character:. Not with ride:
+         with it. stays: true keeps the new look in the shots after it; else they have the usual one. Not with ride:
 cut      on a shot with voice: j (its voice begins lap: seconds over the shot before, 0.5) or l (it goes on over
          the next one)
 crowd    on a shot: many others, crowd: 40 or {count: 40, as: street, ...}. as: street (they walk past, both
@@ -364,7 +364,7 @@ KEYS = {
     "number": {"from", "to", "at", "seconds", "before", "after", "decimals", "color", "title", "card"},
     "ride": {"kind", "color", "speed", "start", "stop", "driver", "helmet"},
     "vehicle": {"kind", "at", "speed", "color"},
-    "morph": {"who", "into", "at", "seconds", "by"},
+    "morph": {"who", "into", "at", "seconds", "by", "stays"},
     "act": {"at", "move", "mood", "hold", "fx", "gaze", "hand"},
     "sound": {"at", "play", "level"},
     "say": {"at", "to", "text", "color"},
@@ -1556,15 +1556,16 @@ def change_clothes(given, name, where, *usual):
     return read_look({**keep, **own}, f"{where}.outfit", *usual)
 
 
-def looks_after(s, data, out, usual, alone, written, where):
-    """[{character, friend, third: look}] after each change of morph:, only of those who changed."""
+def looks_after(s, data, out, usual, alone, written, where, kept):
+    """[{character, friend, third: look}] after each change of morph:, only of those who changed.
+    kept: who changed for good, in this shot or before it."""
     raw, rows, now = {}, [], {}
     for i, x in enumerate(s["morph"]):
         w = f"{where} {i + 1}" if len(s["morph"]) > 1 else where
         k = LOOK_OF[x["who"]]
         own = alone if k == "character" else k
         if k not in raw:
-            raw[k] = dict(data.get(own) or {})
+            raw[k] = dict((kept[own][0] if own in kept else data.get(own)) or {})
             part = written if k == "character" else written.get(k)
             dress = part.get("outfit") if isinstance(part, dict) else None
             if dress is not None:
@@ -1574,7 +1575,8 @@ def looks_after(s, data, out, usual, alone, written, where):
         if (
             isinstance(into, str) and into in LOOK_OF
         ):  # that person, as the story knows them
-            raw[k], look = dict(data.get(LOOK_OF[into]) or {}), out[LOOK_OF[into]]
+            one = LOOK_OF[into]
+            raw[k], look = kept.get(one, (data.get(one) or {}, out[one]))
         else:
             raw[k] = morph.turned(raw[k], into, CLOTHES, fail, w)
             worn = {a: b for a, b in morph.aged(raw[k], into).items() if a not in ("pitch", "tag")}  # fmt: skip
@@ -1583,6 +1585,8 @@ def looks_after(s, data, out, usual, alone, written, where):
             fail(f"{w}.into: that is what they look like already")
         now[k] = look
         rows.append(dict(now))
+        if x["stays"]:
+            kept[own] = (dict(raw[k]), look)
     return rows
 
 
@@ -1699,6 +1703,12 @@ def read_story(text, src):
         "sounds": read_switch(data.get("sounds", "auto")),
         "shots": {n: read_shot(s, f"shots.{n}", src, place) for n, s in shots.items()},
     }
+    kept = {}  # {character, friend or third: (what is written, the look)} after a morph that stays
+
+    def given(own):
+        """What is written about somebody, as they are by now."""
+        return morph.aged(kept[own][0], {}) if own in kept else data.get(own)
+
     for n, s in out["shots"].items():
         for one in s.get("split") or [s]:
             one["blur"] = shots[n].get("blur", data.get("blur", False))
@@ -1709,13 +1719,21 @@ def read_story(text, src):
                     if (shape := poses.OF_MOVE.get(a["move"])) and "hand" not in a:
                         a["hand"] = shape
         alone = LOOK_OF[s["who"]]  # who is seen in the place of character
-        s["looks"] = {k: change_clothes(data.get(own), name, f"shots.{n}: {own}", *usual_looks[own])
+        s["looks"] = {k: change_clothes(given(own), name, f"shots.{n}: {own}", *usual_looks[own])
                       for k, name in s.pop("outfits").items() if name is not None
                       for own in [alone if k == "character" else k]}  # fmt: skip
         if alone != "character":
             s["looks"].setdefault("character", out[alone])
+            if alone in kept and "outfit" not in shots[n]:
+                s["looks"]["character"] = kept[alone][1]
+        for own, (_raw, look) in kept.items():
+            if own != "character" or alone == "character":
+                s["looks"].setdefault(own, look)
+        # each half as they are before a later shot changes them
+        for half in s.get("split") or []:
+            half["given"] = {k: (given(k), kept[k][1] if k in kept else out[k]) for k in LOOK_OF.values()}  # fmt: skip
         if s["morph"]:
-            s["turns"] = looks_after(s, data, out, usual_looks, alone, shots[n], f"shots.{n}.morph")  # fmt: skip
+            s["turns"] = looks_after(s, data, out, usual_looks, alone, shots[n], f"shots.{n}.morph", kept)  # fmt: skip
         ride = s["ride"]
         if ride and ride["speed"] and rides.KINDS[ride["kind"]]["seats"][0]["drives"]:
             who = "friend" if ride.get("driver") == "friend" else alone
@@ -1735,7 +1753,8 @@ def read_story(text, src):
         for i, half in enumerate(s.get("split") or []):
             who, w = half["who"], f"shots.{n}.split {i + 1}"
             k, name = LOOK_OF[who], half.pop("outfits")["character"]
-            half["looks"] = {"character": out[k] if name is None else change_clothes(data.get(k), name, w, *usual_looks[k])}  # fmt: skip
+            written, look = half.pop("given")[k]
+            half["looks"] = {"character": look if name is None else change_clothes(written, name, w, *usual_looks[k])}  # fmt: skip
             tag = names[who] if half["tag"] is None else read_tag(half["tag"], f"{w}.tag", who)  # fmt: skip
             half["tags"] = {"me": tag} if tag and on else {}
             half["headline"] = s["headline"]

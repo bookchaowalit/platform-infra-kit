@@ -1460,7 +1460,8 @@ shots:
   as under `character:` (what is not named stays), or `me`, `friend`, `third` to become that person. `by: melt` goes over softly,
   `sweep` with a line of light from the feet up. A list makes up to five changes after each other: a child, a teenager, a grown-up,
   an old one. The scene is made once with each look, only for the pictures that need it, and the body has the same size in both
-  (`wsl/prod_stickman_morph.py`). Not with `ride:`. The shot after it has the usual look again; `continuity.txt` says so.
+  (`wsl/prod_stickman_morph.py`). Not with `ride:`. With `stays: true` the
+  shots after it have the new look too; without it the usual one is back, and `continuity.txt` says so.
 - `place: {kind: curve}` is a road that winds up a hill behind the character; `film: "S-curve Composition"` shows it as an S.
 - `look: 3d|2.5d|2d`, on the story for all shots or on one shot, is how it is drawn. Moves, places, props, voices and
   sounds are the same in all three, so a finished story needs that one line changed:

@@ -356,6 +356,18 @@ def test_morph():
     # who is seen in the place of character
     s = story({**base, "who": "friend", "morph": {"into": {"body": "tall"}}}, **who)["shots"]["s01"]  # fmt: skip
     assert s["turns"][0]["character"]["clothes"]["top"]["kind"] == "dress"
+    # for good: the shots after it, also in other clothes or in a half
+    shots = {"a": {**base, "morph": {"into": {"body": "elder"}, "stays": True}}, "b": base, "c": {**base, "outfit": "suit"},
+             "d": {"seconds": 2, "split": ["wave", "wave"]}, "e": {**base, "morph": {"into": {"body": "teen"}}}, "f": base}  # fmt: skip
+    s = story(shots, **who)["shots"]
+    old = s["a"]["turns"][0]["character"]
+    assert "character" not in s["a"]["looks"] and s["b"]["looks"]["character"] == old
+    assert s["c"]["looks"]["character"]["body"] == "elder"
+    assert s["c"]["looks"]["character"]["clothes"]["hair"] == old["clothes"]["hair"]
+    assert s["d"]["split"][0]["looks"]["character"] == old
+    assert s["d"]["split"][1]["looks"]["character"] == spec["friend"]
+    assert s["e"]["looks"]["character"] == old == s["f"]["looks"]["character"]
+    assert s["e"]["turns"][0]["character"]["clothes"]["hair"]["color"] == hair
     # a shot without it keeps the key it had
     plain = story(base, **who)
     assert "morph" not in st.picture_of(plain, "s01")
