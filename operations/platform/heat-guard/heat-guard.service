@@ -1,0 +1,11 @@
+[Unit]
+Description=Pause the CI runners when the laptop gives its heat warning
+
+[Service]
+ExecStart=/usr/bin/python3 %h/.local/bin/heat_guard.py
+ExecStopPost=/usr/bin/python3 %h/.local/bin/heat_guard.py --release
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

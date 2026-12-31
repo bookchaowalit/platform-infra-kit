@@ -24,6 +24,11 @@ Docker build cache: user timer `docker-cache-prune.timer` (Sunday 04:00) deletes
 build cache not used for 7 days; images, volumes and the registry are not touched.
 Source: `platform-infra-kit` `operations/platform/docker-cache-prune/`.
 
+Heat guard: user service `heat-guard.service` (since 2026-12-31) pauses `ci-runner-local` for 4 to 8 minutes when
+the kernel logs `asus_wmi: Unknown key code 0x6d`; the machine reset itself 2 to 3 minutes after that line, 14 times
+in one day. A paused runner container is this guard at work: leave it. Temperatures and pauses:
+`~/.local/state/heat-guard/log.jsonl`. Source and off switch: `platform-infra-kit` `operations/platform/heat-guard/`.
+
 There are no other containers or volumes on purpose (old projects were removed
 on 2026-12-06; their source is under `~/book_dev`).
 
