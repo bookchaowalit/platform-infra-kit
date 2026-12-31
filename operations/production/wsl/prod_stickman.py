@@ -1753,10 +1753,12 @@ def read_story(text, src):
         for half in s.get("split") or []:
             half["given"] = {k: (given(k), kept[k][1] if k in kept else out[k], usual_of(k)) for k in LOOK_OF.values()}  # fmt: skip
         if s["morph"]:
-            shows, last = (
-                film.lasts(s["film"], s["seconds"], out["fps"]),
-                s["morph"][-1],
-            )
+            shows, last = s["seconds"], s["morph"][-1]
+            if s["film"] and film.warped(
+                s["film"], 1.0, 30, 30
+            ):  # up to the last picture
+                shows = film.lasts(s["film"], shows, out["fps"]) - 1 / out["fps"]
+
             if last["at"] + last["seconds"] > shows + 1e-6:
                 fail(f"shots.{n}.morph: it ends after what the shot shows ({shows:.2f} s of the scene)")  # fmt: skip
             s["turns"] = looks_after(s, data, out, usual_looks, alone, shots[n], f"shots.{n}.morph", kept)  # fmt: skip

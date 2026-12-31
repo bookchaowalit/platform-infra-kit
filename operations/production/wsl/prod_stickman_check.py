@@ -96,10 +96,12 @@ def people(spec, name):
     for n, _half, there, place in scenes(spec):
         for who, (look, acts) in there.items():
             before = last.get(who)
-            after = (spec["shots"][n].get("turns") or [{}])[-1].get(KEYS[who] if who != spec["shots"][n].get("who") else "character")  # fmt: skip
-            if (spec["shots"][n].get("film") or {}).get("time") == "reverse":
-                after = None  # it ends as it was before
-            last[who] = (n, after or look, acts, place)
+            shot = spec["shots"][n]
+            now = KEYS[who] if who != shot.get("who") else "character"
+            end = (shot.get("turns") or [{}])[-1].get(now) or look
+            if (shot.get("film") or {}).get("time") == "reverse":
+                look, end = end, look
+            last[who] = (n, end, acts, place)
             if not before or before[0] == n:
                 continue
             m, old, did, was = before

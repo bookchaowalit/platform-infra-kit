@@ -46,7 +46,8 @@ def read(v, where, seconds, there, number, table, fail, time=None):
         if long < 0.1:  # a short shot: right after each other
             long, middle = 0.1, seconds / len(rows) * (i + 0.5)
         long = number(r.get("seconds", round(long, 2)), f"{w}.seconds", 0.1, 10)  # fmt: skip
-        at = number(r.get("at", round(max(0.0, middle - long / 2), 2)), f"{w}.at", 0, 1440)  # fmt: skip
+        after = out[-1]["at"] + out[-1]["seconds"] if out else 0.0
+        at = number(r.get("at", round(max(after, middle - long / 2), 2)), f"{w}.at", 0, 1440)  # fmt: skip
         if at + long > seconds + 1e-6:
             fail(f"{w}: it ends after the shot ({seconds:g} s)")
         if out and at < out[-1]["at"] + out[-1]["seconds"] - 1e-6:

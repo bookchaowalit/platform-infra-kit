@@ -418,6 +418,10 @@ def test_morph():
         a = {**base, "morph": "suit", **({"film": {"time": time}} if time else {})}
         rows = checking.people(story({"a": a, "b": base}, **who), lambda x: x)
         assert bool([r for r in rows if r[1] == "b"]) == says, rows
+    a, b = ({**base, "film": {"time": "reverse"}, **x} for x in ({"morph": "suit"}, {"outfit": "suit", "morph": "casual"}))  # fmt: skip
+    assert not checking.people(story({"a": a, "b": b}, **who), lambda x: x)
+    refused({**late, "morph": {"into": "suit", "at": 39.01, "seconds": 0.1}}, "after what", fps=8)  # fmt: skip
+    story({**base, "seconds": 0.5, "morph": [{"into": "suit", "at": 0.05}, "chef", "sport", "pajamas"]})  # fmt: skip
     # who became another one stays that one, and a dyed elder stays dyed
     s = story({**base, "morph": ["friend", {"into": {"body": "teen"}}]})
     a, b = (y["character"] for y in s["shots"]["s01"]["turns"])
