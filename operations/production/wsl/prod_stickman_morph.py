@@ -16,7 +16,7 @@ import prod_stickman_film as film
 
 BY = ("melt", "sweep")
 MOST = 5  # changes in one shot
-SHAPE = {"skin", "scarf", "body"}
+SHAPE = {"skin", "scarf", "body", "being"}
 NEXT_TO = ("trail", "exposure", "step")  # a picture made from the ones before
 
 

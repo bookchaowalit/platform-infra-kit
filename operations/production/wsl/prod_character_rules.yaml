@@ -1,0 +1,105 @@
+# What a character needs before it can be used, and the way there (prod_character.py). Nothing here is a
+# promise: what is done is worked out from the record and from the files that are kept.
+version: 1
+# id: English | Thai | file endings | where it comes from
+#   sheets: prod ai character draws it   text: written from the record   ai: another prod tool   hand: brought in
+kinds:
+  concept: Concept Art | ภาพแนวคิด | png jpg webp svg | sheets
+  model_sheet: Model Sheet | แผ่นแบบตัวละคร | png pdf svg | sheets
+  turnaround: Turnaround | รอบตัว หน้า ข้าง หลัง 3/4 | png webp | sheets
+  anatomy: Anatomy and Proportion Sheet | สัดส่วนร่างกาย | png svg | sheets
+  silhouette: Silhouette Exploration | เงาดำ | png svg | sheets
+  expressions: Expression Sheet | แผ่นสีหน้า | png webp svg | sheets
+  mouths: Mouth Shape and Lip Sync Sheet | แผ่นรูปปาก | png webp svg | sheets
+  hands: Hand Gesture Sheet | แผ่นท่ามือ | png webp svg | sheets
+  poses: Pose and Action Sheet | แผ่นท่าทาง | png webp svg | sheets
+  costumes: Costume and Accessories Sheet | แผ่นเสื้อผ้า | png webp svg | sheets
+  props: Props Sheet | แผ่นของประจำตัว | png webp svg | sheets
+  palette: Color and Material Palette | แผ่นสีและวัสดุ | png svg json | sheets
+  heights: Height Comparison Sheet | แผ่นเทียบความสูง | png webp svg | sheets
+  style_guide: Character Style Guide | คู่มือตัวละคร | md pdf html | text
+  model3d: 3D Model | โมเดลสามมิติ | glb gltf blend fbx obj usdz | sheets
+  rig: Character Rig | โครงกระดูก | glb blend fbx json moc3 | sheets
+  blend_shapes: Blend Shapes | รูปหน้าที่ผสมได้ | glb blend fbx | sheets
+  texture: Texture, Material and UV | พื้นผิว วัสดุ UV | png jpg webp zip json | sheets
+  sprites: 2D Sprites | ภาพ Sprite | png webp json zip | sheets
+  parts2d: Cutout Parts | ชิ้นส่วนสองมิติ | png svg zip psd | sheets
+  anim_idle: Idle | ยืนรอ | mp4 webm gif webp glb png | sheets
+  anim_walk: Walk Cycle | เดิน | mp4 webm gif webp glb png | sheets
+  anim_run: Run Cycle | วิ่ง | mp4 webm gif webp glb png | sheets
+  anim_jump: Jump | กระโดด | mp4 webm gif webp glb png | sheets
+  anim_action: Action | ท่าเฉพาะตัว | mp4 webm gif webp glb png | sheets
+  anim_face: Facial Animation | สีหน้าเคลื่อนไหว | mp4 webm gif webp glb png | sheets
+  voice: Voice Profile | โปรไฟล์เสียง | md wav mp3 json | text
+  performance: Performance Reference | อ้างอิงการแสดง | mp4 md wav bvh webm | text
+  other: Other | อื่นๆ | "*" | hand
+
+# Every row whose words all fit adds its kinds. A key is a dimension (any of these terms), speaks: or face: or
+# hands: (true or false, worked out from the record), or model: person, creature.
+needs:
+- {need: [concept, model_sheet, silhouette, palette, style_guide]}
+- {when: {medium: [animation, film, short-video, game, webtoon-series, comics]}, need: [turnaround, poses, heights]}
+- {when: {face: true}, need: [expressions]}
+- {when: {speaks: true, medium: [animation, film, short-video, game]}, need: [mouths, voice, performance]}
+- {when: {hands: true, medium: [animation, film, short-video, webtoon-series, comics]}, need: [hands]}
+- {when: {wears: true}, need: [costumes]}
+- {when: {carries: true}, need: [props]}
+- {when: {medium: [animation, film, short-video]}, need: [anim_idle, anim_walk, anim_action]}
+- {when: {medium: [animation, film, short-video], face: true}, need: [anim_face]}
+- {when: {medium: [game]}, need: [anim_idle, anim_walk, anim_run, anim_jump, anim_action]}
+- {when: {medium: [game], method: [traditional-2d, digital-2d, pixel-animation, cutout, skeletal, live2d]}, need: [sprites]}
+- {when: {method: [cutout, skeletal, live2d, paper-cutout-animation]}, need: [parts2d, rig]}
+- {when: {method: [3d, cel-shaded-3d, procedural, motion-capture, performance-capture]}, need: [anatomy, model3d, rig, texture]}
+- {when: {method: [3d, cel-shaded-3d, performance-capture], face: true}, need: [blend_shapes]}
+- {when: {method: [stop-motion, clay-animation, puppet-animation]}, need: [anatomy, texture]}
+- {when: {method: [traditional-2d, digital-2d, rotoscope]}, need: [anatomy]}
+# What makes no sense for some: who has no legs does not run.
+skip:
+- {when: {structure: [rooted]}, kinds: [anim_walk, anim_run, anim_jump]}
+- {when: {structure: [floating], not: {structure: [bipedal, winged]}}, kinds: [anim_jump]}
+- {when: {structure: [serpentine, tentacled, wheeled], not: {structure: [bipedal]}}, kinds: [anim_jump]}
+
+# The 13 steps. proof: what has to be there; fields: of the record, kinds: files, review: concept or final,
+# need: every file that the project needs, rights, registered.
+steps:
+- {id: brief, name: Character Brief and Research | บรีฟและค้นคว้า, fields: [name, about, tags.species, brief]}
+- {id: narrative, name: Narrative and Personality Design | บทบาทและบุคลิก, fields: [motivation, goals, conflict, strengths, weaknesses, tags.personality, tags.archetype]}
+- {id: exploration, name: Visual Exploration | ลองหลายหน้าตา, fields: [tags.shape, tags.structure], kinds: [silhouette]}
+- {id: concept, name: Concept Design | แบบแนวคิด, fields: [look, palette], kinds: [concept]}
+- {id: design_review, name: Design Review | ตรวจแบบ, review: concept}
+- {id: model_sheet, name: Model Sheet and Asset Preparation | แผ่นแบบและเตรียมของ, kinds: [model_sheet, turnaround, palette]}
+- {id: build, name: Modeling or Illustration | ปั้นหรือวาด, group: build}
+- {id: texture, name: Texturing and Materials | พื้นผิวและวัสดุ, group: texture}
+- {id: rig, name: Rigging | ใส่โครงกระดูก, group: rig}
+- {id: animate, name: Animation and Performance | ท่าทางและการแสดง, group: animate}
+- {id: validate, name: Quality Validation | ตรวจคุณภาพ, check: quality}
+- {id: export, name: Export and Publishing | ส่งออก, check: exported}
+- {id: register, name: Asset Registration and Reuse | ขึ้นทะเบียนและใช้ซ้ำ, check: registered}
+# Which files belong to the four making steps; a step without any that the work needs is left out.
+groups:
+  build: [model3d, sprites, parts2d, expressions, poses, hands, mouths, costumes, props, heights, anatomy]
+  texture: [texture]
+  rig: [rig, blend_shapes]
+  animate: [anim_idle, anim_walk, anim_run, anim_jump, anim_action, anim_face, voice, performance]
+# The way of each kind of work: the usual method and medium, and steps that it does without.
+works:
+  animation-2d: {name: 2D Animation | แอนิเมชันสองมิติ, medium: animation, method: digital-2d}
+  animation-3d: {name: 3D Animation | แอนิเมชันสามมิติ, medium: animation, method: 3d}
+  stop-motion: {name: Stop Motion | ถ่ายทีละภาพ, medium: animation, method: stop-motion, without: [rig]}
+  game-2d: {name: 2D Game | เกมสองมิติ, medium: game, method: pixel-animation}
+  game-3d: {name: 3D Game | เกมสามมิติ, medium: game, method: 3d}
+  film: {name: Film | ภาพยนตร์, medium: film, method: 3d}
+  short: {name: Short Video | คลิปสั้น, medium: short-video, method: cel-shaded-3d}
+  webtoon: {name: Webtoon | เว็บตูน, medium: webtoon-series, method: still, without: [texture, rig, animate]}
+  comics: {name: Comics | การ์ตูนเล่ม, medium: comics, method: still, without: [texture, rig, animate]}
+  illustration: {name: Illustration | ภาพประกอบ, medium: illustration, method: still, without: [texture, rig, animate]}
+  digital-art: {name: Digital Art | ศิลปะดิจิทัล, medium: digital-art, method: still, without: [texture, rig, animate]}
+# How we make each style and method here. now: drawn by prod ai character; else the tool that does it.
+made:
+  style:
+    now: [chibi, super-deformed, cartoon, cel-shaded, webtoon, flat-design, stylized-3d, stick-figure, line-art, silhouette, pixel-art, low-poly, voxel, clay, paper-cutout, felt, comic, manga, rubber-hose, watercolor, caricature, horror-stylized, abstract, experimental, surrealist, puppet]
+    painted: {realistic: gen, hyperrealistic: gen, semi-realistic: gen, cartoon-realism: gen, anime: gen}
+  method:
+    now: [3d, cel-shaded-3d, digital-2d, cutout, pixel-animation, stop-motion, clay-animation, paper-cutout-animation, puppet-animation, procedural, skeletal, still, hybrid-method]
+    tools: {traditional-2d: drawn, rotoscope: lineart, motion-capture: mocap, performance-capture: mocap}
+    brought: {live2d: Live2D Cubism is a program that the owner has to install; the parts and the pivots for it are made here}

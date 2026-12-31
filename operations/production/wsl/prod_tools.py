@@ -706,7 +706,7 @@ CAPS = {
     ),
     "stickman": (
         "prod ai stickman <project> [COLORS=1|PREVIEW=1|WATCH=1|RECORD=1|DRAW=<shot>|ANIMATIC=1|SHEET=1|FILM=1] [INTO=en] [MASTER=1] [HDR=1] [CINEMA=1] [SAMPLES=40] [QUALITY=0.67] [FORCE=1]",
-        "a short cartoon story told by stickmen or chibi people (3D, 2.5D, 2D) from stickman.yaml: talk, moods, places, POV through the eyes of one (hands, papers, a stall), 300 camera angles, moves, lenses and lights by name (film:; FILM=1 shows them all), one who grows up or changes clothes in the shot (morph:), fire and water, charts, voices, music; PREVIEW first; one recording cut into voices; HDR",
+        "a short cartoon story from stickman.yaml, told by stickmen, chibi people or characters of the library (from:): talk, moods, places, POV, 300 camera names, morphs, charts, voices, music; PREVIEW first",
         "video",
         ["text", "sound"],
         [
@@ -927,6 +927,21 @@ CAPS = {
             "ar.zip",
         ],
         "cpu",
+        None,
+    ),
+    "character": (
+        "prod ai character <project> [CHARACTER=who] [KINDS=concept,sprites] [WORK=game-3d] [FOR=project] [VARIANT=v] [STYLE=clay] [IDEAS=4]",
+        "a character of the library (prod character) and all it needs: sheets, expressions, poses, moves, sprites, cut-out parts, a rigged 3D model; or a new one from brief.txt",
+        "image",
+        [T],
+        [
+            "<who>_<kind>_v001.png",
+            "<who>_model3d_v001.glb",
+            "<who>_sprites_sheet_v001.png",
+            "character.yaml",
+            "missing.txt",
+        ],
+        "gpu",
         None,
     ),
     "charsheet": (

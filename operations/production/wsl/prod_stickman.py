@@ -234,7 +234,9 @@ import time
 from itertools import pairwise
 
 import prod_drawn as byhand
+import prod_character_cast as roster
 import prod_scene as ps
+import prod_stickman_being as beings
 import prod_stickman_body as bodies
 import prod_stickman_cards as cards
 import prod_stickman_chart as charts
@@ -338,7 +340,7 @@ KEYS = {
             "channel", "intro", "outro", "transition", "recorded", "look", "face", "style", "backdrop", "headline", "series", "cast", "episode",
             "moves", "fingers", "blur"},
     "place": {"kind", "time", "color", "seed", "of", "weather"},
-    "character": {"skin", "scarf", "pitch", "body", "tag"} | CLOTHES,
+    "character": {"skin", "scarf", "pitch", "body", "tag", "being"} | CLOTHES,
     "tag": {"text", "color"},
     "headline": {"text", "color"},
     "half": {"effect", "who", "do", "mood", "hold", "fx", "gaze", "hand", "outfit", "place", "camera", "at", "sign", "pet", "zoom", "number", "tag", "film"},
@@ -1518,6 +1520,10 @@ def check_laps(shots, src, fps):
 def read_look(v, where, skin, scarf, wear):
     v = ps.table(v, where, KEYS["character"])
     out = {"skin": ps.colour(v.get("skin", skin), f"{where}.skin")}
+    if v.get("being") is not None:
+        out["being"] = beings.read(v["being"], f"{where}.being", fail, ps.colour)
+        out["skin"] = out["being"]["color"]
+        v = {"hair": "none", **v}
     body = one_of(v.get("body", "adult"), f"{where}.body", wardrobe.BODIES)
     if body != "adult":
         out["body"] = body
@@ -1555,7 +1561,9 @@ def read_look(v, where, skin, scarf, wear):
 def change_clothes(given, name, where, *usual):
     """The look of one of the two in a shot with an outfit of its own: the hair and the skin stay."""
     v = ps.table(given, where, KEYS["character"])
-    keep = {k: x for k, x in v.items() if k in ("skin", "hair", "scarf", "body")}
+    keep = {
+        k: x for k, x in v.items() if k in ("skin", "hair", "scarf", "body", "being")
+    }
     own = (
         {"outfit": name}
         if isinstance(name, str)
@@ -1656,6 +1664,9 @@ def styled(data, style):
         data = dict(data)
         for k, wears in IN_BOXES.items():
             v = data.get(k)
+            if isinstance(v, dict) and v.get("being") is not None:
+                data[k] = {**({} if set(v) & CLOTHES else {"hair": "none"}), **v}
+                continue
             if data.get("series"):  # who is who, not the place in cast, makes the look
                 wears = IN_BOXES["character"]
             if v is None or (isinstance(v, dict) and not set(v) & CLOTHES):
@@ -2055,6 +2066,8 @@ def picture_of(spec, name):
         out["letters"] = 2  # once these were empty boxes
     if hand and hand["made_of"]:
         out["drawn"] = hand
+    if any((out.get(k) or {}).get("being") for k in LOOK_OF.values()):
+        out["beings"] = beings.VERSION
     if '"kind": "coat"' in json.dumps(out):
         out["coat"] = 2  # raise it when that coat changes
     return out
@@ -3057,6 +3070,8 @@ def tell(data, series, text, src, out, project, looking, draft, colors=False, in
         "whose picture changed are rendered. shots/<shot>.blend opens in Blender, every frame keyed."])  # fmt: skip
     seen = {k: x for p in job.parts.values() for k, x in (p.get("seen") or {}).items()}
     check(spec, data, series, src, out, project, seen, read)
+    if not into:
+        roster.remember(pathlib.Path(src).resolve().name, out.resolve().name)
     if series and not into:  # the same episode in another language is no new one
         library.remember(series, data, spec, project, out.resolve().name, starts(spec)[1])  # fmt: skip
 

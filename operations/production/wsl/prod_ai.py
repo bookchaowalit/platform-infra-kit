@@ -1806,6 +1806,7 @@ TOOLS = {
     "htmlad": lambda src, out: __import__("prod_web").htmlad(src, out),
     "story": lambda src, out: __import__("prod_web").story(src, out),
     "arview": lambda src, out: __import__("prod_web").arview(src, out),
+    "character": lambda src, out: __import__("prod_character").character(src, out),
     "charsheet": lambda src, out: __import__("prod_art").charsheet(src, out),
     "comicpage": lambda src, out: __import__("prod_art").comicpage(src, out),
     "floorplan": lambda src, out: __import__("prod_art").floorplan(src, out),

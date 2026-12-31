@@ -6,6 +6,7 @@ import math
 from itertools import pairwise
 
 import bmesh
+import prod_stickman_being as beings
 import prod_stickman_face as faces
 import prod_stickman_feel as feel
 import prod_stickman_looks as looks
@@ -73,24 +74,36 @@ def plate(name, m, edge):
     return put(faces.mesh_of(name, m, build), name=name)
 
 
-def on_skull(o, y, z, over=0.0, r=SKULL):
-    """Laid on the ball of the head; its own x then points away from it."""
+def on_skull(o, y, z, over=0.0, r=SKULL, shape="ball"):
+    """Laid on the ball of the head; its own x then points away from it. shape: of a head that is no ball."""
+    if shape != "ball":
+        d = 0.02
+
+        def at(a, b):
+            return V((beings.ahead(shape, a / r, b / r) * r, a, b))
+
+        n = (at(y + d, z) - at(y - d, z)).cross(at(y, z + d) - at(y, z - d)).normalized()  # fmt: skip
+        o.location = at(y, z) + n * over
+        o.rotation_euler = (0, -math.asin(max(-1.0, min(1.0, n.z))), math.atan2(n.y, n.x))  # fmt: skip
+        return
     x = math.sqrt(max(0.0, r * r - y * y - z * z))
     k = (r + over) / r
     o.location = (x * k, y * k, z * k)
     o.rotation_euler = (0, -math.asin(z / r), math.atan2(y, x))
 
 
-def spot(name, m, y, z, half, head, over=0.0, thick=0.004):
+def spot(name, m, y, z, half, head, over=0.0, thick=0.004, shape="ball"):
     o = ball(1, m, name=name)
     o.scale = (thick, *half)
-    on_skull(o, y, z, over)
+    on_skull(o, y, z, over, shape=shape)
     o.parent = head
     return o
 
 
 class Face:
-    def __init__(self, head, skin, col, clothes):
+    def __init__(self, head, skin, col, clothes, being=None, ground=None):
+        """being: what prod_stickman_being.py read; ground: the mesh that its mouth lies on."""
+        shape = self.shape = being["head"] if being else "ball"
         ink = material("ink", (0.01, 0.01, 0.012), 0.3)
         white = material("glint_eye", (0.95, 0.95, 0.94), 0.25)
         glint = material("glint", (1, 1, 1), 0.3, 1.0)
@@ -100,8 +113,8 @@ class Face:
         self.eyes, self.moving = [], []
         for side, lr in ((1, "l"), (-1, "r")):
             y, z = side * EYES[0], EYES[1]
-            rim = spot(f"rim_{lr}", ink, y, z, (0.053, 0.062), head)
-            ground = spot(f"eyeball_{lr}", white, y, z, (0.05, 0.059), head, 0.003)
+            rim = spot(f"rim_{lr}", ink, y, z, (0.053, 0.062), head, shape=shape)
+            ball_ = spot(f"eyeball_{lr}", white, y, z, (0.05, 0.059), head, 0.003, shape=shape)  # fmt: skip
             at = empty(f"eye_{lr}")
             at.parent = head
             dot = ball(1, ink, name=f"pupil_{lr}")
@@ -113,11 +126,11 @@ class Face:
             for o in (dot, *shine, love, arch, lid):
                 o.parent = at
             brow = bow(f"ink_brow_{lr}", ink, 0.04, 0.011, 0.0085)
-            cheek = spot(f"cheek_{lr}", rose, side * 0.146, -0.098, (0.034, 0.019), head)  # fmt: skip
+            cheek = spot(f"cheek_{lr}", rose, side * 0.146, -0.098, (0.034, 0.019), head, shape=shape)  # fmt: skip
             brow.parent = head
-            self.eyes.append((side, at, dot, shine, love, arch, lid, brow, cheek, rim, ground))  # fmt: skip
-            self.moving += [at, dot, *shine, love, arch, lid, brow, cheek, rim, ground]
-            if clothes.get("hair", {}).get("kind") not in COVER and not on & {"headphones", "helmet"}:  # fmt: skip
+            self.eyes.append((side, at, dot, shine, love, arch, lid, brow, cheek, rim, ball_))  # fmt: skip
+            self.moving += [at, dot, *shine, love, arch, lid, brow, cheek, rim, ball_]
+            if (not being or being["ears"] == "human") and clothes.get("hair", {}).get("kind") not in COVER and not on & {"headphones", "helmet"}:  # fmt: skip
                 ear = ball(1, skin, (-0.005, side * 0.268, -0.055), f"ear_{lr}")
                 ear.scale, ear.rotation_euler = (0.028, 0.04, 0.05), (0, 0, side * -0.35)  # fmt: skip
                 inner = ball(1, rose, (0.02, side * 0.284, -0.055), f"blush_ear_{lr}")
@@ -125,10 +138,10 @@ class Face:
                 ear.parent = inner.parent = head
         own = [x["color"] for x in clothes.get("wear", []) if x["kind"] == "tired" and x["color"] != looks.WEAR["tired"]]  # fmt: skip
         tired = material("blush_tired", linear(own[0]) if own else mixed(col, (0.2, 0.1, 0.32), 0.38), 0.8)  # fmt: skip
-        self.bags = [spot(f"tired_{s}", tired, s * EYES[0], EYES[1] - 0.05, (0.038, 0.02), head) for s in (1, -1)]  # fmt: skip
+        self.bags = [spot(f"tired_{s}", tired, s * EYES[0], EYES[1] - 0.05, (0.038, 0.02), head, shape=shape) for s in (1, -1)]  # fmt: skip
         self.tired = "tired" in on
         self.moving += self.bags
-        skull = faces.round_("mouth_ground", glint, SKULL)
+        skull = put(ground) if ground else faces.round_("mouth_ground", glint, SKULL)
         skull.parent, skull.hide_render = head, True
         colours = {"line": ink, "hole": material("mouth", (0.2, 0.015, 0.025), 0.7),
                    "tongue": material("tongue", (0.8, 0.16, 0.17), 0.6), "teeth": material("tooth", (0.96, 0.96, 0.94), 0.3)}  # fmt: skip
@@ -146,7 +159,7 @@ class Face:
         stare = max(0.0, min(1.0, (x["open"] - 1.02) / 0.05)) * (1 - shut)
         loving, closed = x["heart"] > 0.5, shut > 0.72
         for side, at, dot, shine, love, arch, lid, brow, cheek, rim, ground in self.eyes:  # fmt: skip
-            on_skull(at, side * EYES[0] + 0.016 * gaze[0], EYES[1] + 0.014 * gaze[1], 0.004)  # fmt: skip
+            on_skull(at, side * EYES[0] + 0.016 * gaze[0], EYES[1] + 0.014 * gaze[1], 0.004, shape=self.shape)  # fmt: skip
             big = 0.72 + 0.28 * min(1.4, x["pupil"])
             high = max(0.14, half * (1 - shut))
             here = not (closed or loving)
@@ -169,7 +182,7 @@ class Face:
                 shown = stare > 0.02 and not closed
                 o.scale = (0.004, 0.046 * stare + k, 0.055 * stare + k) if shown else NONE  # fmt: skip
             up = EYES[1] + 0.074 + 0.7 * x["lift"] + 0.018 * x["odd"] * side
-            on_skull(brow, side * (EYES[0] + 0.004), up, 0.004)
+            on_skull(brow, side * (EYES[0] + 0.004), up, 0.004, shape=self.shape)
             brow.rotation_euler.x = side * x["brow"] + 0.12 * x["odd"]
             k = 0.85 + 0.35 * x["blush"]
             cheek.scale = (0.004, 0.034 * k, 0.019 * k)

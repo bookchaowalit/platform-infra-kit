@@ -16,6 +16,9 @@ Tools:
   prod_cancel        stop a job that waits or runs
   prod_qa            the checks before delivery and their verdict
   prod_deliver       pack a checked job for the client (a zip on WSL; nothing is sent)
+  prod_characters    the character library: search, or one with its files and what is missing
+  prod_character_terms  the words, files and kinds of work that it knows
+  prod_character_save   a new character or a change to one (approving stays with a person)
   prod_channels      which accounts are connected
   prod_jobs          social jobs that can be posted, with their files
   prod_post_plan     what a post would send where; nothing is sent; returns a plan_id
@@ -45,6 +48,7 @@ import tempfile
 import time
 
 HOME = os.path.expanduser("~")
+CHARACTER_BIN = os.environ.get("PROD_CHARACTER_BIN", f"{HOME}/.local/bin/prod-character")
 POST_BIN = os.environ.get("PROD_POST_BIN", f"{HOME}/.local/bin/prod-post")
 VERSIONS_BIN = os.environ.get("PROD_VERSIONS_BIN", f"{HOME}/.local/bin/prod-versions")
 STATUS_BIN = os.environ.get("PROD_STATUS_BIN", f"{HOME}/.local/bin/prod-status")
@@ -237,6 +241,31 @@ TOOLS = [
             "properties": {"words": {"type": "string", "description": "e.g. 'subtitles thai' or 'cloud'"}},
         },
         "annotations": {"readOnlyHint": True},
+    },
+    {
+        "name": "prod_characters",
+        "description": "The character library. Without who: a search by words (Thai or English) and tags. With who: "
+                       "the whole record, its files, the 13 production steps and what is missing. check looks at the files. "
+                       "To draw one: prod_run tool=character, settings {CHARACTER: who, WORK: game-3d}.",
+        "inputSchema": {"type": "object", "properties": {
+            "words": {"type": "string"}, "tags": {"type": "array", "items": {"type": "string"}, "description": "dimension=term, like species=robot"},
+            "project": {"type": "string"}, "who": {"type": "string"}, "work": {"type": "string"}, "check": {"type": "boolean"}}},
+        "annotations": {"readOnlyHint": False, "destructiveHint": False},
+    },
+    {
+        "name": "prod_character_terms",
+        "description": "The words of the character library: every dimension, or the terms of one; fields, kinds of files, kinds of work and templates.",
+        "inputSchema": {"type": "object", "properties": {"of": {"type": "string", "description": "a dimension, or kinds, works, templates"}}},
+        "annotations": {"readOnlyHint": True},
+    },
+    {
+        "name": "prod_character_save",
+        "description": "A new character (data with name, about, tags ..; template to begin from) or changes to one (who, data with only what is "
+                       "different, if_version from the last read). Every version is kept. Approving is a person's: there is no tool for it.",
+        "inputSchema": {"type": "object", "required": ["data"], "properties": {
+            "data": {"type": "object"}, "who": {"type": "string"}, "slug": {"type": "string"}, "template": {"type": "string"},
+            "if_version": {"type": "integer"}, "note": {"type": "string"}}},
+        "annotations": {"readOnlyHint": False, "destructiveHint": False},
     },
     {
         "name": "prod_channels",
@@ -993,9 +1022,53 @@ def tool_cancel(a):
     return out or f"stopped {job}", code != 0
 
 
+def tool_character(name, a):
+    """The character library by its own command; what a caller gives is never an option of it."""
+    def text(k, most=300):
+        v = a.get(k)
+        if v is None or v == "":
+            return None
+        if not isinstance(v, str) or len(v) > most or v.startswith("-") or "\n" in v:
+            raise Refused(f"{k}: words, at most {most} letters, not beginning with -")
+        return v
+
+    given = None
+    if name == "prod_character_terms":
+        of = text("of")
+        argv = [of] if of in ("kinds", "works", "templates") else ["terms", *([of] if of else [])]
+    elif name == "prod_character_save":
+        if not isinstance(a.get("data"), dict) or not a["data"]:
+            raise Refused("data: an object with the fields of the character")
+        given = json.dumps(a["data"], ensure_ascii=False)
+        who = text("who")
+        if who:
+            if not isinstance(a.get("if_version"), int) or isinstance(a["if_version"], bool):
+                raise Refused("if_version: the version you read (prod_characters who=..)")
+            argv = ["edit", who, "-", f"--if-version={a['if_version']}"]
+        else:
+            argv = ["new", "-", *(f"--{k}={text(k)}" for k in ("slug", "template") if text(k))]
+        argv.append(f"--note={text('note') or 'by an AI over MCP'}")
+    elif text("who"):
+        if a.get("check"):
+            argv = ["check", text("who")]
+        else:
+            argv = ["show", text("who"), *(f"--{k}={text(k)}" for k in ("project", "work") if text(k))]
+    else:
+        tags = a.get("tags") or []
+        if not isinstance(tags, list) or not all(isinstance(t, str) and re.fullmatch(r"\w[\w ,=-]{0,119}", t) for t in tags):
+            raise Refused("tags: a list like [\"species=robot\"]")
+        words = [w for w in (text("words") or "").split() if not w.startswith("-")]
+        argv = ["list", *words, *(f"--tag={t}" for t in tags), *([f"--project={text('project')}"] if text("project") else [])]
+    r = subprocess.run([CHARACTER_BIN, *argv, "--json"], input=given or "", capture_output=True, text=True, timeout=300,
+                       env={**os.environ, "CHARACTER_BY": "ai-mcp"})
+    return (r.stdout or r.stderr).strip()[:200000], r.returncode != 0
+
+
 def call_tool(name, a):
     if not isinstance(a, dict):
         raise Refused("arguments must be an object")
+    if name in ("prod_characters", "prod_character_terms", "prod_character_save"):
+        return tool_character(name, a)
     if name == "prod_run":
         return tool_run(a)
     if name == "prod_status":

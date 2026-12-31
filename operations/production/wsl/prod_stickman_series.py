@@ -37,6 +37,7 @@ import pathlib
 import re
 import sys
 
+import prod_character_cast as people
 import prod_scene as ps
 import prod_stickman_talk as talk
 from prod_3d import fail
@@ -127,7 +128,7 @@ def all_names():
 
 def person(p):
     """character:, friend: or third: of a story, from who is in the series."""
-    out = copy.deepcopy(p["look"])
+    out = people.look(copy.deepcopy(p["look"]), "cast.look")
     if p.get("name"):
         out["tag"] = {"text": p["name"], **({"color": p["tag_color"]} if p.get("tag_color") else {})}  # fmt: skip
     return out
@@ -135,6 +136,7 @@ def person(p):
 
 def expand(data):
     """(the story with the names of its series put in, the series or None)."""
+    data = people.bring(data)
     if data.get("series") is None:
         if data.get("cast") is not None or data.get("episode") is not None:
             fail("cast and episode go with series: the name of the series")
