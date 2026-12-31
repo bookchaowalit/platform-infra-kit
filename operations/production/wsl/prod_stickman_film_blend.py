@@ -11,6 +11,7 @@ import prod_stickman_film as film
 import prod_stickman_stage as stage
 from mathutils import Matrix
 from mathutils import Vector as V
+from prod_stickman_flat import SHINING
 
 SAMPLES = 48  # a drawing with a blurred background needs more of them
 
@@ -258,6 +259,19 @@ class Shoot:
             key.data.energy *= 1.5
             key.data.color = [a * b for a, b in zip(key.data.color, tint)]
             key.data.size = 0.25 + 3.4 * (1 - row["hard"])
+            if row.get(
+                "held"
+            ):  # a torch in their hand: from further away the floor is in between
+                chin = V(cam["to"])
+                flat = V((way.x, way.y, 0)).normalized()
+                at = chin + flat * 0.6
+                stage.aim(
+                    key,
+                    (at.x, at.y, max(0.12, chin.z - 0.75)),
+                    tuple(chin + V((0, 0, 0.12))),
+                )
+                key.data.energy *= 0.07
+                key.data.size = 0.16
             rim.data.energy *= 2.2 * row["rim"]
             soft = stage.lamp(
                 "fill", "AREA", 240 * row["fill"] ** 1.6, 4.0, row["shade"]
@@ -270,6 +284,13 @@ class Shoot:
             for o in bpy.data.objects:
                 if o.type == "LIGHT" and o not in (key, rim, soft):
                     o.data.energy *= row["set"]
+            for m in bpy.data.materials if row.get("eyes") else ():
+                if m.name.split(".")[0] in SHINING:  # all else is black
+                    skin = m.node_tree.nodes["Principled BSDF"]
+                    skin.inputs["Emission Color"].default_value = skin.inputs[
+                        "Base Color"
+                    ].default_value
+                    skin.inputs["Emission Strength"].default_value = 1.0
         return {**row, "way": tuple(way), "behind": tuple(behind)}
 
     # ---------- the pictures ----------

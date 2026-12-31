@@ -13,6 +13,15 @@ INK = (0.012, 0.011, 0.018)
 # eyes, brows and mouths, light, and what is as thin as a line itself: no line around them
 BARE = ("ink", "limb", "glow", "glasses", "sunglasses", "mustache", "blush",
         "glint", "tag", "pov_words", "scope", "pens", "heart", "mouth", "tongue", "tooth", "fx_")  # fmt: skip
+SHINING = (
+    "glint",
+    "glint_eye",
+    "glint_ground",
+    "glow_eye",
+    "eyeball",
+)  # what is left of a face in the dark
+DARK = ("forest", "ruin_yard", "ruin")  # places that keep their darkness
+MISTS = ("mist", "moon_ray", "moon_patch")  # as light as the set they are in
 BOLD = 1.5  # how much thicker the line of the big-headed ones is
 SAMPLES = 16  # flat colours need few: only the edges are smoothed
 SUN = (-0.42, -0.62, 0.66)  # where the light of the two tones comes from
@@ -91,13 +100,13 @@ def meeting(nodes, links):
     return _maths(nodes, links, "MULTIPLY", _maths(nodes, links, "SUBTRACT", n.outputs["AO"], 0.55), 9.0)  # fmt: skip
 
 
-def paled(nodes, links, color, time):
+def paled(nodes, links, color, time, share=0.34):
     """A colour of the set, lighter and greyer: what stands in front of it is seen first."""
     less = nodes.new("ShaderNodeHueSaturation")
     less.inputs["Saturation"].default_value = 0.72
     mix = nodes.new("ShaderNodeMix")
     mix.data_type = "RGBA"
-    mix.inputs["Factor"].default_value = 0.34
+    mix.inputs["Factor"].default_value = share
     if isinstance(color, tuple):
         less.inputs["Color"].default_value = (*color[:3], 1)
     else:
@@ -127,10 +136,11 @@ def edged(nodes, links, color, lamp):
     return mix.outputs["Result"]
 
 
-def redraw(m, look, time, near=True, round_=False, soft=False, lamp=None):
+def redraw(m, look, time, near=True, round_=False, soft=False, lamp=None, less=1.0):
     """A material made of light and shine becomes one of flat colour. near: darker where things meet;
-    round_: the two tones run into each other; soft: a paler colour.
-    lamp: the light of film: (a row of LIGHTS in prod_stickman_film.py, with way and behind)."""
+    round_: the two tones run into each other; soft: a paler colour, or how much paler (0 to 1).
+    lamp: the light of film: (a row of LIGHTS in prod_stickman_film.py, with way and behind).
+    less: how light a set is without it."""
     if not m.use_nodes:
         return
     nodes, links = m.node_tree.nodes, m.node_tree.links
@@ -140,14 +150,20 @@ def redraw(m, look, time, near=True, round_=False, soft=False, lamp=None):
     color, alpha = _of(old.inputs["Base Color"]), _of(old.inputs["Alpha"])
     glow, power = _of(old.inputs["Emission Color"]), _of(old.inputs["Emission Strength"])  # fmt: skip
     light, shade = LIGHT[time], SHADE[time]
+    if less != 1.0 and not lamp:
+        light, shade = (tuple(a * less for a in x) for x in (light, shade))
+    if lamp and m.name.startswith(MISTS) and isinstance(alpha, float):
+        alpha *= lamp["set"]
     if lamp:
         look = "2.5d"  # without a dark side no light is seen
         less = lamp["set"] if near else 1.0
         dim = min(1.2, 0.16 + 1.68 * lamp["fill"])
         light = tuple(a * b * less for a, b in zip(light, lamp["tint"]))
         shade = tuple(a * b * less * dim for a, b in zip(shade, lamp["shade"]))
+        if lamp.get("eyes") and m.name.split(".")[0] in SHINING:  # all else is black
+            light = shade = (1.0, 1.0, 1.0)
     if soft:
-        color = paled(nodes, links, color, time)
+        color = paled(nodes, links, color, time, 0.34 if soft is True else soft)
     if look == "2.5d":
         n = nodes.new("ShaderNodeNewGeometry")
         dot = nodes.new("ShaderNodeVectorMath")
@@ -290,6 +306,9 @@ def apply(look, place, cast, seen, sc, big=False, soft=False, near=(), lamp=None
             1,
         )
         back.inputs[1].default_value = 1
+    grim = place["kind"] in DARK and time != "day"
+    if soft and grim:  # what is to be afraid of there may not fade
+        soft = 0.1
     own = {m.name for o in cast if o.type == "MESH" for m in o.data.materials if m}
     tones = (
         "2.5d" if place["kind"] == "city" else look
@@ -298,7 +317,16 @@ def apply(look, place, cast, seen, sc, big=False, soft=False, near=(), lamp=None
         mine = m.name in own
         # hands, and a stall in front of the eyes: as clear as who stands there
         rest = not mine and not m.name.startswith(("pov_", "film_"))
-        redraw(m, tones, time, rest, big and mine, soft and rest, lamp)
+        redraw(
+            m,
+            tones,
+            time,
+            rest,
+            big and mine,
+            soft and rest,
+            lamp,
+            0.62 if grim and rest else 1.0,
+        )
     for parts, metres in near:
         outline(parts, [(1, metres)])
         cast = cast - parts

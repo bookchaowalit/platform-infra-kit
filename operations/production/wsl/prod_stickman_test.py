@@ -1309,10 +1309,23 @@ class RideTest(unittest.TestCase):
 
     def test_every_place_is_built_and_has_an_end(self):
         self.assertEqual(set(sm.PLACES), set(sm.REACH))
-        stage = "".join((sm.HERE / f"prod_stickman_{n}.py").read_text(encoding="utf-8") for n in ("places", "rooms"))  # fmt: skip
+        stage = "".join((sm.HERE / f"prod_stickman_{n}.py").read_text(encoding="utf-8") for n in ("places", "rooms", "dread"))  # fmt: skip
         old = {"street", "room", "office", "cafe", "studio", "city", "map"}
         for kind in set(sm.PLACES) - old:
             self.assertIn(f"def {kind}(place, rnd):", stage)
+
+    def test_the_places_to_be_afraid_in(self):
+        for kind, open_ in (("forest", True), ("ruin_yard", True), ("ruin", False)):
+            with self.subTest(kind):
+                place = self.shot(f"place: {{kind: {kind}}}")["shots"]["s01"]["place"]
+                self.assertEqual((place["kind"], place["time"]), (kind, "night"))
+                self.assertEqual(kind in sm.OPEN, open_)
+                self.assertEqual(effects.AROUND[kind][0], "wind")
+                if open_:
+                    self.shot(f"place: {{kind: {kind}, weather: storm}}")
+                else:
+                    with self.assertRaises(SystemExit):
+                        self.shot(f"place: {{kind: {kind}, weather: storm}}")
 
     def test_what_does_not_go_together_is_refused(self):
         for more in (

@@ -9,7 +9,7 @@ from prod_stickman_sounds import EVERY, FLASH
 from prod_stickman_stage import cone, evenly, material, put
 
 HIGH = 7.0  # metres of falling drops; the same ones come again from above
-BACK = {"market": 1.35, "temple": 6.0, "park": 6.0, "beach": 6.0, "road": 4.2, "curve": 6.0}  # to where they fall  # fmt: skip
+BACK = {"market": 1.35, "temple": 6.0, "park": 6.0, "beach": 6.0, "road": 4.2, "curve": 6.0, "forest": 5.0, "ruin_yard": 6.0}  # to where they fall  # fmt: skip
 GREY = {"rain": (0.36, 0.42, 0.5), "storm": (0.16, 0.19, 0.26), "snow": (0.66, 0.72, 0.8)}  # fmt: skip
 
 
