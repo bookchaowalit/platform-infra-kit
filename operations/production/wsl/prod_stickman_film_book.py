@@ -37,11 +37,11 @@ FLOW = views(
 )
 ON_CUT = views(("Full Shot", 0, 0), ("Medium Close-up · Three-quarter Front", 1.0, 0))
 SHOWN = {
-    "Point of View": [{"camera": "pov", "friend": "talk"}],
-    "Subjective Shot": [{"camera": "pov", "friend": "wave"}],
-    "First-person Camera": [{"camera": "pov", "friend": "wave"}],
+    "Point of View": [{"friend": "talk", "pov": {"hands": {"hold": "cup"}}}],
+    "Subjective Shot": [{"friend": "wave", "pov": {"hands": "wave"}}],
+    "First-person Camera": [{"friend": "listen", "pov": {"hands": "point"}}],
     "First-person Game Camera": [
-        {"camera": "pov", "friend": "wave", "pov": {"come": 1.5}}
+        {"friend": "wave", "pov": {"come": 1.5, "hands": {"hold": "phone"}}}
     ],
     "Crowd Shot": [{"crowd": 40, "camera": "crowd", "do": "stand"}],
     "Pattern and Repetition": [
@@ -65,7 +65,7 @@ SHOWN = {
             "film": views(
                 ("Two Shot", 0, 0),
                 ("Over the Shoulder", 0.8, 0.8),
-                ("Reverse Angle", 1.9, 0.9),
+                ("Close-up · Profile", 1.9, 0.9),
             ),
         }
     ],
@@ -175,7 +175,7 @@ def _list(v):
 def moves_in(shots, rows):
     """Is it seen only when it moves?"""
     if len(shots) > 1 or not isinstance(shots[0].get("film"), str):
-        return bool(shots[0].get("film")) or len(shots) > 1 or shots[0].get("camera") == "pov"  # fmt: skip
+        return bool(shots[0].get("film")) or len(shots) > 1 or "pov" in shots[0]  # fmt: skip
     how = " ".join(rows[n.strip()]["how"] for n in shots[0]["film"].split("·") if n.strip() in rows)  # fmt: skip
     part = film.parts_of(how) if how and how[0] not in "@>=-" else {}
     kinds = set(_list(part.get("move"))) - {"static"}

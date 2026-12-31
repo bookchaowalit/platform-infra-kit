@@ -310,6 +310,8 @@ def read(v, where, seconds, there, lines, fail):
             {"side": 150.0, "frame": "beside", "size": "medium_wide", **x} for x in rows
         ]
     if out.get("special") == "grid":
+        if len(rows) > 4:
+            fail(f"{where}: four cameras at once, not {len(rows)}")
         dark = LIGHTS.get(out.get("light"), {}).get("dark")
         if dark or out.get("time") in ("trail", "exposure", "step") or any(x.get("focus") == "diopter" for x in rows):  # fmt: skip
             fail(f"{where}: four cameras at once go without a silhouette, a split diopter and time: trail, exposure or step")  # fmt: skip
@@ -413,6 +415,17 @@ def lasts(film, seconds, fps=30):
     """How many seconds of the scene a shot of so many seconds shows."""
     u = warped(film, seconds, fps, max(2, math.ceil(seconds * fps))) if film else None
     return max(u) + 1 / fps if u else seconds
+
+
+def clock(film, seconds):
+    """What says at which second of the clip a second of the scene is reached, or None when time goes as usual."""
+    fps = 30
+    u = warped(film, seconds, fps, max(2, math.ceil(seconds * fps))) if film else None
+    if not u:
+        return None
+    if film["time"] in ("reverse", "loop", "lapse"):  # nothing goes on in them
+        return lambda _at: seconds
+    return lambda at: min(seconds, bisect.bisect_left(u, at) / fps)
 
 
 def heard(cues, film, seconds, ends=False):

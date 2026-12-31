@@ -295,6 +295,8 @@ class Shoot:
             cam.keyframe_insert(name, frame=frame)
         for name in ("lens", "shift_x", "shift_y", "ortho_scale"):
             cam.data.keyframe_insert(name, frame=frame)
+        cam.data.keyframe_insert("type", frame=frame)
+        cam.data.dof.keyframe_insert("use_dof", frame=frame)
         if cam.data.dof.use_dof:
             for name in ("focus_distance", "aperture_fstop"):
                 cam.data.dof.keyframe_insert(name, frame=frame)
@@ -412,7 +414,8 @@ class Shoot:
         for thing in (cam, cam.data):
             thing.animation_data_clear()
         for i in range(self.shown):
-            self.put(cam, self.cams[0][i])
+            f = self.focus(self.cams[0], i, 0)
+            self.put(cam, self.cams[0][i], f[0] if f else None)
             self.key(cam, i + 1)
 
 

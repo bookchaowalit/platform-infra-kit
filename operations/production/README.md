@@ -1452,7 +1452,7 @@ shots:
   `examples/`). A `continuity.txt` warns when the camera crosses the line between two people (180 degrees), when a cut
   hardly changes the picture (30 degrees) and when somebody who walks turns round between two shots. `cut: j` and `cut: l` let a
   voice begin early or go on over the next shot. Not with `HDR=1`, a map or a city; nobody can talk in a shot
-  with slow motion or another `time:`. The names are in `wsl/prod_stickman_film_names.py`, the camera in
+  with slow motion or another `time:`. An `effect:` stands to their right: take a wide size, or bring it closer with `x:`. The names are in `wsl/prod_stickman_film_names.py`, the camera in
   `wsl/prod_stickman_film.py`, light and lens in `wsl/prod_stickman_film_blend.py`, what is done to the finished pictures in
   `wsl/prod_stickman_optics.py`; tests: `prod_stickman_film_test.py`.
 - `look: 3d|2.5d|2d`, on the story for all shots or on one shot, is how it is drawn. Moves, places, props, voices and

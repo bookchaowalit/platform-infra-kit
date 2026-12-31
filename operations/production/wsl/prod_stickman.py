@@ -215,6 +215,7 @@ LUFS=-14; FORCE=1: make everything again.
 """
 
 import contextlib
+import itertools
 import json
 import math
 import os
@@ -1340,7 +1341,7 @@ def read_shot(v, where, src, place):
         fail(
             f"{where}.camera: {camera} looks down on place: {{kind: city}} or {{kind: map}}"
         )
-    hot = read_effects(v.get("effect"), f"{where}.effect", seconds, where_at)
+    hot = read_effects(v.get("effect"), f"{where}.effect", acting, where_at)
     if hot and chart:
         fail(f"{where}.effect: not in a shot with a chart")
     if not isinstance(v.get("blur", False), bool):
@@ -1455,7 +1456,7 @@ def read_lap(v, where, voice, src):
     return kind, lap
 
 
-def check_laps(shots, src):
+def check_laps(shots, src, fps):
     """Two voices over each other are not understood."""
     rows = list(shots.items())
     for i, (n, s) in enumerate(rows):
@@ -1469,10 +1470,17 @@ def check_laps(shots, src):
         m, other = rows[i - 1 if kind == "j" else i + 1]
         if other["seconds"] < lap + 0.1:
             fail(f"shots.{n}.lap: {lap:g} s is longer than {m}")
-        for at, f, _who in voices_of(other):
-            end = at + length_of(src / f)
-            if kind == "j" and end > other["seconds"] - lap + 0.05 or kind == "l" and at < lap - 0.05:  # fmt: skip
-                fail(f"shots.{n}.cut: {kind}: {f} of {m} would be heard at the same time: a longer shot, or a smaller lap:")  # fmt: skip
+    if not any(s["lap"] for s in shots.values()):
+        return
+    begin, heard = 0.0, []
+    for n, s in rows:
+        for at, f, _who in voices_of(s):
+            heard.append((begin + at, begin + at + length_of(src / f), f, n, s["lap"]))
+        begin += frames_of(s, fps) / fps
+    heard.sort(key=lambda x: x[0])
+    for a, b in itertools.pairwise(heard):
+        if b[0] < a[1] - 0.05 and (a[4] or b[4]):
+            fail(f"shots.{b[3]}: {b[2]} would be heard at the same time as {a[2]} of {a[3]}: a longer shot, or a smaller lap:")  # fmt: skip
 
 
 def read_look(v, where, skin, scarf, wear):
@@ -1657,7 +1665,7 @@ def read_story(text, src):
             who = "friend" if ride.get("driver") == "friend" else alone
             if out[who].get("body") in bodies.SMALL:
                 fail(f"shots.{n}.ride: {who} is a {out[who]['body']} and cannot drive: driver: the other one")  # fmt: skip
-    check_laps(out["shots"], src)
+    check_laps(out["shots"], src, out["fps"])
     names = {who: read_tag((data.get(k) or {}).get("tag"), f"{k}.tag", who) for who, k in LOOK_OF.items()}  # fmt: skip
     head = read_headline(data.get("headline"), "headline")
     for n, s in out["shots"].items():
@@ -2308,6 +2316,26 @@ def thai_wide(text, size):
     return cards.letters(size / 1.495).width(text)
 
 
+def burning(shot):
+    """The sounds of the effects of a shot, as long as they are seen: [(second, sound, dB, its end or None)]."""
+    rows, plan, long = shot["effects"], shot["film"], shot["seconds"]
+    clock = film.clock(plan, long)
+    if not clock:
+        return blasts.cues(rows, shot["acting"])
+    out, rest = [], []
+    for r in rows:
+        if r["kind"] in (
+            "fire",
+            "fountain",
+            "magic",
+        ):  # they go on: not faster or slower
+            at = clock(r["at"])
+            out.append({**r, "at": at, "seconds": clock(r["at"] + r["seconds"]) - at})
+        else:
+            rest.append(r)
+    return blasts.cues(out, long) + film.heard(blasts.cues(rest, shot["acting"]), plan, long, True)  # fmt: skip
+
+
 def make_effects(spec, src, out):
     """effects.wav: the sounds of the moves and the ones asked for, or None when there are none."""
     begin, total = starts(spec)
@@ -2343,16 +2371,17 @@ def make_effects(spec, src, out):
             for one in s.get("split") or [
                 s
             ]:  # a fire that is out is not heard any more
-                for *cue, end in film.heard(blasts.cues(one["effects"], one["acting"]), one["film"], one["seconds"], True):  # fmt: skip
+                for *cue, end in burning(one):  # fmt: skip
                     if end is None:
                         own = [*own, tuple(cue)]
                     else:
                         on.append((tuple(cue), end))
             if s["ride"]:
-                long = s["acting"]
-                stop = s["ride"].get("stop", long)
-                scene = [(*c, long if c[1] == "brake" else stop) for c in rides.cues(s["ride"], long)]  # fmt: skip
-                on += [((a, b, c), end) for a, b, c, end in film.heard(scene, s["film"], s["seconds"], True)]  # fmt: skip
+                ride, clock = s["ride"], film.clock(s["film"], s["seconds"])
+                if clock:  # the motor runs as long as it is seen to
+                    ride = {**ride, **{k: clock(ride[k]) for k in ("start", "stop") if ride.get(k) is not None}}  # fmt: skip
+                stop = ride.get("stop", s["seconds"])
+                on += [(c, s["seconds"] if c[1] == "brake" else stop) for c in rides.cues(ride, s["seconds"])]  # fmt: skip
             rows += [(begin[n] + at, play, db, begin[n] + end) for (at, play, db), end in on]  # fmt: skip
         rows += [(begin[n] + at, play, db) for at, play, db in [*own, *s["sound"]]]
     if spec["sounds"] == "auto":

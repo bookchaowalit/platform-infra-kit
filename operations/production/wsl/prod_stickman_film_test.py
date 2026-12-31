@@ -40,6 +40,15 @@ def refused(shots, *words, **more):
     raise AssertionError(f"not refused: {shots}")
 
 
+def long(path):
+    """How long a .wav is, without ffprobe (CI has none)."""
+    with wave.open(str(path)) as w:
+        return w.getnframes() / w.getframerate()
+
+
+st.length_of = long
+
+
 def fail(text):
     raise AssertionError(text)
 
@@ -106,6 +115,7 @@ def test_what_does_not_go_together():
     refused({"film": "Low Angle", "zoom": 1}, "crash_zoom")
     refused({"film": "Low Angle", "place": {"kind": "map", "of": "thailand"}}, "map")
     refused({"cut": "j"}, "voice")
+    refused({"film": [{"special": "grid", "at": k * 0.4} for k in range(5)]}, "not 5")
     refused({"film": "Multi-camera · Motion Trail"}, "four cameras")
     refused({"film": "Multi-camera · Silhouette Lighting"}, "four cameras")
     assert story({"seconds": 0.5, "do": "talk", "friend": "listen", "film": "Cross Shooting"})  # fmt: skip
@@ -196,6 +206,17 @@ def test_sounds_go_with_time():
     assert abs(a - 1) < 0.1 and abs(end - 2) < 0.1
 
 
+def test_a_fire_is_heard_as_long_as_it_is_seen():
+    def fire(name):
+        s = story({"seconds": 4, "do": "stand", "effect": "fire", "film": name})["shots"]["s01"]  # fmt: skip
+        return s["effects"][0]["seconds"], st.burning(s)
+
+    long, cues = fire("Fast Motion")
+    assert long > 9 and len(cues) == 3 and cues[-1][3] == 4
+    assert [c[0] for c in fire("Slow Motion")[1]] == [0, 1.5, 3]
+    assert not fire("Reverse Motion")[1]
+
+
 def test_blend_between_views():
     f = film.read([{"use": "Wide Shot"}, {"use": "Close-up", "at": 2, "blend": 1}], "x", 4, ALL, None, fail)  # fmt: skip
     rows = film.takes(f, [{"me": body()}] * 40, TALL, 10, 4, 40)
@@ -230,6 +251,9 @@ def test_the_voice_over_the_cut():
             st.voices_of(s["shots"]["a"])[0][0] == 2.5
         )  # it ends half a second after the cut
         refused({"a": {"seconds": 0.5}, "b": {"voice": "a.wav", "cut": "j", "lap": 1}}, "longer than a", src=tmp)  # fmt: skip
+        l, j = {"voice": "a.wav", "cut": "l", "lap": 0.7}, {"voice": "a.wav", "cut": "j", "lap": 0.7}  # fmt: skip
+        refused({"a": l, "b": {"seconds": 1}, "c": j}, "same time", src=tmp)
+        assert story({"a": l, "b": {"seconds": 1.5}, "c": j}, src=tmp)
         refused({"a": {"voice": "b.wav"}, "b": {"voice": "a.wav", "cut": "j", "lap": 0.8}}, "same time", src=tmp)  # fmt: skip
         refused({"b": {"voice": "a.wav", "cut": "j"}}, "before", src=tmp)
 
