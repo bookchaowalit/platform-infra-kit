@@ -1479,6 +1479,14 @@ def factory(src, out):
             env.pop("ONLY", None)
             t0 = time.time()
             code, _ = run(tool, step_in, step_out, env)
+            note = (
+                step_out / "_voice.json"
+            )  # which model read a script, for prod rights
+            if note.is_file() and not (
+                (out / note.name).is_file()
+                and '"gemini"' in (out / note.name).read_text(encoding="utf-8")
+            ):
+                shutil.copy2(note, out / note.name)
             log.append((tool, time.time() - t0, code))
             own = f"{tool.upper()}_"
             mine = set(st["env"]) | {

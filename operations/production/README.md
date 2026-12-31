@@ -61,7 +61,7 @@ prod first <job-name>               # move a waiting or scheduled job to the fro
 prod resume [job]                   # continue a stopped .blend frame range (default: latest)
 prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|edit|product|i2v|lipsync|lora|talk|sfx|stable|dub|grade|lineart|manga> <project> [job-name] [KEY=VALUE...]
                                     # AI, audio or video tool over ~/art/inbox/<project> (see below)
-prod tts <project> <script.txt>... [VOICE=name] [SPEED=0.85] [KEY=VALUE...]
+prod tts <project> <script.txt>... [VOICE=name] [MOOD='warm'] [KEY=VALUE...]
                                     # Thai voice-over from text (see below)
 prod gen <project> 'prompt' [KEY=VALUE...]
                                     # new pictures from a text prompt, Thai or English (see below)
@@ -1146,7 +1146,7 @@ keeps the video's own sound under the voice at `ORIGINAL=-18` dB; the default
 `replace` suits a silent or noisy screen recording. `app_vo.srt` holds what is
 said, timed to the video: `prod ai captions` uses it instead of Whisper, so the
 captions spell the words as the script does. Videos without a script are left
-out. `VOICE`, `SPEED`, `SEED` as `prod tts`.
+out. `ENGINE`, `VOICE`, `MOOD`, `SPEED`, `SEED` as `prod tts`.
 
 ### Photo tools: HDR, panorama, focus stack, culling, retouching, RAW
 
@@ -2646,7 +2646,7 @@ prod ai sfx clip PROMPT='waves on a beach, gulls'   # clip has videos: sound mad
   in `prod gen`. Free on the GPU instead: `prod lora` (see "Teaching the
   picture model").
 - `talk`: one video per script `<name>.txt`, with the face of the same name
-  or the only face pushed. The voice is `prod tts` (F5-TTS-THAI; `VOICE=`
+  or the only face pushed. The voice is `prod tts` (Gemini, or F5 with a `VOICE=`
   from `prod voice`), so the job takes its turn on the GPU, then the mouth
   is moved on fal.ai as `lipsync`. The `.srt` is ready for `prod burn` or
   `prod ai captions`. Use only faces of people who agreed, and say the
@@ -3400,12 +3400,28 @@ prod ai studio talk1 LUFS=-16        # podcast level
 
 `prod tts launch script.txt` copies the UTF-8 text to `~/art/inbox/launch/` and
 queues job `launch/tts` (a new version each run): `script.wav` (48 kHz, at
-`LUFS`), `script.mp3` and `script.srt` (one subtitle per piece read). It uses
+`LUFS`), `script.mp3` and `script.srt`. Two voices can read it.
+
+**Gemini (`ENGINE=gemini`, the default since 2026-12-31):** Google's `gemini-3.8-flash-tts` on its free quota.
+
+- `VOICE=Sulafat` (warm, the default), `Achird` (friendly), `Leda` (youthful) and 27 more (the list is in
+  `wsl/prod_gemini_voice.py`; a wrong name prints it). `MOOD='teasing, playful'` says how, in English.
+- A script can say both for itself in its first lines, so one job reads a whole talk: `voice: Achird`, then
+  `mood: disappointed, sighing`, then the words. These lines are not read aloud.
+- Only the free quota is meant to be used: the key belongs to a Google project **without billing**. The program cannot
+  see that. When the quota is used up the job stops and says so; what was read is kept, so the same job run later goes on
+  where it was. At most `GEMINI_DAY=100` requests go out a day. `SEED=2` asks for another reading of the same words.
+- **On the free quota Google may read and use the words: never a client's text or anything private.** `ENGINE=f5` for
+  those.
+- The key is `GEMINI_API_KEY` from the hub's `secret` tool; it is not stored here.
+- Numbers, `%` and English words are read as they are written.
+
+**F5 (`ENGINE=f5`, or `VOICE=` a voice made with `prod voice`):** on the GPU of WSL. It uses
 [F5-TTS](https://github.com/SWivid/F5-TTS) (MIT code) with the
 [F5-TTS-THAI](https://huggingface.co/VIZINTZOR/F5-TTS-THAI) model; Thai and
 English words both work. About 10 s of speech takes 6-8 s on the RTX 3050.
 
-- The text is split on blank lines (a 0.6 s pause), lines and spaces into
+- F5: the text is split on blank lines (a 0.6 s pause), lines and spaces into
   pieces of at most `MAXCHARS=100` characters, each read on its own (a 0.2 s
   pause between): the model reads long text badly. Numbers become Thai words
   (`1,500` → หนึ่งพันห้าร้อย; more than 7 digits are read digit by digit, as
@@ -3426,7 +3442,7 @@ English words both work. About 10 s of speech takes 6-8 s on the RTX 3050.
 
 ### Voices
 
-The voice is copied from a short recording. Without `VOICE=` the job uses the
+F5 copies a voice from a short recording. With `ENGINE=f5` and no `VOICE=` the job uses the
 voice named `default`, else the model's own sample voice.
 
 ```bash
@@ -4356,7 +4372,7 @@ lists, for each job:
 
 - made with: the models its tools ran (a factory's steps too) and their licence,
   as each tool's docs give it. A licence that may not allow commercial use is
-  marked `!`: today the Thai voice (the F5-TTS-THAI model card says CC-BY-4.0,
+  marked `!`: today the Thai voice of `ENGINE=f5` (the F5-TTS-THAI model card says CC-BY-4.0,
   but it may be trained on from the F5-TTS weights, which are CC-BY-NC-4.0; its
   maker has not said) and `prod model3d ENGINE=hunyuan` (not for use in the EU,
   the UK or South Korea).

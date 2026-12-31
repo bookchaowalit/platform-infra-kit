@@ -1,16 +1,15 @@
 """prod-ai talk: a talking video from a face and a script (voice here, mouth in the cloud).
 
 Push a face (a picture, or a short video of the person) and a script <name>.txt.
-The script is read aloud in Thai by prod tts (F5-TTS on the GPU, in a voice made
-with prod voice), then the face's mouth is moved to fit the voice on fal.ai
+The script is read aloud in Thai by prod tts (Gemini on its free quota, or F5-TTS
+on the GPU in a voice made with prod voice), then the face's mouth is moved to fit the voice on fal.ai
 (prod_lipsync.py). One video per script; a script goes with the face of the same
 name (host.txt + host.jpg), or with the only face in the project.
 
 Use only faces of people who agreed to it, and say the video is made with AI.
 
 Settings:
-  VOICE=<name>   voice made with prod voice (default: the voice named "default");
-                 SPEED, STEPS, SEED, LUFS as for prod tts
+  ENGINE, VOICE, MOOD, SPEED, STEPS, SEED, LUFS   as for prod tts
   MODEL=latentsync   or sync (sharper lips, $3 a minute); see prod ai lipsync
   CLOUD_MAX=2    dollars this job may spend
 Output: <name>_talk.mp4, <name>.wav and <name>.srt (the voice and its subtitles,
@@ -87,9 +86,15 @@ def talk(src, out):
     ready()  # before the slow voice step
     model = check_model()
     jobs = pairs(src)
-    log = [f"lipsync: {MODELS[model]}", f"voice: {os.environ.get('VOICE', 'default')}"]
+    log = [
+        f"lipsync: {MODELS[model]}",
+        f"voice: {os.environ.get('VOICE') or 'the main one'}",
+    ]
     with tempfile.TemporaryDirectory() as tmp:
         said = voices(jobs, tmp)
+        note = said / "_voice.json"  # which model read it, for prod rights
+        if note.is_file():
+            shutil.copy(note, out / note.name)
         with Cloud() as cloud:
             for script, face in jobs:
                 wav = said / f"{script.stem}.wav"
