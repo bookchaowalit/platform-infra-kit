@@ -39,7 +39,7 @@ LOOKS = {  # (turned to the left, up) in radians
 GOODS = ("fruit", "bottle", "jar", "box", "bowl", "candle", "garland", "basket")
 WORDS = {"title": 40, "big": 24, "sub": 40}  # letters at most
 KEYS = {
-    "pov": {"hands", "look", "come", "counter", "shelf"},
+    "pov": {"hands", "look", "come", "near", "counter", "shelf"},
     "hand": {"at", "do", "hold", "side", "words"},
     "words": {"title", "big", "sub", "lines", "color"},
     "look": {"at", "to"},
@@ -54,6 +54,7 @@ FAR, NEAR = (
     1.72,
 )  # metres from the eyes to who stands there: when it begins to come closer, and there
 LENS = 21.0  # wide, as eyes see
+CLOSE = 3.0  # metres that near: takes the eyes further into the place, at most
 UNDER = 0.34  # metres under the face that the eyes rest on: the hands are seen too
 EASE = 0.32  # seconds from one thing the hands do to the next
 MOST = 40  # things the hands do, or places the eyes look at, in one shot
@@ -163,6 +164,16 @@ def read(v, shot, where, seconds, fail):
     if look[0]["at"] > 0:
         look.insert(0, {"at": 0, "to": "ahead"})
     out = {"hands": hands, "look": look, "come": ps.number(v.get("come", 0), f"{where}.pov.come", 0, seconds), "version": 2}  # fmt: skip
+    if near := ps.number(v.get("near", 0), f"{where}.pov.near", 0, CLOSE):
+        if (
+            any(shot.get(k) for k in ("friend", "third"))
+            or v.get("counter")
+            or v.get("shelf")
+        ):
+            fail(
+                f"{where}.pov.near: only when nobody and no stall stands in front of the eyes"
+            )
+        out["near"] = near
     if v.get("counter") not in (None, False):
         c = ps.table({} if v["counter"] is True else v["counter"], f"{where}.pov.counter", KEYS["counter"])  # fmt: skip
         out["counter"] = {"color": ps.colour(c.get("color", "#d8402f"), f"{where}.pov.counter.color"),
@@ -210,6 +221,12 @@ def eyes(pov, t, seconds, people=1):
     bob = 0.022 * steps * abs(math.sin(t * 6.2)) + 0.004 * math.sin(t * 1.7)
     turn = 0.008 * math.sin(t * 0.9) + 0.012 * steps * math.sin(t * 6.2)
     return way[0] + turn, way[1] + 0.006 * math.sin(t * 1.3), far, bob
+
+
+def nearer(pov, t):
+    """Metres further into the place than usual; with come: they are walked."""
+    k = min(1.0, t / pov["come"]) if pov["come"] else 1.0
+    return pov.get("near", 0.0) * k * k * (3 - 2 * k)
 
 
 SHAPES = {  # how much is seen of the thumb and of four fingers, is the hand seen from its edge, is its thumb on top

@@ -22,6 +22,7 @@ AROUND = {  # what a place sounds like: name, dB, one every so many seconds
     "forest": ("wind", -19, 2.6),
     "ruin_yard": ("wind", -18, 2.6),
     "ruin": ("wind", -25, 2.6),
+    "doorstep": ("wind", -20, 2.6),
 }
 
 

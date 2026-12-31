@@ -1363,9 +1363,11 @@ shots:
   between the trunks), `ruin_yard` (in front of a house that nobody lives in) and `ruin` (a room of it).
   The door in `ruin` stands ajar; `place: {kind: ruin, door: shut}` closes it (and it no longer creaks), `under: light`
   lets light through below it, `under: feet` shows that somebody stands there, and `keys: 2` hangs keys on the wall
-  beside it (0 to 3). `film: {"on": place, through: peephole}` looks out through the lens in a door.
+  beside it (0 to 3). `knob: turn`: somebody outside tries the handle, `bed: empty` or `bed: paper` (an old sheet on the
+  pillow) puts a bed under the window at `at: 1.75`. `doorstep` is outside, before that door, with `shoes: 1` pair (0 to
+  3) on the mat. `film: {"on": place, through: peephole}` looks out through the lens in a door.
   None has words or a real brand's mark in it. Beach, park, road, train
-  and the three to be afraid in have a quiet sound of their own (`sounds: off` leaves it out).
+  and those to be afraid in have a quiet sound of their own (`sounds: off` leaves it out).
 - Vehicles:
 
   ```yaml
@@ -1427,6 +1429,7 @@ shots:
   ```yaml
   character: {being: {kind: ghost, eyes: pinprick, maw: ripped, extra: [veil, claws], limbs: 1.4, thin: 0.6, head_size: 0.84}}
   ```
+- `say: [{text: "...", where: top}]` puts the words high in the picture, for a shot with something to read lower down.
 - `camera: pov` shows what `me` sees ("POV: your first ..."). Nobody sees `me`, only two hands and what they hold;
   `friend` (and `third`) stands in front and looks at the camera, `talk:` works as usual:
 
@@ -1443,6 +1446,7 @@ shots:
           - {at: 3, do: wai}
         look: [{to: ahead}, {at: 2, to: down}]   # ahead hands down up left right
         come: 1.2                                # seconds it takes to walk up to who stands there
+        near: 0                                  # metres further into the place (0 to 3), when nobody stands there
         counter: {color: "#d8402f", goods: [fruit, jar]}      # a table between the two (true: an empty one)
         shelf: [fruit, basket, bottle]           # a stall full of things behind them
   ```

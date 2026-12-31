@@ -144,9 +144,11 @@ lips     words (what is said, heard by Whisper), loud (only how loud it is: quic
          words/<voice>.srt: correct it and push it when the mouth is wrong
 at       metres along the place (0): another spot of the same street or room
 place    on a shot: another place for that shot alone. Also: classroom hospital market shop train beach park
-         road temple curve (a road that winds up a hill) kitchen gym bank airport, and to be afraid in: forest ruin_yard ruin.
+         road temple curve (a road that winds up a hill) kitchen gym bank airport, and to be afraid in: forest ruin_yard ruin
+         doorstep (outside, before the shut door of the ruin; shoes: 0 to 3 pairs of them).
          ruin has a door: ajar (as usual), or shut; under: light or feet (somebody stands behind it); keys: 0 to 3 on
-         the wall beside it: place: {kind: ruin, door: shut, under: feet, keys: 2}. Outdoors: weather: rain storm (with lightning) snow wind
+         the wall beside it; knob: turn (somebody tries it); bed: empty or paper (a sheet of paper on the
+         pillow): place: {kind: ruin, door: shut, under: feet, keys: 2}. Outdoors: weather: rain storm (with lightning) snow wind
 intro    a picture before the first shot: intro: "words", or {title, sub, name, logo: logo.png, color,
          seconds: 1.8, voice}; outro: the same at the end, with button: "กดติดตาม". channel: {name, logo,
          color} on the story is used by both; intro: true shows only the channel
@@ -274,7 +276,7 @@ SOUNDS = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg"}
 LIPS, LANGUAGES = ("words", "loud", "off"), ("th", "en", "ja")
 PLACES = ("street", "room", "office", "cafe", "studio", "city", "map",
           "classroom", "hospital", "market", "shop", "train", "beach", "park", "road", "temple", "curve",
-          "kitchen", "gym", "bank", "airport", "forest", "ruin_yard", "ruin")  # fmt: skip
+          "kitchen", "gym", "bank", "airport", "forest", "ruin_yard", "ruin", "doorstep")  # fmt: skip
 WEATHER = ("none", "rain", "storm", "snow", "wind")
 OPEN = (
     "street",
@@ -334,6 +336,7 @@ REACH = {
     "forest": 32,
     "ruin_yard": 30,
     "ruin": 22,
+    "doorstep": 22,
 }  # metres from the middle that are built
 FITS = {"walk": "happy", "run": "worried", "wave": "happy", "cheer": "happy", "shock": "shocked", "sit": "sad", "drink": "happy", "eat": "happy",
         "give": "happy", "take": "happy", "sleep": "sleepy", "fall": "shocked", "laugh": "happy", "cry": "sad", "dance": "happy", **poses.FITS}  # fmt: skip
@@ -343,7 +346,10 @@ STYLES = ("round", "line", "block", "chibi")
 PALE = {"character": "#ffdcb8", "friend": "#ffe8d2", "third": "#e8b48c"}
 BACKDROPS = ("full", "soft")
 IN_BOXES = {"character": {"skin": "#f2c08f", "outfit": "casual", "hair": "short"}, "friend": {"skin": "#f7cfa6", "outfit": "party", "hair": "long"}, "third": {"skin": "#c98d5e", "outfit": "hoodie", "hair": "spiky"}}  # fmt: skip
-DOOR = ("door", "under", "keys")  # of the ruin
+PROPS = {"ruin": ("door", "under", "keys", "knob", "bed"), "doorstep": ("shoes",)}  # fmt: skip
+DOOR = [k for has in PROPS.values() for k in has]
+KNOB = ("still", "turn")
+BED = ("none", "empty", "paper")
 DOORS = ("ajar", "shut")
 UNDER = ("none", "light", "feet")
 KEYS = {
@@ -380,7 +386,7 @@ KEYS = {
     "morph": {"who", "into", "at", "seconds", "by", "stays"},
     "act": {"at", "move", "mood", "hold", "fx", "gaze", "hand"},
     "sound": {"at", "play", "level", "every", "until"},
-    "say": {"at", "to", "text", "color"},
+    "say": {"at", "to", "text", "color", "where"},
 }  # fmt: skip
 
 
@@ -404,20 +410,37 @@ def pushed(v, where, src):
 
 
 def read_door(v, kind, where):
-    """The door of the ruin: ajar or shut, what is seen under it, and the keys beside it."""
-    asked = [k for k in DOOR if k in v]
-    if asked and kind != "ruin":
-        fail(f"{where}.{asked[0]}: only in the place ruin, not {kind}")
-    under = one_of(UNDER[0] if v.get("under") in (None, False) else v["under"], f"{where}.under", UNDER)  # fmt: skip
-    door = one_of(v.get("door", "ajar" if under == "none" else "shut"), f"{where}.door", DOORS)  # fmt: skip
-    if under != "none" and door != "shut":
-        fail(f"{where}.under: only under a door that is shut: door: shut")
+    """What the ruin and its doorstep have more: the door and what is by it, a bed, shoes before the door."""
+    for k in DOOR:
+        homes = [home for home, has in PROPS.items() if k in has]
+        if k in v and kind not in homes:
+            fail(f"{where}.{k}: only in the place {' or '.join(homes)}, not {kind}")
+
+    def some(k, most, usual):
+        n = ps.number(v.get(k, usual), f"{where}.{k}", 0, most)
+        if n != int(n):
+            fail(f"{where}.{k}: a whole number, 0 to {most}")
+        return int(n)
+
+    if kind == "doorstep":
+        return {"shoes": some("shoes", 3, 1)}
     if kind != "ruin":
         return {}
-    keys = ps.number(v.get("keys", 0), f"{where}.keys", 0, 3)
-    if keys != int(keys):
-        fail(f"{where}.keys: a whole number, 0 to 3")
-    return {"door": door, "under": under, "keys": int(keys)}
+    under = one_of(UNDER[0] if v.get("under") in (None, False) else v["under"], f"{where}.under", UNDER)  # fmt: skip
+    knob = one_of(v.get("knob", KNOB[0]), f"{where}.knob", KNOB)
+    shut = under != "none" or knob != KNOB[0]
+    door = one_of(v.get("door", "shut" if shut else "ajar"), f"{where}.door", DOORS)
+    if shut and door != "shut":
+        k = "under" if under != "none" else "knob"
+        fail(f"{where}.{k}: only with a door that is shut: door: shut")
+    bed = one_of(BED[0] if v.get("bed") in (None, False) else v["bed"], f"{where}.bed", BED)  # fmt: skip
+    return {
+        "door": door,
+        "under": under,
+        "keys": some("keys", 3, 0),
+        **({"knob": knob} if knob != KNOB[0] else {}),
+        **({"bed": bed} if bed != BED[0] else {}),
+    }
 
 
 def read_place(v, where):
@@ -694,7 +717,8 @@ def read_say(v, where, seconds):
         if not isinstance(r.get("text"), str) or not r["text"].strip():
             fail(f"{w}: text: the words, in quotes")
         out.append({"at": ps.number(r.get("at", 0.15), f"{w}.at", 0, seconds), "to": r.get("to"),
-                    "text": r["text"].strip(), "color": ps.colour(r.get("color", "#ffffff"), f"{w}.color")})  # fmt: skip
+                    "text": r["text"].strip(), "color": ps.colour(r.get("color", "#ffffff"), f"{w}.color"),
+                    **({"where": "top"} if one_of(r.get("where", "low"), f"{w}.where", ("low", "top")) == "top" else {})})  # fmt: skip
     for i, r in enumerate(out):
         end = out[i + 1]["at"] if i + 1 < len(out) else seconds
         r["to"] = end if r["to"] is None else ps.number(r["to"], f"{where}.say {i + 1}.to", 0, seconds)  # fmt: skip
@@ -2451,8 +2475,11 @@ def stamp(t):
     return f"{cs // 360000}:{cs // 6000 % 60:02d}:{cs // 100 % 60:02d}.{cs % 100:02d}"
 
 
+TOP = 0.13  # where: top: how far down such words begin
+
+
 def captions(spec, wrap, measure=writing.wide):
-    """The words as an .ass file: they pop up low in the picture, over no face."""
+    """The words as an .ass file: they pop up low in the picture, over no face; where: top puts them high."""
     w, h = spec["size"]
     big = round(min(w * 0.115, h * 0.075))
     head = (f"[Script Info]\nPlayResX: {w}\nPlayResY: {h}\nWrapStyle: 2\n\n[V4+ Styles]\n"
@@ -2477,7 +2504,8 @@ def captions(spec, wrap, measure=writing.wide):
             clean = writing.safe(c["text"])
             rows = [x for row in writing.plain(clean).splitlines() for x in wrap(row, big, w * 0.86)]  # fmt: skip
             text = r"\N".join(writing.coloured(clean, rows, c["color"]))
-            lines.append(f"Dialogue: 0,{stamp(begin[n] + c['at'])},{stamp(begin[n] + c['to'])},Big,{{\\1c&H{b:02X}{g:02X}{r:02X}&{pop}}}{text}")  # fmt: skip
+            high = rf"\an8\pos({w // 2},{max(round(h * TOP), below)})" if c.get("where") == "top" else ""  # fmt: skip
+            lines.append(f"Dialogue: 0,{stamp(begin[n] + c['at'])},{stamp(begin[n] + c['to'])},Big,{{{high}\\1c&H{b:02X}{g:02X}{r:02X}&{pop}}}{text}")  # fmt: skip
         if s["number"]:
             lines += running(s["number"], begin[n], until, w, h, big, below, measure=measure)  # fmt: skip
         cards_on = [x["number"] for x in s.get("split") or [] if x["number"] and x["number"].get("card")]  # fmt: skip

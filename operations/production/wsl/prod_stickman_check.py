@@ -244,6 +244,8 @@ def captions_top(spec, wrap, wide=None):
     big, out = round(min(w * 0.115, h * 0.075)), {}
     for n, s in spec["shots"].items():
         for c in s["say"]:
+            if c.get("where") == "top":
+                continue  # as high as a headline, which is not looked at either
             text = writing.plain(writing.safe(c["text"]))
             lines = [y for x in text.splitlines() for y in (wrap(x, big, w * 0.86) or [""])]  # fmt: skip
             # a font's line in libass is as high as its size; the first row has air over it

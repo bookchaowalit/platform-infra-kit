@@ -40,7 +40,7 @@ KIND = {
     "city": "เมืองมุมสูง", "map": "แผนที่", "classroom": "ห้องเรียน", "hospital": "โรงพยาบาล",
     "market": "ตลาด", "shop": "ร้านค้า", "train": "รถไฟฟ้า", "beach": "ทะเล", "park": "สวน",
     "road": "ถนนใหญ่", "temple": "วัด", "curve": "ทางโค้ง", "kitchen": "ครัว", "gym": "ยิม", "bank": "ธนาคาร",
-    "airport": "สนามบิน", "forest": "ป่า", "ruin_yard": "หน้าบ้านร้าง", "ruin": "ในบ้านร้าง",
+    "airport": "สนามบิน", "forest": "ป่า", "ruin_yard": "หน้าบ้านร้าง", "ruin": "ในบ้านร้าง", "doorstep": "หน้าประตูบ้านร้าง",
 }  # fmt: skip
 TIME = {"day": "กลางวัน", "dusk": "เย็น", "night": "กลางคืน"}
 WEATHER = {"rain": "ฝนตก", "storm": "พายุ", "snow": "หิมะ", "wind": "ลมแรง"}
