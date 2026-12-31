@@ -230,6 +230,9 @@ def test_a_ride_is_heard_as_it_is_seen():
     assert {x[0] for x in slow} == {"engine"} and len(slow) == 5
     at = [x[1] for x in ride("Slow Motion", stop=1.2) if x[0] == "brake"]
     assert len(at) == 1 and abs(at[0] - 0.75 / 0.4) < 0.1
+    jump = film.read("Jump Cut", "x", 4, ALL, None, fail)
+    if jump.get("time") == "jump":
+        assert not film.heard([(1.55, "a", 0)], jump, 4, fps=15)
     fast = film.read("Fast Motion", "x", 1, ALL, None, fail)
     assert film.clock(fast, 1, 4)(2) == 1 and film.heard(
         [(0.6, "a", 0)], fast, 1, fps=4

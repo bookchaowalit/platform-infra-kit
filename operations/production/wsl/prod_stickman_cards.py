@@ -49,7 +49,7 @@ def drawn_change(name, pixels):
     if (
         name == "iris"
     ):  # a hole in the black that closes on the face, and opens on the next shot
-        r = "(0.68*hypot(W,H)*abs(2*P-1))"
+        r = "(0.9*hypot(W,H)*max(0,abs(2*P-1)-0.24))"
         return (
             f"custom:expr='if(lt(hypot(X-W/2,Y-H*0.42),{r}),if(gt(P,0.5),A,B),{dark})'"
         )

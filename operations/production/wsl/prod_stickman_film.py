@@ -435,10 +435,13 @@ def heard(cues, film, seconds, ends=False, fps=30):
         return cues
     if film["time"] in ("reverse", "loop", "lapse"):
         return []
+    near = max(
+        0.12, (1.1 if film["time"] == "jump" else 2.6) / fps
+    )  # not what a jump left out
     out = []
     for at, *rest in cues:
         i = bisect.bisect_left(u, at)
-        if i < len(u) and u[i] - at < max(0.12, 2.6 / fps):
+        if i < len(u) and u[i] - at < near:
             if ends and rest[-1] is not None:
                 k = bisect.bisect_left(u, rest[-1])
                 rest = [*rest[:-1], round(min(seconds, k / fps), 3)]
