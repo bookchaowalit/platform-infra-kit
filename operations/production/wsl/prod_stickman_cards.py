@@ -22,7 +22,39 @@ CHANGES = {  # name: (what ffmpeg calls it, does it make a whoosh)
     "zoom": ("zoomin", True),
     "blur": ("hblur", False),
     "pixel": ("pixelize", False),
+    "right": ("wiperight", True),
+    "clock": ("radial", True),
+    "doors": ("horzopen", True),
+    "grain": ("dissolve", False),
+    "iris": ("circleclose", True),
+    "heart": ("heart", True),
+    "object": ("object", True),
+    "whip": ("slideleft", True),
+    "flash": (None, "pop"),
+    "glitch": (None, "keys"),
+    "smash": (None, "thud"),
 }
+# what the picture goes through while it changes: (filter, seconds before the change, seconds after)
+THROUGH = {
+    "whip": ("gblur=sigma=34:sigmaV=0.4", 0.0, 0.3),
+    "flash": ("eq=brightness=0.75:contrast=0.5", 0.0, 0.08),
+    "glitch": ("chromashift=cbh=46:crh=-46:cbv=9,noise=alls=70:allf=t", 0.1, 0.16),
+}
+
+
+def drawn_change(name, pixels):
+    """Changes that ffmpeg has no name for, worked out for each point (P goes from 1 to 0)."""
+    k = 4 if pixels.endswith("10le") else 1
+    if (
+        name == "object"
+    ):  # something dark goes past close to the lens; the next shot is behind it
+        c, black = "(W*(1.36*(1-P)))", f"if(eq(PLANE,0),{24 * k},{128 * k})"
+        return f"custom:expr='if(lt(X,{c}-0.36*W),B,if(lt(X,{c}),{black},A))'"
+    s = "(W*(0.01+1.5*pow(1-P,1.4)))"
+    x, y = f"((X-W/2)/{s})", f"((H*0.47-Y)/{s})"
+    return f"custom:expr='if(lte(pow({x}*{x}+{y}*{y}-1,3)-{x}*{x}*{y}*{y}*{y},0),B,A)'"
+
+
 USUAL = {"intro": 1.8, "outro": 2.6}
 PICTURES = {".png", ".jpg", ".jpeg", ".webp"}
 VERSION = 1  # part of the key of a card
@@ -211,6 +243,8 @@ def joined(rows, fps, pixels="yuv420p"):
         kind = CHANGES[name][0]
         if kind == "fadewhite" and pixels.endswith("10le"):
             kind = CALM
+        if kind in ("heart", "object"):
+            kind = drawn_change(kind, pixels)
         if kind is None or fps * LONG < 2:  # no picture to change in: a cut
             parts.append(f"[{last}][p{i}]concat=n=2:v=1:a=0,{same}[j{i}]")
         else:  # the last picture stays, so that the next shot begins when it always did
@@ -222,5 +256,11 @@ def joined(rows, fps, pixels="yuv420p"):
             new = f"q{i}" if slides else f"p{i}"
             parts.append(f"[h{i}][{new}]xfade=transition={kind}:duration={LONG}:offset={begin:.6f}{back},{same}[j{i}]")  # fmt: skip
         last = f"j{i}"
+        if name in THROUGH and fps * LONG >= 2:
+            how, a, b = THROUGH[name]
+            on = f"enable='between(t,{max(0, begin - a):.4f},{begin + b - 0.001:.4f})'"
+            how = ",".join(f"{x}:{on}" for x in how.split(","))
+            parts.append(f"[{last}]{how},{same}[k{i}]")
+            last = f"k{i}"
     parts.append(f"[{last}]null[clip]")
     return ";".join(parts)

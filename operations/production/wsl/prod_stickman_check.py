@@ -11,6 +11,8 @@ import difflib
 import json
 import re
 
+import prod_stickman_film as film
+import prod_stickman_moves as moves
 import prod_stickman_words as writing
 
 FIX, LOOK = "ควรแก้", "ควรดู"
@@ -218,6 +220,16 @@ def in_series(spec, data, series, before, project, heard):
     return out
 
 
+def cameras(spec):
+    """What a cutter would see in the shots with film: (prod_stickman_film.py)."""
+    rows = []
+    for n, s in spec["shots"].items():
+        there = ["me", *(w for w in ("friend", "third") if s.get(w))]
+        walks = bool(moves.travelled(s["do"], s["seconds"])) if s.get("film") else False
+        rows.append((n, None if s.get("split") else s.get("film"), there, walks, where(s["place"])))  # fmt: skip
+    return [(LOOK, n, text) for n, text in film.rules(rows, spec["size"])]
+
+
 # ---------- what the pictures show ----------
 
 
@@ -258,7 +270,7 @@ def in_picture(spec, seen, tops, name):
                 if x1 < 0 or x0 > 1 or y1 < 0 or y0 > 1:
                     continue  # not in this picture
                 cut = max(-x0 / wide, (x1 - 1) / wide, -y0 / high, (y1 - 1) / high)
-                if cut > 0.06:
+                if cut > 0.06 and not one.get("film"):  # there the frame is chosen
                     note(worst, ("edge", who), cut, t)
                 # where the head is in the whole picture: a half of a split is half as wide
                 left, right = [x / 2 + 0.5 * (side == "right") for x in (x0, x1)] if side else (x0, x1)  # fmt: skip
@@ -300,7 +312,7 @@ def names(spec, data):
 def found(spec, data, series=None, before=None, project="", heard=None, seen=None, wrap=None, wide=None):  # fmt: skip
     """[(how bad, shot, what)], what should be changed first."""
     name = names(spec, data)
-    out = people(spec, name) + times(spec) + sides(spec, name) + voices(spec, heard or {}, name) + reading(spec)  # fmt: skip
+    out = people(spec, name) + times(spec) + sides(spec, name) + voices(spec, heard or {}, name) + reading(spec) + cameras(spec)  # fmt: skip
     if series:
         out += in_series(spec, data, series, before or {}, project, heard or {})  # fmt: skip
     if seen:

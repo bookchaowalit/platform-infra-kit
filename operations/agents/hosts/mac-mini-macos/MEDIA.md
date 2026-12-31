@@ -212,7 +212,7 @@ dieline with artwork (`SIZE=WxDxH` mm), app and web icons, seamless patterns, sh
 layers moved by `keyframes.txt` (also as Lottie JSON), logo intros in six styles, Lottie for web and apps, kinetic
 typography from `text.txt`, an explainer from `explainer.txt` scenes and a narration, a 2D character moved from
 its layer PNGs (idle, wave, nod, talk with a voice, dance).
-`prod ai stickman <project> [COLORS=1|PREVIEW=1|WATCH=1|RECORD=1|DRAW=<shot>|ANIMATIC=1|SHEET=1] [INTO=en] [MASTER=1] [HDR=1] [CINEMA=1]` makes a finished clip of a stickman from one pushed `stickman.yaml` (GPU, free),
+`prod ai stickman <project> [COLORS=1|PREVIEW=1|WATCH=1|RECORD=1|DRAW=<shot>|ANIMATIC=1|SHEET=1|FILM=1] [INTO=en] [MASTER=1] [HDR=1] [CINEMA=1]` makes a finished clip of a stickman from one pushed `stickman.yaml` (GPU, free),
 with a cartoon face (`mood:` calm happy sad angry worried shocked sleepy excited scared confused annoyed smug shy bored love;
 `gaze:` camera up down left right me friend third; `face: dots` on the story is the plain one),
 drawn as `look: 3d|2.5d|2d` (the same story in any of them; on the story or on a shot):
@@ -229,6 +229,7 @@ two who talk to each other (`talk: [{who: me, text: .., voice: ..}, {who: friend
 a crowd (`crowd: 40`, or `{count: 100, as: street|queue|around|grid, groups: [{count: 22, at: 1, color: "#ff8a1f"}]}`; `camera: crowd` sees it from above), a small city or a map (`place: {kind: city}` or `{kind: map, of: thailand|world}`, `camera: above|fly`, `map: {areas: [{name: ภูเก็ต, at: 1, color: "#e23b3b", up: 2, label: "ภูเก็ต"}]}`),
 a chart beside the character (`place: {kind: studio}`, `chart: {kind: bars|line|pie, title: .., data: [{label: "2567", value: 462240}]}`) or a number that runs (`number: {to: 392, after: "คนต่อวัน"}`),
 in or on a vehicle that drives (`ride: car|taxi|pickup|motorbike|bicycle|tuktuk|bus`, others behind: `traffic: [{kind: taxi, speed: 4}]`, in place street, road or studio),
+any camera angle, move, lens, light or technique by name on a shot, a few together (`film: "Close-up · Low Angle · Dolly In · Low Key"`, a list with `at:` and `blend:` for several in one take; `FILM=1` makes library.html, all 300 with pictures in Thai; `cut: j|l` lets a voice run over the cut),
 what one sees through their own eyes (`camera: pov` with `friend:` in front, `pov: {hands: [{hold: paper|ticket|phone|money|cup|burger|bowl|box|gift|key|flower|trophy, words: {title, big, sub, lines}}, {at: 2, do: give|take|drink|point|press|wave|open|thumb|wai}], come: 1.2, counter: true, shelf: [fruit, bottle]}`, a plate "POV: .." is `headline:`),
 a third one (`third:`, `who: third`), sizes (`body: child|teen|elder|big|tall`), two who touch (`touch: hug|shake|highfive|push`), animals (`pet: dog|cat|rabbit|chicken|buffalo|elephant`),
 weather (`place: {kind: street, weather: rain|storm|snow|wind}`), an opening and a closing (`channel: {name, logo}`, `intro: ".."`, `outro: {title, button}`), changes between shots (`transition: fade|slide|wipe|circle|zoom|..`),

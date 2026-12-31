@@ -28,6 +28,8 @@ import prod_stickman_effects as effects  # noqa: E402
 import prod_stickman_effects_blend as drawn_effects  # noqa: E402
 import prod_stickman_face as faces  # noqa: E402
 import prod_stickman_feel as feel  # noqa: E402
+import prod_stickman_film as film  # noqa: E402
+import prod_stickman_film_blend as film_blend  # noqa: E402
 import prod_stickman_fingers as fingers  # noqa: E402
 import prod_stickman_flat as flat  # noqa: E402
 import prod_stickman_map as atlas  # noqa: E402
@@ -671,6 +673,10 @@ def cast(job):
     goes = moves.travelled(shot["do"], job["frames"] / job["fps"]) > 0
     if not shot.get("friend"):
         opened = 0.0 if goes else FACING[shot["camera"]]
+        if (
+            shot.get("film") and not goes
+        ):  # to the front of the place, or down the street
+            opened = math.radians(film.ALONG.get(shot["film"]["views"][0].get("frame"), -90))  # fmt: skip
         reads = any(a.get("hold") == "sign" for a in shot["do"])
         if job.get("look") == "2d" and (reads or not goes):
             opened = min(
@@ -950,6 +956,10 @@ def main(job):
     Actor.watched = bool(mine)
     big = Stickman.style == "chibi"
     who = cast(job)
+    if (
+        shot.get("film", {}).get("special") == "forced"
+    ):  # one near, one far, side by side
+        who["me"].at, who["friend"].at = (-0.42, -0.75), (0.5, 1.75)
     cam = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
     cam.data.clip_end = 3000
     bpy.context.collection.objects.link(cam)
@@ -982,7 +992,9 @@ def main(job):
     built |= set(bpy.data.objects) - dry  # rain has no lines
     if job.get("effects"):
         wanted = (
-            sorted(x - 1 for x in job["only"]) if job.get("only") else range(frames)
+            sorted(x - 1 for x in job["only"])
+            if job.get("only") and not shot.get("film")
+            else range(frames)
         )
         drawn_effects.build(job["effects"], shot["at"], wanted, fps, not drawn)
     tags = {k: stage.Tag(file) for k, file in job.get("tag_pictures", {}).items() if k in who}  # fmt: skip
@@ -1006,6 +1018,15 @@ def main(job):
     aslant = ride and any(one.reads for one in who.values())
     for name, one in who.items():
         one.said = shot.get("said", {}).get(name, ())
+    shooting = None
+    if shot.get("film"):
+        shooting = film_blend.Shoot(job, who, shot, middle, fps, bool(goes or ride), touch)  # fmt: skip
+        if place["kind"] == "street":  # between it and its other side
+            built.add(cube((0, -23, -0.066), (90, 40, 0.1), material("front", (0.045, 0.047, 0.06), 0.5)))  # fmt: skip
+        built |= shooting.turned_place(built)
+        shooting.clear(built)
+        built |= shooting.in_front(cam)
+        place = {**place, "round": True}
     for i in range(frames):
         t = i / fps
         for one in who.values():
@@ -1052,7 +1073,10 @@ def main(job):
             kind = "close" if cut[1] != "both" else "wide" if kind == "wide" else "two"
         if ends and (kind == "front" or (kind == "side" and herd)):
             kind = "two"
-        if eyes:
+        if shooting:
+            c = shooting.shown_at(t)
+            at, to, lens, stop = tuple(c["at"]), tuple(c["to"]), c["lens"], 8
+        elif eyes:
             ahead = eyes.high + pov.UNDER  # nobody there: straight on
             now = sum(o.man.face()[2] for o in shown) / len(shown) if shown else ahead
             level = now if level is None else level + (now - level) * min(1, 3 / fps)
@@ -1119,16 +1143,20 @@ def main(job):
             face = who[shot.get("zoom_on", "me")].man.face()
             to = moves.mix(list(to), list(face), 0.85 * k)
             lens *= 1 + (0.35 if kind == "close" else 0.8) * k * (0.6 if big else 1)  # fmt: skip
-        if shot.get("lift") and not eyes and kind not in ("above", "crowd"):
+        if (
+            shot.get("lift")
+            and not (eyes or shooting)
+            and kind not in ("above", "crowd")
+        ):
             up = 0.35 if kind == "close" else 0.5
             if who["me"].man.big:
                 up *= 0.8
             if shot["lift"] == 2:  # a headline and a number
                 up *= 1.5
             at, to = ((*x[:2], x[2] + up) for x in (at, to))
-        if drawn == "2d" and not (high or aslant or eyes):
+        if drawn == "2d" and not (high or aslant or eyes or shooting):
             at = flat.straight(at, to)
-        lines.append((i + 1, flat.wide(at, to, lens)))
+        lines.append((i + 1, film_blend.lines(c, job["size"]) if shooting else flat.wide(at, to, lens)))  # fmt: skip
         aim(cam, at, to)
         focus.location = to
         if eyes:
@@ -1156,6 +1184,7 @@ def main(job):
             o.keyframe_insert("rotation_euler", frame=i + 1)
         cam.data.keyframe_insert("lens", frame=i + 1)
         cam.data.dof.keyframe_insert("aperture_fstop", frame=i + 1)
+    tones = shooting.light(key, rim, (cx, cy, 1.1), sc) if shooting else None
     if job.get("blur"):  # what moves fast is smeared, as in a film; a cut is not
         sc.render.use_motion_blur, sc.render.motion_blur_shutter = True, 0.35
         sc.render.motion_blur_position = "START"  # nothing of the picture before a cut
@@ -1164,6 +1193,7 @@ def main(job):
         ]  # the last picture before it
         for o in (cam, cam.data, focus, key, rim):
             stage.held(o, jumps)
+    everyone = set(bpy.data.objects) - built
     if drawn:
         flat.apply(
             drawn,
@@ -1174,6 +1204,7 @@ def main(job):
             big,
             bool(job.get("soft")),
             [(eyes.parts, 0.0062), (sold, 0.007)] if eyes else (),
+            tones,
         )
         if sort == "storm":
             flat.lightning(weather.flashes(frames / fps), sc, fps)
@@ -1184,7 +1215,13 @@ def main(job):
 
         prod_stickman_hdr_blend.apply(sc)
     if job.get("blend"):
+        if shooting:
+            shooting.for_hand(cam)
         bpy.ops.wm.save_as_mainfile(filepath=job["blend"], compress=True)
+    if shooting:
+        seen, done = shooting.shoot(sc, cam, everyone, lambda: heads(who, sc))
+        print("RESULT " + json.dumps({"frames": done, "device": sc.cycles.device, "seen": seen}), flush=True)  # fmt: skip
+        return
     done, seen = [], []
     for n in job.get("only") or range(1, frames + 1):
         sc.render.filepath = os.path.join(job["out"], f"{n:04d}.png")

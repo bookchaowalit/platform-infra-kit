@@ -1,0 +1,275 @@
+"""film: of prod ai stickman (cameras, light, time), without Blender: python3 prod_stickman_film_test.py"""
+
+import math
+import pathlib
+import sys
+import tempfile
+import wave
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import prod_stickman as st
+import prod_stickman_cards as cards
+import prod_stickman_check as checking
+import prod_stickman_film as film
+import prod_stickman_film_book as book
+import prod_stickman_film_names as names
+import itertools
+
+TALL, WIDE = (1080, 1920), (1920, 1080)
+ALL = {"me", "friend", "third"}
+
+
+def story(shots, src=None, **more):
+    base = {
+        "style": "chibi",
+        "look": "2.5d",
+        "place": {"kind": "street", "time": "day"},
+    }
+    if set(shots) & {"seconds", "do", "film", "cut", "lap"}:
+        shots = {"s01": {"seconds": 3, **shots}}
+    return st.read_story({**base, **more, "shots": shots}, pathlib.Path(src or tempfile.gettempdir()))  # fmt: skip
+
+
+def refused(shots, *words, **more):
+    try:
+        story(shots, **more)
+    except SystemExit as e:
+        for w in words:
+            assert w in str(e), (w, str(e))
+        return
+    raise AssertionError(f"not refused: {shots}")
+
+
+def fail(text):
+    raise AssertionError(text)
+
+
+def body(x=0.0, y=0.6, yaw=-90, **more):
+    return {"x": x, "y": y, "eye": 1.45, "hip": 0.8, "big": 1.0, "yaw": math.radians(yaw), "hand": (x + 0.3, y, 1.2), "lean": 0.0, "beat": 0.0, **more}  # fmt: skip
+
+
+PAIR = {"me": body(-0.6, yaw=-20), "friend": body(0.6, yaw=200)}
+
+
+def view(text, there=ALL, seconds=3):
+    return film.read(text, "x", seconds, there, None, fail)["views"][0]
+
+
+def seen(cam, spot, size):
+    """Where a spot of the scene is in the picture: (-1 left to 1 right, -1 low to 1 high), and in front?"""
+    d = [b - a for a, b in zip(cam["at"], cam["to"])]
+    far = math.hypot(*d)
+    f = [x / far for x in d]
+    side = math.hypot(f[0], f[1])
+    right = (f[1] / side, -f[0] / side, 0.0)
+    up = (right[1] * f[2] - 0, -(right[0] * f[2]), right[0] * f[1] - right[1] * f[0])
+    p = [b - a for a, b in zip(cam["at"], spot)]
+    deep = sum(a * b for a, b in zip(p, f))
+    big = max(size)
+    u, v = (
+        sum(a * b for a, b in zip(p, w)) / deep * cam["lens"] / 36 for w in (right, up)
+    )
+    return (u - cam["shift"][0]) * 2 * big / size[0], (v - cam["shift"][1]) * 2 * big / size[1], deep > 0  # fmt: skip
+
+
+def test_every_name_can_be_used():
+    rows = names.rows()
+    assert len(rows) > 300 and {r["group"] for r in rows} == set(names.GROUPS)
+    assert len({film.plain(r["name"]) for r in rows}) == len(rows)
+    for r in rows:
+        assert r["thai"] and r["use"] and r["how"], r
+        if r["how"][0] in "@>=-":
+            assert len(r["how"]) > 5, r
+            continue
+        f = film.read(r["name"], r["name"], 4, ALL, None, fail)
+        for size in (TALL, WIDE):
+            track = [{**PAIR, "third": body(0, 1.2)}] * 24
+            for c in film.takes(f, track, size, 6, 4, 24):
+                nums = [*c["at"], *c["to"], c["lens"], c["roll"], *c["shift"]]
+                assert all(math.isfinite(x) for x in nums) and c["lens"] > 0, (r, c)
+                assert c["at"][2] >= film.FLOOR - 1e-9, (r["name"], c["at"])
+
+
+def test_words_and_keys_say_the_same():
+    a = view("Medium Close-up · Low Angle · Dolly In · 50mm · Shallow Focus")
+    assert (a["size"], a["angle"], a["lens"], a["focus"]) == ("medium_close", "low", 50, "shallow")  # fmt: skip
+    assert [m["kind"] for m in a["move"]] == ["dolly_in"]
+    b = view({"size": "medium_close", "angle": "low", "move": "dolly_in", "lens": 50, "focus": "shallow"})  # fmt: skip
+    assert a == b
+    refused({"film": "Medium Close-upp"}, "film", "Medium Close-up")
+    refused({"film": {"angel": "low"}}, "angel")
+
+
+def test_what_does_not_go_together():
+    refused({"film": "Over the Shoulder"}, "both have to be in the shot")
+    refused({"film": "Low Angle", "camera": "close"}, "camera")
+    refused({"film": "Low Angle", "zoom": 1}, "crash_zoom")
+    refused({"film": "Low Angle", "place": {"kind": "map", "of": "thailand"}}, "map")
+    refused({"cut": "j"}, "voice")
+    refused({"lap": 0.5}, "cut")
+
+
+def test_the_face_is_in_the_picture():
+    for size in (TALL, WIDE):
+        for name in ("Wide Shot", "Full Shot", "Cowboy Shot", "Medium Shot", "Medium Close-up", "Close-up", "Low Angle", "High Angle", "Profile", "Rule of Thirds", "Dutch Angle"):  # fmt: skip
+            c = film.look(view(name), {"me": body()}, size, 0.5, 1)
+            x, y, front = seen(c, (0, 0.6, 1.45), size)
+            assert front and abs(x) < 0.75 and abs(y) < 0.85, (name, size, x, y)
+    small = film.look(view("Wide Shot"), {"me": body()}, TALL, 0, 1)["high"]
+    near = film.look(view("Close-up"), {"me": body()}, TALL, 0, 1)["high"]
+    assert small > 2 * near
+
+
+def test_over_the_shoulder_leaves_the_face_free():
+    for name, who, other in (("Over the Shoulder", "me", "friend"), ("Reverse Angle", "friend", "me")):  # fmt: skip
+        c = film.look(view(name), PAIR, TALL, 0, 1)
+        a, b = (seen(c, (PAIR[w]["x"], 0.6, 1.45), TALL)[0] for w in (who, other))
+        assert abs(a) < 0.7 and abs(b - a) > 0.6, (name, a, b)
+
+
+def test_moves_begin_and_end():
+    def two(name):
+        rows = film.takes(film.read(name, "x", 3, ALL, None, fail), [{"me": body()}] * 91, TALL, 30, 3, 91)  # fmt: skip
+        return rows[0], rows[-1]
+
+    def far(c):
+        return math.dist(c["at"], c["to"])
+
+    a, b = two("Dolly In")
+    assert far(a) > 1.5 * far(b) and abs(a["lens"] - b["lens"]) < 0.5
+    a, b = two("Zoom In")
+    assert abs(far(a) - far(b)) < 0.01 and b["lens"] > 1.4 * a["lens"]
+    a, b = two("Dolly Zoom")  # as big as before with another lens
+    assert abs(a["lens"] / far(a) - b["lens"] / far(b)) < 0.02 * a["lens"] / far(a) and a["lens"] > 1.4 * b["lens"]  # fmt: skip
+    # a pan to the right begins on the left of them, one to the left on the right; both end on them
+    for name, way in (("Pan Right", 1), ("Pan Left", -1)):
+        a, b = (seen(c, (0, 0.6, 1.45), TALL)[0] for c in two(name))
+        assert way * a > 1 and abs(b) < 0.5, (name, a, b)
+    a, b = (c["at"] for c in two("Orbit"))
+    assert a[1] < 0.6 < b[1]
+
+
+def test_the_camera_stays_in_the_room():
+    for name in ("Rear · Wide Shot", "Orbit · Wide Shot", "360-degree Shot", "Three-quarter Rear"):  # fmt: skip
+        for c in film.takes(film.read(name, "x", 3, ALL, None, fail), [{"me": body()}] * 30, TALL, 10, 3, 30):  # fmt: skip
+            assert c["at"][1] <= film.WALL + 1e-6, (name, c["at"])
+
+
+def test_it_goes_with_who_walks():
+    for name in ("Tracking Shot", "Follow Shot", "Follow Shot · Time-lapse"):
+        f = film.read(name, "x", 3, ALL, None, fail)
+        at = film.warped(f, 3, 10, 30) or [i / 10 for i in range(30)]
+        track = [{"me": body(1.1 * int(t * 4) / 4, yaw=0)} for t in at]
+        for c, b in zip(film.takes(f, track, TALL, 10, 3, 30, walks=True), track):
+            x, _y, front = seen(c, (b["me"]["x"], 0.6, 1.45), TALL)
+            assert front and abs(x) < 0.9, (name, x)
+
+
+def test_time():
+    def at(name, seconds=2):
+        f = film.read(name, "x", seconds, ALL, None, fail)
+        return film.warped(f, seconds, 30, round(seconds * 30)), film.lasts(f, seconds)
+
+    assert at("Low Angle") == (None, 2)
+    slow, long = at("Slow Motion")
+    assert long < 1 and slow == sorted(slow)
+    assert at("Fast Motion")[1] > 4
+    back = at("Reverse Motion")[0]
+    assert back[0] > back[-1] == 0
+    still = at("Freeze Frame")[0]
+    assert max(still.count(x) for x in still) > 20
+    s = story({"do": "jump", "film": "Fast Motion"})["shots"]["s01"]
+    assert s["seconds"] == 3 and s["acting"] > 7
+    refused({"do": "talk", "friend": "wave", "film": "Slow Motion", "talk": [{"who": "me", "text": "a", "at": 0}]}, "talks")  # fmt: skip
+
+
+def test_sounds_go_with_time():
+    cues = [(1.0, "thud", -6)]
+    slow = film.heard(cues, film.read("Slow Motion", "x", 4, ALL, None, fail), 4)
+    assert slow and slow[0][0] > 2
+    assert film.heard(cues, None, 4) == cues
+
+
+def test_blend_between_views():
+    f = film.read([{"use": "Wide Shot"}, {"use": "Close-up", "at": 2, "blend": 1}], "x", 4, ALL, None, fail)  # fmt: skip
+    rows = film.takes(f, [{"me": body()}] * 40, TALL, 10, 4, 40)
+    steps = [math.dist(a["at"], b["at"]) for a, b in itertools.pairwise(rows)]
+    assert max(steps) < 1.2 and steps[2] < 0.01 and math.dist(rows[0]["at"], rows[-1]["at"]) > 1.5  # fmt: skip
+
+
+def test_rules_of_the_cut():
+    def said(*shots):
+        shots = {f"s{i}": {"seconds": 2, "do": "talk", "friend": "listen", **s} for i, s in enumerate(shots)}  # fmt: skip
+        return [text for _k, _n, text in checking.cameras(story(shots))]
+
+    over = {"film": "Over the Shoulder"}
+    assert not said(over, {"film": "Reverse Angle"})
+    assert any("30" in x for x in said({"film": "Medium Shot"}, {"film": "Medium Shot"}))  # fmt: skip
+    assert any("180" in x for x in said(over, {"film": {"on": "both", "side": 180}}))
+
+
+def test_the_voice_over_the_cut():
+    with tempfile.TemporaryDirectory() as tmp:
+        for n, long in (("a", 2.0), ("b", 1.0)):
+            with wave.open(f"{tmp}/{n}.wav", "wb") as w:
+                w.setparams((1, 2, 8000, 0, "NONE", ""))
+                w.writeframes(b"\0\0" * int(8000 * long))
+        s = story({"a": {"seconds": 3}, "b": {"voice": "a.wav", "cut": "j", "lap": 0.5}}, src=tmp)  # fmt: skip
+        b = s["shots"]["b"]
+        assert abs(b["seconds"] - 1.8) < 0.02 and st.voices_of(b)[0][0] == -0.5
+        s = story({"a": {"voice": "a.wav", "cut": "l", "lap": 0.5}, "b": {"seconds": 2}}, src=tmp)  # fmt: skip
+        assert abs(s["shots"]["a"]["seconds"] - 1.5) < 0.02
+        refused({"a": {"voice": "b.wav"}, "b": {"voice": "a.wav", "cut": "j", "lap": 0.8}}, "same time", src=tmp)  # fmt: skip
+        refused({"b": {"voice": "a.wav", "cut": "j"}}, "before", src=tmp)
+
+
+def test_old_stories_are_not_made_again():
+    s = story({"do": "wave"})
+    p = st.picture_of(s, "s01")
+    assert "film" not in p and "film" not in p["shot"]
+    q = st.picture_of(story({"do": "wave", "film": "Low Angle"}), "s01")
+    assert q["film"] == film.VERSION and q["shot"]["film"]
+
+
+def test_changes():
+    for name in (
+        "smash",
+        "whip",
+        "heart",
+        "iris",
+        "object",
+        "flash",
+        "glitch",
+        "grain",
+    ):
+        graph = cards.joined([(0, "none"), (2.0, name)], 30)
+        assert graph.endswith("[clip]"), name
+        if name in cards.THROUGH:
+            assert "enable='between(t," in graph, name
+
+
+def test_the_book():
+    rows = {r["name"]: r for r in names.rows()}
+    assert set(book.SHOWN) <= set(rows)
+    for r in rows.values():
+        shots = book.example(r)
+        if r["how"][0] not in "@>=-":
+            assert shots, r["name"]
+        if shots:
+            story({f"s{i}": {"seconds": 2, **s} for i, s in enumerate(shots)})
+    for _a, steps in book.STEPS:
+        for n in steps.split(", "):
+            assert film.plain(n) in {film.plain(x) for r in rows.values() for x in (r["name"], *r["also"])}, n  # fmt: skip
+    page = book.page(list(rows.values()), {}, "x")
+    assert "{{" not in page and page.count("<article") == len(rows)
+
+
+if __name__ == "__main__":
+    for name, run in list(globals().items()):
+        if name.startswith("test_"):
+            try:
+                run()
+            except AssertionError as e:
+                print("FAILED", name, e.__traceback__.tb_next.tb_lineno, str(e)[:300])
+                continue
+            print("ok", name)

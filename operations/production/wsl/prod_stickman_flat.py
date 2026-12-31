@@ -107,9 +107,30 @@ def paled(nodes, links, color, time):
     return mix.outputs["Result"]
 
 
-def redraw(m, look, time, near=True, round_=False, soft=False):
+def edged(nodes, links, color, lamp):
+    """A bright line along the side that a lamp behind them lights."""
+    n, dot = nodes.new("ShaderNodeNewGeometry"), nodes.new("ShaderNodeVectorMath")
+    dot.operation = "DOT_PRODUCT"
+    links.new(n.outputs["Normal"], dot.inputs[0])
+    dot.inputs[1].default_value = lamp["behind"]
+    edge = nodes.new("ShaderNodeLayerWeight")
+    edge.inputs["Blend"].default_value = 0.5
+    k = _maths(nodes, links, "MULTIPLY", _maths(nodes, links, "SUBTRACT", edge.outputs["Facing"], 0.62), 9.0)  # fmt: skip
+    k = _maths(nodes, links, "MAXIMUM", _maths(nodes, links, "MINIMUM", k, 1.0), 0.0)
+    side = _maths(nodes, links, "ADD", _maths(nodes, links, "MULTIPLY", dot.outputs["Value"], 5.0), 0.6)  # fmt: skip
+    side = _maths(nodes, links, "MAXIMUM", _maths(nodes, links, "MINIMUM", side, 1.0), 0.0)  # fmt: skip
+    mix = nodes.new("ShaderNodeMix")
+    mix.data_type = "RGBA"
+    links.new(_maths(nodes, links, "MULTIPLY", _maths(nodes, links, "MULTIPLY", k, side), 0.9 * lamp["rim"]), mix.inputs["Factor"])  # fmt: skip
+    links.new(color, mix.inputs["A"])
+    mix.inputs["B"].default_value = (1.0, 0.97, 0.9, 1)
+    return mix.outputs["Result"]
+
+
+def redraw(m, look, time, near=True, round_=False, soft=False, lamp=None):
     """A material made of light and shine becomes one of flat colour. near: darker where things meet;
-    round_: the two tones run into each other; soft: a paler colour."""
+    round_: the two tones run into each other; soft: a paler colour.
+    lamp: the light of film: (a row of LIGHTS in prod_stickman_film.py, with way and behind)."""
     if not m.use_nodes:
         return
     nodes, links = m.node_tree.nodes, m.node_tree.links
@@ -118,7 +139,13 @@ def redraw(m, look, time, near=True, round_=False, soft=False):
         return
     color, alpha = _of(old.inputs["Base Color"]), _of(old.inputs["Alpha"])
     glow, power = _of(old.inputs["Emission Color"]), _of(old.inputs["Emission Strength"])  # fmt: skip
-    light = LIGHT[time]
+    light, shade = LIGHT[time], SHADE[time]
+    if lamp:
+        look = "2.5d"  # without a dark side no light is seen
+        less = lamp["set"] if near else 1.0
+        dim = min(1.2, 0.16 + 1.68 * lamp["fill"])
+        light = tuple(a * b * less for a, b in zip(light, lamp["tint"]))
+        shade = tuple(a * b * less * dim for a, b in zip(shade, lamp["shade"]))
     if soft:
         color = paled(nodes, links, color, time)
     if look == "2.5d":
@@ -126,10 +153,14 @@ def redraw(m, look, time, near=True, round_=False, soft=False):
         dot = nodes.new("ShaderNodeVectorMath")
         dot.operation = "DOT_PRODUCT"
         links.new(n.outputs["Normal"], dot.inputs[0])
-        dot.inputs[1].default_value = SUN
+        dot.inputs[1].default_value = lamp["way"] if lamp else SUN
         low, steep = (-0.75, 0.95) if round_ else (0.02, 22.0)
+        if lamp and not near:
+            low, steep = -0.75 + 0.8 * lamp["hard"], 0.95 * 18 ** lamp["hard"]
         lit = _maths(nodes, links, "MULTIPLY", _maths(nodes, links, "SUBTRACT", dot.outputs["Value"], low), steep)  # fmt: skip
-        if round_:
+        if lamp:
+            lit = _maths(nodes, links, "MAXIMUM", lit, 0.0)
+        if round_ or lamp:
             lit = _maths(nodes, links, "MINIMUM", lit, 1.0)
         lit = (
             lit
@@ -139,11 +170,13 @@ def redraw(m, look, time, near=True, round_=False, soft=False):
         both = nodes.new("ShaderNodeMix")
         both.data_type = "RGBA"
         links.new(lit, both.inputs["Factor"])
-        both.inputs["A"].default_value = (*SHADE[time], 1)
+        both.inputs["A"].default_value = (*shade, 1)
         both.inputs["B"].default_value = (*light, 1)
         light = both.outputs["Result"]
     flat = nodes.new("ShaderNodeEmission")
     drawn = _times(nodes, links, color, light)
+    if lamp and lamp["rim"] and not near:
+        drawn = edged(nodes, links, drawn, lamp)
     if (
         not isinstance(power, float) or power > 0
     ):  # what gives light keeps its own colour
@@ -234,19 +267,26 @@ def lightning(flashes, sc, fps):
         sc.keyframe_insert("view_settings.exposure", frame=1 + t * fps)
 
 
-def apply(look, place, cast, seen, sc, big=False, soft=False, near=()):
+def apply(look, place, cast, seen, sc, big=False, soft=False, near=(), lamp=None):
     """After all is built and moved: cast is what gets lines, seen the width of them in every frame.
     big: the big-headed ones, with round shadows and a bold line; soft: a set that is paler than they are.
     near: [(what is close to the camera, how thick its lines are)], or anything else with a line of its own."""
     time = place["time"]
     wall = bpy.data.materials.get("wall")
-    if (
-        wall and place["kind"] != "studio"
+    if place["kind"] == "studio" and place.get(
+        "round"
+    ):  # film: looks over the backdrop
+        wall = bpy.data.materials.get("backdrop")
+    if wall and (
+        place["kind"] != "studio" or place.get("round")
     ):  # over the walls of a room there is more wall, not the sky
         back = sc.world.node_tree.nodes["Background"]
         col = wall.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value
         back.inputs[0].default_value = (
-            *(a * b for a, b in zip(col[:3], LIGHT[time])),
+            *(
+                a * b * (lamp["set"] if lamp else 1)
+                for a, b in zip(col[:3], LIGHT[time])
+            ),
             1,
         )
         back.inputs[1].default_value = 1
@@ -257,8 +297,8 @@ def apply(look, place, cast, seen, sc, big=False, soft=False, near=()):
     for m in list(bpy.data.materials):
         mine = m.name in own
         # hands, and a stall in front of the eyes: as clear as who stands there
-        rest = not mine and not m.name.startswith("pov_")
-        redraw(m, tones, time, rest, big and mine, soft and rest)
+        rest = not mine and not m.name.startswith(("pov_", "film_"))
+        redraw(m, tones, time, rest, big and mine, soft and rest, lamp)
     for parts, metres in near:
         outline(parts, [(1, metres)])
         cast = cast - parts
