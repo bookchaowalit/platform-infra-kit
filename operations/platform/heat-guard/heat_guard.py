@@ -51,7 +51,7 @@ def log(event, **extra):
 
 def docker(verb):
     try:
-        r = subprocess.run([DOCKER, verb, CONTAINER], capture_output=True, text=True, timeout=30)
+        r = subprocess.run([DOCKER, verb, CONTAINER], capture_output=True, text=True, timeout=30, check=False)
         return r.returncode == 0, r.stderr.strip()
     except (OSError, subprocess.TimeoutExpired) as e:
         return False, str(e)

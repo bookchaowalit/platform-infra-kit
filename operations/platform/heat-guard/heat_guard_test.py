@@ -1,4 +1,3 @@
-import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,16 +16,13 @@ class Release(unittest.TestCase):
     def test_only_undoes_its_own_pause(self):
         with tempfile.TemporaryDirectory() as d:
             g.STATE = Path(d)
-            calls = Path(d) / "calls"
-            fake = Path(d) / "docker"
-            fake.write_text(f'#!/bin/sh\necho "$@" >> {calls}\n')
-            os.chmod(fake, 0o755)
-            g.DOCKER = str(fake)
+            calls = []
+            g.docker = lambda verb: (calls.append(verb) or True, "")
             g.release()
-            self.assertFalse(calls.exists())
+            self.assertEqual(calls, [])
             (g.STATE / "paused").touch()
             g.release()
-            self.assertEqual(calls.read_text().strip(), f"unpause {g.CONTAINER}")
+            self.assertEqual(calls, ["unpause"])
             self.assertFalse((g.STATE / "paused").exists())
 
 
