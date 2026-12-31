@@ -122,7 +122,10 @@ class ColourTest(unittest.TestCase):
             for light in (True, False):
                 hidden = "light" if light else "dark"
                 for before in ("title", "words", "number", "price", "lower", "cta"):
-                    scenes = [{"kind": before, "parts": ["390"]}, {"kind": "logo", "parts": []}]
+                    scenes = [
+                        {"kind": before, "parts": ["390"]},
+                        {"kind": "logo", "parts": []},
+                    ]
                     got = m.plan(scenes, m.palette(accent), logo_light=light)[-1][0]
                     self.assertNotEqual(got, hidden, (accent, light, before))
 
@@ -169,9 +172,29 @@ class TypeTest(unittest.TestCase):
         self.assertLess(bottom, 0.85 * 1920)
         self.assertGreater(right - left, 0.8 * 1080)
 
+    def test_a_count_keeps_the_layout_it_ends_with(self):
+        class One:  # one line of text as large as its size says
+            w, h, base, img = 10, 10, 8, None
+
+        look, sizes = m.Look.__new__(m.Look), []
+        look.draw_line = lambda t, size, _fill: sizes.append((t, size)) or One()
+        with (
+            mock.patch.dict(sys.modules, {"PIL": mock.MagicMock()}),
+            mock.patch.object(m, "Sprite"),
+        ):
+            look.figure("มากกว่า 57", 100, (0, 0, 0), like="มากกว่า 1,200")
+            self.assertEqual([t for t, _s in sizes], ["57", "มากกว่า"])
+            self.assertLess(sizes[1][1], 100)
+            sizes.clear()
+            look.figure("มากกว่า 57", 100, (0, 0, 0))
+        self.assertEqual(sizes, [("มากกว่า 57", 100)])
+
     def test_monogram(self):
         self.assertEqual(m.monogram("คุณเอมอร ใจดี"), "อ")
         self.assertEqual(m.monogram("Dr. Somchai"), "S")
+        self.assertEqual(m.monogram("Mrs Ellen"), "E")
+        self.assertEqual(m.monogram("Drew"), "D")
+        self.assertEqual(m.monogram("Mrinal"), "M")
         self.assertEqual(m.monogram("99"), "")
 
 

@@ -349,6 +349,9 @@ def gradient_stops(accent, n=128):
 
 # ---------- the plan: which field each scene stands on ----------
 
+FIGURE = re.compile(
+    r"(\D*?)(\d[\d,]*(?:\.\d+)?)(.*)"
+)  # what stands before a number, the number, after
 CTA_PRESS = 0.012  # how much the button breathes
 
 
@@ -486,7 +489,7 @@ def read_time(text):
 def monogram(name):
     """The first letter of a name, without its title: 'คุณเอมอร' -> 'อ'."""
     name = re.sub(
-        r"^(คุณ|นางสาว|นาง|นาย|ดร\.|Mr\.?|Mrs\.?|Ms\.?|Dr\.?)\s*", "", name.strip()
+        r"^(คุณ|นางสาว|นาง|นาย|ดร\.|(?:Mrs|Mr|Ms|Dr)(?:\.|\s))\s*", "", name.strip()
     )
     m = re.search(r"[ก-ฮA-Za-z]", name)
     return m[0].upper() if m else ""
@@ -582,13 +585,15 @@ class Look:
         wide = max(self.draw_line(t, s, DARK, bold).w for t, s in rows)  # its ink
         return Lockup([(t, s, y) for (t, s), y in zip(rows, bases, strict=True)], wide, high, bold)  # fmt: skip
 
-    def figure(self, text, size, fill):
+    def figure(self, text, size, fill, like=None):
         """A number or a price as one sprite: big digits, and what stands beside them
-        small (a baht sign or % at the top of the digits, '.-' or a word at the foot)."""
+        small (a baht sign or % at the top of the digits, '.-' or a word at the foot).
+        like: the text whose layout it takes, so a number that counts up keeps the one it ends with."""
         from PIL import Image
 
-        parts = re.fullmatch(r"(\D*?)(\d[\d,]*(?:\.\d+)?)(.*)", text.strip())
-        if not parts or (len(parts[1].strip()) > 3 and len(parts[2]) < 3):
+        parts = FIGURE.fullmatch(text.strip())
+        shape = FIGURE.fullmatch((like or text).strip())
+        if not parts or not shape or (len(shape[1].strip()) > 3 and len(shape[2]) < 3):
             return self.draw_line(text, size, fill)
         pre, digits, post = (p.strip() for p in parts.groups())
         big = self.draw_line(digits, size, fill)
@@ -893,7 +898,7 @@ class Scene:
 
         def draw(f, p, _t):
             e = out_cubic(p)
-            spr = L.figure(show_count(parts, e), size, fill)
+            spr = L.figure(show_count(parts, e), size, fill, like=self.parts[0])
             paste(f, spr.img, x, foot + (1 - e) * lift - spr.h)
 
         self.add(at, takes, draw)
