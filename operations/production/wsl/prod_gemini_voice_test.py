@@ -17,6 +17,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import prod_gemini_voice as gv
 import prod_rights
 import prod_tts
+import prod_voice_cut as pc
 
 R = gv.RATE
 
@@ -38,7 +39,10 @@ class Google(http.server.BaseHTTPRequestHandler):
         Google.asked.append((self.headers["x-goog-api-key"], body))
         code, said = Google.answers.pop(0) if Google.answers else (200, None)
         if code == 200 and said is None:
-            wav = base64.b64encode(gv.packed(speech(1.0, 1.0))).decode()
+            x = array.array("h")
+            for _line in body["input"][0]["content"]:
+                x.extend(speech(1.0, 1.0))
+            wav = base64.b64encode(gv.packed(x)).decode()
             said = {"steps": [{"type": "model_output", "content": [{"type": "audio", "data": wav}]}]}  # fmt: skip
         self.send_response(code)
         if code == 302:
@@ -67,7 +71,9 @@ class GeminiVoiceTest(unittest.TestCase):
         self.enterContext(mock.patch.object(gv.time, "sleep", self.rests.append))
 
     def ask(self, **more):
-        return gv.ask("made-up", "สวัสดี", "Leda", "", sleep=self.rests.append, **more)
+        return gv.ask(
+            "made-up", [("สวัสดี", "")], "Leda", sleep=self.rests.append, **more
+        )
 
     def test_first_lines_say_who_and_how(self):
         said, words = gv.head("Voice: achird\nmood: sad, sighing\nmood: นี่คือคำพูด\n")
@@ -101,7 +107,7 @@ class GeminiVoiceTest(unittest.TestCase):
             gv.trimmed(array.array("h", [0] * R))
 
     def test_what_google_is_asked(self):
-        gv.ask("made-up", "ลด 50%", "Leda", "teasing")
+        gv.ask("made-up", [("ลด 50%", "teasing")], "Leda")
         key, body = Google.asked[0]
         self.assertEqual((key, body["model"]), ("made-up", "gemini-3.8-flash-tts"))
         said = body["input"][0]["content"][0]
@@ -141,14 +147,56 @@ class GeminiVoiceTest(unittest.TestCase):
         self.assertEqual(len(Google.asked), 2)
         self.assertEqual(gv.count(now="2030-01-01"), 0)
 
+    def fetched(self, *lines, seed=""):
+        return gv.fetch_all("made-up", [("Leda", mood, w) for w, mood in lines], seed)
+
     def test_the_same_words_are_asked_for_once(self):
-        one = gv.read("made-up", "ดี\n\nมาก", "Leda", "", "", 100)
-        two = gv.read("made-up", "ดี\n\nมาก", "Leda", "", "", 100)
-        self.assertEqual((one[2], two[2], one[0]), (2, 0, two[0]))
-        gv.read("made-up", "ดี", "Leda", "", "2", 100)  # another reading
-        self.assertEqual(len(Google.asked), 3)
-        (_a, end, _w), (start, _z, _v) = one[1]
+        self.assertEqual(self.fetched(("ดี", ""), ("ดี", "")), (1, None))
+        self.assertEqual(self.fetched(("ดี", "")), (0, None))
+        self.assertEqual(
+            self.fetched(("ดี", ""), seed="2"), (1, None)
+        )  # another reading
+        self.fetched(("มาก", ""))
+        x, cues = gv.read("ดี\n\nมาก", "Leda", "", "", 100)
+        (_a, end, _w), (start, last, _v) = cues
         self.assertAlmostEqual(start - end, 0.6, delta=0.01)
+        self.assertAlmostEqual(last, len(x) / R, delta=0.01)
+
+    def test_lines_of_one_voice_go_out_together(self):
+        wanted = [("Leda", "sad", "หนึ่งสองสาม"), ("Kore", "", "ห้าหกเจ็ด"), ("Leda", "", "สี่ห้าหกเจ็ด")]  # fmt: skip
+        self.assertEqual(gv.fetch_all("made-up", wanted, ""), (2, None))
+        texts = Google.asked[0][1]["input"][0]["content"]
+        self.assertEqual([t["text"] for t in texts], ["หนึ่งสองสาม <long pause>", "สี่ห้าหกเจ็ด"])  # fmt: skip
+        self.assertEqual(texts[0]["annotations"][0]["style"], "sad")
+        self.assertNotIn("annotations", texts[1])
+        for (
+            voice,
+            mood,
+            words,
+        ) in wanted:  # each has its own sound, without its neighbour's
+            x = gv.trimmed(gv.samples(gv.shelf(voice, "", mood, words)))
+            self.assertAlmostEqual(len(x) / R, 2.42, delta=0.06)
+        self.assertEqual(gv.fetch_all("made-up", wanted, ""), (0, None))
+        self.assertEqual(gv.bundles([("a", "", "x" * 700), ("a", "", "y" * 700)], 8)[1][1], [("y" * 700, "")])  # fmt: skip
+        with mock.patch.dict(os.environ, {"TOGETHER": "1"}):
+            more = [("Leda", "", "แปดเก้า"), ("Leda", "", "สิบ")]
+            self.assertEqual(gv.fetch_all("made-up", more, ""), (2, None))
+
+    def test_an_unclear_sound_is_kept_and_not_paid_for_twice(self):
+        lines = [("หนึ่ง", ""), ("สองสามสี่", "")]
+        with mock.patch.object(gv.cutter, "cut", return_value=None):
+            for asked in (1, 0):
+                made, stopped = self.fetched(*lines)
+                self.assertEqual(made, asked)
+                self.assertRegex(str(stopped), "TOGETHER=1")
+        self.assertEqual(self.fetched(*lines), (0, None))  # cut after all
+        self.assertEqual(len(Google.asked), 1)
+
+    def test_googles_day_and_its_own_wait(self):
+        self.assertRegex(gv.google_day()[1], r"^\d\d:00$")
+        self.assertEqual(gv.wait_for("Rate limit exceeded", "20"), 21)
+        self.assertIsNone(gv.wait_for("Rate limit exceeded", "64223"))
+        self.assertIsNone(gv.wait_for("limit: 10 requests per day. Please retry in 17h50m23s", ""))  # fmt: skip
 
     def test_a_key_in_two_lines_is_not_shown(self):
         two = mock.patch.dict(os.environ, {"GEMINI_API_KEY": "made\nup"})
@@ -202,8 +250,15 @@ class GeminiVoiceTest(unittest.TestCase):
         self.assertEqual(prod_rights.read_by(out), "gemini")
         Google.answers = [(429, {"error": "per day"})]
         (src / "a1.txt").write_text("อีกที", "utf-8")
+        (src / "a2.txt").write_text("หนึ่งสอง สามสี่", "utf-8")
         with self.assertRaisesRegex(SystemExit, "used up"):
             prod_tts.tts(src, out)
+        self.assertFalse((out / "a2.wav").exists())
+        (src / "a2.txt").write_text("voice: Achird\nmood: sad\nหนึ่งสอง สามสี่", "utf-8")
+        Google.answers = [(429, {"error": "per day"})]
+        with self.assertRaises(SystemExit):
+            prod_tts.tts(src, out)
+        self.assertTrue((out / "a2.wav").exists())  # what is there is still handed over
 
     def test_rights_name_the_voice_that_read(self):
         tts = prod_rights.parts_for("tts", {}, self.home)
@@ -213,6 +268,27 @@ class GeminiVoiceTest(unittest.TestCase):
             names = [p[0] for p in prod_rights.parts_for(tool, {}, self.home)]
             self.assertIn("Gemini", names[0])
             self.assertFalse(any("F5" in n for n in names))
+
+    def test_the_cut_when_the_pauses_say_nothing(self):
+        lines = ["หนึ่งสองสาม", "สี่ห้า"]
+        x = speech(1.0, 1.0, 1.0)  # two rests of the same length: which one is it?
+        self.assertIsNone(pc.by_rests(x, lines))
+        words = [["หนึ่ง", 0.5, 1.4], ["สองสาม", 1.8, 2.7], [" สี่ห้า", 3.1, 4.1]]
+        (at,) = pc.by_words(x, lines, words)
+        self.assertAlmostEqual(at, 2.95, delta=0.05)
+        self.assertIsNone(pc.by_words(x, lines, []))
+        self.assertIsNone(pc.by_words(x, lines, [["อะไรก็ไม่รู้", 0.5, 4.1]]))
+        with mock.patch.object(pc, "listen", return_value=words):
+            a, b = pc.cut(x, lines, "x.wav")
+        self.assertEqual(len(a) + len(b), len(x))
+        with mock.patch.object(pc, "listen", return_value=[]):
+            self.assertIsNone(pc.cut(x, lines, "x.wav"))
+
+    def test_a_long_rest_inside_a_line_is_no_border(self):
+        x = speech(0.4)
+        x.extend([0] * R)
+        x.extend(speech(2.0, 2.0))
+        self.assertIsNone(pc.by_rests(x, ["หนึ่งสองสามสี่ห้า", "หกเจ็ดแปดเก้าสิบ"]))
 
 
 if __name__ == "__main__":

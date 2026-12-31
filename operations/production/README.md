@@ -3410,7 +3410,11 @@ queues job `launch/tts` (a new version each run): `script.wav` (48 kHz, at
   `mood: disappointed, sighing`, then the words. These lines are not read aloud.
 - Only the free quota is meant to be used: the key belongs to a Google project **without billing**. The program cannot
   see that. When the quota is used up the job stops and says so; what was read is kept, so the same job run later goes on
-  where it was. At most `GEMINI_DAY=100` requests go out a day. `SEED=2` asks for another reading of the same words.
+  where it was. The free quota was 10 requests a day on 2026-12-31, counted from midnight in California (14:00 or 15:00 in
+  Thailand): `GEMINI_DAY=10`. `SEED=2` asks for another reading of the same words.
+- So the lines of one voice in a job go out together, each in its own mood, up to `TOGETHER=8` in a request, and are cut
+  apart here: Whisper hears where each line ends, else the long pauses between them say it. A talk of three voices is
+  three requests. When neither is sure, the job stops and keeps the sound; `TOGETHER=1` asks for every line on its own.
 - **On the free quota Google may read and use the words: never a client's text or anything private.** `ENGINE=f5` for
   those.
 - The key is `GEMINI_API_KEY` from the hub's `secret` tool; it is not stored here.
