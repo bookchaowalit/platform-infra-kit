@@ -192,6 +192,21 @@ class GeminiVoiceTest(unittest.TestCase):
         self.assertEqual(self.fetched(*lines), (0, None))  # cut after all
         self.assertEqual(len(Google.asked), 1)
 
+    def test_one_unclear_voice_does_not_hold_up_the_others(self):
+        wanted = [("Leda", "", "หนึ่ง"), ("Leda", "", "สอง"), ("Kore", "", "สาม")]
+        with mock.patch.object(gv.cutter, "cut", return_value=None):
+            made, stopped = gv.fetch_all("made-up", wanted, "")
+        self.assertEqual(made, 2)
+        self.assertRegex(str(stopped), "TOGETHER=1")
+        self.assertTrue(gv.shelf("Kore", "", "", "สาม").is_file())
+
+    def test_a_sound_in_several_pieces_is_put_together(self):
+        one = base64.b64encode(gv.packed(speech(1.0))).decode()
+        plain = base64.b64encode(speech(1.0).tobytes()).decode()
+        content = [{"type": "audio", "data": d} for d in (one, plain)]
+        wav = gv.sound({"steps": [{"type": "model_output", "content": content}]})
+        self.assertEqual(wav, gv.packed(speech(1.0) + speech(1.0)))
+
     def test_googles_day_and_its_own_wait(self):
         self.assertRegex(gv.google_day()[1], r"^\d\d:00$")
         self.assertEqual(gv.wait_for("Rate limit exceeded", "20"), 21)
@@ -283,6 +298,19 @@ class GeminiVoiceTest(unittest.TestCase):
         self.assertEqual(len(a) + len(b), len(x))
         with mock.patch.object(pc, "listen", return_value=[]):
             self.assertIsNone(pc.cut(x, lines, "x.wav"))
+
+    def test_a_longer_rest_after_a_short_first_word_is_not_taken(self):
+        x = speech(3.0)[: int(3.5 * R)]  # line one until 3.5 s, then a rest of 0.15 s
+        x.extend([0] * int(0.15 * R))
+        x.extend([6000, -6000] * int(0.3 * R / 2))  # the short first word of line two
+        x.extend([0] * int(0.8 * R))
+        x.extend(speech(2.5)[R // 2 :])
+        lines = ["หนึ่งสองสามสี่ห้าหก", "เจ็ดแปดเก้าสิบ"]
+        words = [["หนึ่งสองสามสี่ห้าหก", 0.5, 3.5], ["เจ็ด", 3.65, 3.95], ["แปดเก้าสิบ", 4.75, 7.2]]  # fmt: skip
+        (at,) = pc.by_words(x, lines, words)
+        self.assertAlmostEqual(at, 3.575, delta=0.03)
+        words[1][1] = words[1][2] = 4.35  # the listener is far off
+        self.assertIsNone(pc.by_words(x, ["หนึ่ง", "สองสามสี่ห้าหกเจ็ดแปดเก้าสิบ"], words))
 
     def test_a_long_rest_inside_a_line_is_no_border(self):
         x = speech(0.4)

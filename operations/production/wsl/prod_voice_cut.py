@@ -40,6 +40,14 @@ def rests(x, least=0.08):
     return out
 
 
+def fits(x, lines, cuts):
+    """Whether every line is about as long as its letters say: the seconds of sound, without the rests."""
+    quiet, edges = rests(x), [0.0, *cuts, len(x) / RATE]
+    spoken = [b - a - sum(max(0, min(b, z) - max(a, q)) for q, z in quiet) for a, b in itertools.pairwise(edges)]  # fmt: skip
+    each = sum(spoken) / sum(len(letters(w)) + 1 for w in lines)  # seconds a letter
+    return all(0.45 < s / (each * (len(letters(w)) + 1)) < 2.2 for s, w in zip(spoken, lines))  # fmt: skip
+
+
 def by_rests(x, lines):
     """The seconds between the lines, or None when the rests do not say it plainly."""
     found = sorted(rests(x), key=lambda r: r[0] - r[1])
@@ -50,12 +58,8 @@ def by_rests(x, lines):
     if long[n - 1] < 0.4 or (len(long) > n and long[n - 1] < 1.3 * long[n]):
         return None
     cuts = sorted(found[:n])
-    ends = [0.0, *(t for r in cuts for t in r), len(x) / RATE]
-    spoken = [b - a for a, b in zip(ends[::2], ends[1::2])]
-    each = sum(spoken) / sum(map(len, lines))  # seconds a letter
-    if any(not 0.5 < s / (each * len(w)) < 2 for s, w in zip(spoken, lines)):
-        return None
-    return [(a + b) / 2 for a, b in cuts]
+    at = [(a + b) / 2 for a, b in cuts]
+    return at if fits(x, lines, at) else None
 
 
 def letters(text):
@@ -80,13 +84,19 @@ def by_words(x, lines, words, off=6):
         after = [p for p in pairs if at <= p[0] < at + off]
         if not before or not after:
             return None
-        a, b = when[before[-1][1]][1] - 0.4, when[after[0][1]][0] + 0.4
-        near = [r for r in quiet if r[0] < b and r[1] > a]
-        if not near:
+        a, b = sorted((when[before[-1][1]][1], when[after[0][1]][0]))
+        middles = [(q + z) / 2 for q, z in quiet]
+        if within := [m for m in middles if a - 0.05 <= m <= b + 0.05]:
+            if len(within) > 1:  # a word between them was not understood: whose is it?
+                return None
+            out += within
+            continue
+        # the listener's times are off by a little: the nearest rest, never a longer one further on
+        near = min(middles, key=lambda m: abs(m - (a + b) / 2), default=None)
+        if near is None or not a - 0.4 <= near <= b + 0.4:
             return None
-        r = max(near, key=lambda r: r[1] - r[0])
-        out.append((r[0] + r[1]) / 2)
-    return out if out == sorted(set(out)) else None
+        out.append(near)
+    return out if out == sorted(set(out)) and fits(x, lines, out) else None
 
 
 def listen(wav):

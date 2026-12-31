@@ -71,6 +71,10 @@ class Stop(Exception):
     """What the person who started the job has to know."""
 
 
+class Unclear(Stop):
+    """Lines that were read together and could not be cut apart: the others can still be asked for."""
+
+
 def known(name):
     """The voice as Google writes it, or None."""
     return next((v for v in VOICES if v.lower() == name.strip().lower()), None)
@@ -191,7 +195,7 @@ def ask(key, lines, voice, sleep=time.sleep):
         # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
         r = urllib.request.Request(url, json.dumps(body).encode(), {"x-goog-api-key": key, "Content-Type": "application/json"})  # fmt: skip
         try:
-            with opener.open(r, timeout=120) as a:
+            with opener.open(r, timeout=300) as a:
                 return sound(json.load(a))
         except urllib.error.HTTPError as e:
             said = e.read().decode("utf-8", "replace").replace(key, "<key>")
@@ -225,13 +229,16 @@ def sound(reply):
     ]
     if not parts:
         raise Stop("Gemini gave no sound for these words (it may have refused them): change them, or ENGINE=f5")  # fmt: skip
-    raw = base64.b64decode(parts[-1])
-    if raw[:4] != b"RIFF":  # plain samples
-        return packed(array.array("h", raw[: len(raw) // 2 * 2]))
-    with wave.open(io.BytesIO(raw)) as w:
-        if (w.getnchannels(), w.getsampwidth(), w.getframerate()) != (1, 2, RATE):
-            raise Stop(f"Gemini gave a sound of another kind: {w.getparams()}")
-    return raw
+    x = array.array("h")
+    for raw in map(base64.b64decode, parts):
+        if raw[:4] != b"RIFF":  # plain samples
+            x.frombytes(raw[: len(raw) // 2 * 2])
+            continue
+        with wave.open(io.BytesIO(raw)) as w:
+            if (w.getnchannels(), w.getsampwidth(), w.getframerate()) != (1, 2, RATE):
+                raise Stop(f"Gemini gave a sound of another kind: {w.getparams()}")
+            x.frombytes(w.readframes(w.getnframes()))
+    return packed(x)
 
 
 def packed(samples):
@@ -288,7 +295,7 @@ def fetch(key, lines, voice, seed):
         keep(whole, ask(key, lines, voice))
     parts = cutter.cut(samples(whole), [w for w, _ in lines], whole)
     if parts is None:  # kept, so the same job run again does not spend the quota on it
-        raise Stop(f"{len(lines)} lines were read together, but where each ends is not clear. The sound is {whole}; TOGETHER=1 reads them one by one, a request each")  # fmt: skip
+        raise Unclear(f"{len(lines)} lines were read together, but where each ends is not clear. The sound is {whole}; TOGETHER=1 reads them one by one, a request each")  # fmt: skip
     for f, x in zip(files, parts):
         keep(f, packed(trimmed(x)))
     whole.unlink()
@@ -303,13 +310,16 @@ def fetch_all(key, wanted, seed):
     if not 1 <= most <= 20:
         raise Stop("TOGETHER must be a whole number, 1 to 20")
     new = [w for w in dict.fromkeys(wanted) if not shelf(w[0], seed, *w[1:]).is_file()]
-    first = count()
-    try:
-        for voice, lines in bundles(new, most):
+    first, unclear = count(), None
+    for voice, lines in bundles(new, most):
+        try:
             fetch(key, lines, voice, seed)
-    except Stop as e:
-        return count() - first, e
-    return count() - first, None
+        except Unclear as e:
+            print(f"  {e}", flush=True)
+            unclear = e
+        except Stop as e:
+            return count() - first, e
+    return count() - first, unclear
 
 
 # ---------------------------------------------------------------- when each part is said
