@@ -1,7 +1,7 @@
 """prod-ai talk: a talking video from a face and a script (voice here, mouth in the cloud).
 
 Push a face (a picture, or a short video of the person) and a script <name>.txt.
-The script is read aloud in Thai by prod tts (Gemini on its free quota, or F5-TTS
+The script is read aloud in Thai by prod tts (Eleven v4, Gemini, or F5-TTS
 on the GPU in a voice made with prod voice), then the face's mouth is moved to fit the voice on fal.ai
 (prod_lipsync.py). One video per script; a script goes with the face of the same
 name (host.txt + host.jpg), or with the only face in the project.

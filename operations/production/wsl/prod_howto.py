@@ -3203,9 +3203,9 @@ GUIDES = {
         "title": "เสียงพากย์ภาษาไทยจากบท",
         "what": "อ่านบทในไฟล์ .txt เป็นเสียงพูดภาษาไทยด้วย AI แล้วทำไฟล์ .wav, .mp3 และซับ .srt ที่ตรงกับเสียง",
         "keys": {
-            "ENGINE": "gemini (เสียงหลัก โควตาฟรีของ Google) หรือ f5 (อ่านในเครื่อง)",
-            "VOICE": "เสียงที่ใช้ เช่น Sulafat, Achird, Leda หรือชื่อจาก prod voice",
-            "MOOD": "น้ำเสียง เขียนเป็นภาษาอังกฤษ เช่น warm, teasing (gemini)",
+            "ENGINE": "eleven (เสียงหลัก ไม่เกินโควตาของแพ็กเกจ), gemini (ตัวสำรอง โควตาฟรี) หรือ f5 (อ่านในเครื่อง)",
+            "VOICE": "เสียงที่ใช้ เช่น Bella, Will, Jessica (eleven), Sulafat, Achird (gemini) หรือชื่อจาก prod voice",
+            "MOOD": "น้ำเสียง เขียนเป็นภาษาอังกฤษ เช่น warm, teasing (eleven, gemini)",
             "SPEED": "ความเร็วในการพูด",
             "LUFS": "ความดังเป้าหมาย",
         },

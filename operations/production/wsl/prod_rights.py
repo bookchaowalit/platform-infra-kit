@@ -55,6 +55,17 @@ GEMINI = (
         "not for a client's or a private text"
     ),
 )
+ELEVEN = (
+    "Eleven v4 on a paid plan (Thai voice, ElevenLabs)",
+    "ElevenLabs' terms: commercial use allowed for what was made on the paid plan",
+)
+ELEVEN_FREE = (
+    "Eleven v4 on the free plan (Thai voice, ElevenLabs)",
+    (
+        "! no commercial licence: read it again on a paid plan before it is sold, advertises something or earns "
+        "money; until then only non-commercial, with elevenlabs.io in the title"
+    ),
+)
 YUNET = ("YuNet (faces)", "MIT")
 SIDON = ("Sidon (speech made clean)", "MIT")
 FLUX = ("FLUX with your LoRA on fal.ai (paid)", "the FLUX model's terms on fal.ai")
@@ -157,13 +168,59 @@ def read_by(folder):
         return "f5"
 
 
+def voice_of(folder):
+    """The model that read a job's scripts, as this table names it."""
+    who = read_by(folder)
+    if who == "eleven":
+        note = json.loads((folder / "_voice.json").read_text(encoding="utf-8"))
+        return ELEVEN if note.get("plan") == "paid" else ELEVEN_FREE
+    return GEMINI if who == "gemini" else TTS
+
+
+def voices_in(folder, renders):
+    """[(file, "free" or "newer")]: the project's pushed voices that a clip of this job may not go out with. prod tts
+    writes inside each sound of Eleven which plan read it; which of them the clip plays is not known, so all are named."""
+    env = folder / "_job.env"
+    project = settings(folder).get("PROJECT", "") if env.is_file() else ""
+    if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._-]*", project):
+        return []
+    if not any(f.suffix.lower() in (".mp4", ".mov", ".wav", ".mp3") for f in folder.iterdir()):  # fmt: skip
+        return []
+    out = []
+    for f in sorted((pathlib.Path(renders).parent / "inbox" / project).glob("*")):
+        if f.suffix.lower() not in (".wav", ".mp3") or not f.is_file():
+            continue
+        with open(f, "rb") as sound:
+            m = re.search(rb"prod voice: eleven (free|paid)", sound.read(4096))
+        if m and m.group(1) == b"free":
+            out.append((f.name, "free"))
+        elif m and f.stat().st_mtime > env.stat().st_mtime:
+            out.append((f.name, "newer"))  # what this clip plays is an older reading
+    return out
+
+
+def voice_warnings(folder, renders=None):
+    """What to say before a clip goes out (prod post)."""
+    found = voices_in(folder, renders or ROOT / "renders")
+    free = [f for f, why in found if why == "free"]
+    newer = [f for f, why in found if why == "newer"]
+    if not free and voice_of(folder) is ELEVEN_FREE:
+        free = ["this job's own voice"]
+    out = []
+    if free:
+        out.append(f"voice made on Eleven's free plan ({', '.join(free)}): no commercial licence. Read it again on a paid plan and make the clip again, or post it only as non-commercial with elevenlabs.io in the title")  # fmt: skip
+    if newer:
+        out.append(f"voice read again after this clip was made ({', '.join(newer)}): make the clip again")  # fmt: skip
+    return out
+
+
 def parts_for(tool, s, folder=None):
     """The models a tool ran, by the job's settings (cloud or here, which engine) and, for
     3D shapes, by what the job's files say."""
     parts = list(MODELS.get(tool, []))
     cloud = setting(s, tool, "CLOUD") == "1"
-    if TTS in parts and tool != "voice" and folder and read_by(folder) == "gemini":
-        parts = [GEMINI if x is TTS else x for x in parts]
+    if TTS in parts and tool != "voice" and folder:
+        parts = [voice_of(folder) if x is TTS else x for x in parts]
     if tool == "model3d":
         engines = shape_engines(folder) if folder else set()
         if "hunyuan" in engines or setting(s, tool, "ENGINE") == "hunyuan":
@@ -312,6 +369,13 @@ def report(folder, renders=None, _above=()):
         confirm.append(
             "a voice copied from a real person (prod voice): that person's consent, for this use"
         )
+    if not VOICE_TOOLS & set(tools):
+        found = voices_in(folder, renders)
+        if free := [f for f, why in found if why == "free"]:
+            name = f"{ELEVEN_FREE[0]} (if this job used {', '.join(free)} of its project)"  # fmt: skip
+            made.append({"tool": "voice", "model": name, "licence": ELEVEN_FREE[1]})
+        if newer := [f for f, why in found if why == "newer"]:
+            confirm.append(f"{', '.join(newer)}: read again after this job; make the job again if it plays them")  # fmt: skip
     music = credits(folder)
     here = str(folder.relative_to(renders))
     reused = {}  # (model, licence): through which files of this project it came

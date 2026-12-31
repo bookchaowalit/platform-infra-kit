@@ -2646,7 +2646,7 @@ prod ai sfx clip PROMPT='waves on a beach, gulls'   # clip has videos: sound mad
   in `prod gen`. Free on the GPU instead: `prod lora` (see "Teaching the
   picture model").
 - `talk`: one video per script `<name>.txt`, with the face of the same name
-  or the only face pushed. The voice is `prod tts` (Gemini, or F5 with a `VOICE=`
+  or the only face pushed. The voice is `prod tts` (Eleven, Gemini, or F5 with a `VOICE=`
   from `prod voice`), so the job takes its turn on the GPU, then the mouth
   is moved on fal.ai as `lipsync`. The `.srt` is ready for `prod burn` or
   `prod ai captions`. Use only faces of people who agreed, and say the
@@ -3400,9 +3400,21 @@ prod ai studio talk1 LUFS=-16        # podcast level
 
 `prod tts launch script.txt` copies the UTF-8 text to `~/art/inbox/launch/` and
 queues job `launch/tts` (a new version each run): `script.wav` (48 kHz, at
-`LUFS`), `script.mp3` and `script.srt`. Two voices can read it.
+`LUFS`), `script.mp3` and `script.srt`. Three engines can read it.
 
-**Gemini (`ENGINE=gemini`, the default since 2026-12-31):** Google's `gemini-3.8-flash-tts` on its free quota.
+**Eleven v4 (`ENGINE=eleven`, the default since 2026-12-31):** ElevenLabs' `eleven_v4`, first in the owner's blind listening.
+
+- `VOICE=Bella` (a warm woman, the default), `Will` (a relaxed young man), `Jessica` (a playful young woman) and 18 more
+  (the list is in `wsl/prod_eleven_voice.py`; a wrong name prints it). `MOOD='teasing, playful'` says how, in English.
+  A script can say both for itself in its first lines, as below for Gemini.
+- It never goes over the letters of the account's plan (free: 10,000 a month; the mood counts too). It looks at what is
+  left first; when the whole job does not fit, nothing is read and the job says so. It never goes on in another voice by
+  itself: the owner chooses. The same words, voice, mood and `SEED` are kept and cost no letters twice.
+- **What was read on the free plan has no commercial licence.** The sound files say so inside: `prod rights` marks a job
+  whose project holds such a voice, and `prod post` warns. On a paid plan the same script is read anew.
+- The key is `ELEVENLABS_API_KEY` from the hub's `secret` tool; it is not stored here.
+
+**Gemini (`ENGINE=gemini`, the backup; also taken when all the voices named are Gemini's):** Google's `gemini-3.8-flash-tts` on its free quota.
 
 - `VOICE=Sulafat` (warm, the default), `Achird` (friendly), `Leda` (youthful) and 27 more (the list is in
   `wsl/prod_gemini_voice.py`; a wrong name prints it). `MOOD='teasing, playful'` says how, in English.

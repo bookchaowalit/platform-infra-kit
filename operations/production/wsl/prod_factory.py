@@ -55,6 +55,12 @@ MODELS = {
 }  # 3D files: no app checks them
 
 
+def voice_rank(note):
+    """Of two voices in one job, prod rights has to hear of the one with the stricter terms."""
+    text = note.read_text(encoding="utf-8")
+    return 2 if '"free"' in text else 1 if '"gemini"' in text else 0
+
+
 def step(
     tool,
     makes=None,
@@ -1484,7 +1490,7 @@ def factory(src, out):
             )  # which model read a script, for prod rights
             if note.is_file() and not (
                 (out / note.name).is_file()
-                and '"gemini"' in (out / note.name).read_text(encoding="utf-8")
+                and voice_rank(out / note.name) >= voice_rank(note)
             ):
                 shutil.copy2(note, out / note.name)
             log.append((tool, time.time() - t0, code))

@@ -1559,8 +1559,8 @@ CAPS = {
         None,
     ),
     "tts": (
-        "prod tts <project> <script.txt> [VOICE=Sulafat] [MOOD='warm'] [ENGINE=gemini|f5]",
-        "a Thai voice-over from a script: Gemini on its free quota, or F5 here",
+        "prod tts <project> <script.txt> [VOICE=Bella] [MOOD='warm'] [ENGINE=eleven|gemini|f5]",
+        "a Thai voice-over from a script: Eleven v4 within its plan, Gemini's free quota, or F5 here",
         "audio",
         [T],
         ["<script>.wav", "<script>.mp3", "<script>.srt"],

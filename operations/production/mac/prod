@@ -244,8 +244,9 @@
 #   prod tts <project> <script.txt>... [VOICE=name] [MOOD='warm'] [KEY=VALUE...]
 #                                          Thai voice-over from UTF-8 text: job
 #                                          <project>/tts gives script.wav, .mp3 and .srt.
-#                                          Read by Gemini on Google's free quota (not for
-#                                          a client's text); ENGINE=f5 reads on WSL
+#                                          Read by Eleven v4, never over its plan's letters;
+#                                          ENGINE=gemini: the backup, on Google's free quota
+#                                          (not for a client's text); ENGINE=f5 reads on WSL
 #   prod gen <project> 'prompt' [KEY=VALUE...] [--first|--night|--at HH:MM]
 #                                          new pictures from a text prompt (Stable
 #                                          Diffusion XL on the GPU; Thai is put into

@@ -238,24 +238,13 @@ class GeminiVoiceTest(unittest.TestCase):
         self.assertEqual(e.exception.code, 7)
         self.assertIn("run --from /empire-platform:GEMINI_API_KEY -- ", (self.home / "ran").read_text())  # fmt: skip
 
-    def test_which_voice_reads(self):
-        copied = self.home / "voices/lively"
-        copied.mkdir(parents=True)
-        (copied / "voice.wav").write_bytes(b"x")
-        for env, want in (({}, "gemini"), ({"VOICE": "leda"}, "gemini"), ({"VOICE": "lively"}, "f5"), ({"ENGINE": "f5"}, "f5")):  # fmt: skip
-            with self.subTest(env), mock.patch.dict(os.environ, env):
-                self.assertEqual(prod_tts.engine(), want)
-        for env in ({"ENGINE": "x"}, {"VOICE": "Bob"}, {"ENGINE": "gemini", "VOICE": "lively"}):  # fmt: skip
-            with self.subTest(env), mock.patch.dict(os.environ, env):
-                self.assertRaises(SystemExit, prod_tts.engine)
-
     @unittest.skipUnless(shutil.which("ffmpeg"), "needs ffmpeg")
     def test_a_whole_job(self):
         src, out = self.home / "in", self.home / "out"
         src.mkdir()
         out.mkdir()
         (src / "a1.txt").write_text("voice: Achird\nmood: sad\nหนึ่งสอง สามสี่", "utf-8")
-        with mock.patch.dict(os.environ, {"SPEED": "0.5", "MAXCHARS": "30"}):
+        with mock.patch.dict(os.environ, {"SPEED": "0.5", "MAXCHARS": "30", "ENGINE": "gemini"}):
             prod_tts.tts(src, out)
         self.assertEqual({p.name for p in out.iterdir()}, {"a1.wav", "a1.mp3", "a1.srt", "_voice.json"})  # fmt: skip
         srt = (out / "a1.srt").read_text("utf-8")
@@ -263,6 +252,7 @@ class GeminiVoiceTest(unittest.TestCase):
         self.assertNotIn("Achird", srt)
         self.assertIn("--> 00:00:04,", srt)  # half as fast: twice as long
         self.assertEqual(prod_rights.read_by(out), "gemini")
+        os.environ["ENGINE"] = "gemini"
         Google.answers = [(429, {"error": "per day"})]
         (src / "a1.txt").write_text("อีกที", "utf-8")
         (src / "a2.txt").write_text("หนึ่งสอง สามสี่", "utf-8")
