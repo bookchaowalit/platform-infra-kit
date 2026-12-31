@@ -59,7 +59,13 @@ class Shoot:
         self.time = film.warped(self.film, self.long, fps, self.shown)
         self.clock = self.time  # until baked()
         at = self.time or [i / fps for i in range(self.shown)]
+        # a camera that sees somebody down to the feet stands still while the body grows
+        whole = all(film.SIZES[v.get("size", "cowboy")][0] in ("feet", "shin", "knee") for v in self.film["views"])  # fmt: skip
+        for one in who.values():
+            one.steady = whole
         self.track = [bodies_at(who, shot, t, middle, touch) for t in at]
+        for one in who.values():
+            one.steady = False
         args = (self.track, job["size"], fps, self.long, self.shown, walks, shot.get("lift", 0))  # fmt: skip
         self.grid = self.film.get("special") == "grid"
         self.cams = [film.takes(self.film, *args, only=n) for n in range(min(4, len(self.film["views"])) if self.grid else 1)]  # fmt: skip

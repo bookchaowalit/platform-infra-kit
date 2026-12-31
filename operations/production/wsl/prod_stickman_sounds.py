@@ -16,6 +16,7 @@ AROUND = {  # what a place sounds like: name, dB, one every so many seconds
     "beach": ("waves", -16, 3.0),
     "park": ("birds", -20, 2.3),
     "road": ("birds", -23, 2.9),
+    "curve": ("birds", -22, 2.6),
     "train": ("rails", -17, 1.1),
 }
 

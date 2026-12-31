@@ -51,6 +51,7 @@ DEPTH = {
     "park": 1.8,
     "road": 3.0,
     "temple": 2.8,
+    "curve": 2.0,
     "kitchen": 2.0,
     "gym": 1.5,
     "bank": 1.5,

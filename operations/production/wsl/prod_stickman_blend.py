@@ -96,7 +96,7 @@ class Stickman:
     inked = False  # it is drawn, not lit
     cartoon = None  # cartoon: eyes with pupils and lids, a mouth with teeth; simple: small dark eyes; else dots
 
-    def __init__(self, look, acts, picture=None, lit=True):
+    def __init__(self, look, acts, picture=None, lit=True, grows=False):
         before = set(bpy.data.objects)
         line, block = self.style == "line", self.style == "block"
         self.big = self.style == "chibi"  # its head
@@ -201,7 +201,7 @@ class Stickman:
             self.moving += self.fingers.moving
         self.root, self.poles, self.seen = None, [None, None], None
         if (
-            self.size != bodies.SIZES["adult"]
+            self.size != bodies.SIZES["adult"] or grows
         ):  # all of it hangs on one empty of that size
             self.root = empty("body")
             for o in set(bpy.data.objects) - before - {self.root}:
@@ -430,13 +430,15 @@ class Actor:
     """One body in the shot: where it stands, which way it looks and what it does."""
 
     said = ()  # [from, to] of its lines
+    steady = False  # while a camera is worked out that has to show how much it grows
     aside = 0.0  # radians more that a face turns to the camera: 2d sees it straight from the side
     watched = False  # by the camera, which is the eyes of the one it talks to
 
     def __init__(self, look, part, picture, at, ahead, opened, flip=1, ride=None):
         self.ride = ride  # (what it is in or on, who of the two this is)
+        self.grows = part.get("grows")  # its body becomes another one
         self.acts, self.lips = part["do"], part.get("lips")
-        self.man = Stickman(look, self.acts, picture)
+        self.man = Stickman(look, self.acts, picture, grows=bool(self.grows))
         self.head = [o for o in self.man.head.children_recursive if o.type == "MESH"]
         self.fx = stage.Fx({a.get("fx", "none") for a in self.acts}, self.man.head, self.man.face, self.man.size[2] if self.man.big else 1.0)  # fmt: skip
         self.body, self.blown = look.get("body", "adult"), False
@@ -449,7 +451,14 @@ class Actor:
 
     def move(self, t, middle):
         """The pose, the spot and the way it looks; place() puts it there."""
-        p = self.p = bodies.bent(moves.pose(self.acts, t), self.body)
+        if self.grows:
+            sizes = chibi.SIZES if self.man.big else bodies.SIZES
+            self.man.size, old = bodies.grown(sizes, self.grows, t)
+            if self.steady:
+                self.man.size = bodies.largest(sizes, self.grows)
+            p = self.p = bodies.bent(moves.pose(self.acts, t), "elder", old)
+        else:
+            p = self.p = bodies.bent(moves.pose(self.acts, t), self.body)
         self.grip = None
         if self.lips:
             p["mouth"] = moves.spoken(p["mouth"], self.lips[round(t * self.fps)])
@@ -653,6 +662,10 @@ def cast(job):
     """{me, friend}: one alone looks to the camera, two look at each other or walk side by side."""
     shot, picture = job["shot"], job.get("sign_picture")
     me = {"do": shot["do"], "lips": shot.get("lips"), "fps": job["fps"]}
+    if grows := job.get("grows"):
+        me["grows"] = grows.get("me")
+        shot = {**shot, **{k: {**shot[k], "grows": grows.get(k)} for k in ("friend", "third") if shot.get(k)}}  # fmt: skip
+        trio = shot.get("third")
     if ride := job.get("ride"):
 
         def rider(who, look, part):

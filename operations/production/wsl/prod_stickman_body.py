@@ -35,11 +35,27 @@ def size_of(look):
     return SIZES[look.get("body", "adult")]
 
 
-def bent(p, body):
+def grown(sizes, grows, t):
+    """(the size of a body that changes, how much of an elder it is). sizes: of its kind of body; grows:
+    [[second, how long, from, to]]."""
+    a, b, k = grows[0][2], grows[0][2], 0.0
+    for at, long, before, after in grows:
+        if t >= at:
+            a, b, k = before, after, moves.ease((t - at) / long)
+    size = tuple(x + (y - x) * k for x, y in zip(sizes[a], sizes[b]))
+    return size, (a == "elder") * (1 - k) + (b == "elder") * k
+
+
+def largest(sizes, grows):
+    """The tallest that it is on the way."""
+    return max((sizes[x] for row in grows for x in row[2:]), key=lambda s: s[1])
+
+
+def bent(p, body, old=1.0):
     """An elder stands and walks with a round back."""
-    if body != "elder":
+    if body != "elder" or not old:
         return p
-    k = 1 - p["side"]
+    k = (1 - p["side"]) * old
     return {**p, "lean": p["lean"] + 0.2 * k, "nod": p["nod"] - 0.14 * k, "hip": p["hip"] - 0.02 * k}  # fmt: skip
 
 

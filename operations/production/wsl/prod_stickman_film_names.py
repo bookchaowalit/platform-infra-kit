@@ -185,7 +185,7 @@ Asymmetrical Composition; asymmetrical; asymmetry | อสมมาตร | ม�
 Leading Lines | เส้นนำสายตา | ถนนหรือผนังพาตาไปหาตัว | frame=lines
 Diagonal Composition; diagonal | แนวทแยง | มีพลัง เคลื่อนไหว | roll=9 side=35 frame=thirds
 Triangular Composition; triangle composition | สามเหลี่ยม | สามคนที่มั่นคงหรือขัดแย้ง | on=both size=medium_wide angle=chest
-S-curve Composition; s curve | เส้นโค้งตัว S | นุ่ม พาตาเดินเล่น | - ฉากของเรามีแต่ถนนกับผนังตรง ยังไม่มีทางโค้ง
+S-curve Composition; s curve | เส้นโค้งตัว S | นุ่ม พาตาเดินเล่น | frame=s_curve size=wide angle=shoulder_high lens=26
 Negative Space | ที่ว่าง | เหงา รอ คิด | frame=negative size=wide
 Positive Space; fill the frame | เต็มกรอบ | แน่น หนีไม่ได้ | size=big_close
 Frame within a Frame; frame within frame | กรอบซ้อนกรอบ | ถูกขัง ถูกมอง | through=door
@@ -339,7 +339,7 @@ Dissolve | ละลาย | เวลาผ่านไป | @ transition: grai
 Cross Dissolve; crossfade; cross fade | ภาพซ้อนละลาย | นุ่ม คิดถึง | @ transition: fade
 Iris; iris in; iris out | วงกลมเปิดปิด | การ์ตูนเก่า ชี้จุดสุดท้าย | @ transition: iris
 Match Move Transition; match move | กล้องเคลื่อนต่อกัน | ผ่านจากที่หนึ่งไปอีกที่ | = ช็อตแรกจบด้วย move ใด ช็อตต่อไปเริ่มด้วย move เดียวกัน แล้วใช้ transition: whip
-Morph; morph cut | เปลี่ยนรูป | กลายร่าง โตขึ้น | - ยังไม่มีการแปลงรูปจริง ที่ใกล้สุดคือ film เดียวกันสองช็อตกับ transition: fade
+Morph; morph cut | เปลี่ยนรูป | กลายร่าง โตขึ้น | @ morph: {into: {body: elder, outfit: pajamas}, by: sweep}
 Masking Transition; masking; mask transition | เปิดผ่านรูปทรง | น่ารัก มีธีม | @ transition: heart
 Object Wipe | ของผ่านหน้ากล้อง | ซ่อนรอยตัด | @ transition: object
 Flash Frame | เฟรมขาววาบ | ถ่ายรูป ความจำแวบ | @ transition: flash

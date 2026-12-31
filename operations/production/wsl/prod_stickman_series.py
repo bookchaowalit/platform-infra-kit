@@ -186,6 +186,21 @@ def dressed(v, who, series):
     return copy.deepcopy(own[v]) if isinstance(v, str) and v in own else v
 
 
+def changes(v, alone, series, role):
+    """morph: with roles in the place of names, and the outfits of that person by their names."""
+    out = []
+    for r in v if isinstance(v, list) else [v]:
+        r = dict(r) if isinstance(r, dict) else {"into": r}
+        if "who" in r:
+            r["who"] = role(r["who"])
+        if isinstance(into := r.get("into"), str):
+            one = r.get("who", "me")
+            one = alone if one == "me" or not isinstance(one, str) else one
+            r["into"] = role(into) if role(into) != into else dressed(into, one, series)
+        out.append(r)
+    return out
+
+
 def shot(s, where, series, roles, me="me", talking=False):
     """A shot, a half or a line of it with roles in the place of names."""
     if not isinstance(s, dict):
@@ -208,6 +223,8 @@ def shot(s, where, series, roles, me="me", talking=False):
     if "outfit" in s:
         one = s["who"] if isinstance(s.get("who"), str) else me
         s["outfit"] = dressed(s["outfit"], one, series)
+    if s.get("morph") is not None:
+        s["morph"] = changes(s["morph"], s["who"] if isinstance(s.get("who"), str) else me, series, role)  # fmt: skip
     for k in ("friend", "third"):
         if isinstance(s.get(k), dict):
             s[k] = shot(s[k], f"{where}.{k}", series, roles, k)
