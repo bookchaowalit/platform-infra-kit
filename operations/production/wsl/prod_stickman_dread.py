@@ -357,7 +357,7 @@ def ruin(place, rnd):
         cube((door, 3.44, 1.3), (1.3, 0.1, 2.6), wood[1], 0.02)
         cube((door, 3.4, 1.25), (1.05, 0.08, 2.4), black)
         if place.get("door") == "shut":
-            closed(door, place.get("under"), wood, brass)
+            closed(door, place.get("under"), wood, brass, place)
         else:
             o = cube((door - 0.38, 3.12, 1.24), (0.07, 0.72, 2.36), wood[0], 0.02)
             o.rotation_euler.z = -0.42
@@ -373,12 +373,14 @@ def ruin(place, rnd):
         web(x + 0.95, 3.18, 4.5, 0.6, 1, thread)
         web(door - 0.65, 3.36, 2.6, 0.5, -1, thread)
         lamp_on_a_wire(x0 + 0.4, 1.6, thread, black, dark)
+    if place.get("bed"):
+        bed(1.75, 1.75, place["bed"], wood, pale, rnd)
     for _ in range(40):  # plaster and splinters
         o = cube((rnd.uniform(-26, 26), rnd.uniform(2.3, 3.1), 0.04), (rnd.uniform(0.08, 0.3), rnd.uniform(0.05, 0.16), 0.05), rnd.choice((*wood, pale)), 0.01)  # fmt: skip
         o.rotation_euler.z = rnd.uniform(0, 3)
 
 
-def closed(x, under, wood, brass):
+def closed(x, under, wood, brass, place):
     """The door shut. under: light comes through below it; feet: somebody stands in that light."""
     low = 0.09 if under in ("light", "feet") else 0.02
     cube((x, 3.35, (2.44 + low) / 2), (1.04, 0.07, 2.44 - low), wood[0], 0.01)
@@ -388,7 +390,8 @@ def closed(x, under, wood, brass):
         for dx in (-0.36, 0.36):
             cube((x + dx, 3.305, z), (0.045, 0.03, h + 0.045), wood[1], 0.01)
     cube((x + 0.44, 3.305, 1.2), (0.075, 0.02, 0.24), brass, 0.01)
-    ball(0.045, brass, (x + 0.44, 3.25, 1.23))
+    ball(0.03, brass, (x + 0.44, 3.27, 1.23))
+    handle(x + 0.44, 1.23, brass, place)
     if low < 0.05:
         return
     lit = material("under_door", (1.0, 0.8, 0.5), 0.5, 2.2)
@@ -398,6 +401,103 @@ def closed(x, under, wood, brass):
         cube((x + (a + b) / 2, 3.352, low / 2), (b - a, 0.02, low), lit)
         points = [(x + a, 3.34, 0.022), (x + b, 3.34, 0.022), (x + b * 1.3, 2.55, 0.022), (x + a * 1.3, 2.55, 0.022)]  # fmt: skip
         sheet(f"under_door{k}", points, [(3, 2, 1, 0)], [spill], [0])
+
+
+def handle(x, z, brass, place):
+    """What one presses down to open; knob: turn: somebody does, twice, slowly."""
+    long = 0.2
+    o = cube((x, 3.235, z), (long, 0.03, 0.035), brass, 0.012)
+
+    def turned(a):
+        o.location = (x - long * 0.42 * math.cos(a), 3.235, z - long * 0.42 * math.sin(a))  # fmt: skip
+        o.rotation_euler.y = -a
+
+    turned(0.0)
+    if place.get("knob") != "turn":
+        return
+    seconds = place["frames"] / place["fps"]
+    for share, a in ((0.08, 0.0), (0.3, 0.75), (0.42, 0.75), (0.5, 0.0), (0.58, 0.0), (0.75, 0.95), (0.88, 0.95), (0.95, 0.0)):  # fmt: skip
+        turned(a)
+        for k in ("location", "rotation_euler"):
+            o.keyframe_insert(k, frame=1 + share * seconds * place["fps"])
+
+
+def bed(x, y, kind, wood, pale, rnd):
+    """A low bed under the window; kind paper: a sheet that was thrown away lies on the pillow."""
+    cube((x, y, 0.17), (2.15, 1.2, 0.24), wood[1], 0.02)
+    cube((x - 1.08, y, 0.42), (0.07, 1.22, 0.84), wood[0], 0.02)
+    cloth = material("bed_sheet", (0.3, 0.32, 0.36), 0.95)
+    cube((x, y, 0.36), (2.06, 1.12, 0.2), cloth, 0.06)
+    cube((x + 0.42, y - 0.02, 0.44), (1.2, 1.2, 0.09), material("blanket", (0.1, 0.07, 0.085), 0.95), 0.04)  # fmt: skip
+    cube((x - 0.68, y, 0.51), (0.5, 0.86, 0.16), pale, 0.075).rotation_euler.y = 0.06
+    if kind != "paper":
+        return
+    n, m = 7, 9
+    points = [(x - 0.69 + (i / n - 0.5) * 0.36 + rnd.uniform(-0.008, 0.008), y - 0.02 + (j / m - 0.5) * 0.48, 0.615 + rnd.uniform(0, 0.03)) for j in range(m + 1) for i in range(n + 1)]  # fmt: skip
+    faces = [(j * (n + 1) + i, j * (n + 1) + i + 1, (j + 1) * (n + 1) + i + 1, (j + 1) * (n + 1) + i) for j in range(m) for i in range(n)]  # fmt: skip
+    old, red = material("old_paper", (0.72, 0.68, 0.58), 0.9, 0.05), material("red_strip", (0.24, 0.012, 0.015), 0.9)  # fmt: skip
+    sheet("thrown_away", points, faces, [old, red], [int(j == m - 1) for j in range(m) for _ in range(n)])  # fmt: skip
+
+
+def shoe(x, y, turn, leather, sole, black):
+    """One shoe, its toe to the door."""
+    parts = [
+        cube((0, 0, 0.018), (0.12, 0.33, 0.036), sole, 0.016),
+        ball(1, leather, (0, 0.07, 0.055)),
+        ball(1, leather, (0, -0.085, 0.08)),
+        ball(1, black, (0, -0.085, 0.142)),
+    ]
+    for o, size in zip(parts[1:], ((0.06, 0.105, 0.058), (0.056, 0.082, 0.078), (0.036, 0.055, 0.02)), strict=True):  # fmt: skip
+        o.scale = size
+    for o in parts:
+        dx, dy = o.location.x, o.location.y
+        o.location.x = x + dx * math.cos(turn) - dy * math.sin(turn)
+        o.location.y = y + dx * math.sin(turn) + dy * math.cos(turn)
+        o.location.z += 0.045  # on the mat
+        o.rotation_euler.z = turn
+
+
+def doorstep(place, rnd):
+    """Outside, before the shut door of that house: a lamp that is nearly out, a mat, and pairs of shoes."""
+    dark = is_dark(place)
+    hall((0.05, 0.05, 0.055), (0.07, 0.06, 0.06), 16.0)
+    wood = [material(f"wood{k}", c, 0.88) for k, c in enumerate(((0.085, 0.05, 0.035), (0.13, 0.085, 0.06), (0.06, 0.038, 0.03)))]  # fmt: skip
+    plank = [material(f"siding{k}", c, 0.92) for k, c in enumerate(((0.12, 0.13, 0.135), (0.1, 0.11, 0.12), (0.14, 0.145, 0.145)))]  # fmt: skip
+    black = material("black", (0.005, 0.005, 0.008), 0.95)
+    thread, brass = material("web", (0.36, 0.39, 0.43), 0.9), material("brass", (0.35, 0.24, 0.09), 0.5)  # fmt: skip
+    for k in range(54):  # the wall, board over board
+        o = cube((rnd.uniform(-0.2, 0.2), 3.45, 0.16 + k * 0.29), (60, 0.05, 0.275), plank[rnd.randrange(3)], 0.01)  # fmt: skip
+        o.rotation_euler.x = 0.09
+    for j in range(9):  # the boards of the porch
+        cube((rnd.uniform(-0.3, 0.3), -2.0 + j * 0.62, 0.004), (60, 0.59, 0.03), wood[(2, 0, 2)[j % 3]], 0.008)  # fmt: skip
+    cube((0, 3.42, 1.3), (1.34, 0.12, 2.6), wood[1], 0.02)
+    cube((0, 3.385, 1.24), (1.08, 0.08, 2.44), black)
+    closed(0, "none", wood, brass, place)
+    for side in (-1, 1):  # what was a window
+        x = side * 2.35
+        cube((x, 3.38, 1.9), (1.25, 0.1, 1.65), wood[1], 0.02)
+        cube((x, 3.34, 1.9), (1.05, 0.08, 1.45), black)
+        boards(x, 3.28, 1.9, 1.05, 1.45, wood[0], rnd, 3)
+    between(rod(0.018, brass), V((0, 3.4, 3.12)), V((0, 3.05, 3.2)))
+    cone(0.17, 0.05, 0.15, (0, 3.05, 3.14), black)
+    ball(0.06, material("porch_bulb", (1.0, 0.62, 0.25), 0.4, 3.0 if dark else 0.2), (0, 3.05, 3.05))  # fmt: skip
+    if dark:  # its light on the mat
+        for k in range(7):  # softer and softer to its edge
+            pool, wide = seen_through(f"porch_pool{k}", (1.0, 0.68, 0.36), 0.035, 0.5), 1.25 - 0.14 * k  # fmt: skip
+            ring = [(wide * math.cos(a * math.tau / 32), 2.45 + 0.6 * wide * math.sin(a * math.tau / 32), 0.022 + 0.001 * k) for a in range(32)]  # fmt: skip
+            sheet(f"porch_pool{k}", ring, [tuple(range(32))], [pool], [0])
+    cube((0, 3.43, 0.1), (60, 0.09, 0.21), wood[0], 0.01)  # the lowest board
+    cube((0, 2.72, 0.032), (1.15, 0.56, 0.03), material("mat", (0.16, 0.1, 0.06), 0.98), 0.012)  # fmt: skip
+    web(-0.62, 3.34, 2.72, 0.5, 1, thread)
+    leather, sole = material("leather", (0.2, 0.085, 0.045), 0.45), material("sole", (0.42, 0.38, 0.32), 0.8)  # fmt: skip
+    n = place.get("shoes", 1)
+    for i in range(n):  # all of them are the same shoes
+        x, turn = 0.42 * (i - (n - 1) / 2), (0.0, -0.05, 0.08)[i]
+        for side in (-1, 1):
+            shoe(x + side * 0.075, 2.7 + 0.015 * side * i, turn - side * 0.05, leather, sole, black)  # fmt: skip
+    for _ in range(26):  # leaves that nobody sweeps away
+        o = cube((rnd.choice((-1, 1)) * rnd.uniform(0.8, 6), rnd.uniform(0.8, 3.0), 0.03), (0.1, 0.06, 0.008), rnd.choice((wood[1], plank[0])))  # fmt: skip
+        o.rotation_euler.z = rnd.uniform(0, 3)
 
 
 def hooks(x, z, n, wood):
@@ -485,4 +585,4 @@ def lamp_on_a_wire(x, y, wire, black, dark):
     ball(0.075, bulb, (x + 0.1, y, 3.88))
 
 
-PLACES = {f.__name__: f for f in (forest, ruin_yard, ruin)}
+PLACES = {f.__name__: f for f in (forest, ruin_yard, ruin, doorstep)}

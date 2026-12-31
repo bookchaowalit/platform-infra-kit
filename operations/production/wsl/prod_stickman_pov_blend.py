@@ -152,7 +152,8 @@ class View:
     def put(self, t, face):
         """face: where the head is of who stands in front. Returns (the camera, what it looks at)."""
         turn, up, far, bob = pov.eyes(self.data, t, self.seconds, self.people)
-        at = V((face[0], face[1] - far, self.high + bob))
+        near = pov.nearer(self.data, t)
+        at = V((face[0], face[1] - far + near, self.high + bob))
         up += math.atan2(face[2] - pov.UNDER - self.high, far)
         yaw = math.pi / 2 + turn
         ahead = V((math.cos(yaw) * math.cos(up), math.sin(yaw) * math.cos(up), math.sin(up)))  # fmt: skip

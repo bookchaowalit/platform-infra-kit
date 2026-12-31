@@ -1314,6 +1314,14 @@ class RideTest(unittest.TestCase):
         for kind in set(sm.PLACES) - old:
             self.assertIn(f"def {kind}(place, rnd):", stage)
 
+    def test_words_high_in_the_picture(self):
+        spec = self.shot('say: [{text: "low", to: 1}, {text: "high", at: 1, where: top}]')  # fmt: skip
+        low, high = sm.captions(spec, lambda x, *_: [x]).split("Dialogue: ")[1:3]
+        self.assertNotIn("an8", low)
+        self.assertIn("an8", high)
+        with self.assertRaises(SystemExit):
+            self.shot('say: [{text: "x", where: left}]')
+
     def test_the_door_of_the_ruin(self):
         def place(more):
             return self.shot(f"place: {{kind: {more}}}")["shots"]["s01"]["place"]
@@ -1323,12 +1331,17 @@ class RideTest(unittest.TestCase):
         self.assertEqual((shut["door"], shut["under"], shut["keys"]), ("shut", "none", 2))  # fmt: skip
         self.assertEqual(place("ruin, under: feet")["door"], "shut")
         self.assertNotIn("door", place("room"))
-        for wrong in ("ruin, door: open", "ruin, under: hands", "ruin, door: ajar, under: feet", "ruin, keys: 4", "ruin, keys: 1.5", "room, door: shut", "street, keys: 1"):  # fmt: skip
+        self.assertEqual(place("ruin, knob: turn")["door"], "shut")
+        self.assertEqual(place("ruin, bed: paper")["bed"], "paper")
+        self.assertNotIn("bed", usual)
+        self.assertEqual([place(f"doorstep{x}")["shoes"] for x in ("", ", shoes: 2")], [1, 2])  # fmt: skip
+        for wrong in ("ruin, door: open", "ruin, under: hands", "ruin, door: ajar, under: feet", "ruin, keys: 4", "ruin, keys: 1.5", "room, door: shut", "street, keys: 1",
+                      "ruin, shoes: 1", "doorstep, keys: 1", "doorstep, shoes: 4", "ruin, knob: off", "ruin, door: ajar, knob: turn", "ruin, bed: big"):  # fmt: skip
             with self.subTest(wrong), self.assertRaises(SystemExit):
                 place(wrong)
 
     def test_the_places_to_be_afraid_in(self):
-        for kind, open_ in (("forest", True), ("ruin_yard", True), ("ruin", False)):
+        for kind, open_ in (("forest", True), ("ruin_yard", True), ("ruin", False), ("doorstep", False)):  # fmt: skip
             with self.subTest(kind):
                 place = self.shot(f"place: {{kind: {kind}}}")["shots"]["s01"]["place"]
                 self.assertEqual((place["kind"], place["time"]), (kind, "night"))

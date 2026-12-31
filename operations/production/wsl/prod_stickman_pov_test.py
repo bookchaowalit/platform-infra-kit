@@ -54,6 +54,13 @@ def test_reading():
 
 def test_refused():
     refused({"pov": {"hands": "clap"}}, "wai", "clap")
+    seen = story({"camera": "pov", "pov": {"near": 2, "come": 1}})["shots"]["s01"][
+        "pov"
+    ]
+    assert [round(pov.nearer(seen, x), 2) for x in (0, 0.5, 1, 1.5)] == [0, 1, 2, 2]
+    assert "near" not in story({"pov": {}})["shots"]["s01"]["pov"]
+    refused({"friend": "wave", "camera": "pov", "pov": {"near": 1}}, "near")
+    refused({"pov": {"near": 4}}, "near")
     refused({"pov": {"hands": "hold"}}, "what is in the hand")
     refused({"pov": {"hands": {"hold": "paper"}}}, "what is written")
     refused({"pov": {"hands": {"hold": "cup", "words": "x"}}}, "only on")
