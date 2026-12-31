@@ -273,6 +273,49 @@ class Prompts(unittest.TestCase):
             ps.ROOT = old
 
 
+class StillTrue(unittest.TestCase):
+    """A helper that no longer counts leaves the score without a new look at the rest."""
+
+    def setUp(self):
+        self.prints = [
+            ["/j/a.mp4", 9, 1],
+            ["/j/a_depth.png", 5, 1],
+            ["/j/s/a.mp4", 7, 1],
+        ]
+        self.prev = {
+            "version": ps.VERSION,
+            "ai": True,
+            "score": 63,
+            "files": [
+                {"file": "a.mp4", "score": 90, "parts": {}, "notes": []},
+                {"file": "a_depth.png", "score": 20, "parts": {}, "notes": []},
+                {"file": "s/a.mp4", "score": 80, "parts": {}, "notes": []},
+            ],
+            "fingerprint": self.prints,
+        }
+
+    def still(self, prints, **change):
+        return ps.still_true({**self.prev, **change}, prints, True, False, False)
+
+    def test_same_files_same_result(self):
+        self.assertEqual(self.still(self.prints)["score"], 63)
+
+    def test_a_helper_leaves_the_score(self):
+        r = self.still([self.prints[0], self.prints[2]])
+        self.assertEqual(r["score"], 85)
+        self.assertEqual([f["file"] for f in r["files"]], ["a.mp4", "s/a.mp4"])
+        self.assertTrue(r["ai"])
+
+    def test_a_new_or_changed_file_is_scored_again(self):
+        self.assertIsNone(self.still([["/j/a.mp4", 10, 2]]))
+        self.assertIsNone(self.still([*self.prints, ["/j/b.mp4", 1, 1]]))
+        self.assertIsNone(self.still([]))
+
+    def test_no_ai_look_or_an_older_way_of_scoring_is_not_kept(self):
+        self.assertIsNone(self.still(self.prints, ai=False))
+        self.assertIsNone(self.still(self.prints, version=ps.VERSION - 1))
+
+
 class ReportAndRate(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
