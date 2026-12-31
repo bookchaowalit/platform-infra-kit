@@ -1260,9 +1260,9 @@ shots:
 - The moves make their own sounds (steps, a fall, keys, ...); `sounds: off` leaves them out. More on a shot:
   `sound: [{at: 1.2, play: cash, level: -3}]` with step thud whoosh pop ding keys sip bite boing cash sad tada, or
   a pushed file. They are computed in `wsl/prod_stickman_sounds.py`, so there is no licence to clear.
-  To be afraid of: `creak` (an old door; the place `ruin` has it by itself, softly), `whisper` (a voice without words) and
+  To be afraid of: `creak` (an old door; the place `ruin` has it by itself, softly, in shots over 2.3 s), `whisper` (a voice without words) and
   `heart` (one beat). `every` and `until` play a sound again and again: `{play: heart, every: [1.0, 0.45], until: 6}` is a
-  heart that beats faster and faster.
+  heart that beats faster and faster. What has begun is heard to its end, also into the next shot.
   Cameras: side front close wide. A shot can have its own `place`, and `at` (metres) picks another spot of it.
 - `PREVIEW=1` first: three small pictures a shot in `preview.jpg`. The full render takes about 7 s a frame.
 - Each shot is a part, as in `prod ai scene`: new words, voice or music do not render any picture again.
