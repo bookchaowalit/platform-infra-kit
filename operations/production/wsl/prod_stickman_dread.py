@@ -373,11 +373,11 @@ def ruin(place, rnd):
         web(x + 0.95, 3.18, 4.5, 0.6, 1, thread)
         web(door - 0.65, 3.36, 2.6, 0.5, -1, thread)
         lamp_on_a_wire(x0 + 0.4, 1.6, thread, black, dark)
-    if place.get("bed"):
-        bed(1.75, 1.75, place["bed"], wood, pale, rnd)
     for _ in range(40):  # plaster and splinters
         o = cube((rnd.uniform(-26, 26), rnd.uniform(2.3, 3.1), 0.04), (rnd.uniform(0.08, 0.3), rnd.uniform(0.05, 0.16), 0.05), rnd.choice((*wood, pale)), 0.01)  # fmt: skip
         o.rotation_euler.z = rnd.uniform(0, 3)
+    if place.get("bed"):
+        bed(1.75, 1.75, place["bed"], wood, pale, rnd)
 
 
 def closed(x, under, wood, brass, place):
@@ -484,7 +484,7 @@ def doorstep(place, rnd):
     if dark:  # its light on the mat
         for k in range(7):  # softer and softer to its edge
             pool, wide = seen_through(f"porch_pool{k}", (1.0, 0.68, 0.36), 0.035, 0.5), 1.25 - 0.14 * k  # fmt: skip
-            ring = [(wide * math.cos(a * math.tau / 32), 2.45 + 0.6 * wide * math.sin(a * math.tau / 32), 0.022 + 0.001 * k) for a in range(32)]  # fmt: skip
+            ring = [(wide * math.cos(a * math.tau / 32), 2.45 + 0.6 * wide * math.sin(a * math.tau / 32), 0.049 + 0.001 * k) for a in range(32)]  # fmt: skip
             sheet(f"porch_pool{k}", ring, [tuple(range(32))], [pool], [0])
     cube((0, 3.43, 0.1), (60, 0.09, 0.21), wood[0], 0.01)  # the lowest board
     cube((0, 2.72, 0.032), (1.15, 0.56, 0.03), material("mat", (0.16, 0.1, 0.06), 0.98), 0.012)  # fmt: skip
