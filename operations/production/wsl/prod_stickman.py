@@ -81,7 +81,7 @@ hold     phone money cup burger bag box sign (sign: "..." on the shot has its wo
 fx       exclaim question sweat tears zzz over the head or on it (cry brings tears, sleep zzz; none)
 zoom     the second at which the camera jumps in on the face, for the joke
 sound    more effects on the shot: [{at: 1.2, play: cash}]. play: step thud whoosh pop ding keys sip bite
-         boing cash sad tada clap rain wind thunder bark meow cluck moo trumpet horn bell creak whisper heart, or a pushed file; level: dB;
+         boing cash sad tada clap rain wind thunder bark meow cluck moo trumpet horn bell creak whisper heart laugh knock breath, or a pushed file; level: dB;
          every: 0.8 (or [1, 0.5], faster and faster) and until: say it again and again. The moves have their own sounds: sounds: off
          on the story leaves those out
 pov      on a shot, with camera: pov: the picture is what me sees. Nobody sees me, only my hands; friend: (and

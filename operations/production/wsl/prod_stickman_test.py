@@ -1530,7 +1530,7 @@ class MoreTest(unittest.TestCase):
         self.assertNotIn("creak", {c[1] for c in effects.around("ruin_yard", 9)})
 
     def test_every_new_sound_is_made(self):
-        for name in ("clap", "rain", "wind", "thunder", "bark", "meow", "cluck", "moo", "trumpet", "creak", "whisper", "heart"):  # fmt: skip
+        for name in ("clap", "rain", "wind", "thunder", "bark", "meow", "cluck", "moo", "trumpet", "creak", "whisper", "heart", "laugh", "knock", "breath"):  # fmt: skip
             x = effects.made(name, 1)
             self.assertAlmostEqual(float(abs(x).max()), 0.5, 2, name)
 
