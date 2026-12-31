@@ -1734,7 +1734,8 @@ def read_story(text, src):
         "shots": {n: read_shot(s, f"shots.{n}", src, place) for n, s in shots.items()},
     }
 
-    if out["face"] == "dots" and any((s.get("film") or {}).get("light") == "eyes" for s in out["shots"].values()):  # fmt: skip
+    halves = [h for x in out["shots"].values() for h in x.get("split") or [x]]
+    if out["face"] == "dots" and any((h.get("film") or {}).get("light") == "eyes" for h in halves):  # fmt: skip
         fail("film: light: eyes: a face of dots has no white in its eyes: face: simple or cartoon")  # fmt: skip
 
     def can_be_drawn(look, where):

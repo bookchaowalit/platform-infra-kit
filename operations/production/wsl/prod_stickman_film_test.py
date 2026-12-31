@@ -93,6 +93,7 @@ def test_the_lights_to_be_afraid_of():
     assert film.LIGHTS["chin"]["set"] < film.LIGHTS["under"]["set"]
     assert [k for k, row in film.LIGHTS.items() if row.get("eyes")] == ["eyes"]
     refused({"film": {"light": "eyes"}}, "no white", style="line")
+    refused({"s01": {"seconds": 3, "split": [{"do": "wave", "film": {"light": "eyes"}}, {"do": "wave"}]}}, "no white", style="line")  # fmt: skip
     refused({"film": {"light": "eyes"}}, "no white", face="dots", style="round")
     story({"film": {"light": "chin"}}, face="dots", style="round")
 
