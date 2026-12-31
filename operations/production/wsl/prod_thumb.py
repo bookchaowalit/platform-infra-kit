@@ -295,8 +295,8 @@ def crop_face(img, w, h, face, want):
     while z < 2.2 and not 0 <= fx * z - want * w <= img.width * k * z - w:
         z += 0.05
     k *= z
-    x = min(max(fx * z - want * w, 0), img.width * k - w)
-    y = min(max(fy * z + h * 0.08 - h / 2, 0), img.height * k - h)
+    x = max(0, min(fx * z - want * w, img.width * k - w))  # 0 last: rounding
+    y = max(0, min(fy * z + h * 0.08 - h / 2, img.height * k - h))
     box = (x / k, y / k, (x + w) / k, (y + h) / k)
     return img.resize((w, h), Image.LANCZOS, box=box)
 
