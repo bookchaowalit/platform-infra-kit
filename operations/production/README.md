@@ -1455,6 +1455,13 @@ shots:
   with slow motion or another `time:`. An `effect:` stands to their right: take a wide size, or bring it closer with `x:`. The names are in `wsl/prod_stickman_film_names.py`, the camera in
   `wsl/prod_stickman_film.py`, light and lens in `wsl/prod_stickman_film_blend.py`, what is done to the finished pictures in
   `wsl/prod_stickman_optics.py`; tests: `prod_stickman_film_test.py`.
+- `morph:` on a shot turns somebody into another look while the camera runs: `morph: suit`, or
+  `{who: friend, into: {body: elder, outfit: pajamas}, at: 1, seconds: 0.9, by: sweep}`. `into:` is an outfit, clothes and a body
+  as under `character:` (what is not named stays), or `me`, `friend`, `third` to become that person. `by: melt` goes over softly,
+  `sweep` with a line of light from the feet up. A list makes up to five changes after each other: a child, a teenager, a grown-up,
+  an old one. The scene is made once with each look, only for the pictures that need it, and the body has the same size in both
+  (`wsl/prod_stickman_morph.py`). Not with `ride:`. The shot after it has the usual look again; `continuity.txt` says so.
+- `place: {kind: curve}` is a road that winds up a hill behind the character; `film: "S-curve Composition"` shows it as an S.
 - `look: 3d|2.5d|2d`, on the story for all shots or on one shot, is how it is drawn. Moves, places, props, voices and
   sounds are the same in all three, so a finished story needs that one line changed:
   - `3d` (usual): soft light and shadows, a camera with depth.
@@ -1475,7 +1482,7 @@ shots:
 - Animals: `pet: dog`, or a list like `[{kind: cat, do: sleep, at: 0.9}]`; `kind`: `dog`, `cat`, `rabbit`, `chicken`, `buffalo`,
   `elephant`; `do`: `stand`, `sit`, `sleep`, `walk`, `run`, `jump`, `call` (with its voice). They go along with who walks.
 - Weather: `place: {kind: street, weather: rain}`; `rain`, `storm` (lightning and thunder), `snow` or `wind`, in the places
-  `street`, `market`, `beach`, `park`, `road` and `temple`. It has its own sound, and it stays dry under an umbrella.
+  `street`, `market`, `beach`, `park`, `road`, `temple` and `curve`. It has its own sound, and it stays dry under an umbrella.
 - Voices that a person records: write the story first and name files that do not exist yet. `PREVIEW=1` shows the pictures and
   writes `record.txt`: which file, what to say, in what mood, in how long. Push the recordings (a phone is enough) and put
   `recorded: true` in the story: silence at the ends, hum and hiss go, all voices are equally loud (`voices/` has the clean ones).

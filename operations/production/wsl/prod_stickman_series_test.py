@@ -86,6 +86,21 @@ class SeriesTest(Base):
         self.assertEqual(kind(d["split"][1]["looks"]["character"]), "polo")
         self.assertEqual(spec["pitch"]["friend"], 3)
 
+    def test_somebody_changes_by_the_names_of_the_series(self):
+        spec, _data, _series = self.story(
+            "series: test\ncast: [bob, ann]\nshots:\n"
+            "  a: {seconds: 2, do: stand, friend: wave, morph: [{who: ann, into: gym}, {who: bob, into: ann}]}\n"
+            "  b: {seconds: 2, who: ann, morph: gym}\n"
+        )
+        a, b = spec["shots"].values()
+        self.assertEqual(a["turns"][0]["friend"]["clothes"]["top"]["kind"], "tshirt")
+        self.assertNotEqual(a["turns"][0]["friend"], spec["friend"])
+        self.assertEqual(a["turns"][1]["character"], spec["friend"])
+        self.assertEqual(b["turns"][0]["character"], a["turns"][0]["friend"])
+        # the next shot has the usual clothes again: that is said
+        rows = checking.people(spec, lambda who: who)
+        self.assertTrue([r for r in rows if r[1] == "b" and "friend" in r[2]], rows)
+
     def test_who_is_alone_has_its_own_voice_and_no_company(self):
         spec, _d, _s = self.story("series: test\ncast: [bob, ann]\nshots: {a: {seconds: 1, who: ann}}\n")  # fmt: skip
         shot = {**spec["shots"]["a"], "voice": "x.wav"}

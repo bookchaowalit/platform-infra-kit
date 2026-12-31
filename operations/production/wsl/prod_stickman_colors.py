@@ -38,7 +38,7 @@ KIND = {
     "street": "ถนน", "room": "ห้อง", "office": "ออฟฟิศ", "cafe": "คาเฟ่", "studio": "ฉากสีพื้น",
     "city": "เมืองมุมสูง", "map": "แผนที่", "classroom": "ห้องเรียน", "hospital": "โรงพยาบาล",
     "market": "ตลาด", "shop": "ร้านค้า", "train": "รถไฟฟ้า", "beach": "ทะเล", "park": "สวน",
-    "road": "ถนนใหญ่", "temple": "วัด", "kitchen": "ครัว", "gym": "ยิม", "bank": "ธนาคาร",
+    "road": "ถนนใหญ่", "temple": "วัด", "curve": "ทางโค้ง", "kitchen": "ครัว", "gym": "ยิม", "bank": "ธนาคาร",
     "airport": "สนามบิน",
 }  # fmt: skip
 TIME = {"day": "กลางวัน", "dusk": "เย็น", "night": "กลางคืน"}

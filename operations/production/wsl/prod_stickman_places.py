@@ -1,10 +1,11 @@
 """More places of prod ai stickman: a classroom, a hospital, a market, a shop, a skytrain, a beach, a park, a
-country road and a temple (a part of prod_stickman_blend.py, which runs inside Blender). Nothing in
+country road, a temple and a road that winds up a hill (a part of prod_stickman_blend.py, which runs inside Blender). Nothing in
 them carries words or the mark of a real brand."""
 
 import itertools
 import math
 
+import bpy
 from mathutils import Vector as V
 from prod_stickman_stage import (
     TIMES, ball, between, cone, cube, evenly, linear, material, plant, put, rod, shape,
@@ -286,10 +287,14 @@ def hills(y, col, rnd, high=9):
 
 
 def tree(x, y, size, bark, leaf, rnd):
-    between(rod(0.11 * size, bark), V((x, y, 0)), V((x, y, 1.6 * size)))
+    trunk = rod(0.11 * size, bark)
+    between(trunk, V((x, y, 0)), V((x, y, 1.6 * size)))
+    out = [trunk]
     for _ in range(9):
         at = (x + rnd.uniform(-0.7, 0.7) * size, y + rnd.uniform(-0.5, 0.5) * size, (2.2 + rnd.uniform(-0.4, 0.8)) * size)  # fmt: skip
-        ball(1, rnd.choice(leaf), at).scale = (0.62 * size,) * 3
+        out.append(ball(1, rnd.choice(leaf), at))
+        out[-1].scale = (0.62 * size,) * 3
+    return out
 
 
 def palm(x, y, tall, bark, leaf, rnd):
@@ -433,6 +438,113 @@ def road(place, rnd):
     clouds(place, rnd, 170)
 
 
+def winding(y):
+    """Where the middle of the winding road is, and how high the hill, so far behind the front road. Its bends
+    grow with the distance: from the front they look alike."""
+    k = math.log((max(y, 3.0) + 8) / 11) / math.log(98 / 11)
+    return 0.2 * (max(y, 3.0) + 8) * math.sin(k * 2.5 * math.pi), slope(y)
+
+
+def slope(y):
+    up = max(0.0, y - 5.5)
+    return 0.3 * up * up / (up + 7)
+
+
+def sheet(name, points, faces, mats, which):
+    """One mesh of many flat pieces; which: the material of each."""
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(points, [], faces)
+    for m in mats:
+        me.materials.append(m)
+    me.polygons.foreach_set("material_index", which)
+    me.update()
+    return put(me, name=name)
+
+
+def curve(place, rnd):
+    """A road that winds up a hill behind them in the shape of an S; in front it goes along the street."""
+    dark = is_dark(place)
+    tar = material("road", (0.06, 0.062, 0.07) if dark else (0.17, 0.17, 0.185), 0.6)
+    meadow = [material(f"meadow{k}", c, 0.95) for k, c in enumerate(((0.16, 0.38, 0.06), (0.21, 0.44, 0.08), (0.28, 0.48, 0.09)))]  # fmt: skip
+    cube((0, -30, -0.09), (500, 71, 0.1), meadow[0])
+    cube((0, 0.6, -0.05), (500, 5.0, 0.1), tar)
+    white, yellow = material("line", (0.88, 0.88, 0.84), 0.7), material("yellow", (0.9, 0.55, 0.04), 0.7)  # fmt: skip
+    for y in (-1.75, 2.95):
+        cube((0, y, 0.002), (500, 0.1, 0.006), white)
+    for k in range(-90, 91):
+        cube((k * 2.4, 1.0, 0.002), (1.3, 0.1, 0.006), yellow)
+    # the hill, in fields of three greens
+    xs, ys = [-130 + 5 * i for i in range(53)], [5.5 + 1.5 * j for j in range(66)]
+    rows = [(x, y, slope(y) - 0.04) for y in ys for x in xs]
+    n = len(xs)
+    faces = [(j * n + i, j * n + i + 1, (j + 1) * n + i + 1, (j + 1) * n + i) for j in range(len(ys) - 1) for i in range(n - 1)]  # fmt: skip
+    which = [(j // 6 + (i + j // 6 * 2) // 5) % 3 for j in range(len(ys) - 1) for i in range(n - 1)]  # fmt: skip
+    sheet("hill", rows, faces, meadow, which)
+    at = [3.0 + 0.6 * k for k in range(150)]
+
+    def band(name, side, wide, up, m, spots):
+        """A strip along the road: so far beside its middle, so wide."""
+        points = []
+        for y in spots:
+            x, ahead = winding(y)[0], winding(y + 0.1)[0]
+            z = slope(y + 1.6) + up * (
+                1 + y / 5
+            )  # flat from side to side, over the grass
+            d = V((ahead - x, 0.1, 0)).normalized()
+            for s in (side - wide / 2, side + wide / 2):
+                px, py = x + d.y * s, y - d.x * s
+                points.append((px, py, z))
+        quads = [(2 * k, 2 * k + 1, 2 * k + 3, 2 * k + 2) for k in range(len(spots) - 1)]  # fmt: skip
+        return sheet(name, points, quads, [m], [0] * len(quads))
+
+    for name, spots in (("bend", at[:5]), ("bends", at[4:])):  # the near end lies flat
+        band(f"{name}_edge", 0, 4.5, 0.006, material(f"{name}_verge", (0.62, 0.5, 0.3), 0.95), spots)  # fmt: skip
+        band(name, 0, 3.7, 0.02, tar, spots)
+        for side in (-1.62, 1.62):
+            band(f"{name}_line", side, 0.14, 0.03, white, spots)
+    for k in range(3, 149, 5):
+        band("dash", 0, 0.15, 0.03, yellow, at[k : k + 3])
+    post, red = material("post", (0.9, 0.9, 0.88), 0.6), material("post_red", (0.75, 0.08, 0.05), 0.6)  # fmt: skip
+    bark, leaves = material("bark", (0.2, 0.12, 0.06), 0.9), green()
+    for k in range(8, 146, 4):  # posts where it bends
+        y = at[k]
+        x, z = winding(y)
+        for side in (-2.5, 2.5):
+            cube((x + side, y, slope(y) + 0.3), (0.13, 0.13, 0.75), post, 0.02)
+            cube((x + side, y, slope(y) + 0.56), (0.14, 0.14, 0.12), red)
+    for _ in range(150):
+        y = rnd.uniform(9, 94)
+        x = rnd.uniform(-1, 1) * (12 + y)
+        # not on the road, nor in front of a bend further up
+        behind = [y + 1.5 * k for k in range(-2, 13)]
+        if min(abs(x * (b + 6) / (y + 6) - winding(b)[0]) for b in behind) < 4.4 + y / 30:  # fmt: skip
+            continue
+        size = rnd.uniform(1.0, 1.7) * (1 + y / 90)
+        trunk = tree(x, y, size, bark, leaves, rnd)
+        for o in trunk:
+            o.location.z += slope(y) - 0.1
+    flowers = colours("flower", BRIGHT)
+    for _ in range(170):
+        y = rnd.uniform(3.7, 12)
+        x = rnd.uniform(-26, 26)
+        if abs(x - winding(y)[0]) > 2.9:
+            z = slope(y)
+            ball(0.12, leaves[1], (x, y, z + 0.02))
+            ball(0.07, rnd.choice(flowers), (x, y, z + 0.17))
+    wall, roof = material("house", (0.86, 0.8, 0.68), 0.85), material("roof", (0.62, 0.2, 0.1), 0.8)  # fmt: skip
+    glow = material("window", (1.0, 0.72, 0.32), 0.5, 2.4) if dark else material("window", (0.12, 0.2, 0.28), 0.3)  # fmt: skip
+    for x, y in ((-15, 27), (17, 40), (-27, 58), (31, 70)):
+        z = slope(y)
+        cube((x, y, z + 1.3), (4.2, 3.2, 3.2), wall, 0.03)
+        for side in (1, -1):
+            cube((x, y + side * 0.95, z + 3.5), (5.0, 2.6, 0.16), roof, 0.03).rotation_euler.x = -side * 0.7  # fmt: skip
+        for dx in (-1.1, 1.1):
+            cube((x + dx, y - 1.62, z + 1.7), (0.8, 0.06, 0.9), glow)
+    hills(140, (0.03, 0.06, 0.11) if dark else (0.22, 0.38, 0.4), rnd, 44)
+    hills(118, (0.03, 0.07, 0.08) if dark else (0.15, 0.34, 0.22), rnd, 32)
+    clouds(place, rnd, 190)
+
+
 def temple(place, rnd):
     """A Thai temple court: a hall with a roof in steps and golden chedis."""
     dark = is_dark(place)
@@ -495,6 +607,6 @@ def temple(place, rnd):
     clouds(place, rnd, 110)
 
 
-PLACES = {f.__name__: f for f in (classroom, hospital, market, shop, train, beach, park, road, temple)}  # fmt: skip
+PLACES = {f.__name__: f for f in (classroom, hospital, market, shop, train, beach, park, road, temple, curve)}  # fmt: skip
 SKY = (0.3, 0.58, 1.0)  # of the outdoor places by day
-OUTDOORS = {"market": 1.8, "beach": 2.6, "park": 2.2, "road": 2.4, "temple": 2.4}  # how strong the sun is  # fmt: skip
+OUTDOORS = {"market": 1.8, "beach": 2.6, "park": 2.2, "road": 2.4, "temple": 2.4, "curve": 2.4}  # how strong the sun is  # fmt: skip

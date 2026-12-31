@@ -101,6 +101,11 @@ film     on a shot, in place of camera: and zoom: any camera angle or technique 
          A list is more than one camera in a shot: [{use: "Wide Shot"}, {use: "Close-up", at: 2, blend: 1}] (blend:
          it glides there; without it a cut). time: plays the shot slower, faster, backwards ...; nobody can talk in it.
          All names with pictures, in Thai: FILM=1 (library.html); FILM=move makes one group of them
+morph    on a shot: somebody turns into another look while the camera runs. morph: suit, or {who: me, into:
+         {body: elder, outfit: pajamas}, at: 1, seconds: 0.9, by: melt}. into: an outfit, the clothes and body as under
+         character: (what is not named stays), or me, friend, third: it becomes that person. by: melt, or sweep (a line
+         of light goes up the body). A list: up to 5 changes, child, teen, adult, elder. The body grows or shrinks
+         with it. The next shot has the usual look again: give it outfit: or change character:. Not with ride:
 cut      on a shot with voice: j (its voice begins lap: seconds over the shot before, 0.5) or l (it goes on over
          the next one)
 crowd    on a shot: many others, crowd: 40 or {count: 40, as: street, ...}. as: street (they walk past, both
@@ -138,7 +143,7 @@ lips     words (what is said, heard by Whisper), loud (only how loud it is: quic
          words/<voice>.srt: correct it and push it when the mouth is wrong
 at       metres along the place (0): another spot of the same street or room
 place    on a shot: another place for that shot alone. Also: classroom hospital market shop train beach park
-         road temple kitchen gym bank airport. Outdoors: weather: rain storm (with lightning) snow wind
+         road temple curve (a road that winds up a hill) kitchen gym bank airport. Outdoors: weather: rain storm (with lightning) snow wind
 intro    a picture before the first shot: intro: "words", or {title, sub, name, logo: logo.png, color,
          seconds: 1.8, voice}; outro: the same at the end, with button: "กดติดตาม". channel: {name, logo,
          color} on the story is used by both; intro: true shows only the channel
@@ -221,6 +226,7 @@ import math
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -243,6 +249,7 @@ import prod_stickman_library as poses
 import prod_stickman_looks as wardrobe
 import prod_stickman_map as atlas
 import prod_stickman_master as masters
+import prod_stickman_morph as morph
 import prod_stickman_moves as moves
 import prod_stickman_pet as pets
 import prod_stickman_pov as pov
@@ -261,10 +268,18 @@ NAMES = ("stickman.yaml", "stickman.yml", "stickman.txt")
 SOUNDS = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg"}
 LIPS, LANGUAGES = ("words", "loud", "off"), ("th", "en", "ja")
 PLACES = ("street", "room", "office", "cafe", "studio", "city", "map",
-          "classroom", "hospital", "market", "shop", "train", "beach", "park", "road", "temple",
+          "classroom", "hospital", "market", "shop", "train", "beach", "park", "road", "temple", "curve",
           "kitchen", "gym", "bank", "airport")  # fmt: skip
 WEATHER = ("none", "rain", "storm", "snow", "wind")
-OPEN = ("street", "market", "beach", "park", "road", "temple")  # where there is weather
+OPEN = (
+    "street",
+    "market",
+    "beach",
+    "park",
+    "road",
+    "temple",
+    "curve",
+)  # where there is weather
 TIMES = ("night", "dusk", "day")
 SIGN = (1080, 660)  # the picture on a sign
 CAMERAS = (
@@ -304,6 +319,7 @@ REACH = {
     "park": 38,
     "road": 130,
     "temple": 36,
+    "curve": 36,
     "kitchen": 18,
     "gym": 18,
     "bank": 18,
@@ -334,7 +350,7 @@ KEYS = {
     "line": {"who", "text", "voice", "at", "seconds", "do", "mood", "hold", "fx", "color", "camera", "gaze", "hand"},
     "music": {"make", "bpm", "seed", "file", "level"},
     "shot": {"seconds", "do", "mood", "hold", "camera", "say", "voice", "lips", "at", "place", "fx", "sign", "zoom", "sound", "friend", "talk", "outfit", "crowd", "city", "map", "chart", "number", "ride", "traffic",
-             "third", "touch", "pet", "transition", "look", "gaze", "split", "headline", "tags", "who", "hand", "effect", "blur", "drawn", "pov", "film", "cut", "lap"},
+             "third", "touch", "pet", "morph", "transition", "look", "gaze", "split", "headline", "tags", "who", "hand", "effect", "blur", "drawn", "pov", "film", "cut", "lap"},
     "drawn": {"files", "hold", "at", "loop", "over"},
     "effect": {"kind", "at", "seconds", "x", "up", "back", "size", "color", "thing"},
     "map": {"stand", "areas", "rest", "show"},
@@ -348,6 +364,7 @@ KEYS = {
     "number": {"from", "to", "at", "seconds", "before", "after", "decimals", "color", "title", "card"},
     "ride": {"kind", "color", "speed", "start", "stop", "driver", "helmet"},
     "vehicle": {"kind", "at", "speed", "color"},
+    "morph": {"who", "into", "at", "seconds", "by"},
     "act": {"at", "move", "mood", "hold", "fx", "gaze", "hand"},
     "sound": {"at", "play", "level"},
     "say": {"at", "to", "text", "color"},
@@ -1249,6 +1266,8 @@ def read_shot(v, where, src, place):
     where_at = read_place({**place, **own}, f"{where}.place")
     present = {"me", *(k for k in ("friend", "third") if k in v), *(["friend"] if lines else []), *(x["who"] for x in lines or [])}  # fmt: skip
     filmed = film.read(v.get("film"), f"{where}.film", seconds, present, lines, fail)
+    if filmed and where_at["kind"] != "curve" and any(x.get("frame") == "s_curve" for x in filmed["views"]):  # fmt: skip
+        fail(f"{where}.film: the S-curve is a road that winds: place: {{kind: curve}}")
     whole, seconds = seconds, max(seconds, film.lasts(filmed, seconds))
     if filmed and film.warped(
         filmed, 1.0, 30, 30
@@ -1398,6 +1417,10 @@ def read_shot(v, where, src, place):
     at = ps.number(v.get("at", 0), f"{where}.at", -12, 12)
     if at and where_at["kind"] == "map":
         fail(f"{where}.at: on a map the character stands where map: {{stand: ..}} says")
+    there = [k for k, x in (("me", not mine), ("friend", friend), ("third", third)) if x]  # fmt: skip
+    turns = morph.read(v.get("morph"), f"{where}.morph", acting, there, ps.number, lambda r, w: ps.table(r, w, KEYS["morph"]), fail)  # fmt: skip
+    if turns and ride:
+        fail(f"{where}.morph: not in a shot with ride")
     way = rides.moved(ride, acting) if ride else moves.travelled(acts, acting)
     far, reach = abs(at) + way / 2, REACH[where_at["kind"]]
     if far > reach:
@@ -1412,6 +1435,7 @@ def read_shot(v, where, src, place):
         "third": third,
         "touch": touch,
         "pets": animals,
+        "morph": turns,
         "effects": hot,
         "drawn": read_by_hand(v.get("drawn"), f"{where}.drawn", src, seconds),
         "transition": read_change(v.get("transition"), f"{where}.transition"),
@@ -1530,6 +1554,36 @@ def change_clothes(given, name, where, *usual):
         else ps.table(name, f"{where}.outfit", CLOTHES)
     )
     return read_look({**keep, **own}, f"{where}.outfit", *usual)
+
+
+def looks_after(s, data, out, usual, alone, written, where):
+    """[{character, friend, third: look}] after each change of morph:, only of those who changed."""
+    raw, rows, now = {}, [], {}
+    for i, x in enumerate(s["morph"]):
+        w = f"{where} {i + 1}" if len(s["morph"]) > 1 else where
+        k = LOOK_OF[x["who"]]
+        own = alone if k == "character" else k
+        if k not in raw:
+            raw[k] = dict(data.get(own) or {})
+            part = written if k == "character" else written.get(k)
+            dress = part.get("outfit") if isinstance(part, dict) else None
+            if dress is not None:
+                raw[k] = morph.turned(raw[k], {"outfit": dress} if isinstance(dress, str) else {"outfit": None, **dress}, CLOTHES, fail, w)  # fmt: skip
+            now[k] = s["looks"].get(k, out[k])
+        into, base = x["into"], usual[own]
+        if (
+            isinstance(into, str) and into in LOOK_OF
+        ):  # that person, as the story knows them
+            raw[k], look = dict(data.get(LOOK_OF[into]) or {}), out[LOOK_OF[into]]
+        else:
+            raw[k] = morph.turned(raw[k], into, CLOTHES, fail, w)
+            worn = {a: b for a, b in morph.aged(raw[k], into).items() if a not in ("pitch", "tag")}  # fmt: skip
+            look = read_look(worn, f"{w}.into", *base)
+        if look == now[k]:
+            fail(f"{w}.into: that is what they look like already")
+        now[k] = look
+        rows.append(dict(now))
+    return rows
 
 
 def voices_of(shot):
@@ -1660,6 +1714,8 @@ def read_story(text, src):
                       for own in [alone if k == "character" else k]}  # fmt: skip
         if alone != "character":
             s["looks"].setdefault("character", out[alone])
+        if s["morph"]:
+            s["turns"] = looks_after(s, data, out, usual_looks, alone, shots[n], f"shots.{n}.morph")  # fmt: skip
         ride = s["ride"]
         if ride and ride["speed"] and rides.KINDS[ride["kind"]]["seats"][0]["drives"]:
             who = "friend" if ride.get("driver") == "friend" else alone
@@ -1921,6 +1977,8 @@ def picture_of(spec, name):
         out["third"] = s["looks"].get("third", spec["third"])
     if s.get("pov"):
         shot["pov"] = s["pov"]
+    if s.get("turns"):  # raise version when it is drawn in another way
+        out["morph"] = {"version": 1, "steps": [{k: x[k] for k in ("who", "at", "seconds", "by")} for x in s["morph"]], "looks": s["turns"]}  # fmt: skip
     if s["touch"]:
         shot["touch"] = s["touch"]
     if s["pets"]:
@@ -2145,6 +2203,8 @@ def rendered(spec, name, folder, title, blend=None, **more):
     """The pictures of a shot in a folder; the two halves of one with split are made at the same time.
     Returns {the shot, or shot.left and shot.right: where the heads are}."""
     if not spec["shots"][name].get("split"):
+        if spec["shots"][name].get("turns"):
+            return {name: changing(spec, name, folder, title, blend, **more)}
         if blend:
             more["blend"] = str(blend.resolve())
         return {name: blender(order(spec, name, folder, **more), title)}
@@ -2176,6 +2236,44 @@ def rendered(spec, name, folder, title, blend=None, **more):
     return {f"{name}.{p.name}": x for p, x in zip(parts, seen)}
 
 
+def changing(spec, name, folder, title, blend=None, **more):
+    """A shot with morph: once with each look, then one picture out of two. Returns where the heads are."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    s, folder = spec["shots"][name], pathlib.Path(folder)
+    job = order(spec, name, folder, **more)
+    steps, looks = job["morph"]["steps"], [{}, *job["morph"]["looks"]]
+    rows = morph.plan(steps, s.get("film"), s["seconds"], spec["fps"], frames_of(s, spec["fps"]))  # fmt: skip
+    pictures = morph.wanted(rows, more.get("only"), s.get("film"))
+    grows, now = {}, {}
+    for x, after in zip(steps, looks[1:]):
+        k = LOOK_OF[x["who"]]
+        old, new = (y.get("body", "adult") for y in (now.get(k, job[k]), after[k]))
+        now[k] = after[k]
+        grows.setdefault(x["who"], []).append([x["at"], x["seconds"], old, new])
+
+    def one(i):
+        own = folder / f"look{i}"
+        own.mkdir()
+        part = {**job, **looks[i], "grows": grows, "out": str(own), "only": pictures[i]}
+        if blend:
+            part["blend"] = str(state_of(blend, i).resolve())
+        return blender(part, f"{title}, look {i + 1}")
+
+    with ThreadPoolExecutor(2) as pool:
+        seen = list(pool.map(one, pictures))
+    shown = sorted(more.get("only") or range(1, len(rows) + 1))
+    morph.lay({i: folder / f"look{i}" for i in pictures}, folder, rows, steps, shown, bool(more.get("hdr")))  # fmt: skip
+    for i in pictures:
+        shutil.rmtree(folder / f"look{i}")
+    return sorted({n: [n, x] for part in seen for n, x in part}.values(), key=lambda x: x[0])  # fmt: skip
+
+
+def state_of(blend, i):
+    """The Blender file of a shot with its look before (0) or after a change of morph."""
+    return blend.with_stem(f"{blend.stem}.look{i + 1}") if i else blend
+
+
 def make_shot(spec, name, out):
     folder = out / "shots"
     folder.mkdir(exist_ok=True)
@@ -2185,10 +2283,13 @@ def make_shot(spec, name, out):
         ps.ffmpeg("-framerate", spec["fps"], "-i", f"{tmp}/%04d.png", "-vf", f"scale={w}:{h}:flags=lanczos,setsar=1,format=yuv420p",
                   "-c:v", "libx264", "-crf", 14, "-movflags", "+faststart", folder / f"{name}.mp4")  # fmt: skip
     hand = spec["shots"][name].get("drawn")
+    made = {f"{name}.look{i + 1}" for i in range(1, 1 + len(spec["shots"][name].get("turns") or []))}  # fmt: skip
     files = [f"{name}.left", f"{name}.right"] if spec["shots"][name].get("split") else [name]  # fmt: skip
+    more = [f"{name}.look{i + 2}" for i in range(morph.MOST)]
+    files += [x for x in more if x in made]
     if hand and hand["found"] and not hand["over"]:
         files = []
-    for end in {name, f"{name}.left", f"{name}.right"} - set(files):
+    for end in {name, f"{name}.left", f"{name}.right", *more} - set(files):
         (folder / f"{end}.blend").unlink(missing_ok=True)  # of an earlier picture of it
     return [f"shots/{name}.mp4", *(f"shots/{x}.blend" for x in files)], {"seen": seen}
 
@@ -2375,7 +2476,7 @@ def make_effects(spec, src, out):
             own = own + (charts.cues(s["chart"], s["seconds"]) if s["chart"] else [])
             own = own + (charts.number_cues(s["number"]) if s["number"] else [])
             scene = [c for c in bodies.cues(s["touch"]) if 0 <= c[0] < s["acting"]]
-            scene += pets.cues(s["pets"], s["acting"])
+            scene += pets.cues(s["pets"], s["acting"]) + morph.cues(s["morph"])
             own = own + film.heard(scene, s["film"], s["seconds"], fps=spec["fps"])
             own = own + (pov.cues(s["pov"], s["seconds"]) if s.get("pov") else [])
             seen = spec["fps"] * cards.LONG >= 2  # else it is a cut

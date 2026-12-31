@@ -96,7 +96,8 @@ def people(spec, name):
     for n, _half, there, place in scenes(spec):
         for who, (look, acts) in there.items():
             before = last.get(who)
-            last[who] = (n, look, acts, place)
+            after = (spec["shots"][n].get("turns") or [{}])[-1].get(KEYS[who] if who != spec["shots"][n].get("who") else "character")  # fmt: skip
+            last[who] = (n, after or look, acts, place)
             if not before or before[0] == n:
                 continue
             m, old, did, was = before

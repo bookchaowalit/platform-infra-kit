@@ -1,19 +1,23 @@
 """film: of prod ai stickman (cameras, light, time), without Blender: python3 prod_stickman_film_test.py"""
 
+import itertools
 import math
 import pathlib
 import sys
 import tempfile
 import wave
 
+import numpy as np
+
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import prod_stickman as st
+import prod_stickman_body as bodies
 import prod_stickman_cards as cards
 import prod_stickman_check as checking
 import prod_stickman_film as film
 import prod_stickman_film_book as book
 import prod_stickman_film_names as names
-import itertools
+import prod_stickman_morph as morph
 
 TALL, WIDE = (1080, 1920), (1920, 1080)
 ALL = {"me", "friend", "third"}
@@ -315,6 +319,98 @@ def test_changes():
         assert graph.endswith("[clip]"), name
         if name in cards.THROUGH:
             assert "enable='between(t," in graph, name
+
+
+def test_s_curve():
+    refused({"do": "wave", "film": "S-curve Composition"}, "place: {kind: curve}")
+    s = story({"do": "walk", "film": "S-curve Composition", "place": {"kind": "curve", "weather": "rain"}})  # fmt: skip
+    f = s["shots"]["s01"]["film"]
+    for walks in (False, True):  # the road is behind them, whatever they do
+        c = film.takes(f, [{"me": body(0, 0.0)}] * 4, TALL, 6, 1, 4, walks)[0]
+        assert c["at"][1] < -2 and abs(c["at"][0] - c["to"][0]) < 0.01, c
+
+
+def test_morph():
+    base = {"seconds": 4, "do": "stand"}
+    who = {"character": {"outfit": "casual", "hair": {"kind": "long", "color": "#aa3300"}, "body": "child"},
+           "friend": {"outfit": "party"}}  # fmt: skip
+    spec = story({**base, "morph": "suit"}, **who)
+    s = spec["shots"]["s01"]
+    assert [(x["who"], x["by"]) for x in s["morph"]] == [("me", "melt")]
+    after = s["turns"][0]["character"]
+    assert after["clothes"]["top"]["kind"] == "suit" and after["body"] == "child"
+    assert after["clothes"]["hair"] == spec["character"]["clothes"]["hair"]
+    # one after another; who grows old gets grey hair, and has the old colour again when young
+    rows = [{"into": {"body": "elder"}}, {"into": {"body": "teen", "top": "polo"}}, {"into": "friend", "by": "sweep"}]  # fmt: skip
+    spec = story({**base, "morph": rows}, **who)
+    s = spec["shots"]["s01"]
+    old, young, other = (x["character"] for x in s["turns"])
+    hair = spec["character"]["clothes"]["hair"]["color"]
+    assert old["body"] == "elder" and old["clothes"]["hair"]["color"] != hair
+    assert old["clothes"]["hair"]["kind"] == "long"
+    assert young["clothes"]["hair"]["color"] == hair
+    assert young["clothes"]["top"]["kind"] == "polo"
+    assert young["clothes"]["bottom"] == spec["character"]["clothes"]["bottom"]
+    assert other == spec["friend"]
+    assert all(a["at"] + a["seconds"] <= b["at"] for a, b in itertools.pairwise(s["morph"]))  # fmt: skip
+    # who is seen in the place of character
+    s = story({**base, "who": "friend", "morph": {"into": {"body": "tall"}}}, **who)["shots"]["s01"]  # fmt: skip
+    assert s["turns"][0]["character"]["clothes"]["top"]["kind"] == "dress"
+    # a shot without it keeps the key it had
+    plain = story(base, **who)
+    assert "morph" not in st.picture_of(plain, "s01")
+    assert st.keys_of(plain) != st.keys_of(story({**base, "morph": "suit"}, **who))
+    for bad, *words in (
+        ({"into": {"body": "child"}}, "already"),
+        ({"into": "nobody"}, "outfit"),
+        ({"into": {"shoe": "boots"}}, "into"),
+        ({"who": "friend", "into": "suit"}, "who"),
+        ({"into": "suit", "by": "magic"}, "by"),
+        ({"into": "suit", "at": 3.8}, "after the shot"),
+        ({"at": 1}, "into"),
+        ([{"into": "suit", "at": 1}, {"into": "chef", "at": 1.2}], "one change after another"),
+        (["suit", "chef"] * 3, "5 changes"),
+    ):  # fmt: skip
+        refused({**base, "morph": bad}, "morph", *words, **who)
+    refused({**base, "morph": "suit", "ride": "car", "place": {"kind": "road"}}, "ride", **who)  # fmt: skip
+
+
+def test_which_picture_shows_which_look():
+    steps = [{"at": 1.0, "seconds": 1.0, "by": "melt"}, {"at": 2.0, "seconds": 0.5, "by": "sweep"}]  # fmt: skip
+    rows = morph.plan(steps, None, 3, 10, 30)
+    assert rows[0] == (0, 0.0) and rows[-1] == (2, 0.0) and 0 < rows[15][1] < 1
+    made = morph.wanted(rows, None, None)
+    assert set(made) == {0, 1, 2}
+    for n, (look, k) in enumerate(rows, 1):  # all that a picture is made of is there
+        assert n in made[look] and (not k or n in made[look + 1])
+    assert sum(map(len, made.values())) < 50
+    assert morph.wanted(rows, [3], None) == {0: [3]}
+    back = morph.plan(steps, {"time": "reverse"}, 3, 10, 30)
+    assert back[0] == (2, 0.0) and back[-1] == (0, 0.0)
+    trail = morph.wanted(rows, None, {"time": "trail"})
+    assert all(x == list(range(1, 31)) for x in trail.values())
+
+
+def test_two_pictures_become_one():
+    a = np.full((200, 100, 3), 0.5, np.float32)
+    b = a.copy()
+    a[40:160, 40:60], b[40:160, 40:60] = (1, 0, 0), (0, 0, 1)
+    assert np.allclose(morph.mixed(a, b, 0.5, "melt")[100, 50], (0.5, 0, 0.5))
+    half = morph.mixed(a, b, 0.5, "sweep")
+    assert half[150, 50, 2] > 0.9 and half[50, 50, 0] > 0.9  # from the feet up
+    assert half[100, 50].min() > 0.7  # the light between them
+    assert np.allclose(half[:, :20], 0.5) and np.allclose(half[:20], 0.5, atol=0.01)
+    assert np.allclose(morph.mixed(a, a, 0.5, "sweep"), a)
+
+
+def test_a_body_grows():
+    sizes = {"child": (0.6, 0.6, 0.8), "adult": (1.0, 1.0, 1.0), "elder": (0.9, 0.9, 1.0)}  # fmt: skip
+    grows = [[1, 1, "child", "adult"], [3, 1, "adult", "elder"]]
+    assert bodies.grown(sizes, grows, 0) == (sizes["child"], 0)
+    assert 0.6 < bodies.grown(sizes, grows, 1.5)[0][1] < 1
+    assert bodies.grown(sizes, grows, 2.5) == (sizes["adult"], 0)
+    assert bodies.grown(sizes, grows, 9) == (sizes["elder"], 1)
+    assert bodies.largest(sizes, grows) == sizes["adult"]
 
 
 def test_the_book():

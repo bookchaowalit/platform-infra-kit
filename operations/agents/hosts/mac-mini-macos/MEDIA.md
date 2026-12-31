@@ -234,7 +234,7 @@ what one sees through their own eyes (`camera: pov` with `friend:` in front, `po
 a third one (`third:`, `who: third`), sizes (`body: child|teen|elder|big|tall`), two who touch (`touch: hug|shake|highfive|push`), animals (`pet: dog|cat|rabbit|chicken|buffalo|elephant`),
 weather (`place: {kind: street, weather: rain|storm|snow|wind}`), an opening and a closing (`channel: {name, logo}`, `intro: ".."`, `outro: {title, button}`), changes between shots (`transition: fade|slide|wipe|circle|zoom|..`),
 voices the owner records (`recorded: true` cleans them; before they exist `PREVIEW=1` writes `record.txt`: what to say into which file),
-places also classroom, hospital, market, shop, train, beach, park, road, temple, kitchen, gym, bank, airport, `music: {make: ..}` or a pushed song. Run `PREVIEW=1` and look at
+places also classroom, hospital, market, shop, train, beach, park, road, temple, curve (a road that winds up a hill), kitchen, gym, bank, airport, one who turns into another look in the shot (`morph: suit`, or `{into: {body: elder}, by: melt|sweep}`), `music: {make: ..}` or a pushed song. Run `PREVIEW=1` and look at
 `preview.jpg` first; the full render takes about 7 s a frame. Only shots whose picture changed are made again. The format is in the README of `operations/production`.
 A channel's people, clothes and places are a series: `prod series` (list), `show <name>`, `get <name>`, `put <file.yaml>`;
 a story starts with `series: kan` and `cast: [ton, fah]` and uses the names (`who: fah`, `outfit: gym`, `place: ton_room`,

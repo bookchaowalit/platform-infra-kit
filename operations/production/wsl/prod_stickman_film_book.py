@@ -115,6 +115,20 @@ SHOWN = {
             {"do": "sit", "film": "Close-up", **ROOM},
         )
     ],
+    "S-curve Composition": [
+        {"do": "wave", "film": "S-curve Composition", "place": {"kind": "curve"}}
+    ],
+    "Morph": [
+        {
+            "do": "wave",
+            "film": "Full Shot",
+            "seconds": 3,
+            "morph": [
+                {"into": {"body": "child"}},
+                {"into": {"body": "adult", "outfit": "suit"}, "by": "sweep"},
+            ],
+        }
+    ],
     "Match Move Transition": [
         {"do": "stand", "film": "Dolly In"},
         {
@@ -189,7 +203,8 @@ def written(row, shots):
         return how[1:].strip()
     if how[0] in ">=-":
         return ""
-    return f'film: "{row["name"]}"'
+    place = " · place: {kind: curve}" if "s_curve" in how else ""
+    return f'film: "{row["name"]}"{place}'
 
 
 def picture(frames, moving):

@@ -52,7 +52,7 @@ BLUR = {"shallow": 1.5, "selective": 2.6, "track": 1.2, "rack": 1.7, "reveal": 1
 FRAMES = {  # where the one it is about is: from the middle (width, height), + is right and up
     "center": (0, 0), "symmetry": (0, 0), "thirds": (1 / 6, 0.04), "golden": (0.118, 0.03), "spiral": (0.118, 0.118),
     "negative": (0.29, -0.1), "headroom": (0, -0.17), "lead": (0.13, 0), "short": (-0.17, 0), "lines": (0.08, -0.04),
-    "one_point": (0, 0), "two_point": (0.1, 0), "beside": (-0.22, -0.02),
+    "one_point": (0, 0), "two_point": (0.1, 0), "beside": (-0.22, -0.02), "s_curve": (1 / 6, -0.06),
 }  # fmt: skip
 ALONG = {"lines": 172, "one_point": 180, "two_point": -135}  # the way the street goes
 THROUGH = ("window", "door", "leaves", "shelf", "pillar", "glass", "keyhole", "fence")
@@ -492,6 +492,8 @@ def azimuth(view, rows, walks):
     if along is not None:
         faces = 0 if walks and view["frame"] != "two_point" else along
         return faces + view.get("side", 0)
+    if view.get("frame") == "s_curve":  # the road goes away from them, whatever they do
+        return -90.0 + view.get("side", 0)
     faces = -90.0 if len(rows) > 1 else math.degrees(rows[0]["yaw"])
     side = view.get("side")
     if side is None:
