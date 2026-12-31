@@ -1,0 +1,267 @@
+# Templates to begin from, and original characters of our own to try the library with (prod_character.py).
+# Nobody here exists elsewhere: made for this library, drawn by prod ai character.
+version: 1
+templates:
+  human-lead:
+    about: ตัวเอกที่เป็นคน ใช้กับละคร เรื่องเล่า และเว็บตูน
+    record: {tags: {role: protagonist, species: human, structure: bipedal, age: young-adult, style: webtoon, development: [dynamic, round]}, look: {build: person, hair: short, outfit: casual}, palette: {skin: "#ffdcb8", accent: "#3b82c4"}, anatomy: {height_cm: 168, heads: 3}}
+  human-villain:
+    about: ตัวร้ายที่เป็นคน
+    record: {tags: {role: [antagonist, villain], species: human, structure: bipedal, age: adult, shape: triangle, style: cel-shaded, alignment: lawful-evil}, look: {build: person, hair: {kind: spiky, color: "#2a2730"}, outfit: suit}, palette: {skin: "#f2d3bd", accent: "#7a1f3d"}, anatomy: {height_cm: 182}}
+  animal-friend:
+    about: สัตว์ที่ยืนสองขาและใส่เสื้อผ้า ใช้กับนิทานและคลิปสอน
+    record: {tags: {role: sidekick, species: anthropomorphic, structure: bipedal, shape: circle, style: cartoon, audience: everyone}, look: {being: {kind: rabbit}, outfit: hoodie}, palette: {main: "#e9d8c4", second: "#ffffff"}, anatomy: {height_cm: 110}}
+  four-legs:
+    about: สัตว์สี่ขา
+    record: {tags: {species: animal, structure: quadrupedal, style: cel-shaded, voice: animal-sounds}, look: {being: {kind: dog, under: quad, arms: false}}, palette: {main: "#c98d4e", second: "#fff2dd"}, anatomy: {height_cm: 60}}
+  creature:
+    about: สัตว์ประหลาดหรือสัตว์ในตำนาน
+    record: {tags: {role: guardian, species: monster, style: stylized-3d, scale: large}, look: {being: {kind: monster}}, palette: {main: "#6a5acd", second: "#d9d2ff"}, anatomy: {height_cm: 240}}
+  ghost-story:
+    about: ผีหรือวิญญาณ ใช้กับเรื่องลึกลับ
+    record: {tags: {role: catalyst, species: ghost, structure: floating, style: horror-stylized, genre: horror}, look: {being: {kind: ghost}}, palette: {main: "#dfe7f2", second: "#9fb0c8"}, anatomy: {height_cm: 150}}
+  machine:
+    about: หุ่นยนต์ ใช้กับเรื่องอนาคตและเทคโนโลยี
+    record: {tags: {species: robot, structure: bipedal, shape: square, style: stylized-3d, voice: robotic, genre: science-fiction-story}, look: {being: {kind: robot}}, palette: {main: "#9fb4c7", second: "#e8eef3", accent: "#ffb020"}, anatomy: {height_cm: 140}}
+  mascot:
+    about: มาสคอตของร้านหรือแบรนด์
+    record: {tags: {role: herald, species: [mascot, living-object], shape: circle, style: flat-design, personality: cheerful, medium: [sticker, merchandise]}, look: {being: {kind: cup}}, palette: {main: "#ffb74d", second: "#fff3e0"}, anatomy: {height_cm: 40}}
+  game-hero:
+    about: ตัวเอกของเกมสองมิติแบบพิกเซล
+    record: {tags: {role: hero, species: human, structure: bipedal, style: pixel-art, method: pixel-animation, medium: game}, look: {build: person, hair: spiky, outfit: sport}, palette: {skin: "#f5cfa6", accent: "#d63b3b"}, anatomy: {height_cm: 160}}
+  clay-actor:
+    about: ตัวละครปั้นดินสำหรับถ่ายทีละภาพ
+    record: {tags: {species: monster, style: clay, method: clay-animation, medium: animation}, look: {being: {kind: slime}}, palette: {main: "#7ccf6b", second: "#d6f5cd"}, anatomy: {height_cm: 25}}
+universes:
+  soi-lom: {name: ซอยลมโชย, about: ซอยเล็กในเมืองที่คน สัตว์พูดได้ ผี และหุ่นยนต์อยู่ด้วยกันเป็นเรื่องปกติ}
+projects:
+  soi-lom-clips: {name: คลิปซอยลมโชย, universe: soi-lom, work: short}
+  soi-lom-toon: {name: เว็บตูนซอยลมโชย, universe: soi-lom, work: webtoon}
+  soi-lom-game: {name: เกมส่งของในซอย, universe: soi-lom, work: game-2d}
+  soi-lom-3d: {name: เกมสามมิติในซอย, universe: soi-lom, work: game-3d}
+  clay-short: {name: หนังดินปั้นสั้น, work: stop-motion}
+characters:
+  somjeed:
+    name: ส้มจี๊ด
+    name_en: Somjeed
+    about: จิ้งจอกสาวรับส่งของประจำซอย ใจร้อนแต่ไม่เคยทิ้งของหรือทิ้งเพื่อน
+    brief: ตัวเอกของซอยลมโชย ใช้ได้ทั้งคลิปสั้น เว็บตูน และเกม ต้องจำได้จากเงาหูแหลมกับหางฟู
+    motivation: อยากมีร้านส่งของเป็นของตัวเอง
+    goals: [เก็บเงินซื้อรถคันแรก, ส่งของให้ทันทุกชิ้น]
+    conflict: รับงานเกินตัวเพราะไม่กล้าปฏิเสธใคร
+    strengths: [จำทางได้ทุกซอก, วิ่งเร็ว]
+    weaknesses: [ใจร้อน, ไม่ยอมขอความช่วยเหลือ]
+    silhouette: หูสามเหลี่ยมใหญ่สองข้างกับหางฟูปลายขาว
+    clothing: เสื้อยืดสีฟ้า กางเกงยีนส์ รองเท้าผ้าใบขาว
+    props: [phone โทรศัพท์รับงาน, bag ถุงส่งของ]
+    speech: พูดเร็ว ลงท้ายว่า "เดี๋ยวจัดให้"
+    gestures: [ยกนิ้วโป้ง, เท้าเอวตอนหงุดหงิด]
+    manner: เร็วและเด้ง หยุดนิ่งไม่ค่อยได้
+    abilities: [ดมกลิ่นหาเจ้าของของได้]
+    must_keep: [หูปลายดำ, หางปลายขาว, เสื้อสีฟ้า]
+    voice: {about: เสียงใส พูดเร็ว, pitch: 3, speed: 1.1}
+    anatomy: {height_cm: 132, heads: 3}
+    palette: {fur: "#e8792b", belly: "#fff2e2", dark: "#5a2f1c", shirt: "#3b82c4"}
+    look: {being: {kind: fox, color: "#e8792b", second: "#fff2e2", dark: "#5a2f1c"}, outfit: casual}
+    tags: {role: [protagonist, hero], species: anthropomorphic, structure: bipedal, style: cel-shaded, shape: triangle, body: petite, age: young-adult, gender: female, archetype: everyman, personality: [hot-headed, loyal, energetic], alignment: neutral-good, occupation: rider, development: [dynamic, positive-arc], method: cel-shaded-3d, genre: [slice-of-life, comedy], setting: city, voice: fast-talker, audience: everyone}
+    universe: soi-lom
+    projects:
+      - {project: soi-lom-clips, tags: {role: protagonist}}
+      - {project: soi-lom-toon, tags: {role: protagonist}}
+      - {project: soi-lom-game, tags: {role: hero}, look: {finish: pixel}}
+      - {project: soi-lom-3d, tags: {role: hero}}
+    variants:
+      rain: {kind: costume, about: ชุดวันฝนตก, changes: {look: {outfit: null, top: {kind: hoodie, color: "#f2b632"}, bottom: trousers, shoes: boots}, clothing: เสื้อฮู้ดกับกางเกงขายาว, palette: {shirt: "#f2b632"}}}
+      kid: {kind: age, about: ตอนแปดขวบ, changes: {look: {body: child, being: {size: 1.1}}, tags: {age: child}, anatomy: {height_cm: 90}}}
+  lung-tham:
+    name: ลุงธรรม
+    name_en: Lung Tham
+    about: อดีตครูที่เปิดร้านซ่อมวิทยุหน้าปากซอย รู้เรื่องเก่าของทุกบ้าน
+    motivation: อยากให้เด็กในซอยได้เรียนต่อ
+    goals: [ซ่อมวิทยุเครื่องแรกของภรรยาให้ติด]
+    conflict: ไม่ยอมรับว่าตาเริ่มมองไม่ชัด
+    strengths: [ใจเย็น, ฟังเก่ง]
+    weaknesses: [ดื้อเรื่องสุขภาพ]
+    silhouette: หลังค่อมเล็กน้อย สวมแว่นกลม
+    clothing: เสื้อเชิ้ตกับกางเกงผ้า
+    props: [coffee แก้วกาแฟ]
+    speech: พูดช้า ชอบเล่าเรื่องก่อนตอบ
+    must_keep: [แว่นตา, ผมสีเทา]
+    voice: {about: เสียงทุ้มช้า, pitch: -3, speed: 0.92}
+    anatomy: {height_cm: 163}
+    palette: {skin: "#e8bd94", hair: "#b9bcc2", shirt: "#f6e7c1"}
+    look: {build: person, body: elder, hair: short, outfit: teacher}
+    tags: {role: mentor, species: human, structure: bipedal, style: webtoon, shape: square, body: slim, age: elderly, gender: male, archetype: sage, personality: [calm, stubborn, compassionate], alignment: lawful-good, occupation: teacher, development: [round, flat-arc], method: cel-shaded-3d, setting: city, voice: [low-voice, slow-talker]}
+    universe: soi-lom
+    projects: [{project: soi-lom-clips, tags: {role: mentor}}, {project: soi-lom-toon, tags: {role: narrator}}]
+    variants:
+      young: {kind: age, about: ตอนเป็นครูหนุ่ม, changes: {look: {body: adult, hair: {kind: short, color: "#2a211c"}}, tags: {age: adult}, palette: {hair: "#2a211c"}, anatomy: {height_cm: 170}}}
+  yai-khao:
+    name: ยายขาว
+    name_en: Yai Khao
+    about: ผีเจ้าของบ้านเก่าท้ายซอย ชอบไล่คนทิ้งขยะไม่เป็นที่
+    motivation: อยากให้บ้านกลับมามีเสียงคน
+    goals: [หาคนมาเช่าบ้าน]
+    conflict: ยิ่งอยากคุยคนยิ่งวิ่งหนี
+    strengths: [ทะลุกำแพงได้]
+    weaknesses: [กลัวแมว]
+    silhouette: ตัวลอย ชายผ้าหยัก ไม่มีขา
+    speech: เรียกทุกคนว่า "หลาน"
+    voice: {about: แหบเบาแต่ใจดี, pitch: 1, speed: 0.9}
+    anatomy: {height_cm: 148}
+    palette: {main: "#e6ecf5", second: "#b9c6dd", dark: "#6c7896"}
+    look: {being: {kind: ghost, color: "#e6ecf5", second: "#b9c6dd", dark: "#6c7896"}, hair: {kind: bun, color: "#c9ccd6"}}
+    tags: {role: [comic-relief, guardian], species: ghost, structure: floating, style: horror-stylized, shape: curved, age: ageless, gender: female, archetype: caregiver, personality: [friendly, stubborn], alignment: chaotic-good, development: round, method: 3d, genre: [horror, comedy], voice: whispering}
+    universe: soi-lom
+    projects: [{project: soi-lom-clips, tags: {role: comic-relief}}]
+  tor-49:
+    name: ต.49
+    name_en: Tor Forty Nine
+    about: หุ่นยนต์ทำก๋วยเตี๋ยวรุ่นเก่าที่จำสูตรได้แต่ชิมไม่ได้
+    motivation: อยากรู้ว่าคำว่าอร่อยเป็นอย่างไร
+    goals: [คิดสูตรของตัวเองหนึ่งชาม]
+    conflict: โปรแกรมห้ามทำผิดสูตร
+    strengths: [แม่นยำ, ไม่เหนื่อย]
+    weaknesses: [เข้าใจคำพูดตรงตัว]
+    silhouette: หัวเหลี่ยมมีเสาอากาศ
+    clothing: หมวกเชฟกับผ้ากันเปื้อน
+    voice: {about: เสียงหุ่นยนต์สุภาพ, pitch: -1, speed: 1.0, tool: robotic}
+    anatomy: {height_cm: 145}
+    palette: {main: "#8fb3c9", second: "#e6eef4", dark: "#37505f"}
+    look: {being: {kind: robot, color: "#8fb3c9", second: "#e6eef4", dark: "#37505f"}, wear: chef}
+    tags: {role: supporting-character, species: robot, structure: bipedal, style: stylized-3d, shape: square, age: ageless, gender: genderless, archetype: creator, personality: [logical, curious], alignment: lawful-neutral, occupation: cook, development: [dynamic, positive-arc], method: 3d, genre: science-fiction-story, voice: robotic, power: technology-power}
+    universe: soi-lom
+    projects: [{project: soi-lom-clips, tags: {role: supporting-character}}, {project: soi-lom-3d, tags: {role: supporting-character}}]
+  namlai:
+    name: น้ำไหล
+    name_en: Namlai
+    about: พญานาคน้อยในคลองหลังซอย ดูแลน้ำให้ใสแต่ว่ายน้ำไม่ตรง
+    motivation: อยากเป็นผู้ดูแลคลองที่แม่ไว้ใจ
+    goals: [ทำให้คลองกลับมามีปลา]
+    conflict: กลัวน้ำลึก
+    strengths: [คุยกับน้ำได้]
+    weaknesses: [ตกใจง่าย]
+    silhouette: ลำตัวยาวขดกับหงอนบนหัว
+    voice: {about: เสียงเด็กใส, pitch: 5}
+    anatomy: {height_cm: 210, legs: 0}
+    palette: {main: "#2fa37c", second: "#d8f3e6", dark: "#c79a2b"}
+    look: {being: {kind: naga, color: "#2fa37c", second: "#d8f3e6", dark: "#c79a2b"}}
+    tags: {role: guardian, species: [mythological-creature, reptile], structure: serpentine, style: cel-shaded, shape: curved, age: ancient, archetype: innocent, personality: [timid, compassionate], alignment: neutral-good, development: [dynamic, coming-of-age], method: 3d, genre: [fantasy-story, fable], setting: timeless, power: element-control, voice: childlike}
+    universe: soi-lom
+    projects: [{project: soi-lom-clips, tags: {role: guardian}}, {project: soi-lom-3d, tags: {role: guardian}}]
+  thao-fun:
+    name: เถ้าฝุ่น
+    name_en: Thao Fun
+    about: มังกรสี่ขาที่พ่นได้แค่ควัน อยู่บนดาดฟ้าตึกเก่า
+    motivation: อยากพ่นไฟให้ได้สักครั้ง
+    goals: [หาคนสอนพ่นไฟ]
+    conflict: ทุกคนกลัวทั้งที่ยังไม่เคยทำอะไร
+    strengths: [บินได้]
+    weaknesses: [จามเมื่อเจอพริกไทย]
+    silhouette: ปีกใหญ่ เขาสองข้าง หางมีหนาม
+    voice: {about: ทุ้มแต่ขี้อาย, pitch: -5}
+    anatomy: {height_cm: 260, legs: 4, wings: 2}
+    palette: {main: "#8c4a5e", second: "#f0c9a8", dark: "#46202f"}
+    look: {being: {kind: dragon, under: quad, color: "#8c4a5e", second: "#f0c9a8", dark: "#46202f"}}
+    tags: {role: [deuteragonist, foil], species: dragon, structure: [quadrupedal, winged], style: comic, shape: angular, body: stocky, age: teenager, archetype: explorer, personality: [timid, curious], alignment: neutral-good, development: [dynamic, positive-arc], method: cel-shaded-3d, genre: fantasy-story, scale: large, power: flight, voice: low-voice}
+    universe: soi-lom
+    projects: [{project: soi-lom-toon, tags: {role: deuteragonist}}]
+  phan:
+    name: พันธ์
+    name_en: Phan
+    about: นักบัญชีเงียบๆ ที่กลายเป็นหมาป่าทุกคืนวันปิดงบ
+    motivation: อยากใช้ชีวิตปกติ
+    goals: [ปิดงบให้ทันก่อนพระจันทร์ขึ้น]
+    conflict: ความโกรธที่เก็บไว้ออกมาตอนกลางคืน
+    strengths: [ละเอียด]
+    weaknesses: [ไม่กล้าพูดความจริง]
+    silhouette: คนตัวสูงใส่สูท ตอนกลางคืนมีหูและหาง
+    clothing: สูทสีกรมท่า
+    voice: {about: พูดเบาและสั้น, pitch: -2}
+    anatomy: {height_cm: 178}
+    palette: {skin: "#f0c9a4", hair: "#2a211c", suit: "#26324a"}
+    look: {build: person, hair: short, outfit: suit}
+    tags: {role: [anti-hero, protagonist], species: [human, werewolf], structure: [bipedal, shapeshifter], style: webtoon, shape: mixed, body: tall, age: adult, gender: male, archetype: rebel, personality: [reserved, anxious, unpredictable], alignment: true-neutral, occupation: office-worker, development: [transformation, dynamic], method: cel-shaded-3d, genre: [comedy, thriller], power: shapeshifting}
+    variants:
+      wolf: {kind: form, about: ร่างหมาป่า, changes: {look: {build: creature, being: {kind: werewolf, color: "#6d6a75", second: "#cfc9d6", dark: "#2d2a33"}}, palette: {fur: "#6d6a75"}, anatomy: {height_cm: 205}}}
+  mek-din:
+    name: เมฆดิน
+    name_en: Mek Din
+    about: ก้อนดินที่ฝันอยากเป็นเมฆ ใช้ในหนังดินปั้น
+    motivation: อยากลอยขึ้นฟ้า
+    goals: [ปีนขึ้นที่สูงที่สุดในบ้าน]
+    conflict: ตัวเหลวและหนัก
+    strengths: [เปลี่ยนรูปได้]
+    weaknesses: [แห้งเมื่อโดนแดด]
+    silhouette: ก้อนกลมนิ่ม ไม่มีแขนขา
+    anatomy: {height_cm: 22}
+    palette: {main: "#79c2d0", second: "#e3f6f9"}
+    look: {being: {kind: slime, color: "#79c2d0", second: "#e3f6f9"}}
+    tags: {role: protagonist, species: slime, structure: amorphous-body, style: clay, shape: organic, body: amorphous, age: child, archetype: innocent, personality: [naive, stubborn], development: [dynamic, positive-arc], method: clay-animation, genre: fable, scale: tiny, voice: silent, audience: children}
+    projects: [{project: clay-short, tags: {role: protagonist}}]
+  khao-pan:
+    name: ข้าวปั้นปั้น
+    name_en: Khao Pan Pan
+    about: ข้าวปั้นนักเลงที่คุมตู้เย็นของร้านสะดวกซื้อ
+    motivation: ไม่อยากหมดอายุ
+    goals: [หนีออกจากชั้นลดราคา]
+    conflict: เวลาเหลือแค่สองวัน
+    strengths: [ใจถึง]
+    weaknesses: [แตกง่าย]
+    silhouette: สามเหลี่ยมมุมมนคาดสาหร่าย
+    anatomy: {height_cm: 12}
+    palette: {main: "#fbfaf5", second: "#ffffff", dark: "#1f3a2c"}
+    look: {being: {kind: onigiri}}
+    tags: {role: anti-hero, species: living-food, structure: bipedal, style: manga, shape: triangle, body: stocky, archetype: rebel, personality: [confident, reckless], alignment: chaotic-neutral, method: digital-2d, genre: [comedy, action], scale: tiny}
+  miss-poulpe:
+    name: คุณหมึก
+    name_en: Khun Muek
+    about: บรรณารักษ์หมึกยักษ์ที่หยิบหนังสือได้แปดเล่มพร้อมกัน
+    motivation: อยากให้ทุกเล่มมีคนอ่าน
+    goals: [ตามหนังสือที่หายไปสามสิบปี]
+    conflict: เกลียดเสียงดังแต่ชอบเด็ก
+    strengths: [ความจำดี]
+    weaknesses: [ตื่นเต้นแล้วพ่นหมึก]
+    silhouette: หัวกลมใหญ่กับหนวดแปดเส้น
+    anatomy: {height_cm: 155, arms: 8}
+    palette: {main: "#a45bb8", second: "#f1d9f7", dark: "#55296a"}
+    look: {being: {kind: octopus, color: "#a45bb8", second: "#f1d9f7", dark: "#55296a"}}
+    tags: {role: confidant, species: aquatic-creature, structure: tentacled, style: watercolor, shape: organic, age: middle-aged, gender: female, archetype: sage, personality: [tidy, calm, secretive], alignment: lawful-good, method: digital-2d, genre: mystery, power: knowledge, voice: soft-spoken}
+  gaew-kla:
+    name: แก้วกล้า
+    name_en: Gaew Kla
+    about: นักสู้ตัวเล็กในเกมพิกเซล ถือร่มแทนดาบ
+    motivation: ตามหาพี่ที่หายไปในหมู่เมฆ
+    goals: [ขึ้นไปถึงหอคอยชั้นบนสุด]
+    conflict: ยิ่งขึ้นสูงยิ่งลืมหน้าพี่
+    strengths: [กระโดดสูง]
+    weaknesses: [กลัวฟ้าร้อง]
+    silhouette: ผมหางม้ากับร่ม
+    clothing: ชุดกีฬา
+    props: [umbrella ร่มคู่ใจ]
+    anatomy: {height_cm: 140}
+    palette: {skin: "#f5cfa6", hair: "#7a2e2e", suit: "#d63b3b"}
+    look: {build: person, body: teen, hair: {kind: ponytail, color: "#7a2e2e"}, outfit: sport}
+    tags: {role: hero, species: human, structure: bipedal, style: pixel-art, shape: circle, body: athletic, age: teenager, gender: female, archetype: hero-archetype, personality: [fearless, playful], alignment: chaotic-good, occupation: fighter, development: [dynamic, coming-of-age], method: pixel-animation, medium: game, genre: adventure-story, setting: sky, power: physical-power}
+    projects: [{project: soi-lom-game, tags: {role: ensemble}}]
+  root-old:
+    name: รากเฒ่า
+    name_en: Rak Thao
+    about: ต้นไม้ริมทางที่นับรถทุกคันมาร้อยปี
+    motivation: อยากเห็นทะเล
+    goals: [ส่งใบไม้ใบหนึ่งไปถึงทะเล]
+    conflict: เดินไม่ได้
+    strengths: [อดทน]
+    weaknesses: [จำชื่อคนไม่ได้]
+    silhouette: พุ่มใบกลมบนลำต้นอ้วน
+    anatomy: {height_cm: 420, legs: 0}
+    palette: {main: "#8a6242", second: "#5aa84f", dark: "#4c3524"}
+    look: {being: {kind: tree}}
+    tags: {role: narrator, species: living-plant, structure: rooted, style: paper-cutout, shape: organic, age: ancient, archetype: sage, personality: [calm, melancholic], alignment: true-neutral, development: static, method: paper-cutout-animation, genre: fable, scale: large, voice: slow-talker}
+collections:
+  soi-lom-cast: [somjeed, lung-tham, yai-khao, tor-49, namlai, thao-fun]
+  not-human: [somjeed, yai-khao, tor-49, namlai, thao-fun, mek-din, khao-pan, miss-poulpe, root-old]
+relations:
+  - [somjeed, lung-tham, ลูกค้าประจำ]
+  - [somjeed, thao-fun, เพื่อนสนิท]
+  - [yai-khao, tor-49, คู่กัด]

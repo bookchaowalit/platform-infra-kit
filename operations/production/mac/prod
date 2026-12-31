@@ -134,7 +134,7 @@
 #                                          a tool name (grade, gen ...) gives the general
 #                                          guide for that tool
 #   prod cancel <job-name>                 stop a waiting or running job
-#   prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|blur|beatcut|screen|autoedit|article|edit|product|i2v|lipsync|lora|talk|sfx|stable|uipop|mograph|slides|webtoon|sticker|namecard|infographic|menu|hdr|panorama|focusstack|cull|retouch|raw|proxy|scenes|chromakey|track|composite|restorevideo|credits|mix|master|eq|compressor|deesser|audioalign|foley|soundscape|midi|brandguide|moodboard|catalog|brochure|stationery|packaging|iconset|pattern|signage|grid|contactsheet|restorephoto|keyframe|logomotion|lottie|kinetictext|explainer|character2d|anime|brief|storyboard|shotlist|optimize|variants|abtest|brandcheck|a11y|roi|optimize3d|lod|retopo|sculpt|facerig|uv|material|light3d|product3d|physics|export3d|scene|stickman|drawn|channelkit|photostory|mocap|texture|ebook|magazine|worksheet|chart|tokens|wireframe|prototype|htmlad|story|arview|charsheet|comicpage|floorplan|feed|voiceover|dub|grade|lineart|manga> <project> [job-name] [KEY=VALUE...]
+#   prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|blur|beatcut|screen|autoedit|article|edit|product|i2v|lipsync|lora|talk|sfx|stable|uipop|mograph|slides|webtoon|sticker|namecard|infographic|menu|hdr|panorama|focusstack|cull|retouch|raw|proxy|scenes|chromakey|track|composite|restorevideo|credits|mix|master|eq|compressor|deesser|audioalign|foley|soundscape|midi|brandguide|moodboard|catalog|brochure|stationery|packaging|iconset|pattern|signage|grid|contactsheet|restorephoto|keyframe|logomotion|lottie|kinetictext|explainer|character2d|anime|brief|storyboard|shotlist|optimize|variants|abtest|brandcheck|a11y|roi|optimize3d|lod|retopo|sculpt|facerig|uv|material|light3d|product3d|physics|export3d|scene|stickman|drawn|channelkit|photostory|mocap|texture|ebook|magazine|worksheet|chart|tokens|wireframe|prototype|htmlad|story|arview|charsheet|character|comicpage|floorplan|feed|voiceover|dub|grade|lineart|manga> <project> [job-name] [KEY=VALUE...]
 #                                          AI tool over ~/art/inbox/<project> (push first;
 #                                          job <project>/<tool> unless named),
 #                                          queued like run: subs = Thai subtitles .srt/.vtt
@@ -600,6 +600,11 @@
 #                                          finds what the picture shows or what is said;
 #                                          --show opens a contact sheet of the hits; use cuts
 #                                          the hits into ~/art/inbox/<project> for assemble
+#   prod character [list|show|get|new|edit|draft|make|files|add|check|tags|tasks|review|join|collect|export|pack|page|help]
+#                                          the character library on WSL (~/art/characters): search by
+#                                          words and tags, versions, variants, projects; make draws what
+#                                          is missing (a job), page opens the gallery here; a story takes
+#                                          one with character: {from: <who>}; help lists all
 #   prod series [show <name> | put <file.yaml> | get <name>]
 #                                          series for prod ai stickman on WSL (~/art/series):
 #                                          the people, their clothes, the places and what
@@ -860,7 +865,7 @@ HOOK
     ssh "$HOST" "~/.local/bin/prod-run ~/art/$dir/$base $name$args --detach" ;;
   ai)
     tool="${1:-}"; project="${2:-}"
-    case "$tool" in subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|blur|beatcut|screen|autoedit|article|edit|product|i2v|lipsync|lora|talk|sfx|stable|uipop|mograph|slides|webtoon|sticker|namecard|infographic|menu|hdr|panorama|focusstack|cull|retouch|raw|proxy|scenes|chromakey|track|composite|restorevideo|credits|mix|master|eq|compressor|deesser|audioalign|foley|soundscape|midi|brandguide|moodboard|catalog|brochure|stationery|packaging|iconset|pattern|signage|grid|contactsheet|restorephoto|keyframe|logomotion|lottie|kinetictext|explainer|character2d|anime|brief|storyboard|shotlist|optimize|variants|abtest|brandcheck|a11y|roi|optimize3d|lod|retopo|sculpt|facerig|uv|material|light3d|product3d|physics|export3d|scene|stickman|drawn|channelkit|photostory|mocap|texture|ebook|magazine|worksheet|chart|tokens|wireframe|prototype|htmlad|story|arview|charsheet|comicpage|floorplan|feed|voiceover|dub|grade|lineart|manga) ;; *) echo "usage: prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|blur|beatcut|screen|autoedit|article|edit|product|i2v|lipsync|lora|talk|sfx|stable|uipop|mograph|slides|webtoon|sticker|namecard|infographic|menu|hdr|panorama|focusstack|cull|retouch|raw|proxy|scenes|chromakey|track|composite|restorevideo|credits|mix|master|eq|compressor|deesser|audioalign|foley|soundscape|midi|brandguide|moodboard|catalog|brochure|stationery|packaging|iconset|pattern|signage|grid|contactsheet|restorephoto|keyframe|logomotion|lottie|kinetictext|explainer|character2d|anime|brief|storyboard|shotlist|optimize|variants|abtest|brandcheck|a11y|roi|optimize3d|lod|retopo|sculpt|facerig|uv|material|light3d|product3d|physics|export3d|scene|stickman|drawn|channelkit|photostory|mocap|texture|ebook|magazine|worksheet|chart|tokens|wireframe|prototype|htmlad|story|arview|charsheet|comicpage|floorplan|feed|voiceover|dub|grade|lineart|manga> <project> [job-name] [KEY=VALUE...]" >&2; exit 2 ;; esac
+    case "$tool" in subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|blur|beatcut|screen|autoedit|article|edit|product|i2v|lipsync|lora|talk|sfx|stable|uipop|mograph|slides|webtoon|sticker|namecard|infographic|menu|hdr|panorama|focusstack|cull|retouch|raw|proxy|scenes|chromakey|track|composite|restorevideo|credits|mix|master|eq|compressor|deesser|audioalign|foley|soundscape|midi|brandguide|moodboard|catalog|brochure|stationery|packaging|iconset|pattern|signage|grid|contactsheet|restorephoto|keyframe|logomotion|lottie|kinetictext|explainer|character2d|anime|brief|storyboard|shotlist|optimize|variants|abtest|brandcheck|a11y|roi|optimize3d|lod|retopo|sculpt|facerig|uv|material|light3d|product3d|physics|export3d|scene|stickman|drawn|channelkit|photostory|mocap|texture|ebook|magazine|worksheet|chart|tokens|wireframe|prototype|htmlad|story|arview|charsheet|character|comicpage|floorplan|feed|voiceover|dub|grade|lineart|manga) ;; *) echo "usage: prod ai <subs|upscale|rmbg|denoise|loudness|studio|smooth|vupscale|clips|reframe|thumb|music|captions|jumpcut|broll|face|stems|text|assemble|multicam|eyes|posttext|blur|beatcut|screen|autoedit|article|edit|product|i2v|lipsync|lora|talk|sfx|stable|uipop|mograph|slides|webtoon|sticker|namecard|infographic|menu|hdr|panorama|focusstack|cull|retouch|raw|proxy|scenes|chromakey|track|composite|restorevideo|credits|mix|master|eq|compressor|deesser|audioalign|foley|soundscape|midi|brandguide|moodboard|catalog|brochure|stationery|packaging|iconset|pattern|signage|grid|contactsheet|restorephoto|keyframe|logomotion|lottie|kinetictext|explainer|character2d|anime|brief|storyboard|shotlist|optimize|variants|abtest|brandcheck|a11y|roi|optimize3d|lod|retopo|sculpt|facerig|uv|material|light3d|product3d|physics|export3d|scene|stickman|drawn|channelkit|photostory|mocap|texture|ebook|magazine|worksheet|chart|tokens|wireframe|prototype|htmlad|story|arview|charsheet|character|comicpage|floorplan|feed|voiceover|dub|grade|lineart|manga> <project> [job-name] [KEY=VALUE...]" >&2; exit 2 ;; esac
     [[ "$project" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "project: letters, digits, . _ - only (the folder you pushed)" >&2; exit 2; }
     shift 2
     name="$(printf '%s/%s' "$project" "$tool" | tr 'A-Z_' 'a-z-')"
@@ -872,6 +877,8 @@ HOOK
       lora:*LOCAL=1*) ;;   # trained here, as prod lora
       drawn:*|i2v:*|lipsync:*|lora:*|sfx:*|stable:*|uipop:*|mograph:*|slides:*|webtoon:*|namecard:*|infographic:*|menu:*|feed:*|charsheet:*|comicpage:*|floorplan:*|tokens:*|wireframe:*|prototype:*|htmlad:*|story:*|arview:*|ebook:*|magazine:*|worksheet:*|chart:*|optimize3d:*|export3d:*|optimize:*|variants:*|abtest:*|brandcheck:*|a11y:*|roi:*|keyframe:*|logomotion:*|lottie:*|kinetictext:*|explainer:*|character2d:*|anime:*|mocap:*|brandguide:*|moodboard:*|catalog:*|brochure:*|stationery:*|packaging:*|iconset:*|pattern:*|signage:*|grid:*|contactsheet:*|restorephoto:*|mix:*|master:*|eq:*|compressor:*|deesser:*|audioalign:*|foley:*|soundscape:*|midi:*|proxy:*|scenes:*|chromakey:*|track:*|composite:*|restorevideo:*|credits:*|hdr:*|panorama:*|focusstack:*|cull:*|retouch:*|raw:*|rmbg:*CLOUD=1*) args+=" GPU=0" ;;
     esac
+    # who is in the library needs no files
+    [ "$tool" != character ] || ssh "$HOST" "mkdir -p ~/art/inbox/$project"
     ssh "$HOST" "[ -d ~/art/inbox/$project ] || { echo 'no folder ~/art/inbox/$project on WSL; first: prod push $project <files>' >&2; exit 2; }
       ~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh $name TOOL=$tool PROJECT=$project$args --detach" ;;
   sfx)
@@ -1256,6 +1263,65 @@ HOOK
         for a in "$@"; do args+=" $(printf %q "$a")"; done
         ssh "$HOST" "~/.local/bin/prod-footage $sub$args" ;;
       *) echo "usage: prod footage [add <files>... | find <words> [--show] | use <name@start-end>... <project> | tag <name> TAGS=.. | rm <name> | reindex [name]]" >&2; exit 2 ;;
+    esac ;;
+  character)
+    sub="${1:-list}"; [ $# -eq 0 ] || shift
+    q() { local a; for a in "$@"; do printf ' %q' "$a"; done; }
+    slug_ok() { [[ "$1" =~ ^[a-z0-9][a-z0-9-]{0,59}$ ]] || { echo "a name in small letters, digits and -, not $1" >&2; exit 2; }; }
+    case "$sub:$#" in
+      make:0|draft:0|draft:1) echo "usage: prod character make <who> [KEY=VALUE...] | draft <slug> 'brief' [KEY=VALUE...]" >&2; exit 2 ;;
+      make:*)
+        who="$1"; shift; slug_ok "$who"
+        ssh "$HOST" "mkdir -p ~/art/inbox/character-$who
+          ~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh character-$who/character TOOL=character PROJECT=character-$who$(q "CHARACTER=$who" "$@") --detach" ;;
+      draft:*)
+        who="$1"; brief="$2"; shift 2; slug_ok "$who"
+        # a file of its own: a second brief never changes one that is waiting for its turn
+        paper="brief-$(date +%Y%m%d-%H%M%S)-$$.txt"
+        printf '%s\n' "$brief" | ssh "$HOST" "mkdir -p ~/art/inbox/character-$who && cat > ~/art/inbox/character-$who/$paper"
+        ssh "$HOST" "~/.local/bin/prod-run ~/.local/share/prod/jobs/ai.sh character-$who/character TOOL=character PROJECT=character-$who$(q "SLUG=$who" "BRIEF_FILE=$paper" "$@") --detach" ;;
+      new:[1-9]*|edit:[2-9]*)
+        first=(); [ "$sub" = new ] || { first=("$1"); shift; }
+        [ -f "$1" ] || { echo "not a file: $1" >&2; exit 2; }
+        file="$1"; shift
+        ssh "$HOST" "~/.local/bin/prod-character $sub$(q ${first[@]+"${first[@]}"} - "$@")" < "$file" ;;
+      add:[3-9]*|add:1[0-9]*|unpack:[1-9]*)
+        first=(); [ "$sub" = unpack ] || { first=("$1" "$2"); shift 2; }
+        [ -f "$1" ] || { echo "not a file: $1" >&2; exit 2; }
+        base="$(basename "$1" | tr -c 'A-Za-z0-9._\n-' '_')"
+        tmp="$(ssh "$HOST" 'mktemp -d')"
+        scp -q "$1" "$HOST:$tmp/$base"; shift
+        code=0
+        ssh "$HOST" "~/.local/bin/prod-character $sub$(q ${first[@]+"${first[@]}"} "$tmp/$base" "$@")" || code=$?
+        ssh "$HOST" "rm -r $(printf %q "$tmp")"
+        exit "$code" ;;
+      page:0)
+        said="$(ssh "$HOST" "~/.local/bin/prod-character page --json")"
+        made="$(printf '%s\n' "$said" | sed -n 's/^ "file": "\(.*\)".*/\1/p')"
+        [ -n "$made" ] || { echo "no page came back" >&2; exit 1; }
+        mkdir -p "$HOME/Production/characters"
+        rsync -a --delete "$HOST:${made%/*}/" "$HOME/Production/characters/page/"
+        echo "$HOME/Production/characters/page/index.html"
+        [ ! -t 1 ] || open "$HOME/Production/characters/page/index.html" ;;
+      export:*|pack:*)
+        said="$(ssh "$HOST" "~/.local/bin/prod-character $sub$(q "$@")")"
+        printf '%s\n' "$said"
+        # where it is there: "folder": or "file": of the JSON, or the end of the line for people
+        made="$(printf '%s\n' "$said" | sed -n -e 's/^ "folder": "\(.*\)".*/\1/p' -e 's/^ "file": "\(.*\)".*/\1/p' -e 's/^[0-9][^\/]* in \(\/.*\)$/\1/p' | head -1)"
+        [ -n "$made" ] || { echo "nothing came back" >&2; exit 1; }
+        mkdir -p "$HOME/Production/characters/export"
+        [ "$sub" = pack ] || made="$made/"
+        here="$HOME/Production/characters/export/$(basename "$made")"
+        if [ "$sub" = pack ]; then rsync -a "$HOST:$(printf %q "$made")" "$here"
+        else
+          names() { [ ! -f "$here/files.json" ] || sed -n 's/^  "name": "\([A-Za-z0-9_@][A-Za-z0-9_@.-]*\)".*/\1/p' "$here/files.json" | sort -u; }
+          before="$(names)"
+          rsync -a "$HOST:$(printf %q "$made")" "$here/"
+          # what is not sent any more goes; what you put there yourself stays
+          comm -23 <(printf '%s\n' "$before") <(names) | while read -r x; do [ -z "$x" ] || rm -f "$here/$x"; done
+        fi
+        echo "$here" >&2 ;;
+      *) ssh "$HOST" "~/.local/bin/prod-character$(q "$sub" "$@")" ;;
     esac ;;
   series)
     case "${1:-}:$#" in

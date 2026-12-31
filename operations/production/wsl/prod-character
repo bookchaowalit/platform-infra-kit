@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# The character library in ~/art/characters: who there is, their files and what is missing
+# (see ~/.local/share/prod/prod_character.py, or: prod-character help).
+# From the Mac: prod character ...; to draw one: prod character make <who>
+set -euo pipefail
+exec "$HOME/.local/share/prod/ai-venv/bin/python" "$HOME/.local/share/prod/prod_character.py" "$@"

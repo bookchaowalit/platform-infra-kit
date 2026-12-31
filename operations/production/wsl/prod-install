@@ -11,7 +11,7 @@ fetch), not from its working folder, so work in progress there never counts.
 Installs as the README's Install section does:
 
   wsl/<name> (no extension)   ~/.local/bin/<name>              755
-  wsl/*.py, *.json, gallery.html  ~/.local/share/prod/             644 (not *_test.py)
+  wsl/*.py, *.json, *.yaml, gallery.html  ~/.local/share/prod/             644 (not *_test.py)
   wsl/mockups/*               ~/.local/share/prod/mockups/     644
   wsl/jobs/*.sh               ~/.local/share/prod/jobs/        755
   mac/prod                    ~/.local/share/prod/mac-prod     644 (prod-mcp starts jobs with it)
@@ -64,7 +64,7 @@ def target(rel):
         name = parts[1]
         if name.endswith("_test.py"):
             return None  # tests stay in the repository
-        if name.endswith((".py", ".json")) or name == "gallery.html":
+        if name.endswith((".py", ".json", ".yaml")) or name == "gallery.html":
             return SHARE / name, 0o644
         if "." not in name:
             return BIN / name, 0o755

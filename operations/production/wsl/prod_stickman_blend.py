@@ -17,6 +17,8 @@ from mathutils import Vector as V
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import prod_stickman_animals as animals  # noqa: E402
+import prod_stickman_being as beings  # noqa: E402
+import prod_stickman_being_blend as being_blend  # noqa: E402
 import prod_stickman_block as blocks  # noqa: E402
 import prod_stickman_body as bodies  # noqa: E402
 import prod_stickman_chart as charts  # noqa: E402
@@ -101,7 +103,12 @@ class Stickman:
         line, block = self.style == "line", self.style == "block"
         self.big = self.style == "chibi"  # its head
         self.size = chibi.SIZES[look.get("body", "adult")] if self.big else bodies.size_of(look)  # fmt: skip
-        skin = material("skin", (1, 1, 1) if line else linear(look["skin"]), 0.45)
+        self.kind = b = look.get("being")  # what is no plain person
+        self.being = None
+        if b:
+            look = {**look, "skin": b["color"], "clothes": beings.fits(b, look.get("clothes") or {})}  # fmt: skip
+            self.size = tuple(x * b["size"] for x in self.size)
+        skin = being_blend.stuff("skin", linear(b["color"]), b["stuff"]) if b else material("skin", (1, 1, 1) if line else linear(look["skin"]), 0.45)  # fmt: skip
         ink = material("ink", (0.01, 0.01, 0.012), 0.3)
         limb = material("limb", (0.01, 0.01, 0.012), 0.3) if line else skin
         if line and look.get("clothes"):  # only what is on the head
@@ -135,7 +142,7 @@ class Stickman:
             ring.visible_shadow = ring.visible_diffuse = ring.visible_glossy = False  # fmt: skip
         self.drawn, self.gaze, dots = None, (0, 0), []
         if self.cartoon == "simple":
-            self.drawn = chibi.Face(self.head, skin, linear(look["skin"]) if not line else (1, 1, 1), look.get("clothes") or {})  # fmt: skip
+            self.drawn = chibi.Face(self.head, skin, linear(look["skin"]) if not line else (1, 1, 1), look.get("clothes") or {}, b, being_blend.mouth_ground(b) if b else None)  # fmt: skip
         elif self.cartoon:
             on = {x["kind"] for x in (look.get("clothes") or {}).get("wear", [])}
             self.drawn = faces.Face(
@@ -196,9 +203,11 @@ class Stickman:
         if self.boxes:
             self.moving += self.boxes.moving
         self.fingers = None
-        if any(a.get("hand", "mitten") != "mitten" for a in acts) and not block:
+        if any(a.get("hand", "mitten") != "mitten" for a in acts) and not block and not (b and not b["arms"]):  # fmt: skip
             self.fingers = fingers.Fingers(limb, 0.7 if line else 1.0)
             self.moving += self.fingers.moving
+        if b:
+            self.become(b, skin)
         self.root, self.poles, self.seen = None, [None, None], None
         if (
             self.size != bodies.SIZES["adult"] or grows
@@ -208,6 +217,28 @@ class Stickman:
                 if o.parent is None:
                     o.parent = self.root
             self.moving.append(self.root)
+
+    def become(self, b, skin):
+        """The parts of a being, in the place of those that it has not."""
+        self.being = being_blend.Being(self, b, skin, self.inked)
+        self.moving += self.being.moving
+        gone = [] if b["under"] == "two" else [*(self.rods[f"{n}_{lr}"] for n in ("thigh", "shin") for lr in "lr"), *(self.joints[f"{n}_{lr}"] for n in ("knee", "ankle") for lr in "lr"), *self.feet]  # fmt: skip
+        if not b["arms"]:
+            gone += [*(self.rods[f"{n}_{lr}"] for n in ("upper_arm", "forearm") for lr in "lr"), *(self.joints[f"elbow_{lr}"] for lr in "lr"), *self.hands, self.rods["torso"], self.rods["neck"], self.joints["hip"], self.joints["chest"], self.scarf, self.tail]  # fmt: skip
+        for o in gone:
+            o.hide_render = True
+        if self.being.jaw and self.drawn:  # it talks with a beak
+            for layer in self.drawn.mouth.values():
+                layer.o.hide_render = True
+        if b["arms"] and b["stuff"] in ("fur", "metal", "wood"):  # paws, gloves
+            for o in (*self.hands, *(self.feet if b["under"] == "two" else ())):
+                o.data = o.data.copy()
+                o.data.materials[0] = self.being.second
+            if self.fingers:
+                me = self.fingers.moving[0].data.copy()
+                me.materials[0] = self.being.second
+                for o in self.fingers.moving:
+                    o.data = me
 
     def put_on(self, worn):
         """Without what the simple face draws by itself."""
@@ -325,12 +356,15 @@ class Stickman:
             if self.fingers:
                 raised = moves.ease((p["hands"][i][2] - 0.9) / 0.16)
                 self.fingers.put(i, p["fingers"][i], elbow, hand, n + spine * 0.24, raised)  # fmt: skip
-        self.head.location = n + spine * 0.24 * big / high
+        at = self.being.put(p, world, f, s, yaw, h, c, spine, flip, p.get("go", 0.0)) if self.being else None  # fmt: skip
+        self.head.location = n + spine * 0.24 * big / high if at is None else at
         self.head.rotation_euler = (p["tilt"] * flip, p["nod"], yaw + p["turn"] * flip)
         q = 1 / math.sqrt(p["stretch"])
         self.head.scale = (q * big / wide, q * big / wide, p["stretch"] * big / high)
         if self.drawn:
             self.drawn.put(p["face"], p["shut"], self.gaze)
+        if self.being:
+            self.being.feel(p["face"])
         for i, side in enumerate(() if self.drawn else (1, -1)):
             self.eyes[i].location = (self.front, side * 0.085, 0.03)
             self.eyes[i].scale = (0.45, 0.85 * p["eye"] * (1 + 0.2 * p["lid"]), 1.35 * p["eye"] * (1 - 0.88 * p["lid"]))  # fmt: skip
@@ -353,6 +387,8 @@ class Stickman:
         if self.boxes:
             self.boxes.put(bones, [o.location for o in self.feet], spine, f, p["stretch"], yaw)  # fmt: skip
         left, right = self.hands[0].location, self.hands[1].location
+        if self.kind and not self.kind["arms"]:
+            left, right = self.being.carries(self.head.location, f, s)
         for kind, thing in self.things.items():
             on = p["hold"] == kind
             thing.show(
@@ -456,6 +492,8 @@ class Actor:
             self.man.size, old = bodies.grown(sizes, self.grows, t)
             if self.steady:
                 self.man.size = bodies.largest(sizes, self.grows)
+            if self.man.kind:  # a being has a size of its own
+                self.man.size = tuple(x * self.man.kind["size"] for x in self.man.size)
             p = self.p = bodies.bent(moves.pose(self.acts, t), "elder", old)
         else:
             p = self.p = bodies.bent(moves.pose(self.acts, t), self.body)
@@ -486,6 +524,11 @@ class Actor:
     def eye(self):
         """About where its head is."""
         wide, high, _head = self.man.size
+        b = self.man.kind
+        if b and not b["arms"]:
+            x, y, z = beings.frame(b, self.p, self.p.get("t", 0.0), self.p["go"])["head"]  # fmt: skip
+            c, s = math.cos(self.yaw), math.sin(self.yaw) * wide
+            return V((self.x + (x * c) * wide - y * s, self.y + x * s + y * c * wide, z * high))  # fmt: skip
         ahead = math.sin(self.p["lean"]) * 0.8 * wide
         up = (self.p["hip"] + 0.8 * math.cos(self.p["lean"])) * high
         if self.man.big:
@@ -557,6 +600,8 @@ class Actor:
         wide, high, _head = self.man.size
         # the camera does not hop with a jump
         low = p["hip"] if self.ride else (min(p["hip"], moves.HIP) - p["aim"][1]) * high
+        if self.man.kind:  # its head is lower, or it is small or tall
+            low -= beings.lower_than(self.man.kind, high) + 1.05 * (1 - self.man.kind["size"]) * (high / self.man.kind["size"])  # fmt: skip
         self.seen = (
             x + p["aim"][0] * wide * math.cos(yaw),
             y + p["aim"][0] * wide * math.sin(yaw),

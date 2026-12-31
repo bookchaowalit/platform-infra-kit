@@ -1,0 +1,63 @@
+# What is written about a character (prod_character.py). One row: English | Thai | kind | what it means.
+# kind: text, list, number, table, rows (a list of tables). Your own fields go in the record under custom:, or
+# with a kind that is checked in ~/art/characters/terms/*.yaml (fields:).
+version: 1
+sections:
+  Identity:
+    name: Name | ชื่อ | text | ชื่อที่ใช้เรียก
+    name_en: Name in English | ชื่ออังกฤษ | text | ใช้ในชื่อไฟล์และงานต่างประเทศ
+    also: Other names | ชื่ออื่น | list | ฉายา ชื่อเล่น
+    about: Profile | สรุปตัวละคร | text | หนึ่งถึงสามประโยคว่าเป็นใคร
+    brief: Brief | บรีฟ | text | โจทย์และสิ่งที่ค้นคว้ามา
+    biography: Biography | ประวัติ | text | ชีวิตที่ผ่านมา
+    backstory: Backstory | ปมหลัง | text | เหตุการณ์ที่ทำให้เป็นแบบนี้
+    birthday: Birthday | วันเกิด | text | วันเกิดในเรื่อง
+    age_years: Age in years | อายุ (ปี) | number | อายุเป็นตัวเลข ถ้ารู้
+  Drama:
+    motivation: Motivation | แรงจูงใจ | text | ทำไมถึงทำ
+    goals: Goals | เป้าหมาย | list | อยากได้อะไร
+    conflict: Conflict | ความขัดแย้ง | text | อะไรขวางอยู่ ทั้งในใจและภายนอก
+    fears: Fears | ความกลัว | list | กลัวอะไร
+    strengths: Strengths | จุดแข็ง | list | เก่งอะไร
+    weaknesses: Weaknesses | จุดอ่อน | list | พลาดตรงไหน
+    values: Values | สิ่งที่ยึดถือ | list | ไม่ยอมเสียอะไร
+    secret: Secret | ความลับ | text | สิ่งที่คนอื่นไม่รู้
+    arc: Character Arc | พัฒนาการ | text | ต้นเรื่องกับท้ายเรื่องต่างกันอย่างไร
+    relations: 'Relationships | ความสัมพันธ์ | rows | to: ตัวละคร, kind: ความสัมพันธ์, note: รายละเอียด'
+  Body:
+    anatomy: 'Anatomy and Proportion | สัดส่วนร่างกาย | table | height_cm, heads (สูงกี่หัว), legs, arms, wings, tail และอื่นๆ'
+    silhouette: Silhouette | เงา | text | จำได้จากเงาตรงไหน
+    face: Facial Features | ใบหน้า | text | จุดเด่นของหน้า
+    hair: Hair | ผม | text | ทรงและสี
+    skin: Skin | ผิว ขน หรือเกล็ด | text | สีและผิวสัมผัส
+    eyes: Eyes | ดวงตา | text | รูปและสี
+    clothing: Clothing | เสื้อผ้า | text | ชุดประจำ
+    accessories: Accessories | เครื่องประดับ | list | ของที่ติดตัว
+    props: Props | ของประจำตัว | list | ของที่ถือหรือใช้
+  Look:
+    palette: 'Color Palette | ชุดสี | table | ชื่อสี: #rrggbb สูงสุด 12 สี'
+    materials: Materials | วัสดุ | list | ผ้า โลหะ ขน
+    textures: Textures | พื้นผิว | list | เรียบ หยาบ เงา
+    look: 'Drawing recipe | สูตรวาด | table | สิ่งที่ prod ใช้วาดตัวละครนี้ (build: person หรือ creature)'
+    must_keep: Must keep | ห้ามเปลี่ยน | list | สิ่งที่ต้องเหมือนเดิมทุกภาพ
+    avoid: Avoid | ห้ามทำ | list | สิ่งที่ห้ามวาดหรือห้ามพูด
+  Performance:
+    voice: 'Voice | เสียง | table | about, pitch (-12 ถึง 12), speed, tool, sample'
+    speech: Speech Pattern | วิธีพูด | text | คำติดปาก คำลงท้าย
+    behavior: Behavior | นิสัยที่เห็นได้ | text | ทำอะไรบ่อย
+    gestures: Gestures | ท่าประจำ | list | ท่ามือหรือท่าทาง
+    manner: Way of moving | จังหวะการเคลื่อนไหว | text | เร็ว ช้า หนัก เบา
+  Abilities:
+    abilities: Abilities | ความสามารถ | list | ทำอะไรได้
+    skills: Skills | ทักษะ | list | ฝึกมา
+    powers: Powers | พลัง | list | เหนือธรรมชาติ
+    limits: Limitations | ข้อจำกัด | list | ทำอะไรไม่ได้ ต้องแลกกับอะไร
+  World:
+    world: World | โลก | text | โลกที่อยู่
+    universe: Universe | จักรวาล | text | รหัสจักรวาลในคลัง
+    timeline: 'Timeline | เส้นเวลา | rows | when: เมื่อไร, what: เกิดอะไร, project: ในงานไหน'
+    projects: 'Projects | งานที่ใช้ | rows | project: รหัสงาน, work: ชนิดงาน, tags: บทบาทในงานนั้น, look: ส่วนที่ต่างในงานนั้น'
+    variants: 'Variants | ตัวแปร | table | ชื่อ: {kind: costume, age, style, form, season หรือ other, about, changes: ส่วนที่ต่าง}'
+  Rights:
+    rights: 'Rights | สิทธิ์ | table | owner, made_by, basis, licence, commercial (yes, no, ask), third_party, ai (used, tools, human)'
+    custom: Custom fields | ช่องเพิ่มเอง | table | อะไรก็ได้ที่งานต้องใช้

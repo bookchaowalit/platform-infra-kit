@@ -31,6 +31,7 @@ on WSL.
 | `~/.local/share/prod/sd-scripts/` | kohya-ss sd-scripts and its own venv (`prod lora`) |
 | `~/.local/share/prod/unirig/` | UniRig and its own venv (`prod rig`) |
 | `~/art/loras/<name>/` | LoRAs: `lora.safetensors` and `info.json`, from `prod lora` (SDXL) or `prod ai lora` (FLUX) |
+| `~/art/characters/` | the character library ([CHARACTERS.md](CHARACTERS.md)): `library.db`, `records/`, `files/`, `page/`, `export/` |
 | `~/art/series/<name>/` | a series for `prod ai stickman`: `series.yaml`, `history/`, `episodes.json` (`prod series`) |
 | `~/art/footage/` | footage/B-roll library: clips, `library.json`, `_index/` (fingerprints), `_thumbs/` (`prod footage`) |
 
@@ -102,6 +103,7 @@ prod sfx <project> 'prompt' [KEY=VALUE...]
                                     # sound effects from words, free (see "Sound effects")
 prod lora <project> NAME=<name> [KEY=VALUE...]
                                     # teach SDXL a product or look, free (see "Teaching the picture model")
+prod character [list|show|new|edit|draft|make|check|tasks|review|export|page|help]   # the character library: CHARACTERS.md
 prod series [show <name> | put <file.yaml> | get <name>]   # people, places and episodes for prod ai stickman
 prod footage [add <files>... [TAGS=..] [SOURCE=..] | find <words> [--show] | use <name@a-b>... <project> | tag | rm | reindex]
                                     # the footage/B-roll library (see "Footage library")
@@ -1515,6 +1517,8 @@ shots:
   scarf unless `scarf:` has a colour. The names and usual colours are in `wsl/prod_stickman_looks.py`, the shapes
   in `wsl/prod_stickman_clothes.py`.
 - One who is alone in a shot can be the other one: `who: friend` (its look, tag and voice).
+- Anybody of the character library plays in a story, also animals, creatures, robots, ghosts and things:
+  `character: {from: somjeed, variant: rain}`, `morph: {into: {from: phan, variant: wolf}, at: 1}`. See [CHARACTERS.md](CHARACTERS.md).
 - A series keeps who is who, so that nobody looks different in the next episode. `prod series put series.yaml`:
 
   ```yaml
@@ -1887,6 +1891,7 @@ Free, on the CPU.
 
 | Command | What it does | Output |
 |---|---|---|
+| `prod ai character <project>` | A character of the library with everything the work needs, or a new one from `brief.txt`; from the Mac `prod character make <who>`. See [CHARACTERS.md](CHARACTERS.md). | sheets, sprites, parts, `.glb`, `character.yaml`, `missing.txt` |
 | `prod ai charsheet <project>` | A character reference sheet (A3 landscape). Pictures named `front`, `three-quarter` (or `34`), `side` and `back` stand on one floor at one scale, with height lines. Any other pictures (expressions, poses, props, up to 10) go in a row below. The palette is taken from the views. `character.txt` sets `name:`, `height:` and notes, one a line. A plain background is cut out. | `<name>_sheet.png`, `<name>_sheet.pdf`, `palette.txt` |
 | `prod ai comicpage <project> [SIZE=B5] [GUTTER=4] [LETTERS=1] [RTL=0]` | Printed comic or manga pages from the panels and the webtoon script, with `page:` lines (`page: 1 2 2` sets the panels in each row; otherwise a layout is picked for 1-9 panels). Panels are cropped to fill their frame. Thai bubbles are the same size in every panel. `RTL=1` reads right to left. | `<name>_p01.png` ..., `<name>.pdf`, `print/` (CMYK with bleed, proof), `<name>.jpg` |
 | `prod ai floorplan <project> [GAP=5]` | A presentable floor plan from a plan picture and `rooms.txt` (`ห้องนอน 1 \| 30,40 \| 12 ตร.ม.`: a point inside each room, in % of the plan). Each room is coloured by its kind and labelled at its roomiest point. `title:`, `north:` (degrees), and `metre:` (pixels in a metre) or `scale: 1:100` with `DPI=` add a title, a north arrow and a scale bar. A colour that leaks through a doorway stops the tool and names the room (raise `GAP`). | `floorplan.png`, `floorplan.pdf`, `rooms.csv` |

@@ -148,6 +148,9 @@ class Protocol(Base):
                 "prod_deliver",
                 "prod_factories",
                 "prod_tools",
+                "prod_characters",
+                "prod_character_terms",
+                "prod_character_save",
                 "prod_channels",
                 "prod_jobs",
                 "prod_post_plan",
@@ -157,6 +160,79 @@ class Protocol(Base):
                 "prod_post_cancel",
             },
         )
+
+    def test_character_library_over_mcp(self):
+        t = pathlib.Path(self.tmp.name)
+        run = t / "prod-character"
+        run.write_text(
+            f'#!/bin/sh\nexec "{sys.executable}" "{HERE / "prod_character.py"}" "$@"\n'
+        )
+        run.chmod(0o755)
+        was, self.m.CHARACTER_BIN = self.m.CHARACTER_BIN, str(run)
+        old = os.environ.get("CHARACTER_ROOT")
+        os.environ["CHARACTER_ROOT"] = str(t / "characters")
+        try:
+
+            def call(name, **a):
+                out, bad = self.m.call_tool(name, a)
+                return json.loads(out) if not bad else out
+
+            made = call(
+                "prod_character_save",
+                data={"name": "Dot", "about": "a dot"},
+                template="mascot",
+            )
+            self.assertEqual(
+                (made["slug"], made["version"], made["status"]), ("dot", 1, "draft")
+            )
+            self.assertEqual(
+                [
+                    c["slug"]
+                    for c in call(
+                        "prod_characters", words="dot", tags=["species=mascot"]
+                    )
+                ],
+                ["dot"],
+            )
+            got = call(
+                "prod_character_save", who="dot", data={"goals": ["x"]}, if_version=1
+            )
+            self.assertEqual(got["version"], 2)
+            self.assertIn(
+                "a person",
+                call(
+                    "prod_character_save",
+                    who="dot",
+                    data={"rights": {"commercial": "yes"}},
+                    if_version=2,
+                ),
+            )
+            self.assertIn(
+                "read it again",
+                call(
+                    "prod_character_save",
+                    who="dot",
+                    data={"goals": ["y"]},
+                    if_version=1,
+                ),
+            )
+            self.assertEqual(
+                len(call("prod_characters", who="dot")["progress"]["steps"]), 13
+            )
+            self.assertIn("robot", call("prod_character_terms", of="species")["terms"])
+            for name, a in (
+                ("prod_characters", {"who": "--yes"}),
+                ("prod_character_save", {"data": {"x": 1}, "who": "dot"}),
+                ("prod_characters", {"tags": ["--all"]}),
+                ("prod_character_save", {"data": []}),
+            ):
+                with self.subTest(a=a), self.assertRaises(self.m.Refused):
+                    self.m.call_tool(name, a)
+        finally:
+            self.m.CHARACTER_BIN = was
+            os.environ.pop("CHARACTER_ROOT") if old is None else os.environ.update(
+                CHARACTER_ROOT=old
+            )
 
     def test_stdio_round_trip(self):
         msgs = [

@@ -102,7 +102,7 @@ MODELS = {
     "sticker": [("BiRefNet (cut-out)", "MIT"), ("Mali, Itim, Sarabun and Kanit fonts (Google Fonts)", "SIL Open Font License 1.1")],
     "i2v": [FAL], "lipsync": [FAL],
     "ebook": [NOTO, FONT], "magazine": [NOTO, FONT], "worksheet": [NOTO, FONT], "chart": [FONT],
-    "tokens": [FONT], "htmlad": [FONT], "charsheet": [FONT], "floorplan": [FONT],
+    "tokens": [FONT], "htmlad": [FONT], "charsheet": [FONT], "character": [FONT, ("Qwen3-4B-Instruct (only when a brief is made into a record)", "Apache-2.0")], "floorplan": [FONT],
     "comicpage": [("Mali, Itim, Sarabun and Kanit fonts (Google Fonts)", "SIL Open Font License 1.1")],
     "arview": [("model-viewer 3.5 (Google, loaded from jsDelivr)", "Apache-2.0")],
 }  # fmt: skip

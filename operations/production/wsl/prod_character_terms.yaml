@@ -1,0 +1,576 @@
+# The words a character is sorted by (prod_character.py). One row: English | Thai | what it means.
+# The id of a term is its English name in small letters with - between the words. A character may carry many
+# terms of every dimension but those marked one: true. more: other words that find it, by id.
+# Your own terms and dimensions do not go here: ~/art/characters/terms/*.yaml has the same shape and is added to this.
+version: 1
+dimensions:
+  role:
+    name: Narrative Role | บทบาทในเรื่อง
+    scope: project   # it may be another one in every project
+    groups:
+      Leads:
+      - Protagonist | ตัวเอก | เรื่องเดินไปกับคนนี้
+      - Deuteragonist | ตัวละครหลักอันดับสอง | สำคัญรองจากตัวเอก
+      - Tritagonist | ตัวละครหลักอันดับสาม | สำคัญเป็นอันดับสาม
+      - Hero | วีรบุรุษ | สู้เพื่อผู้อื่น
+      - Anti-Hero | ตัวเอกนอกกรอบวีรบุรุษ | เป็นตัวเอกแต่ไม่ยึดค่านิยมวีรบุรุษ
+      - False Protagonist | ตัวเอกลวง | ดูเหมือนตัวเอกแล้วเรื่องย้ายไปหาคนอื่น
+      - Ensemble | กลุ่มตัวละครร่วม | หลายคนสำคัญเท่ากัน
+      Opposition:
+      - Antagonist | ฝ่ายตรงข้าม | ขัดขวางตัวเอก
+      - Villain | ตัวร้าย | ตั้งใจทำร้ายผู้อื่น
+      - Anti-Villain | ตัวร้ายที่น่าเห็นใจ | มีเจตนาหรือคุณสมบัติที่น่าเห็นใจ
+      - Rival | คู่แข่ง | แข่งเรื่องเดียวกับตัวเอก
+      - Henchman | ลูกน้องตัวร้าย | ทำงานให้ตัวร้าย
+      Support:
+      - Supporting Character | ตัวละครสมทบ | ช่วยให้เรื่องเดิน
+      - Sidekick | คู่หู | ไปกับตัวเอกตลอด
+      - Mentor | ผู้ชี้แนะ | สอนหรือเตือนตัวเอก
+      - Love Interest | คนรัก | เกี่ยวข้องกับความรักของตัวเอก
+      - Foil | ตัวเปรียบต่าง | ทำให้เห็นลักษณะของอีกคนชัดขึ้น
+      - Confidant | ผู้รับฟัง | เก็บความลับและฟังความในใจ
+      - Comic Relief | ตัวสร้างเสียงหัวเราะ | ผ่อนอารมณ์ของเรื่อง
+      - Guardian | ผู้พิทักษ์ | เฝ้าด่านหรือปกป้อง
+      Function:
+      - Trickster | ตัวเจ้าเล่ห์ | สร้างความปั่นป่วน
+      - Herald | ผู้นำข่าว | นำเหตุการณ์ที่จุดชนวนเรื่อง
+      - Catalyst | ผู้กระตุ้น | ทำให้คนอื่นเปลี่ยน
+      - Narrator | ผู้เล่าเรื่อง | เล่าให้ผู้ชมฟัง
+      - Victim | ผู้ถูกกระทำ | เรื่องเกิดกับคนนี้
+      - Background | ตัวละครประกอบฉาก | เติมฉากให้มีชีวิต
+      - Cameo | ตัวละครรับเชิญ | โผล่มาสั้นๆ
+  species:
+    name: Species | สายพันธุ์
+    groups:
+      Human and humanoid:
+      - Human | มนุษย์
+      - Superhuman | มนุษย์เหนือธรรมชาติ
+      - Mutant | มนุษย์กลายพันธุ์
+      - Humanoid | คล้ายมนุษย์
+      - Elf | เอลฟ์
+      - Dwarf | คนแคระ
+      - Orc | ออร์ก
+      - Giant | ยักษ์
+      - Fairy | ภูต
+      - Beastfolk | เผ่ามนุษย์สัตว์ | คนที่มีหูหรือหางสัตว์
+      - Merfolk | เงือก
+      Animal:
+      - Animal | สัตว์
+      - Domestic Animal | สัตว์เลี้ยง
+      - Wild Animal | สัตว์ป่า
+      - Aquatic Creature | สัตว์น้ำ
+      - Bird | นก
+      - Reptile | สัตว์เลื้อยคลาน
+      - Insect | แมลง
+      - Prehistoric Creature | สัตว์ดึกดำบรรพ์
+      - Anthropomorphic | สัตว์ที่ทำตัวเหมือนคน | ยืน พูด และใส่เสื้อผ้าได้
+      - Hybrid | สิ่งมีชีวิตลูกผสม
+      Fantasy and supernatural:
+      - Mythological Creature | สัตว์ในตำนาน | เช่น พญานาค ครุฑ กิเลน
+      - Monster | สัตว์ประหลาด
+      - Dragon | มังกร
+      - Demon | ปีศาจ
+      - Angel | เทวดา
+      - Deity | เทพเจ้า
+      - Ghost | ผี
+      - Spirit | วิญญาณ
+      - Undead | ผู้ไม่ตาย
+      - Zombie | ซอมบี้
+      - Skeleton | โครงกระดูก
+      - Vampire | แวมไพร์
+      - Werewolf | มนุษย์หมาป่า
+      - Elemental | ธาตุ | เกิดจากไฟ น้ำ ดิน ลม
+      - Slime | สไลม์
+      Science fiction:
+      - Robot | หุ่นยนต์
+      - Android | แอนดรอยด์ | หุ่นที่ดูเหมือนคน
+      - Cyborg | ไซบอร์ก | คนที่มีส่วนเป็นเครื่องจักร
+      - Artificial Intelligence | ปัญญาประดิษฐ์
+      - Alien | มนุษย์ต่างดาว
+      - Clone | โคลน
+      - Bioengineered Creature | สิ่งมีชีวิตดัดแปลงพันธุกรรม
+      - Nanotech Entity | สิ่งมีชีวิตนาโน
+      Object and abstract:
+      - Living Object | สิ่งของมีชีวิต
+      - Living Vehicle | ยานพาหนะมีชีวิต
+      - Living Plant | พืชมีชีวิต
+      - Living Food | อาหารมีชีวิต
+      - Mascot | มาสคอต
+      - Shape Character | ตัวละครรูปทรง
+      - Abstract Entity | ตัวละครนามธรรม
+      - Energy Being | สิ่งมีชีวิตพลังงาน
+      - Personification | แนวคิดที่กลายเป็นตัวละคร | เช่น เวลา ความตาย ความรัก
+  style:
+    name: Art Style | สไตล์ภาพ
+    scope: look   # one character may be drawn in many
+    groups:
+      Realistic:
+      - Realistic | สมจริง
+      - Hyperrealistic | สมจริงสุดขีด
+      - Semi-Realistic | กึ่งสมจริง
+      - Cartoon Realism | การ์ตูนกึ่งจริง
+      Drawn:
+      - Anime | อนิเมะ
+      - Manga | มังงะ
+      - Cartoon | การ์ตูน
+      - Comic | คอมิก
+      - Webtoon | เว็บตูน
+      - Chibi | จิบิ
+      - Super Deformed | สัดส่วนหดสั้น
+      - Caricature | ภาพล้อ
+      - Rubber Hose | แขนขาท่อยาง
+      - Line Art | ลายเส้น
+      - Flat Design | แบนเรียบ
+      - Stick Figure | ก้างปลา
+      - Silhouette | เงาดำ
+      - Watercolor | สีน้ำ
+      3D and pixels:
+      - Stylized 3D | สามมิติแบบมีสไตล์
+      - Low Poly | เหลี่ยมน้อย
+      - Voxel | ลูกบาศก์
+      - Cel-Shaded | สามมิติลงสีแบบการ์ตูน
+      - Pixel Art | พิกเซล
+      Made by hand:
+      - Clay | ดินปั้น
+      - Puppet | หุ่นมือ
+      - Paper Cutout | กระดาษตัด
+      - Felt | ผ้าสักหลาด
+      Beyond:
+      - Abstract | นามธรรม
+      - Surrealist | เหนือจริง
+      - Horror Stylized | สยองแบบมีสไตล์
+      - Experimental | ทดลอง
+  shape:
+    name: Shape Language | ภาษารูปทรง
+    groups:
+      Shapes:
+      - Circle | วงกลม | เป็นมิตร อ่อนโยน
+      - Square | สี่เหลี่ยม | มั่นคง แข็งแรง
+      - Triangle | สามเหลี่ยม | เฉียบคม อันตราย
+      - Organic | อิสระแบบธรรมชาติ | มีชีวิต คาดเดายาก
+      - Geometric | เรขาคณิต | เป็นระเบียบ ถูกสร้างขึ้น
+      - Angular | เหลี่ยมมุม | แข็ง ตึง
+      - Curved | โค้งมน | นุ่ม ไหลลื่น
+      - Mixed | ผสม | หลายด้านในตัวเดียว
+  body:
+    name: Body Type | รูปร่าง
+    groups:
+      Build:
+      - Slim | ผอมบาง
+      - Average | สมส่วน
+      - Athletic | นักกีฬา
+      - Muscular | กล้ามชัด
+      - Heavyset | รูปร่างใหญ่
+      - Stocky | ล่ำสัน
+      Height:
+      - Petite | ตัวเล็ก
+      - Tall | สูง
+      - Short | เตี้ย
+      Beyond:
+      - Elongated | ยืดยาว
+      - Exaggerated | สัดส่วนเกินจริง
+      - Amorphous | ไม่มีรูปร่างตายตัว
+  structure:
+    name: Body Structure | โครงร่างกาย
+    groups:
+      Stands on:
+      - Bipedal | สองขา
+      - Quadrupedal | สี่ขา
+      - Hexapedal | หกขา
+      - Multipedal | หลายขา
+      Moves by:
+      - Winged | มีปีก
+      - Finned | มีครีบ
+      - Serpentine | ลำตัวยาวคล้ายงู
+      - Tentacled | มีหนวด
+      - Floating | ลอยตัว
+      - Wheeled | มีล้อ
+      - Rooted | มีราก อยู่กับที่
+      Made as:
+      - Modular | ประกอบแยกชิ้นได้
+      - Shapeshifter | เปลี่ยนรูปร่างได้
+      - Amorphous Body | ตัวเหลวไม่มีโครง
+  age:
+    name: Age | ช่วงวัย
+    scope: look
+    groups:
+      Life:
+      - Infant | ทารก
+      - Toddler | เด็กวัยหัดเดิน
+      - Child | เด็ก
+      - Preteen | ก่อนวัยรุ่น
+      - Teenager | วัยรุ่น
+      - Young Adult | ผู้ใหญ่วัยต้น
+      - Adult | ผู้ใหญ่
+      - Middle-aged | วัยกลางคน
+      - Elderly | ผู้สูงอายุ
+      Beyond:
+      - Ancient | เก่าแก่เหนือวัย
+      - Ageless | ไม่มีอายุแน่นอน
+      - Immortal | อมตะ
+  gender:
+    name: Gender | เพศ
+    groups:
+      Gender:
+      - Female | หญิง
+      - Male | ชาย
+      - Non-binary | นอนไบนารี
+      - Genderless | ไม่มีเพศ
+      - Unstated | ไม่ระบุ
+  archetype:
+    name: Archetype | ต้นแบบบุคลิก
+    groups:
+      Archetypes:
+      - Innocent | ผู้บริสุทธิ์ | มองโลกในแง่ดี
+      - Everyman | คนธรรมดา | ผู้ชมเห็นตัวเอง
+      - Hero Archetype | นักสู้ | กล้าหาญ มุ่งเอาชนะอุปสรรค
+      - Caregiver | ผู้ดูแล | ปกป้องผู้อื่น
+      - Explorer | นักสำรวจ | รักอิสระและการผจญภัย
+      - Rebel | กบฏ | ต่อต้านกรอบ
+      - Lover | คนรัก | ให้ความรักมาก่อน
+      - Creator | นักสร้าง | อยากสร้างสิ่งใหม่
+      - Jester | ตัวตลก | ขี้เล่น
+      - Sage | นักปราชญ์ | แสวงหาความจริง
+      - Magician | ผู้เปลี่ยนแปลง | ทำให้สิ่งที่คิดเป็นจริง
+      - Ruler | ผู้ปกครอง | ต้องการระเบียบและการควบคุม
+  personality:
+    name: Personality | บุคลิก
+    groups:
+      Social:
+      - Introvert | เก็บตัว
+      - Extrovert | ชอบเข้าสังคม
+      - Ambivert | กลางๆ
+      - Friendly | เป็นมิตร
+      Emotional:
+      - Calm | ใจเย็น
+      - Sensitive | อ่อนไหว
+      - Hot-headed | ใจร้อน
+      - Cheerful | ร่าเริง
+      - Melancholic | เศร้าซึม
+      Intellectual:
+      - Genius | อัจฉริยะ
+      - Logical | มีเหตุผล
+      - Curious | อยากรู้อยากเห็น
+      - Naive | ไร้เดียงสา
+      Moral:
+      - Compassionate | มีเมตตา
+      - Selfish | เห็นแก่ตัว
+      - Honest | ซื่อสัตย์
+      - Deceptive | หลอกลวง
+      - Loyal | ภักดี
+      Leadership:
+      - Dominant | ชอบควบคุม
+      - Assertive | กล้าแสดงออก
+      - Passive | ยอมตาม
+      - Cooperative | ให้ความร่วมมือ
+      Mental:
+      - Confident | มั่นใจ
+      - Timid | ขี้อาย
+      - Anxious | วิตกกังวล
+      - Fearless | ไม่กลัวอะไร
+      - Stubborn | ดื้อ
+      Behavioral:
+      - Serious | จริงจัง
+      - Playful | ขี้เล่น
+      - Lazy | ขี้เกียจ
+      - Energetic | พลังเยอะ
+      - Clumsy | ซุ่มซ่าม
+      - Tidy | เจ้าระเบียบ
+      Dark:
+      - Ruthless | โหดเหี้ยม
+      - Manipulative | ชอบปั่น
+      - Obsessive | หมกมุ่น
+      - Cynical | มองโลกในแง่ร้าย
+      Chaotic:
+      - Reckless | บ้าบิ่น
+      - Impulsive | หุนหันพลันแล่น
+      - Unpredictable | เดาไม่ได้
+      Mysterious:
+      - Reserved | สงวนท่าที
+      - Secretive | มีความลับ
+      - Enigmatic | ลึกลับ
+  alignment:
+    name: Moral Alignment | ศีลธรรม
+    one: true
+    groups:
+      Good:
+      - Lawful Good | ดีและยึดกฎ
+      - Neutral Good | ทำสิ่งที่ดี
+      - Chaotic Good | ทำดีตามวิถีตัวเอง
+      Neutral:
+      - Lawful Neutral | ยึดกฎเป็นหลัก
+      - True Neutral | เป็นกลาง
+      - Chaotic Neutral | ยึดอิสระเป็นหลัก
+      Evil:
+      - Lawful Evil | ชั่วอย่างเป็นระบบ
+      - Neutral Evil | ชั่วเพื่อประโยชน์ตน
+      - Chaotic Evil | ชั่วและไร้ระเบียบ
+  occupation:
+    name: Occupation | อาชีพ
+    groups:
+      Civilian:
+      - Civilian | คนทั่วไป
+      - Student | นักเรียน
+      - Teacher | ครู
+      - Office Worker | พนักงานออฟฟิศ
+      - Farmer | เกษตรกร
+      - Cook | พ่อครัวแม่ครัว
+      - Rider | ไรเดอร์
+      Military:
+      - Military | ทหาร
+      - General | แม่ทัพ
+      - Pilot | นักบิน
+      Law Enforcement:
+      - Law Enforcement | ผู้รักษากฎหมาย
+      - Police Officer | ตำรวจ
+      - Detective | นักสืบ
+      Medical:
+      - Medical | การแพทย์
+      - Doctor | หมอ
+      - Nurse | พยาบาล
+      Science:
+      - Science | วิทยาศาสตร์
+      - Scientist | นักวิทยาศาสตร์
+      - Inventor | นักประดิษฐ์
+      Technology:
+      - Technology | เทคโนโลยี
+      - Engineer | วิศวกร
+      - Programmer | โปรแกรมเมอร์
+      Business:
+      - Business | ธุรกิจ
+      - Merchant | พ่อค้าแม่ค้า
+      - Investor | นักลงทุน
+      Art:
+      - Art | ศิลปะ
+      - Artist | ศิลปิน
+      - Musician | นักดนตรี
+      - Actor | นักแสดง
+      Royalty:
+      - Royalty | ราชวงศ์
+      - King | กษัตริย์
+      - Queen | ราชินี
+      - Prince | เจ้าชาย
+      - Princess | เจ้าหญิง
+      Religious:
+      - Religious | ศาสนา
+      - Monk | นักบวช
+      Fantasy:
+      - Fantasy | แฟนตาซี
+      - Wizard | จอมเวท
+      - Knight | อัศวิน
+      - Alchemist | นักเล่นแร่แปรธาตุ
+      Adventure:
+      - Adventure | ผจญภัย
+      - Explorer by Trade | นักสำรวจอาชีพ
+      - Treasure Hunter | นักล่าสมบัติ
+      - Sailor | คนเรือ
+      Criminal:
+      - Criminal | อาชญากรรม
+      - Thief | โจร
+      - Con Artist | นักต้มตุ๋น
+      Science Fiction:
+      - Science Fiction | ไซไฟ
+      - Astronaut | นักบินอวกาศ
+      - Space Researcher | นักวิจัยอวกาศ
+      Sports:
+      - Sports | กีฬา
+      - Athlete | นักกีฬาอาชีพ
+      - Fighter | นักต่อสู้
+      None:
+      - No Occupation | ไม่มีอาชีพ
+  development:
+    name: Narrative Development | พัฒนาการของตัวละคร
+    scope: project
+    groups:
+      Kind:
+      - Dynamic | เปลี่ยนไปตามเรื่อง
+      - Static | แก่นไม่เปลี่ยน
+      - Round | มีหลายมิติ
+      - Flat | มีด้านเดียวเด่นๆ
+      - Stock | ตามแบบแผนที่คุ้นเคย
+      Arc:
+      - Positive Arc | โตไปในทางดี
+      - Negative Arc | เสื่อมถอยลง
+      - Flat Arc | ตัวเองไม่เปลี่ยน แต่เปลี่ยนคนรอบตัว
+      - Redemption | ไถ่บาป
+      - Corruption | ค่อยๆ ตกต่ำ
+      - Fall | สูญเสียสิ่งที่เคยยึดถือ
+      - Transformation | กลายเป็นอีกตัวตน
+      - Coming of Age | ก้าวผ่านวัย
+  method:
+    name: Production Method | วิธีผลิตแอนิเมชัน
+    scope: look
+    groups:
+      2D:
+      - Traditional 2D | วาดมือทีละเฟรม
+      - Digital 2D | วาดดิจิทัล
+      - Cutout | แยกชิ้นแล้วขยับ
+      - Skeletal | ใช้โครงกระดูกสองมิติ
+      - Live2D | ภาพวาดที่ขยับแบบ Live2D
+      - Pixel Animation | ภาพพิกเซลทีละเฟรม
+      - Rotoscope | วาดทับการเคลื่อนไหวจริง
+      3D:
+      - 3D | โมเดลสามมิติ
+      - Cel-Shaded 3D | สามมิติที่ดูเป็นภาพวาด
+      - Procedural | ขยับด้วยการคำนวณ
+      - Motion Capture | จับการเคลื่อนไหวจริง
+      - Performance Capture | จับท่าทางและสีหน้า
+      By hand:
+      - Stop Motion | ถ่ายทีละภาพ
+      - Clay Animation | ดินปั้น
+      - Puppet Animation | หุ่น
+      - Paper Cutout Animation | กระดาษตัด
+      Mixed:
+      - Hybrid Method | ผสมหลายเทคนิค
+      - Still | ภาพนิ่ง
+  medium:
+    name: Medium | สื่อที่ใช้
+    scope: project
+    groups:
+      Media:
+      - Animation | แอนิเมชัน
+      - Film | ภาพยนตร์
+      - Game | เกม
+      - Webtoon Series | เว็บตูนเป็นตอน
+      - Comics | หนังสือการ์ตูน
+      - Illustration | ภาพประกอบ
+      - Digital Art | ศิลปะดิจิทัล
+      - Short Video | คลิปสั้น
+      - Sticker | สติกเกอร์
+      - Book | หนังสือ
+      - Merchandise | สินค้า
+  genre:
+    name: Genre | แนวเรื่อง
+    scope: project
+    groups:
+      Genres:
+      - Drama | ดราม่า
+      - Comedy | ตลก
+      - Romance | รัก
+      - Action | แอ็กชัน
+      - Adventure Story | ผจญภัย
+      - Fantasy Story | แฟนตาซี
+      - Science Fiction Story | ไซไฟ
+      - Horror | สยองขวัญ
+      - Mystery | ลึกลับสืบสวน
+      - Slice of Life | ชีวิตประจำวัน
+      - Fable | นิทาน
+      - Education | ความรู้
+      - Documentary | สารคดี
+      - Musical | เพลง
+      - Thriller | ระทึกขวัญ
+      - Historical | ย้อนยุค
+  setting:
+    name: World Setting | โลกของเรื่อง
+    groups:
+      Time:
+      - Ancient Times | โบราณ
+      - Medieval | ยุคกลาง
+      - Ayutthaya and Rattanakosin | อยุธยาและรัตนโกสินทร์
+      - Modern | ปัจจุบัน
+      - Near Future | อนาคตอันใกล้
+      - Far Future | อนาคตไกล
+      - Timeless | ไม่ระบุยุค
+      Place:
+      - City | เมือง
+      - Countryside | ชนบท
+      - Sea | ทะเล
+      - Forest | ป่า
+      - Sky | ท้องฟ้า
+      - Underground | ใต้ดิน
+      - Space | อวกาศ
+      - Dream World | โลกความฝัน
+      - Virtual World | โลกเสมือน
+  power:
+    name: Abilities | พลังและความสามารถ
+    groups:
+      Kind:
+      - No Powers | ไม่มีพลังพิเศษ
+      - Physical Power | พลังกาย
+      - Magic | เวทมนตร์
+      - Element Control | คุมธาตุ
+      - Mind Power | พลังจิต
+      - Flight | บินได้
+      - Shapeshifting | แปลงร่าง
+      - Healing | รักษา
+      - Technology Power | พลังจากเทคโนโลยี
+      - Knowledge | ความรู้
+      - Luck | โชค
+  scale:
+    name: Size | ขนาดเมื่อเทียบกับคน
+    one: true
+    groups:
+      Size:
+      - Tiny | จิ๋ว | เล็กกว่าฝ่ามือ
+      - Small | เล็ก | ไม่ถึงเอว
+      - Human-sized | เท่าคน
+      - Large | ใหญ่ | สองเท่าของคน
+      - Colossal | มหึมา | เท่าตึกขึ้นไป
+  voice:
+    name: Voice | เสียง
+    groups:
+      Pitch:
+      - High Voice | เสียงแหลม
+      - Middle Voice | เสียงกลาง
+      - Low Voice | เสียงทุ้ม
+      Manner:
+      - Soft Spoken | พูดเบา
+      - Loud | พูดดัง
+      - Fast Talker | พูดเร็ว
+      - Slow Talker | พูดช้า
+      - Hoarse | เสียงแหบ
+      - Robotic | เสียงหุ่นยนต์
+      - Childlike | เสียงเด็ก
+      - Whispering | กระซิบ
+      - Silent | ไม่พูด
+      - Animal Sounds | ร้องแบบสัตว์
+  audience:
+    name: Audience | ผู้ชม
+    one: true
+    scope: project
+    groups:
+      Audience:
+      - Everyone | ทุกวัย
+      - Children | เด็ก
+      - Teens | วัยรุ่น 13+
+      - Adults | ผู้ใหญ่ 18+
+more:
+  human: [คน, person]
+  anthropomorphic: [furry, สัตว์พูดได้]
+  mythological-creature: [นาค, พญานาค, ครุฑ, กินรี, naga, garuda]
+  ghost: [ผีไทย, phi]
+  artificial-intelligence: [ai, เอไอ]
+  undead: [ผีดิบ]
+  deity: [god, เทพ]
+  chibi: [หัวโต, sd]
+  stick-figure: [ตัวก้าน, stickman]
+  felt: [fabric, ผ้า]
+  voxel: [voxel-art]
+  background: [background-character, ตัวประกอบ, extra]
+  cameo: [cameo-character]
+  ensemble: [ensemble-cast]
+  hero-archetype: [the-hero, hero]
+  clay-animation: [clay]
+  puppet-animation: [puppet]
+  paper-cutout-animation: [paper-cutout]
+  cel-shaded-3d: [cel-shaded]
+  webtoon-series: [webtoon]
+  adventure-story: [adventure]
+  fantasy-story: [fantasy]
+  science-fiction-story: [science-fiction, scifi]
+  amorphous-body: [amorphous]
+  hybrid: [hybrid-creature, ลูกผสม]
+  merchant: [seller, แม่ค้า, พ่อค้า]
+  elderly: [คนแก่, elder, old]
+  child: [kid]
+  teenager: [teen]
+  3d: [3d-character, 3d-rigged]
+  skeletal: [2d-skeletal, 2d-rigged]
+  cutout: [2d-cutout]
+  traditional-2d: [2d-hand-drawn, hand-drawn]
+  stop-motion: [stopmotion]
+  hybrid-method: [hybrid-character, hybrid]
+  redemption: [redemption-arc]
+  corruption: [corruption-arc]
+  fall: [fall-arc]
+  transformation: [transformation-arc]
