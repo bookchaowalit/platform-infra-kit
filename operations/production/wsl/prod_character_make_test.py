@@ -27,7 +27,7 @@ import prod_character_style as styles  # noqa: E402
 import prod_character_terms as words  # noqa: E402
 import prod_stickman as story  # noqa: E402
 import prod_stickman_series as series  # noqa: E402
-from PIL import Image, ImageDraw  # noqa: E402
+from PIL import Image, ImageDraw, ImageStat  # noqa: E402
 from prod_character_terms import Wrong  # noqa: E402
 
 SEEDS = cli.samples()
@@ -344,6 +344,15 @@ class Helper(unittest.TestCase):
         self.assertEqual(ai.check(s, "somjeed")["bad"], [])
         s.leave("somjeed", "blue-one")
         self.assertEqual(ai.check(s, "somjeed")["bad"], [])
+
+    def test_a_white_ghost_stays_white(self):
+        im = Image.new("RGBA", (240, 400), (0, 0, 0, 0))
+        im.paste((230, 236, 245, 255), (40, 40, 200, 360))
+        got = ImageStat.Stat(
+            styles.horror(im).convert("RGB").crop((80, 80, 160, 320))
+        ).mean
+        self.assertGreater(min(got), 140)  # it was 90, and green
+        self.assertLess(max(got) - min(got), 25)
 
     def test_an_imported_side_is_held_against_the_drawn_one(self):
         s = fresh()
