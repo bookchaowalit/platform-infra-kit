@@ -705,13 +705,14 @@ CAPS = {
         None,
     ),
     "stickman": (
-        "prod ai stickman <project> [COLORS=1|PREVIEW=1|WATCH=1|RECORD=1|DRAW=<shot>|ANIMATIC=1|SHEET=1] [INTO=en] [MASTER=1] [HDR=1] [CINEMA=1] [SAMPLES=40] [QUALITY=0.67] [FORCE=1]",
-        "a short cartoon story told by stickmen or chibi people (3D, 2.5D, 2D) from stickman.yaml: talk, moods, places, POV through the eyes of one (hands, papers, a stall), fire and water, charts, voices, music; PREVIEW first; one recording cut into voices; HDR",
+        "prod ai stickman <project> [COLORS=1|PREVIEW=1|WATCH=1|RECORD=1|DRAW=<shot>|ANIMATIC=1|SHEET=1|FILM=1] [INTO=en] [MASTER=1] [HDR=1] [CINEMA=1] [SAMPLES=40] [QUALITY=0.67] [FORCE=1]",
+        "a short cartoon story told by stickmen or chibi people (3D, 2.5D, 2D) from stickman.yaml: talk, moods, places, POV through the eyes of one (hands, papers, a stall), 300 camera angles, moves, lenses and lights by name (film:; FILM=1 shows them all), fire and water, charts, voices, music; PREVIEW first; one recording cut into voices; HDR",
         "video",
         ["text", "sound"],
         [
             "<project>_stickman.mp4",
             "<project>_animatic.mp4",
+            "library.html",
             "timing.txt",
             "continuity.txt",
             "colors.jpg",

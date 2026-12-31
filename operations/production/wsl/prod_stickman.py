@@ -94,6 +94,15 @@ pov      on a shot, with camera: pov: the picture is what me sees. Nobody sees m
          stall full of things behind friend. goods: fruit bottle jar box bowl candle garland basket
 camera   side front close wide (who walks is always seen going past); with two: talk (what talk: has by
          itself: both, then each who speaks), close (always who speaks), the others show both
+film     on a shot, in place of camera: and zoom: any camera angle or technique by name, a few of them together:
+         film: "Medium Close-up · Low Angle · Dolly In · 50mm · Shallow Focus · Low Key". The same in keys:
+         {size, angle, side, on (me friend third both hand feet place), over (over the shoulder of), past, lens, focus,
+         move (up to three; or {kind, at, seconds, much}), frame, roll, light, time, through, glass, special, cover}.
+         A list is more than one camera in a shot: [{use: "Wide Shot"}, {use: "Close-up", at: 2, blend: 1}] (blend:
+         it glides there; without it a cut). time: plays the shot slower, faster, backwards ...; nobody can talk in it.
+         All names with pictures, in Thai: FILM=1 (library.html); FILM=move makes one group of them
+cut      on a shot with voice: j (its voice begins lap: seconds over the shot before, 0.5) or l (it goes on over
+         the next one)
 crowd    on a shot: many others, crowd: 40 or {count: 40, as: street, ...}. as: street (they walk past, both
          ways), queue (the character waits in a line), around (they stand and look), grid (in rows, in a
          studio: a share of 100 people). do: a move or a list; mood, hold; outfit: a name or a list (all
@@ -150,7 +159,8 @@ style    the body, for the whole story: round (as usual), chibi (a head a little
          with pink cheeks and ears, a bold line and soft shading; look: 2.5d unless you say otherwise), line (thin black lines and a white head, on
          white, look: 2d and face: dots unless you say otherwise; of clothes only hair and what is on
          the head) or block (made of boxes, like a figure in a block game; clothes are its colours)
-transition  how one shot goes over into the next: none fade black white slide up wipe circle zoom blur pixel;
+transition  how one shot goes over into the next: none fade black white slide up wipe right circle iris clock
+         doors zoom blur pixel grain heart object (something dark goes past) whip flash glitch smash (a cut with a thud);
          on the story for all of them, on a shot for the change into that one. The clip stays as long
 recorded true: the voices are recordings of a person: silence at the ends, hum and hiss are taken out and
          all are equally loud (the clean ones are in voices/). A voice that is not there yet: PREVIEW=1
@@ -205,6 +215,7 @@ LUFS=-14; FORCE=1: make everything again.
 """
 
 import contextlib
+import itertools
 import json
 import math
 import os
@@ -225,6 +236,7 @@ import prod_stickman_cinema as cinema
 import prod_stickman_check as checking
 import prod_stickman_crowd as people
 import prod_stickman_effects as blasts
+import prod_stickman_film as film
 import prod_stickman_feel as feel
 import prod_stickman_into as other
 import prod_stickman_library as poses
@@ -313,7 +325,7 @@ KEYS = {
     "character": {"skin", "scarf", "pitch", "body", "tag"} | CLOTHES,
     "tag": {"text", "color"},
     "headline": {"text", "color"},
-    "half": {"effect", "who", "do", "mood", "hold", "fx", "gaze", "hand", "outfit", "place", "camera", "at", "sign", "pet", "zoom", "number", "tag"},
+    "half": {"effect", "who", "do", "mood", "hold", "fx", "gaze", "hand", "outfit", "place", "camera", "at", "sign", "pet", "zoom", "number", "tag", "film"},
     "channel": {"name", "logo", "color"},
     "card": {"title", "sub", "button", "name", "logo", "color", "seconds", "voice"},
     "touch": {"do", "at", "seconds", "who", "by"},
@@ -322,7 +334,7 @@ KEYS = {
     "line": {"who", "text", "voice", "at", "seconds", "do", "mood", "hold", "fx", "color", "camera", "gaze", "hand"},
     "music": {"make", "bpm", "seed", "file", "level"},
     "shot": {"seconds", "do", "mood", "hold", "camera", "say", "voice", "lips", "at", "place", "fx", "sign", "zoom", "sound", "friend", "talk", "outfit", "crowd", "city", "map", "chart", "number", "ride", "traffic",
-             "third", "touch", "pet", "transition", "look", "gaze", "split", "headline", "tags", "who", "hand", "effect", "blur", "drawn", "pov"},
+             "third", "touch", "pet", "transition", "look", "gaze", "split", "headline", "tags", "who", "hand", "effect", "blur", "drawn", "pov", "film", "cut", "lap"},
     "drawn": {"files", "hold", "at", "loop", "over"},
     "effect": {"kind", "at", "seconds", "x", "up", "back", "size", "color", "thing"},
     "map": {"stand", "areas", "rest", "show"},
@@ -1208,18 +1220,26 @@ def read_shot(v, where, src, place):
     )  # YAML reads off as false
     if lips != "off" and not voice and not lines:
         fail(f"{where}.lips: the mouth follows a voice: push one and name it")
+    lap = read_lap(v, where, voice, src)
+    over = lap[1] if lap else 0.0  # so much of the voice is over another shot
     if "seconds" in v:
         seconds = ps.number(v["seconds"], f"{where}.seconds", 0.5, 60)
-        if voice and length_of(src / voice) > seconds + 0.001:
+        if voice and length_of(src / voice) - over > seconds + 0.001:
             fail(f"{where}: {voice} is longer than {seconds:g} s; leave seconds out")
     elif voice:
-        seconds = max(1.0, round(length_of(src / voice) + 0.3, 2))
+        more = 0.0 if lap and lap[0] == "l" else 0.3
+        seconds = max(1.0, round(length_of(src / voice) + more - over, 2))
     elif lines:
         seconds = round(max(x["end"] for x in lines) + talk.LAST, 2)
     else:
         fail(f"{where}: seconds: how long it is")
     if lines and max(x["end"] for x in lines) > seconds + 0.001:
         fail(f"{where}: the lines of talk end after {seconds:g} s: leave seconds out")
+    if (
+        lap
+    ):  # when its voice begins: before the shot, or so late that it goes on after it
+        late = max(0.0, seconds + over - length_of(src / voice))
+        lap = (*lap, -over if lap[0] == "j" else round(late, 3))
     own = ps.table(v.get("place"), f"{where}.place", KEYS["place"])
     if (
         "weather" not in own
@@ -1227,6 +1247,19 @@ def read_shot(v, where, src, place):
     ):
         place = {k: x for k, x in place.items() if k != "weather"}  # it rains outside
     where_at = read_place({**place, **own}, f"{where}.place")
+    present = {"me", *(k for k in ("friend", "third") if k in v), *(["friend"] if lines else []), *(x["who"] for x in lines or [])}  # fmt: skip
+    filmed = film.read(v.get("film"), f"{where}.film", seconds, present, lines, fail)
+    whole, seconds = seconds, max(seconds, film.lasts(filmed, seconds))
+    if filmed and film.warped(
+        filmed, 1.0, 30, 30
+    ):  # the mouth goes with the voice, not with the scene
+        if lines:
+            fail(
+                f"{where}.film: time: {filmed['time']} is for a shot in which nobody talks"
+            )
+        if v.get("lips") in ("words", "loud"):
+            fail(f"{where}.lips: not with time: {filmed['time']}: a voice over it is told by nobody in the picture")  # fmt: skip
+        lips = "off"
     acts, friend = read_part(v, "me", lines, where, seconds), None
     if lines or "friend" in v or "third" in v:
         part = v.get("friend")
@@ -1256,6 +1289,7 @@ def read_shot(v, where, src, place):
         if isinstance(v.get(k), dict):
             outfits[k] = v[k].get("outfit")
     touch = read_touch(v.get("touch"), f"{where}.touch", seconds, {"me": acts, **({"friend": friend} if friend else {}), **({"third": third} if third else {})})  # fmt: skip
+    acting, seconds = seconds, whole  # what is played, what is shown
     alone = one_of(v.get("who", "me"), f"{where}.who", talk.WHO)
     if alone != "me" and friend:
         fail(
@@ -1307,7 +1341,7 @@ def read_shot(v, where, src, place):
         fail(
             f"{where}.camera: {camera} looks down on place: {{kind: city}} or {{kind: map}}"
         )
-    hot = read_effects(v.get("effect"), f"{where}.effect", seconds, where_at)
+    hot = read_effects(v.get("effect"), f"{where}.effect", acting, where_at)
     if hot and chart:
         fail(f"{where}.effect: not in a shot with a chart")
     if not isinstance(v.get("blur", False), bool):
@@ -1349,11 +1383,22 @@ def read_shot(v, where, src, place):
         fail(f"{where}: a line has camera: third, but there is no third in the shot")
     if camera == "crowd" and not crowd:
         fail(f"{where}.camera: crowd sees a crowd from above: it needs crowd:")
+    if filmed:
+        if camera not in ("side", "front", "close", "wide", "talk") or "camera" in v:
+            fail(
+                f"{where}: film: is the camera of the shot: leave camera: {camera} out"
+            )
+        for k in ("zoom", "drawn", "chart"):
+            if v.get(k) is not None:
+                fail(f"{where}: no {k}: in a shot with film:" + (" move: crash_zoom does it" if k == "zoom" else ""))  # fmt: skip
+        if where_at["kind"] in ("map", "city"):
+            fail(f"{where}.film: a {where_at['kind']} is seen by camera: above or fly")
+        camera = "front"
     zoom = None if v.get("zoom") is None else ps.number(v["zoom"], f"{where}.zoom", 0, round(seconds - 0.2, 6))  # fmt: skip
     at = ps.number(v.get("at", 0), f"{where}.at", -12, 12)
     if at and where_at["kind"] == "map":
         fail(f"{where}.at: on a map the character stands where map: {{stand: ..}} says")
-    way = rides.moved(ride, seconds) if ride else moves.travelled(acts, seconds)
+    way = rides.moved(ride, acting) if ride else moves.travelled(acts, acting)
     far, reach = abs(at) + way / 2, REACH[where_at["kind"]]
     if far > reach:
         fail(
@@ -1380,7 +1425,10 @@ def read_shot(v, where, src, place):
         "outfits": outfits,
         "lines": lines,
         "camera": camera,
-        "cuts": talk.cuts(lines, camera) if friend else None,
+        "film": filmed,
+        "acting": acting,
+        "lap": lap,
+        "cuts": ([[0, "both"]] if filmed else talk.cuts(lines, camera)) if friend else None,
         "pov": mine,
         "at": at,
         "place": where_at,
@@ -1391,6 +1439,48 @@ def read_shot(v, where, src, place):
         "zoom": zoom,
         "sound": read_sounds(v.get("sound"), where, src, seconds),
     }  # fmt: skip
+
+
+def read_lap(v, where, voice, src):
+    """cut: j (its voice begins over the shot before) or l (it goes on over the next one): (which, seconds)."""
+    if v.get("cut") is None:
+        if "lap" in v:
+            fail(f"{where}.lap: it goes with cut: j or cut: l")
+        return None
+    kind = one_of(str(v["cut"]).lower()[:1], f"{where}.cut", ("j", "l"))
+    if not voice:
+        fail(f"{where}.cut: {kind}: it is about the voice: of the shot: name one")
+    lap = ps.number(v.get("lap", 0.5), f"{where}.lap", 0.1, 2)
+    if length_of(src / voice) < lap + 0.5:
+        fail(f"{where}.lap: {voice} is too short for that")
+    return kind, lap
+
+
+def check_laps(shots, src, fps):
+    """Two voices over each other are not understood."""
+    rows = list(shots.items())
+    for i, (n, s) in enumerate(rows):
+        if not s["lap"]:
+            continue
+        kind, lap, _begin = s["lap"]
+        if kind == "j" and not i:
+            fail(f"shots.{n}.cut: j: there is no shot before it")
+        if kind == "l" and i + 1 == len(rows):
+            fail(f"shots.{n}.cut: l: there is no shot after it")
+        m, other = rows[i - 1 if kind == "j" else i + 1]
+        if other["seconds"] < lap + 0.1:
+            fail(f"shots.{n}.lap: {lap:g} s is longer than {m}")
+    if not any(s["lap"] for s in shots.values()):
+        return
+    begin, heard = 0.0, []
+    for n, s in rows:
+        for at, f, _who in voices_of(s):
+            heard.append((begin + at, begin + at + length_of(src / f), f, n, s["lap"]))
+        begin += frames_of(s, fps) / fps
+    heard.sort(key=lambda x: x[0])
+    for a, b in itertools.combinations(heard, 2):
+        if b[0] < a[1] - 0.05 and (a[4] or b[4]):
+            fail(f"shots.{b[3]}: {b[2]} would be heard at the same time as {a[2]} of {a[3]}: a longer shot, or a smaller lap:")  # fmt: skip
 
 
 def read_look(v, where, skin, scarf, wear):
@@ -1448,7 +1538,8 @@ def voices_of(shot):
         return [(x["at"], x["voice"], x["who"]) for x in shot["lines"] if x["voice"]]
     # over a split nobody in the picture speaks: a voice as it is
     who = "teller" if shot.get("split") else shot.get("who") or "me"
-    return [(0, shot["voice"], who)] if shot["voice"] else []
+    begin = shot["lap"][2] if shot.get("lap") else 0
+    return [(begin, shot["voice"], who)] if shot["voice"] else []
 
 
 def length_of(path):
@@ -1574,6 +1665,7 @@ def read_story(text, src):
             who = "friend" if ride.get("driver") == "friend" else alone
             if out[who].get("body") in bodies.SMALL:
                 fail(f"shots.{n}.ride: {who} is a {out[who]['body']} and cannot drive: driver: the other one")  # fmt: skip
+    check_laps(out["shots"], src, out["fps"])
     names = {who: read_tag((data.get(k) or {}).get("tag"), f"{k}.tag", who) for who, k in LOOK_OF.items()}  # fmt: skip
     head = read_headline(data.get("headline"), "headline")
     for n, s in out["shots"].items():
@@ -1729,7 +1821,9 @@ def hear(spec, src, out):
             continue
         frames = frames_of(s, fps)
         if not s["lines"]:
-            s["mouth"] = moves.lip_track(shapes_of(s["voice"], s["lips"], frames), fps)
+            late = round(s["lap"][2] * fps) if s["lap"] else 0
+            shapes = shapes_of(s["voice"], s["lips"], max(1, frames - late))
+            s["mouth"] = moves.lip_track([(0, 0)] * late + shapes if late > 0 else shapes[-late:], fps)  # fmt: skip
             continue
         for who, key in (("me", "mouth"), ("friend", "friend_mouth"), ("third", "third_mouth")):  # fmt: skip
             track = [(0, 0)] * frames
@@ -1769,6 +1863,10 @@ def picture_of(spec, name):
     if over and tall and (s["lines"] or s["camera"] not in ("above", "crowd")):
         # the camera leaves room for it over the head
         shot["lift"] = True if over == 1 else 2
+    if s.get("film"):
+        shot["film"] = s["film"]
+        if (n := bool(s["number"]) + bool(s.get("headline"))) and tall:
+            shot["lift"] = n
     if s.get("half"):
         shot["half"] = 1  # raise it when a half is seen in another way
     if s.get("tags"):
@@ -1779,6 +1877,8 @@ def picture_of(spec, name):
             )
     out = {"shot": shot, "place": place, "character": s["looks"].get("character", spec["character"]), "fps": spec["fps"],
            "samples": spec["samples"], "size": render_size(spec), "full": spec["size"]}  # fmt: skip
+    if s.get("film"):
+        out["film"] = film.VERSION
     out["motion"] = 2  # raise it when the body moves in another way
     for acts in (s["do"], s["friend"] or [], s["third"] or []):
         if any(moves.springs(a, b) for a, b in pairwise(acts)):
@@ -1994,6 +2094,11 @@ def blender(job, name):
     if r.returncode or done is None:
         tail = "\n".join((r.stdout + r.stderr).splitlines()[-25:])
         fail(f"Blender could not make {name}:\n{tail}")
+    if job["shot"].get("film"):
+        import prod_stickman_optics as optics
+
+        shown = job.get("only") or range(1, job["shown"] + 1)
+        optics.finish(job["out"], job["shot"]["film"], job["shown"] / job["fps"], job["fps"], shown)  # fmt: skip
     return json.loads(done[7:]).get("seen", [])
 
 
@@ -2015,7 +2120,12 @@ def order(spec, name, folder, **more):
         p["graph"] = graph_of(spec, name)
     if p.get("map"):
         p["made"] = map_of(p["map"], p["place"]["of"])
-    return {**p, "frames": frames_of(spec["shots"][name], spec["fps"]), "out": str(folder), **more}  # fmt: skip
+    s, frames = spec["shots"][name], frames_of(spec["shots"][name], spec["fps"])
+    if s.get("film"):  # as many pictures as are shown, and as many as the scene has
+        p["shown"] = frames
+        if film.warped(s["film"], s["seconds"], spec["fps"], frames):
+            frames = max(2, math.ceil(film.lasts(s["film"], s["seconds"], spec["fps"]) * spec["fps"]) + 1)  # fmt: skip
+    return {**p, "frames": frames, "out": str(folder), **more}
 
 
 def drawn(spec, name, folder, title, blend=None, **more):
@@ -2206,42 +2316,85 @@ def thai_wide(text, size):
     return cards.letters(size / 1.495).width(text)
 
 
+def burning(shot, fps):
+    """The sounds of the effects of a shot, as long as they are seen: [(second, sound, dB, its end or None)]."""
+    rows, plan, long = shot["effects"], shot["film"], shot["seconds"]
+    clock = film.clock(plan, long, fps)
+    if not clock:
+        return blasts.cues(rows, shot["acting"])
+    out, rest = [], []
+    for r in rows:
+        if r["kind"] in (
+            "fire",
+            "fountain",
+            "magic",
+        ):  # they go on: not faster or slower
+            at = clock(r["at"])
+            out.append({**r, "at": at, "seconds": clock(r["at"] + r["seconds"]) - at})
+        else:
+            rest.append(r)
+    return blasts.cues(out, long) + film.heard(blasts.cues(rest, shot["acting"]), plan, long, True, fps)  # fmt: skip
+
+
+def driving(shot, fps):
+    """The sounds of a ride, as it is seen: [((second, sound, dB), its end)]."""
+    ride, long = shot["ride"], shot["seconds"]
+    clock = film.clock(shot["film"], long, fps)
+    once = [c for c in rides.cues(ride, shot["acting"]) if c[1] in ("brake", "bell")]
+    out = [(c, long) for c in film.heard(once, shot["film"], long, fps=fps)]
+    if clock:  # the motor runs as long as it is seen to: not faster or slower
+        begin = clock(ride.get("start") or 0.0)
+        ride = {**ride, "start": begin, "stop": clock(ride.get("stop") or shot["acting"])}  # fmt: skip
+        if begin >= long or shot["film"]["time"] in ("reverse", "loop", "lapse"):
+            return out
+    motor = [c for c in rides.cues(ride, long) if c[1] not in ("brake", "bell")]
+    return out + [(c, ride.get("stop") or long) for c in motor]
+
+
 def make_effects(spec, src, out):
     """effects.wav: the sounds of the moves and the ones asked for, or None when there are none."""
     begin, total = starts(spec)
     rows = []
     for n, s in spec["shots"].items():
-        own = effects.cues(s) if spec["sounds"] == "auto" else []
+        # what is played is not always as long as what is shown (film: time)
+        played = {**s, "seconds": s["acting"]}
+        own = effects.cues(played) if spec["sounds"] == "auto" else []
         if s["friend"] and spec["sounds"] == "auto":
-            own = own + effects.cues({**s, "do": s["friend"], "zoom": None})
+            own = own + effects.cues({**played, "do": s["friend"], "zoom": None})
         if s["third"] and spec["sounds"] == "auto":
-            own = own + effects.cues({**s, "do": s["third"], "zoom": None})
+            own = own + effects.cues({**played, "do": s["third"], "zoom": None})
+        own = film.heard(own, s["film"], s["seconds"], fps=spec["fps"])
         if spec["sounds"] == "auto":
             for half in s.get("split") or []:
-                own = own + effects.cues(half) + pets.cues(half["pets"], s["seconds"])
+                long = half["acting"]
+                scene = effects.cues({**half, "seconds": long}) + pets.cues(half["pets"], long)  # fmt: skip
+                own = own + film.heard(
+                    scene, half["film"], half["seconds"], fps=spec["fps"]
+                )
                 own += charts.number_cues(half["number"]) if half["number"] else []
             own = own + (charts.cues(s["chart"], s["seconds"]) if s["chart"] else [])
             own = own + (charts.number_cues(s["number"]) if s["number"] else [])
-            own = own + [c for c in bodies.cues(s["touch"]) if 0 <= c[0] < s["seconds"]]
-            own = own + pets.cues(s["pets"], s["seconds"])
+            scene = [c for c in bodies.cues(s["touch"]) if 0 <= c[0] < s["acting"]]
+            scene += pets.cues(s["pets"], s["acting"])
+            own = own + film.heard(scene, s["film"], s["seconds"], fps=spec["fps"])
             own = own + (pov.cues(s["pov"], s["seconds"]) if s.get("pov") else [])
             seen = spec["fps"] * cards.LONG >= 2  # else it is a cut
-            if seen and cards.CHANGES[s.get("transition") or "none"][1]:
-                own = [(0.0, "whoosh", -9), *own]
+            noise = cards.CHANGES[s.get("transition") or "none"][1]
+            if noise and (seen or isinstance(noise, str)):
+                own = [(0.0, noise, -2) if isinstance(noise, str) else (0.0, "whoosh", -9), *own]  # fmt: skip
             # a motor ends with the ride, and what a place sounds like with the shot
             places = {(x["place"]["kind"], x["place"].get("weather")) for x in s.get("split") or [s]}  # fmt: skip
             on = [(c, s["seconds"]) for c in sorted({c for kind, sort in places for c in effects.around(kind, s["seconds"], sort)})]  # fmt: skip
             for one in s.get("split") or [
                 s
             ]:  # a fire that is out is not heard any more
-                for *cue, end in blasts.cues(one["effects"], s["seconds"]):
+                for *cue, end in burning(one, spec["fps"]):  # fmt: skip
                     if end is None:
                         own = [*own, tuple(cue)]
                     else:
                         on.append((tuple(cue), end))
             if s["ride"]:
-                stop = s["ride"].get("stop", s["seconds"])
-                on += [(c, s["seconds"] if c[1] == "brake" else stop) for c in rides.cues(s["ride"], s["seconds"])]  # fmt: skip
+                on += driving(s, spec["fps"])
             rows += [(begin[n] + at, play, db, begin[n] + end) for (at, play, db), end in on]  # fmt: skip
         rows += [(begin[n] + at, play, db) for at, play, db in [*own, *s["sound"]]]
     if spec["sounds"] == "auto":
@@ -2458,6 +2611,8 @@ def timing(spec):
     for n, s in spec["shots"].items():
         long = frames_of(s, spec["fps"]) / spec["fps"]
         said = " / ".join(" ".join(writing.plain(c["text"]).split()) for c in s["say"])
+        if s["film"]:
+            said += f"   <{film.describe(s['film'])}>"
         out.append(f"{n:<10} {begin[n]:6.1f} - {begin[n] + long:5.1f}  {long:4.1f} s  {said}")  # fmt: skip
     return "\n".join(out) + "\n"
 
@@ -2594,6 +2749,11 @@ def stickman(src, out):
         prod_stickman_sheet.make(data.get("series"), out)
         return
     data, series = library.expand(data)
+    if which := os.environ.get("FILM", "").strip():
+        import prod_stickman_film_book
+
+        prod_stickman_film_book.make(data, src, out, which)
+        return
     if series:  # with the job, so that it can be made again when the series has changed
         (out / "series.yaml").write_text(series["text"], encoding="utf-8")
     into, read, speech = os.environ.get("INTO", "").strip(), True, ""
@@ -2687,6 +2847,10 @@ def tell(data, series, text, src, out, project, looking, draft, colors=False, in
     if empty and not (to_draw or looking or draft or watch):
         first = spec["shots"][empty[0]]["drawn"]["files"]
         fail(f"shots.{empty[0]}.drawn: no {first}_001.png, {first}_002.png ... in the project: DRAW={empty[0]} makes the sheets to draw on (prod howto drawn)")  # fmt: skip
+    if os.environ.get("HDR", "0") == "1" and any(s["film"] or any(h["film"] for h in s.get("split") or []) for s in spec["shots"].values()):  # fmt: skip
+        fail(
+            "HDR=1: not with film: in the story yet: MASTER=1 makes the best file of it"
+        )
     hear(spec, src, out)
     if to_draw:
         guides(spec, to_draw, out)

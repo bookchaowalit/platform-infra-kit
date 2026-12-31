@@ -1434,6 +1434,27 @@ shots:
   garland basket. A thing stays in the hand until `give`. Not with a ride, a crowd, a chart, a map, a split, touches or
   pets. The hands and words are in `wsl/prod_stickman_pov.py`, the shapes in `wsl/prod_stickman_pov_blend.py`; tests:
   `prod_stickman_pov_test.py`.
+
+- `film:` on a shot is the camera of a film: over 300 angles, sizes, moves, lenses, lights and techniques by name, a few of
+  them together, in place of `camera:` and `zoom:`
+
+  ```yaml
+  s01: {seconds: 4, do: walk, film: "Full Shot · Tracking Shot · Low Angle"}
+  s02: {do: talk, friend: listen, voice: a1.wav, cut: j, film: "Over the Shoulder · Shallow Focus"}
+  s03:
+    seconds: 5
+    do: wave
+    film: [{use: "Wide Shot"}, {use: "Close-up · Low Key", at: 2.5, blend: 1.5}]   # one take that glides in
+  ```
+
+  `FILM=1` makes `library.html`: every name in Thai and English with a picture or a clip of the character in the pushed
+  `stickman.yaml`, what it feels like, when to use it, and a shot builder (`FILM=light` one group; what is made is kept in
+  `examples/`). A `continuity.txt` warns when the camera crosses the line between two people (180 degrees), when a cut
+  hardly changes the picture (30 degrees) and when somebody who walks turns round between two shots. `cut: j` and `cut: l` let a
+  voice begin early or go on over the next shot. Not with `HDR=1`, a map or a city; nobody can talk in a shot
+  with slow motion or another `time:`. An `effect:` stands to their right: take a wide size, or bring it closer with `x:`. The names are in `wsl/prod_stickman_film_names.py`, the camera in
+  `wsl/prod_stickman_film.py`, light and lens in `wsl/prod_stickman_film_blend.py`, what is done to the finished pictures in
+  `wsl/prod_stickman_optics.py`; tests: `prod_stickman_film_test.py`.
 - `look: 3d|2.5d|2d`, on the story for all shots or on one shot, is how it is drawn. Moves, places, props, voices and
   sounds are the same in all three, so a finished story needs that one line changed:
   - `3d` (usual): soft light and shadows, a camera with depth.

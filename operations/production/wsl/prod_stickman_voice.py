@@ -72,7 +72,8 @@ def without(data, src):
     data = copy.deepcopy(data)
     for where, r in missing(data, src):
         r.pop("voice", None)  # two shots can be one table (a yaml anchor)
-        r.pop("lips", None)
+        for k in ("lips", "cut", "lap"):
+            r.pop(k, None)
         if "." in where:  # a line of talk: without words it still takes its turn
             r.setdefault("text", "...")
         if "text" not in r and "title" not in r:
