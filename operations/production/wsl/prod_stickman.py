@@ -81,7 +81,8 @@ hold     phone money cup burger bag box sign (sign: "..." on the shot has its wo
 fx       exclaim question sweat tears zzz over the head or on it (cry brings tears, sleep zzz; none)
 zoom     the second at which the camera jumps in on the face, for the joke
 sound    more effects on the shot: [{at: 1.2, play: cash}]. play: step thud whoosh pop ding keys sip bite
-         boing cash sad tada clap rain wind thunder bark meow cluck moo trumpet horn bell, or a pushed file; level: dB. The moves have their own sounds: sounds: off
+         boing cash sad tada clap rain wind thunder bark meow cluck moo trumpet horn bell creak whisper heart, or a pushed file; level: dB;
+         every: 0.8 (or [1, 0.5], faster and faster) and until: say it again and again. The moves have their own sounds: sounds: off
          on the story leaves those out
 pov      on a shot, with camera: pov: the picture is what me sees. Nobody sees me, only my hands; friend: (and
          third:) stands in front and looks at the camera, talk: works as usual (what me says is heard)
@@ -373,7 +374,7 @@ KEYS = {
     "vehicle": {"kind", "at", "speed", "color"},
     "morph": {"who", "into", "at", "seconds", "by", "stays"},
     "act": {"at", "move", "mood", "hold", "fx", "gaze", "hand"},
-    "sound": {"at", "play", "level"},
+    "sound": {"at", "play", "level", "every", "until"},
     "say": {"at", "to", "text", "color"},
 }  # fmt: skip
 
@@ -705,7 +706,27 @@ def read_sounds(v, where, src, seconds):
                     f"{w}.play: {', '.join(effects.NAMES)}, or a pushed sound file, not {play!r}"
                 )
             length_of(src / pushed(play, f"{w}.play", src))  # it can be read
-        out.append([ps.number(r.get("at", 0), f"{w}.at", 0, seconds), play, ps.number(r.get("level", -3), f"{w}.level", -40, 6)])  # fmt: skip
+        at = ps.number(r.get("at", 0), f"{w}.at", 0, seconds)
+        level = ps.number(r.get("level", -3), f"{w}.level", -40, 6)
+        out += [[t, play, level] for t in again(r, w, at, seconds)]
+    return out
+
+
+def again(r, where, at, seconds):
+    """The seconds at which a sound is heard: every so many of them, or faster and faster (every: [1, 0.5])."""
+    if "every" not in r:
+        if "until" in r:
+            fail(f"{where}.until: only with every:, the seconds from one to the next")
+        return [at]
+    gaps = r["every"] if isinstance(r["every"], list) else [r["every"]] * 2
+    if len(gaps) != 2:
+        fail(f"{where}.every: a number, or two: the first and the last gap, like [1, 0.5]")  # fmt: skip
+    first, last = (ps.number(x, f"{where}.every", 0.25, 60) for x in gaps)
+    end = ps.number(r.get("until", seconds), f"{where}.until", at, seconds)
+    out, t = [], at
+    while t < end - 0.05 or not out:
+        out.append(round(t, 3))
+        t += first + (last - first) * (t - at) / max(0.1, end - at)
     return out
 
 
