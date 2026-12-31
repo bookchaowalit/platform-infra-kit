@@ -259,19 +259,6 @@ class Shoot:
             key.data.energy *= 1.5
             key.data.color = [a * b for a, b in zip(key.data.color, tint)]
             key.data.size = 0.25 + 3.4 * (1 - row["hard"])
-            if row.get(
-                "held"
-            ):  # a torch in their hand: from further away the floor is in between
-                chin = V(cam["to"])
-                flat = V((way.x, way.y, 0)).normalized()
-                at = chin + flat * 0.6
-                stage.aim(
-                    key,
-                    (at.x, at.y, max(0.12, chin.z - 0.75)),
-                    tuple(chin + V((0, 0, 0.12))),
-                )
-                key.data.energy *= 0.07
-                key.data.size = 0.16
             rim.data.energy *= 2.2 * row["rim"]
             soft = stage.lamp(
                 "fill", "AREA", 240 * row["fill"] ** 1.6, 4.0, row["shade"]
@@ -284,6 +271,8 @@ class Shoot:
             for o in bpy.data.objects:
                 if o.type == "LIGHT" and o not in (key, rim, soft):
                     o.data.energy *= row["set"]
+            if row.get("held"):  # from further away the floor would be in between
+                self.torches(key, way)
             for m in bpy.data.materials if row.get("eyes") else ():
                 if m.name.split(".")[0] in SHINING:  # all else is black
                     skin = m.node_tree.nodes["Principled BSDF"]
@@ -292,6 +281,19 @@ class Shoot:
                     ].default_value
                     skin.inputs["Emission Strength"].default_value = 1.0
         return {**row, "way": tuple(way), "behind": tuple(behind)}
+
+    def torches(self, key, way):
+        """A small lamp under the chin of each of them, that goes where they go."""
+        flat = V((way.x, way.y, 0)).normalized()
+        for name in self.track[0]:
+            lamp = stage.lamp(f"torch_{name}", "AREA", key.data.energy * 0.07, 0.16, key.data.color)  # fmt: skip
+            for i in self.order:
+                b, frame = self.track[i][name], (self.time[i] if self.time else i / self.fps) * self.fps + 1  # fmt: skip
+                at = V((b["x"], b["y"], 0)) + flat * 0.6
+                stage.aim(lamp, (at.x, at.y, max(0.12, b["eye"] * 0.54)), (b["x"], b["y"], b["eye"] + 0.1))  # fmt: skip
+                lamp.keyframe_insert("location", frame=frame)
+                lamp.keyframe_insert("rotation_euler", frame=frame)
+        key.data.energy = 0.0
 
     # ---------- the pictures ----------
 

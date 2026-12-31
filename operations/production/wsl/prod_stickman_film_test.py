@@ -92,6 +92,9 @@ def test_the_lights_to_be_afraid_of():
     assert way[2] < -0.9 and way[1] < 0  # from below, on the side of the camera
     assert film.LIGHTS["chin"]["set"] < film.LIGHTS["under"]["set"]
     assert [k for k, row in film.LIGHTS.items() if row.get("eyes")] == ["eyes"]
+    refused({"film": {"light": "eyes"}}, "no white", style="line")
+    refused({"film": {"light": "eyes"}}, "no white", face="dots", style="round")
+    story({"film": {"light": "chin"}}, face="dots", style="round")
 
 
 def test_every_name_can_be_used():

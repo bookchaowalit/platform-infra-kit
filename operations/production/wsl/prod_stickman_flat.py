@@ -14,6 +14,7 @@ INK = (0.012, 0.011, 0.018)
 BARE = ("ink", "limb", "glow", "glasses", "sunglasses", "mustache", "blush",
         "glint", "tag", "pov_words", "scope", "pens", "heart", "mouth", "tongue", "tooth", "fx_")  # fmt: skip
 SHINING = (
+    "glint_thread",
     "glint",
     "glint_eye",
     "glint_ground",
@@ -288,6 +289,7 @@ def apply(look, place, cast, seen, sc, big=False, soft=False, near=(), lamp=None
     big: the big-headed ones, with round shadows and a bold line; soft: a set that is paler than they are.
     near: [(what is close to the camera, how thick its lines are)], or anything else with a line of its own."""
     time = place["time"]
+    grim = place["kind"] in DARK and time != "day"
     wall = bpy.data.materials.get("wall")
     if place["kind"] == "studio" and place.get(
         "round"
@@ -300,13 +302,12 @@ def apply(look, place, cast, seen, sc, big=False, soft=False, near=(), lamp=None
         col = wall.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value
         back.inputs[0].default_value = (
             *(
-                a * b * (lamp["set"] if lamp else 1)
+                a * b * (lamp["set"] if lamp else 0.62 if grim else 1)
                 for a, b in zip(col[:3], LIGHT[time])
             ),
             1,
         )
         back.inputs[1].default_value = 1
-    grim = place["kind"] in DARK and time != "day"
     if soft and grim:  # what is to be afraid of there may not fade
         soft = 0.1
     own = {m.name for o in cast if o.type == "MESH" for m in o.data.materials if m}

@@ -163,7 +163,13 @@ def forest(place, rnd):
             if k == 0 and abs(x) < 1.7:  # nobody stands in front of a trunk
                 x += math.copysign(1.5, x)
             limbs.tree(x, y + rnd.uniform(-0.6, 0.9), tall * rnd.uniform(0.8, 1.15), rnd, more)  # fmt: skip
-        limbs.made(f"trees{k}", material(f"bark{k}", misty(bark, place, pale), 0.95))
+            if (
+                k == 0
+            ):  # each by itself: a camera behind them takes away the one it looks through
+                limbs.made("tree", material("bark0", misty(bark, place, pale), 0.95))
+                limbs = Limbs()
+        if limbs.faces:
+            limbs.made(f"trees{k}", material(f"bark{k}", misty(bark, place, pale), 0.95))  # fmt: skip
     tufts(rnd, material("straw", (0.09, 0.1, 0.07), 0.95), 2.3, 6.5, 260)
     tufts(rnd, material("straw_near", (0.05, 0.055, 0.045), 0.95), -2.6, -1.7, 90)
     mist(place, rnd, ((5.6, 0.8, 0.12), (10.5, 1.5, 0.16), (17, 2.6, 0.2), (29, 4.4, 0.24)))  # fmt: skip
@@ -272,7 +278,11 @@ def ruin_yard(place, rnd):
         limbs = Limbs()
         for x in spots:
             limbs.tree(x + rnd.uniform(-0.4, 0.4), y1 + rnd.uniform(-0.4, 0.4), tall * rnd.uniform(0.85, 1.1), rnd, 2 if k < 2 else 1)  # fmt: skip
-        limbs.made(f"trees{k}", material(f"bark{k}", misty(bark, place, pale), 0.95))
+            if k == 0:
+                limbs.made("tree", material("bark0", misty(bark, place, pale), 0.95))
+                limbs = Limbs()
+        if limbs.faces:
+            limbs.made(f"trees{k}", material(f"bark{k}", misty(bark, place, pale), 0.95))  # fmt: skip
     tufts(rnd, material("straw", (0.11, 0.115, 0.08), 0.95), 3.2, 7.0, 330, 34, 0.5)
     tufts(rnd, material("straw_near", (0.06, 0.065, 0.05), 0.95), -2.6, -1.6, 90)
     grave = material("grave", (0.2, 0.21, 0.23), 0.9)
@@ -294,7 +304,10 @@ def ruin_yard(place, rnd):
 def ruin(place, rnd):
     """A room of that house: paper comes off the wall, moonlight falls through a window with boards on it."""
     dark = is_dark(place)
-    hall((0.17, 0.19, 0.17), (0.09, 0.07, 0.06), 7.0)
+    hall((0.17, 0.19, 0.17), (0.09, 0.07, 0.06), 16.0)
+    cube(
+        (0, -24, -0.05), (60, 39, 0.1), material("floor_near", (0.09, 0.07, 0.06), 0.5)
+    )  # seen from far away
     stripe = material("stripe", (0.135, 0.155, 0.145), 0.95)
     lath, under = material("lath", (0.16, 0.115, 0.08), 0.95), material("under", (0.055, 0.045, 0.045), 0.95)  # fmt: skip
     wood, pale = [material(f"wood{k}", c, 0.85) for k, c in enumerate(((0.085, 0.05, 0.035), (0.115, 0.07, 0.045), (0.06, 0.038, 0.03)))], material("dust_sheet", (0.4, 0.41, 0.43), 0.95)  # fmt: skip
@@ -302,7 +315,7 @@ def ruin(place, rnd):
     sky = material("moonlit", (0.5, 0.64, 0.95) if place["time"] != "dusk" else (1.0, 0.55, 0.32), 0.5, 1.1)  # fmt: skip
     thread, brass = material("web", (0.36, 0.39, 0.43), 0.9), material("brass", (0.35, 0.24, 0.09), 0.5)  # fmt: skip
     for k in range(-40, 41):
-        cube((k * 0.62, 3.488, 3.9), (0.24, 0.02, 5.6), stripe)
+        cube((k * 0.62, 3.488, 8.5), (0.24, 0.02, 14.8), stripe)
     cube((0, 3.45, 1.12), (60, 0.06, 0.09), wood[1], 0.01)
     for k in range(-52, 53):  # panels below, some of them gone
         if rnd.random() < 0.88:
@@ -323,7 +336,7 @@ def ruin(place, rnd):
         limbs = Limbs()  # a branch outside
         limbs.branch(V((x + 0.8, 3.355, 2.2)), V((-0.7, 0, 0.8)), 1.5, 0.045, rnd, 1)
         o = limbs.made(f"branch{i}", black)
-        o.scale.y, o.location.y = 0.0, 3.355
+        o.scale.y, o.location.y = 0.01, 3.32
         for dx in (-1.05, 1.02):  # curtains in rags
             points, faces = [], []
             n = 7
@@ -419,7 +432,7 @@ def chair(x, y, pale):
 
 
 def lamp_on_a_wire(x, y, wire, black, dark):
-    between(rod(0.012, black), V((x, y, 7.0)), V((x + 0.1, y, 4.15)))
+    between(rod(0.012, black), V((x, y, 16.0)), V((x + 0.1, y, 4.15)))
     cone(0.34, 0.06, 0.26, (x + 0.1, y, 4.05), black)
     bulb = material("dying_bulb", (0.95, 0.6, 0.22), 0.4, 1.0 if dark else 0.1)
     ball(0.075, bulb, (x + 0.1, y, 3.88))

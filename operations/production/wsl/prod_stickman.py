@@ -1734,6 +1734,9 @@ def read_story(text, src):
         "shots": {n: read_shot(s, f"shots.{n}", src, place) for n, s in shots.items()},
     }
 
+    if out["face"] == "dots" and any((s.get("film") or {}).get("light") == "eyes" for s in out["shots"].values()):  # fmt: skip
+        fail("film: light: eyes: a face of dots has no white in its eyes: face: simple or cartoon")  # fmt: skip
+
     def can_be_drawn(look, where):
         """What frightens is only on the simple face of the big head."""
         if (style != "chibi" or out["face"] != "simple") and (odd := beings.scary(look.get("being"))):  # fmt: skip

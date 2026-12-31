@@ -1358,8 +1358,8 @@ shots:
 - More places: `classroom`, `hospital`, `market`, `shop`, `train` (a skytrain, the town goes past), `beach`, `park`, `road`
   (a country road, long enough to drive on) and `temple`. To be afraid in: `forest` (bare trees, mist, a moon and eyes
   between the trunks), `ruin_yard` (in front of a house that nobody lives in) and `ruin` (a room of it).
-  None has words or a real brand's mark in it. Beach, park, road and
-  train have a quiet sound of their own (`sounds: off` leaves it out).
+  None has words or a real brand's mark in it. Beach, park, road, train
+  and the three to be afraid in have a quiet sound of their own (`sounds: off` leaves it out).
 - Vehicles:
 
   ```yaml
@@ -1448,8 +1448,10 @@ shots:
   `prod_stickman_pov_test.py`.
 
 - Light to be afraid of: `film: {light: chin}` (a torch under the chin, all else dark), `film: {light: moon}` (from behind, cold,
-  with a bright edge) and `film: {light: eyes}` (black, only the eyes are left). They go with any place and with the villains of the
-  character library; the places `forest`, `ruin_yard` and `ruin` stay darker than the others at night and at dusk.
+  with a bright edge) and `film: {light: eyes}` (black, only the eyes are left; `face: dots` has none
+  to show and is refused, and the holes of a mask stay black). They go with any place and with the villains of the
+  character library; the places `forest`, `ruin_yard` and `ruin` are drawn darker than the others at night and at dusk
+  (`look: 2d` and `2.5d`).
 - `film:` on a shot is the camera of a film: over 300 angles, sizes, moves, lenses, lights and techniques by name, a few of
   them together, in place of `camera:` and `zoom:`
 
