@@ -16,6 +16,7 @@ from unittest import mock
 HERE = pathlib.Path(__file__).parent
 sys.path.insert(0, str(HERE))
 import prod_factory as pf  # noqa: E402
+import prod_rights  # noqa: E402
 import prod_tools as pt  # noqa: E402
 
 FAKE_AI = mock.MagicMock()
@@ -1261,6 +1262,20 @@ class DemoTest(unittest.TestCase):
         self.assertIn("app_thumb1.jpg", made)
         record = json.loads((self.out / "factory.txt").read_text())
         self.assertTrue(record["steps"][1]["left out"])
+
+    def test_the_rights_name_the_voice_that_read_the_script(self):
+        (self.src / "app_vo.txt").write_text("สวัสดี")
+        fake = FakeTools()
+
+        def read(tool, src, out, env):
+            if tool == "voiceover":
+                (out / "_voice.json").write_text('{"engine": "gemini"}')
+            return fake(tool, src, out, env)
+
+        self.go({"FACTORY": "demo"}, tools=read, shape="16x9")
+        self.assertIn("voiceover", [c[0] for c in fake.calls])
+        names = [p[0] for p in prod_rights.parts_for("voiceover", {}, self.out)]
+        self.assertIn("Gemini", names[0])
 
     def test_the_cards_follow_the_recording_under_its_new_name(self):
         (self.src / "app_ui.txt").write_text("0.5-2 notify App | hi")

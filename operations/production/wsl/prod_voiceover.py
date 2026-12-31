@@ -186,7 +186,7 @@ def voiceover(src, out):
     if left:
         print(f"no script, left out: {', '.join(left)}", flush=True)
     log = [
-        f"voiceover: MIX={s['mix']} START={s['start']} voice={os.environ.get('VOICE', 'default')}"
+        f"voiceover: MIX={s['mix']} START={s['start']} voice={os.environ.get('VOICE') or 'the main one'}"
     ]
     with tempfile.TemporaryDirectory() as tmp:
         said = read_all(jobs, pathlib.Path(tmp))

@@ -73,6 +73,8 @@ class GeminiVoiceTest(unittest.TestCase):
         said, words = gv.head("Voice: achird\nmood: sad, sighing\nmood: นี่คือคำพูด\n")
         self.assertEqual(said, {"voice": "achird", "mood": "sad, sighing"})
         self.assertEqual(words, "mood: นี่คือคำพูด\n")  # said once is enough
+        said, words = gv.head("mood:\r\nvoice:\nประโยคแรก\nประโยคสอง")
+        self.assertEqual((said, words), ({"mood": "", "voice": ""}, "ประโยคแรก\nประโยคสอง"))  # fmt: skip
         self.assertEqual(gv.head("สวัสดี voice: x"), ({}, "สวัสดี voice: x"))
         f = pathlib.Path("a.txt")
         self.assertEqual(gv.plan({f: "voice: achird\nดี"}, "Leda", "warm")[f], ("Achird", "warm", "ดี"))  # fmt: skip
@@ -147,6 +149,18 @@ class GeminiVoiceTest(unittest.TestCase):
         self.assertEqual(len(Google.asked), 3)
         (_a, end, _w), (start, _z, _v) = one[1]
         self.assertAlmostEqual(start - end, 0.6, delta=0.01)
+
+    def test_a_key_in_two_lines_is_not_shown(self):
+        two = mock.patch.dict(os.environ, {"GEMINI_API_KEY": "made\nup"})
+        with two, self.assertRaises(gv.Stop) as e:
+            gv.key_or_again()
+        self.assertNotIn("made", str(e.exception))
+
+    def test_an_answer_that_is_no_json_is_asked_for_again(self):
+        half = mock.Mock(side_effect=[ValueError("half"), b"RIFF"])
+        with mock.patch.object(gv, "sound", half):
+            self.assertEqual(self.ask(), b"RIFF")
+        self.assertEqual(self.rests, [5])
 
     def test_without_a_key(self):
         del os.environ["GEMINI_API_KEY"]

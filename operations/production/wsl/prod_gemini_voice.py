@@ -26,6 +26,7 @@ import array
 import base64
 import datetime
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -55,7 +56,9 @@ VOICES = {
     "Schedar": "even", "Sulafat": "warm", "Umbriel": "easy-going", "Vindemiatrix": "gentle", "Zephyr": "bright",
     "Zubenelgenubi": "casual",
 }  # fmt: skip
-HEAD = re.compile(r"\s*(voice|mood)\s*:\s*(.*?)\s*(?:\n|$)", re.IGNORECASE)
+HEAD = re.compile(
+    r"\s*(voice|mood)[ \t]*:[ \t]*([^\n]*?)[ \t\r]*(?:\n|$)", re.IGNORECASE
+)
 
 
 class Stop(Exception):
@@ -186,9 +189,10 @@ def ask(key, words, voice, mood, sleep=time.sleep):
                 raise Stop(f"Google does not take the key ({e.code}): the owner makes a new one at https://aistudio.google.com/apikey") from None  # fmt: skip
             else:
                 raise Stop(f"Google said {e.code}: {' '.join(said.split())[:300]}") from None  # fmt: skip
-        except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+        except (OSError, http.client.HTTPException, ValueError) as e:
+            # no answer, half of one, or one that is no JSON
             if turn == 3:
-                raise Stop(f"Google does not answer ({e}). {LATER}") from None
+                raise Stop(f"Google does not answer as it should ({type(e).__name__}). {LATER}") from None  # fmt: skip
             rest = 5 * (turn + 1)
         print(f"  waiting {rest:.0f} s for Gemini", flush=True)
         sleep(rest)
@@ -303,6 +307,8 @@ def read(key, text, voice, mood, seed, maxchars):
 def key_or_again():
     """The key; without one this program is started again by the hub's secret tool, which gives it."""
     if key := os.environ.get("GEMINI_API_KEY", "").strip():
+        if not re.fullmatch(r"[A-Za-z0-9._-]+", key):  # an error about it would show it
+            raise Stop("GEMINI_API_KEY is not one key: it has a space, a line end or another sign in it")  # fmt: skip
         return key
     tool = pathlib.Path.home() / ".local/bin/secret"
     if not tool.is_file() or os.environ.get("PROD_VOICE_ASKED"):
