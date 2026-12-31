@@ -269,18 +269,33 @@ class Files(unittest.TestCase):
         s.collect("pair", ["dot", "iron", "nobody"])
         s.leave("dot", "film-one")  # its file of that project stays
         out = s.root / "x.zip"
+        with self.assertRaisesRegex(Wrong, "together"):
+            cs.pack(s, ["iron"], out)
+        s.edit("nobody", {"about": "   "})
+        odd = pathlib.Path(TMP.name, "n.my format")
+        odd.write_text("x")
+        s.add("iron", "other", odd)
         cs.pack(s, ["dot", "iron"], out)
         self.assertEqual(cs.unpack(t, out), {"added": ["dot", "iron"], "there_already": []})  # fmt: skip
         self.assertEqual(t.check(), [])
         a, b = s.history("dot"), t.history("dot")
         self.assertEqual(b[: len(a)], a)
         self.assertEqual([x["to"] for x in t.get("dot")["relations"]], ["iron"])
+        u = fresh()
+        cs.unpack(u, out)
+        old = next(h["version"] for h in a if h["note"] == "in film-one")
+        with self.assertRaisesRegex(
+            Wrong, "nobody"
+        ):  # who is not there is said by name
+            u.restore("dot", old)
+        u.create({"name": "Nobody"}, twin=True)
+        self.assertEqual(u.restore("dot", old)["projects"][0]["project"], "film-one")
         self.assertEqual(t.get("dot")["status"], "approved")
         self.assertEqual({x["kind"]: (x["status"], x["version"]) for x in t.assets("dot")}, {"concept": ("draft", 1), "poses": ("rejected", 2)})  # fmt: skip
         said = [(x["stage"], x["verdict"], x["note"], x["by"]) for x in t.reviews("dot")]  # fmt: skip
         self.assertEqual(said, [(x["stage"], x["verdict"], x["note"], x["by"]) for x in s.reviews("dot")])  # fmt: skip
         self.assertEqual(t.reviews("dot")[-1]["asset"], next(x["asset"] for x in t.assets("dot") if x["kind"] == "poses"))  # fmt: skip
-        self.assertEqual([x["character"] for x in t.assets("iron")], ["dot"])
+        self.assertEqual([x["character"] for x in t.assets("iron")], ["iron", "dot"])
         self.assertEqual(t.collections(), {"pair": ["dot", "iron"]})
 
     def test_a_damaged_pack_leaves_nothing_behind(self):
@@ -296,6 +311,8 @@ class Files(unittest.TestCase):
             book = json.loads(z.read("pack.json"))
             files = {n: z.read(n) for n in z.namelist() if n != "pack.json"}
 
+        whole = files
+
         def broken(change, files=files):
             b = json.loads(json.dumps(book))
             change(b["characters"][1])
@@ -307,6 +324,9 @@ class Files(unittest.TestCase):
             with self.assertRaises(Wrong):
                 cs.unpack(t, s.root / "y.zip")
             self.assertEqual((t.search(), t.places("project"), t.check()), ([], [], []))
+            broken.last = t.root
+            if files != whole:
+                return
             cs.unpack(t, out)  # the whole one goes in afterwards
             self.assertEqual(len(t.search()), 2)
 
@@ -320,6 +340,9 @@ class Files(unittest.TestCase):
         broken(lambda c: c["revisions"].clear())
         broken(lambda c: c["revisions"][0].update(data='{"name": "Iron", "tags": {"species": ["no-such"]}}'))  # fmt: skip
         broken(lambda c: None, {n: b"other" for n in files})
+        self.assertEqual(
+            list(broken.last.glob("files/*/*")), []
+        )  # nothing of it was kept
         broken(lambda c: None, {})
 
 
@@ -363,7 +386,8 @@ class Rules(unittest.TestCase):
         def told():
             have = rules.seen(s.assets("dot"))
             s.note("dot", "checked", version=s.get("dot")["version"], seen=have, bad=[])
-            s.note("dot", "exported", version=s.get("dot")["version"], seen=have, project="")  # fmt: skip
+            sent = rules.seen(s.assets("dot"), s.get("dot"))
+            s.note("dot", "exported", version=s.get("dot")["version"], seen=sent, project="")  # fmt: skip
             return rules.progress(s, "dot", work="illustration")
 
         p = told()
@@ -403,6 +427,11 @@ class Rules(unittest.TestCase):
         self.assertTrue(has() and has(project="film"))
         s.join("dot", "film", look={"outfit": "suit"})  # it looks different there
         self.assertEqual((has(), has(project="film")), (True, False))
+        review = lambda p: next(x for x in rules.progress(s, "dot", p, "illustration")["steps"] if x["id"] == "design_review")["state"]  # noqa: E731  # fmt: skip
+        s.review("dot", "concept", "approved")
+        self.assertEqual((review(None), review("film")), ("done", "done"))
+        s.join("dot", "film", look={"outfit": "hoodie"})
+        self.assertEqual((review(None), review("film")), ("done", "open"))
         s.add("dot", "concept", png("f.png"), project="film")
         self.assertTrue(has(project="film"))
         s.edit("dot", {"tags": {"theme": ["friendship"]}} if "friendship" in words.terms()["dimensions"].get("theme", {}).get("terms", {}) else {"about": "y"})  # fmt: skip

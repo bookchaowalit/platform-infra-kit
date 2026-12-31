@@ -130,9 +130,10 @@ def shown_by(store, c, a):
     return drawn(old)
 
 
-def seen(files):
-    """Files with their versions, to know later whether they are still the same."""
-    return sorted(f"{a['asset']}:{a['version']}" for a in files)
+def seen(files, c=None):
+    """Files with their versions, to know later whether they are still the same. c: with what was said about them and
+    about the character, for what goes out."""
+    return sorted(f"{a['asset']}:{a['version']}" + (f":{a['status']}" if c else "") for a in files) + ([c["status"]] if c else [])  # fmt: skip
 
 
 def rights_gaps(c, assets):
@@ -172,7 +173,7 @@ def progress(store, ref, project=None, work=None):
         files
     ):  # another costume or another art style is no file of the character as it is
         mine = a["character"] == c["slug"]
-        if not mine or not (a["variant"] or a["source"].get("restyled")):
+        if not (a["variant"] or a["source"].get("restyled")):
             have.setdefault(a["kind"], []).append(a)
         # a file of an older look does not count, unless it was brought in by hand and said to hold
         a["old_look"] = mine and not a["source"].get("fixed") and shown_by(store, c, a) != drawn(now)  # fmt: skip
@@ -200,7 +201,7 @@ def progress(store, ref, project=None, work=None):
                 open_.append("nobody has looked at it")
             elif last["verdict"] != "approved":
                 open_.append(f"{last['verdict']}: {last['note']}")
-            elif _changed_since(store, c, last["version"]):
+            elif shown_by(store, c, {"made_from": last["version"], "variant": "", "project": project}) != drawn(now):  # fmt: skip
                 open_.append("the look has changed since the review")
         if s.get("check") == "quality":
             last = store.last(ref, "checked")
@@ -214,7 +215,9 @@ def progress(store, ref, project=None, work=None):
             last = store.last(ref, "exported", project=project or "")
             if not last:
                 open_.append("not exported")
-            elif last.get("version") != c["version"] or last.get("seen") != seen(files):
+            elif last.get("version") != c["version"] or last.get("seen") != seen(
+                files, c
+            ):
                 open_.append("changed since the export")
         if s.get("check") == "registered":
             open_ += [*rights, *([] if c["status"] == "approved" else [f"status is {c['status']}"])]  # fmt: skip
@@ -231,11 +234,6 @@ def progress(store, ref, project=None, work=None):
     else:
         word = "in design"
     return {"character": c["slug"], "version": c["version"], "project": project, "work": work, "readiness": word, "done": len(done), "of": len(count), "next": next((s for s in steps if s["state"] == "open"), None), "steps": steps, "needed": need, "missing": missing, "old_look": stale, "rights": rights}  # fmt: skip
-
-
-def _changed_since(store, c, version):
-    r = store.one("select data from revision where character=? and version=?", c["id"], version)  # fmt: skip
-    return drawn(json.loads(r[0])) != drawn(c)
 
 
 def how_made(c, work=None):

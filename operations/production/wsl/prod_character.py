@@ -135,7 +135,7 @@ def shown(c, p, files):
 def export(store, ref, to, project=""):
     """A folder that a person or a game takes: the record, every file, and whose it all is."""
     c = store.get(ref, project=project or None)
-    to = pathlib.Path(to) / (c["slug"] + (f"_{project}" if project else ""))
+    to = pathlib.Path(to).resolve() / (c["slug"] + (f"_{project}" if project else ""))
     files = [a for a in store.assets(ref) if a["status"] != "rejected" and a["project"] in ("", project)]  # fmt: skip
     if not files:
         raise Wrong(f"{c['slug']}: no files yet: prod character make {c['slug']}")
@@ -163,10 +163,14 @@ def export(store, ref, to, project=""):
     (to / "files.json").write_text(json.dumps([{k: v for k, v in a.items() if k != "path"} for a in files], ensure_ascii=False, indent=1), "utf-8")  # fmt: skip
     old = to.with_name(to.name + ".old")
     if end.exists():
+        was = {f["name"] for f in json.loads((end / "files.json").read_text("utf-8"))} if (end / "files.json").is_file() else set()  # fmt: skip
+        for x in list(end.iterdir()):  # what somebody else put there stays
+            if x.name not in was | {"files.json", "RIGHTS.md", "character.yaml"} and not (to / x.name).exists():  # fmt: skip
+                x.rename(to / x.name)
         end.rename(old)
     to.rename(end)
     shutil.rmtree(old, ignore_errors=True)
-    store.note(ref, "exported", project=project, files=len(files), seen=rules.seen(files), version=c["version"])  # fmt: skip
+    store.note(ref, "exported", project=project, files=len(files), seen=rules.seen(files, c), version=c["version"])  # fmt: skip
     return {"folder": str(end), "files": len(files), "open_rights": gaps}
 
 
@@ -348,6 +352,7 @@ def answer(store, argv):
         case "pack", who if who:
             o = only(opt, "to")
             to = pathlib.Path(o.get("to") or store.root / "export" / f"{who[0]}{'-and-more' if who[1:] else ''}.zip")  # fmt: skip
+            to = to.resolve()
             to.parent.mkdir(parents=True, exist_ok=True)
             got = cs.pack(store, who, to)
             return got, f"{got['characters']} characters, {got['files']} files in {got['file']}"  # fmt: skip

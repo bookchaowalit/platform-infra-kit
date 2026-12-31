@@ -132,8 +132,9 @@ def tidy(data):
             raise Wrong(f"{f}: a list of words")
         if spec[f].get("choices") and v not in spec[f]["choices"]:
             raise Wrong(f"{f}: one of {', '.join(map(str, spec[f]['choices']))}")
+        v = v.strip() if isinstance(v, str) else v
         if v not in ("", [], {}):
-            out[f] = v.strip() if isinstance(v, str) else v
+            out[f] = v
     if not out.get("name"):
         raise Wrong("name: a character needs a name")
     if "palette" in out:
@@ -611,7 +612,8 @@ class Store:
                 for x in (r["slug"], variant, project and f"@{project}", kind, label)
                 if x
             )
-            name = f"{mid}_v{v:03d}{file.suffix.lower()}"
+            end = re.sub(r"[^a-z0-9]", "", file.suffix.lower())[:12]
+            name = f"{mid}_v{v:03d}" + (f".{end}" if end else "")
             self.db.execute("insert into asset_version values(?,?,?,?,?,?,?,?,?,?,?,?)", (aid, v, sha, name, size, mimetypes.guess_type(name)[0] or "application/octet-stream", json.dumps(source, ensure_ascii=False), made_from, now(), who(), note, mark))  # fmt: skip
             self.event("file kept", r["id"], asset=aid, kind=kind, version=v)
         return self.asset(aid)
@@ -762,6 +764,11 @@ def pack(store, refs, out):
     out = pathlib.Path(out)
     book = {"format": "prod-character-pack.v1", "made": now(), "characters": [], "places": [], "uses": [], "collections": {}}  # fmt: skip
     need, places, ids = {}, set(), {}
+    going = {store.row(ref)["id"] for ref in refs}
+    for u in store.all("select u.character, a.character owner from asset_use u join asset a on a.id=u.asset"):  # fmt: skip
+        if u["character"] in going and u["owner"] not in going:
+            a, b = store.row(u["character"])["slug"], store.row(u["owner"])["slug"]
+            raise Wrong(f"{a} uses a file of {b}: pack the two together")
     for ref in refs:
         c = store.row(ref)
         if c["id"] in ids:
@@ -773,8 +780,9 @@ def pack(store, refs, out):
             need.update({v["sha256"]: store.path(v["sha256"]) for v in old})
             files.append({**dict(a), "versions": old})
             places.add(a["project"])
-        data = json.loads(c["data"])
-        places |= {p["project"] for p in data.get("projects", [])} | {data.get("universe") or ""}  # fmt: skip
+        for r in store.all("select data from revision where character=?", c["id"]):
+            data = json.loads(r[0])  # the older ones too, so that they can come back
+            places |= {p["project"] for p in data.get("projects", [])} | {data.get("universe") or ""}  # fmt: skip
         book["characters"].append({
             "slug": c["slug"], "status": c["status"], "archived": c["archived"], "created": c["created"], "updated": c["updated"], "files": files,
             "revisions": [dict(r) for r in store.all("select * from revision where character=? order by version", c["id"])],
@@ -822,8 +830,11 @@ def unpack(store, file):
                 p = pathlib.Path(tmp, sha)
                 with z.open(f"files/{sha}") as src, p.open("wb") as to:
                     shutil.copyfileobj(src, to)
-                if store.keep(p)[0] != sha:
-                    raise Wrong(f"{file}: files/{sha[:12]}.. is damaged")
+                with p.open("rb") as f:
+                    if hashlib.file_digest(f, "sha256").hexdigest() != sha:
+                        raise Wrong(f"{file}: files/{sha[:12]}.. is damaged")
+            for sha in {v["sha256"] for c in new for f in c["files"] for v in f["versions"]}:  # fmt: skip
+                store.keep(pathlib.Path(tmp, sha))
             with store.change():
                 _take_in(store, book, new)
         except (KeyError, TypeError, IndexError, AttributeError, ValueError, sqlite3.Error, zipfile.BadZipFile) as e:  # fmt: skip

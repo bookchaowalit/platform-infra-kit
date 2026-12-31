@@ -135,6 +135,11 @@ class Built(unittest.TestCase):
         clay = {x["label"]: x for x in build.build(s, "gaew-kla", ["sprites"], finish="clay", drawn=drawn)["made"]}  # fmt: skip
         plan2 = json.loads(pathlib.Path(clay["clay-atlas"]["path"]).read_text("utf-8"))  # fmt: skip
         self.assertEqual(plan2["meta"]["image"], clay["clay-sheet"]["name"])
+        self.assertEqual(ai.check(s, "gaew-kla")["bad"], [])
+        with Image.open(a["sheet"]["path"]) as im:
+            im.rotate(180).save(pathlib.Path(TMP.name, "s.png"))
+        s.add("gaew-kla", "sprites", pathlib.Path(TMP.name, "s.png"), label="sheet", source={"tool": build.TOOL})  # fmt: skip
+        self.assertIn("not the newest sheet", " ".join(ai.check(s, "gaew-kla")["bad"]))
         self.assertEqual([t["name"] for t in plan["meta"]["frameTags"]], ["idle", "walk", "run", "jump", "action"])  # fmt: skip
         self.assertEqual(plan["meta"]["frameTags"][-1]["to"], len(plan["frames"]) - 1)
 
@@ -327,6 +332,17 @@ class Helper(unittest.TestCase):
         step = next(x for x in rules.progress(s, "mek-din")["steps"] if x["id"] == "validate")  # fmt: skip
         self.assertEqual((step["state"], len(step["open"])), ("open", 2))
 
+    def test_a_picture_of_a_project_is_held_against_its_look_there(self):
+        s = fresh()
+        s.place("project", "blue-one")
+        s.join("somjeed", "blue-one", look={"being": {"color": "#2040d0"}})
+        p = pathlib.Path(TMP.name, "blue.png")
+        im = Image.new("RGB", (400, 500), "white")
+        ImageDraw.Draw(im).ellipse((60, 40, 340, 460), fill="#2040d0")
+        im.save(p)
+        s.add("somjeed", "concept", p, project="blue-one", source={"tool": "gen"})
+        self.assertEqual(ai.check(s, "somjeed")["bad"], [])
+
     def test_an_imported_side_is_held_against_the_drawn_one(self):
         s = fresh()
         p = pathlib.Path(TMP.name, "flat.png")
@@ -427,6 +443,9 @@ class Commands(unittest.TestCase):
         self.run_("review", "thuay-fu", "file", str(gone["asset"]), "rejected", "no")
         self.run_("export", "thuay-fu", "--project", "shop")
         self.assertFalse((there / gone["name"]).exists())
+        (there / "notes.txt").write_text("mine")
+        self.run_("export", "thuay-fu", "--project", "shop")
+        self.assertEqual((there / "notes.txt").read_text(), "mine")
         self.assertEqual([p.name for p in there.parent.iterdir()], ["thuay-fu_shop"])
         mine = pathlib.Path(self.root, "mine/thuay-fu")
         mine.mkdir(parents=True)

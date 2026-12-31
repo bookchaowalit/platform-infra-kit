@@ -306,7 +306,12 @@ def fit(store, c, assets):
                 return figure(old["path"])[1]
         return None
 
-    bad, colours = [], build.colours_of(c, looks.recipe(c))
+    bad, recipe = [], looks.recipe(c)
+    # the palette, and what it is drawn with where the look says something else (in a project)
+    colours = {
+        **build.colours_of(c, recipe),
+        **{f"drawn {k}": v for k, v in build.colours_of({}, recipe).items()},
+    }
     rgb = [[int(v[i : i + 2], 16) for i in (1, 3, 5)] for v in colours.values()]
     own = {a["label"]: a for a in assets if a["kind"] == "turnaround" and a["label"] in looks.VIEWS}  # fmt: skip
     shape = {}
@@ -388,14 +393,25 @@ def glb(p):
 
 def check(store, ref):
     """Looks at every file and writes down what is wrong with it, for the step Quality Validation."""
+    import prod_character_build as build
+
     c = store.get(ref)
     files = [a for a in store.assets(ref) if a["status"] != "rejected"]
     bad = [f"{a['name']}: {w}" for a in files if (w := opens(a))]
     whole = [a for a in files if not opens(a)] if bad else files
-    for v in ["", *c.get("variants", {})]:
-        mine = [a for a in whole if a["variant"] == v and a["character"] == c["slug"]]
-        if mine:
-            bad += [f"{n}: {w}" for n, w in fit(store, store.get(ref, variant=v or None), mine)]  # fmt: skip
+    own = [a for a in whole if a["character"] == c["slug"]]
+    there = {p["project"] for p in c.get("projects", [])}
+    for v, p in sorted({(a["variant"], a["project"]) for a in own}):
+        if v and v not in c.get("variants", {}):
+            continue
+        as_it_is = store.get(ref, variant=v or None, project=p if p in there else None)
+        bad += [f"{n}: {w}" for n, w in fit(store, as_it_is, [a for a in own if (a["variant"], a["project"]) == (v, p)])]  # fmt: skip
+    names = {a["name"] for a in files}
+    for a in own:
+        if a["kind"] == "sprites" and a["name"].endswith(".json") and a["source"].get("tool") == build.TOOL:  # fmt: skip
+            image = json.loads(pathlib.Path(a["path"]).read_text("utf-8")).get("meta", {}).get("image")  # fmt: skip
+            if image not in names:
+                bad.append(f"{a['name']}: shows {image}, which is not the newest sheet")
     if not files:
         bad.append("no files yet")
     store.note(
