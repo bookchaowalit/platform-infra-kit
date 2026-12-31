@@ -268,6 +268,18 @@ class InStories(unittest.TestCase):
             story.read_story({"character": him, "shots": shots}, pathlib.Path(TMP.name))
         got = story.read_story({"style": "chibi", "character": him, "shots": shots}, pathlib.Path(TMP.name))  # fmt: skip
         self.assertEqual(got["character"]["being"]["maw"], "ripped")
+        later = {"s01": {"seconds": 3, "do": "stand", "morph": {"into": him}}}
+        with self.assertRaises(SystemExit):
+            story.read_story({"style": "round", "character": {"being": "ghost"}, "shots": later}, pathlib.Path(TMP.name))  # fmt: skip
+        story.read_story({"style": "chibi", "character": {"being": "ghost"}, "shots": later}, pathlib.Path(TMP.name))  # fmt: skip
+        c = self.s.get("nang-ro")
+        for wrong in ({"mood": ["evil"]}, {"style": "round"}, {"style": "round", "being": {"kind": "ghost", "extra": 5}}):  # fmt: skip
+            with self.assertRaises(Wrong):
+                bad = {**c, "look": {**c["look"], **wrong}}
+                looks.recipe(bad)
+                looks.mood_of(bad)
+        self.assertFalse(rules.traits(self.s.get("nai-yim"))["face"])
+        self.assertTrue(rules.traits(c)["face"])
         self.assertEqual(got["shots"]["s01"]["do"][0]["mood"], "evil")
 
     def test_the_skin_of_a_being_can_be_another_one(self):

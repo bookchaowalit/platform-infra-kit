@@ -38,7 +38,10 @@ def traits(c):
     """What a rule asks about that is no tag."""
     look, tags = c.get("look", {}), c.get("tags", {})
     shape = set(tags.get("structure", []))
-    faceless = {"amorphous-body"} & shape and not c.get("eyes")
+    being = look.get("being")
+    extra = being.get("extra") if isinstance(being, dict) else None
+    masked = isinstance(extra, list) and "mask" in extra  # nothing moves on a mask
+    faceless = masked or ({"amorphous-body"} & shape and not c.get("eyes"))
     return {
         "speaks": not {"silent", "animal-sounds"} & set(tags.get("voice", [])),
         "face": bool(look.get("face", not faceless)),

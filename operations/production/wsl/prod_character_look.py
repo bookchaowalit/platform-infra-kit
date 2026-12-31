@@ -120,12 +120,12 @@ def recipe(c, finish=None):
     g = given(c)
     if "being" in g and style in ("line", "block"):
         raise Wrong(f"look.style: a being is drawn as chibi or round, not {style}")
-    if style != "chibi" and isinstance(g.get("being"), dict) and (odd := beings.scary({**g["being"], "extra": g["being"].get("extra") or []})):  # fmt: skip
-        raise Wrong(f"look.being: {', '.join(odd)} needs style: chibi")
     try:
         read = story.read_look(g, "look", "#ffdcb8", "none", "none")
     except SystemExit as e:
         raise Wrong(str(e)) from None
+    if style != "chibi" and (odd := beings.scary(read.get("being"))):
+        raise Wrong(f"look.being: {', '.join(odd)} needs style: chibi")
     return {"version": VERSION, "look": read, "given": g, "style": style, "drawn": None if drawn == "3d" else drawn, "finish": None if ink == "none" else ink}  # fmt: skip
 
 
@@ -174,7 +174,7 @@ def mood_of(c, usual="happy"):
     own = c.get("look", {}).get("mood")
     if own is None:
         return usual
-    if own not in feel.FEELS:
+    if not isinstance(own, str) or own not in feel.FEELS:
         raise Wrong(f"look.mood: one of {', '.join(feel.FEELS)}, not {own!r}")
     return own
 

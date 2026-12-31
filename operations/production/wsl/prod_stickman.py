@@ -1728,10 +1728,14 @@ def read_story(text, src):
         "sounds": read_switch(data.get("sounds", "auto")),
         "shots": {n: read_shot(s, f"shots.{n}", src, place) for n, s in shots.items()},
     }
-    if style != "chibi" or out["face"] != "simple":
-        for k in ("character", "friend", "third"):
-            if odd := beings.scary(out[k].get("being")):
-                fail(f"{k}.being: {', '.join(odd)}: only with style: chibi and its own face")  # fmt: skip
+
+    def can_be_drawn(look, where):
+        """What frightens is only on the simple face of the big head."""
+        if (style != "chibi" or out["face"] != "simple") and (odd := beings.scary(look.get("being"))):  # fmt: skip
+            fail(f"{where}.being: {', '.join(odd)}: only with style: chibi and its own face")  # fmt: skip
+
+    for k in ("character", "friend", "third"):
+        can_be_drawn(out[k], k)
     kept = {}  # {character, friend or third: (what is written, the look, what is usual, is it grey)} after a morph that stays  # fmt: skip
 
     def given(own):
@@ -1777,6 +1781,9 @@ def read_story(text, src):
             if last["at"] + last["seconds"] > shows + 1e-6:
                 fail(f"shots.{n}.morph: it ends after what the shot shows ({shows:.2f} s of the scene)")  # fmt: skip
             s["turns"] = looks_after(s, data, out, usual_looks, alone, shots[n], f"shots.{n}.morph", kept)  # fmt: skip
+            for row in s["turns"]:
+                for look in row.values():
+                    can_be_drawn(look, f"shots.{n}.morph")
         ride = s["ride"]
         if ride and ride["speed"] and rides.KINDS[ride["kind"]]["seats"][0]["drives"]:
             who = "friend" if ride.get("driver") == "friend" else alone
