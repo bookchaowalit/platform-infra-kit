@@ -1509,8 +1509,28 @@ class MoreTest(unittest.TestCase):
         self.assertEqual({c[1] for c in effects.around("park", 3)}, {"birds"})
         self.shot("place: {weather: off}", "place: {kind: road, weather: rain}")
 
+    def test_a_sound_again_and_again(self):
+        def at(**more):
+            row = {"play": "heart", **more}
+            return [x[0] for x in sm.read_sounds(row, "s01", pathlib.Path("."), 6)]
+
+        self.assertEqual(at(at=1, every=1, until=4), [1, 2, 3])
+        self.assertEqual(at(), [0])
+        beats = at(every=[1.0, 0.5])
+        gaps = [b - a for a, b in itertools.pairwise(beats)]
+        self.assertEqual(gaps, sorted(gaps, reverse=True))  # faster and faster
+        self.assertTrue(gaps[-1] >= 0.5 and beats[-1] < 6)
+        for wrong in ({"every": 0.1}, {"every": [1, 0.5, 0.3]}, {"until": 3}, {"every": "fast"}, {"every": 1, "until": 9}, {"at": 3, "every": 1, "until": 2}):  # fmt: skip
+            with self.subTest(wrong), self.assertRaises(SystemExit):
+                at(**wrong)
+
+    def test_a_door_creaks_in_the_ruin(self):
+        self.assertIn("creak", {c[1] for c in effects.around("ruin", 4)})
+        self.assertNotIn("creak", {c[1] for c in effects.around("ruin", 2)})
+        self.assertNotIn("creak", {c[1] for c in effects.around("ruin_yard", 9)})
+
     def test_every_new_sound_is_made(self):
-        for name in ("clap", "rain", "wind", "thunder", "bark", "meow", "cluck", "moo", "trumpet"):  # fmt: skip
+        for name in ("clap", "rain", "wind", "thunder", "bark", "meow", "cluck", "moo", "trumpet", "creak", "whisper", "heart"):  # fmt: skip
             x = effects.made(name, 1)
             self.assertAlmostEqual(float(abs(x).max()), 0.5, 2, name)
 

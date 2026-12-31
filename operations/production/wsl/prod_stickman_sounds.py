@@ -10,7 +10,8 @@ RATE = 48000
 NAMES = ("step", "thud", "whoosh", "pop", "ding", "keys", "sip", "bite", "boing", "cash", "sad", "tada",
          "engine", "motor", "brake", "horn", "bell", "waves", "birds", "rails",
          "clap", "rain", "wind", "thunder", "bark", "meow", "cluck", "moo", "trumpet",
-         "splash", "boom", "crackle", "shimmer", "crash", "zap")  # fmt: skip
+         "splash", "boom", "crackle", "shimmer", "crash", "zap",
+         "creak", "whisper", "heart")  # fmt: skip
 FLASH, EVERY = 0.7, 3.9  # the first lightning of a storm, and one after so many seconds
 AROUND = {  # what a place sounds like: name, dB, one every so many seconds
     "beach": ("waves", -16, 3.0),
@@ -76,6 +77,8 @@ def around(place, seconds, weather=None):
     for row in (AROUND.get(place), WEATHER.get(weather)):
         if row and not (row[0] == "birds" and weather):  # they hide
             out += [(t, row[0], row[1]) for t in repeated(0.0, row[2], seconds)]
+    if place == "ruin":  # a door that nobody opened
+        out += [(t, "creak", -20) for t in repeated(1.2, 6.7, seconds - 1.0)]
     if weather == "storm":
         out += [(t, "wind", -19) for t in repeated(0.4, 2.6, seconds)]
         # after each flash (prod_stickman_weather.py)
@@ -259,6 +262,47 @@ def made(name, turn=0):
     elif name == "zap":
         t = time(0.4)
         x = noise(t, 2500, 9000) * np.exp(-t * 11) * (0.5 + 0.5 * np.sign(np.sin(2 * np.pi * 70 * t)))  # fmt: skip
+    elif (
+        name == "creak"
+    ):  # an old door: its hinge sticks and slips, and the wood rings with every slip
+        t = time(rng.uniform(1.7, 2.2))
+        u = t / t[-1]
+        rate = 17 + rng.uniform(95, 165) * np.sin(np.pi * u**0.8) ** 2.6 + 9 * np.sin(2 * np.pi * rng.uniform(1.6, 2.4) * t)  # fmt: skip
+        slips = np.flatnonzero(np.diff(np.floor(np.cumsum(np.maximum(rate, 9)) / RATE)))
+        x = np.zeros(len(t))
+        x[np.minimum(len(t) - 1, slips + rng.integers(0, 45, len(slips)))] = rng.uniform(0.5, 1.0, len(slips))  # fmt: skip
+        k, high = time(0.09), rng.uniform(0.9, 1.15)
+        wood = sum(a * np.sin(2 * np.pi * hz * high * k) * np.exp(-k * d) for hz, a, d in ((310, 0.7, 60), (640, 1.0, 75), (1130, 0.8, 95), (1870, 0.45, 130), (2900, 0.2, 190)))  # fmt: skip
+        size = 2 ** math.ceil(math.log2(len(x) + len(wood)))
+        x = np.fft.irfft(np.fft.rfft(x, size) * np.fft.rfft(wood, size), size)[: len(t)]
+        x *= np.sin(np.pi * np.minimum(1, u * 1.02)) ** 0.5 * (0.65 + 0.35 * np.sin(2 * np.pi * 0.9 * t + 1))  # fmt: skip
+    elif (
+        name == "whisper"
+    ):  # breath in the shape of a mouth that speaks: no words of any language
+        t = time(2.2)
+        x, at = np.zeros(len(t)), 0.05
+        mouths = ((730, 1200, 2500), (300, 2250, 3000), (340, 950, 2300), (520, 1800, 2550), (560, 900, 2450))  # fmt: skip
+        while at < 1.85:
+            long = rng.uniform(0.11, 0.24)
+            on = np.exp(-(((t - at - long / 2) / (long * 0.42)) ** 4))
+            for hz, a in zip(mouths[rng.integers(5)], (0.5, 1.0, 0.6)):
+                x += rng.uniform(0.6, 1.0) * a * on * noise(t, hz * 0.86, hz * 1.16)
+            if rng.random() < 0.6:  # an s or a sh before it
+                low = rng.choice((2600, 4700))
+                x += 0.7 * np.exp(-(((t - at + 0.02) / 0.045) ** 2)) * noise(t, low, low * 1.6)  # fmt: skip
+            at += long + rng.choice((0.02, 0.05, 0.2), p=(0.5, 0.35, 0.15))
+        x = x + 0.05 * noise(t, 900, 5000)
+        x *= np.minimum(1, t / 0.12) * np.minimum(1, (2.2 - t) / 0.35)
+    elif (
+        name == "heart"
+    ):  # lub and dub; the upper tones are for the small speaker of a phone
+        t = time(0.62)
+        x = np.zeros(len(t))
+        for at, hz, a in ((0.02, 50, 1.0), (0.29, 64, 0.72)):
+            k = np.maximum(t - at, 0)
+            on = (t >= at) * np.minimum(1, k * 130)
+            low = np.sin(2 * np.pi * (hz * k + 1.5 * (1 - np.exp(-k * 30))))
+            x += a * on * (np.tanh(2.6 * low) * np.exp(-k * 17) + 0.8 * np.sin(2 * np.pi * 4.6 * hz * k) * np.exp(-k * 30) + 0.12 * noise(t, 140, 700) * np.exp(-k * 45))  # fmt: skip
     else:  # tada
         parts = []
         for chord, long in (((523, 659, 784), 0.16), ((659, 784, 1047), 0.8)):
