@@ -144,7 +144,9 @@ lips     words (what is said, heard by Whisper), loud (only how loud it is: quic
          words/<voice>.srt: correct it and push it when the mouth is wrong
 at       metres along the place (0): another spot of the same street or room
 place    on a shot: another place for that shot alone. Also: classroom hospital market shop train beach park
-         road temple curve (a road that winds up a hill) kitchen gym bank airport, and to be afraid in: forest ruin_yard ruin. Outdoors: weather: rain storm (with lightning) snow wind
+         road temple curve (a road that winds up a hill) kitchen gym bank airport, and to be afraid in: forest ruin_yard ruin.
+         ruin has a door: ajar (as usual), or shut; under: light or feet (somebody stands behind it); keys: 0 to 3 on
+         the wall beside it: place: {kind: ruin, door: shut, under: feet, keys: 2}. Outdoors: weather: rain storm (with lightning) snow wind
 intro    a picture before the first shot: intro: "words", or {title, sub, name, logo: logo.png, color,
          seconds: 1.8, voice}; outro: the same at the end, with button: "กดติดตาม". channel: {name, logo,
          color} on the story is used by both; intro: true shows only the channel
@@ -341,11 +343,14 @@ STYLES = ("round", "line", "block", "chibi")
 PALE = {"character": "#ffdcb8", "friend": "#ffe8d2", "third": "#e8b48c"}
 BACKDROPS = ("full", "soft")
 IN_BOXES = {"character": {"skin": "#f2c08f", "outfit": "casual", "hair": "short"}, "friend": {"skin": "#f7cfa6", "outfit": "party", "hair": "long"}, "third": {"skin": "#c98d5e", "outfit": "hoodie", "hair": "spiky"}}  # fmt: skip
+DOOR = ("door", "under", "keys")  # of the ruin
+DOORS = ("ajar", "shut")
+UNDER = ("none", "light", "feet")
 KEYS = {
     "top": {"size", "fps", "samples", "quality", "place", "character", "friend", "third", "music", "language", "sounds", "shots",
             "channel", "intro", "outro", "transition", "recorded", "look", "face", "style", "backdrop", "headline", "series", "cast", "episode",
             "moves", "fingers", "blur"},
-    "place": {"kind", "time", "color", "seed", "of", "weather"},
+    "place": {"kind", "time", "color", "seed", "of", "weather", *DOOR},
     "character": {"skin", "scarf", "pitch", "body", "tag", "being"} | CLOTHES,
     "tag": {"text", "color"},
     "headline": {"text", "color"},
@@ -398,6 +403,21 @@ def pushed(v, where, src):
     return v
 
 
+def read_door(v, kind, where):
+    """The door of the ruin: ajar or shut, what is seen under it, and the keys beside it."""
+    asked = [k for k in DOOR if k in v]
+    if asked and kind != "ruin":
+        fail(f"{where}.{asked[0]}: only in the place ruin, not {kind}")
+    under = one_of(UNDER[0] if v.get("under") in (None, False) else v["under"], f"{where}.under", UNDER)  # fmt: skip
+    door = one_of(v.get("door", "ajar" if under == "none" else "shut"), f"{where}.door", DOORS)  # fmt: skip
+    if under != "none" and door != "shut":
+        fail(f"{where}.under: only under a door that is shut: door: shut")
+    keys = ps.number(v.get("keys", 0), f"{where}.keys", 0, 3)
+    if keys != int(keys):
+        fail(f"{where}.keys: a whole number, 0 to 3")
+    return {"door": door, "under": under, "keys": int(keys)}
+
+
 def read_place(v, where):
     v = ps.table(v, where, KEYS["place"])
     kind = one_of(v.get("kind", "street"), f"{where}.kind", PLACES)
@@ -408,6 +428,7 @@ def read_place(v, where):
     return {
         **({"weather": sort} if sort != "none" else {}),
         **({"of": of} if kind == "map" else {}),
+        **(read_door(v, kind, where) if kind == "ruin" or any(k in v for k in DOOR) else {}),  # fmt: skip
         "kind": kind,
         "time": one_of(v.get("time", "night"), f"{where}.time", TIMES),
         "color": ps.colour(v.get("color", "#f2b632"), f"{where}.color"),
@@ -2588,8 +2609,8 @@ def make_effects(spec, src, out):
             if noise and (seen or isinstance(noise, str)):
                 own = [(0.0, noise, -2) if isinstance(noise, str) else (0.0, "whoosh", -9), *own]  # fmt: skip
             # a motor ends with the ride, and what a place sounds like with the shot
-            places = {(x["place"]["kind"], x["place"].get("weather")) for x in s.get("split") or [s]}  # fmt: skip
-            on = [(c, s["seconds"]) for c in sorted({c for kind, sort in places for c in effects.around(kind, s["seconds"], sort)})]  # fmt: skip
+            places = {(x["place"]["kind"], x["place"].get("weather"), x["place"].get("door") == "shut") for x in s.get("split") or [s]}  # fmt: skip
+            on = [(c, s["seconds"]) for c in sorted({c for kind, sort, shut in places for c in effects.around(kind, s["seconds"], sort, shut)})]  # fmt: skip
             for one in s.get("split") or [
                 s
             ]:  # a fire that is out is not heard any more

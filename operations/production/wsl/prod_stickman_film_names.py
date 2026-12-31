@@ -93,6 +93,7 @@ Objective Shot; objective | มุมคนนอก | แค่เฝ้าด�
 Crowd Shot; crowd | ฝูงชน | พลังของคนหมู่มาก หรือคนเดียวในฝูงชน | @ crowd: 40, camera: crowd
 Silhouette Shot | เงาดำทั้งตัว | ลึกลับ สวยแบบโปสเตอร์ | light=silhouette
 Through Shot; through | มองผ่านอะไรบางอย่าง | แอบดู มีชั้นลึก | through=window
+Peephole Shot; peephole; door viewer | ช่องตาแมว | แอบมองคนหน้าประตู โลกข้างนอกโค้งและแคบ | through=peephole on=place
 Reflection Shot; reflection; mirror shot | ภาพสะท้อน | คุยกับตัวเอง สองด้านของคนเดียว | special=mirror
 """
 TEXT["move"] = """

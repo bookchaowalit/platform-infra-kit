@@ -1361,6 +1361,9 @@ shots:
 - More places: `classroom`, `hospital`, `market`, `shop`, `train` (a skytrain, the town goes past), `beach`, `park`, `road`
   (a country road, long enough to drive on) and `temple`. To be afraid in: `forest` (bare trees, mist, a moon and eyes
   between the trunks), `ruin_yard` (in front of a house that nobody lives in) and `ruin` (a room of it).
+  The door in `ruin` stands ajar; `place: {kind: ruin, door: shut}` closes it (and it no longer creaks), `under: light`
+  lets light through below it, `under: feet` shows that somebody stands there, and `keys: 2` hangs keys on the wall
+  beside it (0 to 3). `film: {"on": place, through: peephole}` looks out through the lens in a door.
   None has words or a real brand's mark in it. Beach, park, road, train
   and the three to be afraid in have a quiet sound of their own (`sounds: off` leaves it out).
 - Vehicles:

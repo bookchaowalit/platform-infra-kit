@@ -356,11 +356,16 @@ def ruin(place, rnd):
         door = x0 - 2.35  # it stands ajar, and behind it is nothing
         cube((door, 3.44, 1.3), (1.3, 0.1, 2.6), wood[1], 0.02)
         cube((door, 3.4, 1.25), (1.05, 0.08, 2.4), black)
-        o = cube((door - 0.38, 3.12, 1.24), (0.07, 0.72, 2.36), wood[0], 0.02)
-        o.rotation_euler.z = -0.42
-        ball(0.045, brass, (door - 0.18, 2.84, 1.2))
-        if dark:
-            eyes(place, ((door + 0.12, 3.34, 1.62, 0.8),))
+        if place.get("door") == "shut":
+            closed(door, place.get("under"), wood, brass)
+        else:
+            o = cube((door - 0.38, 3.12, 1.24), (0.07, 0.72, 2.36), wood[0], 0.02)
+            o.rotation_euler.z = -0.42
+            ball(0.045, brass, (door - 0.18, 2.84, 1.2))
+            if dark:
+                eyes(place, ((door + 0.12, 3.34, 1.62, 0.8),))
+        if place.get("keys"):
+            hooks(door + 1.0, 1.66, place["keys"], wood)
         face(x0 - 0.35, 2.55, 0.1 * (-1) ** i, wood[1], brass, black)
         clock(x0 + 3.55, wood, brass, black)
         chair(x0 - 4.35, 2.2, pale)
@@ -371,6 +376,48 @@ def ruin(place, rnd):
     for _ in range(40):  # plaster and splinters
         o = cube((rnd.uniform(-26, 26), rnd.uniform(2.3, 3.1), 0.04), (rnd.uniform(0.08, 0.3), rnd.uniform(0.05, 0.16), 0.05), rnd.choice((*wood, pale)), 0.01)  # fmt: skip
         o.rotation_euler.z = rnd.uniform(0, 3)
+
+
+def closed(x, under, wood, brass):
+    """The door shut. under: light comes through below it; feet: somebody stands in that light."""
+    low = 0.09 if under in ("light", "feet") else 0.02
+    cube((x, 3.35, (2.44 + low) / 2), (1.04, 0.07, 2.44 - low), wood[0], 0.01)
+    for z, h in ((1.78, 0.95), (0.68, 0.8)):  # a frame of mouldings round two panels
+        for dz in (-h / 2, h / 2):
+            cube((x, 3.305, z + dz), (0.72, 0.03, 0.045), wood[1], 0.01)
+        for dx in (-0.36, 0.36):
+            cube((x + dx, 3.305, z), (0.045, 0.03, h + 0.045), wood[1], 0.01)
+    cube((x + 0.44, 3.305, 1.2), (0.075, 0.02, 0.24), brass, 0.01)
+    ball(0.045, brass, (x + 0.44, 3.25, 1.23))
+    if low < 0.05:
+        return
+    lit = material("under_door", (1.0, 0.8, 0.5), 0.5, 2.2)
+    spill = seen_through("under_door_floor", (1.0, 0.8, 0.5), 0.5, 1.2)
+    parts = ((-0.52, 0.52),) if under == "light" else ((-0.52, -0.25), (-0.09, 0.09), (0.25, 0.52))  # fmt: skip
+    for k, (a, b) in enumerate(parts):
+        cube((x + (a + b) / 2, 3.352, low / 2), (b - a, 0.02, low), lit)
+        points = [(x + a, 3.34, 0.022), (x + b, 3.34, 0.022), (x + b * 1.3, 2.55, 0.022), (x + a * 1.3, 2.55, 0.022)]  # fmt: skip
+        sheet(f"under_door{k}", points, [(3, 2, 1, 0)], [spill], [0])
+
+
+def hooks(x, z, n, wood):
+    """Keys on a board, each on its own hook: the first one shines, the others are old."""
+    cube((x, 3.42, z), (0.1 + 0.19 * n, 0.04, 0.1), wood[1], 0.01)
+    iron = material("hook", (0.05, 0.05, 0.055), 0.4)
+    for i in range(n):
+        m = material(f"key{min(i, 1)}", ((0.85, 0.6, 0.16), (0.36, 0.3, 0.24))[min(i, 1)], 0.35)  # fmt: skip
+        k, lean = x + 0.19 * (i - (n - 1) / 2), 0.09 * (-1) ** i
+        between(rod(0.01, iron), V((k, 3.42, z)), V((k, 3.33, z + 0.015)))
+
+        def at(dx, down, k=k, lean=lean):  # it hangs from the hook, a little askew
+            return V((k + dx * math.cos(lean) + down * math.sin(lean), 3.345, z + 0.01 - down * math.cos(lean) + dx * math.sin(lean)))  # fmt: skip
+
+        ring = [at(0.052 * math.sin(a * math.tau / 12), 0.052 - 0.052 * math.cos(a * math.tau / 12)) for a in range(13)]  # fmt: skip
+        for a, b in itertools.pairwise(ring):
+            between(rod(0.013, m), a, b)
+        between(rod(0.013, m), at(0, 0.1), at(0, 0.31))
+        for down in (0.25, 0.3):
+            between(rod(0.012, m), at(0, down), at(0.055, down))
 
 
 def hole(x, z, w, h, lath, under, paper, rnd):
