@@ -27,6 +27,16 @@ def load():
     return mod
 
 
+class VoiceTest(unittest.TestCase):
+    def test_the_licence_of_the_voice_is_asked_for(self):
+        m, rights = load(), mock.Mock()
+        rights.voice_warnings.return_value = ["free plan"]
+        with mock.patch.dict(sys.modules, prod_rights=rights):
+            self.assertEqual(m.voice_checks("show/social/v001"), ["free plan"])
+        job = rights.voice_warnings.call_args.args[0]
+        self.assertEqual(job, pathlib.Path(m.RENDERS, "show/social/v001"))
+
+
 class HashtagTest(unittest.TestCase):
     def setUp(self):
         self.m = load()
@@ -296,6 +306,7 @@ class NothingWithoutYesTest(unittest.TestCase):
             m.account = lambda p: f"account of {p}"
             m.duration = lambda path: 20
             m.qc_checks = lambda plan: ([], [])
+            m.voice_checks = lambda job: []
             m.in_r2 = lambda paths: dict.fromkeys(paths, True)  # only lists a bucket
             m.lock = contextlib.nullcontext
             m.write_post = lambda p: (

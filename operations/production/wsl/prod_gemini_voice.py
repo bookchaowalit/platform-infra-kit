@@ -1,4 +1,4 @@
-"""Thai voice-over by Google's Gemini on its free quota: the main voice of prod tts (ENGINE=gemini).
+"""Thai voice-over by Google's Gemini on its free quota: the backup voice of prod tts (ENGINE=gemini).
 
 Called by prod_tts.py, which says how to run it. A script may begin with lines that say who speaks and how:
 
@@ -75,9 +75,9 @@ class Unclear(Stop):
     """Lines that were read together and could not be cut apart: the others can still be asked for."""
 
 
-def known(name):
-    """The voice as Google writes it, or None."""
-    return next((v for v in VOICES if v.lower() == name.strip().lower()), None)
+def known(name, voices=VOICES):
+    """The voice as its maker writes it, or None."""
+    return next((v for v in voices if v.lower() == name.strip().lower()), None)
 
 
 def head(text):
@@ -241,12 +241,12 @@ def sound(reply):
     return packed(x)
 
 
-def packed(samples):
+def packed(samples, rate=RATE):
     f = io.BytesIO()
     with wave.open(f, "wb") as w:
         w.setnchannels(1)
         w.setsampwidth(2)
-        w.setframerate(RATE)
+        w.setframerate(rate)
         w.writeframes(samples.tobytes())
     return f.getvalue()
 
@@ -325,19 +325,19 @@ def fetch_all(key, wanted, seed):
 # ---------------------------------------------------------------- when each part is said
 
 
-def trimmed(x, keep=0.06):
+def trimmed(x, keep=0.06, rate=RATE):
     """x without the silence at its ends."""
-    lv = levels(x)
+    lv = levels(x, rate // 50)
     if not lv or max(lv) == 0:
-        raise Stop("Gemini gave silence: run it again with another SEED")
+        raise Stop("the voice gave silence: run it again with another SEED")
     on = [i for i, v in enumerate(lv) if v > 0.03 * max(lv)]
-    a = max(0, on[0] * RATE // 50 - int(keep * RATE))
-    return x[a : (on[-1] + 1) * RATE // 50 + int(keep * RATE)]
+    a = max(0, on[0] * rate // 50 - int(keep * rate))
+    return x[a : (on[-1] + 1) * rate // 50 + int(keep * rate)]
 
 
-def borders(x, parts):
+def borders(x, parts, rate=RATE):
     """The seconds at which one part ends and the next begins: by their letters, moved to the nearest pause."""
-    lv, long = levels(x), len(x) / RATE
+    lv, long = levels(x, rate // 50), len(x) / rate
     low, rests, run = 0.06 * max(lv), [], 0
     for i, v in enumerate([*lv, max(lv)]):
         if v <= low:
@@ -365,14 +365,15 @@ def lines_of(text):
     return out
 
 
-def read(text, voice, mood, seed, maxchars):
+def read(text, voice, mood, seed, maxchars, kept=shelf, rate=RATE):
     """(samples, [(from, to, words)]) of a script whose lines are on the shelf."""
     x, cues = array.array("h"), []
     for rest, words in lines_of(text):
-        x.extend([0] * int(rest * RATE) if x else [])
-        got, start = trimmed(samples(shelf(voice, seed, mood, words))), len(x) / RATE
+        x.extend([0] * int(rest * rate) if x else [])
+        got = trimmed(samples(kept(voice, seed, mood, words)), rate=rate)
+        start = len(x) / rate
         parts = cut(words, maxchars)
-        b = borders(got, parts)
+        b = borders(got, parts, rate)
         cues += [(start + a, start + z, p) for a, z, p in zip(b, b[1:], parts)]
         x.extend(got)
     return x, cues
@@ -381,32 +382,32 @@ def read(text, voice, mood, seed, maxchars):
 # ---------------------------------------------------------------- main
 
 
-def key_or_again():
+def key_or_again(name="GEMINI_API_KEY", source="", where="https://aistudio.google.com/apikey (a project without billing)"):  # fmt: skip
     """The key; without one this program is started again by the hub's secret tool, which gives it."""
-    if key := os.environ.get("GEMINI_API_KEY", "").strip():
+    if key := os.environ.get(name, "").strip():
         if not re.fullmatch(r"[A-Za-z0-9._-]+", key):  # an error about it would show it
-            raise Stop("GEMINI_API_KEY is not one key: it has a space, a line end or another sign in it")  # fmt: skip
+            raise Stop(f"{name} is not one key: it has a space, a line end or another sign in it")  # fmt: skip
         return key
     tool = pathlib.Path.home() / ".local/bin/secret"
     if not tool.is_file() or os.environ.get("PROD_VOICE_ASKED"):
-        raise Stop("no GEMINI_API_KEY: the owner makes one at https://aistudio.google.com/apikey (a project without billing) and keeps it in Infisical. ENGINE=f5 reads without it")  # fmt: skip
+        raise Stop(f"no {name}: the owner makes one at {where} and keeps it in Infisical. ENGINE=f5 reads without it")  # fmt: skip
     sys.stdout.flush()
     env = {**os.environ, "PROD_VOICE_ASKED": "1"}
-    source = os.environ.get("GEMINI_KEY_FROM") or KEY_FROM
+    source = source or os.environ.get("GEMINI_KEY_FROM") or KEY_FROM
     sys.exit(subprocess.run([str(tool), "run", "--from", source, "--", sys.executable, *sys.argv], env=env, check=False).returncode)  # fmt: skip
 
 
-def plan(texts, voice, mood):
+def plan(texts, voice, mood, voices=VOICES, default=DEFAULT, maker="Gemini"):
     """{file: (voice, mood, words)}; a wrong name is told before anything is asked."""
     out = {}
     for f, text in texts.items():
         said, words = head(text)
-        name = said.get("voice") or voice or DEFAULT
-        if not known(name):
-            raise Stop(f"{f.name}: no voice {name}. Gemini has: {', '.join(f'{k} ({v})' for k, v in VOICES.items())}")  # fmt: skip
+        name = said.get("voice") or voice or default
+        if not known(name, voices):
+            raise Stop(f"{f.name}: no voice {name}. {maker} has: {', '.join(f'{k} ({v})' for k, v in voices.items())}")  # fmt: skip
         if not words.strip():
             raise Stop(f"{f.name}: no words after its first lines")
-        out[f] = (known(name), (said.get("mood") or mood).strip()[:300], words)
+        out[f] = (known(name, voices), (said.get("mood") or mood).strip()[:300], words)
     return out
 
 

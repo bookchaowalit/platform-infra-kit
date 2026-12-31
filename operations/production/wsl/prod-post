@@ -73,6 +73,7 @@ import hashlib
 import http.server
 import json
 import os
+import pathlib
 import re
 import secrets
 import subprocess
@@ -1499,6 +1500,16 @@ def qc_checks(plan):
     return fails, warns
 
 
+def voice_checks(job):
+    """Warnings about a voice that may not go out like this (prod_rights)."""
+    sys.path.insert(0, os.path.expanduser("~/.local/share/prod"))
+    try:
+        import prod_rights
+    except ImportError:
+        return ["voice licence not checked: ~/.local/share/prod/prod_rights.py is not installed"]  # fmt: skip
+    return prod_rights.voice_warnings(pathlib.Path(RENDERS, job), RENDERS)
+
+
 def describe(t, title, private):
     p = t["platform"]
     extra = ""
@@ -1718,6 +1729,7 @@ def post(a):
 
     qc_fail, qc_warn = qc_checks(plan)
     problems += qc_fail
+    qc_warn = qc_warn + voice_checks(a.job)
 
     head = {
         None: "nothing sent yet",

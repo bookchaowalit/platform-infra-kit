@@ -1,14 +1,16 @@
-"""Thai voice-over from text: by Google's Gemini on its free quota, or by F5-TTS-THAI on the WSL GPU.
+"""Thai voice-over from text: by Eleven v4, by Google's Gemini, or by F5-TTS-THAI on the WSL GPU.
 
   prod-ai tts <input> <out>   each <name>.txt in <input> becomes <name>.wav,
                               <name>.mp3 and <name>.srt (one cue per read chunk)
 
 Settings come from the environment (prod tts passes KEY=VALUE):
-  ENGINE=gemini    the main voice: prod_gemini_voice.py has its voices and its other settings (MOOD, GEMINI_DAY);
+  ENGINE=eleven    the main voice: prod_eleven_voice.py has its voices and how it keeps to the plan's letters;
+                   gemini: the backup, on its free quota (prod_gemini_voice.py; MOOD, GEMINI_DAY); also taken when
+                   the voices named are all Gemini's;
                    f5: here, in a copied voice; also taken when VOICE is a voice made with prod voice
-  VOICE=<name>     gemini: Sulafat, Achird, Leda, ...; f5: a voice made with prod voice
+  VOICE=<name>     eleven: Bella, Will, Jessica, ...; gemini: Sulafat, Achird, Leda, ...; f5: a voice made with prod voice
                    (~/art/voices/<name>), default: the voice named "default", else the model's sample voice
-  SPEED            0.5-1.5; gemini 1.0, f5 0.85 (its 1.0 drops and blurs more words)
+  SPEED            0.5-1.5; eleven and gemini 1.0, f5 0.85 (its 1.0 drops and blurs more words)
   STEPS=32         f5: 16-64 steps per chunk (more: slower, a little cleaner)
   CFG=2.0          f5: how closely it follows the text (1.0-4.0)
   SEED=<number>    f5: same seed + same text = same reading (default: random, printed)
@@ -31,6 +33,7 @@ import tempfile
 import time
 import urllib.request
 
+import prod_eleven_voice as eleven
 import prod_gemini_voice as gemini
 
 MODELS = pathlib.Path.home() / ".cache/prod/models"
@@ -223,7 +226,7 @@ def voice():
     return "model sample", None, SAMPLE_TEXT
 
 
-def loudnorm(src, dest, lufs):
+def loudnorm(src, dest, lufs, note=()):
     """One fixed gain to `lufs` and a -1 dBTP limiter; 48 kHz output. Returns the level before."""
     err = subprocess.run(
         [
@@ -258,6 +261,7 @@ def loudnorm(src, dest, lufs):
             af,
             "-ar",
             "48000",
+            *note,
             str(dest),
         ],
         check=True,
@@ -265,8 +269,9 @@ def loudnorm(src, dest, lufs):
     return level
 
 
-def finish(raw, base, cues, lufs, tempo=1.0):
-    """raw as <base>.wav (48 kHz, at lufs), .mp3 and .srt; what was done to its level."""
+def finish(raw, base, cues, lufs, tempo=1.0, tag=""):
+    """raw as <base>.wav (48 kHz, at lufs), .mp3 and .srt; what was done to its level. tag is kept inside the sounds."""
+    note = ["-metadata", f"comment={tag}"] if tag else []
     quiet = ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y"]
     with tempfile.TemporaryDirectory() as tmp:
         if tempo != 1:
@@ -274,12 +279,12 @@ def finish(raw, base, cues, lufs, tempo=1.0):
             subprocess.run([*quiet, "-i", str(raw), "-af", f"atempo={tempo}", str(slow)], check=True)  # fmt: skip
             raw = slow
         if lufs == "off":
-            subprocess.run([*quiet, "-i", str(raw), "-ar", "48000", str(base.with_suffix(".wav"))], check=True)  # fmt: skip
+            subprocess.run([*quiet, "-i", str(raw), "-ar", "48000", *note, str(base.with_suffix(".wav"))], check=True)  # fmt: skip
             level = ""
         else:
-            was = loudnorm(raw, base.with_suffix(".wav"), lufs)
+            was = loudnorm(raw, base.with_suffix(".wav"), lufs, note)
             level = f", {was:.0f} -> {lufs:.0f} LUFS"
-    subprocess.run([*quiet, "-i", str(base.with_suffix(".wav")), "-b:a", "192k", str(base.with_suffix(".mp3"))], check=True)  # fmt: skip
+    subprocess.run([*quiet, "-i", str(base.with_suffix(".wav")), "-b:a", "192k", *note, str(base.with_suffix(".mp3"))], check=True)  # fmt: skip
     with open(base.with_suffix(".srt"), "w", encoding="utf-8") as srt:
         srt.writelines(
             f"{i}\n{stamp(a)} --> {stamp(b)}\n{line}\n\n"
@@ -288,34 +293,44 @@ def finish(raw, base, cues, lufs, tempo=1.0):
     return level
 
 
-def engine():
-    """gemini or f5: what ENGINE says, else f5 for a voice made with prod voice, else gemini."""
+def engine(texts=()):
+    """eleven, gemini or f5: what ENGINE says, else whose voices are named, else eleven."""
     asked = os.environ.get("ENGINE", "").strip().lower()
-    if asked not in ("", "gemini", "f5"):
-        sys.exit(f"ENGINE must be gemini or f5: {asked}")
+    if asked not in ("", "eleven", "gemini", "f5"):
+        sys.exit(f"ENGINE must be eleven, gemini or f5: {asked}")
     name = os.environ.get("VOICE", "")
     copied = bool(name) and (VOICES / name / "voice.wav").is_file()
-    if asked == "gemini" and copied and not gemini.known(name):
-        sys.exit(f"{name} is a voice made with prod voice: ENGINE=f5 speaks in it, Gemini cannot")  # fmt: skip
-    if not asked and not copied and name and not gemini.known(name):
+    clouds = {"eleven": eleven.known, "gemini": gemini.known}
+    if asked in clouds and copied and not clouds[asked](name):
+        sys.exit(f"{name} is a voice made with prod voice: ENGINE=f5 speaks in it, {asked} cannot")  # fmt: skip
+    if asked:
+        return asked
+    if copied:  # also when Eleven or Gemini has a voice of that name
+        return "f5"
+    if name and not any(k(name) for k in clouds.values()):
         have = sorted(p.name for p in VOICES.glob("*") if (p / "voice.wav").is_file())
-        sys.exit(f"no voice {name}. Made with prod voice: {', '.join(have) or 'none yet'}. Gemini: {', '.join(gemini.VOICES)}")  # fmt: skip
-    return asked or ("f5" if copied and not gemini.known(name) else "gemini")
+        sys.exit(f"no voice {name}. Made with prod voice: {', '.join(have) or 'none yet'}. Eleven: {', '.join(eleven.VOICES)}. Gemini: {', '.join(gemini.VOICES)}")  # fmt: skip
+    # scripts written for Gemini name its voices: they stay with it
+    named = [n for n in (name, *(gemini.head(t)[0].get("voice", "") for t in texts)) if n]  # fmt: skip
+    if any(map(gemini.known, named)) and not any(map(eleven.known, named)):
+        return "gemini"
+    return "eleven"
 
 
-def by_gemini(texts, out, maxchars, lufs):
+def by_cloud(reader, texts, out, maxchars, lufs):
+    """The scripts read by Eleven or by Gemini."""
     speed = env_float("SPEED", 1.0, 0.5, 1.5)
 
-    def save(stem, wav, cues, how):
+    def save(stem, wav, cues, how, tag=""):
         base = pathlib.Path(out, stem)
         with tempfile.TemporaryDirectory() as tmp:
             raw = pathlib.Path(tmp, "raw.wav")
             raw.write_bytes(wav)
-            level = finish(raw, base, cues, lufs, speed)
+            level = finish(raw, base, cues, lufs, speed, tag)
         print(f"{stem}.txt: {how}, {cues[-1][1]:.1f}s of speech{level} -> {stem}.wav .mp3 .srt", flush=True)  # fmt: skip
 
     try:
-        gemini.tts(texts, out, speed, maxchars, save)
+        reader.tts(texts, out, speed, maxchars, save)
     except gemini.Stop as e:
         sys.exit(f"prod tts: {e}")
 
@@ -356,8 +371,9 @@ def tts(src, out):
             sys.exit(f"{f.name}: save it as UTF-8 text")
         if not texts[f].strip():
             sys.exit(f"{f.name}: empty")
-    if engine() == "gemini":
-        by_gemini(texts, out, maxchars, lufs)
+    reader = {"eleven": eleven, "gemini": gemini}.get(engine(texts.values()))
+    if reader:
+        by_cloud(reader, texts, out, maxchars, lufs)
         return
     texts = {
         f: gemini.head(t)[1] for f, t in texts.items()
