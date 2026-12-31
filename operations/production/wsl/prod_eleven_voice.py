@@ -81,7 +81,8 @@ def site():
 
 
 def call(key, path, body=None):
-    """The answer's bytes; what went wrong as a Stop. Only a plain refusal is asked for again."""
+    """The answer's bytes; what went wrong as a Stop. A line is only sent again when it was
+    plainly refused (429): after another failure it may have been read, and counted."""
     url, opener = site() + path, urllib.request.build_opener(gv.NoRedirect)
     data = None if body is None else json.dumps(body).encode()
     for turn in range(4):
@@ -96,7 +97,7 @@ def call(key, path, body=None):
             answer = " ".join(answer.split())
             if "quota_exceeded" in answer:
                 raise Stop(f"the letters of the Eleven plan are used up. {CHOICE}") from None  # fmt: skip
-            if (e.code == 429 or e.code >= 500) and turn < 3:
+            if (e.code == 429 or (e.code >= 500 and body is None)) and turn < 3:
                 rest = 5 * (turn + 1)
                 print(f"  waiting {rest} s for Eleven", flush=True)
                 time.sleep(rest)

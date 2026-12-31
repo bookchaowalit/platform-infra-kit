@@ -138,9 +138,13 @@ class ElevenVoiceTest(unittest.TestCase):
             self.run_tts(a="หนึ่ง")
         self.assertIn("<key>", str(e.exception))
         self.assertNotIn("made-up", str(e.exception))
-        Eleven.asked, Eleven.refuse = [], [(429, b""), (500, b"")]
+        Eleven.asked, Eleven.refuse = [], [(429, b""), (429, b"")]
         self.run_tts(a="หนึ่ง")
         self.assertEqual(len(Eleven.asked), 3)
+        Eleven.asked, Eleven.refuse = [], [(502, b"")]
+        with self.assertRaisesRegex(SystemExit, "said 502"):
+            self.run_tts(a="สาม")
+        self.assertEqual(len(Eleven.asked), 1)  # it may have been counted
         with (
             mock.patch.dict(os.environ, {"ELEVEN_URL": "https://example.com"}),
             self.assertRaisesRegex(SystemExit, "tests only"),
@@ -148,9 +152,10 @@ class ElevenVoiceTest(unittest.TestCase):
             self.run_tts(a="สอง")
 
     def test_which_voice_reads(self):
-        copied = self.home / "voices/lively"
-        copied.mkdir(parents=True)
-        (copied / "voice.wav").write_bytes(b"x")
+        for name in ("lively", "lily"):
+            copied = self.home / "voices" / name
+            copied.mkdir(parents=True)
+            (copied / "voice.wav").write_bytes(b"x")
         gemini = "voice: Achird\nดี"
         for env, texts, want in (
             ({}, [], "eleven"),
@@ -160,6 +165,8 @@ class ElevenVoiceTest(unittest.TestCase):
             ({"VOICE": "bella"}, [], "eleven"),
             ({"VOICE": "leda"}, [], "gemini"),
             ({"VOICE": "lively"}, [], "f5"),
+            ({"VOICE": "lily"}, [], "f5"),  # Eleven has a Lily too
+            ({"VOICE": "lily", "ENGINE": "eleven"}, [], "eleven"),
         ):
             with self.subTest(env), mock.patch.dict(os.environ, env):
                 self.assertEqual(prod_tts.engine(texts), want)
@@ -181,7 +188,7 @@ class ElevenVoiceTest(unittest.TestCase):
         self.assertIn("a1.wav", made["model"])
         self.assertTrue(made["licence"].startswith("!"))
         (told,) = prod_rights.voice_warnings(clip, renders)
-        self.assertIn("free plan (a1.wav)", told)
+        self.assertRegex(told, "free plan .*a1.wav")
         Eleven.plan["tier"] = "starter"  # read again, but the clip is still the old one
         self.run_tts(a1="หนึ่งสอง")
         shutil.copy(self.out / "a1.wav", inbox)
@@ -191,6 +198,23 @@ class ElevenVoiceTest(unittest.TestCase):
         os.utime(clip / "_job.env")
         os.utime(inbox / "a1.wav", (1, 1))
         self.assertEqual(prod_rights.voice_warnings(clip, renders), [])
+
+    def test_a_free_voice_inside_a_file_of_another_job_is_told(self):
+        renders = self.home / "renders"
+        said, post = renders / "show/voiceover/v001", renders / "promo/social/v001"
+        for folder, tool, project in ((said, "voiceover", "show"), (post, "social", "promo")):  # fmt: skip
+            folder.mkdir(parents=True)
+            (folder / "_job.env").write_text(f"setting=TOOL={tool}\nsetting=PROJECT={project}\n")  # fmt: skip
+        (said / "_voice.json").write_text('{"engine": "eleven", "plan": "free"}')
+        self.assertEqual(len(prod_rights.voice_warnings(said, renders)), 1)
+        self.assertEqual(prod_rights.voice_warnings(post, renders), [])
+        log = self.home / "used.jsonl"
+        row = {"project": "promo", "job": "show/voiceover/v001", "file": "a_vo.mp4", "at": 0}  # fmt: skip
+        log.write_text(json.dumps(row) + "\n")
+        with mock.patch.dict(os.environ, {"PROD_USED_LOG": str(log)}):
+            (told,) = prod_rights.voice_warnings(post, renders)
+        self.assertIn("a_vo.mp4", told)
+        self.assertEqual(prod_rights.voice_warnings(self.home, renders), [])
 
     def test_a_factory_keeps_the_stricter_voice(self):
         a, b, c = (self.home / n for n in "abc")

@@ -244,7 +244,9 @@ class GeminiVoiceTest(unittest.TestCase):
         src.mkdir()
         out.mkdir()
         (src / "a1.txt").write_text("voice: Achird\nmood: sad\nหนึ่งสอง สามสี่", "utf-8")
-        with mock.patch.dict(os.environ, {"SPEED": "0.5", "MAXCHARS": "30", "ENGINE": "gemini"}):
+        with mock.patch.dict(
+            os.environ, {"SPEED": "0.5", "MAXCHARS": "30", "ENGINE": "gemini"}
+        ):
             prod_tts.tts(src, out)
         self.assertEqual({p.name for p in out.iterdir()}, {"a1.wav", "a1.mp3", "a1.srt", "_voice.json"})  # fmt: skip
         srt = (out / "a1.srt").read_text("utf-8")

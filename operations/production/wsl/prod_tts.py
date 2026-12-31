@@ -305,9 +305,9 @@ def engine(texts=()):
         sys.exit(f"{name} is a voice made with prod voice: ENGINE=f5 speaks in it, {asked} cannot")  # fmt: skip
     if asked:
         return asked
+    if copied:  # also when Eleven or Gemini has a voice of that name
+        return "f5"
     if name and not any(k(name) for k in clouds.values()):
-        if copied:
-            return "f5"
         have = sorted(p.name for p in VOICES.glob("*") if (p / "voice.wav").is_file())
         sys.exit(f"no voice {name}. Made with prod voice: {', '.join(have) or 'none yet'}. Eleven: {', '.join(eleven.VOICES)}. Gemini: {', '.join(gemini.VOICES)}")  # fmt: skip
     # scripts written for Gemini name its voices: they stay with it

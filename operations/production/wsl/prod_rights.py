@@ -201,14 +201,16 @@ def voices_in(folder, renders):
 
 def voice_warnings(folder, renders=None):
     """What to say before a clip goes out (prod post)."""
-    found = voices_in(folder, renders or ROOT / "renders")
-    free = [f for f, why in found if why == "free"]
-    newer = [f for f, why in found if why == "newer"]
-    if not free and voice_of(folder) is ELEVEN_FREE:
-        free = ["this job's own voice"]
+    renders = pathlib.Path(renders or ROOT / "renders")
+    if not (folder / "_job.env").is_file():
+        return []
+    newer = [f for f, why in voices_in(folder, renders) if why == "newer"]
+    # its own voice, one pushed to its project, or one inside a file that another job made
+    name = ELEVEN_FREE[0]
+    free = [m["model"].removeprefix(name).strip() for m in report(folder, renders)["made_with"] if m["model"].startswith(name)]  # fmt: skip
     out = []
     if free:
-        out.append(f"voice made on Eleven's free plan ({', '.join(free)}): no commercial licence. Read it again on a paid plan and make the clip again, or post it only as non-commercial with elevenlabs.io in the title")  # fmt: skip
+        out.append(f"{' '.join(['voice made on the free plan of Eleven', *filter(None, free)])}: no commercial licence. Read it again on a paid plan and make the clip again, or post it only as non-commercial with elevenlabs.io in the title")  # fmt: skip
     if newer:
         out.append(f"voice read again after this clip was made ({', '.join(newer)}): make the clip again")  # fmt: skip
     return out
