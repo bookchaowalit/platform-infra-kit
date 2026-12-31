@@ -42,8 +42,11 @@ def read(v, where, seconds, there, number, table, fail, time=None):
         by = r.get("by", BY[0])
         if by not in BY:
             fail(f"{w}.by: {', '.join(BY)}, not {by!r}")
-        long = number(r.get("seconds", max(0.1, round(min(0.9, free * 0.8), 2))), f"{w}.seconds", 0.1, 10)  # fmt: skip
-        at = number(r.get("at", round(max(0.0, free * (i + 1) - long / 2), 2)), f"{w}.at", 0, 180)  # fmt: skip
+        long, middle = min(0.9, free * 0.8), free * (i + 1)
+        if long < 0.1:  # a short shot: right after each other
+            long, middle = 0.1, seconds / len(rows) * (i + 0.5)
+        long = number(r.get("seconds", round(long, 2)), f"{w}.seconds", 0.1, 10)  # fmt: skip
+        at = number(r.get("at", round(max(0.0, middle - long / 2), 2)), f"{w}.at", 0, 1440)  # fmt: skip
         if at + long > seconds + 1e-6:
             fail(f"{w}: it ends after the shot ({seconds:g} s)")
         if out and at < out[-1]["at"] + out[-1]["seconds"] - 1e-6:

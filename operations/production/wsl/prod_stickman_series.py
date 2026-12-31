@@ -194,7 +194,8 @@ def changes(v, alone, series, role):
         if "who" in r:
             r["who"] = role(r["who"])
         if isinstance(into := r.get("into"), str):
-            one = alone if r.get("who", "me") == "me" else r["who"]
+            one = r.get("who", "me")
+            one = alone if one == "me" or not isinstance(one, str) else one
             r["into"] = role(into) if role(into) != into else dressed(into, one, series)
         out.append(r)
     return out

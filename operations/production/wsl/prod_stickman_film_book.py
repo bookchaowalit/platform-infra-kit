@@ -188,6 +188,8 @@ def _list(v):
 
 def moves_in(shots, rows):
     """Is it seen only when it moves?"""
+    if "morph" in shots[0]:
+        return True
     if len(shots) > 1 or not isinstance(shots[0].get("film"), str):
         return bool(shots[0].get("film")) or len(shots) > 1 or "pov" in shots[0]  # fmt: skip
     how = " ".join(rows[n.strip()]["how"] for n in shots[0]["film"].split("·") if n.strip() in rows)  # fmt: skip

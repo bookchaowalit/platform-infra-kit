@@ -324,6 +324,7 @@ def test_changes():
 def test_s_curve():
     refused({"do": "wave", "film": "S-curve Composition"}, "place: {kind: curve}")
     refused({"seconds": 12, "do": "walk", "at": 12, "film": "S-curve Composition", "place": {"kind": "curve"}}, "nearer to 0")  # fmt: skip
+    story({"seconds": 12, "do": "walk", "film": {"frame": "s_curve", "time": "slow"}, "place": {"kind": "curve"}})  # fmt: skip
     s = story({"do": "walk", "film": "S-curve Composition", "place": {"kind": "curve", "weather": "rain"}})  # fmt: skip
     f = s["shots"]["s01"]["film"]
     for walks in (False, True):  # the road is behind them, whatever they do
@@ -392,6 +393,31 @@ def test_morph():
     # the time of the scene: slow motion plays less of it than the shot is long
     x = story({"do": "stand", "seconds": 5, "film": {"time": "slow"}, "morph": "suit"})["shots"]["s01"]["morph"][0]  # fmt: skip
     assert x["at"] + x["seconds"] < 2
+    x = story({"do": "stand", "seconds": 48, "film": {"time": "lapse"}, "morph": "suit"})["shots"]["s01"]["morph"]  # fmt: skip
+    assert x[0]["at"] > 180
+    late = {"seconds": 5, "do": "stand", "film": {"time": "lapse"}, "morph": {"into": "suit", "at": 39.5, "seconds": 0.2}}  # fmt: skip
+    story(late, fps=30)
+    refused(late, "after what the shot shows", fps=12)
+    assert len(story({**base, "seconds": 0.5, "morph": ["suit", "chef", "sport", "pajamas", "doctor"]})["shots"]["s01"]["morph"]) == 5  # fmt: skip
+    # who has grown up may drive, who became a child may not; new hair is not grey again
+    up = {**base, "morph": {"into": {"body": "adult"}, "stays": True}}
+    small = {**base, "morph": {"into": {"body": "child"}, "stays": True}}
+    drive = {"seconds": 2, "do": "stand", "ride": "car"}
+    more = {"place": {"kind": "road", "time": "day"}}
+    story({"a": up, "b": drive}, character={"body": "child"}, **more)
+    refused({"a": small, "b": drive}, "cannot drive", **more)
+    red = {"kind": "bob", "color": "#ff0000"}
+    s = story({"a": {**base, "morph": {"into": {"body": "elder"}, "stays": True}},
+               "b": {**base, "outfit": {"hair": red}, "morph": {"into": {"shoes": "boots"}, "stays": True}}, "c": base}, **who)["shots"]  # fmt: skip
+    assert s["c"]["looks"]["character"]["clothes"]["hair"]["color"] == [255, 0, 0]
+    s = story({"a": {**base, "friend": "stand", "morph": {"who": "friend", "into": "suit", "stays": True}},
+               "b": {**base, "who": "friend", "outfit": None}}, **who)["shots"]  # fmt: skip
+    assert s["b"]["looks"]["character"] == s["a"]["turns"][0]["friend"]
+    # backwards it ends as it began
+    for time, says in ((None, True), ("reverse", False)):
+        a = {**base, "morph": "suit", **({"film": {"time": time}} if time else {})}
+        rows = checking.people(story({"a": a, "b": base}, **who), lambda x: x)
+        assert bool([r for r in rows if r[1] == "b"]) == says, rows
     # who became another one stays that one, and a dyed elder stays dyed
     s = story({**base, "morph": ["friend", {"into": {"body": "teen"}}]})
     a, b = (y["character"] for y in s["shots"]["s01"]["turns"])
@@ -447,6 +473,7 @@ def test_the_book():
             assert shots, r["name"]
         if shots:
             story({f"s{i}": {"seconds": 2, **s} for i, s in enumerate(shots)})
+    assert book.moves_in(book.example(rows["Morph"]), rows)
     for _a, steps in book.STEPS:
         for n in steps.split(", "):
             assert film.plain(n) in {film.plain(x) for r in rows.values() for x in (r["name"], *r["also"])}, n  # fmt: skip

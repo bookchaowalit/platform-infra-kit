@@ -1424,8 +1424,13 @@ def read_shot(v, where, src, place):
         fail(f"{where}.morph: not in a shot with ride")
     way = rides.moved(ride, acting) if ride else moves.travelled(acts, acting)
     far, reach = abs(at) + way / 2, REACH[where_at["kind"]]
-    if filmed and far > 7 and any(x.get("frame") == "s_curve" for x in filmed["views"]):
-        fail(f"{where}.film: the bends are behind the middle of the place, and it goes {far:.0f} m from there: a shorter shot, or at: nearer to 0")  # fmt: skip
+    walked = abs(at) + moves.travelled(acts, played) / 2
+    if (
+        filmed
+        and walked > 7
+        and any(x.get("frame") == "s_curve" for x in filmed["views"])
+    ):
+        fail(f"{where}.film: the bends are behind the middle of the place, and it goes {walked:.0f} m from there: a shorter shot, or at: nearer to 0")  # fmt: skip
     if far > reach:
         fail(
             f"{where}: it goes {far:.0f} m from the middle and the {where_at['kind']} ends at {reach}: make the shot shorter, or at nearer to 0"
@@ -1574,6 +1579,7 @@ def looks_after(s, data, out, usual, alone, written, where, kept):
             dress = part.get("outfit") if isinstance(part, dict) else None
             if dress is not None:
                 raw[k] = morph.turned(raw[k], {"outfit": dress} if isinstance(dress, str) else {"outfit": None, **dress}, CLOTHES, fail, w)  # fmt: skip
+                grey[k] = grey[k] and not (isinstance(dress, dict) and "hair" in dress)
             now[k] = s["looks"].get(k, out[k])
         into = x["into"]
         if (
@@ -1738,7 +1744,7 @@ def read_story(text, src):
                       for own in [alone if k == "character" else k]}  # fmt: skip
         if alone != "character":
             s["looks"].setdefault("character", out[alone])
-            if alone in kept and "outfit" not in shots[n]:
+            if alone in kept and shots[n].get("outfit") is None:
                 s["looks"]["character"] = kept[alone][1]
         for own, (_raw, look, *_) in kept.items():
             if own != "character" or alone == "character":
@@ -1747,12 +1753,19 @@ def read_story(text, src):
         for half in s.get("split") or []:
             half["given"] = {k: (given(k), kept[k][1] if k in kept else out[k], usual_of(k)) for k in LOOK_OF.values()}  # fmt: skip
         if s["morph"]:
+            shows, last = (
+                film.lasts(s["film"], s["seconds"], out["fps"]),
+                s["morph"][-1],
+            )
+            if last["at"] + last["seconds"] > shows + 1e-6:
+                fail(f"shots.{n}.morph: it ends after what the shot shows ({shows:.2f} s of the scene)")  # fmt: skip
             s["turns"] = looks_after(s, data, out, usual_looks, alone, shots[n], f"shots.{n}.morph", kept)  # fmt: skip
         ride = s["ride"]
         if ride and ride["speed"] and rides.KINDS[ride["kind"]]["seats"][0]["drives"]:
             who = "friend" if ride.get("driver") == "friend" else alone
-            if out[who].get("body") in bodies.SMALL:
-                fail(f"shots.{n}.ride: {who} is a {out[who]['body']} and cannot drive: driver: the other one")  # fmt: skip
+            look = s["looks"].get("character" if who == alone else who, out[who])
+            if look.get("body") in bodies.SMALL:
+                fail(f"shots.{n}.ride: {who} is a {look['body']} and cannot drive: driver: the other one")  # fmt: skip
     check_laps(out["shots"], src, out["fps"])
     names = {who: read_tag((data.get(k) or {}).get("tag"), f"{k}.tag", who) for who, k in LOOK_OF.items()}  # fmt: skip
     head = read_headline(data.get("headline"), "headline")
