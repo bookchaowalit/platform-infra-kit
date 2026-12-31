@@ -1478,7 +1478,7 @@ def check_laps(shots, src, fps):
             heard.append((begin + at, begin + at + length_of(src / f), f, n, s["lap"]))
         begin += frames_of(s, fps) / fps
     heard.sort(key=lambda x: x[0])
-    for a, b in itertools.pairwise(heard):
+    for a, b in itertools.combinations(heard, 2):
         if b[0] < a[1] - 0.05 and (a[4] or b[4]):
             fail(f"shots.{b[3]}: {b[2]} would be heard at the same time as {a[2]} of {a[3]}: a longer shot, or a smaller lap:")  # fmt: skip
 
@@ -2316,10 +2316,10 @@ def thai_wide(text, size):
     return cards.letters(size / 1.495).width(text)
 
 
-def burning(shot):
+def burning(shot, fps):
     """The sounds of the effects of a shot, as long as they are seen: [(second, sound, dB, its end or None)]."""
     rows, plan, long = shot["effects"], shot["film"], shot["seconds"]
-    clock = film.clock(plan, long)
+    clock = film.clock(plan, long, fps)
     if not clock:
         return blasts.cues(rows, shot["acting"])
     out, rest = [], []
@@ -2333,7 +2333,22 @@ def burning(shot):
             out.append({**r, "at": at, "seconds": clock(r["at"] + r["seconds"]) - at})
         else:
             rest.append(r)
-    return blasts.cues(out, long) + film.heard(blasts.cues(rest, shot["acting"]), plan, long, True)  # fmt: skip
+    return blasts.cues(out, long) + film.heard(blasts.cues(rest, shot["acting"]), plan, long, True, fps)  # fmt: skip
+
+
+def driving(shot, fps):
+    """The sounds of a ride, as it is seen: [((second, sound, dB), its end)]."""
+    ride, long = shot["ride"], shot["seconds"]
+    clock = film.clock(shot["film"], long, fps)
+    once = [c for c in rides.cues(ride, shot["acting"]) if c[1] in ("brake", "bell")]
+    out = [(c, long) for c in film.heard(once, shot["film"], long, fps=fps)]
+    if clock:  # the motor runs as long as it is seen to: not faster or slower
+        begin = clock(ride.get("start") or 0.0)
+        ride = {**ride, "start": begin, "stop": clock(ride.get("stop") or shot["acting"])}  # fmt: skip
+        if begin >= long or shot["film"]["time"] in ("reverse", "loop", "lapse"):
+            return out
+    motor = [c for c in rides.cues(ride, long) if c[1] not in ("brake", "bell")]
+    return out + [(c, ride.get("stop") or long) for c in motor]
 
 
 def make_effects(spec, src, out):
@@ -2348,18 +2363,20 @@ def make_effects(spec, src, out):
             own = own + effects.cues({**played, "do": s["friend"], "zoom": None})
         if s["third"] and spec["sounds"] == "auto":
             own = own + effects.cues({**played, "do": s["third"], "zoom": None})
-        own = film.heard(own, s["film"], s["seconds"])
+        own = film.heard(own, s["film"], s["seconds"], fps=spec["fps"])
         if spec["sounds"] == "auto":
             for half in s.get("split") or []:
                 long = half["acting"]
                 scene = effects.cues({**half, "seconds": long}) + pets.cues(half["pets"], long)  # fmt: skip
-                own = own + film.heard(scene, half["film"], half["seconds"])
+                own = own + film.heard(
+                    scene, half["film"], half["seconds"], fps=spec["fps"]
+                )
                 own += charts.number_cues(half["number"]) if half["number"] else []
             own = own + (charts.cues(s["chart"], s["seconds"]) if s["chart"] else [])
             own = own + (charts.number_cues(s["number"]) if s["number"] else [])
             scene = [c for c in bodies.cues(s["touch"]) if 0 <= c[0] < s["acting"]]
             scene += pets.cues(s["pets"], s["acting"])
-            own = own + film.heard(scene, s["film"], s["seconds"])
+            own = own + film.heard(scene, s["film"], s["seconds"], fps=spec["fps"])
             own = own + (pov.cues(s["pov"], s["seconds"]) if s.get("pov") else [])
             seen = spec["fps"] * cards.LONG >= 2  # else it is a cut
             noise = cards.CHANGES[s.get("transition") or "none"][1]
@@ -2371,17 +2388,13 @@ def make_effects(spec, src, out):
             for one in s.get("split") or [
                 s
             ]:  # a fire that is out is not heard any more
-                for *cue, end in burning(one):  # fmt: skip
+                for *cue, end in burning(one, spec["fps"]):  # fmt: skip
                     if end is None:
                         own = [*own, tuple(cue)]
                     else:
                         on.append((tuple(cue), end))
             if s["ride"]:
-                ride, clock = s["ride"], film.clock(s["film"], s["seconds"])
-                if clock:  # the motor runs as long as it is seen to
-                    ride = {**ride, **{k: clock(ride[k]) for k in ("start", "stop") if ride.get(k) is not None}}  # fmt: skip
-                stop = ride.get("stop", s["seconds"])
-                on += [(c, s["seconds"] if c[1] == "brake" else stop) for c in rides.cues(ride, s["seconds"])]  # fmt: skip
+                on += driving(s, spec["fps"])
             rows += [(begin[n] + at, play, db, begin[n] + end) for (at, play, db), end in on]  # fmt: skip
         rows += [(begin[n] + at, play, db) for at, play, db in [*own, *s["sound"]]]
     if spec["sounds"] == "auto":

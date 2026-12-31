@@ -209,12 +209,31 @@ def test_sounds_go_with_time():
 def test_a_fire_is_heard_as_long_as_it_is_seen():
     def fire(name):
         s = story({"seconds": 4, "do": "stand", "effect": "fire", "film": name})["shots"]["s01"]  # fmt: skip
-        return s["effects"][0]["seconds"], st.burning(s)
+        return s["effects"][0]["seconds"], st.burning(s, 30)
 
     long, cues = fire("Fast Motion")
     assert long > 9 and len(cues) == 3 and cues[-1][3] == 4
     assert [c[0] for c in fire("Slow Motion")[1]] == [0, 1.5, 3]
     assert not fire("Reverse Motion")[1]
+
+
+def test_a_ride_is_heard_as_it_is_seen():
+    def ride(name, fps=30, **more):
+        v = {"seconds": 4, "ride": {"kind": "car", "speed": 1, **more}}
+        s = story({**v, **({"film": name} if name else {})})["shots"]["s01"]
+        return [(c[1], c[0], end) for c, end in st.driving(s, fps)]
+
+    assert {x[0] for x in ride(None, stop=3)} == {"engine", "brake"}
+    for name in ("Reverse Motion", "Time-lapse", "Temporal Loop"):
+        assert not ride(name), name
+    slow = ride("Slow Motion", stop=3)  # it brakes after the shot is over
+    assert {x[0] for x in slow} == {"engine"} and len(slow) == 5
+    at = [x[1] for x in ride("Slow Motion", stop=1.2) if x[0] == "brake"]
+    assert len(at) == 1 and abs(at[0] - 0.75 / 0.4) < 0.1
+    fast = film.read("Fast Motion", "x", 1, ALL, None, fail)
+    assert film.clock(fast, 1, 4)(2) == 1 and film.heard(
+        [(0.6, "a", 0)], fast, 1, fps=4
+    )
 
 
 def test_blend_between_views():
@@ -254,6 +273,18 @@ def test_the_voice_over_the_cut():
         l, j = {"voice": "a.wav", "cut": "l", "lap": 0.7}, {"voice": "a.wav", "cut": "j", "lap": 0.7}  # fmt: skip
         refused({"a": l, "b": {"seconds": 1}, "c": j}, "same time", src=tmp)
         assert story({"a": l, "b": {"seconds": 1.5}, "c": j}, src=tmp)
+        sized, st.length_of = st.length_of, lambda f: {"long.wav": 3.0}.get(f.name, 0.2)
+        try:  # a short line does not hide the long one under it
+            rows = {"a": {"seconds": 1, "lap": None}, "b": {"seconds": 3, "lap": None}, "c": {"seconds": 1, "lap": ("j", 0.5, -0.5)}}  # fmt: skip
+            was, st.voices_of = st.voices_of, lambda x: {1: [(0, "long.wav", "me"), (0.5, "a.wav", "me")]}[1] if x is rows["b"] else [(-0.5, "a.wav", "me")] if x is rows["c"] else []  # fmt: skip
+            try:
+                st.check_laps(rows, pathlib.Path(tmp), 30)
+            except SystemExit as e:
+                assert "long.wav" in str(e)
+            else:
+                raise AssertionError("not seen")
+        finally:
+            st.length_of, st.voices_of = sized, was
         refused({"a": {"voice": "b.wav"}, "b": {"voice": "a.wav", "cut": "j", "lap": 0.8}}, "same time", src=tmp)  # fmt: skip
         refused({"b": {"voice": "a.wav", "cut": "j"}}, "before", src=tmp)
 

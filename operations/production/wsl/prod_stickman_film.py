@@ -417,9 +417,8 @@ def lasts(film, seconds, fps=30):
     return max(u) + 1 / fps if u else seconds
 
 
-def clock(film, seconds):
+def clock(film, seconds, fps=30):
     """What says at which second of the clip a second of the scene is reached, or None when time goes as usual."""
-    fps = 30
     u = warped(film, seconds, fps, max(2, math.ceil(seconds * fps))) if film else None
     if not u:
         return None
@@ -428,10 +427,9 @@ def clock(film, seconds):
     return lambda at: min(seconds, bisect.bisect_left(u, at) / fps)
 
 
-def heard(cues, film, seconds, ends=False):
+def heard(cues, film, seconds, ends=False, fps=30):
     """[(second, sound, dB)] of the scene, at the second at which the clip shows them; what is not seen
     going forward is not heard. ends: the last thing of a cue is the second at which it ends, or None."""
-    fps = 30
     u = warped(film, seconds, fps, max(2, math.ceil(seconds * fps))) if film else None
     if not u:
         return cues
@@ -440,7 +438,7 @@ def heard(cues, film, seconds, ends=False):
     out = []
     for at, *rest in cues:
         i = bisect.bisect_left(u, at)
-        if i < len(u) and u[i] - at < 0.12:
+        if i < len(u) and u[i] - at < max(0.12, 2.6 / fps):
             if ends and rest[-1] is not None:
                 k = bisect.bisect_left(u, rest[-1])
                 rest = [*rest[:-1], round(min(seconds, k / fps), 3)]
