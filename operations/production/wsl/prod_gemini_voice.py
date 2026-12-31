@@ -12,7 +12,10 @@ Settings (KEY=VALUE of prod tts):
   SPEED=1.0        0.5-1.5: faster or slower, at the same pitch
   SEED=<number>    another number: another reading. The same words, voice, mood and SEED are not asked for again
                    (~/.cache/prod/gemini-voice), so a job that stopped goes on where it was, and costs no quota twice
-  GEMINI_DAY=100   at most so many requests a day from this machine
+  TOGETHER=8       so many lines of one voice, each in its own mood, go out in one request and are cut apart here
+                   (prod_voice_cut.py); 1: a request for every line
+  GEMINI_DAY=10    at most so many requests a day from this machine: the free quota of 2026-12-31. Google's day begins
+                   at midnight in California
 
 Only the free quota is meant to be used: the key belongs to a Google project without billing. This program cannot see
 whether that is so; it stops when Google says that the quota is used up, and it keeps count of its own requests.
@@ -39,11 +42,14 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import wave
+import zoneinfo
+
+import prod_voice_cut as cutter
+from prod_voice_cut import RATE, levels
 
 MODEL = "gemini-3.8-flash-tts"
 URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 KEY_FROM = "/empire-platform:GEMINI_API_KEY"
-RATE = 24000
 LONGEST = 600  # letters in one request
 DEFAULT = "Sulafat"
 NOTE = "_voice.json"  # beside the result: which model read it (prod rights)
@@ -63,6 +69,10 @@ HEAD = re.compile(
 
 class Stop(Exception):
     """What the person who started the job has to know."""
+
+
+class Unclear(Stop):
+    """Lines that were read together and could not be cut apart: the others can still be asked for."""
 
 
 def known(name):
@@ -124,10 +134,17 @@ def address():
     return url
 
 
+def google_day():
+    """(the day by which Google counts, when the next one begins, as HH:MM here)."""
+    there = datetime.datetime.now(zoneinfo.ZoneInfo("America/Los_Angeles"))
+    new = datetime.datetime.combine(there.date() + datetime.timedelta(1), datetime.time(), there.tzinfo)  # fmt: skip
+    return there.date(), f"{new.astimezone():%H:%M}"
+
+
 def count(add=0, now=None):
-    """How many requests went out today; the note is kept for one day."""
+    """How many requests went out in Google's day; the note is kept for that day."""
     f = pathlib.Path.home() / ".local/state/prod/gemini-voice.json"
-    day = str(now or datetime.date.today())
+    day = str(now or google_day()[0])
     try:
         n = int(json.loads(f.read_text())[day])
     except (OSError, ValueError, KeyError, TypeError):
@@ -139,50 +156,53 @@ def count(add=0, now=None):
     return n
 
 
-def wait_for(body):
+def wait_for(body, header=""):
     """Seconds Google asks to wait, or None when the day's quota is gone."""
     if re.search(r"per[ _-]?day|daily", body, re.IGNORECASE):
         return None
     m = re.search(r'"retryDelay"\s*:\s*"([\d.]+)s"|retry in ([\d.]+)\s*s', body)
-    s = float(m.group(1) or m.group(2)) if m else 30.0
+    s = float(header) if re.fullmatch(r"\d+", header or "") else float(m.group(1) or m.group(2)) if m else 30.0  # fmt: skip
     return s + 1 if s <= 90 else None
 
 
 LATER = "What was read so far is kept: run the job again later and it goes on. ENGINE=f5 reads it here now, in the old voice"
 
 
-def ask(key, words, voice, mood, sleep=time.sleep):
-    """The .wav of these words."""
-    text = {"type": "text", "text": words}
-    if mood:
-        text["annotations"] = [{"type": "speech_metadata", "style": mood}]
+def ask(key, lines, voice, sleep=time.sleep):
+    """The .wav of these lines, [(words, mood), ..], one after the other with a long pause between."""
+    texts = []
+    for n, (words, mood) in enumerate(lines, 1):
+        text = {"type": "text", "text": words + (" <long pause>" if n < len(lines) else "")}  # fmt: skip
+        if mood:
+            text["annotations"] = [{"type": "speech_metadata", "style": mood}]
+        texts.append(text)
     body = {
         "model": MODEL,
-        "input": [{"type": "user_input", "content": [text]}],
+        "input": [{"type": "user_input", "content": texts}],
         "response_format": {"type": "audio"},
         "generation_config": {"speech_config": [{"voice": voice}]},
     }
     try:
-        most = int(os.environ.get("GEMINI_DAY") or 100)
+        most = int(os.environ.get("GEMINI_DAY") or 10)
     except ValueError:
         raise Stop("GEMINI_DAY must be a whole number") from None
     url, opener = address(), urllib.request.build_opener(NoRedirect)
     for turn in range(4):
         if count() >= most:
-            raise Stop(f"{most} requests went to Gemini today, as many as GEMINI_DAY allows. {LATER}")  # fmt: skip
+            raise Stop(f"{most} requests went to Gemini today, as many as GEMINI_DAY allows (a new day begins at {google_day()[1]}). {LATER}")  # fmt: skip
         count(1)
         # The address is the pinned one above, or this machine in a test.
         # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
         r = urllib.request.Request(url, json.dumps(body).encode(), {"x-goog-api-key": key, "Content-Type": "application/json"})  # fmt: skip
         try:
-            with opener.open(r, timeout=120) as a:
+            with opener.open(r, timeout=300) as a:
                 return sound(json.load(a))
         except urllib.error.HTTPError as e:
             said = e.read().decode("utf-8", "replace").replace(key, "<key>")
             if e.code == 429:
-                rest = wait_for(said)
+                rest = wait_for(said, e.headers.get("Retry-After"))
                 if rest is None or turn == 3:
-                    raise Stop(f"the free quota of Gemini is used up. {LATER}") from None  # fmt: skip
+                    raise Stop(f"the free quota of Gemini is used up (a new day begins at {google_day()[1]}). {LATER}") from None  # fmt: skip
             elif e.code >= 500 and turn < 3:
                 rest = 5 * (turn + 1)
             elif e.code in (401, 403):
@@ -209,13 +229,16 @@ def sound(reply):
     ]
     if not parts:
         raise Stop("Gemini gave no sound for these words (it may have refused them): change them, or ENGINE=f5")  # fmt: skip
-    raw = base64.b64decode(parts[-1])
-    if raw[:4] != b"RIFF":  # plain samples
-        return packed(array.array("h", raw[: len(raw) // 2 * 2]))
-    with wave.open(io.BytesIO(raw)) as w:
-        if (w.getnchannels(), w.getsampwidth(), w.getframerate()) != (1, 2, RATE):
-            raise Stop(f"Gemini gave a sound of another kind: {w.getparams()}")
-    return raw
+    x = array.array("h")
+    for raw in map(base64.b64decode, parts):
+        if raw[:4] != b"RIFF":  # plain samples
+            x.frombytes(raw[: len(raw) // 2 * 2])
+            continue
+        with wave.open(io.BytesIO(raw)) as w:
+            if (w.getnchannels(), w.getsampwidth(), w.getframerate()) != (1, 2, RATE):
+                raise Stop(f"Gemini gave a sound of another kind: {w.getparams()}")
+            x.frombytes(w.readframes(w.getnframes()))
+    return packed(x)
 
 
 def packed(samples):
@@ -228,29 +251,78 @@ def packed(samples):
     return f.getvalue()
 
 
-def reading(key, words, voice, mood, seed):
-    """The samples of these words: from the shelf when they were read before."""
-    name = hashlib.sha256(json.dumps([MODEL, voice, mood, seed, words]).encode())
-    shelf = pathlib.Path.home() / ".cache/prod/gemini-voice"
-    f = shelf / f"{name.hexdigest()[:32]}.wav"
-    new = not f.is_file()
-    if new:
-        wav = ask(key, words, voice, mood)
-        shelf.mkdir(parents=True, exist_ok=True)
-        part = f.with_suffix(f".{os.getpid()}.part")
-        part.write_bytes(wav)
-        part.replace(f)
+def shelf(voice, seed, *said):
+    """The file in which a reading is kept."""
+    name = hashlib.sha256(json.dumps([MODEL, voice, *said[:1], seed, *said[1:]]).encode())  # fmt: skip
+    folder = pathlib.Path.home() / ".cache/prod/gemini-voice"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / f"{name.hexdigest()[:32]}.wav"
+
+
+def keep(f, wav):
+    part = f.with_suffix(f".{os.getpid()}.part")
+    part.write_bytes(wav)
+    part.replace(f)
+
+
+def samples(f):
     with wave.open(str(f)) as w:
-        x = array.array("h", w.readframes(w.getnframes()))
-    return x, new
+        return array.array("h", w.readframes(w.getnframes()))
+
+
+def bundles(wanted, most, longest=LONGEST * 2):
+    """[(voice, [(words, mood), ..])]: lines of one voice that go out in one request, in their order."""
+    out = []
+    for voice, mood, words in wanted:
+        for v, lines in out:
+            if v == voice and len(lines) < most and sum(len(w) for w, _ in lines) + len(words) <= longest:  # fmt: skip
+                lines.append((words, mood))
+                break
+        else:
+            out.append((voice, [(words, mood)]))
+    return out
+
+
+def fetch(key, lines, voice, seed):
+    """Asks for these lines and keeps each of them."""
+    files = [shelf(voice, seed, mood, words) for words, mood in lines]
+    if len(lines) == 1:
+        keep(files[0], ask(key, lines, voice))
+        return
+    whole = shelf(voice, seed, "together", *(w for line in lines for w in line))
+    again = whole.is_file()
+    if not again:
+        keep(whole, ask(key, lines, voice))
+    parts = cutter.cut(samples(whole), [w for w, _ in lines], whole)
+    if parts is None:  # kept, so the same job run again does not spend the quota on it
+        raise Unclear(f"{len(lines)} lines were read together, but where each ends is not clear. The sound is {whole}; TOGETHER=1 reads them one by one, a request each")  # fmt: skip
+    for f, x in zip(files, parts):
+        keep(f, packed(trimmed(x)))
+    whole.unlink()
+
+
+def fetch_all(key, wanted, seed):
+    """(how many requests were made, why it stopped or None) for the lines that are not on the shelf."""
+    try:
+        most = int(os.environ.get("TOGETHER") or 8)
+    except ValueError:
+        most = 0
+    if not 1 <= most <= 20:
+        raise Stop("TOGETHER must be a whole number, 1 to 20")
+    new = [w for w in dict.fromkeys(wanted) if not shelf(w[0], seed, *w[1:]).is_file()]
+    first, unclear = count(), None
+    for voice, lines in bundles(new, most):
+        try:
+            fetch(key, lines, voice, seed)
+        except Unclear as e:
+            print(f"  {e}", flush=True)
+            unclear = e
+        except Stop as e:
+            return count() - first, e
+    return count() - first, unclear
 
 
 # ---------------------------------------------------------------- when each part is said
-
-
-def levels(x, step=RATE // 50):
-    """How loud every 0.02 s is."""
-    return [max(map(abs, x[i : i + step]), default=0) for i in range(0, len(x), step)]
 
 
 def trimmed(x, keep=0.06):
@@ -284,21 +356,26 @@ def borders(x, parts):
     return [*out, long]
 
 
-def read(key, text, voice, mood, seed, maxchars):
-    """(samples, [(from, to, words)], new requests) of a script."""
-    x, cues, asked = array.array("h"), [], 0
+def lines_of(text):
+    """[(how long to rest before it, words)] of a script: its paragraphs, long ones in parts."""
+    out = []
     for n, para in enumerate(re.split(r"\n\s*\n", text.strip())):
         for m, words in enumerate(cut(para, LONGEST)):
-            if x:
-                x.extend([0] * int((0.2 if m else 0.6 if n else 0) * RATE))
-            got, new = reading(key, words, voice, mood, seed)
-            asked += new
-            got, start = trimmed(got), len(x) / RATE
-            parts = cut(words, maxchars)
-            b = borders(got, parts)
-            cues += [(start + a, start + z, p) for a, z, p in zip(b, b[1:], parts)]
-            x.extend(got)
-    return x, cues, asked
+            out.append((0.2 if m else 0.6 if n else 0, words))
+    return out
+
+
+def read(text, voice, mood, seed, maxchars):
+    """(samples, [(from, to, words)]) of a script whose lines are on the shelf."""
+    x, cues = array.array("h"), []
+    for rest, words in lines_of(text):
+        x.extend([0] * int(rest * RATE) if x else [])
+        got, start = trimmed(samples(shelf(voice, seed, mood, words))), len(x) / RATE
+        parts = cut(words, maxchars)
+        b = borders(got, parts)
+        cues += [(start + a, start + z, p) for a, z, p in zip(b, b[1:], parts)]
+        x.extend(got)
+    return x, cues
 
 
 # ---------------------------------------------------------------- main
@@ -340,8 +417,14 @@ def tts(texts, out, speed, maxchars, save):
     key = key_or_again()
     print(f"MODEL {MODEL} on Google's free quota, SPEED={speed:g}", flush=True)
     pathlib.Path(out, NOTE).write_text(json.dumps({"engine": "gemini", "model": MODEL}))
+    wanted = {f: [(voice, mood, w) for _, w in lines_of(words)] for f, (voice, mood, words) in jobs.items()}  # fmt: skip
+    asked, stopped = fetch_all(key, [w for ws in wanted.values() for w in ws], seed)
+    print(f"{asked} new request{'' if asked == 1 else 's'}, {count()} today", flush=True)  # fmt: skip
     for f, (voice, mood, words) in jobs.items():
-        x, cues, asked = read(key, words, voice, mood, seed, maxchars)
+        if not all(shelf(v, seed, m, w).is_file() for v, m, w in wanted[f]):
+            continue  # it stopped before this one
+        x, cues = read(words, voice, mood, seed, maxchars)
         cues = [(a / speed, b / speed, w) for a, b, w in cues]
-        how = f"{voice}{f', {mood}' if mood else ''}, {asked} new request{'' if asked == 1 else 's'}"  # fmt: skip
-        save(f.stem, packed(x), cues, how)
+        save(f.stem, packed(x), cues, f"{voice}{f', {mood}' if mood else ''}")
+    if stopped:
+        raise stopped
