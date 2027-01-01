@@ -194,7 +194,7 @@
   prod-ai story   <input> <out>   an interactive story page from story.txt (prod_web.py)
   prod-ai arview  <input> <out>   an AR web page per 3D model (prod_web.py; TITLE, TEXT, LINK, POSTER)
   prod-ai web3d   <input> <out>   an interactive 3D page per model and its clip (prod_web3d.py; web3d.txt,
-                                  TITLE, TEXT, LINK, BG, VIDEO, SECONDS, ASPECT)
+                                  TITLE, TEXT, LINK, BG, VIDEO, DURATION, ASPECT)
   prod-ai charsheet <input> <out> a character reference sheet (prod_art.py; character.txt: name, height, notes)
   prod-ai comicpage <input> <out> printed comic pages with Thai bubbles (prod_art.py; SIZE, GUTTER,
                                   FONT, LETTERS, RTL)

@@ -930,7 +930,7 @@ CAPS = {
         None,
     ),
     "web3d": (
-        "prod ai web3d <project> [TITLE=..] [TEXT=..] [LINK='https://..|Buy'] [BG=#rrggbb] [VIDEO=0] [SECONDS=8] [ASPECT=16:9|1:1|4:5|9:16]",
+        "prod ai web3d <project> [TITLE=..] [TEXT=..] [LINK='https://..|Buy'] [BG=#rrggbb] [VIDEO=0] [DURATION=8] [ASPECT=16:9|1:1|4:5|9:16]",
         "an interactive 3D web page per model (Three.js, GSAP): turn it by dragging, and the camera flies from view to view as the reader scrolls the sections of web3d.txt; the same move as a video",
         "3d",
         [M3, T],

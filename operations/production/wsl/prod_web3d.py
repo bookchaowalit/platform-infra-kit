@@ -309,6 +309,8 @@ def libraries():
         if all((home / f).is_file() for f in files):
             continue
         url = f"https://registry.npmjs.org/{name}/-/{name}-{version}.tgz"
+        # https to the npm registry, names and versions from LIBS only; the sha256 is checked below
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
         with urllib.request.urlopen(url, timeout=120) as r:
             data = r.read()
         if hashlib.sha256(data).hexdigest() != sha:
@@ -397,7 +399,7 @@ def capture(folder, frames_dir, frames, w, h):
 def web3d(src, out):
     """An interactive 3D page per model, and its camera move as a video. TITLE and TEXT are the
     words when there is no web3d.txt; LINK='https://..|Buy' adds a button to the last section;
-    BG=#rrggbb; VIDEO=0 makes the page only; SECONDS=8, ASPECT=16:9|1:1|4:5|9:16 are the clip's."""
+    BG=#rrggbb; VIDEO=0 makes the page only; DURATION=8, ASPECT=16:9|1:1|4:5|9:16 are the clip's."""
     import prod_3d as p3
     from PIL import Image
 
@@ -413,7 +415,8 @@ def web3d(src, out):
     page["title"] = env["TITLE"] or page["title"]
     page["bg"] = env["BG"] or page["bg"]
     film = os.environ.get("VIDEO", "1").strip() != "0"
-    seconds = p3.env_num("SECONDS", 8, 1, 60)
+    # not SECONDS: that is bash's own variable, and prod-run would turn 2.5 into 0
+    seconds = p3.env_num("DURATION", 8, 1, 60)
     aspect = os.environ.get("ASPECT", "").strip() or "16:9"
     if aspect not in SIZES:
         fail(f"ASPECT must be one of {', '.join(SIZES)}: {aspect}")
