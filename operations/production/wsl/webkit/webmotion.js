@@ -84,8 +84,8 @@ function start() {
   const fits = (box) => innerWidth > 800 && box.querySelector('.text').offsetHeight + box.querySelector('.row').offsetHeight + 80 <= innerHeight;
   const over = (box) => Math.max(0, box.querySelector('.row').scrollWidth - innerWidth);
   const slides = (box) => fits(box) && over(box) >= 40;
-  const which = () => all('.gallery').map(slides).join();
-  let now = which(), wait = 0;
+  const settled = () => all('.gallery').every((box) => box.classList.contains('pinned') === slides(box));
+  let wait = 0;
   const wide = gsap.matchMedia();
   const pin = () => {
     for (const box of all('.gallery')) {
@@ -107,7 +107,7 @@ function start() {
   addEventListener('resize', () => {
     clearTimeout(wait);
     wait = setTimeout(() => {
-      if (now === (now = which())) return;
+      if (settled()) return;
       wide.revert();
       wide.add('(min-width: 801px)', pin);
       ScrollTrigger.sort();
