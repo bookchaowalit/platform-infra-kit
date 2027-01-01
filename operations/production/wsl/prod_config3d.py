@@ -124,47 +124,27 @@ def parse(text):
 
 
 def contents(glb):
-    """(material names, {name: for each part called that, the names it sits in}) of the scene a
-    page shows of a .glb."""
+    """(material names, object names) of a .glb."""
     data = glb.read_bytes()
     doc = json.loads(data[20 : 20 + int.from_bytes(data[12:16], "little")])
-    nodes, scenes, parts, seen = doc.get("nodes", []), doc.get("scenes"), {}, set()
-    shown = doc.get("scene", 0)
-    if scenes and not 0 <= shown < len(scenes):
-        fail(f"{glb.name} is damaged: it has no scene {shown}")
-    first = scenes[shown].get("nodes", []) if scenes else []
-    todo = [(n, frozenset()) for n in first]
-    while todo:
-        n, above = todo.pop()
-        if n in seen or not 0 <= n < len(nodes):
-            fail(f"{glb.name} is damaged: a part is missing or sits in two places")
-        seen.add(n)
-        # the name the page sees: three.js lets a part's own notes (extras) replace it
-        name = {"name": nodes[n].get("name", ""), **(nodes[n].get("extras") or {})}["name"]  # fmt: skip
-        parts.setdefault(name, []).append(above)
-        todo += [(c, above | {name}) for c in nodes[n].get("children", [])]
-    return [m.get("name", "") for m in doc.get("materials", [])], parts
+    return (
+        [m.get("name", "") for m in doc.get("materials", [])],
+        [n.get("name", "") for n in doc.get("nodes", [])],
+    )
 
 
 def check(page, glb):
     """Stops when config3d.txt names something the model does not have."""
-    materials, parts = contents(glb)
+    materials, objects = contents(glb)
     for g in page["groups"]:
         if g["material"] and g["material"] not in materials:
             fail(
                 f"{glb.name} has no material {g['material']}; it has: {', '.join(m for m in materials if m) or 'none with a name'}"
             )
-        names = {o["part"] for o in g["options"] if o["part"]}
-        for name in sorted(names):
-            if name not in parts:
+        for o in g["options"]:
+            if o["part"] and o["part"] not in objects:
                 fail(
-                    f"{glb.name} has no object {name}; it has: {', '.join(sorted(filter(None, parts))[:30])}"
-                )
-            around = [sorted((above & names) - {name}) for above in parts[name]]
-            if all(around):  # each part of that name goes away with another choice
-                fail(
-                    f"{glb.name}: {name} is a part of {around[0][0]}, so the one cannot be shown without the other; "
-                    "offer parts that stand side by side in the model"
+                    f"{glb.name} has no object {o['part']}; it has: {', '.join(sorted(filter(None, objects))[:30])}"
                 )
 
 

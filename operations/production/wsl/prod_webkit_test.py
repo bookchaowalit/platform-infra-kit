@@ -95,33 +95,6 @@ class Kit(unittest.TestCase):
         for name in ("Jan", "mar 2026", "March", "Sept", "Dec-26", "ม.ค.", "มค 69", "มีนาคม 2569", "กันยา", "กุมภาพันธ์", "พ.ย. ๒๕๖๙", "มี.ค.69", "มกราฯ", "มกราคมพ.ศ.2569", "ม.ค.ปี 69", "2026-01", "Q1", "Week 2", "Day 1", "สัปดาห์ที่ 1"):  # fmt: skip
             self.assertTrue(TIMEY.match(name), name)
 
-    def test_a_part_inside_another_is_refused(self):
-        import prod_config3d as c
-
-        page = {"groups": [{"material": "", "options": [{"part": "a"}, {"part": "b"}]}]}
-        side = [{"name": "a"}, {"name": "b"}]
-        nested = [{"name": "a", "children": [1]}, {"name": "x", "children": [2]}, {"name": "b"}]  # fmt: skip
-        other = side + [{"name": "a", "children": [3]}, {"name": "b"}]
-        ring = [{"name": "a", "children": [1]}, {"name": "b", "children": [0]}]
-        with tempfile.TemporaryDirectory() as tmp:
-            f = pathlib.Path(tmp) / "m.glb"
-
-            def tried(nodes, *scenes, show=0):
-                doc = {"nodes": nodes, "scenes": [{"nodes": s} for s in scenes], "scene": show}  # fmt: skip
-                text = json.dumps(doc).encode()
-                f.write_bytes(b"glTF" + bytes(8) + len(text).to_bytes(4, "little") + b"JSON" + text)  # fmt: skip
-                c.check(page, f)
-
-            tried(side, [0, 1])
-            tried([{"name": "a", "extras": {"name": "mount"}, "children": [1]}, {"name": "b"}, {"name": "x", "extras": {"name": "a"}}], [0, 2])  # fmt: skip
-            tried(
-                [{"name": "a", "children": [1]}, {"name": "b"}, {"name": "b"}], [0, 2]
-            )
-            tried([{"name": "a"}, {"name": "b"}, {"name": "a", "children": [3]}, {"name": "b"}], [2], [0, 1], show=1)  # fmt: skip
-            for nodes, scene, why in ((nested, [0], "b is a part of a"), (ring, [0], "damaged"), (side, [0, 7], "damaged"), (other, [2], "b is a part of a"), (side, [0], "no object b")):  # fmt: skip
-                with self.assertRaisesRegex(SystemExit, why):
-                    tried(nodes, scene)
-
     def test_words_cannot_leave_their_place(self):
         self.assertNotIn("</script>", wk.for_script({"a": "</script><script>x"}))
         self.assertEqual(wk.fill("@A@ @B@", A="@B@", B="b"), "@B@ b")
@@ -181,22 +154,11 @@ class Config3d(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             f = pathlib.Path(tmp) / "a.glb"
             nodes = [{"name": "round"}, {"name": "square"}]
-            scenes = [{"nodes": [0, 1]}]
-            glb(f, {"materials": [{"name": "paint"}], "nodes": nodes, "scenes": scenes})
+            glb(f, {"materials": [{"name": "paint"}], "nodes": nodes})
             c3.check(c3.parse(CONFIG), f)
             for doc, missing in (
-                (
-                    {"materials": [{"name": "x"}], "nodes": nodes, "scenes": scenes},
-                    "paint",
-                ),
-                (
-                    {
-                        "materials": [{"name": "paint"}],
-                        "nodes": nodes[:1],
-                        "scenes": [{"nodes": [0]}],
-                    },
-                    "square",
-                ),
+                ({"materials": [{"name": "x"}], "nodes": nodes}, "paint"),
+                ({"materials": [{"name": "paint"}], "nodes": nodes[:1]}, "square"),
             ):
                 glb(f, doc)
                 with self.assertRaisesRegex(SystemExit, missing):

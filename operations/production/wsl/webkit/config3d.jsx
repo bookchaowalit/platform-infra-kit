@@ -68,6 +68,9 @@ function Model({ url, draco, groups, choice, notes }) {
       const picked = group.options[choice[g]];
       if (group.parts) {
         group.options.forEach((o) => object.traverse((n) => { if (n.userData.name === o.part) n.visible = o === picked; }));
+        if (record && !reachable(object, group, picked)) {
+          fetch('/fail', { method: 'POST', body: `${picked.part} sits inside another choice of ${group.label || 'its group'}, so it cannot be shown alone; offer parts that stand side by side in the model` });
+        }
         return;
       }
       for (const m of materials) {
@@ -92,6 +95,19 @@ function Model({ url, draco, groups, choice, notes }) {
       {!record && notes.map((note, i) => <Note key={i} n={i + 1} note={note} />)}
     </>
   );
+}
+
+// Is there a part of the picked name that no other choice of the same group hides?
+function reachable(object, group, picked) {
+  const names = group.options.map((o) => o.part);
+  let shown = false;
+  object.traverse((n) => {
+    if (n.userData.name !== picked.part) return;
+    let up = n.parent;
+    while (up && (up.visible || !names.includes(up.userData.name))) up = up.parent;
+    shown ||= !up;
+  });
+  return shown;
 }
 
 // A numbered point; it goes away while it is on the far side of the model.
