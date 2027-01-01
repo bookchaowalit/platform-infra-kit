@@ -85,6 +85,7 @@ function start() {
   const over = (box) => Math.max(0, box.querySelector('.row').scrollWidth - innerWidth);
   const slides = (box) => fits(box) && over(box) >= 40;
   const settled = () => all('.gallery').every((box) => box.classList.contains('pinned') === slides(box));
+  const seat = (el) => el.closest('.pin-spacer') ?? el; // where it stands in the page, also while it is pinned
   let wait = 0;
   const wide = gsap.matchMedia();
   const pin = () => {
@@ -104,14 +105,38 @@ function start() {
   wide.add('(min-width: 801px)', pin);
   ScrollTrigger.sort(); // from the top down, so a pinned row moves everything under it
   ScrollTrigger.refresh();
+  // The reader stays at the part in front of them when the width changes: lines break anew
+  // and pins come and go above it. Kept while scrolling, as a resize moves the page first.
+  let place = null, resizing = false, width = innerWidth;
+  const keep = () => {
+    if (resizing) return;
+    const at = all('main > *, main > .pin-spacer > *').filter((el) => !el.matches('.pin-spacer')).findLast((el) => seat(el).getBoundingClientRect().top <= innerHeight / 2);
+    if (!at) return;
+    const { top, height } = seat(at).getBoundingClientRect();
+    place = { at, top: Math.max(0, top), part: Math.max(0, -top) / height };
+  };
+  const back = () => {
+    if (!place) return;
+    const { top, height } = seat(place.at).getBoundingClientRect();
+    scrollTo({ top: scrollY + top - place.top + place.part * height, behavior: 'instant' });
+  };
+  addEventListener('scroll', keep, { passive: true });
   addEventListener('resize', () => {
+    resizing = true;
     clearTimeout(wait);
     wait = setTimeout(() => {
-      if (settled()) return;
-      wide.revert();
-      wide.add('(min-width: 801px)', pin);
-      ScrollTrigger.sort();
-      ScrollTrigger.refresh();
+      const same = settled();
+      if (!same) {
+        wide.revert();
+        wide.add('(min-width: 801px)', pin);
+        ScrollTrigger.sort();
+        ScrollTrigger.refresh();
+      }
+      // a phone that hides its address bar changes the height only
+      if (!same || width !== innerWidth) back();
+      width = innerWidth;
+      resizing = false;
+      keep();
     }, 250);
   });
 }
