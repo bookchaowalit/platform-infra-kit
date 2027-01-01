@@ -108,19 +108,21 @@ function start() {
   // The reader stays at the part in front of them when the width changes: lines break anew
   // and pins come and go above it. Kept while scrolling, as a resize moves the page first.
   let place = null, resizing = false, width = innerWidth;
+  // how far the page scrolls through a part: for a pinned one, while it stands still
+  const way = (el) => seat(el).offsetHeight - (seat(el) === el ? 0 : el.offsetHeight) || 1;
   const keep = () => {
     if (resizing) return;
     place = null;
     if (scrollY < 5) return; // the top stays the top
     const at = all('main > *, main > .pin-spacer > *').filter((el) => !el.matches('.pin-spacer')).findLast((el) => seat(el).getBoundingClientRect().top <= innerHeight / 2);
     if (!at) return;
-    const { top, height } = seat(at).getBoundingClientRect();
-    place = { at, top: Math.max(0, top), part: Math.max(0, -top) / height };
+    const { top } = seat(at).getBoundingClientRect();
+    place = { at, top: Math.max(0, top), part: Math.max(0, -top) / way(at) };
   };
   const back = () => {
     if (!place) return;
-    const { top, height } = seat(place.at).getBoundingClientRect();
-    scrollTo({ top: scrollY + top - place.top + place.part * height, behavior: 'instant' });
+    const { top } = seat(place.at).getBoundingClientRect();
+    scrollTo({ top: scrollY + top - place.top + Math.min(1, place.part) * way(place.at), behavior: 'instant' });
   };
   addEventListener('scroll', keep, { passive: true });
   // somebody who scrolls while the window settles goes where they want
@@ -134,10 +136,12 @@ function start() {
         wide.revert();
         wide.add('(min-width: 801px)', pin);
         ScrollTrigger.sort();
-        ScrollTrigger.refresh();
       }
       // a phone that hides its address bar changes the height only
-      if (!same || width !== innerWidth) back();
+      if (!same || width !== innerWidth) {
+        ScrollTrigger.refresh();
+        back();
+      }
       width = innerWidth;
       resizing = false;
       keep();
