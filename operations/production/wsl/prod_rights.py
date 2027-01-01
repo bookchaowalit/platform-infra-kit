@@ -123,6 +123,7 @@ MODELS = {
     "tokens": [FONT], "htmlad": [FONT], "charsheet": [FONT], "character": [FONT, ("Qwen3-4B-Instruct (only when a brief is made into a record)", "Apache-2.0")], "floorplan": [FONT],
     "comicpage": [("Mali, Itim, Sarabun and Kanit fonts (Google Fonts)", "SIL Open Font License 1.1")],
     "arview": [("model-viewer 3.5 (Google, loaded from jsDelivr)", "Apache-2.0")],
+    "web3d": [("Three.js 0.188 (in the page)", "MIT"), ("GSAP 3.15 (in the page)", "GSAP standard licence: free, also for client work; not for a no-code animation builder that competes with Webflow")],
 }  # fmt: skip
 
 

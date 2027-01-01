@@ -929,6 +929,21 @@ CAPS = {
         "cpu",
         None,
     ),
+    "web3d": (
+        "prod ai web3d <project> [TITLE=..] [TEXT=..] [LINK='https://..|Buy'] [BG=#rrggbb] [VIDEO=0] [SECONDS=8] [ASPECT=16:9|1:1|4:5|9:16]",
+        "an interactive 3D web page per model (Three.js, GSAP): turn it by dragging, and the camera flies from view to view as the reader scrolls the sections of web3d.txt; the same move as a video",
+        "3d",
+        [M3, T],
+        [
+            "web3d/<name>/index.html",
+            "web3d/<name>/scene.js",
+            "web3d/<name>/model.glb",
+            "web3d.zip",
+            "<name>_web3d.mp4",
+        ],
+        "cpu",
+        None,
+    ),
     "character": (
         "prod ai character <project> [CHARACTER=who] [KINDS=concept,sprites] [WORK=game-3d] [FOR=project] [VARIANT=v] [STYLE=clay] [IDEAS=4]",
         "a character of the library (prod character) and all it needs: sheets, expressions, poses, moves, sprites, cut-out parts, a rigged 3D model; or a new one from brief.txt",

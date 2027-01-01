@@ -1897,7 +1897,7 @@ Free, on the CPU. Body text is set in Noto Serif or Sans Thai (`FONT=brand` for 
 | `prod ai worksheet <project>` | A worksheet from `worksheet.txt`: `title:`, `subject:`, `level:`, `name: 1` (name, class, date line), `note:`, `section:`, and questions `q:` (short), `long:`, `mc: question \| a; *b; c`, `tf: statement \| T`, `fill: ... [answer] ...`, `match: left = right` (lines in a row form a set, the right side shuffled), `pic: file.jpg \| question \| answer`. | `worksheet.pdf`, `worksheet_key.pdf` (answers in red), `worksheet.png` |
 | `prod ai chart <project> [ASPECT=1:1] [THEME=light]` | A chart from each `.csv` (header row; labels, then one column per series). `<name>.txt` sets `type:` (bar, hbar, stacked, line, area, pie, donut; otherwise dates make a line, shares of 100 a pie, the rest bars), `title:`, `unit:`, `source:`, `note:`. Long category names switch to a bar list. `kpi.txt` (`label \| value \| change`) adds number tiles to the dashboard. | `<name>.png`, `<name>.svg`, `dashboard.html` (every chart, phone and desktop), `chart.txt` |
 
-### Web, UI/UX, interactive and AR: tokens, wireframe, prototype, htmlad, story, arview
+### Web, UI/UX, interactive, 3D and AR: tokens, wireframe, prototype, htmlad, story, arview, web3d
 
 Free, on the CPU. Pictures of pages come from the headless Chromium on WSL (Playwright's copy); without it the pages are still made.
 
@@ -1909,6 +1909,7 @@ Free, on the CPU. Pictures of pages come from the headless Chromium on WSL (Play
 | `prod ai htmlad <project> TITLE='..' [PRICE=] [CTA=] [URL=] [SIZES=]` | HTML5 banner ads from a product picture in 300x250, 336x280, 728x90, 970x250, 160x600, 300x600, 320x50, 320x100, 468x60: animated, `clickTag` for Google Ads, the words shrunk to fit (it stops if they cannot), each zip under 150 KB. | `<product>_<size>.zip`, `<product>_<size>.png` (backup), `<product>_ads.html`, `<product>_htmlad.txt` (one set per pushed product) |
 | `prod ai story <project>` | An interactive story from `story.txt`: `title:`, `# passage`, text, `![](picture.jpg)`, `[[choice -> passage]]`. The first passage starts it; one with no choices is an ending. | `story.html` (one file, offline), `story.twee` (Twine), `story_map.txt` |
 | `prod ai arview <project> [TITLE=] [TEXT=] [LINK='https://..\|Buy']` | A web page per 3D model: it turns in the browser and opens in AR on Android and iPhone (model-viewer 3.5, a USDZ made here, a poster render). | `ar/<name>/` (`index.html`, `model.glb`, `model.usdz`, `poster.jpg`), `ar.zip`, `arview.txt` |
+| `prod ai web3d <project> [TITLE=] [TEXT=] [LINK='https://..\|Buy'] [BG=#rrggbb] [VIDEO=0] [SECONDS=8] [ASPECT=16:9]` | An interactive 3D page per model with Three.js and GSAP. Dragging turns the model. `web3d.txt` tells a story: `title:`, `bg:`, then each section as `# heading`, its text and `view:` (`front`, `back`, `left`, `right`, `top`, `3/4`, or `yaw,pitch,zoom` such as `40,15,1.6`); the camera flies to the next view as the reader scrolls. The libraries are in the folder (no CDN). Without WebGL the poster is shown; with reduced motion set, nothing moves by itself. The clip is the same camera move without the words. | `web3d/<name>/` (`index.html`, `scene.js`, `model.glb`, `lib/`, `poster.jpg`), `<name>_web3d.mp4`, `web3d.zip`, `web3d.txt` |
 
 ### Illustration, comics and architecture: charsheet, comicpage, floorplan
 

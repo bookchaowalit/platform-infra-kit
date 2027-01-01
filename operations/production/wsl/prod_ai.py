@@ -193,6 +193,8 @@
                                   CTA, URL, SIZES)
   prod-ai story   <input> <out>   an interactive story page from story.txt (prod_web.py)
   prod-ai arview  <input> <out>   an AR web page per 3D model (prod_web.py; TITLE, TEXT, LINK, POSTER)
+  prod-ai web3d   <input> <out>   an interactive 3D page per model and its clip (prod_web3d.py; web3d.txt,
+                                  TITLE, TEXT, LINK, BG, VIDEO, SECONDS, ASPECT)
   prod-ai charsheet <input> <out> a character reference sheet (prod_art.py; character.txt: name, height, notes)
   prod-ai comicpage <input> <out> printed comic pages with Thai bubbles (prod_art.py; SIZE, GUTTER,
                                   FONT, LETTERS, RTL)
@@ -1806,6 +1808,7 @@ TOOLS = {
     "htmlad": lambda src, out: __import__("prod_web").htmlad(src, out),
     "story": lambda src, out: __import__("prod_web").story(src, out),
     "arview": lambda src, out: __import__("prod_web").arview(src, out),
+    "web3d": lambda src, out: __import__("prod_web3d").web3d(src, out),
     "character": lambda src, out: __import__("prod_character").character(src, out),
     "charsheet": lambda src, out: __import__("prod_art").charsheet(src, out),
     "comicpage": lambda src, out: __import__("prod_art").comicpage(src, out),
