@@ -453,6 +453,7 @@ shots:
         spec["music"] = None
         self.assertEqual(sm.sound_graph(self.read("shots: {s01: {seconds: 1}}"), None, -14), ([], ""))  # fmt: skip
 
+    @mock.patch.dict(os.environ, {"UNSEEN": "1"})  # prod_stickman_seen_test.py has the gate
     def test_a_second_run_renders_only_the_changed_shot(self):
         made = []
 

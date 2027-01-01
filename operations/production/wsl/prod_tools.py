@@ -705,8 +705,8 @@ CAPS = {
         None,
     ),
     "stickman": (
-        "prod ai stickman <project> [COLORS=1|PREVIEW=1|WATCH=1|RECORD=1|DRAW=<shot>|ANIMATIC=1|SHEET=1|FILM=1] [INTO=en] [MASTER=1] [HDR=1] [CINEMA=1] [SAMPLES=40] [QUALITY=0.67] [FORCE=1]",
-        "a short cartoon story from stickman.yaml, told by stickmen, chibi people or characters of the library (from:): talk, moods, places, POV, 300 camera names, morphs, charts, voices, music; PREVIEW first",
+        "prod ai stickman <project> [OK=1|COLORS=1|PREVIEW=1|SEEN=1|WATCH=1|RECORD=1|DRAW=<shot>|ANIMATIC=1|SHEET=1|FILM=1] [INTO=en] [MASTER=1] [HDR=1] [CINEMA=1] [SAMPLES=40] [QUALITY=0.67] [FORCE=1]",
+        "a short cartoon story from stickman.yaml, with stickmen, chibi or library characters (from:): talk, places, POV, charts, voices, music; PREVIEW, ANIMATIC, SEEN first; OK=1 after the owner's yes",
         "video",
         ["text", "sound"],
         [
@@ -715,6 +715,8 @@ CAPS = {
             "library.html",
             "timing.txt",
             "continuity.txt",
+            "seen.txt",
+            "seen.jpg",
             "colors.jpg",
             "places.jpg",
             "colors.txt",

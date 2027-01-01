@@ -1233,7 +1233,7 @@ Free, on the CPU. Each writes an MP4 on a background, a transparent ProRes 4444 
 
 #### A story played by a stickman (`prod ai stickman`)
 
-`prod ai stickman <project> [COLORS=1|PREVIEW=1|WATCH=1|RECORD=1|DRAW=<shot>|ANIMATIC=1|SHEET=1] [INTO=en] [MASTER=1] [HDR=1] [CINEMA=1] [SAMPLES=40] [QUALITY=0.67] [LUFS=-14] [FORCE=1]` makes a finished
+`prod ai stickman <project> [OK=1|COLORS=1|PREVIEW=1|SEEN=1|WATCH=1|RECORD=1|DRAW=<shot>|ANIMATIC=1|SHEET=1] [INTO=en] [MASTER=1] [HDR=1] [CINEMA=1] [SAMPLES=40] [QUALITY=0.67] [LUFS=-14] [FORCE=1]` makes a finished
 clip from one text file, so a new episode needs words and moves, not new code:
 
 ```yaml
@@ -1577,6 +1577,11 @@ shots:
 - `ANIMATIC=1` is the whole clip as a draft (`<project>_animatic.mp4`): a small picture every half second (`STEP=0.5`)
   with the real voices, captions, sounds and music, and each shot's name and seconds at the foot; `timing.txt` has them
   in a list. 20 s of clip took 37 s, the full one 8 minutes. The music it makes is used by the full clip.
+- `SEEN=1` asks whether the pictures show what the words name (`seen.txt`, `seen.jpg`; `wsl/prod_stickman_seen.py`). Each shot with words says
+  `see: [a round peephole in the door, two keys on hooks]` or `see: none`, and `hidden: [who knocks]` for what is not shown on purpose. Four pictures of each shot go with the
+  words to Claude (the login of Claude Code on WSL, never an API key), which has not seen the story file: what is not there, what else the words name, what goes against them, what
+  comes or goes between shots. **The full clip is made only after this has passed for the same pictures and words, and with `OK=1`: the owner has seen the draft and said yes.**
+  Other voices, lengths, music or sounds do not need a new look. No answer is no pass. It does not see captions: look yourself whether one covers the thing it names. `UNSEEN=1` goes past both, for tests or when the owner says so. The pictures leave the machine: for a client's story ask first.
 - `continuity.txt` comes with every run and never stops it. From the story: a body, hair or clothes that change
   for no reason, a thing gone from a hand, time that runs back, weather, two who swap sides, one voice for two
   people, captions that differ from what Whisper hears or are too fast to read, and who looks different from the
