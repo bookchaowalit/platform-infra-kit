@@ -57,7 +57,7 @@ LIBS = [
         "gsap",
         GSAP,
         "c70a3bcf656015f32b4f6456e686034564c90d64280db535cfbd84de4497d988",
-        ["dist/gsap.min.js", "dist/ScrollTrigger.min.js"],
+        ["dist/gsap.min.js"],
     ),
 ]
 CACHE = pathlib.Path.home() / ".cache/prod/web3d"
@@ -89,14 +89,14 @@ section > div { max-width: 26rem; pointer-events: auto; } h1, h2 { line-height: 
 h1 { font-size: clamp(2rem, 5vw, 3.5rem); } h2 { font-size: clamp(1.6rem, 3.6vw, 2.5rem); } p { font-size: 1.1rem; line-height: 1.7; margin: 0 0 1em; }
 .buy { display: inline-block; padding: 14px 26px; border-radius: 999px; background: @INK@; color: @BG@; text-decoration: none; }
 .buy:focus-visible { outline: 3px solid @INK@; outline-offset: 3px; }
-@media (max-width: 900px) { section { align-items: flex-end; padding: 24px 24px 40px; } section > div { max-width: none; } }
+@media (max-width: 900px) { section { align-items: flex-end; padding: 24px 24px 40px; } section > div { max-width: none; margin: 0 -12px; padding: 12px; border-radius: 12px; background: color-mix(in srgb, @BG@ 85%, transparent); } }
 .record main { display: none; }
 </style><script type="importmap">{"imports":{"three":"./lib/three/build/three.module.js"}}</script></head><body>
 <div id="stage">@POSTER@</div><main>
 @SECTIONS@
 </main><script>window.SCENE = @SCENE@;</script>
 <script>if (location.search.includes('record=')) addEventListener('error', (e) => e.target.tagName !== 'IMG' && fetch('/fail', { method: 'POST', body: e.message || 'did not load: ' + e.target.src }), true);</script>
-<script src="lib/gsap/dist/gsap.min.js"></script><script src="lib/gsap/dist/ScrollTrigger.min.js"></script>
+<script src="lib/gsap/dist/gsap.min.js"></script>
 <script type="module" src="scene.js"></script></body></html>
 """
 
@@ -137,10 +137,11 @@ async function start() {
 
   const camera = new THREE.PerspectiveCamera(30, 1, 0.01, 100);
   const shot = { yaw: views[0][0], pitch: views[0][1], zoom: views[0][2] };
-  let spin = 0, width = 1, height = 1;
+  let spin = 0, across = 1, up = 1; // the share of the screen the model has
 
   function size(w, h, ratio, beside) {
-    width = w; height = h;
+    across = beside && w > 900 ? 0.64 : 1;
+    up = beside && w <= 900 ? 0.66 : 1;
     renderer.setPixelRatio(ratio);
     renderer.setSize(w, h);
     camera.aspect = w / h;
@@ -151,8 +152,8 @@ async function start() {
     camera.updateProjectionMatrix();
   }
   function draw() {
-    const half = THREE.MathUtils.degToRad(camera.fov / 2);
-    const narrow = Math.min(half, Math.atan(Math.tan(half) * camera.aspect));
+    const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const narrow = Math.atan(tan * Math.min(up, camera.aspect * across));
     const far = 1.12 / Math.sin(narrow) / shot.zoom;
     const yaw = THREE.MathUtils.degToRad(shot.yaw), pitch = THREE.MathUtils.degToRad(shot.pitch);
     camera.position.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(far);
@@ -186,8 +187,16 @@ async function start() {
   addEventListener('resize', fit);
   stage.replaceChildren(renderer.domElement);
   if (views.length > 1) {
-    gsap.registerPlugin(ScrollTrigger);
-    ScrollTrigger.create({ trigger: 'main', start: 'top top', end: 'bottom bottom', scrub: calm ? true : 0.8, animation: move });
+    // the camera flies while the next section comes in, however long the section before it is
+    const sections = [...document.querySelectorAll('section')].slice(1);
+    const follow = () => {
+      const h = innerHeight;
+      const time = sections.reduce((sum, el) => sum + THREE.MathUtils.clamp(1 - el.getBoundingClientRect().top / h, 0, 1), 0);
+      gsap.to(move, { time, duration: calm ? 0 : 0.8, ease: 'power2.out', overwrite: true });
+    };
+    addEventListener('scroll', follow, { passive: true });
+    addEventListener('resize', follow);
+    follow();
   }
   let held = null, touched = false;
   document.body.style.touchAction = 'pan-y';
@@ -396,6 +405,19 @@ def capture(folder, frames_dir, frames, w, h):
     return "" if state["got"] == frames else f"{state['got']} of {frames} frames"
 
 
+def outside_files(glb):
+    """True when a .glb names pictures or buffers that are files of their own."""
+    data = glb.read_bytes()
+    if data[:4] != b"glTF" or len(data) < 20:
+        fail(f"{glb.name} is not a .glb model")
+    doc = json.loads(data[20 : 20 + int.from_bytes(data[12:16], "little")])
+    return any(
+        not x["uri"].startswith("data:")
+        for x in doc.get("buffers", []) + doc.get("images", [])
+        if x.get("uri")
+    )
+
+
 def web3d(src, out):
     """An interactive 3D page per model, and its camera move as a video. TITLE and TEXT are the
     words when there is no web3d.txt; LINK='https://..|Buy' adds a button to the last section;
@@ -425,7 +447,7 @@ def web3d(src, out):
     for f, name in p3.named(files):
         d = out / "web3d" / name
         d.mkdir(parents=True, exist_ok=True)
-        if f.suffix.lower() == ".glb":
+        if f.suffix.lower() == ".glb" and not outside_files(f):
             shutil.copy(f, d / "model.glb")
         else:
             p3.blend(

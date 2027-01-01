@@ -2,6 +2,7 @@
 
 import hashlib
 import io
+import json
 import pathlib
 import tarfile
 import tempfile
@@ -65,6 +66,25 @@ class Page(unittest.TestCase):
             w3.build(p, "javascript:alert(1)|x")
         with self.assertRaises(SystemExit):
             w3.build({**p, "bg": "red"})
+
+
+class Model(unittest.TestCase):
+    def test_a_glb_with_files_beside_it_is_noticed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = pathlib.Path(tmp) / "a.glb"
+            for doc, outside in (
+                ({"buffers": [{"byteLength": 4}]}, False),
+                ({"images": [{"uri": "data:image/png;base64,AA"}]}, False),
+                ({"buffers": [{"uri": "a.bin"}]}, True),
+                ({"images": [{"uri": "a.png"}]}, True),
+            ):
+                body = json.dumps(doc).encode()
+                head = b"glTF" + (2).to_bytes(4, "little") + bytes(4)
+                f.write_bytes(head + len(body).to_bytes(4, "little") + b"JSON" + body)
+                self.assertEqual(w3.outside_files(f), outside)
+            f.write_bytes(b"x")
+            with self.assertRaises(SystemExit):
+                w3.outside_files(f)
 
 
 class Libraries(unittest.TestCase):
