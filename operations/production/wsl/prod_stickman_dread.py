@@ -457,6 +457,25 @@ def shoe(x, y, turn, leather, sole, black):
         o.rotation_euler.z = turn
 
 
+POOL_RINGS, POOL_SIDES = 36, 64
+
+
+def pool_of_light(x, y, z, wide, flat, strong=0.22):
+    """Lamp light on a floor: (points, faces ring by ring from the middle, how strong each ring is).
+    The rings lie beside each other, not on top of each other, so that no edge can be seen."""
+    points, faces, clear = [], [], []
+    for k in range(POOL_RINGS + 1):
+        r = max(0.001, wide * k / POOL_RINGS)
+        points += [(x + r * math.cos(a * math.tau / POOL_SIDES), y + flat * r * math.sin(a * math.tau / POOL_SIDES), z) for a in range(POOL_SIDES)]  # fmt: skip
+    for k in range(POOL_RINGS):
+        t = 1 - (k + 0.5) / POOL_RINGS
+        clear.append(strong * t * t * (3 - 2 * t))
+        for a in range(POOL_SIDES):
+            p, q = k * POOL_SIDES + a, k * POOL_SIDES + (a + 1) % POOL_SIDES
+            faces.append((p, p + POOL_SIDES, q + POOL_SIDES, q))
+    return points, faces, clear
+
+
 def doorstep(place, rnd):
     """Outside, before the shut door of that house: a lamp that is nearly out, a mat, and pairs of shoes."""
     dark = is_dark(place)
@@ -482,10 +501,15 @@ def doorstep(place, rnd):
     cone(0.17, 0.05, 0.15, (0, 3.05, 3.14), black)
     ball(0.06, material("porch_bulb", (1.0, 0.62, 0.25), 0.4, 3.0 if dark else 0.2), (0, 3.05, 3.05))  # fmt: skip
     if dark:  # its light on the mat
-        for k in range(7):  # softer and softer to its edge
-            pool, wide = seen_through(f"porch_pool{k}", (1.0, 0.68, 0.36), 0.035, 0.5), 1.25 - 0.14 * k  # fmt: skip
-            ring = [(wide * math.cos(a * math.tau / 32), 2.45 + 0.6 * wide * math.sin(a * math.tau / 32), 0.049 + 0.001 * k) for a in range(32)]  # fmt: skip
-            sheet(f"porch_pool{k}", ring, [tuple(range(32))], [pool], [0])
+        points, faces, clear = pool_of_light(0, 2.45, 0.049, 1.4, 0.6)
+        pools = [seen_through(f"porch_pool{k}", (1.0, 0.68, 0.36), c, 0.5) for k, c in enumerate(clear)]  # fmt: skip
+        sheet(
+            "porch_pool",
+            points,
+            faces,
+            pools,
+            [i // POOL_SIDES for i in range(len(faces))],
+        )
     cube((0, 3.43, 0.1), (60, 0.09, 0.21), wood[0], 0.01)  # the lowest board
     cube((0, 2.72, 0.032), (1.15, 0.56, 0.03), material("mat", (0.16, 0.1, 0.06), 0.98), 0.012)  # fmt: skip
     web(-0.62, 3.34, 2.72, 0.5, 1, thread)
