@@ -12,10 +12,13 @@ function words(el) {
   const text = el.textContent;
   const parts = cut ? [...cut.segment(text)].map((s) => s.segment) : text.split(/(\s+)/);
   const spans = [];
+  let after = false; // the part before this one was no space
   el.replaceChildren(...parts.flatMap((part) => {
-    if (!part.trim()) return part;
+    const close = after;
+    after = Boolean(part.trim());
+    if (!after) return part;
     // a full stop or a closing mark never starts a line
-    if (spans.length && /^[\p{P}\u0E2F\u0E46]+$/u.test(part) && !/^[\p{Ps}\p{Pi}"']/u.test(part)) {
+    if (close && /^[\p{P}\u0E2F\u0E46]+$/u.test(part) && !/^[\p{Ps}\p{Pi}"']/u.test(part)) {
       spans.at(-1).append(part);
       return [];
     }

@@ -14,6 +14,7 @@ with it needs its own licence (remotion.dev/license).
 
 import glob
 import json
+import math
 import os
 import pathlib
 import re
@@ -22,7 +23,7 @@ import subprocess
 import tempfile
 
 import prod_webkit as wk
-from prod_web import chrome, fail
+from prod_web import chrome, fail, rgb
 
 SIZES = {
     "16:9": (1920, 1080),
@@ -38,6 +39,12 @@ MORE = {
 }  # fmt: skip
 TYPES = ("bar", "line", "race")
 MOST = {"bar": (14, 4), "line": (400, 6), "race": (200, 40)}  # labels, series
+
+
+def colours(accent, theme):
+    """The brand's colour, then the others without those that look like it."""
+    mine = rgb(accent)
+    return [accent, *(c for c in MORE[theme] if math.dist(mine, rgb(c)) > 60)]
 
 
 def read_options(path):
@@ -74,7 +81,14 @@ def plan(labels, series, kind=""):
     """(kind, labels, series) ready to draw; a race has its periods as the labels."""
     across = dated([n for n, _v in series])
     down = dated(labels)
+    if (
+        not kind
+        and (down or across)
+        and any(v is not None and v < 0 for _n, vs in series for v in vs)
+    ):
+        kind = "line"  # only a line goes below zero
     if not kind:
+        # two dates only: bars side by side compare them better than two points or a race
         kind = "line" if down and len(labels) >= 3 else ("race" if len(labels) > 1 else "line") if across and len(series) >= 3 else "bar"  # fmt: skip
     if kind in ("race", "line") and across and not down:
         labels, series = (
@@ -89,6 +103,22 @@ def plan(labels, series, kind=""):
     if kind != "line" and any(v is not None and v < 0 for _n, vs in series for v in vs):
         fail(f"a {kind} clip cannot show numbers below zero: use type: line")
     return kind, labels, series
+
+
+def fits(data):
+    """Stops when the bars of a clip would be too thin to read (the sizes of Bars and Clip in
+    dataclip.jsx, in units of a 1080th of the shorter side)."""
+    unit = min(data["width"], data["height"]) / 1080
+    w, h = data["width"] / unit - 144, data["height"] / unit - 144 - 36
+    many, names = len(data["series"]), data["labels"]
+    if data["title"]:
+        h -= math.ceil(len(data["title"]) / (w / 36)) * 76
+    h -= 52 * bool(data["sub"]) + 56 * (many > 1)
+    h -= 60 * bool(data["source"] or data["note"] or data["logo"])
+    narrow = w < 1100 or max(len(n) for n in names) > 18
+    room = (22 * many + 39) / 0.88 if narrow else max(22 * many / 0.66, 40)
+    if len(names) > h / room:
+        fail(f"{len(names)} rows of {many} bar(s) are too small to read at this size: at most {max(0, int(h / room))}; take ASPECT=9:16, fewer rows, or two files")  # fmt: skip
 
 
 def headless():
@@ -149,11 +179,13 @@ def dataclip(src, out):
                 "title": opts.get("title") or f.stem.replace("_", " "),
                 "sub": opts.get("sub", ""), "unit": opts.get("unit", ""),
                 "source": opts.get("source", ""), "note": opts.get("note", ""),
-                "colours": [accent, *MORE[theme]],
+                "colours": colours(accent, theme),
                 "bg": THEMES[theme][0], "ink": THEMES[theme][1],
                 "logo": "logo.png" if logo is not None else "",
                 "width": SIZES[aspect][0], "height": SIZES[aspect][1], "seconds": seconds,
             }  # fmt: skip
+            if kind == "bar":
+                fits(data)
             clips.append({"data": data, "video": str((out / f"{f.stem}_clip.mp4").resolve()),
                           "poster": str((out / f"{f.stem}_clip.jpg").resolve())})  # fmt: skip
         job = tmp / "job.json"

@@ -67,7 +67,7 @@ function Model({ url, draco, groups, choice, notes }) {
     groups.forEach((group, g) => {
       const picked = group.options[choice[g]];
       if (group.parts) {
-        group.options.forEach((o) => object.traverse((n) => { if (n.userData.name === o.part || n.name === o.part) n.visible = o === picked; }));
+        group.options.forEach((o) => object.traverse((n) => { if (n.userData.name === o.part) n.visible = o === picked; }));
         return;
       }
       for (const m of materials) {

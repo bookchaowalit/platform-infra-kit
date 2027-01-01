@@ -100,7 +100,7 @@ def parse(text):
                 {"label": label.strip(), "material": material.strip(), "parts": False, "options": []}
             )  # fmt: skip
         elif page["groups"]:
-            m = re.match(r"^(.*?)\s*(?:(#[0-9A-Fa-f]{6})|@(\S+))?$", line)
+            m = re.match(r"^(.*?)(?:\s*(#[0-9A-Fa-f]{6})|(?:^|\s+)@(.+))?$", line)
             label = m[1].strip() or m[2] or m[3]
             page["groups"][-1]["options"].append(
                 {"label": label, "color": (m[2] or "").lower(), "part": m[3] or ""}

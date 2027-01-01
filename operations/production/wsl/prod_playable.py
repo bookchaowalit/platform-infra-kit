@@ -45,6 +45,22 @@ if (location.search.includes('record=')) addEventListener('error', (e) => fetch(
 """
 
 
+def catchable(seconds):
+    """How many products reach the basket in time: the schedule of catching() in playable.js,
+    over the longest way down."""
+    step, wait, falling, count = 1 / 30, 0.0, [], 0
+    for n in range(int(seconds / step)):
+        gone = n * step / seconds
+        wait -= step
+        if wait <= 0:
+            wait = 0.95 - gone * 0.4
+            falling.append(0.0)
+        falling = [y + (0.32 + gone * 0.3) * step for y in falling]
+        count += sum(y >= 1 for y in falling)
+        falling = [y for y in falling if y < 1]
+    return count
+
+
 def build(game, words, first, app, tag=""):
     from prod_web3d import ink
 
@@ -90,8 +106,9 @@ def playable(src, out):
         "goal": p3.env_num("GOAL", 10, 1, 60, int), "link": url,
         "accent": wk.accent(src), "bg": wk.colour(env["BG"] or "#f5f3ef", "BG"),
     }  # fmt: skip
-    if game["goal"] > seconds and kind == "catch":
-        fail(f"GOAL={game['goal']} cannot be caught in TIME={seconds} seconds")
+    most = int(catchable(seconds) * 0.8)  # a player misses some
+    if kind == "catch" and game["goal"] > most:
+        fail(f"GOAL={game['goal']} is too many for TIME={seconds} seconds: at most {most}")  # fmt: skip
     words = {
         "TITLE": env["TITLE"] or ("รับให้ครบ" if kind == "catch" else "จับคู่ให้ครบ"),
         "HOW": HOW[kind],

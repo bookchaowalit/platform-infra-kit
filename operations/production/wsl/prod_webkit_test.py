@@ -112,6 +112,13 @@ class Config3d(unittest.TestCase):
             with self.subTest(bad), self.assertRaises(SystemExit):
                 c3.parse(bad)
 
+    def test_part_names_with_spaces(self):
+        g = c3.parse("# หู\nกลม @Round Handle\n@Square Handle\na@b @c").get("groups")[0]
+        self.assertEqual(
+            [(o["label"], o["part"]) for o in g["options"]],
+            [("กลม", "Round Handle"), ("Square Handle", "Square Handle"), ("a@b", "c")],
+        )
+
     def test_names_that_the_model_lacks_are_told(self):
         with tempfile.TemporaryDirectory() as tmp:
             f = pathlib.Path(tmp) / "a.glb"
@@ -198,6 +205,10 @@ class Playable(unittest.TestCase):
         self.assertNotIn("<x>", page)
         self.assertEqual(re.findall(r'(?:src|href)="(?!data:)[^"]*"', page), [])
 
+    def test_goals_that_can_be_reached(self):
+        self.assertLess(pl.catchable(5), 5)
+        self.assertGreaterEqual(pl.catchable(20) * 0.8, 10)
+
     def test_a_pairs_game_that_cannot_be_finished_is_refused(self):
         from PIL import Image
 
@@ -233,6 +244,29 @@ class Dataclip(unittest.TestCase):
         self.assertEqual([number(x, "a") for x in ("NaN", "", "1,200")], [None, None, 1200])  # fmt: skip
         with self.assertRaisesRegex(SystemExit, "line 2"):
             number("inf", "line 2")
+
+    def test_no_second_colour_like_the_brands(self):
+        got = dc.colours("#1f4e79", "light")
+        self.assertEqual(got[0], "#1f4e79")
+        self.assertNotIn("#27508f", got)
+        self.assertGreaterEqual(len(got), 7)
+
+    def test_two_dates(self):
+        two = ["2025", "2026"]
+        self.assertEqual(dc.plan(two, [("กำไร", [5, -2])])[0], "line")
+        self.assertEqual(dc.plan(["ก", "ข"], [("2025", [1, 2]), ("2026", [3, 4])])[0], "bar")  # fmt: skip
+        kind, labels, _s = dc.plan(["ก"], [("2025", [1]), ("2026", [-4])])
+        self.assertEqual((kind, labels), ("line", two))
+
+    def test_bars_too_thin_to_read_are_refused(self):
+        def data(w, h, rows, many):
+            return {"width": w, "height": h, "labels": ["ก"] * rows, "series": [0] * many,
+                    "title": "t", "sub": "", "source": "", "note": "", "logo": ""}  # fmt: skip
+
+        for good in ((1080, 1080, 10, 1), (1080, 1920, 10, 4), (1920, 1080, 14, 1)):
+            dc.fits(data(*good))
+        with self.assertRaisesRegex(SystemExit, "too small to read"):
+            dc.fits(data(1080, 1080, 14, 4))
 
     def test_what_it_cannot_draw_is_told(self):
         for args in (

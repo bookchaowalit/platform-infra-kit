@@ -52,7 +52,8 @@ function Bars({ data, w, h, u, at }) {
   const room = h / labels.length, many = series.length, longest = Math.max(...labels.map((l) => [...l].length));
   const narrow = w < 1100 * u || longest > 18; // the name goes above its bar
   const side = narrow ? 0 : w * 0.26;
-  const thick = Math.min((room * (narrow ? 0.46 : 0.66)) / many, 74 * u), size = Math.min((h > w ? 42 : 34) * u, room * (narrow ? 0.3 : 0.42));
+  const size = Math.min((h > w ? 42 : 34) * u, Math.max(26 * u, room * (narrow ? 0.3 : 0.42)));
+  const thick = Math.min((narrow ? room * 0.88 - size * 1.5 : room * 0.66) / many, 74 * u); // fits() in prod_dataclip.py keeps it over 22 units
   const number = Math.min(w * 0.45, Math.max((h > w ? 250 : 190) * u, letters * Math.min(size, thick * 0.8) * 0.62 + 24 * u));
   return labels.map((label, i) => {
     const go = interpolate(at, [(i / labels.length) * 0.5, (i / labels.length) * 0.5 + 0.5], [0, 1], { ...clamp, easing: Easing.out(Easing.cubic) });
