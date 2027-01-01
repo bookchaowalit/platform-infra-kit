@@ -84,7 +84,14 @@ def test_refused():
     assert [round(pov.nearer(seen, x), 2) for x in (0, 0.5, 1, 1.5)] == [0, 1, 2, 2]
     assert "near" not in story({"pov": {}})["shots"]["s01"]["pov"]
     refused({"friend": "wave", "camera": "pov", "pov": {"near": 1}}, "near")
-    refused({"pov": {"near": 4}}, "near")
+    refused({"pov": {"near": 5}}, "near")
+    walk = story({"pov": {"near": [2, 4], "come": 2}})["shots"]["s01"]["pov"]
+    assert [round(pov.nearer(walk, x), 2) for x in (0, 1, 2, 3)] == [2, 3, 4, 4]
+    assert abs(pov.eyes(walk, 0, 3)[2] - pov.eyes(walk, 2, 3)[2]) < 0.06
+    back = story({"pov": {"near": [2, 0], "come": 1}})["shots"]["s01"]["pov"]
+    assert [round(pov.nearer(back, x), 2) for x in (0, 1)] == [2, 0]
+    refused({"pov": {"near": [2, 4]}}, "come")
+    refused({"pov": {"near": [2, 9], "come": 1}}, "near")
     refused({"pov": {"hands": "hold"}}, "what is in the hand")
     refused({"pov": {"hands": {"hold": "paper"}}}, "what is written")
     refused({"pov": {"hands": {"hold": "cup", "words": "x"}}}, "only on")
