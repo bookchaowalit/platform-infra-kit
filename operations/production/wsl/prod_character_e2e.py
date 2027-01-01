@@ -68,7 +68,7 @@ def main():
     project, out = TMP / "e2e-clip", TMP / "clip"
     project.mkdir()
     (project / "stickman.yaml").write_text("character: {from: phan}\nfriend: {from: somjeed}\nshots:\n  a: {seconds: 1, do: wave, friend: point}\n  b: {seconds: 1.6, morph: {into: {from: phan, variant: wolf}, at: 0.5, seconds: 0.6}}\n", "utf-8")  # fmt: skip
-    r = subprocess.run([sys.executable, str(HERE / "prod_stickman.py"), str(project), str(out)], capture_output=True, text=True, check=False)  # fmt: skip
+    r = subprocess.run([sys.executable, str(HERE / "prod_stickman.py"), str(project), str(out)], env={**os.environ, "UNSEEN": "1"}, capture_output=True, text=True, check=False)  # fmt: skip
     clips = [p for p in out.glob("*.mp4") if p.stat().st_size > 10000]
     say(r.returncode == 0 and bool(clips), f"a clip with them: {[c.name for c in clips]} {'' if clips else (r.stdout + r.stderr)[-1500:]}")  # fmt: skip
     say({c["slug"] for c in s.search(project="e2e-clip")} == {"phan", "somjeed"}, "the library knows who was in the clip")  # fmt: skip

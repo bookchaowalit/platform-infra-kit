@@ -62,7 +62,7 @@ CHECKS = [
     (
         "stickman",
         "man",
-        {"SAMPLES": "1", "QUALITY": "0.1"},
+        {"SAMPLES": "1", "QUALITY": "0.1", "UNSEEN": "1"},
         ["man_stickman.mp4", "captions.ass", "shots/s01.blend", "check.jpg"],
     ),
     (

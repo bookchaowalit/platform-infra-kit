@@ -168,7 +168,7 @@
   prod-ai scene   <input> <out>   a 3D scene from parts (scene.yaml), only what changed made again
                                   (prod_scene.py; PASSES, USD, UNREAL, SAMPLES, FORCE)
   prod-ai stickman <input> <out>  a story played by a 3D stickman, from stickman.yaml (prod_stickman.py;
-                                  COLORS, PREVIEW, WATCH, RECORD, DRAW, HOLD, ANIMATIC, STEP, SHEET, FILM, INTO, MASTER, HDR, CINEMA,
+                                  OK, COLORS, PREVIEW, SEEN, UNSEEN, WATCH, RECORD, DRAW, HOLD, ANIMATIC, STEP, SHEET, FILM, INTO, MASTER, HDR, CINEMA,
                                   SAMPLES, QUALITY, LUFS, FORCE)
   prod-ai drawn   <input> <out>   drawings made by hand become a clip or a layer of a stickman shot
                                   (prod_drawn.py; NAME, HOLD, FPS, FILL, SIZE)

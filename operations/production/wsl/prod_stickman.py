@@ -220,6 +220,11 @@ watch.txt and acting.jpg. DRAW=<shot> makes sheets to draw that shot on by hand,
 over: false shows the drawings alone). CINEMA=1 (with all of MASTER=1) makes cinema/: X'Y'Z'
 pictures and six sounds for the lab that makes a cinema's package; fps: 24 suits every cinema, some GB for a minute.
 
+SEEN=1 asks whether the pictures show what the words name (prod_stickman_seen.py, seen.txt). Each shot with words says
+see: [a peephole in the door, two keys] or see: none, and hidden: [who knocks] for what is not shown, or is strange, on purpose.
+The full clip is made only after SEEN=1 has passed for this very story and with OK=1, the owner's yes to the
+draft. UNSEEN=1 goes past both, for a test or when the owner says so.
+
 Output: <project>_stickman.mp4 (captions and sound in it), captions.ass, shots/<shot>.mp4 without
 captions, shots/<shot>.blend to open in Blender, music.wav, check.jpg, stickman.json, stickman.txt.
 A shot whose own lines did not change is taken from the job's earlier version, so new words, a new
@@ -266,6 +271,7 @@ import prod_stickman_moves as moves
 import prod_stickman_pet as pets
 import prod_stickman_pov as pov
 import prod_stickman_ride as rides
+import prod_stickman_seen as seeing
 import prod_stickman_series as library
 import prod_stickman_sounds as effects
 import prod_stickman_takes as takes
@@ -375,7 +381,7 @@ KEYS = {
     "line": {"who", "text", "voice", "at", "seconds", "do", "mood", "hold", "fx", "color", "camera", "gaze", "hand"},
     "music": {"make", "bpm", "seed", "file", "level"},
     "shot": {"seconds", "do", "mood", "hold", "camera", "say", "voice", "lips", "at", "place", "fx", "sign", "zoom", "sound", "friend", "talk", "outfit", "crowd", "city", "map", "chart", "number", "ride", "traffic",
-             "third", "touch", "pet", "morph", "transition", "look", "gaze", "split", "headline", "tags", "who", "hand", "effect", "blur", "drawn", "pov", "film", "cut", "lap"},
+             "third", "touch", "pet", "morph", "transition", "look", "gaze", "split", "headline", "tags", "who", "hand", "effect", "blur", "drawn", "pov", "film", "cut", "lap", "see", "hidden"},
     "drawn": {"files", "hold", "at", "loop", "over"},
     "effect": {"kind", "at", "seconds", "x", "up", "back", "size", "color", "thing"},
     "map": {"stand", "areas", "rest", "show"},
@@ -1278,7 +1284,7 @@ def read_headline(v, where, usual=None):
     return {"text": text.strip(), "color": ps.colour(v.get("color", "#ffe45c"), f"{where}.color")}  # fmt: skip
 
 
-BESIDE = {"seconds", "voice", "say", "sound", "place", "transition", "look", "split", "headline", "tags", "blur"}  # fmt: skip
+BESIDE = {"seconds", "voice", "say", "sound", "place", "transition", "look", "split", "headline", "tags", "blur", "see", "hidden"}  # fmt: skip
 
 
 def read_split(v, where, src, place):
@@ -3038,9 +3044,9 @@ def stickman(src, out):
         and data.get("fps", 30) not in cinema.FRAMES
     ):
         fail(f"CINEMA=1: fps: one of {', '.join(map(str, cinema.FRAMES))}; 24 is what every cinema can show")  # fmt: skip
-    looking, draft, colors, sheet, watch = (os.environ.get(k, "0") == "1" for k in ("PREVIEW", "ANIMATIC", "COLORS", "SHEET", "WATCH"))  # fmt: skip
-    if looking + draft + colors + sheet + watch > 1:
-        fail("one of PREVIEW=1, ANIMATIC=1, COLORS=1, SHEET=1 and WATCH=1 at a time")
+    looking, draft, colors, sheet, watch, see = (os.environ.get(k, "0") == "1" for k in ("PREVIEW", "ANIMATIC", "COLORS", "SHEET", "WATCH", "SEEN"))  # fmt: skip
+    if looking + draft + colors + sheet + watch + see > 1:
+        fail("one of PREVIEW=1, ANIMATIC=1, COLORS=1, SHEET=1, WATCH=1 and SEEN=1 at a time")  # fmt: skip
     if sheet:
         import prod_stickman_sheet
 
@@ -3054,7 +3060,10 @@ def stickman(src, out):
         return
     if series:  # with the job, so that it can be made again when the series has changed
         (out / "series.yaml").write_text(series["text"], encoding="utf-8")
+    mark = seeing.mark(data, series, src)  # of the story as it was written
     into, read, speech = os.environ.get("INTO", "").strip(), True, ""
+    if see and into:
+        fail("SEEN=1: without INTO: the pictures are the same in every language")
     if into:
         data, left, sheet, spoken = other.ready(data, src, into, ps.load_yaml, fail)
         read, speech = spoken and into in other.SPOKEN, into if spoken else ""
@@ -3085,10 +3094,12 @@ def stickman(src, out):
         (out / "record.txt").write_text(recordings.to_read(data, src), encoding="utf-8")
     if gone:
         names = ", ".join(dict.fromkeys(r["voice"] for _w, r in gone))
-        if not (looking or draft or colors or watch):
-            fail(f"not in the project: {names}: record.txt says what to read into each; push them, or look at it first with COLORS=1, PREVIEW=1, WATCH=1 or ANIMATIC=1")  # fmt: skip
+        if not (looking or draft or colors or watch or see):
+            fail(f"not in the project: {names}: record.txt says what to read into each; push them, or look at it first with COLORS=1, PREVIEW=1, SEEN=1, WATCH=1 or ANIMATIC=1")  # fmt: skip
         print(f"still to be recorded (record.txt): {names}", flush=True)
         data = recordings.without(data, src)
+    if not (looking or draft or colors or watch or see or os.environ.get("DRAW", "").strip()):  # fmt: skip
+        seeing.gate(project, mark, os.environ, fail)
     with tempfile.TemporaryDirectory() as tmp:
         if data.get("recorded") is True:
             try:
@@ -3109,10 +3120,11 @@ def stickman(src, out):
             into,
             read,
             speech,
+            mark,
         )
 
 
-def tell(data, series, text, src, out, project, looking, draft, colors=False, into="", read=True, speech=""):  # fmt: skip
+def tell(data, series, text, src, out, project, looking, draft, colors=False, into="", read=True, speech="", mark=""):  # fmt: skip
     from prod_ai import env_lufs
 
     spec = read_story(data, src)
@@ -3142,7 +3154,8 @@ def tell(data, series, text, src, out, project, looking, draft, colors=False, in
         return
     empty = [n for n, s in spec["shots"].items() if s.get("drawn") and not s["drawn"]["found"]]  # fmt: skip
     watch = os.environ.get("WATCH", "0") == "1"
-    if empty and not (to_draw or looking or draft or watch):
+    see = os.environ.get("SEEN", "0") == "1"
+    if empty and not (to_draw or looking or draft or watch or see):
         first = spec["shots"][empty[0]]["drawn"]["files"]
         fail(f"shots.{empty[0]}.drawn: no {first}_001.png, {first}_002.png ... in the project: DRAW={empty[0]} makes the sheets to draw on (prod howto drawn)")  # fmt: skip
     if os.environ.get("HDR", "0") == "1" and filtered(spec["shots"].values()):
@@ -3158,18 +3171,20 @@ def tell(data, series, text, src, out, project, looking, draft, colors=False, in
 
         prod_stickman_watch.make(spec, data, src, out)
         return
+    if see:
+        seeing.make(spec, data, mark, out, project)
+        return
     if looking:
         check(spec, data, series, src, out, project, preview(spec, src, out), read)
-        print("look at preview.jpg, then run it again without PREVIEW=1")
+        print("look at preview.jpg, then run it with SEEN=1")
         return
     if draft:
         step = env_num("STEP", 0.5, 0.1, 5)
         seen = animatic(spec, src, out, project, lufs, step)
         check(spec, data, series, src, out, project, seen, read)
-        print(
-            f"judge the pace with {project}_animatic.mp4, then run it again without ANIMATIC=1"
-        )
+        print(f"judge the pace with {project}_animatic.mp4 and show it to the owner; after SEEN=1 has passed and their yes run it with OK=1")  # fmt: skip
         return
+    seeing.same_length(project, spec, os.environ, fail)
     t0, hdr = time.time(), os.environ.get("HDR", "0") == "1"
     # the words first: a mistake in them must not cost a long render
     (out / "captions.ass").write_text(

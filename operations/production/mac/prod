@@ -342,7 +342,7 @@
 #                                          explainer from scenes, a 2D character from its parts,
 #                                          an anime shot from cels, effects, looks and a camera
 #                                          (anime.yaml; only what changed is made again)
-#   prod ai stickman <project> [COLORS=1|PREVIEW=1|WATCH=1|RECORD=1|DRAW=<shot>|ANIMATIC=1|SHEET=1] [INTO=en] [MASTER=1] [HDR=1] [CINEMA=1]
+#   prod ai stickman <project> [OK=1|COLORS=1|PREVIEW=1|SEEN=1|WATCH=1|RECORD=1|DRAW=<shot>|ANIMATIC=1|SHEET=1] [INTO=en] [MASTER=1] [HDR=1] [CINEMA=1]
 #                                          a story played by a 3D stickman, from one text file
 #                                          (stickman.yaml: moves, moods, places, captions,
 #                                          music, voice); only changed shots are made again;
@@ -354,6 +354,8 @@
 #                                          5.1, .srt and a press kit too; RECORD=1 = pages to
 #                                          read the voices from (one take.m4a is cut by itself);
 #                                          WATCH=1 = a first look at acting, timing and ending;
+#                                          SEEN=1 = do the pictures show what the words name; the
+#                                          full clip needs it passed, and OK=1, the owner's yes
 #                                          DRAW=<shot> = sheets to draw a shot on by hand;
 #                                          HDR=1 = an HDR clip too; CINEMA=1 = pictures and
 #                                          sound for a cinema's lab
