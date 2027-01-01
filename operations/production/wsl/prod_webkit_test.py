@@ -98,16 +98,25 @@ class Kit(unittest.TestCase):
     def test_a_part_inside_another_is_refused(self):
         import prod_config3d as c
 
-        def glb(nodes):
-            text = json.dumps({"nodes": nodes}).encode()
-            return b"glTF" + bytes(8) + len(text).to_bytes(4, "little") + b"JSON" + text
-
+        page = {"groups": [{"material": "", "options": [{"part": "a"}, {"part": "b"}]}]}
+        side = [{"name": "a"}, {"name": "b"}]
+        nested = [{"name": "a", "children": [1]}, {"name": "x", "children": [2]}, {"name": "b"}]  # fmt: skip
+        other = side + [{"name": "a", "children": [3]}, {"name": "b"}]
+        ring = [{"name": "a", "children": [1]}, {"name": "b", "children": [0]}]
         with tempfile.TemporaryDirectory() as tmp:
             f = pathlib.Path(tmp) / "m.glb"
-            f.write_bytes(glb([{"name": "a", "children": [1]}, {"name": "x", "children": [2]}, {"name": "b"}]))  # fmt: skip
-            self.assertEqual(c.inside(f, {"a", "b"}), ("b", "a"))
-            f.write_bytes(glb([{"name": "a"}, {"name": "b"}]))
-            self.assertIsNone(c.inside(f, {"a", "b"}))
+
+            def tried(nodes, *scenes, show=0):
+                doc = {"nodes": nodes, "scenes": [{"nodes": s} for s in scenes], "scene": show}  # fmt: skip
+                text = json.dumps(doc).encode()
+                f.write_bytes(b"glTF" + bytes(8) + len(text).to_bytes(4, "little") + b"JSON" + text)  # fmt: skip
+                c.check(page, f)
+
+            tried(side, [0, 1])
+            tried([{"name": "a"}, {"name": "b"}, {"name": "a", "children": [3]}, {"name": "b"}], [2], [0, 1], show=1)  # fmt: skip
+            for nodes, scene, why in ((nested, [0], "b is a part of a"), (ring, [0], "damaged"), (other, [2], "b is a part of a"), (side, [0], "no object b")):  # fmt: skip
+                with self.assertRaisesRegex(SystemExit, why):
+                    tried(nodes, scene)
 
     def test_words_cannot_leave_their_place(self):
         self.assertNotIn("</script>", wk.for_script({"a": "</script><script>x"}))
@@ -168,11 +177,22 @@ class Config3d(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             f = pathlib.Path(tmp) / "a.glb"
             nodes = [{"name": "round"}, {"name": "square"}]
-            glb(f, {"materials": [{"name": "paint"}], "nodes": nodes})
+            scenes = [{"nodes": [0, 1]}]
+            glb(f, {"materials": [{"name": "paint"}], "nodes": nodes, "scenes": scenes})
             c3.check(c3.parse(CONFIG), f)
             for doc, missing in (
-                ({"materials": [{"name": "x"}], "nodes": nodes}, "paint"),
-                ({"materials": [{"name": "paint"}], "nodes": nodes[:1]}, "square"),
+                (
+                    {"materials": [{"name": "x"}], "nodes": nodes, "scenes": scenes},
+                    "paint",
+                ),
+                (
+                    {
+                        "materials": [{"name": "paint"}],
+                        "nodes": nodes[:1],
+                        "scenes": [{"nodes": [0]}],
+                    },
+                    "square",
+                ),
             ):
                 glb(f, doc)
                 with self.assertRaisesRegex(SystemExit, missing):

@@ -124,51 +124,44 @@ def parse(text):
 
 
 def contents(glb):
-    """(material names, object names) of a .glb."""
+    """(material names, {name of a part: names of the parts it sits in}) of the scene a
+    page shows of a .glb."""
     data = glb.read_bytes()
     doc = json.loads(data[20 : 20 + int.from_bytes(data[12:16], "little")])
-    return (
-        [m.get("name", "") for m in doc.get("materials", [])],
-        [n.get("name", "") for n in doc.get("nodes", [])],
-    )
-
-
-def inside(glb, names):
-    """(part, the part it sits in) when one of names is below another one in the model."""
-    data = glb.read_bytes()
-    doc = json.loads(data[20 : 20 + int.from_bytes(data[12:16], "little")])
-    nodes = doc.get("nodes", [])
-    for top in nodes:
-        if top.get("name") not in names:
-            continue
-        below = list(top.get("children", []))
-        while below:
-            n = nodes[below.pop()]
-            if n.get("name") in names and n["name"] != top["name"]:
-                return n["name"], top["name"]
-            below += n.get("children", [])
-    return None
+    nodes, scenes, parts, seen = doc.get("nodes", []), doc.get("scenes"), {}, set()
+    first = scenes[doc.get("scene", 0)].get("nodes", []) if scenes else []
+    todo = [(n, frozenset()) for n in first]
+    while todo:
+        n, above = todo.pop()
+        if n in seen:
+            fail(f"{glb.name} is damaged: one of its parts sits in two places")
+        seen.add(n)
+        name = nodes[n].get("name", "")
+        parts[name] = parts.get(name, frozenset()) | above
+        todo += [(c, above | {name}) for c in nodes[n].get("children", [])]
+    return [m.get("name", "") for m in doc.get("materials", [])], parts
 
 
 def check(page, glb):
     """Stops when config3d.txt names something the model does not have."""
-    materials, objects = contents(glb)
+    materials, parts = contents(glb)
     for g in page["groups"]:
         if g["material"] and g["material"] not in materials:
             fail(
                 f"{glb.name} has no material {g['material']}; it has: {', '.join(m for m in materials if m) or 'none with a name'}"
             )
-        for o in g["options"]:
-            if o["part"] and o["part"] not in objects:
+        names = {o["part"] for o in g["options"] if o["part"]}
+        for name in sorted(names):
+            if name not in parts:
                 fail(
-                    f"{glb.name} has no object {o['part']}; it has: {', '.join(sorted(filter(None, objects))[:30])}"
+                    f"{glb.name} has no object {name}; it has: {', '.join(sorted(filter(None, parts))[:30])}"
                 )
-        pair = inside(glb, {o["part"] for o in g["options"] if o["part"]})
-        if pair:
-            fail(
-                f"{glb.name}: {pair[0]} is a part of {pair[1]}, so the one cannot be shown without the other; "
-                "offer parts that stand side by side in the model"
-            )
+            around = sorted((parts[name] & names) - {name})
+            if around:
+                fail(
+                    f"{glb.name}: {name} is a part of {around[0]}, so the one cannot be shown without the other; "
+                    "offer parts that stand side by side in the model"
+                )
 
 
 def build(page, link=""):
