@@ -104,13 +104,14 @@ def read_options(path):
     return opts
 
 
-TIMEY = re.compile(r"^(\d{4}|\d{1,2}[/-]\d{1,2}([/-]\d{2,4})?|q[1-4].*|.*\bq[1-4]\b.*|"
-                   # a whole word: Market is not March, and พยาบาล is not พ.ย.
-                   r"(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sept?(ember)?|"
-                   r"oct(ober)?|nov(ember)?|dec(ember)?|weeks?|days?)(?![a-z])|"
-                   r"(ม\.?ค|ก\.?พ|มี\.?ค|เม\.?ย|พ\.?ค|มิ\.?ย|ก\.?ค|ส\.?ค|ก\.?ย|ต\.?ค|พ\.?ย|ธ\.?ค)"
-                   r"(?=พ\.?ศ|ค\.?ศ|ปี|ถึง|[^\u0e01-\u0e2e\u0e30-\u0e4e]|$)|"
-                   r"มกรา|กุมภา|มีนา|เมษา|พฤษภา|มิถุนา|กรกฎา|สิงหา|กันยา|ตุลา|พฤศจิกา|ธันวา|สัปดาห์|วันที่)", re.IGNORECASE)  # fmt: skip
+# ordinary words that begin like a month or a day: Market is not March, พยาบาล is not พ.ย.
+NOT_TIME = (r"mar(k|g|t(?!s)|b|v|in|oon|ri|ath)|dec(o|k|l|a|i|ent|re)|oct(o(?!b)|a|et)|augm|sep(ar|ia|si)|"
+            r"jan(itor|et\b)|apr(on|ic)|may(on|or|be)|jun(gle|ior|k)|jul(ia|ie|ep)|nov(el|a|ice)|febr(ic|eze)|"
+            r"day(care|time)|weekend|พย[าัุ]|มีค[วนุ่]|มคอ|สค[บร]|กยศ|ตุลาการ")  # fmt: skip
+TIMEY = re.compile(rf"^(?!{NOT_TIME})" r"(\d{4}|\d{1,2}[/-]\d{1,2}([/-]\d{2,4})?|q[1-4].*|.*\bq[1-4]\b.*|"
+                   r"jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|"
+                   r"ม\.?ค|ก\.?พ|มี\.?ค|เม\.?ย|พ\.?ค|มิ\.?ย|ก\.?ค|ส\.?ค|ก\.?ย|ต\.?ค|พ\.?ย|ธ\.?ค|"
+                   r"มกรา|กุมภา|มีนา|เมษา|พฤษภา|มิถุนา|กรกฎา|สิงหา|กันยา|ตุลา|พฤศจิกา|ธันวา|สัปดาห์|week|วันที่|day)", re.IGNORECASE)  # fmt: skip
 
 
 def pick_type(labels, series):
