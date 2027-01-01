@@ -52,6 +52,28 @@ def test_reading():
     assert rows[2]["hold"] == "paper" and rows[2]["words"] == rows[1]["words"]
 
 
+def test_a_strip_torn_out():
+    def hand(**more):
+        return {"pov": {"hands": [{"hold": "paper", "words": WORDS, **more}]}}
+
+    torn = {"title": "1", "big": "3", "torn": True}
+    row = story(hand(words=torn))["shots"]["s01"]["pov"]["hands"][0]
+    assert row["words"]["torn"] and pov.draw(row["words"], "paper") is None
+    assert "torn" not in story(hand())["shots"]["s01"]["pov"]["hands"][0]["words"]
+    refused(hand(words={**torn, "torn": 2}), "torn")
+    refused(hand(words=torn, hold="ticket"), "only paper")
+
+
+def test_the_lens_in_a_door():
+    yard = {"place": {"kind": "ruin_yard", "time": "night", "shoes": 2}}
+    s = story({**yard, "pov": {"through": "peephole", "look": "down"}})["shots"]["s01"]
+    assert pov.lens(s["pov"])["through"] == "peephole" and s["place"]["shoes"] == 2
+    assert pov.lens(story({"camera": "pov"})["shots"]["s01"]["pov"]) is None
+    assert pov.lens(None) is None
+    refused({**yard, "pov": {"through": "window"}}, "through")
+    refused({**yard, "pov": {"through": "peephole", "hands": "wai"}}, "no hands")
+
+
 def test_refused():
     refused({"pov": {"hands": "clap"}}, "wai", "clap")
     seen = story({"camera": "pov", "pov": {"near": 2, "come": 1}})["shots"]["s01"][

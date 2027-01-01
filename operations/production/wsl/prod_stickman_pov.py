@@ -36,12 +36,13 @@ LOOKS = {  # (turned to the left, up) in radians
     "left": (0.6, 0.0),
     "right": (-0.6, 0.0),
 }
+THROUGH = ("peephole", "keyhole")
 GOODS = ("fruit", "bottle", "jar", "box", "bowl", "candle", "garland", "basket")
 WORDS = {"title": 40, "big": 24, "sub": 40}  # letters at most
 KEYS = {
-    "pov": {"hands", "look", "come", "near", "counter", "shelf"},
+    "pov": {"hands", "look", "come", "near", "through", "counter", "shelf"},
     "hand": {"at", "do", "hold", "side", "words"},
-    "words": {"title", "big", "sub", "lines", "color"},
+    "words": {"title", "big", "sub", "lines", "color", "torn"},
     "look": {"at", "to"},
     "counter": {"color", "goods"},
     "shelf": {"goods", "color"},
@@ -105,6 +106,10 @@ def _words(v, where, fail):
     if not isinstance(lines, list) or len(lines) > 5 or any(not isinstance(x, str) or not 0 < len(x.strip()) <= 40 for x in lines):  # fmt: skip
         fail(f"{where}.lines: a list of at most 5 rows, each at most 40 letters")
     out["lines"] = [x.strip() for x in lines]
+    if v.get("torn") not in (None, False, True):
+        fail(f"{where}.torn: true: a strip is torn out of it, under the title")
+    if v.get("torn"):
+        out["torn"] = True
     if not any(out[k] for k in (*WORDS, "lines")):
         fail(f"{where}: title, big, sub or lines: what is written on it")
     return out
@@ -145,6 +150,8 @@ def read(v, shot, where, seconds, fail):
                 fail(
                     f"{w}.at: what is taken is in the hand {GIVEN} seconds after it began"
                 )
+            if isinstance(words, dict) and words.get("torn") and thing != "paper":
+                fail(f"{w}.words.torn: only paper tears")
             if words is not None and thing not in PRINTED:
                 fail(f"{w}.words: only on {', '.join(PRINTED)}")
             words = _words(words, f"{w}.words", fail) if words is not None else same["words"] if same and same["hold"] == thing else None  # fmt: skip
@@ -174,6 +181,10 @@ def read(v, shot, where, seconds, fail):
                 f"{where}.pov.near: only when nobody and no stall stands in front of the eyes"
             )
         out["near"] = near
+    if v.get("through") not in (None, False):
+        out["through"] = _one(v["through"], f"{where}.pov.through", THROUGH, fail)
+        if any(h["do"] != "none" for h in hands):
+            fail(f"{where}.pov.through: no hands are seen through a {out['through']}: leave hands out")  # fmt: skip
     if v.get("counter") not in (None, False):
         c = ps.table({} if v["counter"] is True else v["counter"], f"{where}.pov.counter", KEYS["counter"])  # fmt: skip
         out["counter"] = {"color": ps.colour(c.get("color", "#d8402f"), f"{where}.pov.counter.color"),
@@ -184,6 +195,11 @@ def read(v, shot, where, seconds, fail):
         out["shelf"] = {"color": ps.colour(c.get("color", "#d8402f"), f"{where}.pov.shelf.color"),
                         "goods": _goods(c.get("goods"), f"{where}.pov.shelf.goods", fail)}  # fmt: skip
     return out
+
+
+def lens(v):
+    """What the eyes look through, as prod_stickman_optics.py wants it: None when it is nothing."""
+    return {"views": [], "through": v["through"]} if v and v.get("through") else None
 
 
 # ---------- moving ----------
@@ -379,6 +395,20 @@ def _rows_of(words, w, sizes, colors):
     return rows, None
 
 
+def tear(d, w, top, bottom):
+    """A strip that somebody tore out of a sheet, from its right edge to close to the left one."""
+    left, n = round(w * 0.07), 15
+    steps = (0.0, 0.5, 0.2, 0.9, 0.35, 0.75, 0.1, 0.6)  # how far each corner goes into the paper
+    deep = (bottom - top) * 0.16
+    across = [left + (w - left) * k / n for k in range(n + 1)]
+    upper = [(x, top + deep * steps[k % 8]) for k, x in enumerate(across)]
+    lower = [(x, bottom - deep * steps[(k * 3 + 2) % 8]) for k, x in enumerate(across)][::-1]
+    edge = round(w * 0.012)
+    frayed = [(x - edge, y - edge) for x, y in upper] + [(x - edge, y + edge) for x, y in lower]
+    d.polygon(frayed, fill=(205, 198, 180))
+    d.polygon(upper + lower, fill=(30, 27, 30))
+
+
 def draw(words, kind, dest=None):
     """The words of a sheet, a ticket or the screen of a phone as a picture (None: a screen without words).
     Returns the first part that does not fit, or None."""
@@ -408,6 +438,9 @@ def draw(words, kind, dest=None):
             return "title"
         im.paste(made, ((w - made.width) // 2, y + (band - made.height) // 2), made)
         y += band
+    if words.get("torn"):
+        tear(d, w, y + round(h * 0.07), y + round(h * 0.3))
+        y += round(h * 0.31)
     sizes = (0.4, 0.17, 0.088) if tall else (0.24, 0.1, 0.062)
     for k in (1.0, 0.85, 0.72, 0.6, 0.5):
         rows, wrong = _rows_of(words, w, [round(w * x * k) for x in sizes], (ink, second, soft))  # fmt: skip
