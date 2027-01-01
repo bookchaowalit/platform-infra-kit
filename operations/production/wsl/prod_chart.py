@@ -45,12 +45,15 @@ def number(raw, where):
         .replace("%", "")
         .replace(" ", "")
     )
-    if s in ("", "-"):
+    if s.lower() in ("", "-", "nan", "n/a", "na", "null"):
         return None
     try:
-        return float(s)
+        v = float(s)
     except ValueError:
+        v = math.inf
+    if not math.isfinite(v):
         fail(f"{where}: not a number: {raw!r}")
+    return v
 
 
 def read_csv(path):

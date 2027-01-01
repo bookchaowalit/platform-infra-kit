@@ -1,0 +1,22 @@
+{
+  "name": "prod-webkit",
+  "private": true,
+  "description": "Pinned browser libraries of prod ai config3d, webmotion, playable and dataclip (prod_webkit.py installs them)",
+  "type": "module",
+  "dependencies": {
+    "@react-three/drei": "10.7.9",
+    "@react-three/fiber": "9.8.2",
+    "@remotion/bundler": "4.0.553",
+    "@remotion/renderer": "4.0.553",
+    "esbuild": "0.28.2",
+    "gsap": "3.15.1",
+    "pixi.js": "8.24.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.553",
+    "three": "0.188.0"
+  },
+  "overrides": {
+    "ws": "8.23.4"
+  }
+}

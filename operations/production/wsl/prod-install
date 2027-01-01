@@ -13,6 +13,7 @@ Installs as the README's Install section does:
   wsl/<name> (no extension)   ~/.local/bin/<name>              755
   wsl/*.py, *.json, *.yaml, gallery.html  ~/.local/share/prod/             644 (not *_test.py)
   wsl/mockups/*               ~/.local/share/prod/mockups/     644
+  wsl/webkit/*                ~/.local/share/prod/webkit/      644 (pages of config3d, webmotion ..)
   wsl/jobs/*.sh               ~/.local/share/prod/jobs/        755
   mac/prod                    ~/.local/share/prod/mac-prod     644 (prod-mcp starts jobs with it)
   wsl/systemd/*               ~/.config/systemd/user/          644 (then daemon-reload)
@@ -69,8 +70,8 @@ def target(rel):
         if "." not in name:
             return BIN / name, 0o755
         return None
-    if parts[1] == "mockups" and len(parts) == 3:
-        return SHARE / "mockups" / parts[2], 0o644
+    if parts[1] in ("mockups", "webkit") and len(parts) == 3:
+        return SHARE / parts[1] / parts[2], 0o644
     if parts[1] == "jobs" and len(parts) == 3 and parts[2].endswith(".sh"):
         return SHARE / "jobs" / parts[2], 0o755
     if parts[1] == "systemd" and len(parts) == 3:
@@ -160,6 +161,11 @@ def main(argv):
         print("systemd units changed: daemon-reload done")
     if any(dest.name == "ai-setup" for dest, _, _ in plan):
         print("ai-setup changed: run ai-setup to install new models or venvs")
+    me = BIN / "prod-install"
+    if any(dest == me for dest, _, _ in plan):
+        # the new copy may know folders that this one skipped
+        print("prod-install changed: the new copy looks again", flush=True)
+        return subprocess.run([str(me), "--yes"], check=False).returncode
     return 0
 
 

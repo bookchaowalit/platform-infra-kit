@@ -35,6 +35,7 @@ from prod_web import FONT_STACK, chrome, fail
 
 THREE, GSAP = "0.188.0", "3.15.1"
 # package, version, sha256 of the npm archive, files taken from it
+HERE = pathlib.Path(__file__).resolve().parent
 LIBS = [
     (
         "three",
@@ -341,6 +342,13 @@ def copy_libraries(dest):
             to = dest / name / f
             to.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(cache / f"{name}-{version}" / f, to)
+            if f.endswith("draco_decoder.wasm"):
+                terms = HERE / "webkit/draco-LICENSE.txt"
+                if not terms.is_file():
+                    fail(
+                        "the page sources are not installed yet: run prod update once more"
+                    )
+                shutil.copy(terms, to.parent / "LICENSE.txt")  # fmt: skip
 
 
 def capture(folder, frames_dir, frames, w, h):
