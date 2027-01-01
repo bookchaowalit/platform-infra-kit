@@ -14,6 +14,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -68,18 +69,40 @@ def kit():
 
 
 def bundle(source, dest):
-    """One minified script for the browser from webkit/<source>; the licences end up in
-    <dest>.LEGAL.txt beside it."""
-    home = kit()
+    """One minified script for the browser from webkit/<source>; the full licences of
+    the packages in it end up in <dest>.LEGAL.txt beside it."""
+    home, meta = kit(), pathlib.Path(f"{dest}.meta.json")
     r = subprocess.run(
         [tool("node"), str(home / "node_modules/esbuild/bin/esbuild"), str(HERE / source),
          "--bundle", "--minify", "--format=iife", "--target=es2022", "--jsx=automatic",
          "--legal-comments=linked", '--define:process.env.NODE_ENV="production"',
-         "--log-level=warning", f"--outfile={dest}"],
-        env={**node_env(), "NODE_PATH": str(home / "node_modules")},
+         "--log-level=warning", f"--metafile={meta}", f"--outfile={dest}"],
+        cwd=home, env={**node_env(), "NODE_PATH": str(home / "node_modules")},
         capture_output=True, text=True, timeout=300, check=False)  # fmt: skip
     if r.returncode:
         fail(f"{source} could not be bundled:\n{r.stderr[-1500:]}")
+    used = json.loads(meta.read_text(encoding="utf-8"))["inputs"]
+    meta.unlink()
+    legal = pathlib.Path(f"{dest}.LEGAL.txt")
+    marks = legal.read_text(encoding="utf-8") if legal.is_file() else ""
+    legal.write_text(f"{licences(home, used)}\n{marks}", encoding="utf-8")
+
+
+def licences(home, inputs):
+    """The licence texts of the packages that the bundled files (esbuild's inputs) belong to."""
+    found = {m[1] for f in inputs if (m := re.match(r".*?(node_modules/(?:.*/node_modules/)?(?:@[^/]+/)?[^/]+)/", f))}  # fmt: skip
+    texts = []
+    for where in sorted(found):
+        d = home / where
+        about = json.loads((d / "package.json").read_text(encoding="utf-8"))
+        files = sorted(f for f in d.iterdir() if re.match(r"(licen[cs]e|copying|notice)", f.name, re.IGNORECASE) and f.is_file())  # fmt: skip
+        words = "\n\n".join(f.read_text(encoding="utf-8", errors="replace").strip() for f in files)  # fmt: skip
+        if not words:
+            by = about.get("author") or ""
+            words = f"Licence: {about.get('license', 'see its home page')}. {by.get('name', '') if isinstance(by, dict) else by}".strip()  # fmt: skip
+        home_page = about.get("homepage") or f"https://www.npmjs.com/package/{about['name']}"  # fmt: skip
+        texts.append(f"{about['name']} {about['version']} ({home_page})\n\n{words}\n")
+    return f"\n{'-' * 72}\n\n".join(texts)
 
 
 def version(package):
@@ -94,8 +117,6 @@ def for_script(value):
 
 def fill(page, **parts):
     """page with each @NAME@ replaced; the values themselves are not looked at again."""
-    import re
-
     return re.sub(r"@([A-Z]+)@", lambda m: parts.get(m[1], m[0]), page)
 
 

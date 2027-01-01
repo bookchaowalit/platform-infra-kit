@@ -7,6 +7,7 @@ import pathlib
 import re
 import tempfile
 import unittest
+from unittest import mock
 
 import prod_config3d as c3
 import prod_dataclip as dc
@@ -49,6 +50,19 @@ class Kit(unittest.TestCase):
             if f.is_file():
                 dest, mode = m.target(f"wsl/webkit/{f.name}")
                 self.assertEqual((dest, mode), (m.SHARE / "webkit" / f.name, 0o644))
+
+    def test_the_full_licences_go_along(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = pathlib.Path(tmp)
+            for name, text in (("a", "MIT a"), ("@s/b", ""), ("a/node_modules/c", "ISC c")):  # fmt: skip
+                d = home / "node_modules" / name
+                d.mkdir(parents=True)
+                (d / "package.json").write_text(json.dumps({"name": name.split("modules/")[-1], "version": "1.0.0", "license": "MIT"}))  # fmt: skip
+                if text:
+                    (d / "LICENSE").write_text(text)
+            said = wk.licences(home, ["node_modules/a/x/y.js", "node_modules/@s/b/i.js", "node_modules/a/node_modules/c/i.js", "../webkit/p.js"])  # fmt: skip
+            for words in ("MIT a", "ISC c", "@s/b 1.0.0", "Licence: MIT."):
+                self.assertIn(words, said)
 
     def test_words_cannot_leave_their_place(self):
         self.assertNotIn("</script>", wk.for_script({"a": "</script><script>x"}))
@@ -143,6 +157,12 @@ class Webmotion(unittest.TestCase):
         self.assertEqual(page.count('width="800" height="600"'), 4)
         self.assertNotRegex(page, r"@[A-Z]+@")
 
+    def test_the_first_section_keeps_its_numbers_and_button(self):
+        page = wm.build(wm.parse("# a\nstat: 5 | ร้าน"), "https://shop.example|สั่ง")
+        self.assertIn('<section class="hero">', page)
+        self.assertIn("<dd><b>5</b></dd>", page)
+        self.assertEqual(page.count('class="buy"'), 1)
+
     def test_mistakes_stop_it(self):
         for bad in ("words first", "title: x", "# a\nstat: 5"):
             with self.subTest(bad), self.assertRaises(SystemExit):
@@ -168,6 +188,16 @@ class Playable(unittest.TestCase):
         self.assertEqual(page.count("</script>"), 2)
         self.assertNotIn("<x>", page)
         self.assertEqual(re.findall(r'(?:src|href)="(?!data:)[^"]*"', page), [])
+
+    def test_a_pairs_game_that_cannot_be_finished_is_refused(self):
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as tmp:
+            for n in range(8):
+                Image.new("RGB", (40, 40), (n * 30, 90, 90)).save(f"{tmp}/{n}.png")
+            env = mock.patch.dict("os.environ", {"KIND": "match", "TIME": "15"})
+            with env, self.assertRaisesRegex(SystemExit, "at least 16 seconds"):
+                pl.playable(tmp, tmp)
 
 
 class Dataclip(unittest.TestCase):

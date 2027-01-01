@@ -60,7 +60,7 @@ function start() {
   }
 
   // the numbers count up to what the page already says
-  for (const el of all('.stats b')) {
+  for (const el of all('dd b')) {
     const m = el.textContent.match(/^(\D*)([\d,]+(?:\.\d+)?)(.*)$/s);
     if (!m) continue;
     const end = Number(m[2].replaceAll(',', '')), places = (m[2].split('.')[1] || '').length;
@@ -81,17 +81,13 @@ function start() {
       const far = () => Math.max(0, row.scrollWidth - innerWidth);
       if (far() < 40) continue;
       box.classList.add('pinned');
+      row.removeAttribute('tabindex'); // the page's own scroll moves it, also from the keyboard
       gsap.to(row, {
         x: () => -far(), ease: 'none',
         scrollTrigger: { trigger: box, start: 'top top', end: () => '+=' + far(), pin: true, scrub: 0.5, invalidateOnRefresh: true },
       });
-      // a picture reached with the keyboard is brought into sight
-      row.addEventListener('focusin', (e) => {
-        const st = ScrollTrigger.getAll().find((s) => s.trigger === box);
-        if (st && far()) scrollTo({ top: st.start + Math.min(far(), Math.max(0, e.target.offsetLeft - 80)) });
-      });
     }
-    return () => all('.gallery').forEach((box) => box.classList.remove('pinned'));
+    return () => all('.gallery').forEach((box) => { box.classList.remove('pinned'); box.querySelector('.row').tabIndex = 0; });
   });
 }
 

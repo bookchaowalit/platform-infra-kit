@@ -6,6 +6,7 @@ import { ContactShadows, Environment, Html, Lightformer, OrbitControls, useGLTF 
 import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import * as THREE from 'three';
+import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 const query = typeof location === 'undefined' ? '' : location.search;
 const record = new URLSearchParams(query).get('record');
@@ -43,7 +44,7 @@ function greyOf(map) {
 function Model({ url, draco, groups, choice, notes }) {
   const gltf = useGLTF(url, draco);
   const { object, scale, offset, low } = useMemo(() => {
-    const object = gltf.scene.clone(true);
+    const object = clone(gltf.scene); // with its bones, unlike scene.clone()
     const box = new THREE.Box3().setFromObject(object);
     const scale = 2 / (box.getSize(new THREE.Vector3()).length() || 1); // it fits a ball of radius 1
     const offset = box.getCenter(new THREE.Vector3()).multiplyScalar(-scale);

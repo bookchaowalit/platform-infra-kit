@@ -81,6 +81,8 @@ def playable(src, out):
         fail(f"ASPECT must be one of {', '.join(SIZES)}: {aspect}")
     film = os.environ.get("VIDEO", "1").strip() != "0"
     seconds = p3.env_num("TIME", 20 if kind == "catch" else 45, 5, 120, int)
+    if kind == "match" and seconds < 2 * len(files):
+        fail(f"TIME={seconds} is too short for {len(files)} pairs: at least {2 * len(files)} seconds")  # fmt: skip
     small = [wk.data_uri(wk.small_picture(f, 320)[0]) for f in files]
     game = {
         "kind": kind, "pictures": small, "time": seconds,
@@ -102,15 +104,12 @@ def playable(src, out):
         wk.bundle("playable.js", tmp / "app.js")
         app = (tmp / "app.js").read_text(encoding="utf-8")
         app = re.sub(r"/\*! For license.*?\*/\s*$", "", app)
+        legal = (tmp / "app.js.LEGAL.txt").read_text(encoding="utf-8")
+        app = f"/*!\n{legal.replace('*/', '* /')}*/\n{app}"  # the licences stay with the file
         page = build(game, words, small[0], app)
         dest = out / f"{name}.html"
         dest.write_text(page, encoding="utf-8")
-        legal = tmp / "app.js.LEGAL.txt"
-        notice = f"PixiJS {wk.version('pixi.js')} (MIT, https://github.com/pixijs/pixijs)\n\n"
-        (out / "LICENSES.txt").write_text(
-            notice + (legal.read_text(encoding="utf-8") if legal.is_file() else ""),
-            encoding="utf-8",
-        )
+        (out / "LICENSES.txt").write_text(legal, encoding="utf-8")
         if dest.stat().st_size > MOST:
             fail(f"{dest.name} is {dest.stat().st_size / 1e6:.1f} MB, over the 2 MB that Meta takes: push fewer pictures")  # fmt: skip
         # Google Ads: index.html with its exit script, in a zip

@@ -6,17 +6,23 @@ import { AbsoluteFill, Composition, Easing, Img, continueRender, delayRender, in
 const HOLD = 1.6; // seconds the finished chart stays
 const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' };
 
-const say = (v, unit) => {
-  const places = Number.isInteger(v) ? 0 : Math.abs(v) < 100 ? 1 : 0;
-  const n = v.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: places });
+// the decimals a value is written with in the table: at most 4, more only for a very small one
+const placesOf = (v) => {
+  if (!v || Number.isInteger(v)) return 0;
+  const most = Math.min(12, Math.max(4, 2 - Math.floor(Math.log10(Math.abs(v)))));
+  return (v.toFixed(most).replace(/0+$/, '').split('.')[1] ?? '').length;
+};
+const say = (v, unit, places = placesOf(v)) => {
+  const n = v.toLocaleString('en-US', { minimumFractionDigits: places, maximumFractionDigits: places });
   return '฿$€£¥'.includes(unit) && unit ? unit + n : unit ? `${n}${unit === '%' ? '' : ' '}${unit}` : n;
 };
-// while a number grows it keeps the decimals it will end with, so it does not jump about
-const grow = (v, end, unit) => say(Number.isInteger(end) ? Math.round(v) : Math.round(v * 10) / 10, unit);
+// all numbers of a series have the same decimals, so they do not jump about while they grow
+const placesIn = (values) => Math.max(0, ...values.map((v) => placesOf(v ?? 0)));
+const widest = (series, unit) => Math.max(...series.flatMap((s) => s.values.map((v) => [...say(v ?? 0, unit, placesIn(s.values))].length)));
 
 // steps of 1, 2 or 5 that cover the values, 0 included
 function scale(values, count = 4) {
-  const lo = Math.min(0, ...values), hi = Math.max(0, ...values);
+  const lo = Math.min(0, ...values), hi = Math.max(0, ...values) || (lo ? 0 : 1); // all 0: a flat line on an axis to 1
   const raw = (hi - lo || 1) / count, mag = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((m) => m >= raw * 0.999);
   const first = Math.floor(lo / step), last = Math.ceil(hi / step - 1e-9);
@@ -40,8 +46,9 @@ function Bars({ data, w, h, u, at }) {
   const top = Math.max(...series.flatMap((s) => s.values.map((v) => v ?? 0)), 1e-9);
   const room = h / labels.length, many = series.length, longest = Math.max(...labels.map((l) => [...l].length));
   const narrow = w < 1100 * u || longest > 18; // the name goes above its bar
-  const side = narrow ? 0 : w * 0.26, number = (h > w ? 250 : 190) * u;
+  const side = narrow ? 0 : w * 0.26;
   const thick = Math.min((room * (narrow ? 0.46 : 0.66)) / many, 74 * u), size = Math.min((h > w ? 42 : 34) * u, room * (narrow ? 0.3 : 0.42));
+  const number = Math.min(w * 0.45, Math.max((h > w ? 250 : 190) * u, widest(series, unit) * Math.min(size, thick * 0.8) * 0.62 + 24 * u));
   return labels.map((label, i) => {
     const go = interpolate(at, [(i / labels.length) * 0.5, (i / labels.length) * 0.5 + 0.5], [0, 1], { ...clamp, easing: Easing.out(Easing.cubic) });
     const block = thick * many + (narrow ? size * 1.5 : 0), y = i * room + (room - block) / 2;
@@ -54,7 +61,7 @@ function Bars({ data, w, h, u, at }) {
           return (
             <div key={k}>
               <div style={{ position: 'absolute', left: side, top: y2 + 2 * u, width: Math.max(long, 2 * u), height: thick - 4 * u, background: colours[k], borderRadius: `0 ${6 * u}px ${6 * u}px 0` }} />
-              <div style={{ position: 'absolute', left: side + long + 12 * u, top: y2, height: thick, display: 'flex', alignItems: 'center', fontSize: Math.min(size, thick * 0.8), fontWeight: 600, color: ink, whiteSpace: 'nowrap', opacity: interpolate(go, [0, 0.15], [0, 1], clamp) }}>{v === null ? '–' : grow(v * go, v, unit)}</div>
+              <div style={{ position: 'absolute', left: side + long + 12 * u, top: y2, height: thick, display: 'flex', alignItems: 'center', fontSize: Math.min(size, thick * 0.8), fontWeight: 600, color: ink, whiteSpace: 'nowrap', opacity: interpolate(go, [0, 0.15], [0, 1], clamp) }}>{v === null ? '–' : say(v * go, unit, placesOf(v))}</div>
             </div>
           );
         })}
@@ -66,13 +73,16 @@ function Bars({ data, w, h, u, at }) {
 function Lines({ data, w, h, u, at }) {
   const { labels, series, colours, unit, ink } = data;
   const { lo, hi, ticks } = scale(series.flatMap((s) => s.values.filter((v) => v !== null)));
-  const size = (h > w ? 34 : 26) * u, left = Math.max(...ticks.map((t) => say(t, '').length)) * size * 0.62 + 16 * u, right = (series.length > 1 ? 9.5 : 6.5) * size, foot = 56 * u;
+  const size = (h > w ? 34 : 26) * u, left = Math.max(...ticks.map((t) => say(t, '').length)) * size * 0.62 + 16 * u, right = Math.min(w * 0.45, Math.max((series.length > 1 ? 9.5 : 6.5) * size, widest(series, unit) * size * 0.72 + 30 * u)), foot = 56 * u;
   const x = (i) => left + ((w - left - right) * i) / Math.max(1, labels.length - 1), y = (v) => 10 * u + (h - foot - 10 * u) * (1 - (v - lo) / (hi - lo));
   const spot = at * (labels.length - 1), i = Math.floor(spot);
   const every = Math.ceil((labels.length * Math.max(...labels.map((l) => [...l].length), 4) * size * 0.66) / (w - left - right));
   const ends = series.map((s, k) => {
-    const a = s.values[i], b = s.values[Math.min(i + 1, labels.length - 1)];
-    return a === null ? null : { k, v: b === null ? a : a + (b - a) * (spot - i), end: s.values[i] };
+    let last = i;
+    while (last >= 0 && s.values[last] === null) last--;
+    if (last < 0) return null;
+    const a = s.values[last], b = last === i ? s.values[i + 1] ?? null : null;
+    return b === null ? { k, v: a, x: x(last) } : { k, v: a + (b - a) * (spot - i), x: x(spot) }; // before a gap it waits at its last value
   }).filter(Boolean).map((e) => ({ ...e, y: y(e.v), put: y(e.v) })).sort((a, b) => a.put - b.put);
   const gap = size * (series.length > 1 ? 2.5 : 1.3);
   for (let n = 1; n < ends.length; n++) ends[n].put = Math.max(ends[n].put, ends[n - 1].put + gap); // names do not cover each other
@@ -96,14 +106,17 @@ function Lines({ data, w, h, u, at }) {
           return `${go}${x(n)},${y(v)}`;
         }).join('');
         const tip = ends.find((e) => e.k === k);
-        return <path key={k} d={tip && spot > i && s.values[i + 1] !== null ? `${d}L${x(spot)},${tip.y}` : d} fill="none" stroke={colours[k]} strokeWidth={6 * u} strokeLinejoin="round" strokeLinecap="round" />;
+        return <path key={k} d={tip && spot > i && s.values[i] !== null && s.values[i + 1] !== null ? `${d}L${tip.x},${tip.y}` : d} fill="none" stroke={colours[k]} strokeWidth={6 * u} strokeLinejoin="round" strokeLinecap="round" />;
       })}
+      {series.map((s, k) => s.values.map((v, n) => n <= i && v !== null && (s.values[n - 1] ?? null) === null && (s.values[n + 1] ?? null) === null && (
+        <circle key={`${k}-${n}`} cx={x(n)} cy={y(v)} r={7 * u} fill={colours[k]} />
+      )))}
       {ends.map((e) => (
         <g key={e.k}>
-          <circle cx={x(spot)} cy={e.y} r={11 * u} fill={colours[e.k]} stroke={data.bg} strokeWidth={4 * u} />
-          <text x={x(spot) + 24 * u} y={e.put + size * 0.35} fontSize={size * 1.15} fontWeight={600} fill={ink}>
-            {grow(e.v, e.end, unit)}
-            {series.length > 1 && <tspan x={x(spot) + 24 * u} dy={size * 1.15} fontSize={size * 0.9} fontWeight={400}>{series[e.k].name}</tspan>}
+          <circle cx={e.x} cy={e.y} r={11 * u} fill={colours[e.k]} stroke={data.bg} strokeWidth={4 * u} />
+          <text x={e.x + 24 * u} y={e.put + size * 0.35} fontSize={size * 1.15} fontWeight={600} fill={ink}>
+            {say(e.v, unit, placesIn(series[e.k].values))}
+            {series.length > 1 && <tspan x={e.x + 24 * u} dy={size * 1.15} fontSize={size * 0.9} fontWeight={400}>{series[e.k].name}</tspan>}
           </text>
         </g>
       ))}
@@ -119,23 +132,24 @@ function Race({ data, w, h, u, at }) {
     return a + (b - a) * (t - i);
   };
   // a bar changes place while the numbers cross: its place is the mean of a short time around now
-  const places = series.map(() => 0), looks = 9;
+  // (the time gets shorter towards both ends, where the order is the exact one)
+  const places = series.map(() => 0), looks = 9, near = 2 * Math.min(0.15, spot, labels.length - 1 - spot);
   for (let n = 0; n < looks; n++) {
-    const t = Math.max(0, Math.min(labels.length - 1, spot + ((n / (looks - 1)) - 0.5) * 0.3));
+    const t = spot + (n / (looks - 1) - 0.5) * near;
     series.map((s, k) => [value(s, t), k]).sort((a, b) => b[0] - a[0] || a[1] - b[1]).forEach(([, k], r) => { places[k] += r / looks; });
   }
   const show = Math.min(series.length, 10), room = Math.min((h - 120 * u) / show, 230 * u), size = Math.min((h > w ? 42 : 34) * u, room * 0.4);
-  const now = series.map((s, k) => ({ k, name: s.name, v: value(s, spot), rank: places[k], whole: s.values.every((v) => v === null || Number.isInteger(v)) }));
-  const top = Math.max(...now.map((b) => b.v), 1e-9);
+  const now = series.map((s, k) => ({ k, name: s.name, v: value(s, spot), rank: places[k], places: placesIn(s.values) }));
+  const top = Math.max(...now.map((b) => b.v), 1e-9), number = Math.min(w * 0.45, Math.max((h > w ? 290 : 210) * u, widest(series, unit) * size * 0.62 + 24 * u));
   return (
     <>
       {now.filter((b) => b.rank < show - 0.02).map((b) => {
-        const long = (w - (h > w ? 290 : 210) * u) * (b.v / top);
+        const long = (w - number) * (b.v / top);
         return (
           <div key={b.k} style={{ position: 'absolute', top: b.rank * room, left: 0, width: w, height: room, opacity: interpolate(b.rank, [show - 1, show - 0.02], [1, series.length > show ? 0 : 1], clamp) }}>
             <div style={{ fontSize: size, lineHeight: 1.45, whiteSpace: 'nowrap' }}>{b.name}</div>
             <div style={{ position: 'absolute', top: size * 1.5, left: 0, width: Math.max(long, 2 * u), height: Math.max(8 * u, room - size * 1.5 - 22 * u), background: colours[b.k % colours.length], borderRadius: `0 ${6 * u}px ${6 * u}px 0` }} />
-            <div style={{ position: 'absolute', top: size * 1.5, left: long + 12 * u, height: Math.max(8 * u, room - size * 1.5 - 22 * u), display: 'flex', alignItems: 'center', fontSize: size, fontWeight: 600, whiteSpace: 'nowrap', color: ink }}>{grow(b.v, b.whole ? 1 : 0.5, unit)}</div>
+            <div style={{ position: 'absolute', top: size * 1.5, left: long + 12 * u, height: Math.max(8 * u, room - size * 1.5 - 22 * u), display: 'flex', alignItems: 'center', fontSize: size, fontWeight: 600, whiteSpace: 'nowrap', color: ink }}>{say(b.v, unit, b.places)}</div>
           </div>
         );
       })}

@@ -35,9 +35,9 @@ section { padding: clamp(56px, 10vw, 128px) clamp(24px, 6vw, 96px); } .inner { m
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(24px, 5vw, 72px); align-items: center; } section:nth-of-type(even) .two > .text { order: 2; }
 .pics { display: grid; gap: 24px; } .pic { overflow: hidden; border-radius: 24px; } .pic img { width: 100%; height: auto; }
 .words p { font-size: clamp(1.5rem, 3.4vw, 2.6rem); line-height: 1.6; max-width: 26ch; max-width: min(100%, 30em); } .words .text { gap: 24px; }
-.stats dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 32px; margin: 32px 0 0; } .stats dl > div { border-top: 1px solid color-mix(in srgb, @INK@ 35%, transparent); padding-top: 16px; display: flex; flex-direction: column-reverse; }
-.stats dd { margin: 0; } .stats b { display: inline-block; font-size: clamp(2.4rem, 5vw, 4rem); line-height: 1.2; font-variant-numeric: tabular-nums; }
-.gallery { padding-left: 0; padding-right: 0; overflow: clip; } .gallery .text { padding: 0 @EDGE@; margin-bottom: 32px; }
+dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 32px; margin: 32px 0 0; } dl > div { border-top: 1px solid color-mix(in srgb, @INK@ 35%, transparent); padding-top: 16px; display: flex; flex-direction: column-reverse; }
+dd { margin: 0; } dd b { display: inline-block; font-size: clamp(2.4rem, 5vw, 4rem); line-height: 1.2; font-variant-numeric: tabular-nums; }
+.gallery { padding-left: 0; padding-right: 0; overflow: hidden; } .gallery .text { padding: 0 @EDGE@; margin-bottom: 32px; }
 .row { display: flex; gap: 24px; width: max-content; max-width: 100%; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 24px; padding: 4px @EDGE@; } .row figure { margin: 0; flex: none; scroll-snap-align: start; border-radius: 24px; overflow: hidden; } .row img { height: min(56vh, 560px); width: auto; max-width: 76vw; object-fit: cover; }
 .pinned { height: 100vh; display: flex; flex-direction: column; justify-content: center; padding-top: 24px; padding-bottom: 24px; } .pinned .row { max-width: none; overflow: visible; }
 .buy { display: inline-block; margin-top: 16px; padding: 12px 28px; border-radius: 999px; background: @INK@; color: @BG@; text-decoration: none; } .buy:focus-visible, .row:focus-visible { outline: 3px solid @INK@; outline-offset: 3px; }
@@ -121,7 +121,7 @@ def build(page, link=""):
             body = f'{text}<div class="row" tabindex="0" role="group" aria-label="{wk.esc(s["head"])}">{row}</div>'
             blocks.append(f'<section class="gallery">{body}</section>')
             continue
-        if what == "stats":
+        if s["stats"]:
             text += f"<dl>{''.join(f'<div><dt>{wk.esc(label)}</dt><dd><b>{wk.esc(number)}</b></dd></div>' for number, label in s['stats'])}</dl>{buy}"
         if pics:
             frames = "".join(f'<div class="pic">{image(p, n == 0)}</div>' for p in pics)
