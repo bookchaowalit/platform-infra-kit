@@ -82,17 +82,14 @@ function start() {
 
   // on a wide screen the pictures pass sideways; on a phone the reader swipes them
   const fits = (box) => innerWidth > 800 && box.querySelector('.text').offsetHeight + box.querySelector('.row').offsetHeight + 80 <= innerHeight;
-  const over = (box) => Math.max(0, box.querySelector('.row').scrollWidth - innerWidth);
-  const slides = (box) => fits(box) && over(box) >= 40;
-  const settled = () => all('.gallery').every((box) => box.classList.contains('pinned') === slides(box));
-  const seat = (el) => el.closest('.pin-spacer') ?? el; // where it stands in the page, also while it is pinned
-  let wait = 0;
+  const which = () => all('.gallery').map(fits).join();
+  let now = which(), wait = 0;
   const wide = gsap.matchMedia();
   const pin = () => {
     for (const box of all('.gallery')) {
       const row = box.querySelector('.row');
-      const far = () => over(box);
-      if (!slides(box)) continue;
+      const far = () => Math.max(0, row.scrollWidth - innerWidth);
+      if (!fits(box) || far() < 40) continue;
       box.classList.add('pinned');
       row.removeAttribute('tabindex'); // the page's own scroll moves it, also from the keyboard
       gsap.to(row, {
@@ -105,56 +102,14 @@ function start() {
   wide.add('(min-width: 801px)', pin);
   ScrollTrigger.sort(); // from the top down, so a pinned row moves everything under it
   ScrollTrigger.refresh();
-  // The reader stays at the part in front of them when the width changes: lines break anew
-  // and pins come and go above it. Kept while scrolling, as a resize moves the page first.
-  let place = null, resizing = false, width = innerWidth;
-  // how far the page scrolls through a part: for a pinned one, while it stands still
-  const way = (el) => seat(el).offsetHeight - (seat(el) === el ? 0 : el.offsetHeight) || 1;
-  const keep = () => {
-    if (resizing) return;
-    place = null;
-    if (scrollY < 5) return; // the top stays the top
-    const at = all('main > *, main > .pin-spacer > *').filter((el) => !el.matches('.pin-spacer')).findLast((el) => seat(el).getBoundingClientRect().top <= innerHeight / 2);
-    if (!at) return;
-    const { top } = seat(at).getBoundingClientRect();
-    const gone = Math.max(0, -top), row = at.querySelector('.row');
-    place = {
-      at, top: Math.max(0, top), part: Math.min(1, gone / way(at)), past: Math.max(0, gone - way(at)),
-      pinned: at.matches('.pinned'), swiped: row ? row.scrollLeft / (row.scrollWidth - row.clientWidth || 1) : 0,
-    };
-  };
-  const back = () => {
-    if (!place) return;
-    const { at, past } = place, { top } = seat(at).getBoundingClientRect(), pinned = at.matches('.pinned');
-    let { part } = place;
-    if (pinned !== place.pinned) { // the same picture, now by the page's scroll or by a swipe
-      const row = at.querySelector('.row');
-      if (!pinned) row.scrollLeft = part * (row.scrollWidth - row.clientWidth);
-      part = past ? 1 : pinned ? place.swiped : 0;
-    }
-    scrollTo({ top: scrollY + top - place.top + part * way(at) + past, behavior: 'instant' });
-  };
-  addEventListener('scroll', keep, { passive: true, capture: true }); // also the rows that are swiped
-  // somebody who scrolls while the window settles goes where they want
-  for (const by of ['wheel', 'touchmove', 'keydown', 'mousedown']) addEventListener(by, () => { if (resizing) place = null; }, { passive: true });
   addEventListener('resize', () => {
-    resizing = true;
     clearTimeout(wait);
     wait = setTimeout(() => {
-      const same = settled();
-      if (!same) {
-        wide.revert();
-        wide.add('(min-width: 801px)', pin);
-        ScrollTrigger.sort();
-      }
-      // a phone that hides its address bar changes the height only
-      if (!same || width !== innerWidth) {
-        ScrollTrigger.refresh();
-        back();
-      }
-      width = innerWidth;
-      resizing = false;
-      keep();
+      if (now === (now = which())) return;
+      wide.revert();
+      wide.add('(min-width: 801px)', pin);
+      ScrollTrigger.sort();
+      ScrollTrigger.refresh();
     }, 250);
   });
 }

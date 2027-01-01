@@ -104,11 +104,10 @@ def read_options(path):
     return opts
 
 
-# ordinary words that begin like a month or a day: Market is not March, พยาบาล is not พ.ย.
-NOT_TIME = (r"mar(k(et|ing|s|er|up|\b)|gin|garine|ble|ina|ine|itime|oon|riage|ried|vel|athon|tial|tin|tyr)|dec(ks?\b|or(s|ation|ations|ative)?\b|ode|al|ision|ent|rease)|"
-            r"oct(opus|ogen|ave|agon|et)|augment|sep(ara|ia|sis)|jan(itor|et\b)|apr(on|icot)|may(onn|or|be)|"
-            r"jun(gle|ior|k)|jul(ia\b|iet)|nov(el|ice)|febr(ic|eze)|day(care|time)|"
-            r"พย[าัุ]|มีค(วาม|น(?!ี้)|ุณ|่า)|กยศ|ตุลาการ")  # fmt: skip
+# ordinary words that begin like a month: Market is not March, พยาบาล is not พ.ย.
+NOT_TIME = (
+    r"market|margins?\b|marble|decor(s|ation|ations)?\b|octopus|novels?\b|พยาบาล|มีความ"
+)
 TIMEY = re.compile(r"^(\d{4}|\d{1,2}[/-]\d{1,2}([/-]\d{2,4})?|q[1-4].*|.*\bq[1-4]\b.*|"
                    rf"(?!{NOT_TIME})(" r"jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|"
                    r"ม\.?ค|ก\.?พ|มี\.?ค|เม\.?ย|พ\.?ค|มิ\.?ย|ก\.?ค|ส\.?ค|ก\.?ย|ต\.?ค|พ\.?ย|ธ\.?ค|"
