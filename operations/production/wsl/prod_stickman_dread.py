@@ -285,6 +285,8 @@ def ruin_yard(place, rnd):
             limbs.made(f"trees{k}", material(f"bark{k}", misty(bark, place, pale), 0.95))  # fmt: skip
     tufts(rnd, material("straw", (0.11, 0.115, 0.08), 0.95), 3.2, 7.0, 330, 34, 0.5)
     tufts(rnd, material("straw_near", (0.06, 0.065, 0.05), 0.95), -2.6, -1.6, 90)
+    if place.get("shoes"):
+        before_the_eyes(place["shoes"], dark)
     grave = material("grave", (0.2, 0.21, 0.23), 0.9)
     for x in (
         -3.4,
@@ -474,6 +476,22 @@ def pool_of_light(x, y, z, wide, flat, strong=0.22):
             p, q = k * POOL_SIDES + a, k * POOL_SIDES + (a + 1) % POOL_SIDES
             faces.append((p, p + POOL_SIDES, q + POOL_SIDES, q))
     return points, faces, clear
+
+
+def before_the_eyes(n, dark, y=0.1):
+    """The mat outside the door that somebody looks out of, with n pairs of shoes, their toes to the door."""
+    cube((0, y, 0.016), (3.2, 1.7, 0.03), material("step", (0.13, 0.125, 0.13), 0.9), 0.02)  # fmt: skip
+    cube((0, y, 0.04), (1.15, 0.56, 0.03), material("mat", (0.16, 0.1, 0.06), 0.98), 0.012)  # fmt: skip
+    if dark:
+        points, faces, clear = pool_of_light(0, y, 0.057, 1.3, 0.6, 0.3)
+        pools = [seen_through(f"step_pool{k}", (1.0, 0.68, 0.36), c, 0.5) for k, c in enumerate(clear)]  # fmt: skip
+        sheet("step_pool", points, faces, pools, [i // POOL_SIDES for i in range(len(faces))])  # fmt: skip
+    leather, sole = material("leather", (0.2, 0.085, 0.045), 0.45), material("sole", (0.42, 0.38, 0.32), 0.8)  # fmt: skip
+    black = material("black", (0.006, 0.006, 0.01), 0.9)
+    for i in range(n):
+        x, turn = 0.42 * (i - (n - 1) / 2), (0.0, -0.05, 0.08)[i]
+        for side in (-1, 1):
+            shoe(x + side * 0.075, y + 0.015 * side * i, math.pi + turn - side * 0.05, leather, sole, black)  # fmt: skip
 
 
 def doorstep(place, rnd):

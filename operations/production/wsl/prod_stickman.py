@@ -145,7 +145,8 @@ lips     words (what is said, heard by Whisper), loud (only how loud it is: quic
 at       metres along the place (0): another spot of the same street or room
 place    on a shot: another place for that shot alone. Also: classroom hospital market shop train beach park
          road temple curve (a road that winds up a hill) kitchen gym bank airport, and to be afraid in: forest ruin_yard ruin
-         doorstep (outside, before the shut door of the ruin; shoes: 0 to 3 pairs of them).
+         doorstep (outside, before the shut door of the ruin; shoes: 0 to 3 pairs of them; ruin_yard takes
+         shoes too: on a mat before the eyes, for pov: {through: peephole}).
          ruin has a door: ajar (as usual), or shut; under: light or feet (somebody stands behind it); keys: 0 to 3 on
          the wall beside it; knob: turn (somebody tries it); bed: empty or paper (a sheet of paper on the
          pillow): place: {kind: ruin, door: shut, under: feet, keys: 2}. Outdoors: weather: rain storm (with lightning) snow wind
@@ -346,8 +347,8 @@ STYLES = ("round", "line", "block", "chibi")
 PALE = {"character": "#ffdcb8", "friend": "#ffe8d2", "third": "#e8b48c"}
 BACKDROPS = ("full", "soft")
 IN_BOXES = {"character": {"skin": "#f2c08f", "outfit": "casual", "hair": "short"}, "friend": {"skin": "#f7cfa6", "outfit": "party", "hair": "long"}, "third": {"skin": "#c98d5e", "outfit": "hoodie", "hair": "spiky"}}  # fmt: skip
-PROPS = {"ruin": ("door", "under", "keys", "knob", "bed"), "doorstep": ("shoes",)}  # fmt: skip
-DOOR = [k for has in PROPS.values() for k in has]
+PROPS = {"ruin": ("door", "under", "keys", "knob", "bed"), "doorstep": ("shoes",), "ruin_yard": ("shoes",)}  # fmt: skip
+DOOR = list(dict.fromkeys(k for has in PROPS.values() for k in has))
 KNOB = ("still", "turn")
 BED = ("none", "empty", "paper")
 DOORS = ("ajar", "shut")
@@ -424,6 +425,9 @@ def read_door(v, kind, where):
 
     if kind == "doorstep":
         return {"shoes": some("shoes", 3, 1)}
+    if kind == "ruin_yard":
+        n = some("shoes", 3, 0)
+        return {"shoes": n} if n else {}
     if kind != "ruin":
         return {}
     under = one_of(UNDER[0] if v.get("under") in (None, False) else v["under"], f"{where}.under", UNDER)  # fmt: skip
@@ -2082,6 +2086,8 @@ def picture_of(spec, name):
            "samples": spec["samples"], "size": render_size(spec), "full": spec["size"]}  # fmt: skip
     if s.get("film"):
         out["film"] = film.VERSION
+    if pov.lens(s.get("pov")):
+        out["lens"] = film.VERSION
     out["motion"] = 2  # raise it when the body moves in another way
     for acts in (s["do"], s["friend"] or [], s["third"] or []):
         if any(moves.springs(a, b) for a, b in pairwise(acts)):
@@ -2261,6 +2267,12 @@ def draw_label(text, color, dest, rim=(255, 255, 255)):
     im.save(dest)
 
 
+def filtered(shots):
+    """Does any shot, or a half of one, go through prod_stickman_optics.py after it is drawn?"""
+    each = [h for s in shots for h in (s, *(s.get("split") or []))]
+    return any(h.get("film") or pov.lens(h.get("pov")) for h in each)
+
+
 def blender(job, name):
     """Makes the pictures; returns where the heads are in some of them (prod_stickman_check.py)."""
     cmd = [str(BLENDER), "-b", "--factory-startup", "-P", str(HERE / "prod_stickman_blend.py")]  # fmt: skip
@@ -2301,11 +2313,13 @@ def blender(job, name):
     if r.returncode or done is None:
         tail = "\n".join((r.stdout + r.stderr).splitlines()[-25:])
         fail(f"Blender could not make {name}:\n{tail}")
-    if job["shot"].get("film"):
+    after = job["shot"].get("film") or pov.lens(job["shot"].get("pov"))
+    if after:
         import prod_stickman_optics as optics
 
-        shown = job.get("only") or range(1, job["shown"] + 1)
-        optics.finish(job["out"], job["shot"]["film"], job["shown"] / job["fps"], job["fps"], shown)  # fmt: skip
+        long = job.get("shown", job["frames"])
+        shown = job.get("only") or range(1, long + 1)
+        optics.finish(job["out"], after, long / job["fps"], job["fps"], shown)
     return json.loads(done[7:]).get("seen", [])
 
 
@@ -3103,9 +3117,9 @@ def tell(data, series, text, src, out, project, looking, draft, colors=False, in
     if empty and not (to_draw or looking or draft or watch):
         first = spec["shots"][empty[0]]["drawn"]["files"]
         fail(f"shots.{empty[0]}.drawn: no {first}_001.png, {first}_002.png ... in the project: DRAW={empty[0]} makes the sheets to draw on (prod howto drawn)")  # fmt: skip
-    if os.environ.get("HDR", "0") == "1" and any(s["film"] or any(h["film"] for h in s.get("split") or []) for s in spec["shots"].values()):  # fmt: skip
+    if os.environ.get("HDR", "0") == "1" and filtered(spec["shots"].values()):
         fail(
-            "HDR=1: not with film: in the story yet: MASTER=1 makes the best file of it"
+            "HDR=1: not with film: or pov: {through: ...} in the story yet: MASTER=1 makes the best file of it"
         )
     hear(spec, src, out)
     if to_draw:

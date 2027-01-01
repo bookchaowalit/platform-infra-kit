@@ -1335,7 +1335,9 @@ class RideTest(unittest.TestCase):
         self.assertEqual(place("ruin, bed: paper")["bed"], "paper")
         self.assertNotIn("bed", usual)
         self.assertEqual([place(f"doorstep{x}")["shoes"] for x in ("", ", shoes: 2")], [1, 2])  # fmt: skip
-        for wrong in ("ruin, door: open", "ruin, under: hands", "ruin, door: ajar, under: feet", "ruin, keys: 4", "ruin, keys: 1.5", "room, door: shut", "street, keys: 1",
+        self.assertEqual(place("ruin_yard, shoes: 2")["shoes"], 2)
+        self.assertNotIn("shoes", place("ruin_yard"))
+        for wrong in ("ruin_yard, shoes: 4", "forest, shoes: 1", "ruin, door: open", "ruin, under: hands", "ruin, door: ajar, under: feet", "ruin, keys: 4", "ruin, keys: 1.5", "room, door: shut", "street, keys: 1",
                       "ruin, shoes: 1", "doorstep, keys: 1", "doorstep, shoes: 4", "ruin, knob: off", "ruin, door: ajar, knob: turn", "ruin, bed: big"):  # fmt: skip
             with self.subTest(wrong), self.assertRaises(SystemExit):
                 place(wrong)
