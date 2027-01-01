@@ -129,14 +129,18 @@ def contents(glb):
     data = glb.read_bytes()
     doc = json.loads(data[20 : 20 + int.from_bytes(data[12:16], "little")])
     nodes, scenes, parts, seen = doc.get("nodes", []), doc.get("scenes"), {}, set()
-    first = scenes[doc.get("scene", 0)].get("nodes", []) if scenes else []
+    shown = doc.get("scene", 0)
+    if scenes and not 0 <= shown < len(scenes):
+        fail(f"{glb.name} is damaged: it has no scene {shown}")
+    first = scenes[shown].get("nodes", []) if scenes else []
     todo = [(n, frozenset()) for n in first]
     while todo:
         n, above = todo.pop()
-        if n in seen:
-            fail(f"{glb.name} is damaged: one of its parts sits in two places")
+        if n in seen or not 0 <= n < len(nodes):
+            fail(f"{glb.name} is damaged: a part is missing or sits in two places")
         seen.add(n)
-        name = nodes[n].get("name", "")
+        # the name the page sees: three.js lets a part's own notes (extras) replace it
+        name = {"name": nodes[n].get("name", ""), **(nodes[n].get("extras") or {})}["name"]  # fmt: skip
         parts.setdefault(name, []).append(above)
         todo += [(c, above | {name}) for c in nodes[n].get("children", [])]
     return [m.get("name", "") for m in doc.get("materials", [])], parts

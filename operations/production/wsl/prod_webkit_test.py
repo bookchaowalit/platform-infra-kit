@@ -92,7 +92,7 @@ class Kit(unittest.TestCase):
 
         for names in (["Market A", "Market B", "Market C"], ["พยาบาล", "มีความสุข"], ["Decor", "Octopus"], ["Daycare", "Weekend"]):  # fmt: skip
             self.assertFalse(dated(names), names)
-        for name in ("Jan", "mar 2026", "March", "Sept", "Dec-26", "ม.ค.", "มค 69", "มีนาคม 2569", "กันยา", "กุมภาพันธ์", "พ.ย. ๒๕๖๙", "มี.ค.69", "มกราฯ", "2026-01", "Q1", "Week 2", "Day 1", "สัปดาห์ที่ 1"):  # fmt: skip
+        for name in ("Jan", "mar 2026", "March", "Sept", "Dec-26", "ม.ค.", "มค 69", "มีนาคม 2569", "กันยา", "กุมภาพันธ์", "พ.ย. ๒๕๖๙", "มี.ค.69", "มกราฯ", "มกราคมพ.ศ.2569", "ม.ค.ปี 69", "2026-01", "Q1", "Week 2", "Day 1", "สัปดาห์ที่ 1"):  # fmt: skip
             self.assertTrue(TIMEY.match(name), name)
 
     def test_a_part_inside_another_is_refused(self):
@@ -113,11 +113,12 @@ class Kit(unittest.TestCase):
                 c.check(page, f)
 
             tried(side, [0, 1])
+            tried([{"name": "a", "extras": {"name": "mount"}, "children": [1]}, {"name": "b"}, {"name": "x", "extras": {"name": "a"}}], [0, 2])  # fmt: skip
             tried(
                 [{"name": "a", "children": [1]}, {"name": "b"}, {"name": "b"}], [0, 2]
             )
             tried([{"name": "a"}, {"name": "b"}, {"name": "a", "children": [3]}, {"name": "b"}], [2], [0, 1], show=1)  # fmt: skip
-            for nodes, scene, why in ((nested, [0], "b is a part of a"), (ring, [0], "damaged"), (other, [2], "b is a part of a"), (side, [0], "no object b")):  # fmt: skip
+            for nodes, scene, why in ((nested, [0], "b is a part of a"), (ring, [0], "damaged"), (side, [0, 7], "damaged"), (other, [2], "b is a part of a"), (side, [0], "no object b")):  # fmt: skip
                 with self.assertRaisesRegex(SystemExit, why):
                     tried(nodes, scene)
 
