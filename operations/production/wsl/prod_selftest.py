@@ -37,6 +37,7 @@ CHECKS = [
     ("wireframe", "wf", {}, ["prototype.html", "flow.txt"]),
     ("story", "story", {}, ["story.html", "story.twee", "story_map.txt"]),
     ("arview", "m3d", {"POSTER": "0"}, ["ar.zip", "arview.txt"]),
+    ("web3d", "m3d", {"VIDEO": "0"}, ["web3d.zip", "web3d/cube/poster.jpg"]),
     ("ebook", "book", {}, ["book.epub", "book_A5.pdf", "book_cover.jpg"]),
     ("worksheet", "ws", {}, ["worksheet.pdf", "worksheet_key.pdf", "worksheet.png"]),
     ("chart", "chart", {}, ["sales.png", "sales.svg", "dashboard.html"]),

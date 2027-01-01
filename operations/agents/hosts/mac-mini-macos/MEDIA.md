@@ -279,6 +279,8 @@ and a `dashboard.html` with number tiles from `kpi.txt`.
 design tokens and a style guide from the brand kit, grey wireframes with a clickable prototype from
 `wireframe.txt`, a prototype from screen pictures and `flow.txt`, HTML5 banner ads in the standard sizes
 (clickTag, under 150 KB), an interactive story from `story.txt`, and AR pages for 3D models.
+`prod ai web3d <project>` makes an interactive 3D web page per model (Three.js, GSAP; free, CPU): drag to turn, the camera
+moves as the reader scrolls the sections of `web3d.txt` (`# heading`, text, `view: front` or `40,15,1.6`), and a clip of it.
 `prod ai charsheet|comicpage|floorplan <project>` are illustration, comics and architecture (free, CPU): a
 character reference sheet, printed comic or manga pages with Thai bubbles from the webtoon script with `page:`
 lines, and a coloured floor plan with names, areas, legend, north arrow and scale bar from `rooms.txt`.
