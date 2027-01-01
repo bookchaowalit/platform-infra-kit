@@ -82,6 +82,10 @@ class Model(unittest.TestCase):
                 head = b"glTF" + (2).to_bytes(4, "little") + bytes(4)
                 f.write_bytes(head + len(body).to_bytes(4, "little") + b"JSON" + body)
                 self.assertEqual(w3.outside_files(f), outside)
+            body = b'{"extensionsRequired": ["EXT_meshopt_compression"]}'
+            f.write_bytes(head + len(body).to_bytes(4, "little") + b"JSON" + body)
+            with self.assertRaises(SystemExit):
+                w3.outside_files(f)
             f.write_bytes(b"x")
             with self.assertRaises(SystemExit):
                 w3.outside_files(f)

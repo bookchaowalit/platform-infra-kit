@@ -154,7 +154,7 @@ async function start() {
   function draw() {
     const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     const narrow = Math.atan(tan * Math.min(up, camera.aspect * across));
-    const far = 1.12 / Math.sin(narrow) / shot.zoom;
+    const far = Math.max(1.12 / Math.sin(narrow) / shot.zoom, 1.05); // never inside the model
     const yaw = THREE.MathUtils.degToRad(shot.yaw), pitch = THREE.MathUtils.degToRad(shot.pitch);
     camera.position.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(far);
     camera.lookAt(0, 0, 0);
@@ -411,6 +411,13 @@ def outside_files(glb):
     if data[:4] != b"glTF" or len(data) < 20:
         fail(f"{glb.name} is not a .glb model")
     doc = json.loads(data[20 : 20 + int.from_bytes(data[12:16], "little")])
+    other = {"EXT_meshopt_compression", "KHR_texture_basisu"} & set(
+        doc.get("extensionsRequired", [])
+    )
+    if other:
+        fail(
+            f"{glb.name} is packed with {', '.join(sorted(other))}, which the page cannot open: save it unpacked or run prod ai optimize3d on the original"
+        )
     return any(
         not x["uri"].startswith("data:")
         for x in doc.get("buffers", []) + doc.get("images", [])
@@ -443,10 +450,11 @@ def web3d(src, out):
     if aspect not in SIZES:
         fail(f"ASPECT must be one of {', '.join(SIZES)}: {aspect}")
     w, h = SIZES[aspect]
-    rows = []
+    rows, made = [], []
     for f, name in p3.named(files):
         d = out / "web3d" / name
         d.mkdir(parents=True, exist_ok=True)
+        made.append(d)
         if f.suffix.lower() == ".glb" and not outside_files(f):
             shutil.copy(f, d / "model.glb")
         else:
@@ -467,11 +475,19 @@ def web3d(src, out):
             shots = pathlib.Path(tmp) / "f"
             shots.mkdir()
             began = time.monotonic()
-            problem = capture(d, shots, frames, w, h)
-            if problem:
-                fail(f"{f.name}: the page did not draw: {problem}")
-            with Image.open(shots / "0000.png") as im:
-                im.convert("RGB").save(d / "poster.jpg", quality=88)
+            if not film and not chrome():
+                page_file = d / "index.html"
+                text = page_file.read_text(encoding="utf-8")
+                page_file.write_text(
+                    re.sub(r'<img id="poster"[^>]*>', "", text), encoding="utf-8"
+                )
+                print("no Chromium here: no poster, and the page was not tried")
+            else:
+                problem = capture(d, shots, frames, w, h)
+                if problem:
+                    fail(f"{f.name}: the page did not draw: {problem}")
+                with Image.open(shots / "0000.png") as im:
+                    im.convert("RGB").save(d / "poster.jpg", quality=88)
             if film:
                 p3.video(shots, out / f"{name}_web3d.mp4", FPS)
         mb = sum(x.stat().st_size for x in d.rglob("*") if x.is_file()) / 1e6
@@ -484,9 +500,10 @@ def web3d(src, out):
             flush=True,
         )
     with zipfile.ZipFile(out / "web3d.zip", "w", zipfile.ZIP_DEFLATED) as z:
-        for p in sorted((out / "web3d").rglob("*")):
-            if p.is_file():
-                z.write(p, p.relative_to(out))
+        for d in made:
+            for p in sorted(d.rglob("*")):
+                if p.is_file():
+                    z.write(p, p.relative_to(out))
     (out / "web3d.txt").write_text(
         "\n".join(rows)
         + "\nhost\tput web3d/<name>/ on a web host; browsers do not open it from a file\n",
