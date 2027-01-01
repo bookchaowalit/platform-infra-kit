@@ -105,9 +105,12 @@ def read_options(path):
 
 
 TIMEY = re.compile(r"^(\d{4}|\d{1,2}[/-]\d{1,2}([/-]\d{2,4})?|q[1-4].*|.*\bq[1-4]\b.*|"
-                   r"jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|"
-                   r"ม\.?ค|ก\.?พ|มี\.?ค|เม\.?ย|พ\.?ค|มิ\.?ย|ก\.?ค|ส\.?ค|ก\.?ย|ต\.?ค|พ\.?ย|ธ\.?ค|"
-                   r"มกรา|กุมภา|มีนา|เมษา|พฤษภา|มิถุนา|กรกฎา|สิงหา|กันยา|ตุลา|พฤศจิกา|ธันวา|สัปดาห์|week|วันที่|day)", re.IGNORECASE)  # fmt: skip
+                   # a whole word: Market is not March, and พยาบาล is not พ.ย.
+                   r"(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sept?(ember)?|"
+                   r"oct(ober)?|nov(ember)?|dec(ember)?|weeks?|days?)(?![a-z])|"
+                   r"(ม\.?ค|ก\.?พ|มี\.?ค|เม\.?ย|พ\.?ค|มิ\.?ย|ก\.?ค|ส\.?ค|ก\.?ย|ต\.?ค|พ\.?ย|ธ\.?ค|"
+                   r"(มกรา|มีนา|พฤษภา|กรกฎา|สิงหา|ตุลา|ธันวา)(คม)?|(เมษา|มิถุนา|กันยา|พฤศจิกา)(ยน)?|กุมภา(พันธ์)?)(?![\u0e01-\u0e4e])|"
+                   r"สัปดาห์|วันที่)", re.IGNORECASE)  # fmt: skip
 
 
 def pick_type(labels, series):

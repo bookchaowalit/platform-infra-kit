@@ -86,6 +86,29 @@ class Kit(unittest.TestCase):
                 m.main(["--yes"])  # nothing differs any more
             self.assertEqual(m.subprocess.run.call_args_list.count(again), 1)
 
+    def test_months_are_whole_words(self):
+        from prod_chart import TIMEY
+        from prod_dataclip import dated
+
+        for names in (["Market A", "Market B", "Market C"], ["พยาบาล", "มีความสุข"], ["Decor", "Octopus"], ["Daycare", "Weekend"]):  # fmt: skip
+            self.assertFalse(dated(names), names)
+        for name in ("Jan", "mar 2026", "March", "Sept", "Dec-26", "ม.ค.", "มค 69", "มีนาคม 2569", "กันยา", "กุมภาพันธ์", "พ.ย. ๒๕๖๙", "มี.ค.69", "2026-01", "Q1", "Week 2", "Day 1", "สัปดาห์ที่ 1"):  # fmt: skip
+            self.assertTrue(TIMEY.match(name), name)
+
+    def test_a_part_inside_another_is_refused(self):
+        import prod_config3d as c
+
+        def glb(nodes):
+            text = json.dumps({"nodes": nodes}).encode()
+            return b"glTF" + bytes(8) + len(text).to_bytes(4, "little") + b"JSON" + text
+
+        with tempfile.TemporaryDirectory() as tmp:
+            f = pathlib.Path(tmp) / "m.glb"
+            f.write_bytes(glb([{"name": "a", "children": [1]}, {"name": "x", "children": [2]}, {"name": "b"}]))  # fmt: skip
+            self.assertEqual(c.inside(f, {"a", "b"}), ("b", "a"))
+            f.write_bytes(glb([{"name": "a"}, {"name": "b"}]))
+            self.assertIsNone(c.inside(f, {"a", "b"}))
+
     def test_words_cannot_leave_their_place(self):
         self.assertNotIn("</script>", wk.for_script({"a": "</script><script>x"}))
         self.assertEqual(wk.fill("@A@ @B@", A="@B@", B="b"), "@B@ b")

@@ -133,6 +133,23 @@ def contents(glb):
     )
 
 
+def inside(glb, names):
+    """(part, the part it sits in) when one of names is below another one in the model."""
+    data = glb.read_bytes()
+    doc = json.loads(data[20 : 20 + int.from_bytes(data[12:16], "little")])
+    nodes = doc.get("nodes", [])
+    for top in nodes:
+        if top.get("name") not in names:
+            continue
+        below = list(top.get("children", []))
+        while below:
+            n = nodes[below.pop()]
+            if n.get("name") in names and n["name"] != top["name"]:
+                return n["name"], top["name"]
+            below += n.get("children", [])
+    return None
+
+
 def check(page, glb):
     """Stops when config3d.txt names something the model does not have."""
     materials, objects = contents(glb)
@@ -146,6 +163,12 @@ def check(page, glb):
                 fail(
                     f"{glb.name} has no object {o['part']}; it has: {', '.join(sorted(filter(None, objects))[:30])}"
                 )
+        pair = inside(glb, {o["part"] for o in g["options"] if o["part"]})
+        if pair:
+            fail(
+                f"{glb.name}: {pair[0]} is a part of {pair[1]}, so the one cannot be shown without the other; "
+                "offer parts that stand side by side in the model"
+            )
 
 
 def build(page, link=""):

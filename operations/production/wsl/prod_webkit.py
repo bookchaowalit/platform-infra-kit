@@ -87,11 +87,16 @@ def bundle(source, dest):
         capture_output=True, text=True, timeout=300, check=False)  # fmt: skip
     if r.returncode:
         fail(f"{source} could not be bundled:\n{r.stderr[-1500:]}")
-    used = json.loads(meta.read_text(encoding="utf-8"))["inputs"]
+    made = json.loads(meta.read_text(encoding="utf-8"))["outputs"].values()
+    used = [f for o in made for f, part in o.get("inputs", {}).items() if part["bytesInOutput"]]  # fmt: skip
     meta.unlink()
     legal = pathlib.Path(f"{dest}.LEGAL.txt")
     marks = legal.read_text(encoding="utf-8") if legal.is_file() else ""
     legal.write_text(f"{licences(home, used)}\n{marks}", encoding="utf-8")
+
+
+# packages that come from npm without the text of their licence: a copy from their repository
+TERMS = {"@react-three/fiber": "fiber-LICENSE.txt"}
 
 
 def licences(home, inputs):
@@ -103,6 +108,9 @@ def licences(home, inputs):
         about = json.loads((d / "package.json").read_text(encoding="utf-8"))
         files = sorted(f for f in d.iterdir() if re.match(r"(licen[cs]e|copying|notice)", f.name, re.IGNORECASE) and f.is_file())  # fmt: skip
         words = "\n\n".join(f.read_text(encoding="utf-8", errors="replace").strip() for f in files)  # fmt: skip
+        own = HERE / TERMS.get(about["name"], "")
+        if not words and own.is_file():
+            words = own.read_text(encoding="utf-8").strip()
         if not words:
             by = about.get("author") or ""
             words = f"Licence: {about.get('license', 'see its home page')}. {by.get('name', '') if isinstance(by, dict) else by}".strip()  # fmt: skip

@@ -82,14 +82,16 @@ function start() {
 
   // on a wide screen the pictures pass sideways; on a phone the reader swipes them
   const fits = (box) => innerWidth > 800 && box.querySelector('.text').offsetHeight + box.querySelector('.row').offsetHeight + 80 <= innerHeight;
-  const which = () => all('.gallery').map(fits).join();
+  const over = (box) => Math.max(0, box.querySelector('.row').scrollWidth - innerWidth);
+  const slides = (box) => fits(box) && over(box) >= 40;
+  const which = () => all('.gallery').map(slides).join();
   let now = which(), wait = 0;
   const wide = gsap.matchMedia();
   const pin = () => {
     for (const box of all('.gallery')) {
       const row = box.querySelector('.row');
-      const far = () => Math.max(0, row.scrollWidth - innerWidth);
-      if (!fits(box) || far() < 40) continue;
+      const far = () => over(box);
+      if (!slides(box)) continue;
       box.classList.add('pinned');
       row.removeAttribute('tabindex'); // the page's own scroll moves it, also from the keyboard
       gsap.to(row, {
