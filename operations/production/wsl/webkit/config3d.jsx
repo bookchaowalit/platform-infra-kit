@@ -68,6 +68,8 @@ function Model({ url, draco, groups, choice, notes }) {
       const picked = group.options[choice[g]];
       if (group.parts) {
         group.options.forEach((o) => object.traverse((n) => { if (n.userData.name === o.part) n.visible = o === picked; }));
+        const why = record && hidden(object, group, picked);
+        if (why) fetch('/fail', { method: 'POST', body: why });
         return;
       }
       for (const m of materials) {
@@ -92,6 +94,21 @@ function Model({ url, draco, groups, choice, notes }) {
       {!record && notes.map((note, i) => <Note key={i} n={i + 1} note={note} />)}
     </>
   );
+}
+
+// Why the picked part cannot be seen; '' when another choice of its group does not hide it.
+function hidden(object, group, picked) {
+  const names = group.options.map((o) => o.part);
+  let found = false, shown = false;
+  object.traverse((n) => {
+    if (n.userData.name !== picked.part) return;
+    found = true;
+    let up = n.parent;
+    while (up && (up.visible || !names.includes(up.userData.name))) up = up.parent;
+    shown ||= !up;
+  });
+  if (!found) return `${picked.part} is not in the scene that the model shows`;
+  return shown ? '' : `${picked.part} sits inside another choice of ${group.label || 'its group'}, so it cannot be shown alone; offer parts that stand side by side in the model`;
 }
 
 // A numbered point; it goes away while it is on the far side of the model.

@@ -104,10 +104,14 @@ def read_options(path):
     return opts
 
 
+# ordinary words that begin like a month: Market is not March, พยาบาล is not พ.ย.
+NOT_TIME = (
+    r"market|margins?\b|marble|decor(s|ation|ations)?\b|octopus|novels?\b|พยาบาล|มีความ"
+)
 TIMEY = re.compile(r"^(\d{4}|\d{1,2}[/-]\d{1,2}([/-]\d{2,4})?|q[1-4].*|.*\bq[1-4]\b.*|"
-                   r"jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|"
+                   rf"(?!{NOT_TIME})(" r"jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|"
                    r"ม\.?ค|ก\.?พ|มี\.?ค|เม\.?ย|พ\.?ค|มิ\.?ย|ก\.?ค|ส\.?ค|ก\.?ย|ต\.?ค|พ\.?ย|ธ\.?ค|"
-                   r"มกรา|กุมภา|มีนา|เมษา|พฤษภา|มิถุนา|กรกฎา|สิงหา|กันยา|ตุลา|พฤศจิกา|ธันวา|สัปดาห์|week|วันที่|day)", re.IGNORECASE)  # fmt: skip
+                   r"มกรา|กุมภา|มีนา|เมษา|พฤษภา|มิถุนา|กรกฎา|สิงหา|กันยา|ตุลา|พฤศจิกา|ธันวา|สัปดาห์|week|วันที่|day))", re.IGNORECASE)  # fmt: skip
 
 
 def pick_type(labels, series):

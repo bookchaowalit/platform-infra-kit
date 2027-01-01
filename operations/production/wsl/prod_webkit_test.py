@@ -86,6 +86,15 @@ class Kit(unittest.TestCase):
                 m.main(["--yes"])  # nothing differs any more
             self.assertEqual(m.subprocess.run.call_args_list.count(again), 1)
 
+    def test_words_that_begin_like_a_month(self):
+        from prod_chart import TIMEY
+        from prod_dataclip import dated
+
+        for names in (["Market A", "Market B", "Market C"], ["พยาบาล", "มีความสุข"], ["Decor", "Octopus"], ["Marble", "Novel"]):  # fmt: skip
+            self.assertFalse(dated(names), names)
+        for name in ("Jan", "mar 2026", "March", "Sept", "Dec-26", "ม.ค.", "มค 69", "มีนาคม 2569", "กันยา", "กุมภาพันธ์", "พ.ย. ๒๕๖๙", "มี.ค.69", "มกราฯ", "มกราคมพ.ศ.2569", "ม.ค.ปี 69", "มกราคมถึงมีนาคม 2569", "มคถึงมีค", "มีคนี้", "DecOrders", "DecKPI", "martın 1-i", "สครอบที่ 1", "มคอาทิตย์ที่ 1", "มีควันที่ 1", "ตคจนถึงธค", "marzo", "Martie", "Octombrie", "Mart 2023", "Market Q1", "mayo", "junio", "julio", "janvier", "octubre", "maret", "2026-01", "Q1", "Week 2", "Weekend 1", "Weekend of Jan 3", "Day 1", "สัปดาห์ที่ 1"):  # fmt: skip
+            self.assertTrue(TIMEY.match(name), name)
+
     def test_words_cannot_leave_their_place(self):
         self.assertNotIn("</script>", wk.for_script({"a": "</script><script>x"}))
         self.assertEqual(wk.fill("@A@ @B@", A="@B@", B="b"), "@B@ b")
