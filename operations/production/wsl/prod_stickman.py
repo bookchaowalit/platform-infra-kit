@@ -221,7 +221,7 @@ over: false shows the drawings alone). CINEMA=1 (with all of MASTER=1) makes cin
 pictures and six sounds for the lab that makes a cinema's package; fps: 24 suits every cinema, some GB for a minute.
 
 SEEN=1 asks whether the pictures show what the words name (prod_stickman_seen.py, seen.txt). Each shot with words says
-see: [a peephole in the door, two keys] or see: none, and hidden: [who knocks] for what is not shown on purpose.
+see: [a peephole in the door, two keys] or see: none, and hidden: [who knocks] for what is not shown, or is strange, on purpose.
 The full clip is made only after SEEN=1 has passed for this very story and with OK=1, the owner's yes to the
 draft. UNSEEN=1 goes past both, for a test or when the owner says so.
 
@@ -3060,7 +3060,7 @@ def stickman(src, out):
         return
     if series:  # with the job, so that it can be made again when the series has changed
         (out / "series.yaml").write_text(series["text"], encoding="utf-8")
-    mark = seeing.mark(data, series)  # of the story as it was written
+    mark = seeing.mark(data, series, src)  # of the story as it was written
     into, read, speech = os.environ.get("INTO", "").strip(), True, ""
     if see and into:
         fail("SEEN=1: without INTO: the pictures are the same in every language")
@@ -3182,10 +3182,9 @@ def tell(data, series, text, src, out, project, looking, draft, colors=False, in
         step = env_num("STEP", 0.5, 0.1, 5)
         seen = animatic(spec, src, out, project, lufs, step)
         check(spec, data, series, src, out, project, seen, read)
-        print(
-            f"judge the pace with {project}_animatic.mp4 and show it to the owner; after SEEN=1 has passed and their yes run it with OK=1"  # fmt: skip
-        )
+        print(f"judge the pace with {project}_animatic.mp4 and show it to the owner; after SEEN=1 has passed and their yes run it with OK=1")  # fmt: skip
         return
+    seeing.same_length(project, spec, os.environ, fail)
     t0, hdr = time.time(), os.environ.get("HDR", "0") == "1"
     # the words first: a mistake in them must not cost a long render
     (out / "captions.ass").write_text(

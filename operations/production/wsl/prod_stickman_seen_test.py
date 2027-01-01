@@ -65,6 +65,9 @@ class Seen(unittest.TestCase):
         self.data["shots"]["s1"] |= {"voice": "b.wav", "seconds": 3}
         self.data["music"] = {"level": -20}
         self.assertEqual(seen.mark(self.data), now)
+        talk = [{"shots": {"s1": {"talk": [{"who": "me", "text": "a", "voice": v}]}}} for v in "ab"]  # fmt: skip
+        self.assertEqual(*map(seen.mark, talk))
+        self.assertEqual(seen.mark({"shots": ["s1"]}), "")
         for k, v in (("say", "other"), ("do", "point"), ("see", ["a door"])):
             other = {"shots": {**self.data["shots"], "s1": {**self.data["shots"]["s1"], k: v}}}  # fmt: skip
             self.assertNotEqual(seen.mark({**self.data, **other}), now, k)
@@ -86,6 +89,25 @@ class Seen(unittest.TestCase):
             self.gate(OK="1")
         self.gate(UNSEEN="1")
 
+    def test_other_drawings_are_looked_at_again(self):
+        self.data["shots"]["s1"]["drawn"] = {"files": "fly", "over": False}
+        now = [seen.mark(self.data, None, self.home)]
+        for text in ("one", "two"):
+            (self.home / "fly_001.png").write_text(text)
+            now.append(seen.mark(self.data, None, self.home))
+        self.assertEqual(len(set(now)), 3)
+
+    def test_a_shorter_shot_is_looked_at_again(self):
+        self.note(seconds={"s1": 4, "s2": 2})
+        for now, ok in ((3.8, True), (6, True), (3, False)):
+            spec = {"shots": {"s1": {"seconds": now}, "s2": {"seconds": 2}}}
+            if ok:
+                seen.same_length("show", spec, {}, stop)
+            else:
+                with self.assertRaisesRegex(SystemExit, "s1 are shorter"):
+                    seen.same_length("show", spec, {}, stop)
+            seen.same_length("show", spec, {"UNSEEN": "1"}, stop)
+
     def test_the_tool_stops_before_anything_is_drawn(self):
         src = self.home / "show"
         src.mkdir()
@@ -93,13 +115,15 @@ class Seen(unittest.TestCase):
         keys = ("PREVIEW", "ANIMATIC", "COLORS", "SHEET", "WATCH", "SEEN", "DRAW", "RECORD", "INTO", "OK", "UNSEEN", "FILM", "CINEMA")  # fmt: skip
         env = {k: v for k, v in os.environ.items() if k not in keys}
         with mock.patch.object(sm, "tell") as tell:
-            with mock.patch.dict(os.environ, {**env, "OK": "1"}, clear=True), self.assertRaises(SystemExit):  # fmt: skip
-                sm.stickman(src, self.home / "out")
+            for k in ("OK", "MASTER", "HDR", "QUALITY"):
+                with mock.patch.dict(os.environ, {**env, k: "1"}, clear=True), self.assertRaisesRegex(SystemExit, "SEEN=1 first"):  # fmt: skip
+                    sm.stickman(src, self.home / "out")
             tell.assert_not_called()
-            for k in ("PREVIEW", "ANIMATIC", "SEEN", "UNSEEN"):
+            looks = ("PREVIEW", "ANIMATIC", "COLORS", "WATCH", "SEEN", "UNSEEN")
+            for k in (*looks, "DRAW"):
                 with mock.patch.dict(os.environ, {**env, k: "1"}, clear=True):
                     sm.stickman(src, self.home / "out")
-            self.assertEqual(tell.call_count, 4)
+            self.assertEqual(tell.call_count, len(looks) + 1)
 
     def test_what_is_not_seen_has_to_be_mended(self):
         self.assertEqual(seen.answer(json.dumps(good()), self.want), [])
@@ -131,7 +155,8 @@ class Seen(unittest.TestCase):
         return (out / "seen.txt").read_text()
 
     def test_a_viewer_who_does_not_answer_keeps_it_shut(self):
-        def said(folder):
+        def said(folder, shots):
+            self.assertEqual(shots, 2)
             story = json.loads((folder / "story.json").read_text())
             self.assertEqual(story["s1"]["words"], "I look through the peephole")
             self.assertEqual({p.name for p in folder.glob("*.png")}, {"s1.png", "s2.png"})  # fmt: skip
@@ -147,7 +172,7 @@ class Seen(unittest.TestCase):
     def test_words_without_a_list_are_sent_back(self):
         del self.data["shots"]["s1"]["see"]
         with self.assertRaises(SystemExit) as e:
-            self.make(lambda _folder: "")
+            self.make(lambda _folder, _shots: "")
         self.assertIn("s1", str(e.exception))
 
     def test_no_key_reaches_the_viewer(self):
