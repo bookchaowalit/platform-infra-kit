@@ -1343,7 +1343,7 @@ class RideTest(unittest.TestCase):
         self.assertEqual(place("ruin, table: empty")["table"], "empty")
         self.assertEqual(place("ruin, note: 0")["note"], 0)
         self.assertEqual(set(usual), {"door", "under", "keys", "kind", "time", "color", "seed"})  # fmt: skip
-        for wrong in ("ruin, door: ajar, peephole: true", "ruin, door: ajar, note: true", "ruin, knocked: true", "ruin, peephole: 2", "ruin, table: full", "ruin, sky: red", "room, note: true", "ruin_yard, watcher: 3", "ruin_yard, shoes: 4", "forest, shoes: 1", "ruin, door: open", "ruin, under: hands", "ruin, door: ajar, under: feet", "ruin, keys: 4", "ruin, keys: 1.5", "room, door: shut", "street, keys: 1",
+        for wrong in ("ruin, door: ajar, peephole: true", "ruin, door: ajar, note: true", "ruin, knocked: true", "ruin, peephole: 2", "ruin, table: full", "ruin, sky: red", "room, note: true", "ruin_yard, watcher: 3", "ruin_yard, watcher: 0", "ruin_yard, shoes: 4", "forest, shoes: 1", "ruin, door: open", "ruin, under: hands", "ruin, door: ajar, under: feet", "ruin, keys: 4", "ruin, keys: 1.5", "room, door: shut", "street, keys: 1",
                       "ruin, shoes: 1", "doorstep, keys: 1", "doorstep, shoes: 4", "ruin, knob: off", "ruin, door: ajar, knob: turn", "ruin, bed: big"):  # fmt: skip
             with self.subTest(wrong), self.assertRaises(SystemExit):
                 place(wrong)

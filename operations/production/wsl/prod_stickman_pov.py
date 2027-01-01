@@ -171,13 +171,13 @@ def read(v, shot, where, seconds, fail):
     if look[0]["at"] > 0:
         look.insert(0, {"at": 0, "to": "ahead"})
     out = {"hands": hands, "look": look, "come": ps.number(v.get("come", 0), f"{where}.pov.come", 0, seconds), "version": 2}  # fmt: skip
-    start, near = 0, v.get("near", 0)
+    start, near = None, v.get("near", 0)
     if isinstance(near, list):  # [from, to]: walked in the seconds of come
         if len(near) != 2 or not out["come"]:
             fail(f"{where}.pov.near: [from, to] in metres, with come: the seconds it takes")  # fmt: skip
         start, near = (ps.number(x, f"{where}.pov.near", 0, CLOSE) for x in near)
     near = ps.number(near, f"{where}.pov.near", 0, CLOSE)
-    if start:
+    if start is not None:
         out["from"] = start
     if near or start:
         if (

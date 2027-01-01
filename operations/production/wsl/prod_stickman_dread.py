@@ -181,10 +181,14 @@ def forest(place, rnd):
 
 def at_second(o, place, t, shown):
     """It is there from that second on (shown), or only until then."""
+    frame = 1 + round(t * place["fps"])
+    if frame <= 1:
+        o.hide_render = not shown
+        return
     o.hide_render = shown
     o.keyframe_insert("hide_render", frame=1)
     o.hide_render = not shown
-    o.keyframe_insert("hide_render", frame=max(2, 1 + round(t * place["fps"])))
+    o.keyframe_insert("hide_render", frame=frame)
 
 
 def rules(at, flat, place, key):

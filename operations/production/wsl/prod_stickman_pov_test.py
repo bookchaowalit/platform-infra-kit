@@ -90,6 +90,8 @@ def test_refused():
     assert abs(pov.eyes(walk, 0, 3)[2] - pov.eyes(walk, 2, 3)[2]) < 0.06
     back = story({"pov": {"near": [2, 0], "come": 1}})["shots"]["s01"]["pov"]
     assert [round(pov.nearer(back, x), 2) for x in (0, 1)] == [2, 0]
+    zero = story({"pov": {"near": [0, 2], "come": 1}})["shots"]["s01"]["pov"]
+    assert abs(pov.eyes(zero, 0, 3)[2] - pov.eyes(zero, 1, 3)[2]) < 0.06
     refused({"pov": {"near": [2, 4]}}, "come")
     refused({"pov": {"near": [2, 9], "come": 1}}, "near")
     refused({"pov": {"hands": "hold"}}, "what is in the hand")

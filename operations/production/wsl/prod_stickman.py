@@ -430,6 +430,7 @@ def read_door(v, kind, where):
 
     if kind == "doorstep":
         return {"shoes": some("shoes", 3, 1)}
+
     def moment(k):
         """true: all the time; a number: from or until that second of the shot."""
         if v.get(k) is None or v[k] is False:  # 0 is a second too
@@ -438,7 +439,7 @@ def read_door(v, kind, where):
 
     if kind == "ruin_yard":
         n = some("shoes", 3, 0)
-        if v.get("watcher", True) not in (True, False):
+        if not isinstance(v.get("watcher", True), bool):
             fail(f"{where}.watcher: false: nobody stands in the window")
         alone = {"watcher": False} if v.get("watcher") is False else {}
         # raise mat when they are drawn in another way
