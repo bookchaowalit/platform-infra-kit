@@ -55,7 +55,7 @@ FAR, NEAR = (
     1.72,
 )  # metres from the eyes to who stands there: when it begins to come closer, and there
 LENS = 21.0  # wide, as eyes see
-CLOSE = 3.0  # metres that near: takes the eyes further into the place, at most
+CLOSE = 4.5  # metres that near: takes the eyes further into the place, at most
 UNDER = 0.34  # metres under the face that the eyes rest on: the hands are seen too
 EASE = 0.32  # seconds from one thing the hands do to the next
 MOST = 40  # things the hands do, or places the eyes look at, in one shot
@@ -171,7 +171,15 @@ def read(v, shot, where, seconds, fail):
     if look[0]["at"] > 0:
         look.insert(0, {"at": 0, "to": "ahead"})
     out = {"hands": hands, "look": look, "come": ps.number(v.get("come", 0), f"{where}.pov.come", 0, seconds), "version": 2}  # fmt: skip
-    if near := ps.number(v.get("near", 0), f"{where}.pov.near", 0, CLOSE):
+    start, near = None, v.get("near", 0)
+    if isinstance(near, list):  # [from, to]: walked in the seconds of come
+        if len(near) != 2 or not out["come"]:
+            fail(f"{where}.pov.near: [from, to] in metres, with come: the seconds it takes")  # fmt: skip
+        start, near = (ps.number(x, f"{where}.pov.near", 0, CLOSE) for x in near)
+    near = ps.number(near, f"{where}.pov.near", 0, CLOSE)
+    if start is not None:
+        out["from"] = start
+    if near or start:
         if (
             any(shot.get(k) for k in ("friend", "third"))
             or v.get("counter")
@@ -229,7 +237,7 @@ def eyes(pov, t, seconds, people=1):
     way = look_at(pov["look"], pov["look"].index(now(pov["look"], t)[0]), t)
     come = pov["come"]
     k = min(1.0, t / come) if come else 1.0
-    far = mix(FAR, NEAR, k * k * (3 - 2 * k)) if come else NEAR - 0.05 * moves.ease(t / max(seconds, 3))  # fmt: skip
+    far = mix(FAR, NEAR, k * k * (3 - 2 * k)) if come and "from" not in pov else NEAR - 0.05 * moves.ease(t / max(seconds, 3))  # fmt: skip
     far += TWO if people > 1 else 0.0
     steps = (
         math.sin(math.pi * k) if come and k < 1 else 0.0
@@ -242,7 +250,7 @@ def eyes(pov, t, seconds, people=1):
 def nearer(pov, t):
     """Metres further into the place than usual; with come: they are walked."""
     k = min(1.0, t / pov["come"]) if pov["come"] else 1.0
-    return pov.get("near", 0.0) * k * k * (3 - 2 * k)
+    return mix(pov.get("from", 0.0), pov.get("near", 0.0), k * k * (3 - 2 * k))
 
 
 SHAPES = {  # how much is seen of the thumb and of four fingers, is the hand seen from its edge, is its thumb on top

@@ -1364,7 +1364,10 @@ shots:
   The door in `ruin` stands ajar; `place: {kind: ruin, door: shut}` closes it (and it no longer creaks), `under: light`
   lets light through below it, `under: feet` shows that somebody stands there, and `keys: 2` hangs keys on the wall
   beside it (0 to 3). `knob: turn`: somebody outside tries the handle, `bed: empty` or `bed: paper` (an old sheet on the
-  pillow) puts a bed under the window at `at: 1.75`. `doorstep` is outside, before that door, with `shoes: 1` pair (0 to
+  pillow) puts a bed under the window at `at: 1.75`. `peephole: true` puts a lens in the door, `note: true` a sheet of
+  rules on it (`note: 1.4`: until it is taken at that second), `table: empty`, `true` or `2.1` a small table by the bed
+  with that sheet on it (from that second on), `knocked: 0.5` shakes the door at that second (the sound is yours to
+  add: `sound: [{at: 0.5, play: knock}]`) and `sky: dark` takes the bright moon out of the window. `ruin_yard` with `watcher: false` has nobody in its window. `doorstep` is outside, before that door, with `shoes: 1` pair (0 to
   3) on the mat; `ruin_yard` takes `shoes` too, on a mat before the eyes. `film: {"on": place, through: peephole}`
   looks out through the lens in a door, and `camera: pov, pov: {through: peephole, look: down}` does it with the
   eyes of the one inside.
@@ -1448,7 +1451,8 @@ shots:
           - {at: 3, do: wai}
         look: [{to: ahead}, {at: 2, to: down}]   # ahead hands down up left right
         come: 1.2                                # seconds it takes to walk up to who stands there
-        near: 0                                  # metres further into the place (0 to 3), when nobody stands there
+        near: 0                                  # metres further into the place (0 to 4.5), when nobody stands there
+        # near: [2.2, 4.3] with come: 1.2 walks from the one to the other, up to the peephole in a door
         through: peephole                        # the lens in a door (or keyhole); then no hands
         # words on a paper take torn: true too: a strip is torn out of it, under the title
         counter: {color: "#d8402f", goods: [fruit, jar]}      # a table between the two (true: an empty one)

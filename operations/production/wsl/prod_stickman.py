@@ -149,7 +149,11 @@ place    on a shot: another place for that shot alone. Also: classroom hospital 
          shoes too: on a mat before the eyes, for pov: {through: peephole}).
          ruin has a door: ajar (as usual), or shut; under: light or feet (somebody stands behind it); keys: 0 to 3 on
          the wall beside it; knob: turn (somebody tries it); bed: empty or paper (a sheet of paper on the
-         pillow): place: {kind: ruin, door: shut, under: feet, keys: 2}. Outdoors: weather: rain storm (with lightning) snow wind
+         pillow); peephole: true (a lens in the door); note: true (a sheet of rules stuck on the door) or 1.4 (until
+         somebody takes it at that second); knocked: 0.5 (the door shakes with the sound knock at that second);
+         table: empty, true (that sheet lies on a small table by the bed) or 2.1 (from that second on); sky: dark (a
+         night without the bright moon in the window). ruin_yard: watcher: false (nobody stands in the lit window):
+         place: {kind: ruin, door: shut, under: feet, keys: 2}. Outdoors: weather: rain storm (with lightning) snow wind
 intro    a picture before the first shot: intro: "words", or {title, sub, name, logo: logo.png, color,
          seconds: 1.8, voice}; outro: the same at the end, with button: "กดติดตาม". channel: {name, logo,
          color} on the story is used by both; intro: true shows only the channel
@@ -347,10 +351,11 @@ STYLES = ("round", "line", "block", "chibi")
 PALE = {"character": "#ffdcb8", "friend": "#ffe8d2", "third": "#e8b48c"}
 BACKDROPS = ("full", "soft")
 IN_BOXES = {"character": {"skin": "#f2c08f", "outfit": "casual", "hair": "short"}, "friend": {"skin": "#f7cfa6", "outfit": "party", "hair": "long"}, "third": {"skin": "#c98d5e", "outfit": "hoodie", "hair": "spiky"}}  # fmt: skip
-PROPS = {"ruin": ("door", "under", "keys", "knob", "bed"), "doorstep": ("shoes",), "ruin_yard": ("shoes",)}  # fmt: skip
+PROPS = {"ruin": ("door", "under", "keys", "knob", "bed", "peephole", "note", "knocked", "table", "sky"), "doorstep": ("shoes",), "ruin_yard": ("shoes", "watcher")}  # fmt: skip
 DOOR = list(dict.fromkeys(k for has in PROPS.values() for k in has))
 KNOB = ("still", "turn")
 BED = ("none", "empty", "paper")
+SKY = ("moonlit", "dark")
 DOORS = ("ajar", "shut")
 UNDER = ("none", "light", "feet")
 KEYS = {
@@ -425,20 +430,43 @@ def read_door(v, kind, where):
 
     if kind == "doorstep":
         return {"shoes": some("shoes", 3, 1)}
+
+    def moment(k):
+        """true: all the time; a number: from or until that second of the shot."""
+        if v.get(k) is None or v[k] is False:  # 0 is a second too
+            return {}
+        return {k: True if v[k] is True else ps.number(v[k], f"{where}.{k}", 0, 60)}
+
     if kind == "ruin_yard":
         n = some("shoes", 3, 0)
-        return {"shoes": n} if n else {}
+        if not isinstance(v.get("watcher", True), bool):
+            fail(f"{where}.watcher: false: nobody stands in the window")
+        alone = {"watcher": False} if v.get("watcher") is False else {}
+        # raise mat when they are drawn in another way
+        return {**({"shoes": n, "mat": 2} if n else {}), **alone}
     if kind != "ruin":
         return {}
     under = one_of(UNDER[0] if v.get("under") in (None, False) else v["under"], f"{where}.under", UNDER)  # fmt: skip
     knob = one_of(v.get("knob", KNOB[0]), f"{where}.knob", KNOB)
-    shut = under != "none" or knob != KNOB[0]
+    on = {**moment("note"), **moment("knocked")}
+    if on.get("knocked") is True:
+        fail(f"{where}.knocked: the second at which somebody begins to knock")
+    if v.get("peephole") not in (None, False, True):
+        fail(f"{where}.peephole: true: a lens to look out through is in the door")
+    if v.get("peephole"):
+        on["peephole"] = True
+    needs = [*on, *(["under"] if under != "none" else []), *(["knob"] if knob != KNOB[0] else [])]  # fmt: skip
+    shut = bool(needs)
     door = one_of(v.get("door", "shut" if shut else "ajar"), f"{where}.door", DOORS)
     if shut and door != "shut":
-        k = "under" if under != "none" else "knob"
-        fail(f"{where}.{k}: only with a door that is shut: door: shut")
+        fail(f"{where}.{needs[-1]}: only with a door that is shut: door: shut")
     bed = one_of(BED[0] if v.get("bed") in (None, False) else v["bed"], f"{where}.bed", BED)  # fmt: skip
+    table = {"table": "empty"} if v.get("table") == "empty" else moment("table")
+    sky = one_of(v.get("sky", SKY[0]), f"{where}.sky", SKY)
     return {
+        **on,
+        **table,
+        **({"sky": sky} if sky != SKY[0] else {}),
         "door": door,
         "under": under,
         "keys": some("keys", 3, 0),

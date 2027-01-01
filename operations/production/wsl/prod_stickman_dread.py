@@ -6,6 +6,7 @@ What stands far away is paler and bluer: that is the mist. All trees of one row 
 import itertools
 import math
 
+import bpy
 from mathutils import Vector as V
 from prod_stickman_places import hall, hills, is_dark, sheet
 from prod_stickman_stage import ball, between, cone, cube, material, put, rod, shape
@@ -178,6 +179,41 @@ def forest(place, rnd):
     hills(120, misty((0.03, 0.05, 0.08), place, 0.75) if dark else (0.4, 0.46, 0.46), rnd, 14)  # fmt: skip
 
 
+def at_second(o, place, t, shown):
+    """It is there from that second on (shown), or only until then."""
+    frame = 1 + round(t * place["fps"])
+    if frame <= 1:
+        o.hide_render = not shown
+        return
+    o.hide_render = shown
+    o.keyframe_insert("hide_render", frame=1)
+    o.hide_render = not shown
+    o.keyframe_insert("hide_render", frame=frame)
+
+
+def rules(at, flat, place, key):
+    """The sheet of rules, on the door or flat on a table. place[key]: true, or a second of the shot."""
+    x, y, z = at
+    page, red = material("rules_page", (0.72, 0.72, 0.68), 0.9, 0.06), material("rules_head", (0.12, 0.012, 0.015), 0.9)  # fmt: skip
+    ink = material("rules_ink", (0.05, 0.05, 0.07), 0.9)
+    parts = []
+
+    def bit(dx, up, w, h, m, k):  # k: how many layers it lies above the page
+        if flat:
+            parts.append(cube((x + dx, y + up, z + 0.004 * k), (w, h, 0.004), m))
+        else:
+            parts.append(cube((x + dx, y - 0.004 * k, z + up), (w, 0.004, h), m))
+
+    bit(0, 0, 0.36, 0.5, page, 0)
+    bit(0, 0.215, 0.36, 0.07, red, 1)
+    for k in range(7):
+        bit(-0.02 * (k % 3), 0.13 - 0.05 * k, 0.28 - 0.04 * (k % 3), 0.016, ink, 1)
+    if place[key] is not True:
+        for o in parts:
+            at_second(o, place, place[key], key == "table")
+    return parts
+
+
 def boards(x, y, z, w, h, m, rnd, n=3):
     """Nailed over an opening, none of them level."""
     for k in range(n):
@@ -244,7 +280,7 @@ def ruin_yard(place, rnd):
         cube((x, y - 0.13, z), (w, 0.05, 0.06), trim)
         if sort == "boards":
             boards(x, y - 0.17, z, w, h, wood[2], rnd)
-        if sort == "lit":  # somebody stands there
+        if sort == "lit" and place.get("watcher", True):  # somebody stands there
             ball(1, black, (x + 0.2, y - 0.125, z - 0.02)).scale = (0.15, 0.012, 0.18)
             ball(1, black, (x + 0.2, y - 0.125, z - 0.52)).scale = (0.26, 0.012, 0.4)
         if sort == "broken":
@@ -315,6 +351,8 @@ def ruin(place, rnd):
     wood, pale = [material(f"wood{k}", c, 0.85) for k, c in enumerate(((0.085, 0.05, 0.035), (0.115, 0.07, 0.045), (0.06, 0.038, 0.03)))], material("dust_sheet", (0.4, 0.41, 0.43), 0.95)  # fmt: skip
     black = material("black", (0.005, 0.005, 0.008), 0.95)
     sky = material("moonlit", (0.5, 0.64, 0.95) if place["time"] != "dusk" else (1.0, 0.55, 0.32), 0.5, 1.1)  # fmt: skip
+    if place.get("sky") == "dark":
+        sky = material("dark_sky", (0.045, 0.075, 0.19), 0.5, 0.9)
     thread, brass = material("web", (0.36, 0.39, 0.43), 0.9), material("brass", (0.35, 0.24, 0.09), 0.5)  # fmt: skip
     for k in range(-40, 41):
         cube((k * 0.62, 3.488, 8.5), (0.24, 0.02, 14.8), stripe)
@@ -380,11 +418,47 @@ def ruin(place, rnd):
         o.rotation_euler.z = rnd.uniform(0, 3)
     if place.get("bed"):
         bed(1.75, 1.75, place["bed"], wood, pale, rnd)
+    if place.get("table") is not None:
+        bedside(0.3, 1.9, place, wood, brass)
+
+
+def bedside(x, y, place, wood, brass):
+    """A small table by the head of the bed, and that sheet on it."""
+    cube((x, y, 0.58), (0.62, 0.56, 0.05), wood[1], 0.012)
+    cube((x, y + 0.02, 0.45), (0.52, 0.46, 0.2), wood[0], 0.01)
+    ball(0.025, brass, (x, y - 0.23, 0.45))
+    for dx in (-0.25, 0.25):
+        for dy in (-0.2, 0.2):
+            cube((x + dx, y + dy, 0.28), (0.05, 0.05, 0.56), wood[1])
+    if place["table"] != "empty":
+        rules((x, y, 0.609), True, place, "table")
+
+
+KNOCKS = (0.01, 0.37, 0.76)  # seconds: as the sound knock in prod_stickman_sounds.py
+
+
+def shaken(parts, place):
+    """The door jumps in its frame each time that somebody knocks, and comes to rest."""
+    fps = place["fps"]
+    for o in parts:
+        for axis in (0, 1):
+            o.delta_location[axis] = 0.0
+        o.keyframe_insert("delta_location", frame=1)
+        for n, at in enumerate(KNOCKS):
+            first = 1 + round((place["knocked"] + at) * fps)
+            for k, much in enumerate((0.0, 1.0, -0.7, 0.35, 0.0)):
+                hard = 0.016 * (1, 0.9, 1.3)[n]
+                o.delta_location = (hard * much, -0.03 * abs(much), 0)
+                o.keyframe_insert("delta_location", frame=max(1, first + k - 1))
+
+
+PEEP = 1.39  # metres: the height of the lens in the door
 
 
 def closed(x, under, wood, brass, place):
     """The door shut. under: light comes through below it; feet: somebody stands in that light."""
     low = 0.09 if under in ("light", "feet") else 0.02
+    before = set(bpy.data.objects)
     cube((x, 3.35, (2.44 + low) / 2), (1.04, 0.07, 2.44 - low), wood[0], 0.01)
     for z, h in ((1.78, 0.95), (0.68, 0.8)):  # a frame of mouldings round two panels
         for dz in (-h / 2, h / 2):
@@ -394,6 +468,18 @@ def closed(x, under, wood, brass, place):
     cube((x + 0.44, 3.305, 1.2), (0.075, 0.02, 0.24), brass, 0.01)
     ball(0.03, brass, (x + 0.44, 3.27, 1.23))
     handle(x + 0.44, 1.23, brass, place)
+    if place.get("peephole"):
+        ring = ball(1, brass, (x, 3.31, PEEP))
+        ring.scale = (0.05, 0.02, 0.05)
+        glass = ball(1, material("peephole", (1.0, 0.78, 0.45), 0.2, 0.9), (x, 3.295, PEEP))  # fmt: skip
+        glass.scale = (0.026, 0.012, 0.026)
+    if place.get("note") is not None:
+        tape = material("tape", (0.5, 0.45, 0.3), 0.8)
+        rules((x, 3.3, 1.86), False, place, "note")
+        for dx in (-0.15, 0.15):  # it stays on the door when the sheet is gone
+            cube((x + dx, 3.286, 2.1), (0.09, 0.004, 0.04), tape).rotation_euler.y = 0.5 * dx / 0.15  # fmt: skip
+    if place.get("knocked") is not None:
+        shaken(set(bpy.data.objects) - before, place)
     if low < 0.05:
         return
     lit = material("under_door", (1.0, 0.8, 0.5), 0.5, 2.2)
@@ -441,8 +527,8 @@ def bed(x, y, kind, wood, pale, rnd):
     sheet("thrown_away", points, faces, [old, red], [int(j == m - 1) for j in range(m) for _ in range(n)])  # fmt: skip
 
 
-def shoe(x, y, turn, leather, sole, black):
-    """One shoe, its toe to the door."""
+def shoe(x, y, turn, leather, sole, black, lace=None):
+    """One shoe, its toe to the door. lace: seen from above, so with laces and an edge of its sole all round."""
     parts = [
         cube((0, 0, 0.018), (0.12, 0.33, 0.036), sole, 0.016),
         ball(1, leather, (0, 0.07, 0.055)),
@@ -451,6 +537,11 @@ def shoe(x, y, turn, leather, sole, black):
     ]
     for o, size in zip(parts[1:], ((0.06, 0.105, 0.058), (0.056, 0.082, 0.078), (0.036, 0.055, 0.02)), strict=True):  # fmt: skip
         o.scale = size
+    if lace:
+        parts[0].scale = (1.12, 1.06, 1.0)
+        for k in range(4):
+            tie = cube((0, 0.0 + 0.032 * k, 0.118 - 0.005 * k), (0.066 - 0.006 * k, 0.011, 0.012), lace, 0.004)  # fmt: skip
+            parts.append(tie)
     for o in parts:
         dx, dy = o.location.x, o.location.y
         o.location.x = x + dx * math.cos(turn) - dy * math.sin(turn)
@@ -487,11 +578,11 @@ def before_the_eyes(n, dark, y=0.1):
         pools = [seen_through(f"step_pool{k}", (1.0, 0.68, 0.36), c, 0.5) for k, c in enumerate(clear)]  # fmt: skip
         sheet("step_pool", points, faces, pools, [i // POOL_SIDES for i in range(len(faces))])  # fmt: skip
     leather, sole = material("leather", (0.2, 0.085, 0.045), 0.45), material("sole", (0.42, 0.38, 0.32), 0.8)  # fmt: skip
-    black = material("black", (0.006, 0.006, 0.01), 0.9)
+    black, lace = material("black", (0.006, 0.006, 0.01), 0.9), material("lace", (0.62, 0.57, 0.48), 0.8)  # fmt: skip
     for i in range(n):
         x, turn = 0.42 * (i - (n - 1) / 2), (0.0, -0.05, 0.08)[i]
         for side in (-1, 1):
-            shoe(x + side * 0.075, y + 0.015 * side * i, math.pi + turn - side * 0.05, leather, sole, black)  # fmt: skip
+            shoe(x + side * 0.085, y + 0.015 * side * i, math.pi + turn - side * 0.05, leather, sole, black, lace)  # fmt: skip
 
 
 def doorstep(place, rnd):
