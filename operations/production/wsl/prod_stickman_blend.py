@@ -935,6 +935,8 @@ def main(job):
     sc.cycles.device = "GPU" if gpu() else "CPU"
     sc.cycles.samples = job["samples"]
     sc.cycles.use_denoising = True
+    # on the processor this step took a third of the time of each picture
+    sc.cycles.denoising_use_gpu = sc.cycles.device == "GPU"
     sc.cycles.max_bounces = 5
     sc.render.use_persistent_data = True
     sc.render.resolution_x, sc.render.resolution_y = job["size"]
