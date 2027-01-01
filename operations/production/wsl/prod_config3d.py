@@ -124,7 +124,7 @@ def parse(text):
 
 
 def contents(glb):
-    """(material names, {name of a part: names of the parts it sits in}) of the scene a
+    """(material names, {name: for each part called that, the names it sits in}) of the scene a
     page shows of a .glb."""
     data = glb.read_bytes()
     doc = json.loads(data[20 : 20 + int.from_bytes(data[12:16], "little")])
@@ -137,7 +137,7 @@ def contents(glb):
             fail(f"{glb.name} is damaged: one of its parts sits in two places")
         seen.add(n)
         name = nodes[n].get("name", "")
-        parts[name] = parts.get(name, frozenset()) | above
+        parts.setdefault(name, []).append(above)
         todo += [(c, above | {name}) for c in nodes[n].get("children", [])]
     return [m.get("name", "") for m in doc.get("materials", [])], parts
 
@@ -156,10 +156,10 @@ def check(page, glb):
                 fail(
                     f"{glb.name} has no object {name}; it has: {', '.join(sorted(filter(None, parts))[:30])}"
                 )
-            around = sorted((parts[name] & names) - {name})
-            if around:
+            around = [sorted((above & names) - {name}) for above in parts[name]]
+            if all(around):  # each part of that name goes away with another choice
                 fail(
-                    f"{glb.name}: {name} is a part of {around[0]}, so the one cannot be shown without the other; "
+                    f"{glb.name}: {name} is a part of {around[0][0]}, so the one cannot be shown without the other; "
                     "offer parts that stand side by side in the model"
                 )
 
