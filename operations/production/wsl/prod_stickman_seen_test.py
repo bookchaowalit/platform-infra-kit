@@ -128,16 +128,23 @@ class Seen(unittest.TestCase):
     def test_what_is_not_seen_has_to_be_mended(self):
         self.assertEqual(seen.answer(json.dumps(good()), self.want), [])
         rows = seen.answer("So: " + json.dumps(good(see=[False], missing=["โต๊ะ"])), self.want)  # fmt: skip
-        self.assertEqual([n for n, _ in rows], ["s1", "s1"])
+        self.assertEqual([(r[0], r[2]) for r in rows], [("s1", True)] * 2)
         self.assertIn("a peephole in the door", rows[0][1])
         text = seen.report(rows, self.want)
         self.assertIn("ต้องแก้ 2 จุด", text)
         self.assertIn("who knocks", text)
 
+    def test_small_things_are_told_and_do_not_stop_it(self):
+        for stops in (True, False):
+            said = {**good(), "between": [{"what": "s1 > s2: a page", "stops": stops}]}
+            text = self.make(lambda _folder, _shots, said=said: json.dumps(said))
+            self.assertIn("ต้องแก้ 1 จุด" if stops else "ผ่าน, ควรดู 1 จุด", text)
+            self.assertIs(json.loads(seen.kept("show").read_text())["passed"], not stops)  # fmt: skip
+
     def test_half_an_answer_is_no_yes(self):
         whole = good()
         less = {"shots": {"s1": whole["shots"]["s1"]}, "between": []}
-        for bad in ("no", "{}", json.dumps(less), json.dumps({"shots": whole["shots"]}), json.dumps(good(see=[])), json.dumps(good(see=["yes"])), json.dumps(good(missing="x"))):  # fmt: skip
+        for bad in ("no", "{}", json.dumps(less), json.dumps({"shots": whole["shots"]}), json.dumps(good(see=[])), json.dumps(good(see=["yes"])), json.dumps(good(missing="x")), json.dumps({**whole, "between": ["x"]})):  # fmt: skip
             with self.assertRaises(ValueError):
                 seen.answer(bad, self.want)
 

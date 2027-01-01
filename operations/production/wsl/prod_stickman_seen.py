@@ -49,11 +49,14 @@ For each shot say:
   about, things in "hidden", or what the camera itself looks through.
 - wrong: what the pictures show against the words (another number, day for night, somebody where the words say nobody).
 Then, between: things that come, go or change from one shot to the next without a reason in the words. Not: another
-place or another side of the room, the camera being nearer, light changing a little.
+place or another side of the room, the camera being nearer, light changing a little. "stops" is true when an
+ordinary viewer, seeing it once at normal speed, would stop and wonder: a thing is there, gone and there again, a person or
+a light is suddenly there. It is false for small things: a page that was turned, fewer lines of small print, a slightly
+different shape or place.
 Be exact and fair: an empty list is a good answer. Write what you report in short, plain Thai.
 
 Answer only this JSON, with every shot:
-{"shots": {"<shot>": {"see": [true, false], "missing": ["..."], "wrong": ["..."]}}, "between": ["<shot> > <shot>: ..."]}"""
+{"shots": {"<shot>": {"see": [true, false], "missing": ["..."], "wrong": ["..."]}}, "between": [{"what": "<shot> > <shot>: ...", "stops": true}]}"""
 
 
 def _list(v, where, fail):
@@ -198,7 +201,7 @@ def ask(folder, shots=1):
 
 
 def answer(text, want):
-    """[(shot, what)] that has to be mended. ValueError when a shot or a thing was left out."""
+    """[(shot, what, must it be mended)]. ValueError when a shot or a thing was left out."""
     m = re.search(r"\{.*\}", text, re.DOTALL)
     got = json.loads(m.group()) if m else None
     if not isinstance(got, dict) or not isinstance(got.get("shots"), dict):
@@ -209,23 +212,25 @@ def answer(text, want):
         see = one.get("see") if isinstance(one, dict) else None
         if not isinstance(see, list) or len(see) != len(w["see"]) or not all(isinstance(x, bool) for x in see):  # fmt: skip
             raise ValueError(f"the answer about {n} is not complete")
-        out += [(n, f"ไม่เห็น: {x}") for x, ok in zip(w["see"], see) if not ok]
+        out += [(n, f"ไม่เห็น: {x}", True) for x, ok in zip(w["see"], see) if not ok]
         for k, title in (("missing", "พูดถึงแต่ไม่เห็น"), ("wrong", "ภาพขัดกับคำพูด")):
             rows = one.get(k)
             if not isinstance(rows, list):
                 raise ValueError(f"the answer about {n} has no {k}")  # noqa: TRY004
-            out += [(n, f"{title}: {x}") for x in rows]
-    if not isinstance(got.get("between"), list):
-        raise ValueError("the answer has no between")  # noqa: TRY004
-    return out + [("", f"ระหว่างช็อต: {x}") for x in got["between"]]
+            out += [(n, f"{title}: {x}", True) for x in rows]
+    rows = got.get("between")
+    if not isinstance(rows, list) or not all(isinstance(x, dict) and "what" in x and isinstance(x.get("stops"), bool) for x in rows):  # fmt: skip
+        raise ValueError("the answer has no between")
+    return out + [("", f"ระหว่างช็อต: {x['what']}", x["stops"]) for x in rows]
 
 
 def report(rows, want, error=""):
     count = sum(len(w["see"]) for w in want.values())
     if error:
         return f"ตรวจภาพเทียบคำพูด: ยังตัดสินไม่ได้ ({error})\nยังทำตัวเต็มไม่ได้ สั่ง SEEN=1 ใหม่\n"
-    out = [f"ตรวจภาพเทียบคำพูด: {'ผ่าน' if not rows else f'ต้องแก้ {len(rows)} จุด'} ({len(want)} ช็อต ของที่ต้องเห็น {count} อย่าง)"]  # fmt: skip
-    out += [f"[ต้องแก้] {f'{n}: ' if n else ''}{what}" for n, what in rows]
+    must = sum(r[2] for r in rows)
+    out = [f"ตรวจภาพเทียบคำพูด: {f'ต้องแก้ {must} จุด' if must else 'ผ่าน'}, ควรดู {len(rows) - must} จุด ({len(want)} ช็อต ของที่ต้องเห็น {count} อย่าง)"]  # fmt: skip
+    out += [f"[{'ต้องแก้' if bad else 'ควรดู'}] {f'{n}: ' if n else ''}{what}" for n, what, bad in sorted(rows, key=lambda r: not r[2])]  # fmt: skip
     hidden = [f"{n}: {x}" for n, w in want.items() for x in w["hidden"]]
     if hidden:
         out += ["ตั้งใจไม่ให้เห็นหรือให้แปลก: " + ", ".join(hidden)]
@@ -280,7 +285,7 @@ def make(spec, data, now, out, project):
     text = report(rows, want, error)
     (out / "seen.txt").write_text(text, encoding="utf-8")
     STATE.mkdir(parents=True, exist_ok=True)
-    note = {"mark": now, "passed": not rows and not error, "at": time.strftime("%Y-%m-%d %H:%M"), "seconds": {n: s["seconds"] for n, s in spec["shots"].items()}, "found": [list(x) for x in rows], "error": error}  # fmt: skip
+    note = {"mark": now, "passed": not error and not any(r[2] for r in rows), "at": time.strftime("%Y-%m-%d %H:%M"), "seconds": {n: s["seconds"] for n, s in spec["shots"].items()}, "found": [list(x) for x in rows], "error": error}  # fmt: skip
     new = kept(project).with_suffix(".new")
     new.write_text(json.dumps(note, ensure_ascii=False, indent=1), encoding="utf-8")
     new.replace(kept(project))
