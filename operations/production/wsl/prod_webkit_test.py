@@ -65,7 +65,7 @@ class Kit(unittest.TestCase):
             for words in ("MIT a", "ISC c", "@s/b 1.0.0", "Licence: MIT."):
                 self.assertIn(words, said)
 
-    def test_one_update_installs_folders_the_old_installer_skips(self):
+    def test_a_new_installer_finishes_the_install(self):
         loader = importlib.machinery.SourceFileLoader("prod_install2", str(HERE / "prod-install"))  # fmt: skip
         m = importlib.util.module_from_spec(importlib.util.spec_from_loader("prod_install2", loader))  # fmt: skip
         loader.exec_module(m)
@@ -75,14 +75,16 @@ class Kit(unittest.TestCase):
             m.HOME, m.CLONE, m.BIN = home, home / "clone", home / "bin"
             m.BIN.mkdir()
             m.SHARE, m.UNITS = home / "share", home / "units"
-            known = {"log": "abc", "ls-tree": f"x\t{m.BASE}/wsl/webkit/a.js\n", "show": b"new"}  # fmt: skip
+            known = {"log": "abc", "ls-tree": f"x\t{m.BASE}/wsl/prod-install\n", "show": b"new"}  # fmt: skip
             m.git = lambda *a, **k: known[a[0]]
             m.subprocess = mock.Mock()
-            out = mock.Mock(buffer=io.BytesIO())
-            with mock.patch.object(m.sys, "stdout", out), mock.patch.object(m.sys, "stderr", io.StringIO()):  # fmt: skip
-                self.assertEqual(m.main(["--print-mac"]), 0)
-            self.assertEqual(out.buffer.getvalue(), b"new")  # only mac/prod on stdout
-            self.assertEqual((home / "share/webkit/a.js").read_bytes(), b"new")
+            m.subprocess.run.return_value.returncode = 0
+            with mock.patch.object(m.sys, "stdout", io.StringIO()):
+                self.assertEqual(m.main(["--yes"]), 0)
+                again = mock.call([str(m.BIN / "prod-install"), "--yes"], check=False)
+                self.assertEqual(m.subprocess.run.call_args_list.count(again), 1)
+                m.main(["--yes"])  # nothing differs any more
+            self.assertEqual(m.subprocess.run.call_args_list.count(again), 1)
 
     def test_words_cannot_leave_their_place(self):
         self.assertNotIn("</script>", wk.for_script({"a": "</script><script>x"}))
@@ -280,7 +282,7 @@ class Dataclip(unittest.TestCase):
 
     def test_bars_too_thin_to_read_are_refused(self):
         def data(w, h, rows, many):
-            return {"width": w, "height": h, "labels": ["ก"] * rows, "series": [0] * many,
+            return {"width": w, "height": h, "labels": ["ก"] * rows, "series": [{"name": "ก"}] * many,
                     "title": "t", "sub": "", "source": "", "note": "", "logo": ""}  # fmt: skip
 
         for good in ((1080, 1080, 10, 1), (1080, 1920, 10, 4), (1920, 1080, 14, 1)):

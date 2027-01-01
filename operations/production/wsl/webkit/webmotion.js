@@ -46,7 +46,11 @@ function start() {
   for (const el of all('.words p')) {
     gsap.from(words(el), {
       opacity: 0.18, stagger: 0.1, ease: 'none',
-      scrollTrigger: { trigger: el, start: 'top 80%', end: 'clamp(bottom 45%)', scrub: 0.4 },
+      scrollTrigger: {
+        trigger: el, start: 'clamp(top 80%)', end: 'clamp(bottom 45%)', scrub: 0.4,
+        // too little page left to scroll through it: the words are simply there
+        onRefresh: (self) => { if (self.end - self.start < 80) gsap.delayedCall(0, () => { self.kill(false, true); self.animation.progress(1); }); },
+      },
     });
   }
 
@@ -96,12 +100,15 @@ function start() {
     return () => all('.gallery').forEach((box) => { box.classList.remove('pinned'); box.querySelector('.row').tabIndex = 0; });
   };
   wide.add('(min-width: 801px)', pin);
+  ScrollTrigger.sort(); // from the top down, so a pinned row moves everything under it
+  ScrollTrigger.refresh();
   addEventListener('resize', () => {
     clearTimeout(wait);
     wait = setTimeout(() => {
       if (now === (now = which())) return;
       wide.revert();
       wide.add('(min-width: 801px)', pin);
+      ScrollTrigger.sort();
       ScrollTrigger.refresh();
     }, 250);
   });

@@ -117,7 +117,13 @@ def fits(data):
 
     note = "  ".join(filter(None, [data["source"] and f"ที่มา: {data['source']}", data["note"]]))  # fmt: skip
     h -= lines(data["title"], 36, w) * 76 + lines(data["sub"], 19, w) * 52
-    h -= 56 * (many > 1)
+    rows, used = 1, 0
+    for s in data["series"]:
+        wide = min(w, len(s["name"]) * 17 + 66)
+        if used and used + wide > w:
+            rows, used = rows + 1, 0
+        used += wide
+    h -= (rows * 44 + 12) * (many > 1)
     if note or data["logo"]:
         h -= max(1, lines(note, 15, w * (0.78 if data["logo"] else 1))) * 36 + 24
     narrow = w < 1100 or max(len(n) for n in names) > 18

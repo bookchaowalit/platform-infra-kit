@@ -33,6 +33,8 @@ function scale(values, count = 4) {
   return { lo: first * step, hi: last * step, ticks: Array.from({ length: last - first + 1 }, (_, i) => Number(((first + i) * step).toPrecision(12))) };
 }
 
+const named = (data) => data.series.length > 1 && (data.kind === 'bar' || (data.kind === 'line' && data.series.some((s) => [...s.name].length > 12)));
+
 function useTypeface() {
   const [wait] = useState(() => delayRender('typeface'));
   const [ready, setReady] = useState(false);
@@ -80,7 +82,7 @@ function Lines({ data, w, h, u, at }) {
   const { labels, series, colours, unit, ink } = data;
   const { places, letters } = useNumbers(series, unit);
   const { lo, hi, ticks } = scale(series.flatMap((s) => s.values.filter((v) => v !== null)));
-  const size = (h > w ? 34 : 26) * u, left = Math.max(...ticks.map((t) => say(t, '').length)) * size * 0.62 + 16 * u, right = Math.min(w * 0.45, Math.max((series.length > 1 ? 9.5 : 6.5) * size, letters * size * 0.72 + 30 * u)), foot = 56 * u;
+  const size = (h > w ? 34 : 26) * u, left = Math.max(...ticks.map((t) => say(t, '').length)) * size * 0.62 + 16 * u, beside = series.length > 1 && !named(data), right = Math.min(w * 0.45, Math.max((beside ? 9.5 : 6.5) * size, letters * size * 0.72 + 30 * u)), foot = 56 * u;
   const x = (i) => left + ((w - left - right) * i) / Math.max(1, labels.length - 1), y = (v) => 10 * u + (h - foot - 10 * u) * (1 - (v - lo) / (hi - lo));
   const spot = at * (labels.length - 1), i = Math.floor(spot);
   const every = Math.ceil((labels.length * Math.max(...labels.map((l) => [...l].length), 4) * size * 0.66) / (w - left - right));
@@ -91,7 +93,7 @@ function Lines({ data, w, h, u, at }) {
     const a = s.values[last], b = last === i ? s.values[i + 1] ?? null : null;
     return b === null ? { k, v: a, x: x(last) } : { k, v: a + (b - a) * (spot - i), x: x(spot) }; // before a gap it waits at its last value
   }).filter(Boolean).map((e) => ({ ...e, y: y(e.v), put: y(e.v) })).sort((a, b) => a.put - b.put);
-  const gap = size * (series.length > 1 ? 2.5 : 1.3);
+  const gap = size * (beside ? 2.5 : 1.3);
   for (let n = 1; n < ends.length; n++) ends[n].put = Math.max(ends[n].put, ends[n - 1].put + gap); // names do not cover each other
   const over = ends.length ? ends.at(-1).put - (h - foot) : 0;
   if (over > 0) ends.forEach((e) => { e.put -= over; });
@@ -123,7 +125,7 @@ function Lines({ data, w, h, u, at }) {
           <circle cx={e.x} cy={e.y} r={11 * u} fill={colours[e.k]} stroke={data.bg} strokeWidth={4 * u} />
           <text x={e.x + 24 * u} y={e.put + size * 0.35} fontSize={size * 1.15} fontWeight={600} fill={ink}>
             {say(e.v, unit, places[e.k])}
-            {series.length > 1 && <tspan x={e.x + 24 * u} dy={size * 1.15} fontSize={size * 0.9} fontWeight={400}>{series[e.k].name}</tspan>}
+            {beside && <tspan x={e.x + 24 * u} dy={size * 1.15} fontSize={size * 0.9} fontWeight={400}>{series[e.k].name}</tspan>}
           </text>
         </g>
       ))}
@@ -176,7 +178,13 @@ function Clip({ data }) {
   // the lines a text takes, a little too many rather than too few (the same in fits() of prod_dataclip.py)
   const lines = (text, letter, wide = width - 2 * pad) => (text ? Math.ceil(([...text].length * letter * u) / wide) : 0);
   const head = lines(data.title, 36) * 76 * u, sub = lines(data.sub, 19) * 52 * u;
-  const legend = data.kind === 'bar' && data.series.length > 1 ? 56 * u : 0;
+  let rows = 1, used = 0; // of the legend (the same in fits() of prod_dataclip.py)
+  for (const s of data.series) {
+    const wide = Math.min(width - 2 * pad, ([...s.name].length * 17 + 66) * u);
+    if (used && used + wide > width - 2 * pad) { rows++; used = 0; }
+    used += wide;
+  }
+  const legend = named(data) ? (rows * 44 + 12) * u : 0;
   const note = [data.source && `ที่มา: ${data.source}`, data.note].filter(Boolean).join('  ');
   const foot = note || data.logo ? Math.max(1, lines(note, 15, (width - 2 * pad) * (data.logo ? 0.78 : 1))) * 36 * u + 24 * u : 0;
   const top = pad + head + sub + legend + 36 * u, room = height - top - pad - foot;
@@ -187,7 +195,7 @@ function Clip({ data }) {
       <div style={{ position: 'absolute', top: pad, left: pad, right: pad, opacity: show }}>
         <div style={{ fontSize: 56 * u, fontWeight: 600, lineHeight: `${76 * u}px` }}>{data.title}</div>
         {data.sub && <div style={{ fontSize: 30 * u, lineHeight: `${52 * u}px`, opacity: 0.8 }}>{data.sub}</div>}
-        {legend > 0 && <div style={{ display: 'flex', gap: 32 * u, fontSize: 28 * u, lineHeight: `${legend}px` }}>{data.series.map((s, k) => <span key={k} style={{ display: 'flex', alignItems: 'center', gap: 10 * u }}><i style={{ width: 24 * u, height: 24 * u, borderRadius: 5 * u, background: data.colours[k] }} />{s.name}</span>)}</div>}
+        {legend > 0 && <div style={{ display: 'flex', flexWrap: 'wrap', columnGap: 32 * u, paddingTop: 6 * u, fontSize: 28 * u, lineHeight: `${44 * u}px` }}>{data.series.map((s, k) => <span key={k} style={{ display: 'flex', alignItems: 'center', gap: 10 * u }}><i style={{ flex: 'none', width: 24 * u, height: 24 * u, borderRadius: 5 * u, background: data.colours[k] }} />{s.name}</span>)}</div>}
       </div>
       <div style={{ position: 'absolute', top, left: pad, width: width - 2 * pad, height: room }}>
         <Chart data={data} w={width - 2 * pad} h={room} u={u} at={at} />

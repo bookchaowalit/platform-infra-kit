@@ -43,6 +43,8 @@ def node_env():
 def kit():
     """The folder with node_modules of the pinned set, installed on first use."""
     lock = HERE / "package-lock.json"
+    if not lock.is_file():
+        fail("the page sources are not installed yet: run prod update once more")
     home = CACHE / hashlib.sha256(lock.read_bytes()).hexdigest()[:12]
     if (home / "node_modules").is_dir():
         return home

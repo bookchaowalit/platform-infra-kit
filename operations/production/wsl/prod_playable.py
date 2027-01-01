@@ -131,7 +131,7 @@ def playable(src, out):
         if dest.stat().st_size > MOST:
             fail(f"{dest.name} is {dest.stat().st_size / 1e6:.1f} MB, over the 2 MB that Meta takes: push fewer pictures")  # fmt: skip
         # Google Ads: index.html with its exit script, in a zip
-        exit_api = '<script src="https://tpc.googlesyndication.com/pagead/gadgets/html5/api/exitapi.js"></script>'
+        exit_api = '<meta name="ad.orientation" content="portrait,landscape"><script src="https://tpc.googlesyndication.com/pagead/gadgets/html5/api/exitapi.js"></script>'
         with zipfile.ZipFile(out / f"{name}_google.zip", "w", zipfile.ZIP_DEFLATED) as z:  # fmt: skip
             z.writestr("index.html", build(game, words, small[0], app, exit_api))
         if film:
