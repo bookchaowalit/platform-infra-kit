@@ -38,6 +38,10 @@ CHECKS = [
     ("story", "story", {}, ["story.html", "story.twee", "story_map.txt"]),
     ("arview", "m3d", {"POSTER": "0"}, ["ar.zip", "arview.txt"]),
     ("web3d", "m3d", {"VIDEO": "0"}, ["web3d.zip", "web3d/cube/poster.jpg"]),
+    ("config3d", "m3d", {}, ["config3d.zip", "pictures/cube/*.jpg"]),
+    ("webmotion", "wm", {}, ["webmotion.zip", "webmotion_phone.png"]),
+    ("playable", "wm", {"VIDEO": "0"}, ["playable_catch.html"]),
+    ("dataclip", "chart", {"DURATION": "4"}, ["sales_clip.mp4", "sales_clip.jpg"]),
     ("ebook", "book", {}, ["book.epub", "book_A5.pdf", "book_cover.jpg"]),
     ("worksheet", "ws", {}, ["worksheet.pdf", "worksheet_key.pdf", "worksheet.png"]),
     ("chart", "chart", {}, ["sales.png", "sales.svg", "dashboard.html"]),
@@ -404,6 +408,12 @@ def make_inputs(base):
     )
     (base / "ws/worksheet.txt").write_text(
         "title: ใบงาน\nq: 1+1 | 2\nmc: สีฟ้า | *blue; red\ntf: ฟ้าสีฟ้า | T\nfill: ฟ้า [สีฟ้า]\nmatch: a = ก\nmatch: b = ข\n",
+        encoding="utf-8",
+    )
+    (base / "wm").mkdir()
+    shutil.copy(base / "img/photo.jpg", base / "wm/photo.jpg")
+    (base / "wm/webmotion.txt").write_text(
+        "# ทดสอบ\nข้อความ\n![ภาพ](photo.jpg)\n# ตัวเลข\nstat: 1,200 | ชิ้น\n",
         encoding="utf-8",
     )
     (base / "chart/sales.csv").write_text(

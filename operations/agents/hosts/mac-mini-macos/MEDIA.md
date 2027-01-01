@@ -281,6 +281,10 @@ design tokens and a style guide from the brand kit, grey wireframes with a click
 (clickTag, under 150 KB), an interactive story from `story.txt`, and AR pages for 3D models.
 `prod ai web3d <project>` makes an interactive 3D web page per model (Three.js, GSAP; free, CPU): drag to turn, the camera
 moves as the reader scrolls the sections of `web3d.txt` (`# heading`, text, `view: front` or `40,15,1.6`), and a clip of it.
+`prod ai config3d|webmotion|playable|dataclip <project>` (free, CPU) are a 3D page where the visitor picks colours
+and parts (`config3d.txt`; React Three Fiber, Drei), a landing page that moves with the scroll (`webmotion.txt`; GSAP),
+a product game in one HTML file for playable ads (`KIND=catch|match`; PixiJS), and each `.csv` as a moving chart clip
+(bar, line, race; Remotion, free for companies of up to 3 people).
 `prod ai charsheet|comicpage|floorplan <project>` are illustration, comics and architecture (free, CPU): a
 character reference sheet, printed comic or manga pages with Thai bubbles from the webtoon script with `page:`
 lines, and a coloured floor plan with names, areas, legend, north arrow and scale bar from `rooms.txt`.

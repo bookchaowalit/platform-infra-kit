@@ -195,6 +195,14 @@
   prod-ai arview  <input> <out>   an AR web page per 3D model (prod_web.py; TITLE, TEXT, LINK, POSTER)
   prod-ai web3d   <input> <out>   an interactive 3D page per model and its clip (prod_web3d.py; web3d.txt,
                                   TITLE, TEXT, LINK, BG, VIDEO, DURATION, ASPECT)
+  prod-ai config3d <input> <out>  a 3D page where the visitor picks colours and parts (prod_config3d.py;
+                                  config3d.txt, TITLE, TEXT, LINK, BG)
+  prod-ai webmotion <input> <out> a landing page that moves with the scroll (prod_webmotion.py;
+                                  webmotion.txt, LINK, BG)
+  prod-ai playable <input> <out>  a game of product pictures in one HTML file (prod_playable.py; KIND,
+                                  TITLE, CTA, URL, TIME, GOAL, ACCENT, BG, ASPECT, VIDEO)
+  prod-ai dataclip <input> <out>  each .csv as a moving chart (prod_dataclip.py; ASPECT, DURATION,
+                                  THEME, ACCENT)
   prod-ai charsheet <input> <out> a character reference sheet (prod_art.py; character.txt: name, height, notes)
   prod-ai comicpage <input> <out> printed comic pages with Thai bubbles (prod_art.py; SIZE, GUTTER,
                                   FONT, LETTERS, RTL)
@@ -1809,6 +1817,10 @@ TOOLS = {
     "story": lambda src, out: __import__("prod_web").story(src, out),
     "arview": lambda src, out: __import__("prod_web").arview(src, out),
     "web3d": lambda src, out: __import__("prod_web3d").web3d(src, out),
+    "config3d": lambda src, out: __import__("prod_config3d").config3d(src, out),
+    "webmotion": lambda src, out: __import__("prod_webmotion").webmotion(src, out),
+    "playable": lambda src, out: __import__("prod_playable").playable(src, out),
+    "dataclip": lambda src, out: __import__("prod_dataclip").dataclip(src, out),
     "character": lambda src, out: __import__("prod_character").character(src, out),
     "charsheet": lambda src, out: __import__("prod_art").charsheet(src, out),
     "comicpage": lambda src, out: __import__("prod_art").comicpage(src, out),

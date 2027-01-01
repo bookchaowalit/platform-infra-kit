@@ -1,0 +1,204 @@
+"""Tests for prod_webkit, config3d, webmotion, playable and dataclip (no browser, no download)."""
+
+import importlib.machinery
+import importlib.util
+import json
+import pathlib
+import re
+import tempfile
+import unittest
+
+import prod_config3d as c3
+import prod_dataclip as dc
+import prod_playable as pl
+import prod_webkit as wk
+import prod_webmotion as wm
+
+HERE = pathlib.Path(__file__).resolve().parent
+
+
+def glb(path, doc):
+    body = json.dumps(doc).encode()
+    path.write_bytes(
+        b"glTF" + (2).to_bytes(4, "little") + bytes(4) + len(body).to_bytes(4, "little") + b"JSON" + body
+    )  # fmt: skip
+
+
+class Kit(unittest.TestCase):
+    def test_every_version_is_fixed(self):
+        wants = json.loads((wk.HERE / "package.json").read_text())["dependencies"]
+        for name, version in wants.items():
+            self.assertRegex(version, r"^\d+\.\d+\.\d+$")
+            self.assertEqual(wk.version(name), version)
+        lock = json.loads((wk.HERE / "package-lock.json").read_text())["packages"]
+        for name, p in lock.items():
+            if name:
+                self.assertTrue(p["integrity"].startswith("sha512-"), name)
+                self.assertTrue(
+                    p["resolved"].startswith("https://registry.npmjs.org/"), name
+                )
+
+    def test_prod_install_takes_the_sources_along(self):
+        loader = importlib.machinery.SourceFileLoader(
+            "prod_install", str(HERE / "prod-install")
+        )
+        spec = importlib.util.spec_from_loader("prod_install", loader)
+        m = importlib.util.module_from_spec(spec)
+        loader.exec_module(m)
+        for f in wk.HERE.iterdir():
+            if f.is_file():
+                dest, mode = m.target(f"wsl/webkit/{f.name}")
+                self.assertEqual((dest, mode), (m.SHARE / "webkit" / f.name, 0o644))
+
+    def test_words_cannot_leave_their_place(self):
+        self.assertNotIn("</script>", wk.for_script({"a": "</script><script>x"}))
+        self.assertEqual(wk.fill("@A@ @B@", A="@B@", B="b"), "@B@ b")
+        with self.assertRaises(SystemExit):
+            wk.button("javascript:alert(1)|x")
+
+
+CONFIG = """title: โหล
+bg: #f2efe9
+view: 30,10
+บรรทัดแรก
+# ตัว | paint
+ของเดิม
+แดง #B3261E
+# หูจับ
+กลม @round
+เหลี่ยม @square
+note: 0,0.5,0.3 | ฝา
+"""
+
+
+class Config3d(unittest.TestCase):
+    def test_groups_of_colours_and_of_parts(self):
+        p = c3.parse(CONFIG)
+        self.assertEqual((p["view"], p["text"]), ([30.0, 10.0], ["บรรทัดแรก"]))
+        body, handle = p["groups"]
+        self.assertEqual(
+            (body["label"], body["material"], body["parts"]), ("ตัว", "paint", False)
+        )
+        self.assertEqual([o["color"] for o in body["options"]], ["", "#b3261e"])
+        self.assertTrue(handle["parts"])
+        self.assertEqual([o["part"] for o in handle["options"]], ["round", "square"])
+        self.assertEqual(p["notes"], [{"at": [0.0, 0.5, 0.3], "text": "ฝา"}])
+
+    def test_mistakes_stop_it(self):
+        for bad in ("# a\none", "# a\nx #112233\ny @part", "view: up", "note: 1,2 | x"):
+            with self.subTest(bad), self.assertRaises(SystemExit):
+                c3.parse(bad)
+
+    def test_names_that_the_model_lacks_are_told(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = pathlib.Path(tmp) / "a.glb"
+            nodes = [{"name": "round"}, {"name": "square"}]
+            glb(f, {"materials": [{"name": "paint"}], "nodes": nodes})
+            c3.check(c3.parse(CONFIG), f)
+            for doc, missing in (
+                ({"materials": [{"name": "x"}], "nodes": nodes}, "paint"),
+                ({"materials": [{"name": "paint"}], "nodes": nodes[:1]}, "square"),
+            ):
+                glb(f, doc)
+                with self.assertRaisesRegex(SystemExit, missing):
+                    c3.check(c3.parse(CONFIG), f)
+
+    def test_the_page(self):
+        p = c3.parse(CONFIG.replace("โหล", "</script>"))
+        page = c3.build(p, "https://shop.example/a|ซื้อ")
+        self.assertNotRegex(page, r"@[A-Z]+@")
+        self.assertEqual(page.count("</script>"), 2)
+        self.assertNotIn("https://cdn", page)
+
+
+MOTION = """# เปิด
+ข้อความ <b>
+![รูป](a.jpg)
+# ตัวเลข
+stat: 1,250 | ร้าน
+# คำล้วน
+หนึ่ง
+# แถวรูป
+![](a.jpg)
+![](b.jpg)
+![](c.jpg)
+"""
+
+
+class Webmotion(unittest.TestCase):
+    def test_what_a_section_becomes(self):
+        p = wm.parse(MOTION)
+        kinds = [wm.kind(n, s) for n, s in enumerate(p["sections"])]
+        self.assertEqual(kinds, ["hero", "stats", "words", "gallery"])
+
+    def test_the_page_says_everything_without_scripts(self):
+        p = wm.parse(MOTION)
+        for s in p["sections"]:
+            for pic in s["pictures"]:
+                pic["src"], pic["size"] = "img/01.webp", (800, 600)
+        page = wm.build(p, "https://shop.example|สั่ง")
+        self.assertIn("<h1>เปิด</h1><p>ข้อความ &lt;b&gt;</p>", page)
+        self.assertIn("<dt>ร้าน</dt><dd><b>1,250</b></dd>", page)
+        self.assertEqual(page.count('class="buy"'), 2)  # the first and the last
+        self.assertEqual(page.count('width="800" height="600"'), 4)
+        self.assertNotRegex(page, r"@[A-Z]+@")
+
+    def test_mistakes_stop_it(self):
+        for bad in ("words first", "title: x", "# a\nstat: 5"):
+            with self.subTest(bad), self.assertRaises(SystemExit):
+                wm.parse(bad)
+
+    def test_a_picture_outside_the_project_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = pathlib.Path(tmp) / "in"
+            d.mkdir()
+            (d / "webmotion.txt").write_text("# a\n![x](../secret.jpg)")
+            (pathlib.Path(tmp) / "secret.jpg").write_bytes(b"x")
+            with self.assertRaisesRegex(SystemExit, "no picture"):
+                wm.webmotion(d, pathlib.Path(tmp) / "out")
+
+
+class Playable(unittest.TestCase):
+    def test_one_file_that_loads_nothing(self):
+        game = {"kind": "catch", "pictures": ["data:image/webp;base64,AA"], "time": 20, "goal": 10,
+                "link": "https://shop.example", "accent": "#a8432f", "bg": "#ffffff"}  # fmt: skip
+        words = dict.fromkeys(("TITLE", "HOW", "CTA", "WON", "LOST"), '"<x>')
+        page = pl.build(game, words, "data:,", 'var a="</script>@BG@"')
+        self.assertIn('var a="<\\/script>@BG@"', page)
+        self.assertEqual(page.count("</script>"), 2)
+        self.assertNotIn("<x>", page)
+        self.assertEqual(re.findall(r'(?:src|href)="(?!data:)[^"]*"', page), [])
+
+
+class Dataclip(unittest.TestCase):
+    def test_the_kind_follows_the_data(self):
+        months = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย."]
+        self.assertEqual(dc.plan(months, [("ก", [1, 2, 3, 4])])[0], "line")
+        self.assertEqual(dc.plan(["ชา", "นม"], [("แก้ว", [1, 2])])[0], "bar")
+        kind, labels, series = dc.plan(
+            ["ก", "ข"], [("2024", [1, 2]), ("2025", [3, 4]), ("2026", [5, None])]
+        )
+        self.assertEqual((kind, labels), ("race", ["2024", "2025", "2026"]))
+        self.assertEqual(series, [("ก", [1, 3, 5]), ("ข", [2, 4, None])])
+
+    def test_what_it_cannot_draw_is_told(self):
+        for args in (
+            (["ก"], [("x", [-1])], "bar"),
+            (["2025"], [("x", [1]), ("y", [1])], "race"),
+            ([str(n) for n in range(15)], [("x", [1] * 15)], "bar"),
+        ):
+            with self.subTest(args), self.assertRaises(SystemExit):
+                dc.plan(*args)
+
+    def test_options(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = pathlib.Path(tmp) / "a.txt"
+            f.write_text("type: RACE\nunit: บาท\n", encoding="utf-8")
+            self.assertEqual(dc.read_options(f), {"type": "race", "unit": "บาท"})
+            f.write_text("type: pie\n")
+            with self.assertRaises(SystemExit):
+                dc.read_options(f)
+
+
+if __name__ == "__main__":
+    unittest.main()
