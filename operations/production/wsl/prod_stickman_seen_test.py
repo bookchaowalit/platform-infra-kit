@@ -106,7 +106,8 @@ class Seen(unittest.TestCase):
             else:
                 with self.assertRaisesRegex(SystemExit, "s1 are shorter"):
                     seen.same_length("show", spec, {}, stop)
-            seen.same_length("show", spec, {"UNSEEN": "1"}, stop)
+            for env in ({"UNSEEN": "1"}, {"INTO": "en"}):
+                seen.same_length("show", spec, env, stop)
 
     def test_the_tool_stops_before_anything_is_drawn(self):
         src = self.home / "show"

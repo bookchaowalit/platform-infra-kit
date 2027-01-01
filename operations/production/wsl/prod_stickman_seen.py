@@ -93,7 +93,7 @@ def by_hand(shots, src):
         v = s.get("drawn") if isinstance(s, dict) else None
         name = v.get("files") if isinstance(v, dict) else v
         if src and isinstance(name, str) and name:
-            files = (f for f in pathlib.Path(src).iterdir() if f.is_file() and f.name.startswith(name))  # fmt: skip
+            files = (f for f in pathlib.Path(src).iterdir() if f.is_file() and f.name.startswith(f"{name}_"))  # fmt: skip
             out += [(f.name, hashlib.sha256(f.read_bytes()).hexdigest()) for f in sorted(files)]  # fmt: skip
     return out
 
@@ -136,8 +136,9 @@ def gate(project, now, env, fail):
 
 
 def same_length(project, spec, env, fail):
-    """What comes late in a shot is not seen any more when the shot became shorter."""
-    if env.get("UNSEEN", "0") == "1":
+    """What comes late in a shot is not seen any more when the shot became shorter.
+    Another language has its own lengths, and SEEN=1 looks only at the story as it was written."""
+    if env.get("UNSEEN", "0") == "1" or env.get("INTO", "").strip():
         return
     was = json.loads(kept(project).read_text(encoding="utf-8")).get("seconds") or {}
     if less := [n for n, s in spec["shots"].items() if s["seconds"] < was.get(n, 1e9) - SHORTER]:  # fmt: skip
