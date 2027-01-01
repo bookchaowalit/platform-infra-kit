@@ -111,10 +111,15 @@ def fits(data):
     unit = min(data["width"], data["height"]) / 1080
     w, h = data["width"] / unit - 144, data["height"] / unit - 144 - 36
     many, names = len(data["series"]), data["labels"]
-    if data["title"]:
-        h -= math.ceil(len(data["title"]) / (w / 36)) * 76
-    h -= 52 * bool(data["sub"]) + 56 * (many > 1)
-    h -= 60 * bool(data["source"] or data["note"] or data["logo"])
+
+    def lines(text, letter, wide):
+        return math.ceil(len(text) * letter / wide)
+
+    note = "  ".join(filter(None, [data["source"] and f"ที่มา: {data['source']}", data["note"]]))  # fmt: skip
+    h -= lines(data["title"], 36, w) * 76 + lines(data["sub"], 19, w) * 52
+    h -= 56 * (many > 1)
+    if note or data["logo"]:
+        h -= max(1, lines(note, 15, w * (0.78 if data["logo"] else 1))) * 36 + 24
     narrow = w < 1100 or max(len(n) for n in names) > 18
     room = (22 * many + 39) / 0.88 if narrow else max(22 * many / 0.66, 40)
     if len(names) > h / room:

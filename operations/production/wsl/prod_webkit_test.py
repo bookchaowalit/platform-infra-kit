@@ -2,6 +2,7 @@
 
 import importlib.machinery
 import importlib.util
+import io
 import json
 import pathlib
 import re
@@ -63,6 +64,25 @@ class Kit(unittest.TestCase):
             said = wk.licences(home, ["node_modules/a/x/y.js", "node_modules/@s/b/i.js", "node_modules/a/node_modules/c/i.js", "../webkit/p.js"])  # fmt: skip
             for words in ("MIT a", "ISC c", "@s/b 1.0.0", "Licence: MIT."):
                 self.assertIn(words, said)
+
+    def test_one_update_installs_folders_the_old_installer_skips(self):
+        loader = importlib.machinery.SourceFileLoader("prod_install2", str(HERE / "prod-install"))  # fmt: skip
+        m = importlib.util.module_from_spec(importlib.util.spec_from_loader("prod_install2", loader))  # fmt: skip
+        loader.exec_module(m)
+        with tempfile.TemporaryDirectory() as tmp:
+            home = pathlib.Path(tmp)
+            (home / "clone/.git").mkdir(parents=True)
+            m.HOME, m.CLONE, m.BIN = home, home / "clone", home / "bin"
+            m.BIN.mkdir()
+            m.SHARE, m.UNITS = home / "share", home / "units"
+            known = {"log": "abc", "ls-tree": f"x\t{m.BASE}/wsl/webkit/a.js\n", "show": b"new"}  # fmt: skip
+            m.git = lambda *a, **k: known[a[0]]
+            m.subprocess = mock.Mock()
+            out = mock.Mock(buffer=io.BytesIO())
+            with mock.patch.object(m.sys, "stdout", out), mock.patch.object(m.sys, "stderr", io.StringIO()):  # fmt: skip
+                self.assertEqual(m.main(["--print-mac"]), 0)
+            self.assertEqual(out.buffer.getvalue(), b"new")  # only mac/prod on stdout
+            self.assertEqual((home / "share/webkit/a.js").read_bytes(), b"new")
 
     def test_words_cannot_leave_their_place(self):
         self.assertNotIn("</script>", wk.for_script({"a": "</script><script>x"}))

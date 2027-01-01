@@ -178,7 +178,7 @@ export function Configurator({ config, model, draco }) {
   return (
     <div className="config">
       <div className="stage">
-        {!ready && <img className="wait" src="poster.jpg" alt="" />}
+        {!ready && <img className="wait" onError={(e) => { e.target.hidden = true; }} src="poster.jpg" alt="" />}
         <Stage config={config} model={model} draco={draco} choice={choice} onReady={() => setReady(true)} />
       </div>
       <div className="panel">
@@ -246,7 +246,7 @@ class Safe extends Component {
     const { config } = this.props;
     return (
       <div className="config">
-        <div className="stage"><img className="wait" src="poster.jpg" alt={config.title} /></div>
+        <div className="stage"><img className="wait" onError={(e) => { e.target.hidden = true; }} src="poster.jpg" alt={config.title} /></div>
         <div className="panel"><h1>{config.title}</h1>{config.text.map((t, i) => <p key={i}>{t}</p>)}
           {config.link && <a className="buy" href={config.link}>{config.button}</a>}</div>
       </div>

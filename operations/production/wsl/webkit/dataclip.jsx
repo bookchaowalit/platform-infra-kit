@@ -48,7 +48,7 @@ function useTypeface() {
 function Bars({ data, w, h, u, at }) {
   const { labels, series, colours, unit, ink } = data;
   const { letters } = useNumbers(series, unit);
-  const top = Math.max(...series.flatMap((s) => s.values.map((v) => v ?? 0)), 1e-9);
+  const top = Math.max(...series.flatMap((s) => s.values.map((v) => v ?? 0))) || 1;
   const room = h / labels.length, many = series.length, longest = Math.max(...labels.map((l) => [...l].length));
   const narrow = w < 1100 * u || longest > 18; // the name goes above its bar
   const side = narrow ? 0 : w * 0.26;
@@ -148,7 +148,7 @@ function Race({ data, w, h, u, at }) {
   }
   const show = Math.min(series.length, 10), room = Math.min((h - 120 * u) / show, 230 * u), size = Math.min((h > w ? 42 : 34) * u, room * 0.4);
   const now = series.map((s, k) => ({ k, name: s.name, v: value(s, spot), rank: places[k] / (seen[k] || 1), there: seen[k] / looks, places: numbers.places[k] })).filter((b) => b.v !== null);
-  const top = Math.max(...now.map((b) => b.v), 1e-9), number = Math.min(w * 0.45, Math.max((h > w ? 290 : 210) * u, numbers.letters * size * 0.62 + 24 * u));
+  const top = Math.max(0, ...now.map((b) => b.v)) || 1, number = Math.min(w * 0.45, Math.max((h > w ? 290 : 210) * u, numbers.letters * size * 0.62 + 24 * u));
   return (
     <>
       {now.filter((b) => b.rank < show - 0.02).map((b) => {
@@ -161,7 +161,7 @@ function Race({ data, w, h, u, at }) {
           </div>
         );
       })}
-      <div style={{ position: 'absolute', right: 0, bottom: -10 * u, fontSize: 92 * u, lineHeight: 1.2, fontWeight: 600, opacity: 0.85 }}>{labels[Math.floor(spot + 0.1)]}</div>
+      <div style={{ position: 'absolute', right: 0, bottom: -10 * u, fontSize: 92 * u, lineHeight: 1.2, fontWeight: 600, opacity: 0.85 }}>{labels[Math.floor(spot)]}</div>
     </>
   );
 }
@@ -173,11 +173,13 @@ function Clip({ data }) {
   const ready = useTypeface();
   if (!ready || !data) return null;
   const u = Math.min(width, height) / 1080, pad = 72 * u, Chart = KINDS[data.kind];
-  const head = data.title ? Math.ceil([...data.title].length / ((width - 2 * pad) / (36 * u))) * 76 * u : 0;
+  // the lines a text takes, a little too many rather than too few (the same in fits() of prod_dataclip.py)
+  const lines = (text, letter, wide = width - 2 * pad) => (text ? Math.ceil(([...text].length * letter * u) / wide) : 0);
+  const head = lines(data.title, 36) * 76 * u, sub = lines(data.sub, 19) * 52 * u;
   const legend = data.kind === 'bar' && data.series.length > 1 ? 56 * u : 0;
   const note = [data.source && `ที่มา: ${data.source}`, data.note].filter(Boolean).join('  ');
-  const foot = note || data.logo ? 60 * u : 0;
-  const top = pad + head + (data.sub ? 52 * u : 0) + legend + 36 * u, room = height - top - pad - foot;
+  const foot = note || data.logo ? Math.max(1, lines(note, 15, (width - 2 * pad) * (data.logo ? 0.78 : 1))) * 36 * u + 24 * u : 0;
+  const top = pad + head + sub + legend + 36 * u, room = height - top - pad - foot;
   const at = interpolate(frame, [0.5 * fps, durationInFrames - HOLD * fps], [0, 1], { ...clamp, easing: data.kind === 'bar' ? undefined : Easing.bezier(0.3, 0, 0.5, 1) });
   const show = interpolate(frame, [0, 0.4 * fps], [0, 1], clamp);
   return (
@@ -191,7 +193,7 @@ function Clip({ data }) {
         <Chart data={data} w={width - 2 * pad} h={room} u={u} at={at} />
       </div>
       <div style={{ position: 'absolute', bottom: pad * 0.7, left: pad, right: pad, display: 'flex', justifyContent: 'space-between', alignItems: 'end', fontSize: 24 * u, lineHeight: 1.5 }}>
-        <span style={{ opacity: 0.75 }}>{note}</span>
+        <span style={{ opacity: 0.75, maxWidth: data.logo ? '78%' : '100%' }}>{note}</span>
         {data.logo && <Img src={staticFile(data.logo)} style={{ maxHeight: 48 * u, maxWidth: width * 0.18 }} />}
       </div>
     </AbsoluteFill>

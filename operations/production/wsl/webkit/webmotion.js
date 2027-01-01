@@ -46,7 +46,7 @@ function start() {
   for (const el of all('.words p')) {
     gsap.from(words(el), {
       opacity: 0.18, stagger: 0.1, ease: 'none',
-      scrollTrigger: { trigger: el, start: 'top 80%', end: 'bottom 45%', scrub: 0.4 },
+      scrollTrigger: { trigger: el, start: 'top 80%', end: 'clamp(bottom 45%)', scrub: 0.4 },
     });
   }
 
@@ -54,7 +54,7 @@ function start() {
   for (const box of all('.split .pic')) {
     gsap.fromTo(box, { clipPath: 'inset(14% 8% 14% 8% round 24px)' }, {
       clipPath: 'inset(0% 0% 0% 0% round 24px)', ease: 'none',
-      scrollTrigger: { trigger: box, start: 'top 95%', end: 'top 35%', scrub: 0.4 },
+      scrollTrigger: { trigger: box, start: 'top 95%', end: 'clamp(top 35%)', scrub: 0.4 },
     });
     gsap.fromTo(box.querySelector('img'), { yPercent: -5, scale: 1.12 }, {
       yPercent: 5, scale: 1.12, ease: 'none',

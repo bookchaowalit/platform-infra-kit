@@ -26,7 +26,7 @@ import tempfile
 import zipfile
 
 import prod_webkit as wk
-from prod_web import fail
+from prod_web import chrome, fail
 
 COLOURS = [("เดิม", ""), ("แดง", "#b3261e"), ("เขียว", "#2f6b4f"), ("น้ำเงิน", "#27508f"), ("ครีม", "#eadfc8"), ("ดำ", "#26272b")]  # fmt: skip
 SIZE = (1200, 1200)
@@ -178,7 +178,9 @@ def config3d(src, out):
     given = notes.read_text(encoding="utf-8-sig") if notes and notes.is_file() else ""
     env = {k: os.environ.get(k, "").strip() for k in ("TITLE", "TEXT", "LINK", "BG")}
     libs = wk.kit() / "node_modules/three/examples/jsm/libs/draco/gltf"
-    rows, made = [], []
+    rows, made, browser = [], [], chrome()
+    if not browser:
+        print("no Chromium here: no pictures, and the pages were not tried")
     with tempfile.TemporaryDirectory() as tmp:
         app = pathlib.Path(tmp) / "app.js"
         wk.bundle("config3d.jsx", app)
@@ -217,10 +219,20 @@ def config3d(src, out):
             shots = pathlib.Path(tmp) / "shots"
             shutil.rmtree(shots, ignore_errors=True)
             shots.mkdir()
-            problem = capture(d, shots, len(names), *SIZE)
+            if not browser:
+                names = []
+                page_file = d / "index.html"
+                html = page_file.read_text(encoding="utf-8")
+                html = html.replace(
+                    '<meta property="og:image" content="poster.jpg">', ""
+                )
+                html = re.sub(r"<noscript>.*?</noscript>", "", html)
+                page_file.write_text(html, encoding="utf-8")
+            problem = browser and capture(d, shots, len(names), *SIZE)
             if problem:
                 fail(f"{f.name}: the page did not draw: {problem}")
-            (out / "pictures" / name).mkdir(parents=True, exist_ok=True)
+            if names:
+                (out / "pictures" / name).mkdir(parents=True, exist_ok=True)
             for n, label in enumerate(names):
                 dest = (
                     d / "poster.jpg"
@@ -231,7 +243,7 @@ def config3d(src, out):
                     im.convert("RGB").save(dest, quality=90)
             mb = sum(x.stat().st_size for x in d.rglob("*") if x.is_file()) / 1e6
             rows.append(
-                f"{f.name}\tconfig3d/{name}/\t{len(page['groups'])} group(s)\t{len(names) - 1} picture(s)\t{mb:.1f} MB"
+                f"{f.name}\tconfig3d/{name}/\t{len(page['groups'])} group(s)\t{max(0, len(names) - 1)} picture(s)\t{mb:.1f} MB"
                 + ("\tover 15 MB: run prod ai optimize3d first" if mb > 15 else "")
             )
             print(rows[-1].replace("\t", ", "), flush=True)
