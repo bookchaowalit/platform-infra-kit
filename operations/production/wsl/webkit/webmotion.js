@@ -117,14 +117,24 @@ function start() {
     const at = all('main > *, main > .pin-spacer > *').filter((el) => !el.matches('.pin-spacer')).findLast((el) => seat(el).getBoundingClientRect().top <= innerHeight / 2);
     if (!at) return;
     const { top } = seat(at).getBoundingClientRect();
-    place = { at, top: Math.max(0, top), part: Math.max(0, -top) / way(at) };
+    const gone = Math.max(0, -top), row = at.querySelector('.row');
+    place = {
+      at, top: Math.max(0, top), part: Math.min(1, gone / way(at)), past: Math.max(0, gone - way(at)),
+      pinned: at.matches('.pinned'), swiped: row ? row.scrollLeft / (row.scrollWidth - row.clientWidth || 1) : 0,
+    };
   };
   const back = () => {
     if (!place) return;
-    const { top } = seat(place.at).getBoundingClientRect();
-    scrollTo({ top: scrollY + top - place.top + Math.min(1, place.part) * way(place.at), behavior: 'instant' });
+    const { at, past } = place, { top } = seat(at).getBoundingClientRect(), pinned = at.matches('.pinned');
+    let { part } = place;
+    if (pinned !== place.pinned) { // the same picture, now by the page's scroll or by a swipe
+      const row = at.querySelector('.row');
+      if (!pinned) row.scrollLeft = part * (row.scrollWidth - row.clientWidth);
+      part = past ? 1 : pinned ? place.swiped : 0;
+    }
+    scrollTo({ top: scrollY + top - place.top + part * way(at) + past, behavior: 'instant' });
   };
-  addEventListener('scroll', keep, { passive: true });
+  addEventListener('scroll', keep, { passive: true, capture: true }); // also the rows that are swiped
   // somebody who scrolls while the window settles goes where they want
   for (const by of ['wheel', 'touchmove', 'keydown', 'mousedown']) addEventListener(by, () => { if (resizing) place = null; }, { passive: true });
   addEventListener('resize', () => {

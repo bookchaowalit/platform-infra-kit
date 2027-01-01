@@ -105,7 +105,7 @@ def read_options(path):
 
 
 # ordinary words that begin like a month or a day: Market is not March, พยาบาล is not พ.ย.
-NOT_TIME = (r"mar(k(et|ing|s|er|up|\b)|gin|garine|ble|ina|ine|itime|oon|riage|ried|vel|athon|tial|tin|tyr)|dec(k|or(s|ation|ations|ative)?\b|ode|al|ision|ent|rease)|"
+NOT_TIME = (r"mar(k(et|ing|s|er|up|\b)|gin|garine|ble|ina|ine|itime|oon|riage|ried|vel|athon|tial|tin|tyr)|dec(ks?\b|or(s|ation|ations|ative)?\b|ode|al|ision|ent|rease)|"
             r"oct(opus|ogen|ave|agon|et)|augment|sep(ara|ia|sis)|jan(itor|et\b)|apr(on|icot)|may(onn|or|be)|"
             r"jun(gle|ior|k)|jul(ia\b|iet)|nov(el|ice)|febr(ic|eze)|day(care|time)|"
             r"พย[าัุ]|มีค(วาม|น(?!ี้)|ุณ|่า)|กยศ|ตุลาการ")  # fmt: skip
