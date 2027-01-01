@@ -89,7 +89,7 @@ section > div { max-width: 26rem; pointer-events: auto; } h1, h2 { line-height: 
 h1 { font-size: clamp(2rem, 5vw, 3.5rem); } h2 { font-size: clamp(1.6rem, 3.6vw, 2.5rem); } p { font-size: 1.1rem; line-height: 1.7; margin: 0 0 1em; }
 .buy { display: inline-block; padding: 14px 26px; border-radius: 999px; background: @INK@; color: @BG@; text-decoration: none; }
 .buy:focus-visible { outline: 3px solid @INK@; outline-offset: 3px; }
-@media (max-width: 760px) { section { align-items: flex-end; padding: 24px 24px 40px; } section > div { max-width: none; } }
+@media (max-width: 900px) { section { align-items: flex-end; padding: 24px 24px 40px; } section > div { max-width: none; } }
 .record main { display: none; }
 </style><script type="importmap">{"imports":{"three":"./lib/three/build/three.module.js"}}</script></head><body>
 <div id="stage">@POSTER@</div><main>
@@ -146,7 +146,7 @@ async function start() {
     camera.aspect = w / h;
     // room for the words: the model moves right on a wide screen, up on a phone
     if (!beside) camera.clearViewOffset();
-    else if (w > 760) camera.setViewOffset(w, h, -w * 0.18, 0, w, h);
+    else if (w > 900) camera.setViewOffset(w, h, -w * 0.18, 0, w, h);
     else camera.setViewOffset(w, h, 0, h * 0.17, w, h);
     camera.updateProjectionMatrix();
   }
