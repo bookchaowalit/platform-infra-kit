@@ -70,6 +70,8 @@ def test_the_lens_in_a_door():
     assert pov.lens(s["pov"])["through"] == "peephole" and s["place"]["shoes"] == 2
     assert pov.lens(story({"camera": "pov"})["shots"]["s01"]["pov"]) is None
     assert pov.lens(None) is None
+    assert st.filtered([s]) and st.filtered([{"split": [s]}])
+    assert not st.filtered([story({"camera": "pov"})["shots"]["s01"]])
     refused({**yard, "pov": {"through": "window"}}, "through")
     refused({**yard, "pov": {"through": "peephole", "hands": "wai"}}, "no hands")
 

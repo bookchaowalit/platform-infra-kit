@@ -2086,6 +2086,8 @@ def picture_of(spec, name):
            "samples": spec["samples"], "size": render_size(spec), "full": spec["size"]}  # fmt: skip
     if s.get("film"):
         out["film"] = film.VERSION
+    if pov.lens(s.get("pov")):
+        out["lens"] = film.VERSION
     out["motion"] = 2  # raise it when the body moves in another way
     for acts in (s["do"], s["friend"] or [], s["third"] or []):
         if any(moves.springs(a, b) for a, b in pairwise(acts)):
@@ -2263,6 +2265,12 @@ def draw_label(text, color, dest, rim=(255, 255, 255)):
     light = sum(c * k for c, k in zip(color, (0.3, 0.59, 0.11))) < 150
     face.draw(d, 65, 178, text, (255, 255, 255) if light else (28, 28, 32))
     im.save(dest)
+
+
+def filtered(shots):
+    """Does any shot, or a half of one, go through prod_stickman_optics.py after it is drawn?"""
+    each = [h for s in shots for h in (s, *(s.get("split") or []))]
+    return any(h.get("film") or pov.lens(h.get("pov")) for h in each)
 
 
 def blender(job, name):
@@ -3109,9 +3117,9 @@ def tell(data, series, text, src, out, project, looking, draft, colors=False, in
     if empty and not (to_draw or looking or draft or watch):
         first = spec["shots"][empty[0]]["drawn"]["files"]
         fail(f"shots.{empty[0]}.drawn: no {first}_001.png, {first}_002.png ... in the project: DRAW={empty[0]} makes the sheets to draw on (prod howto drawn)")  # fmt: skip
-    if os.environ.get("HDR", "0") == "1" and any(s["film"] or any(h["film"] for h in s.get("split") or []) for s in spec["shots"].values()):  # fmt: skip
+    if os.environ.get("HDR", "0") == "1" and filtered(spec["shots"].values()):
         fail(
-            "HDR=1: not with film: in the story yet: MASTER=1 makes the best file of it"
+            "HDR=1: not with film: or pov: {through: ...} in the story yet: MASTER=1 makes the best file of it"
         )
     hear(spec, src, out)
     if to_draw:

@@ -480,8 +480,8 @@ def pool_of_light(x, y, z, wide, flat, strong=0.22):
 
 def before_the_eyes(n, dark, y=0.1):
     """The mat outside the door that somebody looks out of, with n pairs of shoes, their toes to the door."""
-    cube((0, y, 0.016), (3.2, 1.7, 0.03), material("step", (0.13, 0.125, 0.13), 0.9), 0.02)
-    cube((0, y, 0.04), (1.15, 0.56, 0.03), material("mat", (0.16, 0.1, 0.06), 0.98), 0.012)
+    cube((0, y, 0.016), (3.2, 1.7, 0.03), material("step", (0.13, 0.125, 0.13), 0.9), 0.02)  # fmt: skip
+    cube((0, y, 0.04), (1.15, 0.56, 0.03), material("mat", (0.16, 0.1, 0.06), 0.98), 0.012)  # fmt: skip
     if dark:
         points, faces, clear = pool_of_light(0, y, 0.057, 1.3, 0.6, 0.3)
         pools = [seen_through(f"step_pool{k}", (1.0, 0.68, 0.36), c, 0.5) for k, c in enumerate(clear)]  # fmt: skip

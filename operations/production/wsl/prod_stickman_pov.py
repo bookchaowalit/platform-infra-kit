@@ -398,13 +398,14 @@ def _rows_of(words, w, sizes, colors):
 def tear(d, w, top, bottom):
     """A strip that somebody tore out of a sheet, from its right edge to close to the left one."""
     left, n = round(w * 0.07), 15
-    steps = (0.0, 0.5, 0.2, 0.9, 0.35, 0.75, 0.1, 0.6)  # how far each corner goes into the paper
+    # how far each corner goes into the paper
+    steps = (0.0, 0.5, 0.2, 0.9, 0.35, 0.75, 0.1, 0.6)
     deep = (bottom - top) * 0.16
     across = [left + (w - left) * k / n for k in range(n + 1)]
     upper = [(x, top + deep * steps[k % 8]) for k, x in enumerate(across)]
-    lower = [(x, bottom - deep * steps[(k * 3 + 2) % 8]) for k, x in enumerate(across)][::-1]
+    lower = [(x, bottom - deep * steps[(k * 3 + 2) % 8]) for k, x in enumerate(across)][::-1]  # fmt: skip
     edge = round(w * 0.012)
-    frayed = [(x - edge, y - edge) for x, y in upper] + [(x - edge, y + edge) for x, y in lower]
+    frayed = [(x - edge, y - edge) for x, y in upper] + [(x - edge, y + edge) for x, y in lower]  # fmt: skip
     d.polygon(frayed, fill=(205, 198, 180))
     d.polygon(upper + lower, fill=(30, 27, 30))
 
