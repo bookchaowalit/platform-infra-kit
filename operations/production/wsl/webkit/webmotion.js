@@ -110,6 +110,8 @@ function start() {
   let place = null, resizing = false, width = innerWidth;
   const keep = () => {
     if (resizing) return;
+    place = null;
+    if (scrollY < 5) return; // the top stays the top
     const at = all('main > *, main > .pin-spacer > *').filter((el) => !el.matches('.pin-spacer')).findLast((el) => seat(el).getBoundingClientRect().top <= innerHeight / 2);
     if (!at) return;
     const { top, height } = seat(at).getBoundingClientRect();
@@ -121,6 +123,8 @@ function start() {
     scrollTo({ top: scrollY + top - place.top + place.part * height, behavior: 'instant' });
   };
   addEventListener('scroll', keep, { passive: true });
+  // somebody who scrolls while the window settles goes where they want
+  for (const by of ['wheel', 'touchmove', 'keydown', 'mousedown']) addEventListener(by, () => { if (resizing) place = null; }, { passive: true });
   addEventListener('resize', () => {
     resizing = true;
     clearTimeout(wait);
