@@ -103,6 +103,15 @@ class Config3d(unittest.TestCase):
             with self.subTest(bad), self.assertRaises(SystemExit):
                 c3.parse(bad)
 
+    def test_groups_that_change_the_same_thing_are_refused(self):
+        for bad in (
+            "# a | m\nx\ny #112233\n# b\nx\ny #112233",
+            "# a | m\nx\ny #112233\n# b | m\nx\ny #112233",
+            "# a\nx @p\ny @q\n# b\nz @q\nw @r",
+        ):
+            with self.subTest(bad), self.assertRaises(SystemExit):
+                c3.parse(bad)
+
     def test_names_that_the_model_lacks_are_told(self):
         with tempfile.TemporaryDirectory() as tmp:
             f = pathlib.Path(tmp) / "a.glb"
@@ -210,6 +219,20 @@ class Dataclip(unittest.TestCase):
         )
         self.assertEqual((kind, labels), ("race", ["2024", "2025", "2026"]))
         self.assertEqual(series, [("ก", [1, 3, 5]), ("ข", [2, 4, None])])
+
+    def test_one_row_of_dates_is_a_line(self):
+        years = [("2023", [1]), ("2024", [2]), ("2025", [3])]
+        self.assertEqual(
+            dc.plan(["ยอดขาย"], years),
+            ("line", ["2023", "2024", "2025"], [("ยอดขาย", [1, 2, 3])]),
+        )
+
+    def test_cells_that_are_no_number(self):
+        from prod_chart import number
+
+        self.assertEqual([number(x, "a") for x in ("NaN", "", "1,200")], [None, None, 1200])  # fmt: skip
+        with self.assertRaisesRegex(SystemExit, "line 2"):
+            number("inf", "line 2")
 
     def test_what_it_cannot_draw_is_told(self):
         for args in (

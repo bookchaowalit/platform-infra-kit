@@ -114,6 +114,12 @@ def parse(text):
         if any(parts) and not all(parts):
             fail(f"config3d.txt: # {g['label']} mixes colours and @parts")
         g["parts"] = all(parts)
+    colours = [g["material"] for g in page["groups"] if not g["parts"]]
+    if len(colours) > 1 and ("" in colours or len(set(colours)) < len(colours)):
+        fail("config3d.txt: with two colour groups each one names its own material: # Body | material")  # fmt: skip
+    swapped = [o["part"] for g in page["groups"] for o in g["options"] if o["part"]]
+    if twice := sorted({x for x in swapped if swapped.count(x) > 1}):
+        fail(f"config3d.txt: @{twice[0]} is in two options")
     return page
 
 
@@ -201,6 +207,7 @@ def config3d(src, out):
                 shutil.copy(x, d / x.name)
             for x in DRACO:
                 shutil.copy(libs / x, d / "draco" / x)
+            shutil.copy(wk.HERE / "draco-LICENSE.txt", d / "draco/LICENSE.txt")
             shutil.copy(wk.HERE / "config3d.jsx", d / "source.jsx")
             names = ["poster"] + [
                 f"{i}-{slug(g['label'], 'group')}_{n}-{slug(o['label'], 'option')}"

@@ -1,6 +1,6 @@
 // prod ai dataclip: a table as a moving chart, with Remotion. Every picture is worked out from
 // its frame number alone, so the clip is the same each time it is rendered.
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AbsoluteFill, Composition, Easing, Img, continueRender, delayRender, interpolate, registerRoot, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
 
 const HOLD = 1.6; // seconds the finished chart stays
@@ -18,7 +18,11 @@ const say = (v, unit, places = placesOf(v)) => {
 };
 // all numbers of a series have the same decimals, so they do not jump about while they grow
 const placesIn = (values) => Math.max(0, ...values.map((v) => placesOf(v ?? 0)));
-const widest = (series, unit) => Math.max(...series.flatMap((s) => s.values.map((v) => [...say(v ?? 0, unit, placesIn(s.values))].length)));
+// the decimals of every series and the letters of the longest number, worked out once per clip
+const useNumbers = (series, unit) => useMemo(() => {
+  const places = series.map((s) => placesIn(s.values));
+  return { places, letters: Math.max(...series.map((s, k) => s.values.reduce((most, v) => Math.max(most, [...say(v ?? 0, unit, places[k])].length), 0))) };
+}, [series, unit]);
 
 // steps of 1, 2 or 5 that cover the values, 0 included
 function scale(values, count = 4) {
@@ -43,12 +47,13 @@ function useTypeface() {
 
 function Bars({ data, w, h, u, at }) {
   const { labels, series, colours, unit, ink } = data;
+  const { letters } = useNumbers(series, unit);
   const top = Math.max(...series.flatMap((s) => s.values.map((v) => v ?? 0)), 1e-9);
   const room = h / labels.length, many = series.length, longest = Math.max(...labels.map((l) => [...l].length));
   const narrow = w < 1100 * u || longest > 18; // the name goes above its bar
   const side = narrow ? 0 : w * 0.26;
   const thick = Math.min((room * (narrow ? 0.46 : 0.66)) / many, 74 * u), size = Math.min((h > w ? 42 : 34) * u, room * (narrow ? 0.3 : 0.42));
-  const number = Math.min(w * 0.45, Math.max((h > w ? 250 : 190) * u, widest(series, unit) * Math.min(size, thick * 0.8) * 0.62 + 24 * u));
+  const number = Math.min(w * 0.45, Math.max((h > w ? 250 : 190) * u, letters * Math.min(size, thick * 0.8) * 0.62 + 24 * u));
   return labels.map((label, i) => {
     const go = interpolate(at, [(i / labels.length) * 0.5, (i / labels.length) * 0.5 + 0.5], [0, 1], { ...clamp, easing: Easing.out(Easing.cubic) });
     const block = thick * many + (narrow ? size * 1.5 : 0), y = i * room + (room - block) / 2;
@@ -72,8 +77,9 @@ function Bars({ data, w, h, u, at }) {
 
 function Lines({ data, w, h, u, at }) {
   const { labels, series, colours, unit, ink } = data;
+  const { places, letters } = useNumbers(series, unit);
   const { lo, hi, ticks } = scale(series.flatMap((s) => s.values.filter((v) => v !== null)));
-  const size = (h > w ? 34 : 26) * u, left = Math.max(...ticks.map((t) => say(t, '').length)) * size * 0.62 + 16 * u, right = Math.min(w * 0.45, Math.max((series.length > 1 ? 9.5 : 6.5) * size, widest(series, unit) * size * 0.72 + 30 * u)), foot = 56 * u;
+  const size = (h > w ? 34 : 26) * u, left = Math.max(...ticks.map((t) => say(t, '').length)) * size * 0.62 + 16 * u, right = Math.min(w * 0.45, Math.max((series.length > 1 ? 9.5 : 6.5) * size, letters * size * 0.72 + 30 * u)), foot = 56 * u;
   const x = (i) => left + ((w - left - right) * i) / Math.max(1, labels.length - 1), y = (v) => 10 * u + (h - foot - 10 * u) * (1 - (v - lo) / (hi - lo));
   const spot = at * (labels.length - 1), i = Math.floor(spot);
   const every = Math.ceil((labels.length * Math.max(...labels.map((l) => [...l].length), 4) * size * 0.66) / (w - left - right));
@@ -115,7 +121,7 @@ function Lines({ data, w, h, u, at }) {
         <g key={e.k}>
           <circle cx={e.x} cy={e.y} r={11 * u} fill={colours[e.k]} stroke={data.bg} strokeWidth={4 * u} />
           <text x={e.x + 24 * u} y={e.put + size * 0.35} fontSize={size * 1.15} fontWeight={600} fill={ink}>
-            {say(e.v, unit, placesIn(series[e.k].values))}
+            {say(e.v, unit, places[e.k])}
             {series.length > 1 && <tspan x={e.x + 24 * u} dy={size * 1.15} fontSize={size * 0.9} fontWeight={400}>{series[e.k].name}</tspan>}
           </text>
         </g>
@@ -126,27 +132,28 @@ function Lines({ data, w, h, u, at }) {
 
 function Race({ data, w, h, u, at }) {
   const { labels, series, colours, unit, ink } = data;
+  const numbers = useNumbers(series, unit);
   const spot = at * (labels.length - 1);
-  const value = (s, t) => {
-    const i = Math.min(Math.floor(t), labels.length - 1), a = s.values[i] ?? 0, b = s.values[Math.min(i + 1, labels.length - 1)] ?? 0;
-    return a + (b - a) * (t - i);
+  const value = (s, t) => { // null: no number for this period; before a gap it stays as it was
+    const i = Math.min(Math.floor(t), labels.length - 1), a = s.values[i], b = s.values[Math.min(i + 1, labels.length - 1)];
+    return a === null || b === null ? a : a + (b - a) * (t - i);
   };
   // a bar changes place while the numbers cross: its place is the mean of a short time around now
   // (the time gets shorter towards both ends, where the order is the exact one)
-  const places = series.map(() => 0), looks = 9, near = 2 * Math.min(0.15, spot, labels.length - 1 - spot);
+  const places = series.map(() => 0), seen = series.map(() => 0), looks = 9, near = 2 * Math.min(0.15, spot, labels.length - 1 - spot);
   for (let n = 0; n < looks; n++) {
     const t = spot + (n / (looks - 1) - 0.5) * near;
-    series.map((s, k) => [value(s, t), k]).sort((a, b) => b[0] - a[0] || a[1] - b[1]).forEach(([, k], r) => { places[k] += r / looks; });
+    series.map((s, k) => [value(s, t), k]).filter(([v]) => v !== null).sort((a, b) => b[0] - a[0] || a[1] - b[1]).forEach(([, k], r) => { places[k] += r; seen[k]++; });
   }
   const show = Math.min(series.length, 10), room = Math.min((h - 120 * u) / show, 230 * u), size = Math.min((h > w ? 42 : 34) * u, room * 0.4);
-  const now = series.map((s, k) => ({ k, name: s.name, v: value(s, spot), rank: places[k], places: placesIn(s.values) }));
-  const top = Math.max(...now.map((b) => b.v), 1e-9), number = Math.min(w * 0.45, Math.max((h > w ? 290 : 210) * u, widest(series, unit) * size * 0.62 + 24 * u));
+  const now = series.map((s, k) => ({ k, name: s.name, v: value(s, spot), rank: places[k] / (seen[k] || 1), there: seen[k] / looks, places: numbers.places[k] })).filter((b) => b.v !== null);
+  const top = Math.max(...now.map((b) => b.v), 1e-9), number = Math.min(w * 0.45, Math.max((h > w ? 290 : 210) * u, numbers.letters * size * 0.62 + 24 * u));
   return (
     <>
       {now.filter((b) => b.rank < show - 0.02).map((b) => {
         const long = (w - number) * (b.v / top);
         return (
-          <div key={b.k} style={{ position: 'absolute', top: b.rank * room, left: 0, width: w, height: room, opacity: interpolate(b.rank, [show - 1, show - 0.02], [1, series.length > show ? 0 : 1], clamp) }}>
+          <div key={b.k} style={{ position: 'absolute', top: b.rank * room, left: 0, width: w, height: room, opacity: b.there * interpolate(b.rank, [show - 1, show - 0.02], [1, series.length > show ? 0 : 1], clamp) }}>
             <div style={{ fontSize: size, lineHeight: 1.45, whiteSpace: 'nowrap' }}>{b.name}</div>
             <div style={{ position: 'absolute', top: size * 1.5, left: 0, width: Math.max(long, 2 * u), height: Math.max(8 * u, room - size * 1.5 - 22 * u), background: colours[b.k % colours.length], borderRadius: `0 ${6 * u}px ${6 * u}px 0` }} />
             <div style={{ position: 'absolute', top: size * 1.5, left: long + 12 * u, height: Math.max(8 * u, room - size * 1.5 - 22 * u), display: 'flex', alignItems: 'center', fontSize: size, fontWeight: 600, whiteSpace: 'nowrap', color: ink }}>{say(b.v, unit, b.places)}</div>

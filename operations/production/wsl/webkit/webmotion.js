@@ -74,12 +74,15 @@ function start() {
   }
 
   // on a wide screen the pictures pass sideways; on a phone the reader swipes them
+  const fits = (box) => innerWidth > 800 && box.querySelector('.text').offsetHeight + box.querySelector('.row').offsetHeight + 80 <= innerHeight;
+  const which = () => all('.gallery').map(fits).join();
+  let now = which(), wait = 0;
   const wide = gsap.matchMedia();
-  wide.add('(min-width: 801px)', () => {
+  const pin = () => {
     for (const box of all('.gallery')) {
       const row = box.querySelector('.row');
       const far = () => Math.max(0, row.scrollWidth - innerWidth);
-      if (far() < 40) continue;
+      if (!fits(box) || far() < 40) continue;
       box.classList.add('pinned');
       row.removeAttribute('tabindex'); // the page's own scroll moves it, also from the keyboard
       gsap.to(row, {
@@ -88,6 +91,16 @@ function start() {
       });
     }
     return () => all('.gallery').forEach((box) => { box.classList.remove('pinned'); box.querySelector('.row').tabIndex = 0; });
+  };
+  wide.add('(min-width: 801px)', pin);
+  addEventListener('resize', () => {
+    clearTimeout(wait);
+    wait = setTimeout(() => {
+      if (now === (now = which())) return;
+      wide.revert();
+      wide.add('(min-width: 801px)', pin);
+      ScrollTrigger.refresh();
+    }, 250);
   });
 }
 

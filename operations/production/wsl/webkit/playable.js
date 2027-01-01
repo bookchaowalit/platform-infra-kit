@@ -19,7 +19,7 @@ function chance(seed) {
 function leave() {
   if (window.ExitApi?.exit) window.ExitApi.exit();
   else if (window.FbPlayableAd?.onCTAClick) window.FbPlayableAd.onCTAClick();
-  else if (window.mraid?.open) window.mraid.open(link);
+  else if (link && window.mraid?.open) window.mraid.open(link);
   else if (link) window.open(window.clickTag || link, '_blank', 'noopener');
 }
 
@@ -241,7 +241,7 @@ async function begin() {
   $('start').onclick = play;
   $('again').onclick = play;
   $('buy').onclick = leave;
-  $('buy').hidden = !(link || window.ExitApi || window.FbPlayableAd || window.mraid); // no way out was given
+  $('buy').hidden = !(link || window.ExitApi?.exit || window.FbPlayableAd?.onCTAClick); // no way out was given
   $('start').disabled = false;
   const stage = $('stage');
   stage.addEventListener('pointermove', (e) => game?.point(e.clientX - stage.getBoundingClientRect().left));

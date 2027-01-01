@@ -75,7 +75,7 @@ def plan(labels, series, kind=""):
     across = dated([n for n, _v in series])
     down = dated(labels)
     if not kind:
-        kind = "line" if down and len(labels) >= 3 else "race" if across and len(series) >= 3 else "bar"  # fmt: skip
+        kind = "line" if down and len(labels) >= 3 else ("race" if len(labels) > 1 else "line") if across and len(series) >= 3 else "bar"  # fmt: skip
     if kind in ("race", "line") and across and not down:
         labels, series = (
             [n for n, _v in series],

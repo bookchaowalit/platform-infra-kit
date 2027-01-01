@@ -72,12 +72,16 @@ def bundle(source, dest):
     """One minified script for the browser from webkit/<source>; the full licences of
     the packages in it end up in <dest>.LEGAL.txt beside it."""
     home, meta = kit(), pathlib.Path(f"{dest}.meta.json")
-    r = subprocess.run(
-        [tool("node"), str(home / "node_modules/esbuild/bin/esbuild"), str(HERE / source),
+    with tempfile.TemporaryDirectory(
+        dir=home
+    ) as tmp:  # the nearest node_modules is the pinned one
+        entry = shutil.copy(HERE / source, tmp)
+        r = subprocess.run(
+        [tool("node"), str(home / "node_modules/esbuild/bin/esbuild"), str(entry),
          "--bundle", "--minify", "--format=iife", "--target=es2022", "--jsx=automatic",
          "--legal-comments=linked", '--define:process.env.NODE_ENV="production"',
          "--log-level=warning", f"--metafile={meta}", f"--outfile={dest}"],
-        cwd=home, env={**node_env(), "NODE_PATH": str(home / "node_modules")},
+        cwd=home, env=node_env(),
         capture_output=True, text=True, timeout=300, check=False)  # fmt: skip
     if r.returncode:
         fail(f"{source} could not be bundled:\n{r.stderr[-1500:]}")
