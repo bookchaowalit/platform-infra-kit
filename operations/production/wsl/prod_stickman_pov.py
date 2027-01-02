@@ -114,7 +114,7 @@ def _words(v, where, fail):
         fail(f"{where}.torn: true: a strip is torn out of it, under the title")
     if v.get("torn"):
         out["torn"] = True
-    if v.get("wet") not in (None, False, True):
+    if not isinstance(v.get("wet"), bool | None):
         fail(f"{where}.wet: true: drops of rain are on it")
     if v.get("wet"):
         out["wet"] = True

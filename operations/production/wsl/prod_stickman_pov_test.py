@@ -104,6 +104,8 @@ def test_the_bus_stop():
     ):  # fmt: skip
         refused({"pov": {}, "place": {"kind": "bus_stop", **more}}, word)
     refused({"place": {"kind": "street", "woman": "bench"}}, "bus_stop")
+    long = {"title": "ต" * 40, "big": "ต" * 24, "sub": "ต" * 40, "lines": ["ต" * 40] * 5}  # fmt: skip
+    refused({"pov": {}, "place": {"kind": "bus_stop", "sign": long}}, "too long")
 
 
 def test_rain_on_a_sheet():
@@ -114,6 +116,7 @@ def test_rain_on_a_sheet():
     assert row["words"]["wet"] and pov.draw(row["words"], "paper") is None
     assert "wet" not in story(hand())["shots"]["s01"]["pov"]["hands"][0]["words"]
     refused(hand(words={"big": "ข้อ 3", "wet": 1.5}), "wet")
+    refused(hand(words={"big": "ข้อ 3", "wet": 1}), "wet")
     held = story({"pov": {"hands": {"hold": "bolt"}}})["shots"]["s01"]["pov"]["hands"][0]  # fmt: skip
     assert held["hold"] == "bolt"
 

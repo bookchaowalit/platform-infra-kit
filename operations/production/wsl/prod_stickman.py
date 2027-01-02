@@ -501,6 +501,8 @@ def at_the_stop(v, where):
         out["sign"] = pov.words_of(v["sign"], f"{where}.sign", fail)
         if out["sign"].get("torn") or out["sign"].get("wet"):
             fail(f"{where}.sign: a timetable of tin is not torn and not wet")
+        if part := pov.draw(out["sign"], "paper"):
+            fail(f"{where}.sign.{part}: too long for the board: use fewer words")
     return out
 
 
