@@ -105,7 +105,16 @@ def test_the_bus_stop():
         refused({"pov": {}, "place": {"kind": "bus_stop", **more}}, word)
     refused({"place": {"kind": "street", "woman": "bench"}}, "bus_stop")
     long = {"title": "ต" * 40, "big": "ต" * 24, "sub": "ต" * 40, "lines": ["ต" * 40] * 5}  # fmt: skip
-    refused({"pov": {}, "place": {"kind": "bus_stop", "sign": long}}, "too long")
+    if FONTS:
+        refused({"pov": {}, "place": {"kind": "bus_stop", "sign": long}}, "too long")
+    measure, pov.draw = (
+        pov.draw,
+        lambda *_a: "title",
+    )  # also where the words cannot be measured
+    try:
+        refused({"pov": {}, "place": {"kind": "bus_stop", "sign": long}}, "sign.title")
+    finally:
+        pov.draw = measure
 
 
 def test_rain_on_a_sheet():
