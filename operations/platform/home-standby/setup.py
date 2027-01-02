@@ -181,7 +181,7 @@ def ask(query, **variables):
             "User-Agent": "home-standby",
         },
     )
-    # fixed https host. nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
+    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
     answer = json.load(urllib.request.urlopen(request, timeout=30))
     if answer.get("errors"):
         raise SystemExit("Railway refused the question")

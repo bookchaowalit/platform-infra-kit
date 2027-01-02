@@ -45,7 +45,7 @@ def call(method, path, body=None):
         method=method,
     )
     try:
-        # fixed https host. nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
         return json.load(urllib.request.urlopen(request, timeout=20))["result"]
     except urllib.error.HTTPError as error:
         codes = [

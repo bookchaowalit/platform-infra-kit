@@ -56,7 +56,7 @@ def gateway():
         headers={"User-Agent": "home-standby"},
     )
     try:
-        # fixed https host. nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
         return urllib.request.urlopen(request, timeout=15).status
     except urllib.error.HTTPError as error:
         return error.code
