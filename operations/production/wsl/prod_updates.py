@@ -97,6 +97,11 @@ REFUSED = re.compile(
     r"|((ban|prohibit|forbid)\w*|\brestricts?\b)[^.;]{0,40}(\bbots?\b|scrap|crawl|automat)",
     re.IGNORECASE,
 )
+# Only in the column of the access rule: in a note on the schedule it must not close the whole site.
+RESTRICTED = re.compile(
+    r"(\bbots?\b|scrap\w*|crawl\w*|spider\w*|automat\w*|data mining|monitoring)[^.;]{0,60}\brestricted\b",
+    re.IGNORECASE,
+)
 NEWS = re.compile(
     r"deprecat|sunset|\bretir(e|es|ed|ing|ement)\b|shut(ting)? ?down|discontinu|end[- ]of[- ](life|support|sale|service)"
     r"|no longer (be )?(support|availab|offer)|will (be removed|be disabled|stop|end|close)|breaking change"
@@ -170,8 +175,9 @@ def site(url):
     return ".".join(parts[-3 if short else -2 :])
 
 
-def refused(text):
-    return bool(REFUSED.search(MISUSE.sub("", text)))
+def refused(text, rule=False):
+    text = MISUSE.sub("", text)
+    return bool(REFUSED.search(text) or (rule and RESTRICTED.search(text)))
 
 
 def days_of(text):
@@ -204,7 +210,8 @@ def source(cells):
     elif CONTACT.search(access):
         row.update(state="manual", why="เว็บขอช่องทางติดต่อของผู้เรียก เจ้าของยังไม่ได้เลือก")
     elif (
-        refused(f"{access}; {every}")
+        refused(access, rule=True)
+        or refused(every)
         or re.search(r"\bhand\b", f"{access} {every}")
         or not row["days"]
     ):
@@ -212,7 +219,7 @@ def source(cells):
     row["feed"] = bool(
         re.search(r"\b(rss|atom|feed)\b", form, re.IGNORECASE)
     ) and not re.search(r"no (rss|atom|feed)|offered", form, re.IGNORECASE)
-    row["banned"] = bool(link) and (refused(access) or refused(every))
+    row["banned"] = bool(link) and (refused(access, rule=True) or refused(every))
     return row
 
 

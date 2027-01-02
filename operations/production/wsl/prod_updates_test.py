@@ -377,6 +377,20 @@ class Updates(unittest.TestCase):
             self.day = self.record(url)["due"]
         self.assertEqual(u.matrix()[0][0]["kinds"]["fees"]["state"], "failing")
 
+    def test_a_restriction_counts_as_a_rule_not_as_a_note_on_the_schedule(self):
+        def row(access, every):
+            got = u.source(
+                ["1", "A", "terms", "https://a.test/t", "web", access, every]
+            )
+            return got["state"], got["banned"]
+
+        rule = "Automated requests are restricted to approved clients"
+        self.assertEqual(row(rule, "Monthly; x"), ("manual", True))
+        note = "Monthly by hand: automation is restricted"
+        self.assertEqual(row("not stated", note), ("manual", False))
+        free = "Automated requests are not restricted"
+        self.assertEqual(row(free, "Monthly; x"), ("", False))
+
     def test_limits_of_a_run_and_the_dry_run(self):
         many = "".join(
             f"| 1 | Acme | changelog | https://acme.test/{n} | web | not stated | Daily |\n"
