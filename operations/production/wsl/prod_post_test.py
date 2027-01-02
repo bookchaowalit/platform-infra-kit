@@ -644,13 +644,20 @@ class ChannelTest(unittest.TestCase):
         m.CONF, m.POSTS = f"{tmp.name}/social", f"{tmp.name}/posts"
         m.notify = m.audit = lambda *a, **k: None
         self.conf = pathlib.Path(m.CONF)
-        m.save("tiktok-token.json", {"id": "book", "name": "@book", "access_token": "B"})
-        m.save("meta-token.json", {"page_id": "P", "page_name": "Book", "page_token": "B", "ig_id": "I"})
+        m.save(
+            "tiktok-token.json", {"id": "book", "name": "@book", "access_token": "B"}
+        )
+        m.save(
+            "meta-token.json",
+            {"page_id": "P", "page_name": "Book", "page_token": "B", "ig_id": "I"},
+        )
         self.before = {p.name: p.read_bytes() for p in self.conf.glob("*-token.json")}
 
     def sign_in(self, channel, who):
         with self.m.using_channel(channel):
-            self.m.save_sign_in("tiktok-token.json", {"id": who, "name": f"@{who}", "access_token": who})
+            self.m.save_sign_in(
+                "tiktok-token.json", {"id": who, "name": f"@{who}", "access_token": who}
+            )
 
     def quiet(self, *argv):
         out, err = io.StringIO(), io.StringIO()
@@ -669,11 +676,16 @@ class ChannelTest(unittest.TestCase):
         self.assertEqual(saved.stat().st_mode & 0o777, 0o600)
         for folder in (saved.parent, saved.parent.parent):
             self.assertEqual(folder.stat().st_mode & 0o777, 0o700)
-        self.assertEqual({p.name: p.read_bytes() for p in self.conf.glob("*-token.json")}, self.before)
+        self.assertEqual(
+            {p.name: p.read_bytes() for p in self.conf.glob("*-token.json")},
+            self.before,
+        )
         self.assertEqual(self.m.account("tiktok"), "book")
         with self.m.using_channel("ghost"):
             self.assertEqual(self.m.account("tiktok"), "g")
-            self.assertEqual(self.m.conf_path("tiktok.env"), str(self.conf / "tiktok.env"))  # the app is shared
+            self.assertEqual(
+                self.m.conf_path("tiktok.env"), str(self.conf / "tiktok.env")
+            )  # the app is shared
         self.assertEqual(self.m.account("tiktok"), "book")
 
     def test_a_channel_never_borrows_an_account(self):
@@ -693,33 +705,56 @@ class ChannelTest(unittest.TestCase):
         for got in ({"page_id": "P"}, {"page_id": "Q", "ig_id": "I"}):
             with self.m.using_channel("ghost"), self.assertRaises(self.m.Fail):
                 self.m.save_sign_in("meta-token.json", {"page_name": "x", **got})
-        self.sign_in("main", "book")  # the same account again in its own channel is fine
+        self.sign_in(
+            "main", "book"
+        )  # the same account again in its own channel is fine
         self.sign_in("ghost", "g")
         with self.assertRaises(self.m.Fail):  # nor the other way round
             self.sign_in("main", "g")
-        with self.m.using_channel("old"), self.assertRaises(self.m.Fail):  # an old sign-in has no id
+        with (
+            self.m.using_channel("old"),
+            self.assertRaises(self.m.Fail),
+        ):  # an old sign-in has no id
             self.m.save_sign_in("tiktok-token.json", {"name": "@book"})
 
     def test_a_tied_project_goes_only_to_its_channel(self):
         m = self.m
         m.tie("ghost", ["Rule_One*", "miss-one-day"])
-        for job in ("rule-one-v5/social/v001", "miss-one-day/social/v002", "2027-01-02/rule-one-x"):
+        for job in (
+            "rule-one-v5/social/v001",
+            "miss-one-day/social/v002",
+            "2027-01-02/rule-one-x",
+        ):
             self.assertEqual(m.pick_channel(None, job), "ghost")
             self.assertEqual(m.pick_channel("ghost", job), "ghost")
             with self.assertRaisesRegex(m.Fail, "belongs to channel ghost"):
                 m.pick_channel("main", job)
-        for job in ("rule_one/social/v001", "rule_one_v5/social/v001", "miss_one_day/social/v001"):
-            self.assertEqual(m.pick_channel(None, job), "ghost")  # _ and - are the same project
-        self.assertEqual(m.pick_channel(None, "2027-01-02"), "main")  # no job: refused later, in words
+        for job in (
+            "rule_one/social/v001",
+            "rule_one_v5/social/v001",
+            "miss_one_day/social/v001",
+        ):
+            self.assertEqual(
+                m.pick_channel(None, job), "ghost"
+            )  # _ and - are the same project
+        self.assertEqual(
+            m.pick_channel(None, "2027-01-02"), "main"
+        )  # no job: refused later, in words
         self.assertEqual(m.pick_channel(None, "miss-one-day-2/social/v001"), "main")
         m.tie("other", ["rule-one-v9"])
-        self.assertEqual(m.pick_channel(None, "rule-one-v9/social/v001"), "other")  # the longer name
+        self.assertEqual(
+            m.pick_channel(None, "rule-one-v9/social/v001"), "other"
+        )  # the longer name
         m.tie("other", ["rule-one"])
-        self.assertEqual(m.pick_channel(None, "rule-one/social/v001"), "other")  # its own name first
+        self.assertEqual(
+            m.pick_channel(None, "rule-one/social/v001"), "other"
+        )  # its own name first
         m.tie("main", ["miss-one-day"])
         self.assertEqual(m.pick_channel(None, "miss-one-day/social/v002"), "main")
         with self.assertRaises(m.Fail):
-            m.pick_channel("gohst", "shop/social/v001")  # a slip of the pen makes no channel
+            m.pick_channel(
+                "gohst", "shop/social/v001"
+            )  # a slip of the pen makes no channel
         for bad in ("*", "a*b", "a/b", ""):
             with self.assertRaises(m.Fail):
                 m.tie("ghost", [bad])
@@ -738,32 +773,47 @@ class ChannelTest(unittest.TestCase):
         m = self.m
         self.sign_in("ghost", "g")
         sent = []
-        m.SEND = {"tiktok": lambda t, p: sent.append(m.load("tiktok-token.json")["access_token"])}
+        m.SEND = {
+            "tiktok": lambda t, p: sent.append(
+                m.load("tiktok-token.json")["access_token"]
+            )
+        }
 
         def post(**more):
             p = {"id": "0102030405ab", "at": m.now().isoformat(), "job": "a/social/v001", "caption": "",
                  "targets": [{"platform": "tiktok", "state": "queued", "path": "/x", "account": "g"}]}  # fmt: skip
             p.update(more)
-            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            with (
+                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
                 m.send_post(p, alert=True)
             return p["targets"][0]
 
         self.assertEqual(post(channel="ghost")["state"], "published")
         self.assertEqual(sent, ["g"])
         self.assertEqual(m.CHANNEL.get(), "main")
-        self.assertEqual(post()["state"], "failed")  # main has another account than it was queued for
+        self.assertEqual(
+            post()["state"], "failed"
+        )  # main has another account than it was queued for
         bare = [{"platform": "tiktok", "state": "queued", "path": "/x"}]
         self.assertEqual(post(channel="ghost", targets=bare)["state"], "failed")
         self.assertEqual(post(channel="../x")["state"], "failed")
         self.assertEqual(sent, ["g"])
-        old = [{"platform": "tiktok", "state": "queued", "path": "/x", "account": "book"}]
-        self.assertEqual(post(targets=old)["state"], "published")  # queued before there were channels
+        old = [
+            {"platform": "tiktok", "state": "queued", "path": "/x", "account": "book"}
+        ]
+        self.assertEqual(
+            post(targets=old)["state"], "published"
+        )  # queued before there were channels
         self.assertEqual(sent, ["g", "B"])
 
     def test_a_waiting_post_stays_in_when_its_project_moves(self):
         m = self.m
         m.SEND = {"tiktok": lambda t, p: self.fail("it went out")}
-        for n, more in enumerate(({}, {"channel": "main"})):  # queued before and after there were channels
+        for n, more in enumerate(
+            ({}, {"channel": "main"})
+        ):  # queued before and after there were channels
             p = {"id": f"010203040{n}ab", "at": m.now().isoformat(), "job": "rule_one/social/v001", "caption": "",
                  "targets": [{"platform": "tiktok", "state": "queued", "path": "/x", "account": "book"}], **more}  # fmt: skip
             m.write_post(p)
@@ -782,8 +832,16 @@ class ChannelTest(unittest.TestCase):
         folder = pathlib.Path(m.RENDERS, "rule-one-v5/social/v001")
         folder.mkdir(parents=True)
         (folder / "clip_9x16.mp4").write_bytes(b"x")
-        m.duration, m.qc_checks, m.voice_checks = lambda p: 70, lambda p: ([], []), lambda j: []
-        at = (m.now() + dt.timedelta(days=2)).astimezone(m.BKK).strftime("%Y-%m-%d %H:%M")
+        m.duration, m.qc_checks, m.voice_checks = (
+            lambda p: 70,
+            lambda p: ([], []),
+            lambda j: [],
+        )
+        at = (
+            (m.now() + dt.timedelta(days=2))
+            .astimezone(m.BKK)
+            .strftime("%Y-%m-%d %H:%M")
+        )
         argv = ("rule-one-v5/social/v001", "--caption", "x", "--at", at)
         code, said = self.quiet(*argv)
         self.assertEqual(code, 0, said)
@@ -795,7 +853,9 @@ class ChannelTest(unittest.TestCase):
         self.assertEqual(m.all_posts(), [])
         self.assertEqual(self.quiet(*argv, "--yes")[0], 0)
         (p,) = m.all_posts()
-        self.assertEqual((p["channel"], [t["account"] for t in p["targets"]]), ("ghost", ["g"]))
+        self.assertEqual(
+            (p["channel"], [t["account"] for t in p["targets"]]), ("ghost", ["g"])
+        )
         self.assertIn("[ghost]", self.quiet("list")[1])
         listed = self.quiet("channels")[1]
         self.assertIn("channel ghost", listed)
@@ -813,9 +873,17 @@ class ChannelTest(unittest.TestCase):
         m.STATS = {"tiktok": read}
 
         def post(rid, **more):
-            return {"id": rid, **more, "targets": [{"platform": "tiktok", "state": "published", "remote_id": rid}]}
+            return {
+                "id": rid,
+                **more,
+                "targets": [
+                    {"platform": "tiktok", "state": "published", "remote_id": rid}
+                ],
+            }
 
-        why = m.fetch_stats([post("1"), post("2", channel="ghost"), post("3", channel="main")])
+        why = m.fetch_stats(
+            [post("1"), post("2", channel="ghost"), post("3", channel="main")]
+        )
         self.assertEqual(sorted(asked), [("book", ["1", "3"]), ("g", ["2"])])
         self.assertEqual(why, {"slow", "ghost: slow"})
 

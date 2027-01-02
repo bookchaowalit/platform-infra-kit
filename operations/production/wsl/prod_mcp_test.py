@@ -327,7 +327,9 @@ class Posting(Base):
         pid = re.search(r"plan_id: ([0-9a-f]{16})", out)[1]
         self.m.tool_send({"plan_id": pid})  # the project may be tied elsewhere by now
         self.assertIn("--channel ghost", self.log.read_text().splitlines()[-1])
-        argv, _ = self.m.post_argv({"job": "etsy-launch", "channel": "ghost"}, "etsy-launch/social/v002")
+        argv, _ = self.m.post_argv(
+            {"job": "etsy-launch", "channel": "ghost"}, "etsy-launch/social/v002"
+        )
         self.assertEqual(argv, ["etsy-launch/social/v002", "--channel", "ghost"])
 
     def test_a_plan_sends_the_campaign_name_it_showed(self):

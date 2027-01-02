@@ -244,7 +244,9 @@ class ForAChannel(SignIn):
         self.assertTrue((self.conf / "channels/ghost/meta-token.json.removed").exists())
 
     def test_the_main_account_is_refused_and_stays(self):
-        self.m.pp.save("meta-token.json", {"page_id": "1", "page_name": "Shop", "page_token": "t"})
+        self.m.pp.save(
+            "meta-token.json", {"page_id": "1", "page_name": "Shop", "page_token": "t"}
+        )
         before = (self.conf / "meta-token.json").read_bytes()
         self.assertIn("already the account of channel main", self.choose(0))
         self.assertFalse((self.conf / "channels/ghost/meta-token.json").exists())

@@ -109,7 +109,9 @@ class ScoreTest(unittest.TestCase):
 
     def test_channels_are_compared_apart(self):
         main = [usual(x, n, 1000, 50) for n, x in enumerate("abc", 1)]
-        ghost = [{**usual(x, n, 10, 1), "channel": "ghost"} for n, x in enumerate("defg", 4)]
+        ghost = [
+            {**usual(x, n, 10, 1), "channel": "ghost"} for n, x in enumerate("defg", 4)
+        ]
         rows = {r["id"]: r for r in pp.post_rows(main + ghost)}
         self.assertEqual((rows["d"]["earlier"], rows["d"]["score"]), (0, None))
         self.assertEqual((rows["g"]["earlier"], rows["g"]["score"]), (3, 50))
