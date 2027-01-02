@@ -971,7 +971,8 @@ def ai_parts(rows, visuals, prompts, tool, settings, shots=None):
         for f, row in seen:
 
             def judged(f=f, row=row):
-                if (shots or {}).get(f):  # a cartoon is not asked whether it looks like a photo
+                # a cartoon is not asked whether it looks like a photo
+                if (shots or {}).get(f):
                     got, said, det = cs.clear(looker, shots[f], FRAMING_Q)
                     row["parts"]["clear"] = got
                     row["notes"] = said + row["notes"]
