@@ -3822,7 +3822,7 @@ refuses `scope` takes a Login configuration: add `META_CONFIG_ID=<id>` to
    with the channel's account and allow (Google warns the app is unverified:
    Advanced > continue). The Mac command forwards port 8765 so the sign-in
    comes back to WSL.
-3. **TikTok.** At developers.tiktok.com create an app with Login Kit (desktop,
+3. **TikTok** (only for private tests, see below). At developers.tiktok.com create an app with Login Kit (desktop,
    redirect URI `http://127.0.0.1:8766/callback/`) and the Content Posting API
    with Direct Post, scopes `user.info.basic`, `video.publish` and
    `video.list` (for `prod post stats`). Write
@@ -3853,13 +3853,18 @@ prod post rule-one-v5                                  # the plan names the chan
 - `prod post list`, `stats` and `prod score posts` keep the channels apart. `prod studio`
   shows and posts to `main` only. For an AI: `channel` in `prod_post_plan`.
 
-Until each platform audits the app (the owner applies on its developer site):
+What each platform lets an app like ours do (read on its own pages, 2 January 2027):
 
-- **YouTube** keeps every upload from an unaudited project **private**, and it
-  stays private (it cannot be made public later). A daily API quota also
-  limits uploads.
-- **TikTok** allows only "only me" posts (`--private`), and the TikTok account
-  itself must be private; a public post fails with a message saying so.
+- **YouTube** needs no audit: since 2 November 2026 uploads from an unverified API project
+  [may be public](https://developers.google.com/youtube/v3/revision_history). An audit is only for more
+  than the [default quota](https://developers.google.com/youtube/v3/guides/quota_and_compliance_audits),
+  which is 100 uploads a day.
+- **TikTok: post by hand in [TikTok Studio](https://www.tiktok.com/tiktokstudio)**, which can also
+  schedule. Before its audit an app can only send "only me" posts (`--private`) from an account that is
+  itself private, and the audit is not for us: the
+  [guidelines](https://developers.tiktok.com/doc/content-sharing-guidelines/) do not accept a tool that
+  uploads to the accounts of its own maker or team. So a series needs no TikTok sign-in here; give `--to`
+  without `tt`, or leave TikTok out of its channel.
 
 ### Posting
 
