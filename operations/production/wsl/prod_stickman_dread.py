@@ -409,7 +409,7 @@ def ruin(place, rnd):
         if place.get("keys"):
             hooks(door + 1.0, 1.66, place["keys"], wood, "keys" in lit)
         face(x0 - 0.35, 2.55, 0.1 * (-1) ** i, wood[1], brass, black)
-        clock(x0 + 3.55, lamplit() if "clock" in lit else wood, brass, black, "clock" in lit)
+        clock(x0 + 3.55, lamplit() if "clock" in lit else wood, brass, black, "clock" in lit)  # fmt: skip
         if i == 0:
             for name in lit:
                 lamplight(name, door, x0)
@@ -715,7 +715,7 @@ def clock(x, wood, brass, black, lit=False):
     cube((x, 3.04, 1.15), (0.28, 0.03, 1.2), black)
     cube((x, 3.2, 2.25), (0.64, 0.42, 0.66), wood[1], 0.02)
     cone(0.42, 0.05, 0.3, (x, 3.2, 2.72), wood[0]).scale.y = 0.5
-    o = ball(1, material("dial", (0.85, 0.78, 0.6) if lit else (0.45, 0.43, 0.36), 0.8), (x, 2.985, 2.25))
+    o = ball(1, material("dial", (0.85, 0.78, 0.6) if lit else (0.45, 0.43, 0.36), 0.8), (x, 2.985, 2.25))  # fmt: skip
     o.scale = (0.24, 0.012, 0.24)
     for a, long in ((0.05, 0.19), (-1.5, 0.12)):  # three in the morning
         tip = V((x - long * math.sin(a), 2.965, 2.25 + long * math.cos(a)))
