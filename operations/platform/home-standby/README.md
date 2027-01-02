@@ -76,5 +76,6 @@ secret run --from /cloudflare:CLOUDFLARE_API_TOKEN,CLOUDFLARE_ACCOUNT_ID -- pyth
 ssh beelink pct exec 160 -- sh -c "'cd /opt/home-standby && docker compose up -d relay tunnel'"
 ```
 
-Tried on 2027-01-02: the drill read tasks and goals through the home gateway with a read-only token (51 s in all). The
-real switch (database and DNS) has not been done yet.
+Tried on 2027-01-02: the drill read tasks and goals through the home gateway with a read-only token, and identity
+gave a token at home (55 s in all). `identity.bookchaowalit.com` works on Railway since the same day. The real switch
+(database and DNS) has not been done yet.

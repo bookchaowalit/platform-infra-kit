@@ -95,12 +95,12 @@ def ready():
     if ct("cat", file).encode() != names(tunnel()):
         return False
     look = "docker inspect home-standby-tunnel-1 -f"
-    running, written, began = ct(
+    state, written, began = ct(
         "sh",
         "-c",
-        f"{look} {{{{.State.Running}}}}; stat -c %Z {file}; date -d $({look} {{{{.State.StartedAt}}}}) +%s",
+        f"{look} {{{{.State.Status}}}}; stat -c %Z {file}; date -d $({look} {{{{.State.StartedAt}}}}) +%s",
     ).split()
-    return running == "true" and int(began) > int(written)
+    return state == "running" and int(began) > int(written)
 
 
 def config():
