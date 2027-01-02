@@ -69,14 +69,19 @@ def issued(answer):
     return claims["iss"] == ISSUER and claims["client_id"] == CLIENT
 
 
-def exchange(address=ADDRESS):
-    """200 when identity at this address gives a good token, else what went wrong."""
+def exchange(address=ADDRESS, place=None):
+    """200 when identity at this address gives a good token, else what went wrong.
+
+    place: "home" or "railway", when it matters who answered. Only home is behind Cloudflare, which marks each answer.
+    """
     request = urllib.request.Request(
         f"{address}/v1/token", form(address).encode(), {"User-Agent": "home-standby"}
     )
     try:
         # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
         answer = urllib.request.urlopen(request, timeout=20)
+        if place and place != ("home" if answer.headers.get("cf-ray") else "railway"):
+            return "from the old place"
         return answer.status if issued(answer.read()) else "a token of another issuer"
     except urllib.error.HTTPError as error:
         return error.code

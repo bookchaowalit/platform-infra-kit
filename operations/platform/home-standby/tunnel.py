@@ -92,9 +92,7 @@ def config():
     tid = tunnel()
     if not tid:
         raise SystemExit("there is no tunnel; run create first")
-    if ct("cat", f"{FOLDER}/config.yml").encode() == names(tid):
-        print("the tunnel knows every name already")
-        return
+    # Always restarted: the same file says nothing about what the running tunnel has read.
     ct("tar", "-x", "-C", FOLDER, data=tar([("config.yml", names(tid), 0o444)]))
     ct("chown", "65532:65532", f"{FOLDER}/config.yml")
     ct("docker", "restart", "home-standby-tunnel-1")

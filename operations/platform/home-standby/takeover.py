@@ -93,9 +93,9 @@ def railway_answers():
     }
 
 
-def gateway_on_railway():
-    """It has no Railway address of its own: ask Railway for the public name, past the DNS."""
-    to = f"{tunnel.GATEWAY}:443:{tunnel.RAILWAY[tunnel.GATEWAY][0]}:443"
+def on_railway(name, path):
+    """Ask Railway for one of our own names, past the DNS: the name and its certificate must work before it moves."""
+    to = f"{name}:443:{tunnel.RAILWAY[name][0]}:443"
     command = [
         "curl",
         "-s",
@@ -107,7 +107,7 @@ def gateway_on_railway():
         "%{http_code}",
         "--connect-to",
         to,
-        f"https://{tunnel.GATEWAY}/healthz",
+        f"https://{name}/{path}",
     ]
     return int(
         subprocess.run(command, check=False, capture_output=True, text=True).stdout or 0
@@ -126,12 +126,12 @@ def reads_a_task():
     return code
 
 
-def gives_a_token():
-    """What a token exchange at the public address answers; programs need one every few minutes."""
+def gives_a_token(place):
+    """What a token exchange at the public address answers, once it is this place that answers."""
     code = 0
     # An old DNS answer lives for a minute on the way home, five on the way back.
     for _ in range(36):
-        code = identity_token.exchange()
+        code = identity_token.exchange(place=place)
         if code == 200:
             break
         time.sleep(10)
@@ -192,7 +192,7 @@ def home(down):
         raise SystemExit(
             f"home was switched on, but a read through {tunnel.GATEWAY} answers {code}: look before leaving it"
         )
-    if (code := gives_a_token()) != 200:
+    if (code := gives_a_token("home")) != 200:
         raise SystemExit(
             f"home was switched on, but a token exchange at {tunnel.IDENTITY} answers {code}: look before leaving it"
         )
@@ -201,8 +201,9 @@ def home(down):
 
 def back():
     wrong = {name: code for name, code in railway_answers().items() if code != 200}
-    if (code := gateway_on_railway()) != 200:
-        wrong["gateway"] = code
+    for name, path in ((tunnel.GATEWAY, "healthz"), (tunnel.IDENTITY, "health")):
+        if (code := on_railway(name, path)) != 200:
+            wrong[name] = code
     if wrong:
         raise SystemExit(
             f"Railway is not ready, home goes on serving. Start these first: {wrong}"
@@ -232,7 +233,7 @@ def back():
         raise SystemExit(
             f"Railway was switched on, but a read through {tunnel.GATEWAY} answers {code}: look at its gateway"
         )
-    if (code := gives_a_token()) != 200:
+    if (code := gives_a_token("railway")) != 200:
         raise SystemExit(
             f"Railway was switched on, but a token exchange at {tunnel.IDENTITY} answers {code}: look at identity"
         )
