@@ -16,6 +16,7 @@ import json
 import os
 import secrets
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -93,11 +94,13 @@ def ready():
     file = f"{FOLDER}/config.yml"
     if ct("cat", file).encode() != names(tunnel()):
         return False
-    started = "docker inspect -f {{.State.StartedAt}} home-standby-tunnel-1"
-    written, began = ct(
-        "sh", "-c", f"stat -c %Z {file}; date -d $({started}) +%s"
+    look = "docker inspect home-standby-tunnel-1 -f"
+    running, written, began = ct(
+        "sh",
+        "-c",
+        f"{look} {{{{.State.Running}}}}; stat -c %Z {file}; date -d $({look} {{{{.State.StartedAt}}}}) +%s",
     ).split()
-    return int(began) >= int(written)
+    return running == "true" and int(began) > int(written)
 
 
 def config():
@@ -109,6 +112,7 @@ def config():
         return
     ct("tar", "-x", "-C", FOLDER, data=tar([("config.yml", names(tid), 0o444)]))
     ct("chown", "65532:65532", f"{FOLDER}/config.yml")
+    time.sleep(1)  # ready() compares whole seconds
     ct("docker", "restart", "home-standby-tunnel-1")
     print("the tunnel's names were written again")
 
