@@ -257,6 +257,140 @@ class Updates(unittest.TestCase):
             "ไม่ตรวจ (บัญชีส่วนตัว)",
         )
 
+    def test_a_profile_belongs_to_one_row_of_the_registry(self):
+        names = ["LINE", "LINE OA", "DEV Community", "Pinterest", "Tumblr"]
+        names += ["Spring (creator shop)", "Facebook", "Fastwork", "acme.test"]
+        rows = [{"platform": x} for x in names]
+        for platform, title, url, want in (
+            ("line", "LINE OA @acme", "", "LINE OA"),
+            ("devto", "", "", "DEV Community"),
+            ("pinterest", "Tumblr", "", "Tumblr"),
+            ("pinterest", "", "", "Pinterest"),
+            ("shop", "Spring (creator shop)", "", "Spring (creator shop)"),
+            ("shop", "Another shop", "", ""),
+            ("facebook", "Acme", "", "Facebook"),
+            ("facebook", "Pinterest", "", "Facebook"),
+            ("facebook", "Pinterest (acme)", "", "Facebook"),
+            ("fastwork", "Fastwork (acme)", "", "Fastwork"),
+            ("website", "LINE", "https://www.acme.test/", "acme.test"),
+            ("website", "", "https://shop.acme.test/", ""),
+            ("website", "", None, ""),
+        ):
+            p = {"platform": platform, "title": title, "url": url}
+            self.assertEqual(u.row_of(rows, p), want, (platform, title, url))
+        for name, p in (
+            ("DEV", {"platform": "devto"}),
+            ("", {"platform": "line", "title": "LINE"}),
+            ("a-cme.test", {"platform": "website", "url": "https://a-cme.test/"}),
+        ):
+            rows = [{"platform": x} for x in ("LINE", "acme.test", "DEV", "a-cme.test")]
+            self.assertEqual(u.row_of(rows, p), name)
+
+    def test_a_site_is_matched_as_written_before_its_short_form(self):
+        rows = [{"platform": x} for x in ("acme.test", "th.acme.test")]
+        for host, want in (
+            ("th.acme.test", "th.acme.test"),
+            ("m.acme.test", "acme.test"),
+        ):
+            p = {"platform": "website", "url": f"https://{host}/"}
+            self.assertEqual(u.row_of(rows, p), want)
+
+    def test_a_link_by_hand_does_not_hide_one_that_is_read(self):
+        hand = "| 1 | Acme | changelog | https://acme.test/board | web | not stated | By hand |\n"
+        for rows in (ROWS + hand, hand + ROWS):
+            self.write(u.SOURCES, HEAD + rows)
+            self.run_on("2027-01-01")
+            got = u.matrix()[0][0]["kinds"]["changelog"]
+            self.assertEqual(
+                (got["state"], got["url"]), ("verified", "https://acme.test/changes")
+            )
+
+    def test_only_a_site_that_wants_a_contact_is_by_hand_for_it(self):
+        for said, want in (
+            ("use the API, and send a contact URL or email", True),
+            ("Contact email required", True),
+            ("You must provide a valid contact email", True),
+            ("send no contact email", False),
+            ("No contact email required", False),
+            ("do not send a contact email", False),
+        ):
+            self.assertEqual(bool(u.CONTACT.search(said)), want, said)
+
+    def test_a_shop_known_by_its_title_has_an_account_in_the_matrix(self):
+        self.write(u.REGISTRY, REGISTRY.replace("Nobody", "Art Store"))
+        pr.change_brand("acme", ["title=Acme"])
+        pr.add_profile("art", ["platform=shop", "brand=acme", "title=Art Store"])
+        got = {r["platform"]: r["account"] for r in u.matrix()[0]}
+        self.assertEqual(got["Art Store"], "ยังไม่ได้ดู")
+        self.assertEqual(got["Quiet"], "ไม่มีโปรไฟล์ในทะเบียน")
+
+    def test_a_row_that_points_to_section_4_gets_the_links_there(self):
+        self.write(
+            u.SOURCES,
+            HEAD
+            + """| 1 | Acme | all six | see section 4 | - | see section 4 | see section 4 |
+
+## 4
+| Platform | Type | Link | Format and page date | Opened | Rule on automated access | Interval and reason |
+|---|---|---|---|---|---|---|
+| Nobody | Fees | [Plans](https://nobody.test/) | Web page | x | None | Weekly; x |
+| Acme | Status | [Feed](https://acme-up.test/i.atom) | Atom feed, 2026 | x | Send a contact URL or email | Hourly; x |
+| Acme | Changelog | [News](https://acme.test/news) | Web page (RSS feed available separately) | x | None | Weekly; x |
+| Acme | Deprecations (API) | [Feed](https://docs.acme.test/end.xml) | RSS feed, 2026 | x | No limit found | Weekly; x |
+| Acme | Terms | [Terms](https://acme.test/terms) | Web page | x | Terms restrict automated requests | Monthly; x |
+| Acme | Eligibility | [Who](https://who.test/) | Web page | x | Same | Monthly; x |
+
+## 5
+| Acme | Fees | [Not a source](https://elsewhere.test/) | Web page | x | None | Weekly; x |
+""",
+        )
+        rows = {r["kind"]: r for r in u.plan()[1]}
+        for kind, url, state in (
+            ("status", "https://acme-up.test/i.atom", "manual"),
+            ("changelog", "https://acme.test/news", "manual"),
+            ("terms", "https://acme.test/terms", "manual"),
+            ("fees", "", "manual"),  # section 4 has none: it stays as it was
+            ("deprecations", "https://docs.acme.test/end.xml", ""),
+            ("eligibility", "https://who.test/", "manual"),
+        ):
+            self.assertEqual((rows[kind]["url"], rows[kind]["state"]), (url, state))
+        self.assertIn("ติดต่อ", rows["status"]["why"])
+
+    def test_a_site_that_keeps_asking_to_slow_down_is_read_by_hand(self):
+        url = "https://acme.test/prices"
+        self.web[url] = self.http(429)
+        states = []
+        for _ in range(u.BUSY):
+            self.run_on(self.day)
+            states.append(u.matrix()[0][0]["kinds"]["fees"]["state"])
+            self.day = self.record(url)["due"]
+        self.assertEqual(states, ["failing", "failing", "manual"])
+        self.web[url] = page("Plan A costs $10")
+        self.run_on(self.day)  # it is still asked, and counts again when it answers
+        self.assertEqual(u.matrix()[0][0]["kinds"]["fees"]["state"], "verified")
+
+    def test_other_failures_do_not_count_as_asking_to_slow_down(self):
+        url = "https://acme.test/prices"
+        for code in (500, 500, 429):
+            self.web[url] = self.http(code)
+            self.run_on(self.day)
+            self.day = self.record(url)["due"]
+        self.assertEqual(u.matrix()[0][0]["kinds"]["fees"]["state"], "failing")
+
+    def test_a_restriction_counts_as_a_rule_not_as_a_note_on_the_schedule(self):
+        def row(access, every):
+            got = u.source(
+                ["1", "A", "terms", "https://a.test/t", "web", access, every]
+            )
+            return got["state"], got["banned"]
+
+        rule = "Automated requests are restricted to approved clients"
+        self.assertEqual(row(rule, "Monthly; x"), ("manual", True))
+        note = "Monthly by hand: automation is restricted"
+        self.assertEqual(row("not stated", note), ("manual", False))
+        free = "Automated requests are not restricted"
+        self.assertEqual(row(free, "Monthly; x"), ("", False))
+
     def test_limits_of_a_run_and_the_dry_run(self):
         many = "".join(
             f"| 1 | Acme | changelog | https://acme.test/{n} | web | not stated | Daily |\n"
@@ -283,12 +417,18 @@ class Updates(unittest.TestCase):
             "Bots and cheat tools banned (s.15)",
             "Monthly hand; bots banned",
             "scraping banned without permission",
+            "Terms restrict automated requests",
         ):
             self.assertTrue(u.refused(text), text)
         for text in (
             "harmful bots banned",
             "bot accounts banned except machine accounts",
             "not stated",
+            "No restrictions on automated requests",
+            "Automated requests are not restricted",
+            "unrestricted automated requests",
+            "Automated requests are allowed with rate restrictions",
+            "Monthly by hand: automation is restricted",  # bars no other page of its site
         ):
             self.assertFalse(u.refused(text), text)
         row = u.source(

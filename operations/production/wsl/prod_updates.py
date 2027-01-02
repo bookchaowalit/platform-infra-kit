@@ -75,16 +75,31 @@ A_MESSAGE = 4  # pages in one message to the phone
 MESSAGES = 3  # a run
 RULE = 1  # raise it when NEWS changes: every page then gets a new starting point, without news
 KEPT = 3000  # sentences remembered of one page
+BUSY = 3  # "slow down" answers in a row: from then on the page is one to read by hand
+# What the registry calls a platform, where that is not the name presence has for it.
+CALLED = {"devto": "DEV Community"}
 
 # The terms refuse a program that reads pages. Bans on misuse (harmful bots, fake accounts) do not.
 MISUSE = re.compile(
-    r"(harmful|abusive|disruptive|abusive or disruptive) bots|bot (manipulation|accounts)|bot-registered accounts",
+    r"(harmful|abusive|disruptive|abusive or disruptive) bots|bot (manipulation|accounts)|bot-registered accounts"
+    r"|\b(no|not|without)( \w+)? restrict\w*|\brate[- ]restrict\w*",
+    re.IGNORECASE,
+)
+# The site wants to know who calls: "send a contact URL", "contact email required".
+CONTACT = re.compile(
+    r"(?<!not )\b(send|provide|include|give) (an? |your )?((?!no )\w+ )?contact (url|email)"
+    r"|(?<!no )\bcontact (url|email)( is)? required",
     re.IGNORECASE,
 )
 REFUSED = re.compile(
     r"bars bots|prior permission|written (approval|consent|permission)|no bots"
     r"|(\bbots?\b|scrap\w*|crawl\w*|spider\w*|automat\w*|data mining|monitoring)[^.;]{0,60}(ban|prohibit|not allowed|forbid)"
-    r"|(ban|prohibit|forbid)\w*[^.;]{0,40}(\bbots?\b|scrap|crawl|automat)",
+    r"|((ban|prohibit|forbid)\w*|\brestricts?\b)[^.;]{0,40}(\bbots?\b|scrap|crawl|automat)",
+    re.IGNORECASE,
+)
+# Only in the column of the access rule: in a note on the schedule it must not close the whole site.
+RESTRICTED = re.compile(
+    r"(\bbots?\b|scrap\w*|crawl\w*|spider\w*|automat\w*|data mining|monitoring)[^.;]{0,60}\brestricted\b",
     re.IGNORECASE,
 )
 NEWS = re.compile(
@@ -160,8 +175,9 @@ def site(url):
     return ".".join(parts[-3 if short else -2 :])
 
 
-def refused(text):
-    return bool(REFUSED.search(MISUSE.sub("", text)))
+def refused(text, rule=False):
+    text = MISUSE.sub("", text)
+    return bool(REFUSED.search(text) or (rule and RESTRICTED.search(text)))
 
 
 def days_of(text):
@@ -191,8 +207,11 @@ def source(cells):
             state="unsupported" if none else "not-searched" if old else "manual",
             why="ค้นแล้วไม่พบหน้าทางการ" if none else "ยังไม่ได้ค้น" if old else short(said),
         )
+    elif CONTACT.search(access):
+        row.update(state="manual", why="เว็บขอช่องทางติดต่อของผู้เรียก เจ้าของยังไม่ได้เลือก")
     elif (
-        refused(f"{access}; {every}")
+        refused(access, rule=True)
+        or refused(every)
         or re.search(r"\bhand\b", f"{access} {every}")
         or not row["days"]
     ):
@@ -200,7 +219,7 @@ def source(cells):
     row["feed"] = bool(
         re.search(r"\b(rss|atom|feed)\b", form, re.IGNORECASE)
     ) and not re.search(r"no (rss|atom|feed)|offered", form, re.IGNORECASE)
-    row["banned"] = bool(link) and (refused(access) or refused(every))
+    row["banned"] = bool(link) and (refused(access, rule=True) or refused(every))
     return row
 
 
@@ -220,6 +239,24 @@ def closed_sites(rows):
     return {site(r["url"]) for r in rows if r["banned"]}
 
 
+def details(text, platform, kind):
+    """The rows of the source list's section 4 for one platform and kind, in the form source() reads."""
+    out, before = [], ""
+    part = re.search(r"^## 4\b.*?(?=^## |\Z)", text, re.DOTALL | re.MULTILINE)
+    for line in part[0].splitlines() if part else ():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if not line.startswith("|") or len(cells) != 7 or cells[0] != platform:
+            continue
+        _, kinds, link, form, _, access, every = cells
+        # "Same": the rule of the row above it
+        before = access = before if access.lower() == "same" else access
+        if kind in re.sub(r"\(.*?\)", "", kinds).lower().replace(",", " ").split():
+            # The first words are the link's own form; what follows may speak of a feed elsewhere.
+            form = re.split(r"[,.;(]", form)[0]
+            out.append(["", platform, kind, link, form, access, every])
+    return out
+
+
 def plan():
     """(platforms of the registry in its order, the rows of the source list)."""
     platforms = [
@@ -227,13 +264,15 @@ def plan():
         for c in rows_of(read_doc(REGISTRY), "Platform / service")
         if len(c) >= 3
     ]
-    rows = []
-    for c in rows_of(read_doc(SOURCES), "No."):
+    rows, text = [], read_doc(SOURCES)
+    for c in rows_of(text, "No."):
         if len(c) != 7:
             continue
         for kind in KINDS if c[2].lower() == "all six" else c[2].split(","):
-            if kind.strip().lower() in KINDS:
-                rows.append(source([*c[:2], kind.strip(), *c[3:]]))
+            kind = kind.strip().lower()
+            if kind in KINDS:
+                there = c[3].lower() == "see section 4" and details(text, c[1], kind)
+                rows += map(source, there or [[*c[:2], kind, *c[3:]]])
     if not platforms or not rows:
         hub.fail("the registry or the source list has no table that can be read")
     # What one page's terms refuse, they refuse for the whole site; a feed is made for programs.
@@ -526,6 +565,7 @@ def missed(old, error, at):
         "due": later(today, wait),
         "outcome": outcome,
         "fails": fails,
+        "busy": old.get("busy", 0) + 1 if outcome == "busy" else 0,
         "why": why,
     }
 
@@ -680,9 +720,35 @@ def state_of(row, page):
         return "waiting", ""
     if page["outcome"] in ("refused", "unreadable"):
         return "manual", page["why"]
+    if page.get("busy", 0) >= BUSY:  # still asked, ever less
+        return "manual", page["why"]
     if page["fails"]:
         return "failing", page["why"]
     return "verified", ""
+
+
+def row_of(platforms, p):
+    """The name of the one registry row a profile of ours belongs to, or "": a site by its address; an account
+    by its own title first (a shop, or a platform presence has no kind for, is named only there), unless the
+    title is the name of another kind."""
+    kind, rows = p["platform"], [x["platform"] for x in platforms]
+    if kind in pr.SITES:  # whole address: a-b.com is not ab.com
+        url = p.get("url") or ""  # as written first, then without www., m. or th.
+        hosts = [urllib.parse.urlsplit(url).hostname, pr.norm(url).split("/")[0]]
+        return next((x for h in hosts for x in rows if h and x.lower() == h), "")
+    if kind == "line":  # these are LINE OA; the row "LINE" is the personal one
+        names = [pr.PLATFORMS[kind][0]]
+    else:
+        title = p.get("title") or ""
+        others = {norm(v[0]) for k, v in pr.PLATFORMS.items() if k != kind}
+        names = [
+            "" if norm(title.split("(")[0]) in others else title,
+            pr.PLATFORMS[kind][0],
+            CALLED.get(kind, ""),
+            kind,
+        ]
+    key = next(filter(None, (registered(platforms, n) for n in names)), "")
+    return next((x for x in rows if key and norm(x) == key), "")
 
 
 def matrix():
@@ -694,14 +760,18 @@ def matrix():
     mine = pr.load()["profiles"]
     accounts = {}
     for p in mine.values():
-        accounts.setdefault(norm(pr.PLATFORMS[p["platform"]][0]), []).append(p)
-        accounts.setdefault(norm(p["platform"]), []).append(p)
-    out = []
+        accounts.setdefault(row_of(platforms, p), []).append(p)
+    out, rank = [], list(STATES)
     for p in platforms:
         kinds = {}
         for r in by.get(norm(p["platform"]), ()):
             page = pages.get(r["url"], {}) if not r["state"] else {}
             state, why = state_of(r, page)
+            had = kinds.get(
+                r["kind"]
+            )  # of two links for one kind the better one is shown
+            if had and rank.index(had["state"]) < rank.index(state):
+                continue
             kinds[r["kind"]] = {
                 "state": state,
                 "why": why,
@@ -717,7 +787,7 @@ def matrix():
                 **p,
                 "state": state,
                 "kinds": kinds,
-                "account": account(accounts.get(norm(p["platform"]), ())),
+                "account": account(accounts.get(p["platform"], ())),
             }
         )
     lost = sorted({r["platform"] for r in by.get("", ())})
