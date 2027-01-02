@@ -190,6 +190,8 @@ def read_facebook():
             raise
         # Without that permission only posts sent from here are known.
         for p in pp.all_posts():
+            if (p.get("channel") or pp.MAIN) != pp.MAIN:
+                continue  # another channel's Page, which the main token does not read
             for t in p["targets"]:
                 if t["platform"] == "facebook" and t["state"] == "published" and t.get("remote_id"):
                     s = (t.get("stats") or [{}])[-1]
@@ -1031,7 +1033,7 @@ def posts_page(q):
             f"{link(t.get('url', ''), pp.PLATFORMS[t['platform']][0])}: {STATES.get(t['state'], esc(t['state']))}"
             + (f"<br><small>{esc(short(t['error'], 160))}</small>" if t.get("error") else "")
             for t in p["targets"])
-        rows.append((f"{esc(short(p['caption'])) or '(ไม่มีข้อความ)'}<br><small>{esc(p['job'])}</small>",
+        rows.append((f"{esc(short(p['caption'])) or '(ไม่มีข้อความ)'}<br><small>{esc(p['job'] + pp.of_channel(p))}</small>",
                      pp.bkk(dt.datetime.fromisoformat(p["at"])), where,
                      button("/posts/cancel", "ยกเลิก", "stop", id=p["id"]) if waiting else ""))
     accounts = " · ".join(
@@ -1114,7 +1116,8 @@ def make_plan(f, many):
     to = [p for p in many.get("to", []) if p in pp.PLATFORMS]
     if not to:
         raise Fail("เลือกช่องทางอย่างน้อยหนึ่งช่องทาง")
-    a = {"job": f.get("job", ""), "to": ",".join(to)}
+    # this page shows and posts to the main accounts; a series' project is refused here
+    a = {"job": f.get("job", ""), "to": ",".join(to), "channel": pp.MAIN}
     for k in ("file", "caption", "title"):
         if f.get(k, "").strip():
             a[k] = f[k]

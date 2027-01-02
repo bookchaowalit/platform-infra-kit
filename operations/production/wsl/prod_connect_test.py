@@ -217,5 +217,43 @@ class SignIn(Base):
         self.assertTrue((self.conf / "meta-token.json.removed").exists())
 
 
+class ForAChannel(SignIn):
+    """The page for one channel saves there, and refuses the account of another."""
+
+    def setUp(self):
+        super().setUp()
+        self.m.S.channel = "ghost"
+
+    test_meta_flow_lists_pages_then_saves_the_chosen_one = None
+    test_tiktok_without_profile_scope_still_connects = None
+    test_disconnect_keeps_the_old_file = None
+    test_answer_for_unknown_state_is_refused = None
+
+    def choose(self, i):
+        state = self.start_meta()
+        self.req(f"/callback/meta?state={state}&code=abc", cookie=False)
+        self.form(action="page", i=str(i))
+        return self.req("/")[1]
+
+    def test_the_page_is_saved_for_the_channel(self):
+        self.assertIn("<b>ghost</b>", self.req("/")[1])
+        self.assertIn("เชื่อมแล้ว: Shop", self.choose(0))
+        self.assertTrue((self.conf / "channels/ghost/meta-token.json").exists())
+        self.assertFalse((self.conf / "meta-token.json").exists())
+        self.form(action="disconnect", p="meta")
+        self.assertTrue((self.conf / "channels/ghost/meta-token.json.removed").exists())
+
+    def test_the_main_account_is_refused_and_stays(self):
+        self.m.pp.save(
+            "meta-token.json", {"page_id": "1", "page_name": "Shop", "page_token": "t"}
+        )
+        before = (self.conf / "meta-token.json").read_bytes()
+        self.assertIn("already the account of channel main", self.choose(0))
+        self.assertFalse((self.conf / "channels/ghost/meta-token.json").exists())
+        self.assertIn("เชื่อมแล้ว: Other", self.choose(1))
+        self.form(action="disconnect", p="meta")
+        self.assertEqual((self.conf / "meta-token.json").read_bytes(), before)
+
+
 if __name__ == "__main__":
     unittest.main()

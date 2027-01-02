@@ -3,7 +3,7 @@
 Each published part of a post (one platform) is read at the same age, about two
 days after it went out (the stats check nearest 48 hours, between 36 and 72;
 prod-post reads new posts every 6 hours for this), and compared with the median
-of the earlier posts on the same platform (up to the last 20, at the same age):
+of the earlier posts of the same channel on that platform (up to the last 20, at the same age):
 
   views         views (reach where a platform gives no views)       weight 0.6
   engagement    (likes + comments + shares + saves) per view         weight 0.4
@@ -134,12 +134,13 @@ def post_rows(posts, root=None):
             check = at_age(t)
             views, engage = measures(check) if check else (None, None)
             rows.append({"id": p.get("id"), "job": p.get("job"), "platform": t.get("platform"),
+                         "channel": p.get("channel") or "main",
                          "done": t["done"], "check": check, "views": views, "engage": engage,
                          "ai": job_ai_score(p.get("job"), root)})  # fmt: skip
     rows.sort(key=lambda r: when(r["done"]))
     seen = {}
     for r in rows:
-        earlier = seen.setdefault(r["platform"], [])[-EARLIER_KEPT:]
+        earlier = seen.setdefault((r["channel"], r["platform"]), [])[-EARLIER_KEPT:]
         r["earlier"] = len(earlier)
         r["usual_views"] = r["usual_engage"] = r["score"] = None
         if r["views"] is not None and len(earlier) >= MIN_EARLIER:
@@ -154,7 +155,7 @@ def post_rows(posts, root=None):
                 total = reach if engage is None else REACH_W * reach + ENGAGE_W * engage
                 r["score"] = round(20 * total)
         if r["views"] is not None:
-            seen[r["platform"]].append(r)
+            seen[r["channel"], r["platform"]].append(r)
     return rows
 
 
