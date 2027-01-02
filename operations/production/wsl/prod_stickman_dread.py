@@ -396,8 +396,10 @@ def ruin(place, rnd):
         door = x0 - 2.35  # it stands ajar, and behind it is nothing
         cube((door, 3.44, 1.3), (1.3, 0.1, 2.6), wood[1], 0.02)
         cube((door, 3.4, 1.25), (1.05, 0.08, 2.4), black)
+        lit = place.get("lit") or ()
+        near = lamplit() if "door" in lit else wood
         if place.get("door") == "shut":
-            closed(door, place.get("under"), wood, brass, place)
+            closed(door, place.get("under"), near, brass, place)
         else:
             o = cube((door - 0.38, 3.12, 1.24), (0.07, 0.72, 2.36), wood[0], 0.02)
             o.rotation_euler.z = -0.42
@@ -405,9 +407,12 @@ def ruin(place, rnd):
             if dark:
                 eyes(place, ((door + 0.12, 3.34, 1.62, 0.8),))
         if place.get("keys"):
-            hooks(door + 1.0, 1.66, place["keys"], wood)
+            hooks(door + 1.0, 1.66, place["keys"], wood, "keys" in lit)
         face(x0 - 0.35, 2.55, 0.1 * (-1) ** i, wood[1], brass, black)
-        clock(x0 + 3.55, wood, brass, black)
+        clock(x0 + 3.55, lamplit() if "clock" in lit else wood, brass, black, "clock" in lit)
+        if i == 0:
+            for name in lit:
+                lamplight(name, door, x0)
         chair(x0 - 4.35, 2.2, pale)
         web(x0 - 4.68, 3.38, 6.3, 1.2, 1, thread)
         web(x + 0.95, 3.18, 4.5, 0.6, 1, thread)
@@ -419,7 +424,23 @@ def ruin(place, rnd):
     if place.get("bed"):
         bed(1.75, 1.75, place["bed"], wood, pale, rnd)
     if place.get("table") is not None:
-        bedside(0.3, 1.9, place, wood, brass)
+        bedside(0.3, 1.9, place, lamplit() if "table" in (place.get("lit") or ()) else wood, brass)  # fmt: skip
+
+
+def lamplit():
+    """The wood of the room where lamp light falls on it."""
+    return [material(f"lit_wood{k}", c, 0.85) for k, c in enumerate(((0.25, 0.135, 0.075), (0.36, 0.205, 0.115), (0.19, 0.105, 0.06)))]  # fmt: skip
+
+
+def lamplight(name, door, x0):
+    """A soft pool of lamp light on the wall behind what a viewer has to look at."""
+    x, z, wide, high, strong = {"door": (door, 1.45, 1.5, 1.9, 0.3), "keys": (door + 1.0, 1.55, 0.8, 0.8, 0.24), "clock": (x0 + 3.55, 1.9, 1.4, 1.7, 0.34), "table": (x0 + 0.3, 0.95, 1.3, 1.1, 0.34)}[name]  # fmt: skip
+    points, faces, clear = pool_of_light(x, z, 0, wide, high / wide, strong)
+    pools = [seen_through(f"lit_{name}{k}", (1.0, 0.72, 0.42), c, 0.5) for k, c in enumerate(clear)]  # fmt: skip
+    depth = 3.41 if name == "keys" else 3.385  # behind the board that the keys hang on
+    points = [(a, depth, b) for a, b, _c in points]
+    o = sheet(f"lit_{name}", points, faces, pools, [i // POOL_SIDES for i in range(len(faces))])  # fmt: skip
+    o.visible_shadow = False  # or the wall behind it is darker than the wall beside it
 
 
 def bedside(x, y, place, wood, brass):
@@ -574,10 +595,10 @@ def before_the_eyes(n, dark, y=0.1):
     cube((0, y, 0.016), (3.2, 1.7, 0.03), material("step", (0.13, 0.125, 0.13), 0.9), 0.02)  # fmt: skip
     cube((0, y, 0.04), (1.15, 0.56, 0.03), material("mat", (0.16, 0.1, 0.06), 0.98), 0.012)  # fmt: skip
     if dark:
-        points, faces, clear = pool_of_light(0, y, 0.057, 1.3, 0.6, 0.3)
+        points, faces, clear = pool_of_light(0, y, 0.057, 1.3, 0.6, 0.62)
         pools = [seen_through(f"step_pool{k}", (1.0, 0.68, 0.36), c, 0.5) for k, c in enumerate(clear)]  # fmt: skip
         sheet("step_pool", points, faces, pools, [i // POOL_SIDES for i in range(len(faces))])  # fmt: skip
-    leather, sole = material("leather", (0.2, 0.085, 0.045), 0.45), material("sole", (0.42, 0.38, 0.32), 0.8)  # fmt: skip
+    leather, sole = material("leather", (0.42, 0.045, 0.035), 0.45), material("sole", (0.62, 0.57, 0.48), 0.8)  # fmt: skip
     black, lace = material("black", (0.006, 0.006, 0.01), 0.9), material("lace", (0.62, 0.57, 0.48), 0.8)  # fmt: skip
     for i in range(n):
         x, turn = 0.42 * (i - (n - 1) / 2), (0.0, -0.05, 0.08)[i]
@@ -633,12 +654,13 @@ def doorstep(place, rnd):
         o.rotation_euler.z = rnd.uniform(0, 3)
 
 
-def hooks(x, z, n, wood):
+def hooks(x, z, n, wood, lit=False):
     """Keys on a board, each on its own hook: the first one shines, the others are old."""
     cube((x, 3.42, z), (0.1 + 0.19 * n, 0.04, 0.1), wood[1], 0.01)
     iron = material("hook", (0.05, 0.05, 0.055), 0.4)
+    shine = ((1.0, 0.78, 0.24), (0.66, 0.6, 0.52)) if lit else ((0.85, 0.6, 0.16), (0.36, 0.3, 0.24))  # fmt: skip
     for i in range(n):
-        m = material(f"key{min(i, 1)}", ((0.85, 0.6, 0.16), (0.36, 0.3, 0.24))[min(i, 1)], 0.35)  # fmt: skip
+        m = material(f"key{min(i, 1)}", shine[min(i, 1)], 0.35)  # fmt: skip
         k, lean = x + 0.19 * (i - (n - 1) / 2), 0.09 * (-1) ** i
         between(rod(0.01, iron), V((k, 3.42, z)), V((k, 3.33, z + 0.015)))
 
@@ -686,14 +708,14 @@ def face(x, z, lean, wood, brass, black):
         o.rotation_euler.y = lean
 
 
-def clock(x, wood, brass, black):
+def clock(x, wood, brass, black, lit=False):
     """A tall one that stopped."""
     cube((x, 3.2, 0.2), (0.66, 0.42, 0.4), wood[1], 0.02)
     cube((x, 3.22, 1.15), (0.48, 0.34, 1.6), wood[0], 0.02)
     cube((x, 3.04, 1.15), (0.28, 0.03, 1.2), black)
     cube((x, 3.2, 2.25), (0.64, 0.42, 0.66), wood[1], 0.02)
     cone(0.42, 0.05, 0.3, (x, 3.2, 2.72), wood[0]).scale.y = 0.5
-    o = ball(1, material("dial", (0.45, 0.43, 0.36), 0.8), (x, 2.985, 2.25))
+    o = ball(1, material("dial", (0.85, 0.78, 0.6) if lit else (0.45, 0.43, 0.36), 0.8), (x, 2.985, 2.25))
     o.scale = (0.24, 0.012, 0.24)
     for a, long in ((0.05, 0.19), (-1.5, 0.12)):  # three in the morning
         tip = V((x - long * math.sin(a), 2.965, 2.25 + long * math.cos(a)))
