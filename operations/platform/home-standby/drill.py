@@ -2,7 +2,8 @@
 """Rehearse a takeover without touching any live data. Prints no content of a task and no key.
 
 A throw-away Postgres in CT 160 (in memory) gets a copy of the Neon standby; the core services start against it, a real
-read-only token reads through the home gateway, and everything is removed again. The scheduled jobs do not run.
+read-only token reads through the home gateway, and everything is removed again. It is a Compose project of its own, so
+it cannot touch a standby that is in service. The scheduled jobs do not run.
 The other services (goals, decisions, notifications, knowledge) use their own live Neon databases, for reading only.
 
   secret run --from /empire-platform:EMPIRE_AUTOMATION_TOKEN_REPORTING_READER,EMPIRE_PG_NEON_URLS -- drill.py
@@ -19,17 +20,18 @@ from setup import NEON, ct, quote, tar
 
 WORK = "/run/home-standby-drill"
 DB = "home-standby-drill-db"
+PROJECT = "home-standby-drill"
 OVERRIDE = f"""services:
   tasks-api: {{env_file: [/etc/home-standby/env/tasks-api.env, {WORK}/db.env]}}
   identity-api: {{env_file: [/etc/home-standby/env/identity-api.env, {WORK}/db.env]}}
 """
 LOAD = f"""set -eu
 . {WORK}/load.env
-docker network create home-standby_core >/dev/null 2>&1 || true
+docker network create --label com.docker.compose.project=home-standby-drill --label com.docker.compose.network=core home-standby-drill_core >/dev/null 2>&1 || true
 mkdir {WORK}/tls  # the services refuse a database without TLS
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN={DB} -keyout {WORK}/tls/key -out {WORK}/tls/pem 2>/dev/null
 chown -R 70:70 {WORK}/tls && chmod 600 {WORK}/tls/key
-docker run -d --name {DB} -v {WORK}/tls:/tls:ro --network home-standby_core --tmpfs /var/lib/postgresql/data:size=900m --memory 900m \\
+docker run -d --name {DB} -v {WORK}/tls:/tls:ro --network home-standby-drill_core --tmpfs /var/lib/postgresql/data:size=900m --memory 900m \\
   --env-file {WORK}/pg.env postgres:16-alpine -c fsync=off -c full_page_writes=off \\
   -c ssl=on -c ssl_cert_file=/tls/pem -c ssl_key_file=/tls/key >/dev/null
 for i in $(seq 1 40); do docker exec {DB} pg_isready -q -h 127.0.0.1 && break; sleep 1; done
@@ -75,15 +77,12 @@ def clean():
     ct(
         "sh",
         "-c",
-        f"/opt/home-standby/standby-ctl stop >/dev/null 2>&1; docker rm -f {DB} >/dev/null 2>&1; rm -rf {WORK}",
+        f"docker rm -f {DB} >/dev/null 2>&1; cd /opt/home-standby && docker compose -p {PROJECT} --profile core down >/dev/null 2>&1; "
+        f"docker network rm {PROJECT}_core >/dev/null 2>&1; rm -rf {WORK}",
     )
 
 
 def main():
-    if "gateway" in ct(
-        "sh", "-c", "ls /etc/cron.d/home-standby 2>/dev/null && echo gateway || true"
-    ):
-        raise SystemExit("the standby is in service now: no drill")
     urls = json.loads(os.environ["EMPIRE_PG_NEON_URLS"])
     password = secrets.token_hex(24)
     name = urlsplit(urls["tasks_api"]).path.strip("/")
@@ -131,13 +130,18 @@ def main():
         began = time.monotonic()
         ct(
             "env",
+            f"COMPOSE_PROJECT_NAME={PROJECT}",
             f"COMPOSE_FILE=/opt/home-standby/compose.yaml:{WORK}/override.yaml",
             "/opt/home-standby/standby-ctl",
             "drill",
         )
         for _ in range(3):
             time.sleep(6)
-            told = ct("sh", "-c", "/opt/home-standby/standby-ctl check || true")
+            told = ct(
+                "sh",
+                "-c",
+                f"COMPOSE_PROJECT_NAME={PROJECT} /opt/home-standby/standby-ctl check || true",
+            )
             if told.count(": 200") == 6:
                 break
         print(told, end="")
@@ -147,7 +151,7 @@ def main():
             "docker",
             "exec",
             "-i",
-            "home-standby-gateway-1",
+            "home-standby-drill-gateway-1",
             "python3",
             "-c",
             INSIDE,
@@ -163,7 +167,7 @@ def main():
                 "-c",
                 f"cat {WORK}/load.log | sort | uniq -c | sort -rn | head -5; "
                 f"docker logs {DB} 2>&1 | grep -E 'FATAL|ERROR' | sort | uniq -c | sort -rn | cut -c1-200 | head -8; "
-                "docker logs home-standby-tasks-api-1 2>&1 | grep -E '^[A-Za-z_.]+(Error|Exception|Transaction|[a-z]):|rror' "
+                "docker logs home-standby-drill-tasks-api-1 2>&1 | grep -E '^[A-Za-z_.]+(Error|Exception|Transaction|[a-z]):|rror' "
                 "| sed 's#//[^@ ]*@#//#g' | cut -c1-240 | sort | uniq -c | sort -rn | head -8",
             ),
         )

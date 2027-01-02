@@ -92,6 +92,27 @@ def railway_answers():
     }
 
 
+def gateway_on_railway():
+    """It has no Railway address of its own: ask Railway for the public name, past the DNS."""
+    to = f"{tunnel.GATEWAY}:443:{tunnel.RAILWAY}:443"
+    command = [
+        "curl",
+        "-s",
+        "-m",
+        "20",
+        "-o",
+        "/dev/null",
+        "-w",
+        "%{http_code}",
+        "--connect-to",
+        to,
+        f"https://{tunnel.GATEWAY}/healthz",
+    ]
+    return int(
+        subprocess.run(command, check=False, capture_output=True, text=True).stdout or 0
+    )
+
+
 def reads_a_task():
     """What a real read through the public address answers; it goes through the gateway to a service and its database."""
     url = f"https://{tunnel.GATEWAY}/v1/empire-platform/v1/tasks?limit=1"
@@ -142,6 +163,9 @@ def home(down):
         failed = database("switch", "--source", RAILWAY, "--target", NEON, *extra)
         if failed and roles().get("target") != "primary":
             setup.ct(CTL, "stop")
+            if roles() == {"source": "primary", "target": "standby"}:
+                timer("start")  # as before: Railway leads and is copied every hour
+                raise SystemExit("the database did not switch; Railway leads as before")
             raise SystemExit(
                 f"the database did not switch: see `status`. {TIMER} is stopped; start it when Railway leads"
             )
@@ -162,11 +186,22 @@ def home(down):
 
 def back():
     wrong = {name: code for name, code in railway_answers().items() if code != 200}
+    if (code := gateway_on_railway()) != 200:
+        wrong["gateway"] = code
     if wrong:
         raise SystemExit(
             f"Railway is not ready, home goes on serving. Start these first: {wrong}"
         )
-    if roles().get("source") != "primary":
+    now = roles()
+    if set(now) != {"source", "target"}:
+        raise SystemExit(
+            f"not every database says which role it has ({now}), home goes on serving"
+        )
+    if now == {"source": "primary", "target": "primary"}:
+        raise SystemExit(
+            "both databases say they lead: see README, 'Back after an outage'"
+        )
+    if now["source"] != "primary":
         setup.ct(CTL, "stop")
         failed = database("switch", "--source", NEON, "--target", RAILWAY)
         if failed and roles().get("source") != "primary":
@@ -174,10 +209,6 @@ def back():
             raise SystemExit(
                 "the database did not switch, home goes on serving: see README, 'Back after an outage'"
             )
-    elif roles().get("target") == "primary":
-        raise SystemExit(
-            "both databases say they lead: see README, 'Back after an outage'"
-        )
     tunnel.point("railway")
     setup.ct(CTL, "stop")
     timer("start")

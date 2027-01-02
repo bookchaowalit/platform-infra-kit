@@ -74,10 +74,14 @@ def tunnel():
 
 def create():
     account, zid = os.environ["CLOUDFLARE_ACCOUNT_ID"], zone()
-    if record(zid, BOARD) or tunnel():
-        raise SystemExit(
-            "the tunnel or the board's name exists already; nothing changed"
-        )
+    if record(zid, BOARD):
+        raise SystemExit("the board's name exists already; nothing changed")
+    if record(zid, GATEWAY)["content"] != RAILWAY:
+        raise SystemExit("the gateway does not go to Railway now; nothing changed")
+    if (
+        old := tunnel()
+    ):  # an earlier run stopped half-way; its key is lost, and no name uses it
+        call("DELETE", f"/accounts/{account}/cfd_tunnel/{old}")
     secret = base64.b64encode(secrets.token_bytes(32)).decode()
     tid = call(
         "POST",
