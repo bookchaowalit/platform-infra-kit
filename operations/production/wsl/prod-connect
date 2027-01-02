@@ -3,7 +3,7 @@
 Instagram + a Facebook Page (Meta), YouTube and TikTok. No token is copied or pasted:
 each button goes to the platform's own consent page and comes back here.
 
-  prod-connect KEY        serve http://localhost:8767/?k=KEY until Ctrl-C or 30 min idle
+  prod-connect KEY [CHANNEL]  serve http://localhost:8767/?k=KEY until Ctrl-C or 30 min idle
 
 The Mac's `prod connect` makes the key, forwards ports 8765-8767 and opens the page.
 Ports: 8767 this page and Meta's return, 8765 Google's, 8766 TikTok's (the same
@@ -11,7 +11,8 @@ loopback addresses prod post auth uses, so apps set up for it work here too).
 Only 127.0.0.1 is served; every request needs the key (cookie, set from ?k=), and
 forms need the page's own token. App ids and secrets typed into the page are saved
 like prod-social-keys does (~/.config/prod/social/<platform>.env, mode 600); sign-ins
-go where prod-post keeps them. Nothing secret is shown or logged.
+go where prod-post keeps them: the main accounts, or those of CHANNEL (the apps are
+shared). Nothing secret is shown or logged.
 """
 
 import base64
@@ -62,8 +63,9 @@ pp = load_post()
 
 
 class State:
-    def __init__(self, key):
+    def __init__(self, key, channel="main"):
         self.key = key
+        self.channel = channel
         self.form = secrets.token_urlsafe(24)  # the page's own token for forms
         self.flows = {}  # oauth state -> (platform, verifier, made)
         self.pages = None  # (made, [pages]) after Meta sign-in, while a page is chosen
@@ -226,7 +228,7 @@ def finish_meta(code):
 
 def save_page(p):
     ig = p.get("instagram_business_account") or {}
-    pp.save("meta-token.json", {
+    pp.save_sign_in("meta-token.json", {
         "page_id": str(p["id"]),
         "page_name": pp.clean(p.get("name"), 80),
         "page_token": p["access_token"],
@@ -251,8 +253,8 @@ def finish_youtube(code, verifier):
     ch = pp.call("GET", "https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",
                  headers={"Authorization": f"Bearer {out['access_token']}"}).get("items", [])
     name = pp.clean(ch[0]["snippet"]["title"], 80) if ch else "(no channel)"
-    pp.save("youtube-token.json", {"refresh_token": out["refresh_token"], "name": name,
-                                   "id": ch[0].get("id", "") if ch else ""})
+    pp.save_sign_in("youtube-token.json", {"refresh_token": out["refresh_token"], "name": name,
+                                           "id": ch[0].get("id", "") if ch else ""})
 
 
 def finish_tiktok(code, verifier):
@@ -270,7 +272,7 @@ def finish_tiktok(code, verifier):
         raise pp.Fail("TikTok gave no token")
     user = pp.tiktok_user(out["access_token"])
     name = "@" + pp.clean(user.get("username") or user.get("display_name") or "?", 60)
-    pp.save("tiktok-token.json", {
+    pp.save_sign_in("tiktok-token.json", {
         "access_token": out["access_token"],
         "refresh_token": out["refresh_token"],
         "expires_at": int(time.time()) + int(out.get("expires_in", 86400)),
@@ -316,6 +318,9 @@ def render(note="", err=False):
     out = [f"<!DOCTYPE html><html lang='th'><head><meta charset='utf-8'><title>{t['title']}</title>"
            f"<meta name='viewport' content='width=device-width,initial-scale=1'><style>{CSS}</style>"
            f"</head><body><h1>{t['title']}</h1><p class='sub'>{t['sub']}</p>"]
+    if S.channel != pp.MAIN:
+        out.append(f"<div class='note'>กำลังเชื่อมให้ช่อง <b>{esc(S.channel)}</b> "
+                   "เข้าสู่ระบบด้วยบัญชีของช่องนี้ ไม่ใช่บัญชีหลัก</div>")
     if note:
         out.append(f"<div class='note{' err' if err else ''}'>{esc(note)}</div>")
     with S.lock:
@@ -414,6 +419,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return False
 
     def do_GET(self):
+        with pp.using_channel(S.channel):  # each request has a thread of its own
+            return self.get()
+
+    def do_POST(self):
+        with pp.using_channel(S.channel):
+            return self.post()
+
+    def get(self):
         S.last = time.time()
         if not self.host_ok():
             return self.send(403, "wrong host", "text/plain")
@@ -448,7 +461,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send(200, render(note.lstrip("!"), err))
         return self.send(404, "not found", "text/plain")
 
-    def do_POST(self):
+    def post(self):
         S.last = time.time()
         if not self.host_ok() or self.server.server_address[1] != PAGE_PORT:
             return self.send(403, "no", "text/plain")
@@ -496,9 +509,14 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
 def main():
     global S
-    if len(sys.argv) != 2 or not re.fullmatch(r"[0-9a-f]{32,64}", sys.argv[1]):
-        sys.exit("usage: prod-connect KEY (32-64 hex; prod connect on the Mac makes it)")
-    S = State(sys.argv[1])
+    if len(sys.argv) not in (2, 3) or not re.fullmatch(r"[0-9a-f]{32,64}", sys.argv[1]):
+        sys.exit("usage: prod-connect KEY [CHANNEL] (32-64 hex; prod connect on the Mac makes it)")
+    S = State(sys.argv[1], *sys.argv[2:])
+    try:
+        with pp.using_channel(S.channel):
+            pass
+    except pp.Fail as e:
+        sys.exit(str(e))
     servers = []
     for port in (PAGE_PORT, GOOGLE_PORT, TIKTOK_PORT):
         try:

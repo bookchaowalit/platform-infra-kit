@@ -11,12 +11,14 @@ import importlib.util
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 SERVER = HERE / "prod-mcp"
@@ -28,7 +30,7 @@ case "$1" in
   channels) echo "Instagram      shop (ig)";;
   list) echo "no posts";;
   bad/social/v001) echo "not possible: Instagram: no file" >&2; exit 1;;
-  *) if [[ " $* " == *" --yes "* ]]; then echo "post 12110900abcd: sent"; else echo "plan for $1"; echo "utm (links of our sites): utm_campaign=in_a_title"; echo "utm (links of our sites): utm_medium=social, utm_campaign=shown_202612"; fi;;
+  *) if [[ " $* " == *" --yes "* ]]; then echo "post 12110900abcd: sent"; else echo "plan for $1"; echo "channel: ${SHOWN:-main}"; echo "utm (links of our sites): utm_campaign=in_a_title"; echo "utm (links of our sites): utm_medium=social, utm_campaign=shown_202612"; fi;;
 esac
 """
 FAKE_VERSIONS = """#!/usr/bin/env bash
@@ -285,7 +287,7 @@ class Posting(Base):
         self.assertEqual(
             sent,
             [
-                "etsy-launch/social/v002 --to ig,fb --now --caption-file - --campaign shown_202612 --yes"
+                "etsy-launch/social/v002 --to ig,fb --now --caption-file - --campaign shown_202612 --channel main --yes"
             ],
         )
         self.assertEqual(self.logged().count("caption=Shop open"), 2)
@@ -310,7 +312,7 @@ class Posting(Base):
         self.assertEqual(
             sent,
             [
-                "etsy-launch/social/v002 --to ig --campaign spring-sale --utm-content reel1 --now --caption-file - --yes"
+                "etsy-launch/social/v002 --to ig --campaign spring-sale --utm-content reel1 --now --caption-file - --channel main --yes"
             ],
         )
         text, err = self.call(
@@ -318,6 +320,15 @@ class Posting(Base):
         )
         self.assertFalse(err)
         self.assertIn("--no-utm", self.logged())
+
+    def test_a_plan_is_sent_on_the_channel_it_showed(self):
+        with unittest.mock.patch.dict(os.environ, SHOWN="ghost"):
+            out, _ = self.m.tool_plan({"job": "etsy-launch", "now": True})
+        pid = re.search(r"plan_id: ([0-9a-f]{16})", out)[1]
+        self.m.tool_send({"plan_id": pid})  # the project may be tied elsewhere by now
+        self.assertIn("--channel ghost", self.log.read_text().splitlines()[-1])
+        argv, _ = self.m.post_argv({"job": "etsy-launch", "channel": "ghost"}, "etsy-launch/social/v002")
+        self.assertEqual(argv, ["etsy-launch/social/v002", "--channel", "ghost"])
 
     def test_a_plan_sends_the_campaign_name_it_showed(self):
         text, _ = self.call("prod_post_plan", job="etsy-launch", to="ig", now=True)

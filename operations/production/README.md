@@ -123,7 +123,7 @@ prod polish <project>[/<shot>[/vNNN]] # Gemini (agy, this Mac) rewrites the Thai
                                     # job; numbers, links, hashtags, @names kept; new version
 prod post <project|social job> [--to ig,tiktok,fb,yt] [--caption TEXT|--caption-file FILE|--posttext JOB]
           [--title TEXT] [--thumb N] [--at 'YYYY-MM-DD HH:MM'|--now] [--private] [--ai] [--file STEM]
-          [--carousel A,B,...|all] [--story] [--yes]
+          [--carousel A,B,...|all] [--story] [--channel NAME] [--yes]
                                     # post a social job; asks first (see below)
 prod qc <project|job> [--to ig,fb,yt,tt] [--safe] [--fresh]
                                     # check files against each platform before posting
@@ -134,7 +134,8 @@ prod score posts [--days N]        # how each post did at 2 days old vs your ear
                                     # your own score, kept next to the AI's
 prod post channels|list [--days N]|cancel <post-id>
 prod post stats [--days N] [<post-id>]  # views, likes, comments of published posts
-prod post auth meta|youtube|tiktok  # connect an account (the owner, once)
+prod post channel NAME [PROJECT...] # accounts of its own for a series; its projects post only there
+prod post auth meta|youtube|tiktok [--channel NAME]  # connect an account (the owner, once)
 prod studio                         # one page: posts, ads, sales and results (see below)
 prod ls [n]                         # latest jobs
 prod pull [job]                     # copy output to ~/Production/<same path> (default: latest)
@@ -3830,6 +3831,27 @@ refuses `scope` takes a Login configuration: add `META_CONFIG_ID=<id>` to
    (port 8766 is forwarded the same way). The sign-in lasts a year; the
    24-hour access token is renewed by itself.
 4. `prod post channels` shows each account or what is missing.
+
+**Channels: accounts of its own for each series.** What is connected above is the channel
+`main`. A series can have its own TikTok, YouTube, Instagram and Page:
+
+```bash
+prod post channel my-series 'rule-one*' miss-one-day   # tie its projects (* only at the end)
+prod connect --channel my-series                       # the owner signs in to its accounts
+prod post channels                                     # every channel, its accounts and projects
+prod post rule-one-v5                                  # the plan names the channel
+```
+
+- The apps (`*.env`) are shared; the sign-ins of a channel are in
+  `~/.config/prod/social/channels/<name>/`, the ties in `channels.json`.
+- A project tied to a channel posts only there: `--channel` with another name is refused.
+  A project that is not tied goes to `main` unless `--channel` says otherwise, so tie a
+  series before its first post. `prod post channel main <project>` unties.
+- A channel with no sign-in for a platform cannot post there; it never uses `main`'s.
+- An account that one channel has cannot be connected to another: the browser is often
+  still signed in to the first account. Sign out there, then connect again.
+- `prod post list`, `stats` and `prod score posts` keep the channels apart. `prod studio`
+  shows and posts to `main` only. For an AI: `channel` in `prod_post_plan`.
 
 Until each platform audits the app (the owner applies on its developer site):
 

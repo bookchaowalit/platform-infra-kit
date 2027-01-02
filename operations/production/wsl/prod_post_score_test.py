@@ -107,6 +107,13 @@ class ScoreTest(unittest.TestCase):
         # views x4 -> 5, engagement 0.1 vs 0.05 = x2 -> 3.75: 20 * (0.6*5 + 0.4*3.75) = 90
         self.assertEqual(e["score"], 90)
 
+    def test_channels_are_compared_apart(self):
+        main = [usual(x, n, 1000, 50) for n, x in enumerate("abc", 1)]
+        ghost = [{**usual(x, n, 10, 1), "channel": "ghost"} for n, x in enumerate("defg", 4)]
+        rows = {r["id"]: r for r in pp.post_rows(main + ghost)}
+        self.assertEqual((rows["d"]["earlier"], rows["d"]["score"]), (0, None))
+        self.assertEqual((rows["g"]["earlier"], rows["g"]["score"]), (3, 50))
+
     def test_usual_post_scores_50(self):
         posts = [usual(c, i, 100, 5) for i, c in enumerate("abcd", 1)]
         self.assertEqual(pp.post_rows(posts, root="/nonexistent")[-1]["score"], 50)

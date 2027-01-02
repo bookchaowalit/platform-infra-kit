@@ -109,6 +109,8 @@ POST_ARGS = {
         "description": "Platforms, comma-separated: ig, fb, yt, tiktok "
         "(default: every connected one)",
     },
+    "channel": {"type": "string", "description": "Whose accounts post it, a name from "
+                "prod_channels (default: the channel the project is tied to, else main)"},
     "file": {"type": "string", "description": "Which source when the job holds several (its stem)"},
     "caption": {"type": "string", "description": "Post text (one caption for all platforms)"},
     "posttext": {
@@ -269,7 +271,7 @@ TOOLS = [
     },
     {
         "name": "prod_channels",
-        "description": "Which social accounts prod can post to, or what is missing.",
+        "description": "Which social accounts prod can post to, per channel, or what is missing.",
         "inputSchema": {"type": "object", "properties": {}},
         "annotations": {"readOnlyHint": True},
     },
@@ -382,7 +384,7 @@ def post_argv(a, job=None):
         if bad:
             raise Refused(f"unknown platforms: {', '.join(bad)} (ig, fb, yt, tiktok)")
     argv = [job or resolve(a["job"])]
-    for k in ("to", "file", "title", "thumb", "posttext", "at", "campaign"):
+    for k in ("to", "channel", "file", "title", "thumb", "posttext", "at", "campaign"):
         if a.get(k):
             argv += [f"--{k}", a[k].strip() if k != "title" else a[k]]
     if a.get("utm_content"):
@@ -418,6 +420,10 @@ def tool_plan(a):
     shown = re.findall(r"^utm \(links of our sites\): .*\butm_campaign=([a-z0-9_-]+)", out, re.MULTILINE)
     if shown and not a.get("campaign") and not a.get("no_utm"):
         argv += ["--campaign", shown[-1]]  # the last: a title or caption is printed before it
+    # And what it was shown for: a project tied elsewhere meanwhile must not move the post.
+    channel = re.search(r"^channel: ([a-z0-9-]+)$", out, re.MULTILINE)
+    if channel and not a.get("channel"):
+        argv += ["--channel", channel[1]]
     pid = secrets.token_hex(8)
     plan = {"made": time.time(), "argv": argv, "caption": caption,
             "digest": hashlib.sha256(out.encode()).hexdigest()}
@@ -1101,7 +1107,7 @@ def call_tool(name, a):
     if name == "prod_channels":
         code, out = run([POST_BIN, "channels"])
         return out + "\n\nThe owner connects an account in a terminal: " \
-            "prod post auth meta|youtube|tiktok", code != 0
+            "prod post auth meta|youtube|tiktok [--channel NAME]", code != 0
     if name == "prod_jobs":
         return tool_jobs(a)
     if name == "prod_post_plan":

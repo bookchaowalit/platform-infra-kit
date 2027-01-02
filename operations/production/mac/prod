@@ -682,7 +682,7 @@
 #                                          new version (prod post --posttext uses it), the old stays
 #   prod post <project|social job> [--to ig,tiktok,fb,yt] [--file STEM|--carousel A,B|all|--story]
 #             [--caption TEXT|--caption-file FILE|--posttext JOB] [--title TEXT] [--thumb N]
-#             [--at 'YYYY-MM-DD HH:MM'|--now] [--private] [--ai] [--yes]
+#             [--at 'YYYY-MM-DD HH:MM'|--now] [--private] [--ai] [--channel NAME] [--yes]
 #                                          post a prod social job to Instagram, Facebook
 #                                          Page, YouTube, TikTok: shows which file goes
 #                                          where; with --now or --at (Bangkok time) asks,
@@ -692,8 +692,12 @@
 #                                          drop a post that has not gone out yet
 #   prod post stats [--days N] [<post-id>] views, likes, comments and shares of published
 #                                          posts, with the change since the last check
-#   prod post auth meta|youtube|tiktok     connect an account (the owner types it)
-#   prod connect                           a page in the browser to connect Instagram + a
+#   prod post channel NAME [PROJECT...]    give a series accounts of its own: its projects
+#                                          then post only there ('rule-one*': all that start
+#                                          so; main PROJECT: untie it)
+#   prod post auth meta|youtube|tiktok [--channel NAME]
+#                                          connect an account (the owner types it)
+#   prod connect [--channel NAME]          a page in the browser to connect Instagram + a
 #                                          Facebook Page, YouTube and TikTok with buttons
 #                                          (app keys typed into the page; Ctrl-C to stop)
 #   prod studio                            one page for social media: plan and schedule posts,
@@ -707,6 +711,10 @@ cmd="${1:-help}"; shift || true
 part='[a-z0-9][a-z0-9._-]*'
 check_name() {  # job name for run, ai, social
   [[ "$1" =~ ^$part(/$part)?$ ]] || { echo "job name: <name> or <project>/<shot>; lowercase letters, digits, . _ - only" >&2; exit 2; }
+}
+channel_name() {  # a channel of prod post, safe to put in a command
+  [[ "$1" =~ ^[a-z0-9][a-z0-9-]{0,30}$ ]] || { echo "channel: small letters, digits and -" >&2; exit 2; }
+  printf '%s' "$1"
 }
 check_job() {  # existing job: dated, project/shot or project/shot/vNNN
   [[ "$1" =~ ^$part/$part(/v[0-9]{3,})?$ ]] || { echo "job must look like YYYY-MM-DD/name, project/shot or project/shot/v001" >&2; exit 2; }
@@ -1791,7 +1799,7 @@ v=\$(printf 'v%03d' \$((10#\$n + 1))); cp -a \"\$HOME/art/renders/$src\" \"\$b/\
   post)
     sub="${1:-}"
     case "$sub" in
-      channels|list|stats)
+      channels|channel|list|stats)
         shift; args=""
         for a in "$@"; do args+=" $(printf '%q' "$a")"; done
         ssh "$HOST" "~/.local/bin/prod-post $sub$args" ;;
@@ -1800,6 +1808,15 @@ v=\$(printf 'v%03d' \$((10#\$n + 1))); cp -a \"\$HOME/art/renders/$src\" \"\$b/\
         [[ "$id" =~ ^[0-9a-f]{8,16}$ ]] || { echo "post id: as prod post list shows it" >&2; exit 2; }
         ssh "$HOST" "~/.local/bin/prod-post cancel $id" ;;
       auth)
+        channel=""  # --channel NAME: the accounts of that channel, not the main ones
+        rest=()
+        for a in "$@"; do
+          if [ "$channel" = next ]; then channel=" --channel $(channel_name "$a")"
+          elif [ "$a" = --channel ]; then channel=next
+          else rest+=("$a"); fi
+        done
+        [ "$channel" != next ] || { echo "--channel needs a name" >&2; exit 2; }
+        set -- "${rest[@]}"
         case "${2:-}" in
           meta)
             page=""
@@ -1807,10 +1824,10 @@ v=\$(printf 'v%03d' \$((10#\$n + 1))); cp -a \"\$HOME/art/renders/$src\" \"\$b/\
               [[ "${4:-}" =~ ^[0-9]+$ ]] || { echo "--page takes the Page id the error lists" >&2; exit 2; }
               page=" --page $4"
             fi
-            ssh -t "$HOST" "~/.local/bin/prod-post auth meta$page" ;;
-          youtube) ssh -t -L 8765:127.0.0.1:8765 "$HOST" "~/.local/bin/prod-post auth youtube" ;;
-          tiktok) ssh -t -L 8766:127.0.0.1:8766 "$HOST" "~/.local/bin/prod-post auth tiktok" ;;
-          *) echo "usage: prod post auth meta|youtube|tiktok" >&2; exit 2 ;;
+            ssh -t "$HOST" "~/.local/bin/prod-post auth meta$page$channel" ;;
+          youtube) ssh -t -L 8765:127.0.0.1:8765 "$HOST" "~/.local/bin/prod-post auth youtube$channel" ;;
+          tiktok) ssh -t -L 8766:127.0.0.1:8766 "$HOST" "~/.local/bin/prod-post auth tiktok$channel" ;;
+          *) echo "usage: prod post auth meta|youtube|tiktok [--channel NAME]" >&2; exit 2 ;;
         esac ;;
       ""|-*) echo "usage: prod post <project|project/social[/v002]> [options] (prod help)" >&2; exit 2 ;;
       *)
@@ -1825,10 +1842,10 @@ v=\$(printf 'v%03d' \$((10#\$n + 1))); cp -a \"\$HOME/art/renders/$src\" \"\$b/\
             --yes) yes=1 ;;
             --caption-file) capfile="${2:?--caption-file FILE}"; [ -f "$capfile" ] || { echo "not found: $capfile" >&2; exit 2; }; shift ;;
             --at) when=1; args+=" $1 $(printf '%q' "${2:?$1 needs a value}")"; shift ;;
-            --to|--file|--caption|--title|--thumb|--posttext|--carousel|--campaign|--utm-content) args+=" $1 $(printf '%q' "${2:?$1 needs a value}")"; shift ;;
+            --to|--channel|--file|--caption|--title|--thumb|--posttext|--carousel|--campaign|--utm-content) args+=" $1 $(printf '%q' "${2:?$1 needs a value}")"; shift ;;
             --now) when=1; args+=" $1" ;;
             --private|--ai|--story|--no-utm) args+=" $1" ;;
-            *) echo "unknown: $1 (--to --file --carousel --story --caption --caption-file --posttext --title --thumb --at --now --private --ai --campaign --utm-content --no-utm --yes)" >&2; exit 2 ;;
+            *) echo "unknown: $1 (--to --channel --file --carousel --story --caption --caption-file --posttext --title --thumb --at --now --private --ai --campaign --utm-content --no-utm --yes)" >&2; exit 2 ;;
           esac
           shift
         done
@@ -1847,6 +1864,9 @@ v=\$(printf 'v%03d' \$((10#\$n + 1))); cp -a \"\$HOME/art/renders/$src\" \"\$b/\
         fi ;;
     esac ;;
   connect)
+    channel=""
+    if [ "${1:-}" = --channel ]; then channel=" $(channel_name "${2:-}")"; shift 2
+    elif [ $# -gt 0 ]; then echo "usage: prod connect [--channel NAME]" >&2; exit 2; fi
     key="$(openssl rand -hex 24)" fwd=()
     for port in 8767 8765 8766; do
       if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
@@ -1865,7 +1885,7 @@ v=\$(printf 'v%03d' \$((10#\$n + 1))); cp -a \"\$HOME/art/renders/$src\" \"\$b/\
           open "http://localhost:8767/?k=$key"; exit 0
         fi
       done ) &
-    ssh -t -o ExitOnForwardFailure=yes "${fwd[@]}" "$HOST" "~/.local/bin/prod-connect $key" ;;
+    ssh -t -o ExitOnForwardFailure=yes "${fwd[@]}" "$HOST" "~/.local/bin/prod-connect $key$channel" ;;
   studio)
     if lsof -nP -iTCP:8768 -sTCP:LISTEN >/dev/null 2>&1; then
       echo "port 8768 is busy on this Mac (another prod studio?)" >&2; exit 1

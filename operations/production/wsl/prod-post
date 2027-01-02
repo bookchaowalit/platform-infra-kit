@@ -2,9 +2,11 @@
 """Post a prod social job to Instagram, a Facebook Page, YouTube and TikTok, straight
 through each platform's own API (no third-party service), now or at a set time.
 
-  prod-post channels                    which accounts are connected
+  prod-post channels                    which accounts are connected, per channel
+  prod-post channel NAME [PROJECT...]   tie projects to a channel (main: untie them)
   prod-post auth meta [--page ID]       connect the Facebook Page and its Instagram account
   prod-post auth youtube|tiktok         connect a YouTube channel / TikTok account (browser)
+                                        --channel NAME: for that channel, not the main one
   prod-post <job> [options]             show what would be posted; --yes with --now or
                                         --at sends it
   prod-post list [--days N]             posts and their state, with links
@@ -19,6 +21,8 @@ through each platform's own API (no third-party service), now or at a set time.
 <job> is a prod social job (project/social/v002, as prod-versions --resolve gives).
 Options for a job:
   --to ig,fb,yt,tiktok   platforms (default: every connected one)
+  --channel NAME         the channel whose accounts post it (default: the one its
+                         project is tied to, else main)
   --file STEM            which source when the job holds several (talk for talk_9x16.mp4)
   --carousel A,B,...     one Instagram and Facebook post of several pictures, in this
                          order (the sources' 4:5 or 1:1 files; all: every source by
@@ -61,13 +65,22 @@ verified domain).
 Apps and sign-ins are in ~/.config/prod/social/ (mode 700): meta.env, youtube.env and
 tiktok.env hold each app's id and secret (written by the owner); auth saves the
 tokens there. Nothing secret is printed. Posts are ~/.local/state/prod/posts/<id>.json.
+
+A channel is a set of accounts of its own, one for each platform: a series with its own
+TikTok, YouTube, Instagram and Page. "main" is the accounts in the folder above; another
+channel keeps its sign-ins in channels/<name>/ there and shares the apps. channels.json
+says which channel a project belongs to. A project tied to a channel never goes out on
+another one, a channel never borrows an account of another, and one account cannot be
+connected to two channels.
 """
 
 import argparse
 import base64
 import contextlib
+import contextvars
 import datetime as dt
 import fcntl
+import fnmatch
 import getpass
 import hashlib
 import http.server
@@ -256,8 +269,144 @@ class Body:
 # --- settings and tokens ------------------------------------------------------------
 
 
+MAIN = "main"  # the accounts there were before channels: their files stay where they are
+CHANNEL = contextvars.ContextVar("channel", default=MAIN)
+CHANNEL_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,30}")
+SIGN_INS = ("meta-token.json", "youtube-token.json", "tiktok-token.json")
+PROJECT_RE = re.compile(r"[a-z0-9][a-z0-9._-]*\*?")
+
+
+@contextlib.contextmanager
+def using_channel(name):
+    """Every sign-in read or saved inside is that channel's."""
+    if not isinstance(name, str) or not CHANNEL_RE.fullmatch(name):
+        raise Fail(f"channel {clean(name, 40)}: small letters, digits and -, 31 at most")
+    token = CHANNEL.set(name)
+    try:
+        yield
+    finally:
+        CHANNEL.reset(token)
+
+
 def conf_path(name):
+    """Sign-ins are per channel; the apps' keys and the settings are shared."""
+    if name in SIGN_INS and CHANNEL.get() != MAIN:
+        return os.path.join(CONF, "channels", CHANNEL.get(), name)
     return os.path.join(CONF, name)
+
+
+def how(app):
+    """The command that connects an account to the channel in use."""
+    ch = CHANNEL.get()
+    return f"prod post auth {app}" + ("" if ch == MAIN else f" --channel {ch}")
+
+
+def ties():
+    """{project: channel}. A file that cannot be read stops the post: to go on without
+    it could send a series' clip to the main accounts."""
+    path = conf_path("channels.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            got = json.load(f)
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as e:
+        raise Fail(f"{path} cannot be read ({type(e).__name__}): mend it first") from None
+    if not isinstance(got, dict) or not all(
+        isinstance(v, str) and CHANNEL_RE.fullmatch(v) for v in got.values()
+    ):
+        raise Fail(f"{path} must hold project names with their channel: mend it first")
+    return got
+
+
+def channel_names():
+    """main first, then every channel with a sign-in or a project."""
+    found = set(ties().values())
+    with contextlib.suppress(FileNotFoundError):
+        found |= {x for x in os.listdir(os.path.join(CONF, "channels")) if CHANNEL_RE.fullmatch(x)}
+    return [MAIN, *sorted(found - {MAIN})]
+
+
+def plain(project):
+    """A project's name as the ties hold it: rule_one and Rule-One are the same project."""
+    return project.strip().lower().replace("_", "-")
+
+
+def tied_to(job):
+    """The channel of a job's project, or None. Its own name wins, then the longest
+    beginning that fits."""
+    parts = job.split("/")
+    dated = len(parts) > 1 and re.fullmatch(r"\d{4}-\d{2}-\d{2}", parts[0])
+    project = plain(parts[1] if dated else parts[0])
+    fits = [(p == project, len(p), ch) for p, ch in ties().items()
+            if fnmatch.fnmatchcase(project, p)]  # fmt: skip
+    return max(fits)[2] if fits else None
+
+
+def pick_channel(asked, job):
+    tied = tied_to(job)
+    if asked and tied and asked != tied:
+        raise Fail(
+            f"{job} belongs to channel {tied}, not {asked}; to change that: "
+            "prod post channel <name> <project>"
+        )
+    name = asked or tied or MAIN
+    if name not in channel_names():
+        raise Fail(f"no channel {clean(name, 40)}; there are: {', '.join(channel_names())}")
+    return name
+
+
+def tie(name, projects):
+    """Tie projects to a channel; main takes the tie away."""
+    with using_channel(name):
+        pass  # the name is checked
+    names = [plain(p) for p in projects]
+    bad = [p for p in names if not PROJECT_RE.fullmatch(p)]
+    if bad:
+        raise Fail(f"project {clean(bad[0], 60)}: a project's name, with * at the end for all that start so")
+    with token_lock():
+        now_tied = ties()
+        for p in names:
+            if name == MAIN:
+                if p not in now_tied:
+                    raise Fail(f"{p} is not tied to a channel")
+                del now_tied[p]
+            else:
+                now_tied[p] = name
+        if names:
+            save("channels.json", now_tied)
+    for p in all_posts():
+        tied = tied_to(p["job"])
+        if tied and tied != (p.get("channel") or MAIN) and any(t["state"] == "queued" for t in p["targets"]):
+            print(f"note: waiting post {p['id']} ({p['job']}) was made for another channel and will "
+                  f"not go out: prod post cancel {p['id']}, then post it again")  # fmt: skip
+
+
+def save_sign_in(name, data):
+    """Save a new sign-in, unless another channel has that account: the browser was
+    then still signed in to the other one."""
+    def same(a, b):
+        if name == "meta-token.json":
+            keys = [k for k in ("page_id", "ig_id") if a.get(k) and b.get(k)]
+            return any(str(a[k]) == str(b[k]) for k in keys)
+        if a.get("id") and b.get("id"):
+            return a["id"] == b["id"]
+        return bool(a.get("name")) and a.get("name") == b.get("name")
+
+    mine = CHANNEL.get()
+    with token_lock():  # two sign-ins at once must see each other
+        for other in channel_names():
+            if other == mine:
+                continue
+            with using_channel(other):
+                there = load(name)
+            if there and same(data, there):
+                who = data.get("page_name") or data.get("name")
+                raise Fail(
+                    f"{who} is already the account of channel {other}; nothing saved. Sign out "
+                    f"of it in the browser, sign in to the account of channel {mine}, and try again"
+                )
+        save(name, data)
 
 
 def read_env(name, keys):
@@ -301,8 +450,10 @@ def token_lock():
 
 
 def save(name, data):
-    os.makedirs(CONF, mode=0o700, exist_ok=True)
     path = conf_path(name)
+    for folder in (CONF, os.path.dirname(os.path.dirname(path)), os.path.dirname(path)):
+        if folder.startswith(CONF):
+            os.makedirs(folder, mode=0o700, exist_ok=True)
     tmp = f"{path}.{os.getpid()}.tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
@@ -315,7 +466,7 @@ def connected(platform):
     if platform in ("instagram", "facebook"):
         t = load("meta-token.json")
         if not t:
-            return None, "not connected: prod post auth meta"
+            return None, f"not connected: {how('meta')}"
         if platform == "instagram":
             if not t.get("ig_id"):
                 return (
@@ -328,7 +479,7 @@ def connected(platform):
     return (
         (str(t.get("name")), None)
         if t
-        else (None, f"not connected: prod post auth {platform}")
+        else (None, f"not connected: {how(platform)}")
     )
 
 
@@ -345,7 +496,7 @@ def google_access():
     app = read_env("youtube.env", ["YT_CLIENT_ID", "YT_CLIENT_SECRET"])
     t = load("youtube-token.json")
     if not t:
-        raise Fail("YouTube is not connected: prod post auth youtube")
+        raise Fail(f"YouTube is not connected: {how('youtube')}")
     out = call(
         "POST",
         "https://oauth2.googleapis.com/token",
@@ -357,7 +508,7 @@ def google_access():
         },
     )
     if not out.get("access_token"):
-        raise Fail("YouTube sign-in expired: prod post auth youtube")
+        raise Fail(f"YouTube sign-in expired: {how('youtube')}")
     return out["access_token"]
 
 
@@ -370,7 +521,7 @@ def _tiktok_access():
     app = read_env("tiktok.env", ["TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET"])
     t = load("tiktok-token.json")
     if not t:
-        raise Fail("TikTok is not connected: prod post auth tiktok")
+        raise Fail(f"TikTok is not connected: {how('tiktok')}")
     if t.get("expires_at", 0) > time.time() + 120:
         return t["access_token"]
     out = call(
@@ -384,7 +535,7 @@ def _tiktok_access():
         },
     )
     if not out.get("access_token"):
-        raise Fail("TikTok sign-in expired: prod post auth tiktok")
+        raise Fail(f"TikTok sign-in expired: {how('tiktok')}")
     t.update(
         access_token=out["access_token"],
         refresh_token=out.get("refresh_token", t["refresh_token"]),
@@ -440,7 +591,7 @@ def auth_meta(page):
         raise Fail(f"several pages, choose one with --page: {names}")
     p = pages[0]
     ig = p.get("instagram_business_account") or {}
-    save(
+    save_sign_in(
         "meta-token.json",
         {
             "page_id": str(p["id"]),
@@ -550,7 +701,7 @@ def auth_youtube():
         headers={"Authorization": f"Bearer {out['access_token']}"},
     ).get("items", [])
     name = clean(ch[0]["snippet"]["title"], 80) if ch else "(no channel)"
-    save(
+    save_sign_in(
         "youtube-token.json",
         {
             "refresh_token": out["refresh_token"],
@@ -617,7 +768,7 @@ def auth_tiktok():
         raise Fail(f"TikTok gave no token: {platform_error(json.dumps(out))}")
     user = tiktok_user(out["access_token"])
     name = "@" + clean(user.get("username") or user.get("display_name") or "?", 60)
-    save(
+    save_sign_in(
         "tiktok-token.json",
         {
             "access_token": out["access_token"],
@@ -718,7 +869,7 @@ def wait(what, check, seconds, every=10):
 def send_instagram(t, post):
     m = load("meta-token.json") or {}
     if not m.get("ig_id"):
-        raise Fail("Instagram is not connected: prod post auth meta")
+        raise Fail(f"Instagram is not connected: {how('meta')}")
     tok, ig = m["page_token"], m["ig_id"]
     caption = t.get("caption", post["caption"])
     tags = len(hashtag_spans(caption))
@@ -787,7 +938,7 @@ def send_instagram(t, post):
 def send_facebook(t, post):
     m = load("meta-token.json") or {}
     if not m.get("page_id"):
-        raise Fail("Facebook is not connected: prod post auth meta")
+        raise Fail(f"Facebook is not connected: {how('meta')}")
     tok, page = m["page_token"], m["page_id"]
     if (
         t.get("kind") == "carousel"
@@ -1079,7 +1230,16 @@ def send_post(p, alert):
             f"  {t['platform']:<9} sending {os.path.basename(t['path'])} ...",
             flush=True,
         )
+        ch = p.get("channel") or MAIN
+        where = t["platform"] + ("" if ch == MAIN else f" ({ch})")
+        scope = contextlib.ExitStack()
         try:
+            scope.enter_context(using_channel(ch))
+            tied = tied_to(p["job"])
+            if tied and tied != ch:  # tied after this was queued
+                raise Fail(f"its project belongs to channel {tied} now, not {ch}; post it again")
+            if ch != MAIN and not t.get("account"):
+                raise Fail("it is not known which account this was queued for; post it again")
             # a post queued for one account must not go out on one connected later
             # (a name from an older sign-in fails after a new one: names are not unique)
             if t.get("account") and t["account"] != account(t["platform"]):
@@ -1088,14 +1248,15 @@ def send_post(p, alert):
             t["state"] = "published"
             done = " ".join(x for x in (t.get("url"), t.get("note")) if x)
             print(f"  {t['platform']:<9} published {done}".rstrip(), flush=True)
-            audit("post", job=p["job"], platform=t["platform"], url=t.get("url", ""), post=p["id"])
+            audit("post", job=p["job"], platform=t["platform"], url=t.get("url", ""), post=p["id"],
+                  **({} if ch == MAIN else {"channel": ch}))  # fmt: skip
             if alert:
-                notify(f"📣 posted on {t['platform']}: {p['job']} {t.get('url', '')}")
+                notify(f"📣 posted on {where}: {p['job']} {t.get('url', '')}")
         except Fail as e:
             t["state"], t["error"] = "failed", str(e)
             print(f"  {t['platform']:<9} FAILED: {e}", file=sys.stderr, flush=True)
             if alert:
-                notify(f"⚠️ {t['platform']} post failed: {p['job']}: {e}")
+                notify(f"⚠️ {where} post failed: {p['job']}: {e}")
         except Exception as e:  # noqa: BLE001 - one platform's bug must not stop the others
             t["state"], t["error"] = "failed", f"{type(e).__name__}: {clean(e)}"
             print(
@@ -1104,7 +1265,9 @@ def send_post(p, alert):
                 flush=True,
             )
             if alert:
-                notify(f"⚠️ {t['platform']} post failed: {p['job']}: {t['error']}")
+                notify(f"⚠️ {where} post failed: {p['job']}: {t['error']}")
+        finally:
+            scope.close()
         t["done"] = now().isoformat()
         write_post(p)
 
@@ -1737,6 +1900,7 @@ def post(a):
         "at": f"publish at {bkk(at)} Bangkok time",
     }[kind]
     print(f"{a.job}: {stem} -> {head}")
+    print(f"channel: {CHANNEL.get()}")
     for t in plan:
         print(describe(t, title, a.private))
     if thumb:
@@ -1796,6 +1960,7 @@ def post(a):
         "made": now().isoformat(),
         "at": at.isoformat(),
         "job": a.job,
+        "channel": CHANNEL.get(),
         "caption": caption or next((t["caption"] for t in plan if "caption" in t), ""),
         "title": title[:100],
         "private": bool(a.private),
@@ -1820,6 +1985,11 @@ def post(a):
 # --- list, cancel, channels ---------------------------------------------------------
 
 
+def of_channel(p):
+    ch = p.get("channel") or MAIN
+    return "" if ch == MAIN else f"  [{ch}]"
+
+
 def show_list(days):
     since = now() - dt.timedelta(days=days)
     posts = [
@@ -1831,7 +2001,7 @@ def show_list(days):
     if not posts:
         print(f"no posts in the last {days} days")
     for p in posts:
-        print(f"{p['id']}  {bkk(dt.datetime.fromisoformat(p['at']))}  {p['job']}")
+        print(f"{p['id']}  {bkk(dt.datetime.fromisoformat(p['at']))}  {p['job']}{of_channel(p)}")
         for t in p["targets"]:
             extra = t.get("url") or t.get("error") or ""
             note = f" ({t['note']})" if t.get("note") else ""
@@ -1879,7 +2049,7 @@ def stats_instagram(targets, why):
     m = load("meta-token.json") or {}
     tok = m.get("page_token")
     if not tok:
-        why.add("Instagram: not connected (prod post auth meta)")
+        why.add(f"Instagram: not connected ({how('meta')})")
         return
     for t in targets:
         mid = t["remote_id"]
@@ -1906,7 +2076,7 @@ def stats_instagram(targets, why):
                 t["_stats"] = {}
                 continue
             # without instagram_manage_insights only the counts are there
-            why.add(f"Instagram views and reach: {e} (prod post auth meta again)")
+            why.add(f"Instagram views and reach: {e} ({how('meta')} again)")
             got = graph("GET", f"{mid}?fields=like_count,comments_count", tok)
             s = {
                 "likes": num(got.get("like_count")),
@@ -1919,7 +2089,7 @@ def stats_facebook(targets, why):
     m = load("meta-token.json") or {}
     tok = m.get("page_token")
     if not tok:
-        why.add("Facebook: not connected (prod post auth meta)")
+        why.add(f"Facebook: not connected ({how('meta')})")
         return
     for t in targets:
         rid = t["remote_id"]
@@ -1945,7 +2115,7 @@ def stats_facebook(targets, why):
                 s["views"] = num(vals[-1].get("value"))
             except Fail as e:
                 why.add(
-                    f"Facebook video views: {e} (needs read_insights: prod post auth meta again)"
+                    f"Facebook video views: {e} (needs read_insights: {how('meta')} again)"
                 )
         else:
             got = graph(
@@ -2017,7 +2187,7 @@ def stats_tiktok(targets, why):
                 headers={"Authorization": f"Bearer {tok}"},
             )
         except Fail as e:  # fetch_stats asks each video again alone
-            raise Fail(f"{e} (needs video.list: prod post auth tiktok again)") from e
+            raise Fail(f"{e} (needs video.list: {how('tiktok')} again)") from e
         by = {str(v.get("id")): v for v in (got.get("data") or {}).get("videos", [])}
         for t in part:
             v = by.get(tiktok_video_id(t))
@@ -2064,7 +2234,7 @@ def show_stats(days, pid):
         posts, read = merge_stats(posts)
         totals = {}
         for p in posts:
-            print(f"{p['id']}  {bkk(dt.datetime.fromisoformat(p['at']))}  {p['job']}")
+            print(f"{p['id']}  {bkk(dt.datetime.fromisoformat(p['at']))}  {p['job']}{of_channel(p)}")
             for i, t in enumerate(p["targets"]):
                 if t["state"] != "published":
                     continue
@@ -2077,8 +2247,9 @@ def show_stats(days, pid):
                             continue
                         d = s[k] - prev[k] if isinstance(prev.get(k), int) else None
                         parts.append(f"{k} {s[k]:,}" + (f" (+{d:,})" if d else ""))
-                        totals.setdefault(t["platform"], {}).setdefault(k, 0)
-                        totals[t["platform"]][k] += s[k]
+                        who = t["platform"] + of_channel(p)
+                        totals.setdefault(who, {}).setdefault(k, 0)
+                        totals[who][k] += s[k]
                     line = "  ".join(parts) or "no counts yet"
                 elif gone:
                     line = gone
@@ -2104,6 +2275,20 @@ def fetch_stats(posts):
     did not read is asked again alone, so one deleted post does not hide the others.
     Returns the reasons some were not read."""
     why = set()
+    for ch in sorted({p.get("channel") or MAIN for p in posts}):
+        part = [p for p in posts if (p.get("channel") or MAIN) == ch]
+        said = set()
+        try:
+            with using_channel(ch):
+                fetch_channel_stats(part, said)
+        except Fail as e:  # a channel's name that cannot be: the others are still read
+            said.add(str(e))
+        why |= {w if ch == MAIN else f"{ch}: {w}" for w in said}
+    return why
+
+
+def fetch_channel_stats(posts, why):
+    """fetch_stats for the posts of the channel in use."""
     for platform, fetch in STATS.items():
         targets = [
             t
@@ -2129,7 +2314,6 @@ def fetch_stats(posts):
                     why.add(f"{PLATFORMS[platform][0]}: {e1}")
         for t in targets:
             t["_at"] = at  # when this platform was asked, not when it was saved
-    return why
 
 
 def keep_stats(posts):
@@ -2219,9 +2403,17 @@ def stats_tick():
 
 
 def channels():
-    for p, (label, *_rest) in PLATFORMS.items():
-        name, why = connected(p)
-        print(f"{label:<14} {name or why}")
+    tied = ties()
+    for ch in channel_names():
+        if ch != MAIN:
+            print(f"\nchannel {ch}")
+        with using_channel(ch):
+            for p, (label, *_rest) in PLATFORMS.items():
+                name, why = connected(p)
+                print(f"{label:<14} {name or why}")
+        mine = sorted(p for p, c in tied.items() if c == ch)
+        if ch != MAIN:
+            print(f"{'projects':<14} {', '.join(mine) or 'none tied: prod post channel ' + ch + ' <project>'}")
 
 
 def main():
@@ -2233,7 +2425,7 @@ def main():
         if argv[:1] == ["--stats-tick"]:
             stats_tick()
             return
-        if argv[:1] in (["channels"], ["list"], ["cancel"], ["auth"], ["stats"]):
+        if argv[:1] in (["channels"], ["channel"], ["list"], ["cancel"], ["auth"], ["stats"]):
             cmd = argv[0]
             ap = argparse.ArgumentParser(prog=f"prod-post {cmd}")
             if cmd == "list":
@@ -2246,8 +2438,15 @@ def main():
             if cmd == "auth":
                 ap.add_argument("platform", choices=["meta", "youtube", "tiktok"])
                 ap.add_argument("--page")
+                ap.add_argument("--channel", default=MAIN)
+            if cmd == "channel":
+                ap.add_argument("name")
+                ap.add_argument("projects", nargs="*")
             a = ap.parse_args(argv[1:])
             if cmd == "channels":
+                channels()
+            elif cmd == "channel":
+                tie(a.name, a.projects)
                 channels()
             elif cmd == "list":
                 show_list(a.days)
@@ -2255,18 +2454,23 @@ def main():
                 cancel(a.post_id)
             elif cmd == "stats":
                 show_stats(a.days, a.post_id)
-            elif a.platform == "meta":
-                auth_meta(a.page)
-            elif a.platform == "youtube":
-                auth_youtube()
             else:
-                auth_tiktok()
+                with using_channel(a.channel):
+                    if a.channel != MAIN:
+                        print(f"for channel {a.channel}: sign in to its own account")
+                    if a.platform == "meta":
+                        auth_meta(a.page)
+                    elif a.platform == "youtube":
+                        auth_youtube()
+                    else:
+                        auth_tiktok()
             return
         ap = argparse.ArgumentParser(
             description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
         )
         ap.add_argument("job")
         ap.add_argument("--to")
+        ap.add_argument("--channel")
         ap.add_argument("--file")
         g3 = ap.add_mutually_exclusive_group()
         g3.add_argument("--carousel")
@@ -2286,7 +2490,9 @@ def main():
         ap.add_argument("--utm-content")
         ap.add_argument("--no-utm", action="store_true")
         ap.add_argument("--yes", action="store_true")
-        post(ap.parse_args(argv))
+        a = ap.parse_args(argv)
+        with using_channel(pick_channel(a.channel, a.job)):
+            post(a)
     except Fail as e:
         die(str(e), 1)
 
