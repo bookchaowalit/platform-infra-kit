@@ -313,7 +313,7 @@ def ties():
     except (OSError, ValueError) as e:
         raise Fail(f"{path} cannot be read ({type(e).__name__}): mend it first") from None
     if not isinstance(got, dict) or not all(
-        isinstance(v, str) and CHANNEL_RE.fullmatch(v) for v in got.values()
+        isinstance(v, str) and CHANNEL_RE.fullmatch(v) and k == plain(k) for k, v in got.items()
     ):
         raise Fail(f"{path} must hold project names with their channel: mend it first")
     return got

@@ -728,7 +728,7 @@ class ChannelTest(unittest.TestCase):
                 m.tie(bad, ["x"])
 
     def test_ties_that_cannot_be_read_stop_the_post(self):
-        for text in ("{", "[]", '{"a": 1}', '{"a": "../x"}'):
+        for text in ("{", "[]", '{"a": 1}', '{"a": "../x"}', '{"rule_one": "ghost"}'):
             (self.conf / "channels.json").write_text(text)
             code, said = self.quiet("rule-one/social/v001", "--caption", "x")
             self.assertEqual(code, 1, text)
