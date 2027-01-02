@@ -1376,7 +1376,7 @@ shots:
   in the heel go away from the door (`pov: {low: 0.8}` bends down to them). `doorstep` is outside, before that door, with `shoes: 1` pair (0 to
   3) on the mat; `bus_stop` is a shelter at a dark road, made for `camera: pov` and `weather: rain` (its floor stays dry):
   `view: road`, `bench` or `away` says where the eyes look, `bus: coming`, `stops`, `open`, `3.2` (its door is shut at that second) or `leaves`
-  what the last bus does, which nobody drives, `woman: bench` or `steps` where the one who waits is, with `hand`, `lit` and `says`;
+  what the last bus does, which nobody drives, `woman: bench`, `gone` (only her puddle is left) or `steps` where the one who waits is, with `hand`, `lit` and `says`;
   `prints`, `feet` with `step`, and `sign` (the words of the timetable) are in the docstring of `prod_stickman.py`. `ruin_yard` takes `shoes` too, on a mat before the eyes. `film: {"on": place, through: peephole}`
   looks out through the lens in a door, and `camera: pov, pov: {through: peephole, look: down}` does it with the
   eyes of the one inside.

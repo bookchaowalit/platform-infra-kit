@@ -86,6 +86,7 @@ def test_the_bus_stop():
     def place(**more):
         return story({"pov": {}, "place": {"kind": "bus_stop", "weather": "rain", **more}})["shots"]["s01"]["place"]  # fmt: skip
 
+    assert place(view="bench", woman="gone")["woman"] == "gone"
     usual = place()
     assert (usual["view"], usual["bus"], usual["woman"]) == ("road", "none", "none")
     assert not {"hand", "lit", "says", "prints", "feet", "step", "sign"} & set(usual)
@@ -98,7 +99,7 @@ def test_the_bus_stop():
     for more, word in (
         ({"view": "up"}, "view"), ({"bus": "gone"}, "bus"), ({"bus": 0.2}, "bus"), ({"bus": True}, "bus"),
         ({"woman": "steps"}, "woman"), ({"woman": "steps", "bus": 3}, "woman"), ({"hand": True, "woman": "bench"}, "hand"),
-        ({"says": 2}, "says"), ({"lit": True, "bus": "coming"}, "lit"), ({"prints": True}, "prints"), ({"prints": 2, "bus": "open"}, "prints"),
+        ({"says": 2}, "says"), ({"says": 2, "woman": "gone"}, "says"), ({"lit": True, "bus": "coming"}, "lit"), ({"prints": True}, "prints"), ({"prints": 2, "bus": "open"}, "prints"),
         ({"step": 1}, "step"), ({"says": True, "woman": "bench"}, "says"), ({"sign": {"big": "22:00", "wet": True}}, "sign"),
     ):  # fmt: skip
         refused({"pov": {}, "place": {"kind": "bus_stop", **more}}, word)

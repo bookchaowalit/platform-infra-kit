@@ -236,12 +236,12 @@ class Woman:
         if not lit:
             return
         big = 0.033 if wide else 0.025
-        socket = material("woman_socket", (0.4, 0.43, 0.5), 0.9, 0.3)
+        socket = material("woman_socket", (0.62, 0.64, 0.66), 0.9, 0.45)
         for s in (-1, 1):
             turn = s * 0.38
             at = head + V((0.156 * math.sin(turn), -0.158 * math.cos(turn), 0.012))
             hollow = ball(1, socket, at + V((0, 0.007, -0.008)))  # she has not slept
-            hollow.scale, hollow.rotation_euler.z = (0.05, 0.011, 0.056), turn
+            hollow.scale, hollow.rotation_euler.z = (0.043, 0.011, 0.045), turn
             o = ball(1, white, at)
             o.scale, o.rotation_euler.z = (big, 0.012, big * (1.25 if wide else 0.75)), turn  # fmt: skip
             rim = ball(1, ink, at + V((0, 0.003, 0)))
@@ -430,7 +430,7 @@ class Night:
                 x = 34 - 28.5 * (t / end) ** 0.8
             elif how == "stops":
                 left = max(0.0, 1 - t / 1.5)
-                x, wide = 11.0 * left * left, soft((t - 1.65) / 0.6)
+                x, wide = 4.6 * left * left, soft((t - 1.65) / 0.6)
             elif how == "leaves":
                 x = -7.5 - 27 * (t / end) ** 1.5
             else:  # the second at which its door is shut
@@ -473,6 +473,9 @@ def feet(place):
 def her(place):
     """The woman: on the bench, or on the steps of the bus, in its shadow until its light falls on her."""
     where, fps, frames = place["woman"], place["fps"], place["frames"]
+    if where == "gone":
+        puddle()
+        return
     if where == "bench":
         one = Woman(True, sits=True)
         one.top.location, one.top.rotation_euler.z = (*WAITS, 0), math.pi

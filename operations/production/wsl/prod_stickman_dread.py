@@ -635,7 +635,7 @@ def foot(x, y, skin, cloth, how):
         "bare": (0.75, 0.62),
         "fit": (0.72, 0.5),
         "tight": (0.62, 0.42),
-        "crushed": (0.68, 0.46),
+        "crushed": (1.15, 0.74),
     }[how]
     knee = V(
         (x * 1.1, back - lean, lift + heel + up)

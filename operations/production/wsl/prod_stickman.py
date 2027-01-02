@@ -161,7 +161,7 @@ place    on a shot: another place for that shot alone. Also: classroom hospital 
          need camera: pov. bus_stop (a shelter at a dark road, with weather: rain dry under its roof, for pov): view: road,
          bench (along the bench) or away (after the bus); bus: coming (its lamps, far away), stops (and opens its door),
          open, 3.2 (its door is shut at that second) or leaves: nobody drives it; woman: bench (at its end, wet, a puddle
-         under her alone) or steps (on the bus); hand: true (held out) or 1 (it sinks from then on); lit: true or 0.6 (from
+         under her alone), gone (only the puddle is left) or steps (on the bus); hand: true (held out) or 1 (it sinks from then on); lit: true or 0.6 (from
          that second the light of the bus falls on her, before it she is a shape); says: 2.4 (her mouth moves until then);
          prints: true (muddy soles with that star go up the steps); feet: true (mine, in red shoes that are too small);
          step: 0.8 (one of them goes to the bus by itself and is pulled back); sign: words of the timetable. Outdoors: weather: rain storm (with lightning) snow wind
@@ -380,7 +380,7 @@ FEET = ("none", "bare", "tight", "fit")
 BIN = ("none", "shut", "open")
 VIEWS = ("road", "bench", "away")  # of bus_stop: what the eyes look along
 BUSES = ("none", "coming", "stops", "open", "leaves")
-WOMAN = ("none", "bench", "steps")
+WOMAN = ("none", "bench", "gone", "steps")
 DOORS = ("ajar", "shut")
 UNDER = ("none", "light", "feet")
 KEYS = {
@@ -471,7 +471,7 @@ def at_the_stop(v, where):
     opens = bus not in ("none", "coming", "leaves")
     if woman == "steps" and bus != "open":
         fail(f"{where}.woman: steps: only on a bus whose door stays open: bus: open")
-    out = {"view": view, "bus": bus, "woman": woman, "version": 1}
+    out = {"view": view, "bus": bus, "woman": woman, "version": 2}
     for k, most in (("hand", 60), ("lit", 60), ("step", 60), ("says", 60)):
         x = v.get(k)
         if x is None or x is False:
@@ -482,7 +482,7 @@ def at_the_stop(v, where):
         out[k] = ps.number(x, f"{where}.{k}", 0, most)
     if "hand" in out and woman != "steps":
         fail(f"{where}.hand: only with woman: steps")
-    if "says" in out and woman == "none":
+    if "says" in out and woman in ("none", "gone"):
         fail(
             f"{where}.says: the second until which the woman speaks: woman: bench or steps"
         )
