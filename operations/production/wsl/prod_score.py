@@ -19,6 +19,9 @@ Each file gets up to five parts, each 0-5; its score is their weighted mean x 20
   speech   only for tts, dub and talk: Whisper writes down what is said and it
            is compared with the script (character error rate)
 
+A cartoon clip (prod ai stickman) has its own parts instead of quality and framing: clear, light,
+text and seen (prod_cartoon_score.py), and only the finished clip counts, not its music or effects.
+
 Weights: tech 1, quality 2, framing 1, brief 2, speech 2, and no higher than the
 weakest part allows (40 + 20 x it). The job's score is the mean of its files. 85+ very good, 70+ fine, 50+ needs a fix, below 50 fails.
 
@@ -43,6 +46,9 @@ import subprocess
 import sys
 import time
 import unicodedata
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import prod_cartoon_score as cs  # noqa: E402
 
 VERSION = 2  # bump when the scoring changes, so old results are measured again
 ROOT = pathlib.Path(os.environ.get("PROD_ROOT", pathlib.Path.home() / "art"))
@@ -94,9 +100,11 @@ PART_FOLDERS = {
     "photostory": {"shots", "pictures"},
 }  # parts the finished videos are made of
 LIMIT = {"picture": 24, "video": 6, "sound": 8}
-WEIGHT = {"tech": 1, "quality": 2, "framing": 1, "brief": 2, "speech": 2}
+WEIGHT = {"tech": 1, "quality": 2, "framing": 1, "brief": 2, "speech": 2,
+          "clear": 2, "light": 1, "text": 1, "seen": 2}  # fmt: skip
 PART_TH = {"tech": "เทคนิค", "quality": "ความสวย", "framing": "องค์ประกอบ",
-           "brief": "ตรงโจทย์", "speech": "พูดตรงสคริปต์"}  # fmt: skip
+           "brief": "ตรงโจทย์", "speech": "พูดตรงสคริปต์",
+           "clear": "มองออกว่าดูอะไร", "light": "แสงแยกของออก", "text": "ซับอ่านง่าย", "seen": "ภาพตรงบท"}  # fmt: skip
 SPEECH_TOOLS = {"tts", "dub", "talk"}
 # Their videos are previews for checking a 3D model or its motion, not posts:
 # platform limits (no sound, too short, small for phones) do not count.
@@ -493,6 +501,20 @@ def video_frames(path, n=3):
     return frames, info
 
 
+def grab(path, second):
+    """The picture of a video at a second, 1024 high, or None."""
+    import io
+
+    from PIL import Image
+
+    raw = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-ss", f"{second:.2f}", "-i", str(path),
+         "-frames:v", "1", "-vf", "scale=-2:1024", "-f", "image2pipe", "-c:v", "png", "-"],
+        check=False, capture_output=True,
+    ).stdout  # fmt: skip
+    return Image.open(io.BytesIO(raw)).convert("RGB") if raw else None
+
+
 def video_tech(path, frames, info, preview=False):
     sys.path.insert(0, str(pathlib.Path(__file__).parent))
     import prod_qc
@@ -768,7 +790,7 @@ def fingerprint(files):
     return [[str(f), f.stat().st_size, f.stat().st_mtime_ns] for f, _k in files]
 
 
-def still_true(prev, prints, use_ai, test, design):
+def still_true(prev, prints, use_ai, test, design, cartoon=None):
     """The earlier result with only the files that count now, or None when it cannot be used.
 
     A file that is no longer scored (a depth map now known as a helper) leaves the job's score without
@@ -779,6 +801,7 @@ def still_true(prev, prints, use_ai, test, design):
         or not (prev.get("ai") or not use_ai)
         or prev.get("test", False) != test
         or prev.get("design", False) != design
+        or prev.get("cartoon") != cartoon
     ):
         return None
     before = prev.get("fingerprint") or []
@@ -797,21 +820,41 @@ def still_true(prev, prints, use_ai, test, design):
     }
 
 
+def last_score(folder):
+    """The last result of a job, or {}."""
+    try:
+        got = json.loads((folder / "_score.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return got if isinstance(got, dict) else {}
+
+
 def score_job(folder, use_ai=True, fresh=False, auto=False):
     folder = pathlib.Path(folder).resolve()
     if not folder.is_dir():
         sys.exit(f"not a job folder: {folder}")
     tool, settings = job_meta(folder)
     design = tool in DESIGN_TOOLS or settings.get("DESIGN") == "1"
-    files = pick_files(folder)
+    files, left = cs.only_clip(tool, pick_files(folder))
+    cartoon = None  # how this clip was judged: again when the way or the look at its pictures changed
+    if tool == "stickman" and files:
+        cartoon = cs.how(folder, settings, last_score(folder).get("cartoon"))
     old = folder / "_score.json"
     if not fresh and old.is_file():
         try:
             prev = json.loads(old.read_text())
             kept = still_true(
-                prev, fingerprint(files), use_ai, settings.get("TEST") == "1", design
+                prev,
+                fingerprint(files),
+                use_ai,
+                settings.get("TEST") == "1",
+                design,
+                cartoon,
             )
             if kept is not None:
+                names = [str(f.relative_to(folder)) for f, _k in left]
+                if names != kept.get("left_out", []):  # parts of the clip, known now
+                    kept = {**kept, "left_out": names}
                 if kept is not prev:
                     save_result(folder, kept)
                 print(render_text(kept))
@@ -820,7 +863,8 @@ def score_job(folder, use_ai=True, fresh=False, auto=False):
             pass
     if use_ai and files:
         if gpu_turn(auto):
-            files = pick_files(folder)  # a job may have written more while we waited
+            # a job may have written more while we waited
+            files, left = cs.only_clip(tool, pick_files(folder))
         else:
             print(
                 "GPU ไม่ว่าง: ให้คะแนนเฉพาะส่วนที่วัดได้ (ไม่มี AI); สั่ง prod score อีกครั้งเมื่อว่าง",
@@ -831,6 +875,7 @@ def score_job(folder, use_ai=True, fresh=False, auto=False):
     t0 = time.time()
     rows = []
     visuals = {}  # file -> pictures to show the models
+    shots = {}  # cartoon clip -> [(shot, picture, how far light is from dark)]
     for f, kind in files:
         row = {
             "file": str(f.relative_to(folder)),
@@ -848,6 +893,11 @@ def score_job(folder, use_ai=True, fresh=False, auto=False):
                 frames, info = video_frames(f)
                 visuals[f] = frames
                 tech, notes, det = video_tech(f, frames, info, tool in PREVIEW_TOOLS)
+                if cartoon:
+                    shots[f] = cs.pictures(f, folder, info.get("duration") or 0, grab)
+                    parts, said, more = cs.measured(folder, shots[f], cartoon[1])
+                    row["parts"].update(parts)
+                    notes, det = said + notes, det | more
             else:
                 tech, notes, det = sound_tech(f, settings)
         except Exception as e:  # noqa: BLE001 - one broken file must not stop the rest
@@ -856,19 +906,22 @@ def score_job(folder, use_ai=True, fresh=False, auto=False):
                 [f"เปิดไฟล์ไม่ได้: {e.__class__.__name__}"],
                 {"error": str(e)[:200]},
             )
-        row["parts"]["tech"] = tech
+        row["parts"] = {"tech": tech, **row["parts"]}
         row["notes"] += notes
         row["detail"].update(det)
         rows.append((f, kind, row))
     if use_ai and rows:
-        ai_parts(rows, visuals, prompts, tool, settings)
+        ai_parts(rows, visuals, prompts, tool, settings, shots)
         if any(row["detail"].get("errors") for _f, _k, row in rows):
             use_ai = (
                 False  # incomplete: shown as measured-only, and tried again next time
             )
     for _f, _k, row in rows:
         row["score"] = overall(row["parts"])
+        if cartoon:
+            row["score"] = cs.held(row["score"], cartoon[1])
     scores = [row["score"] for _f, _k, row in rows if row["score"] is not None]
+    names = [str(f.relative_to(folder)) for f, _k in left]
     result = {
         "version": VERSION,
         "job": job_name(folder),
@@ -877,6 +930,8 @@ def score_job(folder, use_ai=True, fresh=False, auto=False):
         "ai": use_ai,
         "test": settings.get("TEST") == "1",
         "design": design,
+        **({"cartoon": cartoon} if cartoon else {}),
+        **({"left_out": names} if names else {}),
         "score": round(sum(scores) / len(scores)) if scores else None,
         "seconds": round(time.time() - t0, 1),
         "files": [row for _f, _k, row in rows],
@@ -908,7 +963,7 @@ def safely(row, what, fn):
         row["detail"].setdefault("errors", []).append(f"{what}: {str(e)[:200]}")
 
 
-def ai_parts(rows, visuals, prompts, tool, settings):
+def ai_parts(rows, visuals, prompts, tool, settings, shots=None):
     """The model parts, one model at a time so the 6 GB GPU holds each."""
     seen = [(f, row) for f, _k, row in rows if visuals.get(f)]
     if seen:
@@ -916,6 +971,13 @@ def ai_parts(rows, visuals, prompts, tool, settings):
         for f, row in seen:
 
             def judged(f=f, row=row):
+                # a cartoon is not asked whether it looks like a photo
+                if (shots or {}).get(f):
+                    got, said, det = cs.clear(looker, shots[f], FRAMING_Q)
+                    row["parts"]["clear"] = got
+                    row["notes"] = said + row["notes"]
+                    row["detail"].update(det)
+                    return
                 q, fr, brief, notes, det = look(looker, visuals[f], prompts.get(f))
                 row["parts"].update(quality=q, framing=fr)
                 if brief is not None:
