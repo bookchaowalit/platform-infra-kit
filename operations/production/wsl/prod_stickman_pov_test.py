@@ -76,6 +76,47 @@ def test_the_lens_in_a_door():
     refused({**yard, "pov": {"through": "peephole", "hands": "wai"}}, "no hands")
 
 
+def test_feet_are_only_seen_by_who_has_them():
+    yard = {"kind": "ruin_yard", "shoes": 1, "feet": "tight"}
+    assert story({"pov": {"look": "feet"}, "place": yard})["shots"]["s01"]["place"]["feet"] == "tight"  # fmt: skip
+    refused({"camera": "front", "place": yard}, "only with camera: pov")
+
+
+def test_the_bus_stop():
+    def place(**more):
+        return story({"pov": {}, "place": {"kind": "bus_stop", "weather": "rain", **more}})["shots"]["s01"]["place"]  # fmt: skip
+
+    usual = place()
+    assert (usual["view"], usual["bus"], usual["woman"]) == ("road", "none", "none")
+    assert not {"hand", "lit", "says", "prints", "feet", "step", "sign"} & set(usual)
+    full = place(bus="open", woman="steps", hand=1.3, lit=0, says=2, prints=True, feet=True, step=0.6)  # fmt: skip
+    assert [full[k] for k in ("hand", "lit", "says", "step")] == [1.3, 0, 2, 0.6]
+    assert place(bus="open", woman="steps", hand=True, lit=True)["hand"] is True
+    assert place(bus=3.2, prints=True)["bus"] == 3.2
+    sign = place(view="bench", sign={"title": "รถเมล์", "big": "22:00"})["sign"]
+    assert sign["big"] == "22:00" and pov.draw(sign, "paper") is None
+    for more, word in (
+        ({"view": "up"}, "view"), ({"bus": "gone"}, "bus"), ({"bus": 0.2}, "bus"), ({"bus": True}, "bus"),
+        ({"woman": "steps"}, "woman"), ({"woman": "steps", "bus": 3}, "woman"), ({"hand": True, "woman": "bench"}, "hand"),
+        ({"says": 2}, "says"), ({"lit": True, "bus": "coming"}, "lit"), ({"prints": True}, "prints"), ({"prints": 2, "bus": "open"}, "prints"),
+        ({"step": 1}, "step"), ({"says": True, "woman": "bench"}, "says"), ({"sign": {"big": "22:00", "wet": True}}, "sign"),
+    ):  # fmt: skip
+        refused({"pov": {}, "place": {"kind": "bus_stop", **more}}, word)
+    refused({"place": {"kind": "street", "woman": "bench"}}, "bus_stop")
+
+
+def test_rain_on_a_sheet():
+    def hand(**more):
+        return {"pov": {"hands": {"hold": "paper", "words": "ข้อ 3", **more}}}
+
+    row = story(hand(words={"big": "ข้อ 3", "wet": True}))["shots"]["s01"]["pov"]["hands"][0]  # fmt: skip
+    assert row["words"]["wet"] and pov.draw(row["words"], "paper") is None
+    assert "wet" not in story(hand())["shots"]["s01"]["pov"]["hands"][0]["words"]
+    refused(hand(words={"big": "ข้อ 3", "wet": 1.5}), "wet")
+    held = story({"pov": {"hands": {"hold": "bolt"}}})["shots"]["s01"]["pov"]["hands"][0]  # fmt: skip
+    assert held["hold"] == "bolt"
+
+
 def test_refused():
     refused({"pov": {"hands": "clap"}}, "wai", "clap")
     seen = story({"camera": "pov", "pov": {"near": 2, "come": 1}})["shots"]["s01"][

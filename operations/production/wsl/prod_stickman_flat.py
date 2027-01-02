@@ -21,7 +21,13 @@ SHINING = (
     "glow_eye",
     "eyeball",
 )  # what is left of a face in the dark
-DARK = ("forest", "ruin_yard", "ruin", "doorstep")  # places that keep their darkness
+DARK = (
+    "forest",
+    "ruin_yard",
+    "ruin",
+    "doorstep",
+    "bus_stop",
+)  # places that keep their darkness
 MISTS = ("mist", "moon_ray", "moon_patch")  # as light as the set they are in
 BOLD = 1.5  # how much thicker the line of the big-headed ones is
 SAMPLES = 16  # flat colours need few: only the edges are smoothed

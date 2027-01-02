@@ -599,11 +599,11 @@ def pool_of_light(x, y, z, wide, flat, strong=0.22):
     return points, faces, clear
 
 
-def red_pair(x, y, turn, lean=0.0):
-    """The red shoes of the one who lives there."""
+def red_pair(x, y, turn, lean=0.0, only=None):
+    """The red shoes of the one who lives there. only: -1 or 1: the left or the right one."""
     leather, sole = material("leather", (0.42, 0.045, 0.035), 0.45), material("sole", (0.62, 0.57, 0.48), 0.8)  # fmt: skip
     black, lace = material("black", (0.006, 0.006, 0.01), 0.9), material("lace", (0.62, 0.57, 0.48), 0.8)  # fmt: skip
-    for side in (-1, 1):
+    for side in (only,) if only else (-1, 1):
         shoe(x + side * 0.085, y + side * lean, turn - side * 0.05, leather, sole, black, lace)  # fmt: skip
 
 
@@ -611,9 +611,15 @@ PAIRS = 0.42  # metres from one pair to the next
 
 
 def foot(x, y, skin, cloth, how):
-    """One bare foot, its toes away from the eyes. how: bare (flat), fit (in a shoe), tight (its heel stays out)."""
-    lift, heel = {"bare": (0.05, 0.0), "fit": (0.1, 0.0), "tight": (0.13, 0.2)}[how]
-    back = y - {"bare": 0.1, "fit": 0.1, "tight": 0.27}[how]
+    """One bare foot, its toes away from the eyes. how: bare (flat), fit (in a shoe), tight (its heel stays
+    out), crushed (it stands on the heel of the shoe)."""
+    lift, heel = {
+        "bare": (0.05, 0.0),
+        "fit": (0.1, 0.0),
+        "tight": (0.13, 0.2),
+        "crushed": (0.1, 0.06),
+    }[how]
+    back = y - {"bare": 0.1, "fit": 0.1, "tight": 0.27, "crushed": 0.19}[how]
     ankle = V((x, back, lift + heel + 0.1))
     if how != "fit":
         toe = V((x, y + (0.1 if how == "bare" else -0.04), lift + 0.01))
@@ -625,7 +631,12 @@ def foot(x, y, skin, cloth, how):
         if how == "bare":
             for k in range(5):
                 ball(0.019 - 0.002 * k, skin, (x + (0.034 - 0.017 * k) * (1 if x < 0 else -1), y + 0.14 - 0.011 * k, lift))  # fmt: skip
-    lean, up = {"bare": (0.75, 0.62), "fit": (0.72, 0.5), "tight": (0.62, 0.42)}[how]
+    lean, up = {
+        "bare": (0.75, 0.62),
+        "fit": (0.72, 0.5),
+        "tight": (0.62, 0.42),
+        "crushed": (0.68, 0.46),
+    }[how]
     knee = V(
         (x * 1.1, back - lean, lift + heel + up)
     )  # towards the eyes, so that it does not cover the shoe

@@ -27,6 +27,7 @@ THINGS = {  # of prod_stickman_things.py and _stage.py, the bowl (of food) is on
     "trophy": (0.05, 0.02, 0.9),
     "bowl": (0.15, 0.0, 1.0),
     "shoes": (0.1, 0.03, 0.8),
+    "bolt": (0.1, 0.13, 0.85),
 }
 HOLDS = (*PRINTED, *THINGS)
 LOOKS = {  # (turned to the left, up) in radians
@@ -44,7 +45,7 @@ WORDS = {"title": 40, "big": 24, "sub": 40}  # letters at most
 KEYS = {
     "pov": {"hands", "look", "come", "near", "low", "through", "counter", "shelf"},
     "hand": {"at", "do", "hold", "side", "words"},
-    "words": {"title", "big", "sub", "lines", "color", "torn"},
+    "words": {"title", "big", "sub", "lines", "color", "torn", "wet"},
     "look": {"at", "to"},
     "counter": {"color", "goods"},
     "shelf": {"goods", "color"},
@@ -113,9 +114,16 @@ def _words(v, where, fail):
         fail(f"{where}.torn: true: a strip is torn out of it, under the title")
     if v.get("torn"):
         out["torn"] = True
+    if v.get("wet") not in (None, False, True):
+        fail(f"{where}.wet: true: drops of rain are on it")
+    if v.get("wet"):
+        out["wet"] = True
     if not any(out[k] for k in (*WORDS, "lines")):
         fail(f"{where}: title, big, sub or lines: what is written on it")
     return out
+
+
+words_of = _words  # the timetable of a bus stop has words too
 
 
 def _goods(v, where, fail):
@@ -424,6 +432,26 @@ def tear(d, w, top, bottom):
     d.polygon(upper + lower, fill=(30, 27, 30))
 
 
+def rained(im):
+    """Drops of rain on a sheet: the paper is darker where they fell, and the ink has run a little."""
+    from PIL import Image, ImageDraw, ImageFilter
+
+    w, h = im.size
+    mask = Image.new("L", im.size, 0)
+    d = ImageDraw.Draw(mask)
+    for k in range(34):
+        x, y = (
+            w * ((k * 0.381966 + 0.07) % 1),
+            h * ((k * 0.6180339 + 0.13 * (k % 3)) % 1),
+        )
+        r = w * (0.011 + 0.03 * ((k * 7) % 11) / 11)
+        d.ellipse((x - r, y - r * 1.15, x + r, y + r * 1.15), fill=255)
+    wet = im.filter(ImageFilter.GaussianBlur(w * 0.006)).point(
+        lambda v: round(v * 0.74)
+    )
+    im.paste(wet, (0, 0), mask.filter(ImageFilter.GaussianBlur(2)))
+
+
 def draw(words, kind, dest=None):
     """The words of a sheet, a ticket or the screen of a phone as a picture (None: a screen without words).
     Returns the first part that does not fit, or None."""
@@ -470,6 +498,8 @@ def draw(words, kind, dest=None):
     for made in rows:
         im.paste(made, ((w - made.width) // 2, y), made)
         y += made.height + gap
+    if words.get("wet"):
+        rained(im)
     if dest:
         im.save(dest)
     return None

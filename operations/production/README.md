@@ -1262,7 +1262,7 @@ shots:
   `sound: [{at: 1.2, play: cash, level: -3}]` with step thud whoosh pop ding keys sip bite boing cash sad tada, or
   a pushed file. They are computed in `wsl/prod_stickman_sounds.py`, so there is no licence to clear.
   To be afraid of: `creak` (an old door; the place `ruin` has it by itself, softly, in shots over 2.3 s), `whisper` (a voice without words),
-  `heart` (one beat), `laugh` (low and slow), `knock` (three times on a door) `breath` (in and out, close to the ear) and `lid` (the tin lid of a dustbin). `every` and `until` play a sound again and again: `{play: heart, every: [1.0, 0.45], until: 6}` is a
+  `heart` (one beat), `laugh` (low and slow), `knock` (three times on a door), `breath` (in and out, close to the ear) and `lid` (the tin lid of a dustbin). `every` and `until` play a sound again and again: `{play: heart, every: [1.0, 0.45], until: 6}` is a
   heart that beats faster and faster. What has begun is heard to its end, also into the next shot.
   Cameras: side front close wide. A shot can have its own `place`, and `at` (metres) picks another spot of it.
 - `PREVIEW=1` first: three small pictures a shot in `preview.jpg`. The full render takes about 7 s a frame.
@@ -1369,12 +1369,15 @@ shots:
   rules on it (`note: 1.4`: until it is taken at that second), `table: empty`, `true` or `2.1` a small table by the bed
   with that sheet on it (from that second on), `knocked: 0.5` shakes the door at that second (the sound is yours to
   add: `sound: [{at: 0.5, play: knock}]`) and `sky: dark` takes the bright moon out of the window. `lit: door` (`keys`, `clock`, `table`, or a list) lets lamp light fall on what a
-  viewer has to look at, while the rest of the room stays dark. `ruin_yard` with `watcher: false` has nobody in its window; `feet: bare`, `tight`
+  viewer has to look at, while the rest of the room stays dark. `ruin_yard` with `watcher: false` has nobody in its window (by day nobody is there anyway); `feet: bare`, `tight`
   (the heel stays out of the first pair) or `fit` (into the last pair) shows the feet of who looks, with `pov: {look: feet}`;
   `bin: shut`, `open` (empty) or `2.5` (a pair drops in and the lid shuts at that second; hold `shoes` and `give` them
   2.7 seconds before; the sound is `lid`) puts a dustbin beside the step, and `prints: true` lets muddy soles with a star
   in the heel go away from the door (`pov: {low: 0.8}` bends down to them). `doorstep` is outside, before that door, with `shoes: 1` pair (0 to
-  3) on the mat; `ruin_yard` takes `shoes` too, on a mat before the eyes. `film: {"on": place, through: peephole}`
+  3) on the mat; `bus_stop` is a shelter at a dark road, made for `camera: pov` and `weather: rain` (its floor stays dry):
+  `view: road`, `bench` or `away` says where the eyes look, `bus: coming`, `stops`, `open`, `3.2` (its door is shut at that second) or `leaves`
+  what the last bus does, which nobody drives, `woman: bench` or `steps` where the one who waits is, with `hand`, `lit` and `says`;
+  `prints`, `feet` with `step`, and `sign` (the words of the timetable) are in the docstring of `prod_stickman.py`. `ruin_yard` takes `shoes` too, on a mat before the eyes. `film: {"on": place, through: peephole}`
   looks out through the lens in a door, and `camera: pov, pov: {through: peephole, look: down}` does it with the
   eyes of the one inside.
   None has words or a real brand's mark in it. Beach, park, road, train
@@ -1524,14 +1527,14 @@ shots:
 - Animals: `pet: dog`, or a list like `[{kind: cat, do: sleep, at: 0.9}]`; `kind`: `dog`, `cat`, `rabbit`, `chicken`, `buffalo`,
   `elephant`; `do`: `stand`, `sit`, `sleep`, `walk`, `run`, `jump`, `call` (with its voice). They go along with who walks.
 - Weather: `place: {kind: street, weather: rain}`; `rain`, `storm` (lightning and thunder), `snow` or `wind`, in the places
-  `street`, `market`, `beach`, `park`, `road`, `temple`, `curve`, `forest` and `ruin_yard`. It has its own sound, and it stays dry under an umbrella.
+  `street`, `market`, `beach`, `park`, `road`, `temple`, `curve`, `forest`, `ruin_yard` and `bus_stop`. It has its own sound, and it stays dry under an umbrella.
 - Voices that a person records: write the story first and name files that do not exist yet. `PREVIEW=1` shows the pictures and
   writes `record.txt`: which file, what to say, in what mood, in how long. Push the recordings (a phone is enough) and put
   `recorded: true` in the story: silence at the ends, hum and hiss go, all voices are equally loud (`voices/` has the clean ones).
 - Sizes and touches are in `wsl/prod_stickman_body.py`, animals in `prod_stickman_pet.py` (how they move) and
   `prod_stickman_animals.py` (their shapes), weather in `prod_stickman_weather.py`, cards and changes in
   `prod_stickman_cards.py`, recordings in `prod_stickman_voice.py`, the kitchen, gym, bank and airport in
-  `prod_stickman_rooms.py`, those to be afraid in in `prod_stickman_dread.py`, and the newer things to hold in `prod_stickman_things.py`.
+  `prod_stickman_rooms.py`, those to be afraid in in `prod_stickman_dread.py` and `prod_stickman_stop.py`, and the newer things to hold in `prod_stickman_things.py`.
 - Clothes, for `character`, `friend` and `third`; on a shot, `outfit:` changes them for that shot:
 
   ```yaml

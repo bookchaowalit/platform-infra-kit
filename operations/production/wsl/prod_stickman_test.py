@@ -1311,7 +1311,7 @@ class RideTest(unittest.TestCase):
 
     def test_every_place_is_built_and_has_an_end(self):
         self.assertEqual(set(sm.PLACES), set(sm.REACH))
-        stage = "".join((sm.HERE / f"prod_stickman_{n}.py").read_text(encoding="utf-8") for n in ("places", "rooms", "dread"))  # fmt: skip
+        stage = "".join((sm.HERE / f"prod_stickman_{n}.py").read_text(encoding="utf-8") for n in ("places", "rooms", "dread", "stop"))  # fmt: skip
         old = {"street", "room", "office", "cafe", "studio", "city", "map"}
         for kind in set(sm.PLACES) - old:
             self.assertIn(f"def {kind}(place, rnd):", stage)
@@ -1340,8 +1340,11 @@ class RideTest(unittest.TestCase):
         self.assertEqual(place("ruin_yard, shoes: 2")["shoes"], 2)
         self.assertNotIn("shoes", place("ruin_yard"))
         self.assertEqual(place("ruin_yard, watcher: false")["watcher"], False)
-        step = place("ruin_yard, shoes: 2, feet: tight, bin: 2.5, prints: true")
-        self.assertEqual([step[k] for k in ("feet", "bin", "prints")], ["tight", 2.5, True])  # fmt: skip
+        step = place("ruin_yard, shoes: 2, bin: 2.5, prints: true")
+        self.assertEqual([step[k] for k in ("bin", "prints")], [2.5, True])
+        # pictures made before its colours by day changed are not used again; those of the night are
+        self.assertEqual(place("ruin_yard, time: day")["by_day"], 2)
+        self.assertNotIn("by_day", place("ruin_yard, time: night"))
         self.assertEqual(place("ruin_yard, bin: open")["bin"], "open")
         self.assertFalse({"feet", "bin", "prints"} & set(place("ruin_yard, feet: none, bin: false, prints: false")))  # fmt: skip
         for wrong in ("feet: tight", "feet: big, shoes: 1", "bin: full", "bin: true", "bin: 1.9", "prints: 3"):  # fmt: skip
