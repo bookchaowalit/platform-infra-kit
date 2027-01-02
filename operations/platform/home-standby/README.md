@@ -72,7 +72,7 @@ ssh beelink pct exec 160 -- /opt/home-standby/make-tls.sh
 python3 setup.py images
 secret run --from /railway:RAILWAY_API_TOKEN --from /empire-platform:EMPIRE_PG_NEON_URLS -- python3 setup.py env
 secret run --from /cloudflare:CLOUDFLARE_API_TOKEN,CLOUDFLARE_ACCOUNT_ID -- python3 tunnel.py create    # once
-secret run --from /cloudflare:CLOUDFLARE_API_TOKEN,CLOUDFLARE_ACCOUNT_ID -- python3 tunnel.py address   # once
+secret run --from /cloudflare:CLOUDFLARE_API_TOKEN,CLOUDFLARE_ACCOUNT_ID -- python3 tunnel.py address railway-verify=...   # once; Railway shows the value at the domain
 ssh beelink pct exec 160 -- sh -c "'cd /opt/home-standby && docker compose up -d relay tunnel'"
 ```
 
