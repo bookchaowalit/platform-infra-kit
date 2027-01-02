@@ -473,7 +473,7 @@ def models_cli(argv):
 
 # ---------- qa: the checks before delivery, in three kinds ----------
 
-AI_PARTS = {"quality", "framing", "brief", "speech", "script", "follows"}
+AI_PARTS = {"quality", "framing", "clear", "brief", "speech", "script", "follows"}
 
 
 L2_SCORE = 60  # 3.0 of 5, the L2 line of the taste standard (knowledge store, knowledge/taste/levels.yaml)
@@ -514,7 +514,9 @@ def quality_level(score, failed, now=None):
         ):
             missing.append("no part under 2.5/5")
         scored = {r.get("file") for r in files}
-        late = sorted(f for f, newer in (now or {}).items() if newer or f not in scored)
+        # the parts a clip is made of are left out of its score on purpose
+        left = set(score.get("left_out") or [])
+        late = sorted(f for f, newer in (now or {}).items() if f not in left and (newer or f not in scored))  # fmt: skip
         if late:
             missing.append(
                 f"a new prod score (not in the last one: {', '.join(late[:3])})"

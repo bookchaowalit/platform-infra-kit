@@ -4099,6 +4099,22 @@ What each file is scored on (each part 0-5):
 | ตรงโจทย์ (brief, x2) | each piece of the prompt asked on its own (the subject counts twice), with SigLIP 2 | SigLIP 2 over the frames | CLAP (English prompts) |
 | พูดตรงสคริปต์ (speech, x2) | - | `dub`, `talk`: Whisper vs the `.srt`/`.txt` | `tts`: Whisper vs the script |
 
+A cartoon clip of `prod ai stickman` is scored on other things: a general model likes pictures that look like
+photos, and gave flat cartoon clips 0-2 of 5 for beauty, liked or not (`wsl/prod_cartoon_score.py`).
+
+| Part of a cartoon clip | What it is |
+|---|---|
+| เทคนิค (tech, x1) | as for every video |
+| มองออกว่าดูอะไร (clear, x2) | one picture of every shot: is the main subject clear and well framed? The weak shots are named |
+| แสงแยกของออก (light, x1) | how far the light parts are from the dark ones, without the rows of the captions. A dark scene is fine when something in it is light |
+| ซับอ่านง่าย (text, x1) | letters a second, size, and whether the apps' own buttons lie over the captions |
+| ภาพตรงบท (seen, x2) | `SEEN=1` of this very story: passed 5; something missing: under 1.5, so the clip stays under 70; never looked at: no part, and the clip stays under 75 (not ready to post) |
+
+Only the finished clip counts for `stickman` and `photostory`: music, effects, voices, sheets and masters are parts
+of it (`left_out` in `_score.json`). A job without a clip has no score. It cannot say whether a story is good or a
+drawing beautiful: look yourself, and give your own marks with `prod score rate`. Cartoon scores from before
+2027-01-02 are not comparable; `prod score <job>` makes the new one.
+
 - Check images are not scored as the work: masks, before | after, proofs,
   contact sheets, the multicam timeline and the rig's `_bones.jpg`.
 - A file's score is the weighted mean x 20, but no higher than its weakest
