@@ -26,7 +26,7 @@ CTL = "/opt/home-standby/standby-ctl"
 
 
 def database(*args):
-    return subprocess.run(["empire-standby", *args]).returncode
+    return subprocess.run(["empire-standby", *args], check=False).returncode
 
 
 def timer(action):
@@ -51,8 +51,12 @@ def prepare():
 
 def gateway():
     """What the public address answers. 401 is right: it is up and wants a login."""
-    request = urllib.request.Request(f"https://{tunnel.GATEWAY}/v1/empire-platform/v1/tasks", headers={"User-Agent": "home-standby"})
+    request = urllib.request.Request(
+        f"https://{tunnel.GATEWAY}/v1/empire-platform/v1/tasks",
+        headers={"User-Agent": "home-standby"},
+    )
     try:
+        # fixed https host. nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
         return urllib.request.urlopen(request, timeout=15).status
     except urllib.error.HTTPError as error:
         return error.code
@@ -67,7 +71,9 @@ def status():
 
 def home(down):
     prepare()
-    setup.ct(CTL, "drill")  # the services first, without their jobs: a fault shows before anything has changed
+    setup.ct(
+        CTL, "drill"
+    )  # the services first, without their jobs: a fault shows before anything has changed
     if not healthy():
         setup.ct(CTL, "stop")
         raise SystemExit("the services at home are not healthy; nothing was changed")
@@ -75,10 +81,14 @@ def home(down):
     extra = ["--source-is-down", "--services-are-stopped"] if down else []
     if database("switch", "--source", RAILWAY, "--target", NEON, *extra):
         setup.ct(CTL, "stop")
-        raise SystemExit(f"the database did not switch: run status. {TIMER} is stopped; start it when Railway leads")
+        raise SystemExit(
+            f"the database did not switch: run status. {TIMER} is stopped; start it when Railway leads"
+        )
     setup.ct(CTL, "start")
     if not healthy():
-        raise SystemExit("the database at Neon leads, but a service at home is not healthy: fix it, or `back --yes`")
+        raise SystemExit(
+            "the database at Neon leads, but a service at home is not healthy: fix it, or `back --yes`"
+        )
     tunnel.point("home")
     time.sleep(10)
     print("home serves now; the gateway answers", gateway())
@@ -88,7 +98,9 @@ def back():
     setup.ct(CTL, "stop")
     if database("switch", "--source", NEON, "--target", RAILWAY):
         setup.ct(CTL, "start")
-        raise SystemExit("the database did not switch, home goes on serving: see README, 'Back after an outage'")
+        raise SystemExit(
+            "the database did not switch, home goes on serving: see README, 'Back after an outage'"
+        )
     tunnel.point("railway")
     timer("start")
     time.sleep(10)

@@ -66,28 +66,69 @@ print("FAILED" if bad else "passed")
 
 
 def clean():
-    ct("sh", "-c", f"/opt/home-standby/standby-ctl stop >/dev/null 2>&1; docker rm -f {DB} >/dev/null 2>&1; rm -rf {WORK}")
+    ct(
+        "sh",
+        "-c",
+        f"/opt/home-standby/standby-ctl stop >/dev/null 2>&1; docker rm -f {DB} >/dev/null 2>&1; rm -rf {WORK}",
+    )
 
 
 def main():
-    if "gateway" in ct("sh", "-c", "ls /etc/cron.d/home-standby 2>/dev/null && echo gateway || true"):
+    if "gateway" in ct(
+        "sh", "-c", "ls /etc/cron.d/home-standby 2>/dev/null && echo gateway || true"
+    ):
         raise SystemExit("the standby is in service now: no drill")
     urls = json.loads(os.environ["EMPIRE_PG_NEON_URLS"])
     password = secrets.token_hex(24)
     name = urlsplit(urls["tasks_api"]).path.strip("/")
-    roles = {role: f"postgresql://{role}:{password}@{DB}:5432/{name}?sslmode=require" for role in set(NEON.values())}
+    roles = {
+        role: f"postgresql://{role}:{password}@{DB}:5432/{name}?sslmode=require"
+        for role in set(NEON.values())
+    }
     clean()
     try:
         ct("mkdir", "-p", "-m", "700", WORK)
-        ct("tar", "-x", "-C", WORK, data=tar([
-            ("pg.env", f"POSTGRES_PASSWORD={password}\nDRILL_NAME={name}\n".encode(), 0o600),
-            ("load.env", f"SOURCE_URL={quote(urls['empire_migrator'])}\nROLES='{' '.join(sorted(roles))}'\n".encode(), 0o600),
-            ("db.env", "".join(f"{k}={quote(roles[r])}\n" for k, r in NEON.items()).encode(), 0o600),
-            ("override.yaml", OVERRIDE.encode(), 0o600)]))
+        ct(
+            "tar",
+            "-x",
+            "-C",
+            WORK,
+            data=tar(
+                [
+                    (
+                        "pg.env",
+                        f"POSTGRES_PASSWORD={password}\nDRILL_NAME={name}\n".encode(),
+                        0o600,
+                    ),
+                    (
+                        "load.env",
+                        f"SOURCE_URL={quote(urls['empire_migrator'])}\nROLES='{' '.join(sorted(roles))}'\n".encode(),
+                        0o600,
+                    ),
+                    (
+                        "db.env",
+                        "".join(
+                            f"{k}={quote(roles[r])}\n" for k, r in NEON.items()
+                        ).encode(),
+                        0o600,
+                    ),
+                    ("override.yaml", OVERRIDE.encode(), 0o600),
+                ]
+            ),
+        )
         began = time.monotonic()
-        print("tables copied:", ct("sh", "-c", LOAD).strip(), f"({time.monotonic() - began:.0f} s)")
+        print(
+            "tables copied:",
+            ct("sh", "-c", LOAD).strip(),
+            f"({time.monotonic() - began:.0f} s)",
+        )
         began = time.monotonic()
-        ct("env", f"COMPOSE_FILE=/opt/home-standby/compose.yaml:{WORK}/override.yaml", "/opt/home-standby/standby-ctl", "drill")
+        ct(
+            "env",
+            f"COMPOSE_FILE=/opt/home-standby/compose.yaml:{WORK}/override.yaml",
+            "/opt/home-standby/standby-ctl",
+            "drill",
+        )
         for _ in range(3):
             time.sleep(6)
             told = ct("sh", "-c", "/opt/home-standby/standby-ctl check || true")
@@ -96,14 +137,30 @@ def main():
         print(told, end="")
         print(f"services up in {time.monotonic() - began:.0f} s")
         token = os.environ["EMPIRE_AUTOMATION_TOKEN_REPORTING_READER"]
-        read = ct("docker", "exec", "-i", "home-standby-gateway-1", "python3", "-c", INSIDE, data=(token + "\n").encode())
+        read = ct(
+            "docker",
+            "exec",
+            "-i",
+            "home-standby-gateway-1",
+            "python3",
+            "-c",
+            INSIDE,
+            data=(token + "\n").encode(),
+        )
         print(read, end="")
         if told.count(": 200") == 6 and read.endswith("passed\n"):
             return 0
-        print("why:", ct("sh", "-c", f"cat {WORK}/load.log | sort | uniq -c | sort -rn | head -5; "
-                         f"docker logs {DB} 2>&1 | grep -E 'FATAL|ERROR' | sort | uniq -c | sort -rn | cut -c1-200 | head -8; "
-                         "docker logs home-standby-tasks-api-1 2>&1 | grep -E '^[A-Za-z_.]+(Error|Exception|Transaction|[a-z]):|rror' "
-                         "| sed 's#//[^@ ]*@#//#g' | cut -c1-240 | sort | uniq -c | sort -rn | head -8"))
+        print(
+            "why:",
+            ct(
+                "sh",
+                "-c",
+                f"cat {WORK}/load.log | sort | uniq -c | sort -rn | head -5; "
+                f"docker logs {DB} 2>&1 | grep -E 'FATAL|ERROR' | sort | uniq -c | sort -rn | cut -c1-200 | head -8; "
+                "docker logs home-standby-tasks-api-1 2>&1 | grep -E '^[A-Za-z_.]+(Error|Exception|Transaction|[a-z]):|rror' "
+                "| sed 's#//[^@ ]*@#//#g' | cut -c1-240 | sort | uniq -c | sort -rn | head -8",
+            ),
+        )
         return 1
     finally:
         clean()

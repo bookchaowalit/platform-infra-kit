@@ -36,12 +36,22 @@ ingress:
 
 def call(method, path, body=None):
     request = urllib.request.Request(
-        "https://api.cloudflare.com/client/v4" + path, json.dumps(body).encode() if body else None,
-        {"Authorization": "Bearer " + os.environ["CLOUDFLARE_API_TOKEN"], "Content-Type": "application/json"}, method=method)
+        "https://api.cloudflare.com/client/v4" + path,
+        json.dumps(body).encode() if body else None,
+        {
+            "Authorization": "Bearer " + os.environ["CLOUDFLARE_API_TOKEN"],
+            "Content-Type": "application/json",
+        },
+        method=method,
+    )
     try:
+        # fixed https host. nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
         return json.load(urllib.request.urlopen(request, timeout=20))["result"]
     except urllib.error.HTTPError as error:
-        codes = [(e.get("code"), e.get("message")) for e in json.loads(error.read() or b"{}").get("errors", [])]
+        codes = [
+            (e.get("code"), e.get("message"))
+            for e in json.loads(error.read() or b"{}").get("errors", [])
+        ]
         raise SystemExit(f"Cloudflare refused {method}: {error.code} {codes}") from None
 
 
@@ -55,24 +65,51 @@ def record(zid, name):
 
 
 def tunnel():
-    found = call("GET", f"/accounts/{os.environ['CLOUDFLARE_ACCOUNT_ID']}/cfd_tunnel?name={NAME}&is_deleted=false")
+    found = call(
+        "GET",
+        f"/accounts/{os.environ['CLOUDFLARE_ACCOUNT_ID']}/cfd_tunnel?name={NAME}&is_deleted=false",
+    )
     return found[0]["id"] if found else None
 
 
 def create():
     account, zid = os.environ["CLOUDFLARE_ACCOUNT_ID"], zone()
     if record(zid, BOARD) or tunnel():
-        raise SystemExit("the tunnel or the board's name exists already; nothing changed")
+        raise SystemExit(
+            "the tunnel or the board's name exists already; nothing changed"
+        )
     secret = base64.b64encode(secrets.token_bytes(32)).decode()
-    tid = call("POST", f"/accounts/{account}/cfd_tunnel", {"name": NAME, "tunnel_secret": secret, "config_src": "local"})["id"]
-    key = json.dumps({"AccountTag": account, "TunnelSecret": secret, "TunnelID": tid}).encode()
+    tid = call(
+        "POST",
+        f"/accounts/{account}/cfd_tunnel",
+        {"name": NAME, "tunnel_secret": secret, "config_src": "local"},
+    )["id"]
+    key = json.dumps(
+        {"AccountTag": account, "TunnelSecret": secret, "TunnelID": tid}
+    ).encode()
     config = CONFIG.format(id=tid, board=BOARD, gateway=GATEWAY).encode()
     ct("mkdir", "-p", "-m", "700", "/etc/home-standby/cloudflared")
-    ct("tar", "-x", "-C", "/etc/home-standby/cloudflared",
-       data=tar([("credentials.json", key, 0o400), ("config.yml", config, 0o444)]))
-    ct("chown", "-R", "65532:65532", "/etc/home-standby/cloudflared")  # the user of the cloudflared image
-    call("POST", f"/zones/{zid}/dns_records", {"type": "CNAME", "name": BOARD, "content": f"{tid}.cfargotunnel.com",
-                                              "proxied": True, "comment": "AI Quota board relay at home (home-standby)"})
+    ct(
+        "tar",
+        "-x",
+        "-C",
+        "/etc/home-standby/cloudflared",
+        data=tar([("credentials.json", key, 0o400), ("config.yml", config, 0o444)]),
+    )
+    ct(
+        "chown", "-R", "65532:65532", "/etc/home-standby/cloudflared"
+    )  # the user of the cloudflared image
+    call(
+        "POST",
+        f"/zones/{zid}/dns_records",
+        {
+            "type": "CNAME",
+            "name": BOARD,
+            "content": f"{tid}.cfargotunnel.com",
+            "proxied": True,
+            "comment": "AI Quota board relay at home (home-standby)",
+        },
+    )
     print("tunnel made;", BOARD, "goes to it")
 
 
@@ -90,7 +127,13 @@ def point(where):
 
 def place():
     now = record(zone(), GATEWAY)["content"]
-    return "railway" if now == RAILWAY else "home" if now == f"{tunnel()}.cfargotunnel.com" else "somewhere else"
+    return (
+        "railway"
+        if now == RAILWAY
+        else "home"
+        if now == f"{tunnel()}.cfargotunnel.com"
+        else "somewhere else"
+    )
 
 
 if __name__ == "__main__":
