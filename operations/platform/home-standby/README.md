@@ -19,7 +19,12 @@ The services stay stopped in normal times: open connections would use up the fre
 - **Data.** Knowledge, notifications, goals and decisions have their database on Neon, which does not stop with Railway;
   home uses the same ones. Only the task and identity database is on Railway. Its hourly copy on Neon takes over
   through `empire-standby switch` (runbook `docs/runbooks/database-standby.md` in `platform-empire`).
-- **Addresses.** Apps call `gateway.bookchaowalit.com`. A takeover points that name at the tunnel. Inside the container
+- **Addresses.** Apps call `gateway.bookchaowalit.com` and fetch their short-lived tokens from
+  `identity.bookchaowalit.com`. A takeover points both names at the tunnel. The issuer inside a token stays identity's
+  Railway name, because the services compare it; identity accepts requests signed for either address
+  (`IDENTITY_ALSO_KNOWN_AS`). Identity's name skips the Cloudflare proxy while it goes to Railway, so that identity still
+  sees each caller's own address when it counts token requests. On the way back some programs may fail to get a token
+  for up to five minutes, until the old DNS answer is forgotten; a token they already hold goes on. Inside the container
   the services still call each other by their Railway names: `names` (Caddy) answers on them with a certificate only
   these containers trust, so no setting differs from production except the database address.
 
@@ -47,12 +52,11 @@ primary is down" in the database runbook (`compare`, then `rejoin`, then `copy`)
 
 ## What a takeover does not cover
 
-- **New logins.** Programs fetch their short-lived tokens from identity at its Railway address, and the gateway has no route
-  for it. Programs with a long-lived token go on; the others stop when their token runs out. Before the standby can carry
-  everything, identity needs an address of our own that can be pointed home, and the programs must use it.
-- Programs that call a service by its Railway name instead of the gateway: `platform-mcp-remote-worker`,
-  `finance-suite-web`, `content-photo-editor-web`, `productivity-tracking-web`, the defaults in `platform-sdk-ts`, and
-  the checks in `platform-uptime-worker` (they will report the Railway names as down).
+- The checks in `platform-uptime-worker` look at the Railway names on purpose, except the gateway and identity: during a
+  takeover they report the others as down.
+- The knowledge tools of `platform-mcp-remote-worker` (switched off today) know only the Railway name of that service.
+- Services that are not at home (finance cells, photo, tracking, security and the rest): programs get a token, but the
+  service itself is still down.
 - Left out on purpose: `token-rotate`, `stripe-reconcile`, `backlog-sync`.
 - Customer systems and every other Railway project stay down until the limit is lifted.
 - The nightly backup of the task database (`BACKUP_URL_EMPIRE`) reads Railway and misses the days at home.
@@ -67,9 +71,11 @@ python3 setup.py files
 ssh beelink pct exec 160 -- /opt/home-standby/make-tls.sh
 python3 setup.py images
 secret run --from /railway:RAILWAY_API_TOKEN --from /empire-platform:EMPIRE_PG_NEON_URLS -- python3 setup.py env
-secret run --from /cloudflare:CLOUDFLARE_API_TOKEN,CLOUDFLARE_ACCOUNT_ID -- python3 tunnel.py create   # once
+secret run --from /cloudflare:CLOUDFLARE_API_TOKEN,CLOUDFLARE_ACCOUNT_ID -- python3 tunnel.py create    # once
+secret run --from /cloudflare:CLOUDFLARE_API_TOKEN,CLOUDFLARE_ACCOUNT_ID -- python3 tunnel.py address railway-verify=...   # once; Railway shows the value at the domain
 ssh beelink pct exec 160 -- sh -c "'cd /opt/home-standby && docker compose up -d relay tunnel'"
 ```
 
-Tried on 2027-01-02: the drill read tasks and goals through the home gateway with a read-only token (51 s in all). The
-real switch (database and DNS) has not been done yet.
+Tried on 2027-01-02: the drill read tasks and goals through the home gateway with a read-only token, and identity
+gave a token at home (55 s in all). `identity.bookchaowalit.com` works on Railway since the same day. The real switch
+(database and DNS) has not been done yet.

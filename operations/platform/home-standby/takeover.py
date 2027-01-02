@@ -21,6 +21,7 @@ import time
 import urllib.error
 import urllib.request
 
+import identity_token
 import setup
 import tunnel
 
@@ -92,9 +93,9 @@ def railway_answers():
     }
 
 
-def gateway_on_railway():
-    """It has no Railway address of its own: ask Railway for the public name, past the DNS."""
-    to = f"{tunnel.GATEWAY}:443:{tunnel.RAILWAY}:443"
+def on_railway(name, path):
+    """Ask Railway for one of our own names, past the DNS: the name and its certificate must work before it moves."""
+    to = f"{name}:443:{tunnel.RAILWAY[name][0]}:443"
     command = [
         "curl",
         "-s",
@@ -106,7 +107,7 @@ def gateway_on_railway():
         "%{http_code}",
         "--connect-to",
         to,
-        f"https://{tunnel.GATEWAY}/healthz",
+        f"https://{name}/{path}",
     ]
     return int(
         subprocess.run(command, check=False, capture_output=True, text=True).stdout or 0
@@ -125,25 +126,39 @@ def reads_a_task():
     return code
 
 
+def gives_a_token(place):
+    """What a token exchange at the public address answers, once it is this place that answers."""
+    code = 0
+    # An old DNS answer lives for a minute on the way home, five on the way back.
+    for _ in range(36):
+        code = identity_token.exchange(place=place)
+        if code == 200:
+            break
+        time.sleep(10)
+    return code
+
+
 def prepare():
     setup.files()
+    tunnel.config()
     setup.images()
     setup.env()
 
 
 def status():
-    print(
-        tunnel.GATEWAY,
-        "goes to",
-        tunnel.place(),
-        "and a real read answers",
-        reads_a_task(),
-    )
+    for name, where in tunnel.place().items():
+        print(name, "goes to", where)
+    print("a real read answers", reads_a_task())
+    print("a token exchange answers", identity_token.exchange())
     database("status", "--source", RAILWAY, "--target", NEON)
 
 
 def home(down):
     """Uses what `prepare` last put there, so it also works while Railway or GitHub is away."""
+    if not tunnel.ready():
+        raise SystemExit(
+            "the tunnel at home does not know every name; nothing was changed. Run `prepare`"
+        )
     led = roles().get("target") == "primary"
     if down and not led and 200 in railway_answers().values():
         raise SystemExit(
@@ -181,13 +196,18 @@ def home(down):
         raise SystemExit(
             f"home was switched on, but a read through {tunnel.GATEWAY} answers {code}: look before leaving it"
         )
-    print("home serves now; a real read through the gateway answers 200")
+    if (code := gives_a_token("home")) != 200:
+        raise SystemExit(
+            f"home was switched on, but a token exchange at {tunnel.IDENTITY} answers {code}: look before leaving it"
+        )
+    print("home serves now; a real read and a token exchange answer 200")
 
 
 def back():
     wrong = {name: code for name, code in railway_answers().items() if code != 200}
-    if (code := gateway_on_railway()) != 200:
-        wrong["gateway"] = code
+    for name, path in ((tunnel.GATEWAY, "healthz"), (tunnel.IDENTITY, "health")):
+        if (code := on_railway(name, path)) != 200:
+            wrong[name] = code
     if wrong:
         raise SystemExit(
             f"Railway is not ready, home goes on serving. Start these first: {wrong}"
@@ -217,7 +237,11 @@ def back():
         raise SystemExit(
             f"Railway was switched on, but a read through {tunnel.GATEWAY} answers {code}: look at its gateway"
         )
-    print("Railway serves again; a real read through the gateway answers 200")
+    if (code := gives_a_token("railway")) != 200:
+        raise SystemExit(
+            f"Railway was switched on, but a token exchange at {tunnel.IDENTITY} answers {code}: look at identity"
+        )
+    print("Railway serves again; a real read and a token exchange answer 200")
 
 
 if __name__ == "__main__":
