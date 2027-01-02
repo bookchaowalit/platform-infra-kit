@@ -19,6 +19,8 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from identity_token import ADDRESS
+
 HERE = Path(__file__).resolve().parent
 CLONES = Path(
     os.environ.get(
@@ -202,6 +204,8 @@ def settings(name, values, neon):
         "SSL_CERT_FILE": "/tls/bundle.pem",
         "REQUESTS_CA_BUNDLE": "/tls/bundle.pem",
     }
+    if name == "identity-api":  # programs sign for this address, at home as on Railway
+        values["IDENTITY_ALSO_KNOWN_AS"] = ADDRESS
     return name, values
 
 
