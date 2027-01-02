@@ -82,12 +82,12 @@ CALLED = {"devto": "DEV Community"}
 # The terms refuse a program that reads pages. Bans on misuse (harmful bots, fake accounts) do not.
 MISUSE = re.compile(
     r"(harmful|abusive|disruptive|abusive or disruptive) bots|bot (manipulation|accounts)|bot-registered accounts"
-    r"|\b(no|not|without)( \w+)? restrict\w*",
+    r"|\b(no|not|without)( \w+)? restrict\w*|\brate[- ]restrict\w*",
     re.IGNORECASE,
 )
 # The site wants to know who calls: "send a contact URL", "contact email required".
 CONTACT = re.compile(
-    r"(?<!not )\b(send|provide|include|give) (an? |your )?contact (url|email)"
+    r"(?<!not )\b(send|provide|include|give) (an? |your )?((?!no )\w+ )?contact (url|email)"
     r"|(?<!no )\bcontact (url|email)( is)? required",
     re.IGNORECASE,
 )
@@ -244,8 +244,9 @@ def details(text, platform, kind):
         # "Same": the rule of the row above it
         before = access = before if access.lower() == "same" else access
         if kind in re.sub(r"\(.*?\)", "", kinds).lower().replace(",", " ").split():
-            # After the comma are words about the page, also about a feed that is not this link.
-            out.append(["", platform, kind, link, form.split(",")[0], access, every])
+            # The first words are the link's own form; what follows may speak of a feed elsewhere.
+            form = re.split(r"[,.;(]", form)[0]
+            out.append(["", platform, kind, link, form, access, every])
     return out
 
 
@@ -723,8 +724,9 @@ def row_of(platforms, p):
     by its own title first (a shop, or a platform presence has no kind for, is named only there)."""
     kind, rows = p["platform"], [x["platform"] for x in platforms]
     if kind in pr.SITES:  # whole address: a-b.com is not ab.com
-        host = pr.norm(p.get("url") or "").split("/")[0]
-        return next((x for x in rows if host and x.lower() == host), "")
+        url = p.get("url") or ""  # as written first, then without www., m. or th.
+        hosts = [urllib.parse.urlsplit(url).hostname, pr.norm(url).split("/")[0]]
+        return next((x for h in hosts for x in rows if h and x.lower() == h), "")
     if kind == "line":  # these are LINE OA; the row "LINE" is the personal one
         names = [pr.PLATFORMS[kind][0]]
     else:
@@ -748,12 +750,17 @@ def matrix():
     accounts = {}
     for p in mine.values():
         accounts.setdefault(row_of(platforms, p), []).append(p)
-    out = []
+    out, rank = [], list(STATES)
     for p in platforms:
         kinds = {}
         for r in by.get(norm(p["platform"]), ()):
             page = pages.get(r["url"], {}) if not r["state"] else {}
             state, why = state_of(r, page)
+            had = kinds.get(
+                r["kind"]
+            )  # of two links for one kind the better one is shown
+            if had and rank.index(had["state"]) < rank.index(state):
+                continue
             kinds[r["kind"]] = {
                 "state": state,
                 "why": why,

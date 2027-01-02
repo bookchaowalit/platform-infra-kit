@@ -284,10 +284,31 @@ class Updates(unittest.TestCase):
             rows = [{"platform": x} for x in ("LINE", "acme.test", "DEV", "a-cme.test")]
             self.assertEqual(u.row_of(rows, p), name)
 
+    def test_a_site_is_matched_as_written_before_its_short_form(self):
+        rows = [{"platform": x} for x in ("acme.test", "th.acme.test")]
+        for host, want in (
+            ("th.acme.test", "th.acme.test"),
+            ("m.acme.test", "acme.test"),
+        ):
+            p = {"platform": "website", "url": f"https://{host}/"}
+            self.assertEqual(u.row_of(rows, p), want)
+
+    def test_a_link_by_hand_does_not_hide_one_that_is_read(self):
+        hand = "| 1 | Acme | changelog | https://acme.test/board | web | not stated | By hand |\n"
+        for rows in (ROWS + hand, hand + ROWS):
+            self.write(u.SOURCES, HEAD + rows)
+            self.run_on("2027-01-01")
+            got = u.matrix()[0][0]["kinds"]["changelog"]
+            self.assertEqual(
+                (got["state"], got["url"]), ("verified", "https://acme.test/changes")
+            )
+
     def test_only_a_site_that_wants_a_contact_is_by_hand_for_it(self):
         for said, want in (
             ("use the API, and send a contact URL or email", True),
             ("Contact email required", True),
+            ("You must provide a valid contact email", True),
+            ("send no contact email", False),
             ("No contact email required", False),
             ("do not send a contact email", False),
         ):
@@ -312,7 +333,7 @@ class Updates(unittest.TestCase):
 |---|---|---|---|---|---|---|
 | Nobody | Fees | [Plans](https://nobody.test/) | Web page | x | None | Weekly; x |
 | Acme | Status | [Feed](https://acme-up.test/i.atom) | Atom feed, 2026 | x | Send a contact URL or email | Hourly; x |
-| Acme | Changelog | [News](https://acme.test/news) | Web page, 2026. Its RSS feed was too large | x | None | Weekly; x |
+| Acme | Changelog | [News](https://acme.test/news) | Web page (RSS feed available separately) | x | None | Weekly; x |
 | Acme | Deprecations (API) | [Feed](https://docs.acme.test/end.xml) | RSS feed, 2026 | x | No limit found | Weekly; x |
 | Acme | Terms | [Terms](https://acme.test/terms) | Web page | x | Terms restrict automated requests | Monthly; x |
 | Acme | Eligibility | [Who](https://who.test/) | Web page | x | Same | Monthly; x |
@@ -383,6 +404,7 @@ class Updates(unittest.TestCase):
             "No restrictions on automated requests",
             "Automated requests are not restricted",
             "unrestricted automated requests",
+            "Automated requests are allowed with rate restrictions",
         ):
             self.assertFalse(u.refused(text), text)
         row = u.source(
