@@ -81,7 +81,7 @@ hold     phone money cup burger bag box sign (sign: "..." on the shot has its wo
 fx       exclaim question sweat tears zzz over the head or on it (cry brings tears, sleep zzz; none)
 zoom     the second at which the camera jumps in on the face, for the joke
 sound    more effects on the shot: [{at: 1.2, play: cash}]. play: step thud whoosh pop ding keys sip bite
-         boing cash sad tada clap rain wind thunder bark meow cluck moo trumpet horn bell creak whisper heart laugh knock breath, or a pushed file; level: dB;
+         boing cash sad tada clap rain wind thunder bark meow cluck moo trumpet horn bell creak whisper heart laugh knock breath lid, or a pushed file; level: dB;
          every: 0.8 (or [1, 0.5], faster and faster) and until: say it again and again. The moves have their own sounds: sounds: off
          on the story leaves those out
 pov      on a shot, with camera: pov: the picture is what me sees. Nobody sees me, only my hands; friend: (and
@@ -89,8 +89,8 @@ pov      on a shot, with camera: pov: the picture is what me sees. Nobody sees m
          pov: {hands: [{at: 0, hold: paper, words: {title: "ใบจอง", big: "เตียงคู่", sub: "3 คืน", lines: ["เช็กอิน 10 ธ.ค."],
          color: "#2f6fd0"}}, {at: 2, do: give}, {at: 3.5, do: wai}], look: [ahead, ..], counter: true, shelf: garland}
          hands: do: none hold give take drink point press wave open thumb wai; hold: paper ticket phone (these have
-         words) money cup burger bowl (of food) box gift key flower trophy; side: right left both. A thing stays in the hand until
-         give. look: ahead hands down up left right, or [{at: 1, to: down}]; come: the seconds it takes to walk up to
+         words) money cup burger bowl (of food) box gift key flower trophy shoes; side: right left both. A thing stays in the hand until
+         give. look: ahead hands down feet up left right, or [{at: 1, to: down}]; come: the seconds it takes to walk up to
          friend; counter: true or {color, goods: [..]}: a table between the two; shelf: goods or {goods, color}: a
          stall full of things behind friend. goods: fruit bottle jar box bowl candle garland basket
 camera   side front close wide (who walks is always seen going past); with two: talk (what talk: has by
@@ -153,8 +153,18 @@ place    on a shot: another place for that shot alone. Also: classroom hospital 
          somebody takes it at that second); knocked: 0.5 (the door shakes with the sound knock at that second);
          table: empty, true (that sheet lies on a small table by the bed) or 2.1 (from that second on); sky: dark (a
          night without the bright moon in the window); lit: door, keys, clock or table, or a list (lamp light falls on
-         what a viewer has to look at; the rest stays dark). ruin_yard: watcher: false (nobody stands in the lit window):
-         place: {kind: ruin, door: shut, under: feet, keys: 2}. Outdoors: weather: rain storm (with lightning) snow wind
+         what a viewer has to look at; the rest stays dark). ruin_yard: watcher: false (nobody stands in the lit window);
+         feet: bare, tight (the heel stays out of the first pair) or fit (into the last one), for pov: {look: feet};
+         bin: shut, open (and empty) or 2.5 (a pair drops into it, its lid shuts at that second); prints: true (muddy
+         soles with a star in the heel go away from the door):
+         place: {kind: ruin, door: shut, under: feet, keys: 2}. By day nobody stands in the window of ruin_yard, and feet
+         need camera: pov. bus_stop (a shelter at a dark road, with weather: rain dry under its roof, for pov): view: road,
+         bench (along the bench) or away (after the bus); bus: coming (its lamps, far away), stops (and opens its door),
+         open, 3.2 (its door is shut at that second) or leaves: nobody drives it; woman: bench (at its end, wet, a puddle
+         under her alone), gone (only the puddle is left) or steps (on the bus); hand: true (held out) or 1 (it sinks from then on); lit: true or 0.6 (from
+         that second the light of the bus falls on her, before it she is a shape); says: 2.4 (her mouth moves until then);
+         prints: true (muddy soles with that star go up the steps); feet: true (mine, in red shoes that are too small);
+         step: 0.8 (one of them goes to the bus by itself and is pulled back); sign: words of the timetable. Outdoors: weather: rain storm (with lightning) snow wind
 intro    a picture before the first shot: intro: "words", or {title, sub, name, logo: logo.png, color,
          seconds: 1.8, voice}; outro: the same at the end, with button: "กดติดตาม". channel: {name, logo,
          color} on the story is used by both; intro: true shows only the channel
@@ -288,7 +298,7 @@ SOUNDS = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg"}
 LIPS, LANGUAGES = ("words", "loud", "off"), ("th", "en", "ja")
 PLACES = ("street", "room", "office", "cafe", "studio", "city", "map",
           "classroom", "hospital", "market", "shop", "train", "beach", "park", "road", "temple", "curve",
-          "kitchen", "gym", "bank", "airport", "forest", "ruin_yard", "ruin", "doorstep")  # fmt: skip
+          "kitchen", "gym", "bank", "airport", "forest", "ruin_yard", "ruin", "doorstep", "bus_stop")  # fmt: skip
 WEATHER = ("none", "rain", "storm", "snow", "wind")
 OPEN = (
     "street",
@@ -300,6 +310,7 @@ OPEN = (
     "curve",
     "forest",
     "ruin_yard",
+    "bus_stop",
 )  # where there is weather
 TIMES = ("night", "dusk", "day")
 SIGN = (1080, 660)  # the picture on a sign
@@ -347,6 +358,7 @@ REACH = {
     "airport": 18,
     "forest": 32,
     "ruin_yard": 30,
+    "bus_stop": 30,
     "ruin": 22,
     "doorstep": 22,
 }  # metres from the middle that are built
@@ -358,12 +370,17 @@ STYLES = ("round", "line", "block", "chibi")
 PALE = {"character": "#ffdcb8", "friend": "#ffe8d2", "third": "#e8b48c"}
 BACKDROPS = ("full", "soft")
 IN_BOXES = {"character": {"skin": "#f2c08f", "outfit": "casual", "hair": "short"}, "friend": {"skin": "#f7cfa6", "outfit": "party", "hair": "long"}, "third": {"skin": "#c98d5e", "outfit": "hoodie", "hair": "spiky"}}  # fmt: skip
-PROPS = {"ruin": ("door", "under", "keys", "knob", "bed", "peephole", "note", "knocked", "table", "sky", "lit"), "doorstep": ("shoes",), "ruin_yard": ("shoes", "watcher")}  # fmt: skip
+PROPS = {"ruin": ("door", "under", "keys", "knob", "bed", "peephole", "note", "knocked", "table", "sky", "lit"), "doorstep": ("shoes",), "ruin_yard": ("shoes", "watcher", "feet", "bin", "prints"), "bus_stop": ("view", "bus", "woman", "hand", "lit", "says", "prints", "feet", "step", "sign")}  # fmt: skip
 DOOR = list(dict.fromkeys(k for has in PROPS.values() for k in has))
 KNOB = ("still", "turn")
 BED = ("none", "empty", "paper")
 SKY = ("moonlit", "dark")
 LIT = ("door", "keys", "clock", "table")
+FEET = ("none", "bare", "tight", "fit")
+BIN = ("none", "shut", "open")
+VIEWS = ("road", "bench", "away")  # of bus_stop: what the eyes look along
+BUSES = ("none", "coming", "stops", "open", "leaves")
+WOMAN = ("none", "bench", "gone", "steps")
 DOORS = ("ajar", "shut")
 UNDER = ("none", "light", "feet")
 KEYS = {
@@ -423,6 +440,72 @@ def pushed(v, where, src):
     return v
 
 
+def on_the_step(v, shoes, where):
+    """What else lies before the door of ruin_yard: the feet of who looks, a dustbin, prints of muddy soles."""
+    feet = one_of(v.get("feet") or FEET[0], f"{where}.feet", FEET)
+    if feet in ("tight", "fit") and not shoes:
+        fail(f"{where}.feet: {feet}: there have to be shoes to step into: shoes: 1")
+    if not isinstance(v.get("prints", False), bool):
+        fail(f"{where}.prints: true: muddy prints of shoes go away from the door")
+    lid = v.get("bin")
+    if lid is None or isinstance(lid, str | bool):
+        lid = one_of(lid or BIN[0], f"{where}.bin", BIN)
+    else:  # the second at which its lid shuts over the shoes
+        lid = ps.number(lid, f"{where}.bin", 2, 60)
+    return {
+        **({"feet": feet} if feet != FEET[0] else {}),
+        **({"bin": lid} if lid != BIN[0] else {}),
+        **({"prints": True} if v.get("prints") else {}),
+    }
+
+
+def at_the_stop(v, where):
+    """The bus stop: where the eyes look, the bus and its door, and the woman who waits there."""
+    view = one_of(v.get("view") or VIEWS[0], f"{where}.view", VIEWS)
+    bus = v.get("bus")
+    if bus is None or isinstance(bus, str | bool):
+        bus = one_of(bus or BUSES[0], f"{where}.bus", BUSES)
+    else:  # the second at which its door is shut
+        bus = ps.number(bus, f"{where}.bus", 0.6, 60)
+    woman = one_of(v.get("woman") or WOMAN[0], f"{where}.woman", WOMAN)
+    opens = bus not in ("none", "coming", "leaves")
+    if woman == "steps" and bus != "open":
+        fail(f"{where}.woman: steps: only on a bus whose door stays open: bus: open")
+    out = {"view": view, "bus": bus, "woman": woman, "version": 2}
+    for k, most in (("hand", 60), ("lit", 60), ("step", 60), ("says", 60)):
+        x = v.get(k)
+        if x is None or x is False:
+            continue
+        if k in ("hand", "lit") and x is True:
+            out[k] = True
+            continue
+        out[k] = ps.number(x, f"{where}.{k}", 0, most)
+    if "hand" in out and woman != "steps":
+        fail(f"{where}.hand: only with woman: steps")
+    if "says" in out and woman in ("none", "gone"):
+        fail(
+            f"{where}.says: the second until which the woman speaks: woman: bench or steps"
+        )
+    if "lit" in out and not opens:
+        fail(f"{where}.lit: the light comes out of the door of the bus: bus: open")
+    for k in ("prints", "feet"):
+        if not isinstance(v.get(k, False), bool):
+            fail(f"{where}.{k}: true or false")
+        if v.get(k):
+            out[k] = True
+    if "prints" in out and not opens:
+        fail(f"{where}.prints: on the steps of the bus: bus: open")
+    if "step" in out and "feet" not in out:
+        fail(f"{where}.step: the second at which a foot goes by itself: feet: true")
+    if v.get("sign") is not None:
+        out["sign"] = pov.words_of(v["sign"], f"{where}.sign", fail)
+        if out["sign"].get("torn") or out["sign"].get("wet"):
+            fail(f"{where}.sign: a timetable of tin is not torn and not wet")
+        if part := pov.draw(out["sign"], "paper"):
+            fail(f"{where}.sign.{part}: too long for the board: use fewer words")
+    return out
+
+
 def read_door(v, kind, where):
     """What the ruin and its doorstep have more: the door and what is by it, a bed, shoes before the door."""
     for k in DOOR:
@@ -445,13 +528,21 @@ def read_door(v, kind, where):
             return {}
         return {k: True if v[k] is True else ps.number(v[k], f"{where}.{k}", 0, 60)}
 
+    if kind == "bus_stop":
+        return at_the_stop(v, where)
     if kind == "ruin_yard":
         n = some("shoes", 3, 0)
         if not isinstance(v.get("watcher", True), bool):
             fail(f"{where}.watcher: false: nobody stands in the window")
         alone = {"watcher": False} if v.get("watcher") is False else {}
         # raise mat when they are drawn in another way
-        return {**({"shoes": n, "mat": 3} if n else {}), **alone}
+        return {
+            **({"shoes": n, "mat": 3} if n else {}),
+            **alone,
+            **on_the_step(v, n, where),
+            # raise by_day when its colours in daylight change
+            **({"by_day": 2} if v.get("time") in ("day", "dusk") else {}),
+        }
     if kind != "ruin":
         return {}
     under = one_of(UNDER[0] if v.get("under") in (None, False) else v["under"], f"{where}.under", UNDER)  # fmt: skip
@@ -1535,6 +1626,8 @@ def read_shot(v, where, src, place):
         camera = "front"
     zoom = None if v.get("zoom") is None else ps.number(v["zoom"], f"{where}.zoom", 0, round(seconds - 0.2, 6))  # fmt: skip
     at = ps.number(v.get("at", 0), f"{where}.at", -12, 12)
+    if where_at.get("feet") and not mine:
+        fail(f"{where}.place.feet: the feet of who looks: only with camera: pov")
     if at and where_at["kind"] == "map":
         fail(f"{where}.at: on a map the character stands where map: {{stand: ..}} says")
     there = [k for k, x in (("me", not mine), ("friend", friend), ("third", third)) if x]  # fmt: skip
@@ -2330,6 +2423,10 @@ def blender(job, name):
                     picture = str(pathlib.Path(tmp, f"pov{i}.png"))
                     job["pov_pictures"][str(i)] = picture
                     pov.draw(x["words"], x["hold"], picture)
+        if job["place"].get("sign"):
+            picture = str(pathlib.Path(tmp, "timetable.png"))
+            pov.draw(job["place"]["sign"], "paper", picture)
+            job = {**job, "place": {**job["place"], "sign_picture": picture}}
         if job["shot"].get("tags"):
             job = {**job, "tag_pictures": {}}
             for who, x in job["shot"]["tags"].items():

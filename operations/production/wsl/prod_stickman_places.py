@@ -609,4 +609,4 @@ def temple(place, rnd):
 
 PLACES = {f.__name__: f for f in (classroom, hospital, market, shop, train, beach, park, road, temple, curve)}  # fmt: skip
 SKY = (0.3, 0.58, 1.0)  # of the outdoor places by day
-OUTDOORS = {"market": 1.8, "beach": 2.6, "park": 2.2, "road": 2.4, "temple": 2.4, "curve": 2.4, "forest": 1.4, "ruin_yard": 1.6}  # how strong the sun is  # fmt: skip
+OUTDOORS = {"market": 1.8, "beach": 2.6, "park": 2.2, "road": 2.4, "temple": 2.4, "curve": 2.4, "forest": 1.4, "ruin_yard": 1.6, "bus_stop": 2.0}  # how strong the sun is  # fmt: skip

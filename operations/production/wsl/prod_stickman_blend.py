@@ -27,6 +27,7 @@ import prod_stickman_city as city  # noqa: E402
 import prod_stickman_clothes as clothes  # noqa: E402
 import prod_stickman_crowd as people  # noqa: E402
 import prod_stickman_dread as dread  # noqa: E402
+import prod_stickman_stop as stop  # noqa: E402
 import prod_stickman_effects as effects  # noqa: E402
 import prod_stickman_effects_blend as drawn_effects  # noqa: E402
 import prod_stickman_face as faces  # noqa: E402
@@ -63,7 +64,7 @@ from prod_stickman_stage import (  # noqa: E402
 
 SWING = 8.4  # the most an elbow turns around its arm, radians a second
 CLOSE = 0.22  # the least from a shoulder to its hand, metres
-BUILT = {**places.PLACES, **rooms.PLACES, **dread.PLACES}
+BUILT = {**places.PLACES, **rooms.PLACES, **dread.PLACES, **stop.PLACES}
 THINGS = {**stage.THINGS, **things.THINGS}
 HIGH = ("above", "fly")  # cameras over a city or a map
 TILT = {"city": 0.8, "map": 0.95}  # how far they look down
@@ -898,6 +899,8 @@ def bad_weather(sort, place, shot, who, ride, middle, frames, fps):
         spots = [(middle + o.at[0] + 0.2 * math.cos(o.ahead + o.opened), 0.6 + o.at[1] + 0.2 * math.sin(o.ahead + o.opened)) for o in who.values() if any(a["hold"] == "umbrella" for a in o.acts)]  # fmt: skip
         if spots:
             dry = lambda x, y: any(math.hypot(x - a, y - b) < 0.68 for a, b in spots)  # noqa: E731
+    if place["kind"] == "bus_stop":
+        dry = stop.dry(place)
     weather.fall(sort, place, shot["at"], far, frames, fps, dry)
     if sort == "storm":
         flash = lamp("lightning", "SUN", 0, 0.1, (0.75, 0.85, 1.0))
@@ -968,7 +971,9 @@ def main(job):
         crowd = job["made"]["crowd"]
         far = math.dist(*people.seen_from(wide_view(shot, place), job["size"], TILT["map"]))  # fmt: skip
         place["words"] = far / 23 if shot["camera"] == "above" else 0.42  # their size
-    if place["kind"] == "ruin":
+    if place["kind"] in ("ruin", "ruin_yard", "bus_stop"):
+        if place.get("feet"):
+            place = {**place, "skin": job["character"]["skin"]}
         place = {**place, "frames": job["frames"], "fps": job["fps"]}
     if place["kind"] == "train":
         place = {**place, "frames": job["frames"], "fps": job["fps"], "open": shot["camera"] == "crowd"}  # fmt: skip

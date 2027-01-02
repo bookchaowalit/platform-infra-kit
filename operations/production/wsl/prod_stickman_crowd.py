@@ -58,6 +58,7 @@ DEPTH = {
     "airport": 1.8,
     "forest": 1.6,
     "ruin_yard": 1.8,
+    "bus_stop": 1.8,
     "ruin": 1.6,
     "doorstep": 1.6,
 }  # metres behind the middle that are free

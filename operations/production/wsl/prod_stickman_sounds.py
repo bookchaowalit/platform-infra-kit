@@ -11,7 +11,7 @@ NAMES = ("step", "thud", "whoosh", "pop", "ding", "keys", "sip", "bite", "boing"
          "engine", "motor", "brake", "horn", "bell", "waves", "birds", "rails",
          "clap", "rain", "wind", "thunder", "bark", "meow", "cluck", "moo", "trumpet",
          "splash", "boom", "crackle", "shimmer", "crash", "zap",
-         "creak", "whisper", "heart", "laugh", "knock", "breath")  # fmt: skip
+         "creak", "whisper", "heart", "laugh", "knock", "breath", "lid")  # fmt: skip
 FLASH, EVERY = 0.7, 3.9  # the first lightning of a storm, and one after so many seconds
 AROUND = {  # what a place sounds like: name, dB, one every so many seconds
     "beach": ("waves", -16, 3.0),
@@ -341,6 +341,18 @@ def made(name, turn=0):
         x = 0.75 * np.sin(np.pi * a**1.5) * (noise(t, 1300, 4200) + 0.4 * noise(t, 500, 1100))  # fmt: skip
         x += np.sin(np.pi * b**0.6) ** 1.2 * (noise(t, 450, 1700) + 0.35 * noise(t, 1900, 3600))  # fmt: skip
         x *= shake
+    elif (
+        name == "lid"
+    ):  # the tin lid of a dustbin falls, and rolls round its rim until it lies still
+        t = time(1.9)
+        x, at, gap, loud = np.zeros(len(t)), 0.0, 0.24, 1.0
+        while at < 1.3 and loud > 0.04:
+            k = np.maximum(t - at, 0)
+            tin = sum(a * np.sin(2 * np.pi * hz * rng.uniform(0.99, 1.01) * k) * np.exp(-k * d) for hz, a, d in ((412, 0.8, 9), (687, 1.0, 8), (1130, 0.8, 11), (1790, 0.6, 14), (2630, 0.45, 19), (3910, 0.25, 28)))  # fmt: skip
+            x += (
+                (t >= at) * loud * (tin + 0.9 * noise(t, 1500, 7000) * np.exp(-k * 120))
+            )
+            at, gap, loud = at + gap, max(0.05, gap * 0.8), loud * 0.66
     else:  # tada
         parts = []
         for chord, long in (((523, 659, 784), 0.16), ((659, 784, 1047), 0.8)):
