@@ -155,6 +155,10 @@ def status():
 
 def home(down):
     """Uses what `prepare` last put there, so it also works while Railway or GitHub is away."""
+    if not tunnel.ready():
+        raise SystemExit(
+            "the tunnel at home does not know every name; nothing was changed. Run `prepare`"
+        )
     led = roles().get("target") == "primary"
     if down and not led and 200 in railway_answers().values():
         raise SystemExit(

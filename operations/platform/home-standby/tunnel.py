@@ -88,11 +88,25 @@ def names(tid):
     ).encode()
 
 
+def ready():
+    """True when the running tunnel has read a list with every name: the file is right, and older than its start."""
+    file = f"{FOLDER}/config.yml"
+    if ct("cat", file).encode() != names(tunnel()):
+        return False
+    started = "docker inspect -f {{.State.StartedAt}} home-standby-tunnel-1"
+    written, began = ct(
+        "sh", "-c", f"stat -c %Z {file}; date -d $({started}) +%s"
+    ).split()
+    return int(began) >= int(written)
+
+
 def config():
     tid = tunnel()
     if not tid:
         raise SystemExit("there is no tunnel; run create first")
-    # Always restarted: the same file says nothing about what the running tunnel has read.
+    if ready():
+        print("the tunnel knows every name already")
+        return
     ct("tar", "-x", "-C", FOLDER, data=tar([("config.yml", names(tid), 0o444)]))
     ct("chown", "65532:65532", f"{FOLDER}/config.yml")
     ct("docker", "restart", "home-standby-tunnel-1")
