@@ -81,13 +81,20 @@ CALLED = {"devto": "DEV Community"}
 
 # The terms refuse a program that reads pages. Bans on misuse (harmful bots, fake accounts) do not.
 MISUSE = re.compile(
-    r"(harmful|abusive|disruptive|abusive or disruptive) bots|bot (manipulation|accounts)|bot-registered accounts",
+    r"(harmful|abusive|disruptive|abusive or disruptive) bots|bot (manipulation|accounts)|bot-registered accounts"
+    r"|\b(no|not|without)( \w+)? restrict\w*",
+    re.IGNORECASE,
+)
+# The site wants to know who calls: "send a contact URL", "contact email required".
+CONTACT = re.compile(
+    r"(?<!not )\b(send|provide|include|give) (an? |your )?contact (url|email)"
+    r"|(?<!no )\bcontact (url|email)( is)? required",
     re.IGNORECASE,
 )
 REFUSED = re.compile(
     r"bars bots|prior permission|written (approval|consent|permission)|no bots"
-    r"|(\bbots?\b|scrap\w*|crawl\w*|spider\w*|automat\w*|data mining|monitoring)[^.;]{0,60}(ban|prohibit|not allowed|forbid)"
-    r"|(ban|prohibit|forbid|restrict)\w*[^.;]{0,40}(\bbots?\b|scrap|crawl|automat)",
+    r"|(\bbots?\b|scrap\w*|crawl\w*|spider\w*|automat\w*|data mining|monitoring)[^.;]{0,60}(ban|prohibit|not allowed|forbid|\brestrict)"
+    r"|(ban|prohibit|forbid|\brestrict)\w*[^.;]{0,40}(\bbots?\b|scrap|crawl|automat)",
     re.IGNORECASE,
 )
 NEWS = re.compile(
@@ -194,7 +201,7 @@ def source(cells):
             state="unsupported" if none else "not-searched" if old else "manual",
             why="ค้นแล้วไม่พบหน้าทางการ" if none else "ยังไม่ได้ค้น" if old else short(said),
         )
-    elif re.search(r"\bcontact (url|email)\b", access, re.IGNORECASE):
+    elif CONTACT.search(access):
         row.update(state="manual", why="เว็บขอช่องทางติดต่อของผู้เรียก เจ้าของยังไม่ได้เลือก")
     elif (
         refused(f"{access}; {every}")
@@ -228,7 +235,8 @@ def closed_sites(rows):
 def details(text, platform, kind):
     """The rows of the source list's section 4 for one platform and kind, in the form source() reads."""
     out, before = [], ""
-    for line in text.splitlines():
+    part = re.search(r"^## 4\b.*?(?=^## |\Z)", text, re.DOTALL | re.MULTILINE)
+    for line in part[0].splitlines() if part else ():
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
         if not line.startswith("|") or len(cells) != 7 or cells[0] != platform:
             continue
@@ -711,18 +719,23 @@ def state_of(row, page):
 
 
 def row_of(platforms, p):
-    """The one row of the registry a profile of ours belongs to, or "": a site by its address; an account by
-    its own title first (a shop, or a platform presence has no kind for, is named only there)."""
-    kind = p["platform"]
-    if kind in pr.SITES:
-        names = [pr.norm(p.get("url") or "").split("/")[0]]
+    """The name of the one registry row a profile of ours belongs to, or "": a site by its address; an account
+    by its own title first (a shop, or a platform presence has no kind for, is named only there)."""
+    kind, rows = p["platform"], [x["platform"] for x in platforms]
+    if kind in pr.SITES:  # whole address: a-b.com is not ab.com
+        host = pr.norm(p.get("url") or "").split("/")[0]
+        return next((x for x in rows if host and x.lower() == host), "")
+    if kind == "line":  # these are LINE OA; the row "LINE" is the personal one
+        names = [pr.PLATFORMS[kind][0]]
     else:
         names = [
             p.get("title") or "",
-            CALLED.get(kind, pr.PLATFORMS[kind][0]),
+            pr.PLATFORMS[kind][0],
+            CALLED.get(kind, ""),
             kind,
         ]
-    return next(filter(None, (registered(platforms, n) for n in names)), "")
+    key = next(filter(None, (registered(platforms, n) for n in names)), "")
+    return next((x for x in rows if key and norm(x) == key), "")
 
 
 def matrix():
@@ -756,7 +769,7 @@ def matrix():
                 **p,
                 "state": state,
                 "kinds": kinds,
-                "account": account(accounts.get(norm(p["platform"]), ())),
+                "account": account(accounts.get(p["platform"], ())),
             }
         )
     lost = sorted({r["platform"] for r in by.get("", ())})

@@ -275,7 +275,23 @@ class Updates(unittest.TestCase):
             ("website", "", None, ""),
         ):
             p = {"platform": platform, "title": title, "url": url}
-            self.assertEqual(u.row_of(rows, p), u.norm(want), (platform, title, url))
+            self.assertEqual(u.row_of(rows, p), want, (platform, title, url))
+        for name, p in (
+            ("DEV", {"platform": "devto"}),
+            ("", {"platform": "line", "title": "LINE"}),
+            ("a-cme.test", {"platform": "website", "url": "https://a-cme.test/"}),
+        ):
+            rows = [{"platform": x} for x in ("LINE", "acme.test", "DEV", "a-cme.test")]
+            self.assertEqual(u.row_of(rows, p), name)
+
+    def test_only_a_site_that_wants_a_contact_is_by_hand_for_it(self):
+        for said, want in (
+            ("use the API, and send a contact URL or email", True),
+            ("Contact email required", True),
+            ("No contact email required", False),
+            ("do not send a contact email", False),
+        ):
+            self.assertEqual(bool(u.CONTACT.search(said)), want, said)
 
     def test_a_shop_known_by_its_title_has_an_account_in_the_matrix(self):
         self.write(u.REGISTRY, REGISTRY.replace("Nobody", "Art Store"))
@@ -300,6 +316,9 @@ class Updates(unittest.TestCase):
 | Acme | Deprecations (API) | [Feed](https://docs.acme.test/end.xml) | RSS feed, 2026 | x | No limit found | Weekly; x |
 | Acme | Terms | [Terms](https://acme.test/terms) | Web page | x | Terms restrict automated requests | Monthly; x |
 | Acme | Eligibility | [Who](https://who.test/) | Web page | x | Same | Monthly; x |
+
+## 5
+| Acme | Fees | [Not a source](https://elsewhere.test/) | Web page | x | None | Weekly; x |
 """,
         )
         rows = {r["kind"]: r for r in u.plan()[1]}
@@ -353,12 +372,17 @@ class Updates(unittest.TestCase):
             "Bots and cheat tools banned (s.15)",
             "Monthly hand; bots banned",
             "scraping banned without permission",
+            "Automated requests are restricted",
+            "Terms restrict automated requests",
         ):
             self.assertTrue(u.refused(text), text)
         for text in (
             "harmful bots banned",
             "bot accounts banned except machine accounts",
             "not stated",
+            "No restrictions on automated requests",
+            "Automated requests are not restricted",
+            "unrestricted automated requests",
         ):
             self.assertFalse(u.refused(text), text)
         row = u.source(
