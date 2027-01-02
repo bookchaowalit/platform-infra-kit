@@ -257,6 +257,76 @@ class Updates(unittest.TestCase):
             "ไม่ตรวจ (บัญชีส่วนตัว)",
         )
 
+    def test_a_profile_belongs_to_one_row_of_the_registry(self):
+        names = ["LINE", "LINE OA", "DEV Community", "Pinterest", "Tumblr"]
+        names += ["Spring (creator shop)", "Facebook", "Fastwork", "acme.test"]
+        rows = [{"platform": x} for x in names]
+        for platform, title, url, want in (
+            ("line", "LINE OA @acme", "", "LINE OA"),
+            ("devto", "", "", "DEV Community"),
+            ("pinterest", "Tumblr", "", "Tumblr"),
+            ("pinterest", "", "", "Pinterest"),
+            ("shop", "Spring (creator shop)", "", "Spring (creator shop)"),
+            ("shop", "Another shop", "", ""),
+            ("facebook", "Acme", "", "Facebook"),
+            ("fastwork", "Fastwork (acme)", "", "Fastwork"),
+            ("website", "LINE", "https://www.acme.test/", "acme.test"),
+            ("website", "", "https://shop.acme.test/", ""),
+            ("website", "", None, ""),
+        ):
+            p = {"platform": platform, "title": title, "url": url}
+            self.assertEqual(u.row_of(rows, p), u.norm(want), (platform, title, url))
+
+    def test_a_shop_known_by_its_title_has_an_account_in_the_matrix(self):
+        self.write(u.REGISTRY, REGISTRY.replace("Nobody", "Art Store"))
+        pr.change_brand("acme", ["title=Acme"])
+        pr.add_profile("art", ["platform=shop", "brand=acme", "title=Art Store"])
+        got = {r["platform"]: r["account"] for r in u.matrix()[0]}
+        self.assertEqual(got["Art Store"], "ยังไม่ได้ดู")
+        self.assertEqual(got["Quiet"], "ไม่มีโปรไฟล์ในทะเบียน")
+
+    def test_a_row_that_points_to_section_4_gets_the_links_there(self):
+        self.write(
+            u.SOURCES,
+            HEAD
+            + """| 1 | Acme | all six | see section 4 | - | see section 4 | see section 4 |
+
+## 4
+| Platform | Type | Link | Format and page date | Opened | Rule on automated access | Interval and reason |
+|---|---|---|---|---|---|---|
+| Nobody | Fees | [Plans](https://nobody.test/) | Web page | x | None | Weekly; x |
+| Acme | Status | [Feed](https://acme-up.test/i.atom) | Atom feed, 2026 | x | Send a contact URL or email | Hourly; x |
+| Acme | Changelog | [News](https://acme.test/news) | Web page, 2026. Its RSS feed was too large | x | None | Weekly; x |
+| Acme | Deprecations (API) | [Feed](https://docs.acme.test/end.xml) | RSS feed, 2026 | x | No limit found | Weekly; x |
+| Acme | Terms | [Terms](https://acme.test/terms) | Web page | x | Terms restrict automated requests | Monthly; x |
+| Acme | Eligibility | [Who](https://who.test/) | Web page | x | Same | Monthly; x |
+""",
+        )
+        rows = {r["kind"]: r for r in u.plan()[1]}
+        for kind, url, state in (
+            ("status", "https://acme-up.test/i.atom", "manual"),
+            ("changelog", "https://acme.test/news", "manual"),
+            ("terms", "https://acme.test/terms", "manual"),
+            ("fees", "", "manual"),  # section 4 has none: it stays as it was
+            ("deprecations", "https://docs.acme.test/end.xml", ""),
+            ("eligibility", "https://who.test/", "manual"),
+        ):
+            self.assertEqual((rows[kind]["url"], rows[kind]["state"]), (url, state))
+        self.assertIn("ติดต่อ", rows["status"]["why"])
+
+    def test_a_site_that_keeps_asking_to_slow_down_is_read_by_hand(self):
+        url = "https://acme.test/prices"
+        self.web[url] = self.http(429)
+        states = []
+        for _ in range(u.BUSY):
+            self.run_on(self.day)
+            states.append(u.matrix()[0][0]["kinds"]["fees"]["state"])
+            self.day = self.record(url)["due"]
+        self.assertEqual(states, ["failing", "failing", "manual"])
+        self.web[url] = page("Plan A costs $10")
+        self.run_on(self.day)  # it is still asked, and counts again when it answers
+        self.assertEqual(u.matrix()[0][0]["kinds"]["fees"]["state"], "verified")
+
     def test_limits_of_a_run_and_the_dry_run(self):
         many = "".join(
             f"| 1 | Acme | changelog | https://acme.test/{n} | web | not stated | Daily |\n"

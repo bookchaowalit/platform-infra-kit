@@ -4614,6 +4614,19 @@ prod presence watch                      # what prod-presence.timer runs every m
   an end, a price or new terms goes to the phone, once, by the same `prod-notify`. A page that fails waits longer
   each time. The registry and the list of pages are private documents, read from the copy of the knowledge store
   (`SOLO_KNOWLEDGE_ROOT`); the state is `platform-updates.json`. Off: `PROD_UPDATES=off`.
+- In `updates matrix` a profile belongs to one row of the registry: a site by its address, an account by its
+  title, then by its platform. So give a shop (`platform=shop`) the title the registry has for it.
+
+Points H2 to H6 of the monitor's report (task #938; the platforms are named in the private report
+`work/results/t1152.md`, section 5), as of 2 January 2027:
+
+| Point | State | What was done, or why not |
+|---|---|---|
+| H2: nine platforms shown without a profile we have | Fixed | The matrix compared only the platform's name, and a shop has its name in its title. All nine now find their profile, and a LINE OA no longer counts as the personal LINE |
+| H3: one platform without its links | Fixed | A row that says "see section 4" now takes the links of that section. One feed is read from the next run on. The site's terms restrict programs, so four pages are by hand; the status feed wants a contact address, which the owner has not chosen |
+| H4: three platforms never searched | Not done | It needs a web search and a reading of each site's terms, and the job that did this task had no web access. The links belong in the private source list (`work/results/t1150.md`, section 3), one row for each type; the monitor then reads them without a change here. Until then they stay "not searched" |
+| H5: pages that were waiting or failed | Fixed in code, one site still to answer | One terms page was read on 29 December. The other site answered 429 for its prices and its terms; they are asked again from 4 and 5 January. A page whose third failure in a row is a 429 is now "by hand"; it is still asked, at most 30 days apart, and counts again when it answers |
+| H6: old lines in the account registry | Not done | The registry is a private document of the knowledge store, not a file of this repository. Its next version needs the three platforms and the monitoring text named in section 3 of the report. Nothing in the code waits for it |
 
 The records are in `~/.local/state/prod/presence.json` on WSL, not in this public repository.
 `prod studio` shows them on its page "โปรไฟล์" (read only): the numbers, each brand's map, the accounts by
