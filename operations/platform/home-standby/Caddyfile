@@ -1,0 +1,38 @@
+{
+	admin off
+	auto_https off
+}
+
+(own) {
+	tls /tls/server.pem /tls/server.key
+}
+
+https://tasks-api-production-4785.up.railway.app {
+	import own
+	reverse_proxy tasks-api:8080
+}
+
+https://identity-api-production-fad1.up.railway.app {
+	import own
+	reverse_proxy identity-api:8080
+}
+
+https://solo-knowledge-api-production.up.railway.app {
+	import own
+	reverse_proxy knowledge-api:8080
+}
+
+https://notifications-api-production-c9d8.up.railway.app {
+	import own
+	reverse_proxy notifications-api:8080
+}
+
+https://goals-api-production-c16e.up.railway.app {
+	import own
+	reverse_proxy goals-api:8080
+}
+
+https://decisions-api-production-1ef5.up.railway.app {
+	import own
+	reverse_proxy decisions-api:8080
+}

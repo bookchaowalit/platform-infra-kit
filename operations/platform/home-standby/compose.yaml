@@ -1,0 +1,77 @@
+# Home standby of the core Railway services, and the AI Quota board relay. Runs in CT 160 on beelink; see README.md.
+# No profile: relay and tunnel, always on. Profile "core": the services, started only by a takeover or a drill.
+# Profile "job": one run of a scheduled job, started by cron during a takeover.
+name: home-standby
+
+x-common: &common
+  restart: unless-stopped
+  logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+
+x-core: &core
+  <<: *common
+  profiles: [core]
+  networks: [core]
+  volumes: ["/etc/home-standby/tls/bundle.pem:/tls/bundle.pem:ro"]
+  mem_limit: 400m
+
+x-job: &job
+  <<: *common
+  profiles: [job]
+  restart: "no"
+  networks: [core]
+  volumes: ["/etc/home-standby/tls/bundle.pem:/tls/bundle.pem:ro"]
+  mem_limit: 300m
+
+services:
+  relay:
+    <<: *common
+    image: home-standby/relay
+    env_file: [/etc/home-standby/env/relay.env]
+    volumes: ["relay-data:/data"]
+    networks: [edge]
+    mem_limit: 256m
+
+  tunnel:
+    <<: *common
+    image: cloudflare/cloudflared:2026.12.2
+    command: [tunnel, --no-autoupdate, --config, /etc/cloudflared/config.yml, run]
+    volumes: ["/etc/home-standby/cloudflared:/etc/cloudflared:ro"]
+    networks: [edge, core]
+    mem_limit: 128m
+
+  # Answers on the services' own Railway names inside this network, so their settings stay as they are.
+  names:
+    <<: *common
+    image: caddy:2-alpine
+    profiles: [core]
+    cap_add: [NET_BIND_SERVICE]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "/etc/home-standby/tls:/tls:ro"]
+    mem_limit: 128m
+    networks:
+      core:
+        aliases:
+          - tasks-api-production-4785.up.railway.app
+          - identity-api-production-fad1.up.railway.app
+          - solo-knowledge-api-production.up.railway.app
+          - notifications-api-production-c9d8.up.railway.app
+          - goals-api-production-c16e.up.railway.app
+          - decisions-api-production-1ef5.up.railway.app
+
+  gateway: {<<: *core, image: home-standby/gateway, env_file: [/etc/home-standby/env/gateway.env]}
+  tasks-api: {<<: *core, image: home-standby/empire, env_file: [/etc/home-standby/env/tasks-api.env]}
+  identity-api: {<<: *core, image: home-standby/identity, env_file: [/etc/home-standby/env/identity-api.env]}
+  knowledge-api: {<<: *core, image: home-standby/knowledge, env_file: [/etc/home-standby/env/solo-knowledge-api.env]}
+  notifications-api: {<<: *core, image: home-standby/notifications, env_file: [/etc/home-standby/env/notifications-api.env]}
+  goals-api: {<<: *core, image: home-standby/goals, env_file: [/etc/home-standby/env/goals-api.env]}
+  decisions-api: {<<: *core, image: home-standby/decisions, env_file: [/etc/home-standby/env/decisions-api.env]}
+
+  tasks-publisher: {<<: *job, image: home-standby/empire, entrypoint: [empire-publish, --batch, "1000"], env_file: [/etc/home-standby/env/tasks-publisher.env]}
+  recurring-gen: {<<: *job, image: home-standby/empire, entrypoint: [empire-recurring], env_file: [/etc/home-standby/env/recurring-gen.env]}
+  notifications-dispatcher: {<<: *job, image: home-standby/notifications, command: [notifications-dispatch], env_file: [/etc/home-standby/env/notifications-dispatcher.env]}
+  goals-publisher: {<<: *job, image: home-standby/goals, command: [goals-publish], env_file: [/etc/home-standby/env/goals-publisher.env]}
+  decisions-publisher: {<<: *job, image: home-standby/decisions, command: [decisions-publish], env_file: [/etc/home-standby/env/decisions-publisher.env]}
+
+networks: {edge: {}, core: {}}
+volumes: {relay-data: {}}

@@ -1,0 +1,59 @@
+#!/bin/sh
+# In CT 160.  start: the core services and their scheduled jobs;  drill: the services without the jobs;  stop;  check.
+set -eu
+cd /opt/home-standby
+cron=/etc/cron.d/home-standby
+services="gateway tasks-api identity-api knowledge-api notifications-api goals-api decisions-api names"
+
+job() { # schedule, name. Times are UTC, as on Railway.
+  echo "$1 root cd /opt/home-standby && flock -n /run/home-standby-$2 docker compose run --rm --no-deps $2 >/var/log/home-standby-$2.log 2>&1"
+}
+
+probe() { # service name on Railway, path
+  docker compose --profile core exec -T gateway python3 - "https://$1.up.railway.app/$2" <<'PY'
+import sys, urllib.error, urllib.request
+try:
+    print(urllib.request.urlopen(sys.argv[1], timeout=20).status)
+except urllib.error.HTTPError as error:
+    print(error.code)
+except Exception as error:
+    print(type(error).__name__, error)
+PY
+}
+
+case "${1:-}" in
+  start | drill)
+    # shellcheck disable=SC2086
+    docker compose --profile core up -d --no-build --no-deps $services
+    if [ "$1" = start ]; then
+      {
+        echo "# Written by standby-ctl start, removed by standby-ctl stop."
+        job "5 * * * *" tasks-publisher
+        job "5 * * * *" goals-publisher
+        job "5 * * * *" decisions-publisher
+        job "*/30 * * * *" notifications-dispatcher
+        job "15 17 * * *" recurring-gen
+      } > "$cron"
+    fi
+    ;;
+  stop)
+    rm -f "$cron"
+    # shellcheck disable=SC2086
+    docker compose --profile core rm -s -f $services
+    ;;
+  check)
+    bad=0
+    for pair in tasks-api-production-4785:readyz identity-api-production-fad1:health \
+      solo-knowledge-api-production:ready notifications-api-production-c9d8:health \
+      goals-api-production-c16e:health decisions-api-production-1ef5:health; do
+      code=$(probe "${pair%%:*}" "${pair#*:}")
+      echo "${pair%%:*}: $code"
+      [ "$code" = 200 ] || bad=1
+    done
+    exit "$bad"
+    ;;
+  *)
+    echo "standby-ctl start|drill|stop|check" >&2
+    exit 2
+    ;;
+esac
