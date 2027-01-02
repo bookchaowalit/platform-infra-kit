@@ -75,7 +75,7 @@ A_MESSAGE = 4  # pages in one message to the phone
 MESSAGES = 3  # a run
 RULE = 1  # raise it when NEWS changes: every page then gets a new starting point, without news
 KEPT = 3000  # sentences remembered of one page
-BUSY = 3  # failures in a row, the last one "slow down": from then on the page is one to read by hand
+BUSY = 3  # "slow down" answers in a row: from then on the page is one to read by hand
 # What the registry calls a platform, where that is not the name presence has for it.
 CALLED = {"devto": "DEV Community"}
 
@@ -93,8 +93,8 @@ CONTACT = re.compile(
 )
 REFUSED = re.compile(
     r"bars bots|prior permission|written (approval|consent|permission)|no bots"
-    r"|(\bbots?\b|scrap\w*|crawl\w*|spider\w*|automat\w*|data mining|monitoring)[^.;]{0,60}(ban|prohibit|not allowed|forbid|\brestrict)"
-    r"|(ban|prohibit|forbid|\brestrict)\w*[^.;]{0,40}(\bbots?\b|scrap|crawl|automat)",
+    r"|(\bbots?\b|scrap\w*|crawl\w*|spider\w*|automat\w*|data mining|monitoring)[^.;]{0,60}(ban|prohibit|not allowed|forbid)"
+    r"|((ban|prohibit|forbid)\w*|\brestricts?\b)[^.;]{0,40}(\bbots?\b|scrap|crawl|automat)",
     re.IGNORECASE,
 )
 NEWS = re.compile(
@@ -558,6 +558,7 @@ def missed(old, error, at):
         "due": later(today, wait),
         "outcome": outcome,
         "fails": fails,
+        "busy": old.get("busy", 0) + 1 if outcome == "busy" else 0,
         "why": why,
     }
 
@@ -712,7 +713,7 @@ def state_of(row, page):
         return "waiting", ""
     if page["outcome"] in ("refused", "unreadable"):
         return "manual", page["why"]
-    if page["outcome"] == "busy" and page["fails"] >= BUSY:  # still asked, ever less
+    if page.get("busy", 0) >= BUSY:  # still asked, ever less
         return "manual", page["why"]
     if page["fails"]:
         return "failing", page["why"]
@@ -721,7 +722,8 @@ def state_of(row, page):
 
 def row_of(platforms, p):
     """The name of the one registry row a profile of ours belongs to, or "": a site by its address; an account
-    by its own title first (a shop, or a platform presence has no kind for, is named only there)."""
+    by its own title first (a shop, or a platform presence has no kind for, is named only there), unless the
+    title is the name of another kind."""
     kind, rows = p["platform"], [x["platform"] for x in platforms]
     if kind in pr.SITES:  # whole address: a-b.com is not ab.com
         url = p.get("url") or ""  # as written first, then without www., m. or th.
@@ -730,8 +732,10 @@ def row_of(platforms, p):
     if kind == "line":  # these are LINE OA; the row "LINE" is the personal one
         names = [pr.PLATFORMS[kind][0]]
     else:
+        title = p.get("title") or ""
+        others = {norm(v[0]) for k, v in pr.PLATFORMS.items() if k != kind}
         names = [
-            p.get("title") or "",
+            "" if norm(title.split("(")[0]) in others else title,
             pr.PLATFORMS[kind][0],
             CALLED.get(kind, ""),
             kind,

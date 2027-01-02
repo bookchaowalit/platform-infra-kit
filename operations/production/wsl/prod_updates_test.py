@@ -269,6 +269,8 @@ class Updates(unittest.TestCase):
             ("shop", "Spring (creator shop)", "", "Spring (creator shop)"),
             ("shop", "Another shop", "", ""),
             ("facebook", "Acme", "", "Facebook"),
+            ("facebook", "Pinterest", "", "Facebook"),
+            ("facebook", "Pinterest (acme)", "", "Facebook"),
             ("fastwork", "Fastwork (acme)", "", "Fastwork"),
             ("website", "LINE", "https://www.acme.test/", "acme.test"),
             ("website", "", "https://shop.acme.test/", ""),
@@ -367,6 +369,14 @@ class Updates(unittest.TestCase):
         self.run_on(self.day)  # it is still asked, and counts again when it answers
         self.assertEqual(u.matrix()[0][0]["kinds"]["fees"]["state"], "verified")
 
+    def test_other_failures_do_not_count_as_asking_to_slow_down(self):
+        url = "https://acme.test/prices"
+        for code in (500, 500, 429):
+            self.web[url] = self.http(code)
+            self.run_on(self.day)
+            self.day = self.record(url)["due"]
+        self.assertEqual(u.matrix()[0][0]["kinds"]["fees"]["state"], "failing")
+
     def test_limits_of_a_run_and_the_dry_run(self):
         many = "".join(
             f"| 1 | Acme | changelog | https://acme.test/{n} | web | not stated | Daily |\n"
@@ -393,7 +403,6 @@ class Updates(unittest.TestCase):
             "Bots and cheat tools banned (s.15)",
             "Monthly hand; bots banned",
             "scraping banned without permission",
-            "Automated requests are restricted",
             "Terms restrict automated requests",
         ):
             self.assertTrue(u.refused(text), text)
@@ -405,6 +414,7 @@ class Updates(unittest.TestCase):
             "Automated requests are not restricted",
             "unrestricted automated requests",
             "Automated requests are allowed with rate restrictions",
+            "Monthly by hand: automation is restricted",  # bars no other page of its site
         ):
             self.assertFalse(u.refused(text), text)
         row = u.source(
