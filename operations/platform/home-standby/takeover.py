@@ -95,7 +95,7 @@ def railway_answers():
 
 def gateway_on_railway():
     """It has no Railway address of its own: ask Railway for the public name, past the DNS."""
-    to = f"{tunnel.GATEWAY}:443:{tunnel.RAILWAY}:443"
+    to = f"{tunnel.GATEWAY}:443:{tunnel.RAILWAY[tunnel.GATEWAY][0]}:443"
     command = [
         "curl",
         "-s",

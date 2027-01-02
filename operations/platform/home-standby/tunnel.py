@@ -3,7 +3,7 @@
 
   tunnel.py create            make the tunnel `home-standby`, put its key in CT 160, point board.bookchaowalit.com at it
   tunnel.py config            write the tunnel's list of names again and restart it (the board blinks)
-  tunnel.py address           make the record of identity.bookchaowalit.com, to Railway (once; owner's word first)
+  tunnel.py address <proof>   make the records of identity.bookchaowalit.com, to Railway (once; owner's word first)
   tunnel.py point home        gateway and identity.bookchaowalit.com -> this tunnel
   tunnel.py point railway     both -> Railway, as before
   tunnel.py where             where both go now
@@ -101,10 +101,26 @@ def config():
     print("the tunnel's names were written again")
 
 
-def address():
+def address(proof):
+    """proof: the value Railway shows for the name; it makes the certificate only after it finds it."""
+    if not proof.startswith("railway-verify="):
+        raise SystemExit("give the value Railway shows: railway-verify=...")
     zid = zone()
     if record(zid, IDENTITY):
         raise SystemExit(f"{IDENTITY} exists already; nothing changed")
+    shown = f"_railway-verify.{IDENTITY}"
+    if not record(zid, shown):
+        call(
+            "POST",
+            f"/zones/{zid}/dns_records",
+            {
+                "type": "TXT",
+                "name": shown,
+                "content": f'"{proof}"',
+                "ttl": 300,
+                "comment": "lets Railway serve identity",
+            },
+        )
     target, proxied = RAILWAY[IDENTITY]
     call(
         "POST",
@@ -125,7 +141,7 @@ def create():
     account, zid = os.environ["CLOUDFLARE_ACCOUNT_ID"], zone()
     if record(zid, BOARD):
         raise SystemExit("the board's name exists already; nothing changed")
-    if record(zid, GATEWAY)["content"] != RAILWAY:
+    if record(zid, GATEWAY)["content"] != RAILWAY[GATEWAY][0]:
         raise SystemExit("the gateway does not go to Railway now; nothing changed")
     if (
         old := tunnel()
@@ -204,8 +220,8 @@ if __name__ == "__main__":
         create()
     elif args == ["config"]:
         config()
-    elif args == ["address"]:
-        address()
+    elif args[:1] == ["address"] and len(args) == 2:
+        address(args[1])
     elif args in (["point", "home"], ["point", "railway"]):
         point(args[1])
     elif args == ["where"]:
