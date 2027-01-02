@@ -21,6 +21,7 @@ import time
 import urllib.error
 import urllib.request
 
+import identity_token
 import setup
 import tunnel
 
@@ -125,20 +126,30 @@ def reads_a_task():
     return code
 
 
+def gives_a_token():
+    """What a token exchange at the public address answers; programs need one every few minutes."""
+    code = 0
+    # An old DNS answer lives for a minute on the way home, five on the way back.
+    for _ in range(36):
+        code = identity_token.exchange()
+        if code == 200:
+            break
+        time.sleep(10)
+    return code
+
+
 def prepare():
     setup.files()
+    tunnel.config()
     setup.images()
     setup.env()
 
 
 def status():
-    print(
-        tunnel.GATEWAY,
-        "goes to",
-        tunnel.place(),
-        "and a real read answers",
-        reads_a_task(),
-    )
+    for name, where in tunnel.place().items():
+        print(name, "goes to", where)
+    print("a real read answers", reads_a_task())
+    print("a token exchange answers", identity_token.exchange())
     database("status", "--source", RAILWAY, "--target", NEON)
 
 
@@ -181,7 +192,11 @@ def home(down):
         raise SystemExit(
             f"home was switched on, but a read through {tunnel.GATEWAY} answers {code}: look before leaving it"
         )
-    print("home serves now; a real read through the gateway answers 200")
+    if (code := gives_a_token()) != 200:
+        raise SystemExit(
+            f"home was switched on, but a token exchange at {tunnel.IDENTITY} answers {code}: look before leaving it"
+        )
+    print("home serves now; a real read and a token exchange answer 200")
 
 
 def back():
@@ -217,7 +232,11 @@ def back():
         raise SystemExit(
             f"Railway was switched on, but a read through {tunnel.GATEWAY} answers {code}: look at its gateway"
         )
-    print("Railway serves again; a real read through the gateway answers 200")
+    if (code := gives_a_token()) != 200:
+        raise SystemExit(
+            f"Railway was switched on, but a token exchange at {tunnel.IDENTITY} answers {code}: look at identity"
+        )
+    print("Railway serves again; a real read and a token exchange answer 200")
 
 
 if __name__ == "__main__":

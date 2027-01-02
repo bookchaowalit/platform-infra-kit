@@ -2,9 +2,11 @@
 """The Cloudflare tunnel of the home standby. Runs on WSL and never prints a value.
 
   tunnel.py create            make the tunnel `home-standby`, put its key in CT 160, point board.bookchaowalit.com at it
-  tunnel.py point home        gateway.bookchaowalit.com -> this tunnel
-  tunnel.py point railway     gateway.bookchaowalit.com -> Railway, as before
-  tunnel.py where             where gateway.bookchaowalit.com goes now
+  tunnel.py config            write the tunnel's list of names again and restart it (the board blinks)
+  tunnel.py address           make the record of identity.bookchaowalit.com, to Railway (once; owner's word first)
+  tunnel.py point home        gateway and identity.bookchaowalit.com -> this tunnel
+  tunnel.py point railway     both -> Railway, as before
+  tunnel.py where             where both go now
 
 Needs: secret run --from /cloudflare:CLOUDFLARE_API_TOKEN,CLOUDFLARE_ACCOUNT_ID -- tunnel.py ...
 """
@@ -21,8 +23,14 @@ from setup import ct, tar
 
 NAME = "home-standby"
 ZONE = "bookchaowalit.com"
-BOARD, GATEWAY = f"board.{ZONE}", f"gateway.{ZONE}"
-RAILWAY = "te4pjg73.up.railway.app"  # the custom-domain target of the Railway service `gateway`
+BOARD, GATEWAY, IDENTITY = f"board.{ZONE}", f"gateway.{ZONE}", f"identity.{ZONE}"
+# The custom-domain target of each Railway service, and whether Cloudflare stands in front of it there. Identity counts
+# token requests by the caller's address, which it would not see behind the proxy; a tunnel always needs the proxy.
+RAILWAY = {
+    GATEWAY: ("te4pjg73.up.railway.app", True),
+    IDENTITY: ("kwet7r4r.up.railway.app", False),
+}
+FOLDER = "/etc/home-standby/cloudflared"
 CONFIG = """tunnel: {id}
 credentials-file: /etc/cloudflared/credentials.json
 ingress:
@@ -30,6 +38,8 @@ ingress:
     service: http://relay:8080
   - hostname: {gateway}
     service: http://gateway:8080
+  - hostname: {identity}
+    service: http://identity-api:8080
   - service: http_status:404
 """
 
@@ -72,6 +82,45 @@ def tunnel():
     return found[0]["id"] if found else None
 
 
+def names(tid):
+    return CONFIG.format(
+        id=tid, board=BOARD, gateway=GATEWAY, identity=IDENTITY
+    ).encode()
+
+
+def config():
+    tid = tunnel()
+    if not tid:
+        raise SystemExit("there is no tunnel; run create first")
+    if ct("cat", f"{FOLDER}/config.yml").encode() == names(tid):
+        print("the tunnel knows every name already")
+        return
+    ct("tar", "-x", "-C", FOLDER, data=tar([("config.yml", names(tid), 0o444)]))
+    ct("chown", "65532:65532", f"{FOLDER}/config.yml")
+    ct("docker", "restart", "home-standby-tunnel-1")
+    print("the tunnel's names were written again")
+
+
+def address():
+    zid = zone()
+    if record(zid, IDENTITY):
+        raise SystemExit(f"{IDENTITY} exists already; nothing changed")
+    target, proxied = RAILWAY[IDENTITY]
+    call(
+        "POST",
+        f"/zones/{zid}/dns_records",
+        {
+            "type": "CNAME",
+            "name": IDENTITY,
+            "content": target,
+            "proxied": proxied,
+            "ttl": 60,
+            "comment": "platform-identity; home-standby/tunnel.py can point it home",
+        },
+    )
+    print(IDENTITY, "goes to railway")
+
+
 def create():
     account, zid = os.environ["CLOUDFLARE_ACCOUNT_ID"], zone()
     if record(zid, BOARD):
@@ -91,14 +140,13 @@ def create():
     key = json.dumps(
         {"AccountTag": account, "TunnelSecret": secret, "TunnelID": tid}
     ).encode()
-    config = CONFIG.format(id=tid, board=BOARD, gateway=GATEWAY).encode()
     ct("mkdir", "-p", "-m", "700", "/etc/home-standby/cloudflared")
     ct(
         "tar",
         "-x",
         "-C",
         "/etc/home-standby/cloudflared",
-        data=tar([("credentials.json", key, 0o400), ("config.yml", config, 0o444)]),
+        data=tar([("credentials.json", key, 0o400), ("config.yml", names(tid), 0o444)]),
     )
     ct(
         "chown", "-R", "65532:65532", "/etc/home-standby/cloudflared"
@@ -122,31 +170,46 @@ def point(where):
     tid = tunnel()
     if not tid:
         raise SystemExit("there is no tunnel; run create first")
-    now = record(zid, GATEWAY)
-    target = f"{tid}.cfargotunnel.com" if where == "home" else RAILWAY
-    if now["content"] != target:
-        call("PATCH", f"/zones/{zid}/dns_records/{now['id']}", {"content": target})
-    print(GATEWAY, "goes to", where)
+    for name, there in RAILWAY.items():
+        now = record(zid, name)
+        if not now:  # the other name still has to move: a takeover is half done by now
+            print(name, "has no DNS record yet: left out")
+            continue
+        target, proxied = (
+            (f"{tid}.cfargotunnel.com", True) if where == "home" else there
+        )
+        if (now["content"], now["proxied"]) != (target, proxied):
+            call(
+                "PATCH",
+                f"/zones/{zid}/dns_records/{now['id']}",
+                {"content": target, "proxied": proxied, "ttl": 1 if proxied else 60},
+            )
+        print(name, "goes to", where)
 
 
 def place():
-    now = record(zone(), GATEWAY)["content"]
-    return (
-        "railway"
-        if now == RAILWAY
-        else "home"
-        if now == f"{tunnel()}.cfargotunnel.com"
-        else "somewhere else"
-    )
+    """Where each name goes: {"gateway.bookchaowalit.com": "railway", ...}."""
+    zid, home = zone(), f"{tunnel()}.cfargotunnel.com"
+    told = {}
+    for name, (target, _) in RAILWAY.items():
+        now = (record(zid, name) or {}).get("content")
+        places = {target: "railway", home: "home", None: "nowhere"}
+        told[name] = places.get(now, "somewhere else")
+    return told
 
 
 if __name__ == "__main__":
     args = sys.argv[1:]
     if args == ["create"]:
         create()
+    elif args == ["config"]:
+        config()
+    elif args == ["address"]:
+        address()
     elif args in (["point", "home"], ["point", "railway"]):
         point(args[1])
     elif args == ["where"]:
-        print(GATEWAY, "goes to", place())
+        for name, where in place().items():
+            print(name, "goes to", where)
     else:
         sys.exit(__doc__)

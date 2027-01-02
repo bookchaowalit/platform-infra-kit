@@ -6,7 +6,10 @@ read-only token reads through the home gateway, and everything is removed again.
 it cannot touch a standby that is in service. The scheduled jobs do not run.
 The other services (goals, decisions, notifications, knowledge) use their own live Neon databases, for reading only.
 
-  secret run --from /empire-platform:EMPIRE_AUTOMATION_TOKEN_REPORTING_READER,EMPIRE_PG_NEON_URLS -- drill.py
+The identity at home is asked for a token too, with a request addressed to identity.bookchaowalit.com, as programs send.
+
+  secret run --from /empire-platform:EMPIRE_AUTOMATION_TOKEN_REPORTING_READER,EMPIRE_PG_NEON_URLS \\
+    --from /posture-monitor:POSTURE_IDENTITY_PRIVATE_KEY_PEM -- drill.py
 """
 
 import json
@@ -16,6 +19,7 @@ import sys
 import time
 from urllib.parse import urlsplit
 
+import identity_token
 from setup import NEON, ct, quote, tar
 
 WORK = "/run/home-standby-drill"
@@ -70,6 +74,23 @@ code, _ = call("empire-platform/v1/tasks?limit=3", edge=False)
 print("without the edge header:", code)
 bad |= code != 403
 print("FAILED" if bad else "passed")
+"""
+
+# Asked at the place where the tunnel sends identity.bookchaowalit.com. The token is checked there and never leaves.
+TOKEN = f"""
+import json, sys, urllib.error, urllib.request
+import jwt
+base = "http://identity-api:8080"
+try:
+    asked = urllib.request.Request(base + "/v1/token", sys.stdin.read().strip().encode())
+    given = json.load(urllib.request.urlopen(asked, timeout=25))["access_token"]
+    key = jwt.PyJWKClient(base + "/.well-known/jwks.json").get_signing_key_from_jwt(given).key
+    claims = jwt.decode(given, key, algorithms=["RS256"], audience="security-api", issuer={identity_token.ISSUER!r})
+    print("token exchange 200:", claims["client_id"], claims["scope"], claims["exp"] - claims["iat"], "s")
+    print("passed")
+except urllib.error.HTTPError as error:
+    print("token exchange", error.code)
+    print("FAILED")
 """
 
 
@@ -158,7 +179,20 @@ def main():
             data=(token + "\n").encode(),
         )
         print(read, end="")
-        if told.count(": 200") == 6 and read.endswith("passed\n"):
+        given = ct(
+            "docker",
+            "exec",
+            "-i",
+            "home-standby-identity-api-1",
+            "python3",
+            "-c",
+            TOKEN,
+            data=(identity_token.form() + "\n").encode(),
+        )
+        print(given, end="")
+        if told.count(": 200") == 6 and all(
+            answer.endswith("passed\n") for answer in (read, given)
+        ):
             return 0
         print(
             "why:",
