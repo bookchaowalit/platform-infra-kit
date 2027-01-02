@@ -11,6 +11,7 @@ clips none passed, liked or not. A cartoon is asked what a viewer needs from it 
 
 Only the finished clip counts: its music, effects, voices, sheets and masters are parts of it or other copies."""
 
+import hashlib
 import json
 import pathlib
 import re
@@ -50,7 +51,7 @@ def spec_of(folder):
 def seen_state(folder, settings):
     """passed, a count of what is to be mended, or None when this very story was not looked at."""
     try:
-        import prod_photostory as ps
+        import prod_scene as ps
         import prod_stickman as sm
         import prod_stickman_seen as seeing
 
@@ -70,6 +71,21 @@ def seen_state(folder, settings):
         return None
 
 
+def how(folder, settings, before):
+    """What a kept score must agree on: [the way of scoring, seen_state, the story of this job].
+
+    The look is kept for the newest story of a project only. When the story went on, a clip made and scored
+    before keeps what was known of it then."""
+    try:
+        story = hashlib.sha256((folder / "stickman.yaml").read_bytes()).hexdigest()[:16]
+    except OSError:
+        story = ""
+    seen = seen_state(folder, settings)
+    if seen is None and story and len(before or []) == 3 and before[2] == story:
+        seen = before[1]
+    return [ROUND, seen, story]
+
+
 def held(score, seen):
     """Not known is not passed."""
     return score if seen is not None or score is None else min(score, UNKNOWN)
@@ -87,14 +103,14 @@ def letters(text):
 
 def captions(text):
     """(wide, high, [(from, to, words, size, top, bottom)]) of an .ass file of the tool, in its own pixels."""
-    head = {k: int(v) for k, v in re.findall(r"^(PlayRes[XY]): *(\d+)", text, re.M)}
-    style = re.search(r"^Style: Big,(.*)$", text, re.M)
+    head = {k: int(v) for k, v in re.findall(r"^(PlayRes[XY]): *(\d+)", text, re.MULTILINE)}  # fmt: skip
+    style = re.search(r"^Style: Big,(.*)$", text, re.MULTILINE)
     if len(head) < 2 or not style:
         return 0, 0, []
     wide, high = head["PlayResX"], head["PlayResY"]
     style = style[1].split(",")
     usual, margin, out = float(style[1]), float(style[-1]), []
-    for line in re.findall(r"^Dialogue: *(.*)$", text, re.M):
+    for line in re.findall(r"^Dialogue: *(.*)$", text, re.MULTILINE):
         row = line.split(",", 4)
         if len(row) < 5:
             continue

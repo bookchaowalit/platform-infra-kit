@@ -3,10 +3,14 @@
 python3 operations/production/wsl/prod_cartoon_score_test.py
 """
 
+import contextlib
+import io
+import json
 import pathlib
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import prod_cartoon_score as cs  # noqa: E402
@@ -115,6 +119,54 @@ class Parts(unittest.TestCase):
 
     def test_a_story_that_cannot_be_read_was_not_looked_at(self):
         self.assertIsNone(cs.seen_state(self.job, {"PROJECT": "nothing"}))
+
+    def test_what_the_look_said_of_this_very_story(self):
+        try:
+            import yaml  # noqa: F401 - the story is read with it
+        except ImportError:
+            self.skipTest("needs PyYAML")
+        import prod_scene
+        import prod_stickman_seen as seeing
+
+        text = "shots:\n  s01: {say: hello, see: none}\n"
+        (self.job / "stickman.yaml").write_text(text, encoding="utf-8")
+        state = self.job / "state"
+        state.mkdir()
+        note = {"mark": seeing.mark(prod_scene.load_yaml(text, "stickman.yaml"))}
+        note |= {"passed": True, "found": [], "error": ""}
+
+        def now(**change):
+            (state / "abc.json").write_text(json.dumps({**note, **change}))
+            return cs.how(self.job, {"PROJECT": "abc"}, None)[1]
+
+        with mock.patch.object(seeing, "STATE", state):
+            self.assertEqual(now(), "passed")
+            bad = [["s01", "x", True], ["s01", "y", True], ["", "z", False]]
+            self.assertEqual(now(passed=False, found=bad), 2)
+            self.assertIsNone(now(error="no answer"))
+            self.assertIsNone(now(mark="another story"))
+            # the project went on with another story: this clip keeps what was known
+            (state / "abc.json").write_text(json.dumps({**note, "mark": "newer"}))
+            was = cs.how(self.job, {"PROJECT": "abc"}, None)
+            was[1] = "passed"
+            self.assertEqual(cs.how(self.job, {"PROJECT": "abc"}, was), was)
+            (self.job / "stickman.yaml").write_text(text + "# new", encoding="utf-8")
+            self.assertIsNone(cs.how(self.job, {"PROJECT": "abc"}, was)[1])
+
+    def test_an_old_score_learns_which_files_are_parts(self):
+        clip, music = self.job / "x_photostory.mp4", self.job / "music.wav"
+        clip.write_text("x")
+        music.write_text("x")
+        (self.job / "_job.env").write_text("setting=TOOL=photostory\n")
+        rows = [{"file": n, "score": s, "parts": {}, "notes": []} for n, s in (("music.wav", 90), ("x_photostory.mp4", 60))]  # fmt: skip
+        root = self.job.resolve()
+        prints = ps.fingerprint([(root / r["file"], "") for r in rows])
+        old = {"version": ps.VERSION, "ai": True, "job": "x", "score": 75, "files": rows, "fingerprint": prints}  # fmt: skip
+        (self.job / "_score.json").write_text(json.dumps(old))
+        with mock.patch.object(ps, "STORE", self.job / "store"), contextlib.redirect_stdout(io.StringIO()):  # fmt: skip
+            ps.score_job(self.job)
+        got = ps.last_score(self.job)
+        self.assertEqual((got["score"], got["left_out"]), (60, ["music.wav"]))
 
     def test_dark_shots_are_named(self):
         pics = [("s01", None, 80), ("s02", None, 12)]

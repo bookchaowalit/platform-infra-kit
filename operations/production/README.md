@@ -4111,7 +4111,7 @@ photos, and gave flat cartoon clips 0-2 of 5 for beauty, liked or not (`wsl/prod
 | ภาพตรงบท (seen, x2) | `SEEN=1` of this very story: passed 5; something missing: under 1.5, so the clip stays under 70; never looked at: no part, and the clip stays under 75 (not ready to post) |
 
 Only the finished clip counts for `stickman` and `photostory`: music, effects, voices, sheets and masters are parts
-of it (`left_out` in `_score.json`). A job without a clip has no score. It cannot say whether a story is good or a
+of it (`left_out` in `_score.json`). Without a full clip the draft (`_animatic.mp4`) is scored; a job with neither has no score. It cannot say whether a story is good or a
 drawing beautiful: look yourself, and give your own marks with `prod score rate`. Cartoon scores from before
 2027-01-02 are not comparable; `prod score <job>` makes the new one.
 

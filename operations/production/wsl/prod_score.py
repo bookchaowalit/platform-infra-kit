@@ -820,6 +820,15 @@ def still_true(prev, prints, use_ai, test, design, cartoon=None):
     }
 
 
+def last_score(folder):
+    """The last result of a job, or {}."""
+    try:
+        got = json.loads((folder / "_score.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return got if isinstance(got, dict) else {}
+
+
 def score_job(folder, use_ai=True, fresh=False, auto=False):
     folder = pathlib.Path(folder).resolve()
     if not folder.is_dir():
@@ -829,7 +838,7 @@ def score_job(folder, use_ai=True, fresh=False, auto=False):
     files, left = cs.only_clip(tool, pick_files(folder))
     cartoon = None  # how this clip was judged: again when the way or the look at its pictures changed
     if tool == "stickman" and files:
-        cartoon = [cs.ROUND, cs.seen_state(folder, settings)]
+        cartoon = cs.how(folder, settings, last_score(folder).get("cartoon"))
     old = folder / "_score.json"
     if not fresh and old.is_file():
         try:
@@ -843,6 +852,9 @@ def score_job(folder, use_ai=True, fresh=False, auto=False):
                 cartoon,
             )
             if kept is not None:
+                names = [str(f.relative_to(folder)) for f, _k in left]
+                if names != kept.get("left_out", []):  # parts of the clip, known now
+                    kept = {**kept, "left_out": names}
                 if kept is not prev:
                     save_result(folder, kept)
                 print(render_text(kept))
@@ -909,6 +921,7 @@ def score_job(folder, use_ai=True, fresh=False, auto=False):
         if cartoon:
             row["score"] = cs.held(row["score"], cartoon[1])
     scores = [row["score"] for _f, _k, row in rows if row["score"] is not None]
+    names = [str(f.relative_to(folder)) for f, _k in left]
     result = {
         "version": VERSION,
         "job": job_name(folder),
@@ -918,7 +931,7 @@ def score_job(folder, use_ai=True, fresh=False, auto=False):
         "test": settings.get("TEST") == "1",
         "design": design,
         **({"cartoon": cartoon} if cartoon else {}),
-        **({"left_out": [str(f.relative_to(folder)) for f, _k in left]} if left else {}),
+        **({"left_out": names} if names else {}),
         "score": round(sum(scores) / len(scores)) if scores else None,
         "seconds": round(time.time() - t0, 1),
         "files": [row for _f, _k, row in rows],
