@@ -29,14 +29,16 @@ The services stay stopped in normal times: open connections would use up the fre
 ./takeover.sh status       # who serves, which database leads
 ./takeover.sh prepare      # newest images and settings; changes nothing in use. Do it after a release of a core service
 ./takeover.sh drill        # rehearse against a throw-away copy of the database, about one minute
-./takeover.sh home --yes   # home takes over; owner's word first
+./takeover.sh home --yes   # home takes over with what `prepare` last put there; owner's word first
 ./takeover.sh back --yes   # Railway serves again; owner's word first
 ```
 
 Take over **before** the limit is reached: both databases answer then and nothing is lost. After Railway has stopped
-use `home --yes --railway-is-down`; what changed since the last hourly copy is then missing until someone compares.
+use `home --yes --railway-is-down --railway-writers-are-stopped` (true once the limit stopped them; it refuses while
+one still answers); what changed since the last hourly copy is then missing until someone compares.
 With Railway still up, its own scheduled jobs go on beside the ones at home; stop the Railway services after the move,
-which is also what saves the money.
+which is also what saves the money. Start them again before `back`: it refuses until all six answer. Both commands can be
+given again after a failure and go on from where they stopped.
 
 ### Back after an outage
 
@@ -45,6 +47,9 @@ primary is down" in the database runbook (`compare`, then `rejoin`, then `copy`)
 
 ## What a takeover does not cover
 
+- **New logins.** Programs fetch their short-lived tokens from identity at its Railway address, and the gateway has no route
+  for it. Programs with a long-lived token go on; the others stop when their token runs out. Before the standby can carry
+  everything, identity needs an address of our own that can be pointed home, and the programs must use it.
 - Programs that call a service by its Railway name instead of the gateway: `platform-mcp-remote-worker`,
   `finance-suite-web`, `content-photo-editor-web`, `productivity-tracking-web`, the defaults in `platform-sdk-ts`, and
   the checks in `platform-uptime-worker` (they will report the Railway names as down).

@@ -37,7 +37,13 @@ in="docker exec -i -e SOURCE_URL {DB}"
 export SOURCE_URL
 $in sh -c 'pg_dumpall -d "$SOURCE_URL" --roles-only --no-role-passwords' | sed 's/ GRANTED BY [^;]*;/;/' | $in psql -q -U postgres >/dev/null 2>&1 || true
 $in sh -c 'psql -q -U postgres -c "create database $DRILL_NAME"'
-$in sh -c 'pg_dump "$SOURCE_URL" | psql -q -U postgres -d $DRILL_NAME' >/dev/null 2>{WORK}/load.log
+$in sh -c 'set -eo pipefail; pg_dump "$SOURCE_URL" | psql -q -v ON_ERROR_STOP=1 -U postgres -d $DRILL_NAME' >/dev/null 2>{WORK}/load.log
+rows="select sum((xpath('/row/n/text()', query_to_xml(format('select count(*) as n from %I.%I', schemaname, tablename),
+  false, true, '')))[1]::text::bigint) from pg_tables where schemaname not in ('pg_catalog', 'information_schema')"
+there=$(echo "$rows" | $in sh -c 'psql -At "$SOURCE_URL"')
+here=$(echo "$rows" | $in sh -c 'psql -At -U postgres -d $DRILL_NAME')
+[ "$there" = "$here" ] || {{ echo "the copy has $here rows, the standby $there (is its hourly copy running?)" >&2; exit 1; }}
+echo "$here rows in"
 for r in $ROLES; do $in sh -c "psql -q -U postgres -c \\"alter role $r login password '\\$POSTGRES_PASSWORD'\\""; done
 $in sh -c 'psql -At -U postgres -d $DRILL_NAME -c "select count(*) from pg_tables where schemaname not in (\\$\\$pg_catalog\\$\\$, \\$\\$information_schema\\$\\$)"'
 """
