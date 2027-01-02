@@ -183,7 +183,7 @@ def main():
             "docker",
             "exec",
             "-i",
-            "home-standby-identity-api-1",
+            "home-standby-drill-identity-api-1",
             "python3",
             "-c",
             TOKEN,
