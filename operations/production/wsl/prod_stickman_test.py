@@ -1340,6 +1340,13 @@ class RideTest(unittest.TestCase):
         self.assertEqual(place("ruin_yard, shoes: 2")["shoes"], 2)
         self.assertNotIn("shoes", place("ruin_yard"))
         self.assertEqual(place("ruin_yard, watcher: false")["watcher"], False)
+        step = place("ruin_yard, shoes: 2, feet: tight, bin: 2.5, prints: true")
+        self.assertEqual([step[k] for k in ("feet", "bin", "prints")], ["tight", 2.5, True])  # fmt: skip
+        self.assertEqual(place("ruin_yard, bin: open")["bin"], "open")
+        self.assertFalse({"feet", "bin", "prints"} & set(place("ruin_yard, feet: none, bin: false, prints: false")))  # fmt: skip
+        for wrong in ("feet: tight", "feet: big, shoes: 1", "bin: full", "bin: true", "bin: 1.9", "prints: 3"):  # fmt: skip
+            with self.subTest(wrong), self.assertRaises(SystemExit):
+                place(f"ruin_yard, {wrong}")
         more = place("ruin, peephole: true, note: 1.4, knocked: 0, table: true, sky: dark")  # fmt: skip
         self.assertEqual([more[k] for k in ("door", "peephole", "note", "knocked", "table", "sky")], ["shut", True, 1.4, 0, True, "dark"])  # fmt: skip
         self.assertEqual(place("ruin, table: empty")["table"], "empty")
@@ -1570,7 +1577,7 @@ class MoreTest(unittest.TestCase):
         self.assertNotIn("creak", {c[1] for c in effects.around("ruin_yard", 9)})
 
     def test_every_new_sound_is_made(self):
-        for name in ("clap", "rain", "wind", "thunder", "bark", "meow", "cluck", "moo", "trumpet", "creak", "whisper", "heart", "laugh", "knock", "breath"):  # fmt: skip
+        for name in ("clap", "rain", "wind", "thunder", "bark", "meow", "cluck", "moo", "trumpet", "creak", "whisper", "heart", "laugh", "knock", "breath", "lid"):  # fmt: skip
             x = effects.made(name, 1)
             self.assertAlmostEqual(float(abs(x).max()), 0.5, 2, name)
 

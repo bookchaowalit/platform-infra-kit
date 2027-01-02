@@ -9,7 +9,9 @@ import math
 import bpy
 from mathutils import Vector as V
 from prod_stickman_places import hall, hills, is_dark, sheet
-from prod_stickman_stage import ball, between, cone, cube, material, put, rod, shape
+from prod_stickman_stage import (
+    Thing, ball, between, cone, cube, linear, material, put, rod, shape,
+)  # fmt: skip
 
 PALE = {"night": (0.2, 0.27, 0.42), "dusk": (0.5, 0.3, 0.34), "day": (0.6, 0.66, 0.7)}  # what the mist looks like  # fmt: skip
 
@@ -238,9 +240,13 @@ def web(x, y, z, r, side, m):
 def ruin_yard(place, rnd):
     """In front of a house that nobody lives in: boards over the windows, a light in one of them."""
     dark = is_dark(place)
-    cube((0, 30, -0.06), (300, 190, 0.1), material("soil", (0.07, 0.075, 0.055), 0.95))  # fmt: skip
-    cube((0, 0.2, -0.05), (300, 3.0, 0.1), material("path", (0.15, 0.13, 0.12), 0.95))
-    slab = material("slab", (0.2, 0.2, 0.21), 0.9)
+    cube((0, 30, -0.06), (300, 190, 0.1), material("soil", (0.07, 0.075, 0.055) if dark else (0.2, 0.25, 0.1), 0.95))  # fmt: skip
+    cube(
+        (0, 0.2, -0.05),
+        (300, 3.0, 0.1),
+        material("path", (0.15, 0.13, 0.12) if dark else (0.42, 0.33, 0.23), 0.95),
+    )
+    slab = material("slab", (0.2, 0.2, 0.21) if dark else (0.5, 0.48, 0.43), 0.9)
     for k in range(5):  # to the door
         cube((0.3 * math.sin(k * 2.0), 2.3 + k * 1.0, 0.0), (0.95, 0.62, 0.06), slab, 0.02).rotation_euler.z = 0.18 * math.sin(k * 3.1)  # fmt: skip
     wood = [material(f"plank{k}", misty(c, place, 0.12), 0.9) for k, c in enumerate(((0.12, 0.105, 0.11), (0.095, 0.085, 0.095), (0.145, 0.125, 0.12)))]  # fmt: skip
@@ -275,12 +281,14 @@ def ruin_yard(place, rnd):
     for x, z, sort in ((-2.35, 1.95, "boards"), (2.35, 1.95, "boards"), (-1.9, 4.75, "lit"), (1.9, 4.75, "broken"), (0, 6.75, "small")):  # fmt: skip
         w, h = (0.62, 0.8) if sort == "small" else (1.0, 1.35)
         cube((x, y - 0.05, z), (w + 0.2, 0.08, h + 0.2), trim, 0.01)
-        cube((x, y - 0.09, z), (w, 0.06, h), lit if sort == "lit" else black)
+        cube((x, y - 0.09, z), (w, 0.06, h), lit if sort == "lit" and dark else black)
         cube((x, y - 0.13, z), (0.06, 0.05, h), trim)
         cube((x, y - 0.13, z), (w, 0.05, 0.06), trim)
         if sort == "boards":
             boards(x, y - 0.17, z, w, h, wood[2], rnd)
-        if sort == "lit" and place.get("watcher", True):  # somebody stands there
+        if (
+            sort == "lit" and dark and place.get("watcher", True)
+        ):  # somebody stands there
             ball(1, black, (x + 0.2, y - 0.125, z - 0.02)).scale = (0.15, 0.012, 0.18)
             ball(1, black, (x + 0.2, y - 0.125, z - 0.52)).scale = (0.26, 0.012, 0.4)
         if sort == "broken":
@@ -322,7 +330,8 @@ def ruin_yard(place, rnd):
     tufts(rnd, material("straw", (0.11, 0.115, 0.08), 0.95), 3.2, 7.0, 330, 34, 0.5)
     tufts(rnd, material("straw_near", (0.06, 0.065, 0.05), 0.95), -2.6, -1.6, 90)
     if place.get("shoes"):
-        before_the_eyes(place["shoes"], dark)
+        before_the_eyes(place["shoes"], dark, place.get("feet"))
+    on_the_step(place, rnd)
     grave = material("grave", (0.2, 0.21, 0.23), 0.9)
     for x in (
         -3.4,
@@ -590,20 +599,146 @@ def pool_of_light(x, y, z, wide, flat, strong=0.22):
     return points, faces, clear
 
 
-def before_the_eyes(n, dark, y=0.1):
-    """The mat outside the door that somebody looks out of, with n pairs of shoes, their toes to the door."""
-    cube((0, y, 0.016), (3.2, 1.7, 0.03), material("step", (0.13, 0.125, 0.13), 0.9), 0.02)  # fmt: skip
-    cube((0, y, 0.04), (1.15, 0.56, 0.03), material("mat", (0.16, 0.1, 0.06), 0.98), 0.012)  # fmt: skip
+def red_pair(x, y, turn, lean=0.0):
+    """The red shoes of the one who lives there."""
+    leather, sole = material("leather", (0.42, 0.045, 0.035), 0.45), material("sole", (0.62, 0.57, 0.48), 0.8)  # fmt: skip
+    black, lace = material("black", (0.006, 0.006, 0.01), 0.9), material("lace", (0.62, 0.57, 0.48), 0.8)  # fmt: skip
+    for side in (-1, 1):
+        shoe(x + side * 0.085, y + side * lean, turn - side * 0.05, leather, sole, black, lace)  # fmt: skip
+
+
+PAIRS = 0.42  # metres from one pair to the next
+
+
+def foot(x, y, skin, cloth, how):
+    """One bare foot, its toes away from the eyes. how: bare (flat), fit (in a shoe), tight (its heel stays out)."""
+    lift, heel = {"bare": (0.05, 0.0), "fit": (0.1, 0.0), "tight": (0.13, 0.2)}[how]
+    back = y - {"bare": 0.1, "fit": 0.1, "tight": 0.27}[how]
+    ankle = V((x, back, lift + heel + 0.1))
+    if how != "fit":
+        toe = V((x, y + (0.1 if how == "bare" else -0.04), lift + 0.01))
+        mid = (ankle + toe) / 2
+        o = ball(1, skin, (mid.x, mid.y, mid.z - 0.03))
+        o.scale = (0.052, (ankle - toe).length / 2 + 0.05, 0.042)
+        o.rotation_euler.x = -math.atan2(ankle.z - toe.z - 0.09, toe.y - ankle.y)
+        ball(0.05, skin, (x, back - 0.02, lift + heel + 0.02))
+        if how == "bare":
+            for k in range(5):
+                ball(0.019 - 0.002 * k, skin, (x + (0.034 - 0.017 * k) * (1 if x < 0 else -1), y + 0.14 - 0.011 * k, lift))  # fmt: skip
+    lean, up = {"bare": (0.75, 0.62), "fit": (0.72, 0.5), "tight": (0.62, 0.42)}[how]
+    knee = V(
+        (x * 1.1, back - lean, lift + heel + up)
+    )  # towards the eyes, so that it does not cover the shoe
+    between(rod(0.04, skin), ankle - V((0, 0, 0.05)), ankle.lerp(knee, 0.5))
+    between(rod(0.068, cloth), ankle.lerp(knee, 0.28 if how == "tight" else 0.13), knee)
+
+
+def steps_in(pairs, how, skin, y=0.1):
+    """The feet of who looks: beside the shoes, or stepping into a pair of them."""
+    skin, cloth = material("bare_skin", linear(skin), 0.6), material("trousers", (0.045, 0.055, 0.09), 0.9)  # fmt: skip
+    if how == "bare":
+        for side in (-1, 1):
+            foot(side * 0.1, y - 0.42, skin, cloth, "bare")
+        return
+    x = PAIRS * (pairs - 1) / 2 * (-1 if how == "tight" else 1)
+    foot(x + 0.085, y, skin, cloth, how)
+    if how == "fit":
+        foot(x - 0.085, y, skin, cloth, how)
+    else:  # the other foot waits on the floor
+        foot(x - 0.17, y - 0.42, skin, cloth, "bare")
+
+
+def before_the_eyes(n, dark, feet=None, y=0.1):
+    """The mat outside the door that somebody looks out of, with n pairs of shoes, their toes to the door, or away
+    from it when somebody steps into them."""
+    cube((0, y, 0.016), (3.2, 1.7, 0.03), material("step", (0.13, 0.125, 0.13) if dark else (0.46, 0.43, 0.38), 0.9), 0.02)  # fmt: skip
+    cube((0, y, 0.04), (1.15, 0.56, 0.03), material("mat", (0.16, 0.1, 0.06) if dark else (0.3, 0.19, 0.1), 0.98), 0.012)  # fmt: skip
     if dark:
         points, faces, clear = pool_of_light(0, y, 0.057, 1.3, 0.6, 0.62)
         pools = [seen_through(f"step_pool{k}", (1.0, 0.68, 0.36), c, 0.5) for k, c in enumerate(clear)]  # fmt: skip
         sheet("step_pool", points, faces, pools, [i // POOL_SIDES for i in range(len(faces))])  # fmt: skip
-    leather, sole = material("leather", (0.42, 0.045, 0.035), 0.45), material("sole", (0.62, 0.57, 0.48), 0.8)  # fmt: skip
-    black, lace = material("black", (0.006, 0.006, 0.01), 0.9), material("lace", (0.62, 0.57, 0.48), 0.8)  # fmt: skip
+    away = feet in ("tight", "fit")
     for i in range(n):
-        x, turn = 0.42 * (i - (n - 1) / 2), (0.0, -0.05, 0.08)[i]
-        for side in (-1, 1):
-            shoe(x + side * 0.085, y + 0.015 * side * i, math.pi + turn - side * 0.05, leather, sole, black, lace)  # fmt: skip
+        x, turn = PAIRS * (i - (n - 1) / 2), (0.0, -0.05, 0.08)[i]
+        red_pair(x, y, (0.0 if away else math.pi) + turn, 0.015 * i)
+
+
+BIN = (0.86, 1.0)  # where the dustbin stands, beside the step
+STAR = [(r * math.sin(k * math.pi / 5), r * math.cos(k * math.pi / 5)) for k, r in enumerate((1.0, 0.42) * 5)]  # fmt: skip
+
+
+def dustbin(place, rnd):
+    """Of old tin. bin: shut, open (empty, its lid on the ground) or the second at which the lid shuts on the shoes."""
+    (x, y), lid = BIN, place["bin"]
+    tin, rim = material("bin", (0.2, 0.25, 0.25), 0.5), material("bin_rim", (0.33, 0.38, 0.37), 0.45)  # fmt: skip
+    inside = material("bin_inside", (0.1, 0.12, 0.12), 0.8)
+    n, low, high, tall = 28, 0.2, 0.25, 0.62
+    rings = [(low, 0.03), (high, tall), (high - 0.012, tall), (low - 0.012, 0.06)]
+    points = [(x + r * math.cos(k * math.tau / n), y + r * math.sin(k * math.tau / n), z) for r, z in rings for k in range(n)]  # fmt: skip
+    faces = [(a * n + k, a * n + (k + 1) % n, (a + 1) * n + (k + 1) % n, (a + 1) * n + k) for a in range(3) for k in range(n)]  # fmt: skip
+    which = [0] * n + [1] * n + [2] * n
+    faces.append(tuple(3 * n + k for k in range(n)))
+    sheet("dustbin", points, faces, [tin, rim, inside], [*which, 1])
+    for z in (0.2, 0.42):
+        r = (
+            low + (high - low) * z / tall + 0.006
+        )  # open, or nobody could look into the bin
+        points = [(x + r * math.cos(k * math.tau / n), y + r * math.sin(k * math.tau / n), z + up) for up in (0.0, 0.025) for k in range(n)]  # fmt: skip
+        sheet("bin_hoop", points, [(k, (k + 1) % n, n + (k + 1) % n, n + k) for k in range(n)], [rim], [0] * n)  # fmt: skip
+    top = [cone(high + 0.025, high + 0.01, 0.035, (0, 0, 0), rim), cone(high, 0.07, 0.05, (0, 0, 0.04), tin), cube((0, 0, 0.085), (0.13, 0.03, 0.03), rim, 0.01)]  # fmt: skip
+    lid_ = Thing("bin_lid", top)
+    off = ((x - 0.36, y - 0.16, 0.24), (1.25, 0.0, -0.5))  # it leans against the bin
+    on = ((x, y, tall + 0.02), (0.0, 0.0, 0.3))
+    lid_.show(True, *(on if lid == "shut" else off))
+    if isinstance(lid, str):
+        return
+    fps, before = place["fps"], set(bpy.data.objects)
+    red_pair(0.0, 0.0, 0.4)
+    pair = Thing("thrown_shoes", list(set(bpy.data.objects) - before))
+    for t, z in (
+        (0.0, -3.0),
+        (lid - 2.0 - 1 / fps, -3.0),
+        (lid - 2.0, 0.8),
+        (lid - 1.7, 0.26),
+    ):  # under the ground until then
+        pair.show(True, (x, y, z), (0.0, 0.0, 0.0), 0.78)
+        pair.key(1 + round(t * fps))
+    above = ((x - 0.16, y - 0.1, tall + 0.34), (0.5, 0.0, 0.0))
+    for t, (at, turn) in ((0.0, off), (lid - 0.7, off), (lid - 0.25, above), (lid, on)):
+        lid_.show(True, at, turn)
+        lid_.key(1 + round(t * fps))
+
+
+def sole_print(x, y, turn, mud, gap, rnd, size=1.0):
+    """A muddy print of one shoe, its toe along turn, with a star left out of its heel."""
+    outline = [(0.05 * math.sin(a) * (1.0 + 0.12 * math.cos(a)), 0.095 * math.cos(a)) for a in (k * math.tau / 22 for k in range(22))]  # fmt: skip
+    heel = [(0.048 * math.sin(a), 0.056 * math.cos(a) * (1.0 if math.cos(a) < 0 else 0.8)) for a in (k * math.tau / 18 for k in range(18))]  # fmt: skip
+    parts = [(outline, 0.07, 0.0, mud), (heel, -0.1, 0.0, mud), ([(0.03 * a, 0.03 * b) for a, b in STAR], -0.103, 0.002, gap)]  # fmt: skip
+    parts += [([(-0.034, d), (0.034, d + 0.006), (0.034, d + 0.016), (-0.034, d + 0.01)], 0.07, 0.002, gap) for d in (-0.05, -0.01, 0.03)]  # fmt: skip
+    for k, (shape_, up, z, m) in enumerate(parts):
+        points = []
+        for a, b in shape_:
+            a, b = a * size, (b + up) * size
+            points.append((x + a * math.cos(turn) - b * math.sin(turn), y + a * math.sin(turn) + b * math.cos(turn), 0.036 + z))  # fmt: skip
+        sheet(f"print{k}", points, [tuple(range(len(points)))[::-1]], [m], [0])
+    for _ in range(4):  # drops beside it
+        o = ball(
+            1, mud, (x + rnd.uniform(-0.1, 0.1), y + rnd.uniform(-0.2, 0.2), 0.034)
+        )
+        o.scale = (rnd.uniform(0.006, 0.013), rnd.uniform(0.006, 0.013), 0.003)
+
+
+def on_the_step(place, rnd):
+    """What is there only when a story asks for it, so that the rest of the yard stays as it was."""
+    if place.get("feet"):
+        steps_in(place.get("shoes", 0), place["feet"], place["skin"])
+    if place.get("bin") is not None:
+        dustbin(place, rnd)
+    if place.get("prints"):
+        mud, gap = material("mud", (0.2, 0.1, 0.045), 0.95), material("mud_gap", (0.5, 0.46, 0.4), 0.95)  # fmt: skip
+        for k in range(11):
+            side = 1 if k % 2 else -1
+            sole_print(side * 0.1 + 0.02 * math.sin(k), 0.62 + 0.5 * k, 0.04 * side, mud, gap, rnd)  # fmt: skip
 
 
 def doorstep(place, rnd):

@@ -11,6 +11,7 @@ import prod_stickman_pov as pov
 import prod_stickman_stage as stage
 import prod_stickman_things as things
 from mathutils import Vector as V
+from prod_stickman_dread import red_pair
 from prod_stickman_fingers import capsule
 from prod_stickman_stage import (
     UP, Thing, ball, between, cone, cube, linear, material, put, rod,
@@ -121,6 +122,16 @@ def bowl():
     return Thing("pov_food", out)
 
 
+def shoes():
+    """The pair from before the door, held side by side and seen from the side."""
+    before = set(bpy.data.objects)
+    red_pair(0.0, 0.0, 0.0)
+    out = list(set(bpy.data.objects) - before)
+    for o in out:  # shoe() stands them on a mat
+        o.location.z -= 0.12
+    return Thing("pov_shoes", out)
+
+
 class View:
     """The eyes: where the camera is, and an empty at the same place that the hands are on."""
 
@@ -135,7 +146,7 @@ class View:
         if top and top["kind"] in SLEEVES:
             sleeve = material("pov_sleeve", linear(top["color"]), 0.8)
         self.hands = {"right": Hand(1, skin, sleeve), "left": Hand(-1, skin, sleeve)}
-        made = {**stage.THINGS, **things.THINGS, "bowl": bowl}
+        made = {**stage.THINGS, **things.THINGS, "bowl": bowl, "shoes": shoes}
         self.things, self.of = {}, {}
         for n, r in enumerate(data["hands"]):
             kind, picture = r["hold"], pictures.get(str(n))
@@ -153,7 +164,9 @@ class View:
         """face: where the head is of who stands in front. Returns (the camera, what it looks at)."""
         turn, up, far, bob = pov.eyes(self.data, t, self.seconds, self.people)
         near = pov.nearer(self.data, t)
-        at = V((face[0], face[1] - far + near, self.high + bob))
+        at = V(
+            (face[0], face[1] - far + near, self.high + bob - self.data.get("low", 0.0))
+        )
         up += math.atan2(face[2] - pov.UNDER - self.high, far)
         yaw = math.pi / 2 + turn
         ahead = V((math.cos(yaw) * math.cos(up), math.sin(yaw) * math.cos(up), math.sin(up)))  # fmt: skip

@@ -26,12 +26,14 @@ THINGS = {  # of prod_stickman_things.py and _stage.py, the bowl (of food) is on
     "flower": (0.02, 0.06, 1.0),
     "trophy": (0.05, 0.02, 0.9),
     "bowl": (0.15, 0.0, 1.0),
+    "shoes": (0.1, 0.03, 0.8),
 }
 HOLDS = (*PRINTED, *THINGS)
 LOOKS = {  # (turned to the left, up) in radians
     "ahead": (0.0, 0.0),
     "hands": (0.0, -0.16),
     "down": (0.0, -0.75),
+    "feet": (0.0, -1.15),
     "up": (0.0, 0.5),
     "left": (0.6, 0.0),
     "right": (-0.6, 0.0),
@@ -40,7 +42,7 @@ THROUGH = ("peephole", "keyhole")
 GOODS = ("fruit", "bottle", "jar", "box", "bowl", "candle", "garland", "basket")
 WORDS = {"title": 40, "big": 24, "sub": 40}  # letters at most
 KEYS = {
-    "pov": {"hands", "look", "come", "near", "through", "counter", "shelf"},
+    "pov": {"hands", "look", "come", "near", "low", "through", "counter", "shelf"},
     "hand": {"at", "do", "hold", "side", "words"},
     "words": {"title", "big", "sub", "lines", "color", "torn"},
     "look": {"at", "to"},
@@ -56,6 +58,7 @@ FAR, NEAR = (
 )  # metres from the eyes to who stands there: when it begins to come closer, and there
 LENS = 21.0  # wide, as eyes see
 CLOSE = 4.5  # metres that near: takes the eyes further into the place, at most
+LOW = 1.0  # metres that the eyes go down, at most
 UNDER = 0.34  # metres under the face that the eyes rest on: the hands are seen too
 EASE = 0.32  # seconds from one thing the hands do to the next
 MOST = 40  # things the hands do, or places the eyes look at, in one shot
@@ -189,6 +192,9 @@ def read(v, shot, where, seconds, fail):
                 f"{where}.pov.near: only when nobody and no stall stands in front of the eyes"
             )
         out["near"] = near
+    low = ps.number(v.get("low", 0), f"{where}.pov.low", 0, LOW)
+    if low:  # who looks bends down
+        out["low"] = low
     if v.get("through") not in (None, False):
         out["through"] = _one(v["through"], f"{where}.pov.through", THROUGH, fail)
         if any(h["do"] != "none" for h in hands):

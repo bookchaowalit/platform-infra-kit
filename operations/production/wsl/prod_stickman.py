@@ -81,7 +81,7 @@ hold     phone money cup burger bag box sign (sign: "..." on the shot has its wo
 fx       exclaim question sweat tears zzz over the head or on it (cry brings tears, sleep zzz; none)
 zoom     the second at which the camera jumps in on the face, for the joke
 sound    more effects on the shot: [{at: 1.2, play: cash}]. play: step thud whoosh pop ding keys sip bite
-         boing cash sad tada clap rain wind thunder bark meow cluck moo trumpet horn bell creak whisper heart laugh knock breath, or a pushed file; level: dB;
+         boing cash sad tada clap rain wind thunder bark meow cluck moo trumpet horn bell creak whisper heart laugh knock breath lid, or a pushed file; level: dB;
          every: 0.8 (or [1, 0.5], faster and faster) and until: say it again and again. The moves have their own sounds: sounds: off
          on the story leaves those out
 pov      on a shot, with camera: pov: the picture is what me sees. Nobody sees me, only my hands; friend: (and
@@ -89,8 +89,8 @@ pov      on a shot, with camera: pov: the picture is what me sees. Nobody sees m
          pov: {hands: [{at: 0, hold: paper, words: {title: "ใบจอง", big: "เตียงคู่", sub: "3 คืน", lines: ["เช็กอิน 10 ธ.ค."],
          color: "#2f6fd0"}}, {at: 2, do: give}, {at: 3.5, do: wai}], look: [ahead, ..], counter: true, shelf: garland}
          hands: do: none hold give take drink point press wave open thumb wai; hold: paper ticket phone (these have
-         words) money cup burger bowl (of food) box gift key flower trophy; side: right left both. A thing stays in the hand until
-         give. look: ahead hands down up left right, or [{at: 1, to: down}]; come: the seconds it takes to walk up to
+         words) money cup burger bowl (of food) box gift key flower trophy shoes; side: right left both. A thing stays in the hand until
+         give. look: ahead hands down feet up left right, or [{at: 1, to: down}]; come: the seconds it takes to walk up to
          friend; counter: true or {color, goods: [..]}: a table between the two; shelf: goods or {goods, color}: a
          stall full of things behind friend. goods: fruit bottle jar box bowl candle garland basket
 camera   side front close wide (who walks is always seen going past); with two: talk (what talk: has by
@@ -153,7 +153,10 @@ place    on a shot: another place for that shot alone. Also: classroom hospital 
          somebody takes it at that second); knocked: 0.5 (the door shakes with the sound knock at that second);
          table: empty, true (that sheet lies on a small table by the bed) or 2.1 (from that second on); sky: dark (a
          night without the bright moon in the window); lit: door, keys, clock or table, or a list (lamp light falls on
-         what a viewer has to look at; the rest stays dark). ruin_yard: watcher: false (nobody stands in the lit window):
+         what a viewer has to look at; the rest stays dark). ruin_yard: watcher: false (nobody stands in the lit window);
+         feet: bare, tight (the heel stays out of the first pair) or fit (into the last one), for pov: {look: feet};
+         bin: shut, open (and empty) or 2.5 (a pair drops into it, its lid shuts at that second); prints: true (muddy
+         soles with a star in the heel go away from the door):
          place: {kind: ruin, door: shut, under: feet, keys: 2}. Outdoors: weather: rain storm (with lightning) snow wind
 intro    a picture before the first shot: intro: "words", or {title, sub, name, logo: logo.png, color,
          seconds: 1.8, voice}; outro: the same at the end, with button: "กดติดตาม". channel: {name, logo,
@@ -358,12 +361,14 @@ STYLES = ("round", "line", "block", "chibi")
 PALE = {"character": "#ffdcb8", "friend": "#ffe8d2", "third": "#e8b48c"}
 BACKDROPS = ("full", "soft")
 IN_BOXES = {"character": {"skin": "#f2c08f", "outfit": "casual", "hair": "short"}, "friend": {"skin": "#f7cfa6", "outfit": "party", "hair": "long"}, "third": {"skin": "#c98d5e", "outfit": "hoodie", "hair": "spiky"}}  # fmt: skip
-PROPS = {"ruin": ("door", "under", "keys", "knob", "bed", "peephole", "note", "knocked", "table", "sky", "lit"), "doorstep": ("shoes",), "ruin_yard": ("shoes", "watcher")}  # fmt: skip
+PROPS = {"ruin": ("door", "under", "keys", "knob", "bed", "peephole", "note", "knocked", "table", "sky", "lit"), "doorstep": ("shoes",), "ruin_yard": ("shoes", "watcher", "feet", "bin", "prints")}  # fmt: skip
 DOOR = list(dict.fromkeys(k for has in PROPS.values() for k in has))
 KNOB = ("still", "turn")
 BED = ("none", "empty", "paper")
 SKY = ("moonlit", "dark")
 LIT = ("door", "keys", "clock", "table")
+FEET = ("none", "bare", "tight", "fit")
+BIN = ("none", "shut", "open")
 DOORS = ("ajar", "shut")
 UNDER = ("none", "light", "feet")
 KEYS = {
@@ -423,6 +428,25 @@ def pushed(v, where, src):
     return v
 
 
+def on_the_step(v, shoes, where):
+    """What else lies before the door of ruin_yard: the feet of who looks, a dustbin, prints of muddy soles."""
+    feet = one_of(v.get("feet") or FEET[0], f"{where}.feet", FEET)
+    if feet in ("tight", "fit") and not shoes:
+        fail(f"{where}.feet: {feet}: there have to be shoes to step into: shoes: 1")
+    if not isinstance(v.get("prints", False), bool):
+        fail(f"{where}.prints: true: muddy prints of shoes go away from the door")
+    lid = v.get("bin")
+    if lid is None or isinstance(lid, str | bool):
+        lid = one_of(lid or BIN[0], f"{where}.bin", BIN)
+    else:  # the second at which its lid shuts over the shoes
+        lid = ps.number(lid, f"{where}.bin", 2, 60)
+    return {
+        **({"feet": feet} if feet != FEET[0] else {}),
+        **({"bin": lid} if lid != BIN[0] else {}),
+        **({"prints": True} if v.get("prints") else {}),
+    }
+
+
 def read_door(v, kind, where):
     """What the ruin and its doorstep have more: the door and what is by it, a bed, shoes before the door."""
     for k in DOOR:
@@ -451,7 +475,11 @@ def read_door(v, kind, where):
             fail(f"{where}.watcher: false: nobody stands in the window")
         alone = {"watcher": False} if v.get("watcher") is False else {}
         # raise mat when they are drawn in another way
-        return {**({"shoes": n, "mat": 3} if n else {}), **alone}
+        return {
+            **({"shoes": n, "mat": 3} if n else {}),
+            **alone,
+            **on_the_step(v, n, where),
+        }
     if kind != "ruin":
         return {}
     under = one_of(UNDER[0] if v.get("under") in (None, False) else v["under"], f"{where}.under", UNDER)  # fmt: skip
